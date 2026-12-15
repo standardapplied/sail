@@ -5,16 +5,18 @@ import SailControls
 import SailDesign
 import SailKitTestSupport
 import SailLook
+import SailRenderer
 import SailSession
 @testable import SailShell
+import SailTerminal
 import Testing
 
 /// The Channels section over the store, the store over a desk the test answers and a clock it
 /// holds: what each part draws, and when.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ChannelsViewTests {
-    /// A card as wide as the drive's 1024 pt window leaves, and the least window's while the rail offers Channels.
-    static let card = 1024.0 - Rail.width, leastCard = Double(ShellApp.channelsLeastFrame.width) - Rail.width
+    /// A card as wide as the drive's 1024 pt window leaves, and the least window's.
+    static let card = 1024.0 - Rail.width, leastCard = Double(ShellApp.least.width) - Rail.width
     /// Five minutes and a second after the recorded threads' newest line.
     static let now = Date(timeIntervalSince1970: Double(Goldens.pinnedMilliseconds) / 1000 + 301)
     static let threads = "GET /v1/channels/\(Wire.channel)/threads?limit=50", members = "GET /v1/channels/\(Wire.channel)/members"
@@ -32,7 +34,7 @@ import Testing
         init(width: Double = ChannelsViewTests.card, look: Look = .light, view made: ChannelsView? = nil) throws {
             let clock = clock
             store = SessionStore(client: SailClient(transport: desk, token: "tok"), sleep: { try await clock.sleep($0) }, uptime: { clock.now })
-            view = try made ?? ChannelsView(look: look, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+            view = try made ?? ChannelsView(look: look, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(look), defaults: Support.defaults())
             view.now = { ChannelsViewTests.now }
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = view
@@ -110,46 +112,28 @@ import Testing
         return thread
     }
 
-    @Test func theRailOffersChannelsAndTheInboxOnlyWithTheSwitch() throws {
-        for on in [false, true] {
-            let (shell, _, _) = try Self.shell(channels: on)
-            #expect(shell.rail.items == (on ? [.channels, .inbox, .workspaces, .sessions, .account] : [.workspaces, .sessions, .account]))
-            #expect((shell.rail.button(.channels) != nil) == on && (shell.rail.button(.inbox) != nil) == on)
-            #expect(shell.rail.items.filter { $0 != .account }.allSatisfy { (shell.rail.button($0) as? RailButton)?.word == $0.title }, "a place has no word under it")
-            #expect((shell.rail.button(.account) as? RailButton)?.word == nil, "the account has a word")
-        }
-    }
-
-    /// The rail's Inbox shows Channels with the inbox in a channel's place, and stands chosen; its Channels shows the channel in
-    /// the inbox's place; the sidebar's Inbox row moves the rail too; signed out, both are the welcome on Workspaces. The Inbox
-    /// says the open count on its tile while there is one.
-    @Test func theRailsInboxIsChannelsInboxWithItsCount() throws {
-        let (shell, _, _) = try Self.shell(channels: true)
-        shell.select(.inbox)
-        #expect(shell.rail.selected == .workspaces && !shell.welcome.isHidden, "signed out, the Inbox is not the welcome")
+    /// The Inbox is a place of the side panel's: signed out, showing it leaves the welcome; signed in, it shows in a channel's
+    /// place, its row chosen, and the sidebar's Inbox row, Terminals row and a channel's row each move the place.
+    @Test func theInboxIsThePanelsAndItsRowChoosesIt() throws {
+        let (shell, _, _) = try Self.shell()
+        shell.show(.inbox)
+        #expect(!shell.welcome.isHidden && shell.channels.welcomes && !shell.channels.inboxChosen && shell.currentPlace == nil, "signed out, the Inbox is not the welcome")
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.inbox)
-        #expect(shell.rail.selected == .inbox && shell.section == .channels && shell.channels.inboxChosen && !shell.channels.isHidden)
-        shell.select(.channels)
-        #expect(shell.rail.selected == .channels && !shell.channels.inboxChosen)
+        shell.show(.inbox)
+        #expect(shell.section == .work && shell.channels.inboxChosen && !shell.channels.isHidden && shell.channels.place == .inbox)
+        #expect(shell.channels.sidebar.list.chosen == ChannelsSidebar.inbox)
+        shell.channels.sidebar.onTerminals(false)
+        #expect(!shell.channels.inboxChosen && shell.channels.terminalsChosen && shell.channels.place == .terminals(nil))
         shell.channels.sidebar.onInbox()
-        #expect(shell.rail.selected == .inbox && shell.channels.inboxChosen, "the sidebar's Inbox left the rail on \(shell.rail.selected?.rawValue ?? "nothing")")
-        shell.select(.sessions)
-        #expect(shell.rail.selected == .sessions && shell.channels.isHidden)
-        shell.rail.inboxOpen = 3
-        #expect(shell.rail.inboxBadge == "3")
-        shell.rail.inboxOpen = 0
-        #expect(shell.rail.inboxBadge == nil)
+        #expect(shell.channels.inboxChosen && !shell.channels.terminalsChosen && shell.channels.place == .inbox)
+        shell.show(.account)
+        #expect(shell.section == .account && shell.channels.isHidden && !shell.account.isHidden)
     }
 
     /// Signed in, the store starts and reads the person; signed out while it waits to connect
-    /// again, it stops, its wait ended, and asks nothing more however long it would have waited;
-    /// with the switch off, nothing is held or asked.
+    /// again, it stops, its wait ended, and asks nothing more however long it would have waited.
     @Test func signingInStartsTheStoreAndSigningOutStopsIt() async throws {
-        let (off, offDesk, _) = try Self.shell(channels: false)
-        off.flow.show(AccountPaneTests.someone)
-        #expect(off.sessions == nil && offDesk.requests.withLock { $0 }.isEmpty)
-        let (shell, desk, clock) = try Self.shell(channels: true)
+        let (shell, desk, clock) = try Self.shell()
         shell.flow.show(AccountPaneTests.someone)
         let store = try #require(shell.sessions)
         #expect(shell.channels.store === store && store.connection == .connecting)
@@ -158,6 +142,7 @@ import Testing
         shell.flow.show(AccountPaneTests.someone)
         #expect(shell.sessions === store, "a check that finds the same person makes no store of its own")
         me.answer(try Wire.answer("me", seq: 0))
+        #expect(try #require(await desk.asked.next()).line == Self.threads, "the channel shown was not opened")
         try #require(await desk.opened.next()).writer.finish()
         try await Self.waitToReconnect(clock)
         #expect(store.connection == .reconnecting && clock.sleeping == 1)
@@ -172,12 +157,13 @@ import Testing
     /// Sign In Again holds the channels under the new session: the old store stopped, nothing more
     /// asked of it, and a new one started that asks as the new session.
     @Test func signingInAgainStartsAStoreOnTheNewSession() async throws {
-        let (shell, desk, _) = try Self.shell(channels: true, others: try Desk(Self.signingIn), vault: MemoryVaultOf(Self.held))
+        let (shell, desk, _) = try Self.shell(others: try Desk(Self.signingIn), vault: MemoryVaultOf(Self.held))
         shell.flow.show(AccountPaneTests.someone)
         let old = try #require(shell.sessions)
         let me = try #require(await desk.asked.next())
         #expect(me.line == "GET /v1/me" && me.request.headers["Authorization"] == "Bearer tok-uday")
         me.answer(try Wire.answer("me", seq: 0))
+        #expect(try #require(await desk.asked.next()).line == Self.threads, "the channel shown was not opened")
         _ = try #require(await desk.opened.next())
         try #require(shell.flow.signInAgain { _ in })
         await shell.flow.underWay?.value
@@ -187,7 +173,9 @@ import Testing
         let again = try #require(await desk.asked.next())
         #expect(again.line == "GET /v1/me" && again.request.headers["Authorization"] == "Bearer sess_golden14")
         await Task.yield()
-        #expect(desk.requests.withLock { $0 } == ["GET /v1/me", "OPEN /v1/stream?after=0", "GET /v1/me"] && desk.asked.count == 0)
+        let requests = desk.requests.withLock { $0 }
+        #expect(requests.first == "GET /v1/me" && requests.last == "GET /v1/me" && requests.count == 4 && desk.asked.count == 0, "\(requests)")
+        #expect(Set(requests.dropFirst().dropLast()) == ["OPEN /v1/stream?after=0", Self.threads], "\(requests)")
     }
 
     /// A store the server signed out while the account still stands (who is signed in cannot be
@@ -195,7 +183,7 @@ import Testing
     /// person is read once a sign-in. The threads' place says the sign-in ended and offers Sign In
     /// Again, which signs in again from Account; that new sign-in starts a store on its session.
     @Test func aSignedOutStoreWaitsForANewSignIn() async throws {
-        let (shell, desk, _) = try Self.shell(channels: true, others: try Desk(["passkey-login-start", "passkey-login-finish"]), vault: MemoryVaultOf(Self.held))
+        let (shell, desk, _) = try Self.shell(others: try Desk(["passkey-login-start", "passkey-login-finish"]), vault: MemoryVaultOf(Self.held))
         shell.flow.memory.reached(AccountFlowTests.plane)
         shell.flow.show(AccountPaneTests.someone)
         let old = try #require(shell.sessions)
@@ -205,9 +193,9 @@ import Testing
         let threads = shell.channels.threads
         #expect(threads.body == .failed(.signIn(.ended)) && threads.said == [ThreadsPane.failed] && shell.channels.header?.connection == nil)
         let signIn = try #require(threads.state?.actions.first)
-        #expect(signIn.title == "Sign In Again")
+        #expect(signIn.title == "Sign in again")
         signIn.performClick(nil)
-        #expect(shell.rail.selected == .account)
+        #expect(shell.section == .account)
         await shell.flow.underWay?.value
         let new = try #require(shell.sessions)
         try #require(new !== old, "the new sign-in kept the signed-out store")
@@ -232,11 +220,12 @@ import Testing
     /// The network back ends the wait before the next connection: the person is read again at once,
     /// the clock not moved.
     @Test func theNetworkBackReconnectsAtOnce() async throws {
-        let (shell, desk, clock) = try Self.shell(channels: true)
+        let (shell, desk, clock) = try Self.shell()
         shell.flow.show(AccountPaneTests.someone)
         let store = try #require(shell.sessions)
         let me = try #require(await desk.asked.next())
         me.answer(try Wire.answer("me", seq: 0))
+        #expect(try #require(await desk.asked.next()).line == Self.threads, "the channel shown was not opened")
         try #require(await desk.opened.next()).writer.finish()
         try await Self.waitToReconnect(clock)
         #expect(store.connection == .reconnecting)
@@ -252,8 +241,8 @@ import Testing
         try await bench.launch(channels: [Self.app, other])
         try await bench.answerChannel()
         let rows = bench.view.sidebar.rows
-        #expect(rows.map(\.row) == [ChannelRow(name: "app", unread: true), ChannelRow(name: "web"), .thisMac()])
-        #expect(rows.map(\.id) == [Wire.channel, web, ChannelsSidebar.thisMac])
+        #expect(rows.map(\.row) == [ChannelRow(name: "app", unread: true), ChannelRow(name: "web")])
+        #expect(rows.map(\.id) == [Wire.channel, web] && bench.view.sidebar.section == .channels(bench.store.sidebar()))
         #expect(bench.view.sidebar.list.chosen == Wire.channel && bench.store.openChannel == Wire.channel)
         let drawn = bench.view.draws
         bench.view.sidebar.onChoose(Wire.channel)
@@ -308,15 +297,23 @@ import Testing
         #expect(bench.desk.gets == asked)
     }
 
-    /// This Mac's row opens the This Mac workbench, and the channel shown stays chosen.
-    @Test func thisMacOpensTheWorkbenchAndTheChannelStaysChosen() async throws {
+    /// The Terminals row shows Terminals in the channel's place, this Mac's terminals listed under its name in the channels' place
+    /// and its row chosen, the channel staying chosen behind it; the Inbox's row lists the channels again, and the channel's row
+    /// shows the channel.
+    @Test func terminalsRowShowsTerminalsAndTheChannelStaysChosen() async throws {
         let bench = try Bench()
-        var opened = 0
-        bench.view.onThisMac = { opened += 1 }
         try await bench.launch()
         try await bench.answerChannel()
-        bench.view.sidebar.list.choose(ChannelsSidebar.thisMac)
-        #expect(opened == 1 && bench.view.sidebar.list.chosen == Wire.channel)
+        bench.view.sidebar.list.choose(ChannelsSidebar.terminals)
+        #expect(bench.view.terminalsChosen && bench.view.place == .terminals(nil) && bench.view.chosen == Wire.channel)
+        #expect(bench.view.sidebar.section == .terminals(TerminalsWords.mac, []) && bench.view.sidebar.list.chosen == ChannelsSidebar.terminals && bench.view.sidebar.rows.isEmpty)
+        #expect(!bench.view.terminals.isHidden && bench.view.threads.isHidden && bench.view.pane.isHidden && bench.view.header?.isHidden == true)
+        bench.view.sidebar.list.choose(ChannelsSidebar.inbox)
+        #expect(!bench.view.terminalsChosen && bench.view.inboxChosen && bench.view.place == .inbox && bench.view.terminals.isHidden)
+        #expect(bench.view.sidebar.section == .channels(bench.store.sidebar()) && bench.view.sidebar.list.chosen == ChannelsSidebar.inbox)
+        bench.view.sidebar.list.choose(Wire.channel)
+        #expect(!bench.view.terminalsChosen && !bench.view.inboxChosen && bench.view.place == .channel(Wire.channel, part: .threads, thread: nil) && bench.view.terminals.isHidden)
+        #expect(bench.view.sidebar.section == .channels(bench.store.sidebar()) && bench.view.sidebar.list.chosen == Wire.channel)
     }
 
     /// Skeleton rows until the first are read, then the rows, newest first, the unread one new.
@@ -328,7 +325,7 @@ import Testing
             page["threads"] = [try? Self.row("t-old", "Old", activity: 3), try? Self.row("t-new", "New", activity: 9, seq: 3)].compactMap(\.self)
         }
         #expect(bench.view.threads.skeleton.isHidden && bench.view.threads.said == ["New, new", "Old"])
-        #expect(bench.view.header?.members.members.count == 2 && bench.view.header?.newThread.isEnabled == true)
+        #expect(bench.view.header?.members.members.count == 2 && bench.view.sidebar.compose.isEnabled)
     }
 
     @Test func anEmptyChannelSaysSo() async throws {
@@ -348,7 +345,7 @@ import Testing
         #expect(bench.view.threads.said == [ThreadsPane.failed] && bench.view.threads.skeleton.isHidden)
         #expect(bench.view.header?.members.members == .unknown && bench.view.header?.members.button.title == "", "a count of members never read")
         let again = try #require(state.actions.first)
-        #expect(again.title == "Try Again")
+        #expect(again.title == "Try again")
         again.performClick(nil)
         try await bench.answerChannel()
         #expect(bench.view.threads.said == ["Launch checklist, new"] && bench.view.threads.state == nil)
@@ -363,7 +360,7 @@ import Testing
         await bench.until { bench.store.failed[.me] != nil }
         #expect(bench.view.threads.body == .failed(.unreachable("gone")) && bench.view.threads.said == [ThreadsPane.failed] && bench.view.threads.skeleton.isHidden)
         let again = try #require(bench.view.threads.state?.actions.first)
-        #expect(again.title == "Try Again")
+        #expect(again.title == "Try again")
         again.performClick(nil)
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0))
         try await bench.answerChannel()
@@ -400,7 +397,7 @@ import Testing
         }
         await bench.until { bench.store.me?.channels.isEmpty == true }
         #expect(bench.view.threads.body == .noChannels && bench.view.threads.said == [ThreadsPane.noChannels] && bench.view.header == nil)
-        #expect(bench.view.chosen == nil && bench.view.sidebar.rows.map(\.id) == [ChannelsSidebar.thisMac])
+        #expect(bench.view.chosen == nil && bench.view.sidebar.rows.isEmpty)
     }
 
     /// The channel chosen stays chosen when the store is made again for a new sign-in, and gives way
@@ -434,7 +431,7 @@ import Testing
         #expect(bench.view.ages == nil && !ticking.isValid)
         weak var gone: ChannelsView?
         let orphan = try autoreleasepool {
-            let view = ChannelsView(look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+            let view = ChannelsView(look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try Self.terminals(.light), defaults: Support.defaults())
             view.shown()
             gone = view
             return try #require(view.ages)
@@ -559,16 +556,43 @@ import Testing
         #expect(view.draws.sidebar == before.sidebar + 1 && view.draws.threads == before.threads + 3)
     }
 
-    /// The sidebar's drag edge, and its hairline, are on its trailing side: its left right to left.
+    /// The sidebar's divider and the threads' stand centred on the hairline each column draws down its trailing edge, its left right
+    /// to left, over the rows that run to it, and take the pointer there; neither draws a second line. A nudge drags each column
+    /// within its own width, kept for this person, the thread taking the rest; a reset puts the standard back. The sidebar put away,
+    /// its divider goes with it.
     @Test(arguments: [false, true])
-    func theSidebarsEdgeIsItsTrailingSide(rightToLeft: Bool) throws {
-        let bench = try Bench()
-        let sidebar = bench.view.sidebar
-        sidebar.userInterfaceLayoutDirection = rightToLeft ? .rightToLeft : .leftToRight
-        bench.view.layoutSubtreeIfNeeded()
-        let inside = Double(sidebar.bounds.width) - SidePanel.edge / 2, trailing = rightToLeft ? SidePanel.edge / 2 : inside, leading = rightToLeft ? inside : SidePanel.edge / 2
-        let at = { (x: Double) in sidebar.superview.map { sidebar.convert(NSPoint(x: x, y: SidePanel.header + RowStyle.sidebar.height / 2), to: $0) } ?? .zero }
-        #expect(sidebar.hitTest(at(trailing)) === sidebar && sidebar.hitTest(at(leading)) !== sidebar)
+    func theDividersStandOnTheTrailingEdgesAndDragTheColumns(rightToLeft: Bool) throws {
+        let suite = "ChannelsViewTests.\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let made = ChannelsView(look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(.light), defaults: defaults)
+        let bench = try Bench(width: 1600, view: made), view = bench.view
+        if rightToLeft { view.userInterfaceLayoutDirection = .rightToLeft }
+        view.layoutSubtreeIfNeeded()
+        let sidebar = view.sidebar.frame, threads = view.threads.frame
+        #expect(near(view.sidebarDivider.frame.midX, rightToLeft ? sidebar.minX + 0.5 : sidebar.maxX - 0.5) && near(view.sidebarDivider.frame.width, DividerMeasure.hit))
+        #expect(near(view.sidebarDivider.frame.height, view.bounds.height) && view.sidebarDivider.subviews.first?.isHidden == true)
+        #expect(near(view.threadsDivider.frame.midX, rightToLeft ? threads.minX + 0.5 : threads.maxX - 0.5) && near(view.threadsDivider.frame.minY, threads.minY) && near(view.threadsDivider.frame.height, threads.height))
+        #expect(view.threadsDivider.subviews.first?.isHidden == true && view.threadsDivider.accessibilityLabel() == "Threads width" && view.sidebarDivider.accessibilityLabel() == "Sidebar width")
+        let at = { (divider: PaneDivider) in view.convert(NSPoint(x: divider.frame.midX, y: divider.frame.midY), to: view.superview) }
+        #expect(view.hitTest(at(view.sidebarDivider)) === view.sidebarDivider && view.hitTest(at(view.threadsDivider)) === view.threadsDivider)
+        let width = Double(threads.width)
+        #expect(view.threadsDivider.accessibilityPerformIncrement())
+        view.layoutSubtreeIfNeeded()
+        #expect(near(view.threads.frame.width, width + DividerMeasure.nudge) && view.threadsChosen == width + DividerMeasure.nudge)
+        #expect(defaults.double(forKey: "channels.threads.width") == width + DividerMeasure.nudge && near(view.pane.frame.width, Double(view.bounds.width) - Double(view.sidebar.frame.width) - width - DividerMeasure.nudge))
+        let side = view.sidebar.chosenWidth
+        #expect(view.sidebarDivider.accessibilityPerformDecrement())
+        view.layoutSubtreeIfNeeded()
+        #expect(view.sidebar.chosenWidth == SidePanel.span.nudged(from: side, steps: -1) && near(view.sidebar.frame.width, view.sidebar.chosenWidth))
+        #expect(defaults.double(forKey: ChannelsSidebar.remembered) == view.sidebar.chosenWidth)
+        view.threadsDivider.reset()
+        view.sidebarDivider.reset()
+        view.layoutSubtreeIfNeeded()
+        #expect(view.threadsChosen == ChannelsView.threadsWidth.standard && near(view.threads.frame.width, ChannelsView.threadsWidth.standard) && view.sidebar.chosenWidth == SidePanel.width.standard)
+        #expect(defaults.object(forKey: "channels.threads.width") == nil && defaults.object(forKey: ChannelsSidebar.remembered) == nil)
+        view.toggleSidebar()
+        view.layoutSubtreeIfNeeded()
+        #expect(view.sidebarDivider.isHidden)
     }
 
     /// The store's connection as the header says it: nothing while live, connecting or stopped.
@@ -580,18 +604,18 @@ import Testing
         #expect(ChannelConnection(connection) == said)
     }
 
-    /// The header keeps the connection's room whatever it says: its members and New Thread stand
+    /// The header keeps the connection's room whatever it says: its members and its views' switch stand
     /// where they stood; and a dropped stream says Reconnecting until it is live again.
     @Test func theHeadersControlsStayAsTheConnectionChanges() async throws {
         let bench = try Bench()
         let stream = try await bench.launch()
         try await bench.answerChannel()
         let header = try #require(bench.view.header)
-        let stood = [header.members.button.frame, header.newThread.frame]
+        let parts = try #require(header.parts), stood = [header.members.button.frame, parts.frame]
         stream.writer.finish()
         await bench.until { header.connection == .reconnecting }
         bench.view.layoutSubtreeIfNeeded()
-        #expect(bench.view.header === header && [header.members.button.frame, header.newThread.frame] == stood && header.connection.said == "Reconnecting")
+        #expect(bench.view.header === header && [header.members.button.frame, parts.frame] == stood && header.connection.said == "Reconnecting")
     }
 
     /// Times are said again as of the time it is now.
@@ -613,7 +637,7 @@ import Testing
     /// the sidebar giving way first, and the three always fill the card.
     @Test(arguments: [0.0, 40, 240, 880])
     func theColumnsFillTheCardAndTheThreadsKeepTheirLeast(past: Double) {
-        let width = ChannelsView.least + past, columns = ChannelsView.columns(width, sidebar: SidePanel.width.standard)
+        let width = ChannelsView.least + past, columns = ChannelsView.columns(width, sidebar: SidePanel.width.standard, threads: ChannelsView.threadsWidth.standard)
         #expect(columns.threads >= ChannelsView.threadsWidth.least && columns.sidebar >= 0 && columns.rest >= ThreadPane.least - 0.001)
         #expect(abs(columns.sidebar + columns.threads + columns.rest - width) < 0.001)
         #expect(columns.threads <= ChannelsView.threadsWidth.standard)
@@ -663,7 +687,7 @@ import Testing
             try await bench.answerChannel()
             let header = try #require(bench.view.header), threads = bench.view.threads.frame, thread = bench.view.pane.frame
             #expect(header.frame.minX == threads.minX && header.frame.maxX == thread.maxX && header.frame.maxY == threads.minY, "\(width) pt: the header at \(header.frame)")
-            for control in [header.members.button as NSView, header.newThread, try #require(header.parts)] {
+            for control in [header.members.button as NSView, try #require(header.parts)] {
                 #expect(header.bounds.contains(control.convert(control.bounds, to: header)), "\(width) pt: \(control) leaves the header \(header.bounds)")
             }
             #expect(header.look == look)
@@ -700,30 +724,48 @@ import Testing
         }
     }
 
-    /// The shell, Channels offered or not, signed in by a test with ``AccountPaneTests/someone``:
-    /// the channels' calls reach the desk returned, every other call `others`, or is refused without;
-    /// its store waits on the clock returned.
-    static func shell(channels: Bool, others: Desk? = nil, vault: any TokenVault = OneSession(fde: "uday", lasts: AccountPaneTests.month)) throws -> (ShellApp, StreamDesk, HeldClock) {
-        let desk = StreamDesk(), defaults = ReattachTests.defaults()
-        defaults.set(channels, forKey: ShellApp.channelsKey)
+    /// The shell, signed in by a test with ``AccountPaneTests/someone``: the channels' calls reach the desk returned, the inbox's
+    /// too where `inbox`, every other call `others`, or is refused without; its store waits on the clock returned; its terminals
+    /// stand on `host`, else on a host no one serves.
+    static func shell(
+        others: Desk? = nil, inbox: Bool = false, vault: any TokenVault = OneSession(fde: "uday", lasts: AccountPaneTests.month), defaults: UserDefaults? = nil,
+        host: LocalHost? = nil
+    ) throws -> (ShellApp, StreamDesk, HeldClock) {
+        let desk = StreamDesk()
         let shell = try ShellApp(
-            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in ChannelsOnly(desk: desk, others: others) }, vault: vault, defaults: defaults
+            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in ChannelsOnly(desk: desk, others: others, inbox: inbox) }, vault: vault,
+            defaults: defaults ?? Support.defaults(), host: host ?? Self.noHost()
         )
         let clock = HeldClock()
         shell.makeSessions = { SessionStore(client: $0, sleep: { try await clock.sleep($0) }, uptime: { clock.now }) }
         return (shell, desk, clock)
     }
+
+    /// A host of this Mac's that no one serves and that is never started: a section's terminals that are never listed.
+    static func noHost() -> LocalHost {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-no-host-\(UUID().uuidString.prefix(8))")
+        return LocalHost(binary: nil, address: .unix(path: folder.appending(path: "host.sock").path), log: folder.appending(path: "host.log").path, copies: folder)
+    }
+
+    /// The Terminals place in `look` on `host`, else on a host no one serves, its kept terminals in `defaults`, its home `home`.
+    static func terminals(_ look: Look, host: LocalHost? = nil, defaults: UserDefaults? = nil, home: String = "/Users/uday") throws -> TerminalsView {
+        TerminalsView(
+            host: host ?? noHost(), fonts: try TerminalFonts(directory: LookTests.fonts), look: look, mono: try LabelFont(directory: LookTests.fonts),
+            titleFont: try TitleFont(directory: LookTests.fonts), defaults: defaults ?? Support.defaults(), home: home
+        )
+    }
 }
 
-/// A control plane that hands the channels' calls and stream to the desk a test answers, and
-/// every other call to `others`, or refuses it as unreached without: no other part of the app is
-/// under test.
+/// A control plane that hands the channels' calls and stream to the desk a test answers, the inbox's too where `inbox`, and
+/// every other call to `others`, or refuses it as unreached without: no other part of the app is under test.
 struct ChannelsOnly: Transport {
     let desk: StreamDesk
     var others: Desk?
+    var inbox = false
 
     func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
-        guard request.path == "/v1/me" || ["/v1/channels/", "/v1/threads/"].contains(where: request.path.hasPrefix) else {
+        let channels = request.path == "/v1/me" || ["/v1/channels/", "/v1/threads/"].contains(where: request.path.hasPrefix)
+        guard channels || inbox && request.path.hasPrefix("/v1/inbox") else {
             guard let others else { throw .unreachable("not a channels call") }
             return try await others.send(request)
         }

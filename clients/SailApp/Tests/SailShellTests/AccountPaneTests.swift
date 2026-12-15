@@ -4,7 +4,6 @@ import SailAPI
 @testable import SailControls
 import SailKitTestSupport
 import SailLook
-import SailWorkbench
 @testable import SailShell
 import Synchronization
 import Testing
@@ -173,7 +172,7 @@ func signInExchanges() throws -> [Exchange] {
     /// as `fde`, a chat's reads going to `polls`.
     static func flow(
         remembering fde: String, _ transport: any Transport, polls: any Transport = RecordedServer([]), sheet: Gate? = nil, asked: Gate? = nil,
-        defaults: UserDefaults = ReattachTests.defaults(), lasts: TimeInterval = 3600, now: @escaping @MainActor () -> Date = { Date() },
+        defaults: UserDefaults = Support.defaults(), lasts: TimeInterval = 3600, now: @escaping @MainActor () -> Date = { Date() },
         at reached: ControlPlane = plane
     ) -> AccountFlow {
         SignInMemory(defaults).reached(reached)
@@ -191,36 +190,38 @@ func signInExchanges() throws -> [Exchange] {
         return refused
     }
 
-    /// A chat's readers and every other call are one sign-in: two reads held on the long-poll
-    /// transport and a call that find the session ended together are one hand-over, one check of
-    /// who is signed in; each reader carries the session, and reaches only the long-poll transport.
+    /// A store's readers and every other call are one sign-in: two reads held on the long-poll transport and a call that find the
+    /// session ended together are one hand-over, one check of who is signed in; each reader carries the session, and reaches only
+    /// the long-poll transport.
     @Test func twoHeldReadsAndACallFindingTheSessionEndedAreOneHandOver() async throws {
         let unsigned = try Exchange("refusal-invalid-bearer-token")
-        let projects = Exchange(method: "GET", path: "/v1/projects", status: unsigned.status, body: unsigned.body)
-        let calls = Held(RecordedServer([try Exchange("whoami"), projects]), holding: "whoami", after: 1)
-        let desk = try ChatDesk("chat-items")
+        let me = Exchange(method: "GET", path: "/v1/me", status: unsigned.status, body: unsigned.body)
+        let calls = Held(RecordedServer([try Exchange("whoami"), me]), holding: "whoami", after: 1)
+        let desk = StreamDesk()
         let flow = Self.flow(remembering: "uday", calls, polls: desk)
         await flow.refresh()
         let readers = [try #require(flow.reader()), try #require(flow.reader())], client = try #require(flow.client())
-        let chat = "00000000-0000-7000-8000-000000000005"
-        let reads = readers.map { reader in Task { try await reader.send(.chat(chat, after: 5)) } }
-        await desk.holding(2)
-        desk.signOut()
+        let thread = "00000000-0000-7000-8000-000000000005"
+        let reads = readers.map { reader in Task { try await reader.send(.messages(thread: thread, limit: 50)) } }
+        let held = [try #require(await desk.asked.next()), try #require(await desk.asked.next())]
+        for asked in held {
+            asked.answer(try Wire.answer("refusal-invalid-bearer-token", in: "http", seq: 0))
+        }
         for read in reads {
             await #expect(throws: SailError.signIn(.ended)) { try await read.awaited }
         }
-        try #require(await RunnerTabTests.until { flow.ending != nil }, "the held read handed nothing over")
+        try #require(await Support.until { flow.ending != nil }, "the held read handed nothing over")
         let ending = flow.ending
         await calls.arrived(during: ending)
-        await #expect(throws: SailError.signIn(.ended)) { try await client.send(.projects) }
+        await #expect(throws: SailError.signIn(.ended)) { try await client.send(.me) }
         await withCheckedContinuation { (told: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { told.resume() } }
         #expect(flow.ending == ending, "the call's end asked a check of its own")
         calls.release()
         await ending?.value
         #expect(calls.routes.filter { $0 == "GET /v1/whoami" }.count == 2, "\(calls.routes)")
-        #expect(desk.requests.map(\.route) == Array(repeating: "GET /v1/sessions/\(chat)/chat?after=5", count: 2))
-        #expect(desk.requests.allSatisfy { $0.headers["Authorization"] == "Bearer tok-uday" })
-        #expect(!calls.routes.contains { $0.contains("/chat") })
+        #expect(held.map(\.line) == Array(repeating: "GET /v1/threads/\(thread)/messages?limit=50", count: 2))
+        #expect(held.allSatisfy { $0.request.headers["Authorization"] == "Bearer tok-uday" })
+        #expect(!calls.routes.contains { $0.contains("/messages") })
     }
 
     @Test func aRefusedSignInDuringACheckLeavesTheCheckSignedIn() async throws {
@@ -282,7 +283,7 @@ func signInExchanges() throws -> [Exchange] {
     /// Enrolling signs in at once: two ceremonies, the session kept, the person remembered.
     @Test func enrollingSignsIn() async throws {
         let server = RecordedServer([try Exchange("passkey-register-start"), try Exchange("passkey-register-finish")] + (try signInExchanges()))
-        let defaults = ReattachTests.defaults()
+        let defaults = Support.defaults()
         let flow = Self.flow(remembering: "uday", server, defaults: defaults)
         var signedInByAPerson = false
         flow.onStanding = { signedIn, byAPerson in signedInByAPerson = signedIn != nil && byAPerson }
@@ -296,7 +297,7 @@ func signInExchanges() throws -> [Exchange] {
     /// Continue remembers the control plane only once it answered Sail's health.
     @Test func theAddressIsRememberedOnlyOnceItAnswered() async throws {
         let transport = Held(RecordedServer([try Exchange("health")]), holding: "health")
-        let defaults = ReattachTests.defaults()
+        let defaults = Support.defaults()
         let flow = AccountFlow(account: Account(authenticator: Signs(), vault: OneSession(fde: "uday"), on: .mac, reachWithin: .seconds(Patience.answer)) { _ in transport }, memory: SignInMemory(defaults))
         var reached: ControlPlane?
         flow.reach("sail.example.com") { reached = try? $0.get() }
@@ -305,7 +306,7 @@ func signInExchanges() throws -> [Exchange] {
         transport.release()
         await flow.underWay?.value
         #expect(reached?.description == "https://sail.example.com" && SignInMemory(defaults).plane == reached)
-        let refused = AccountFlow(account: Account(authenticator: Signs(), vault: OneSession(fde: "uday"), on: .mac) { _ in RecordedServer([]) }, memory: SignInMemory(ReattachTests.defaults()))
+        let refused = AccountFlow(account: Account(authenticator: Signs(), vault: OneSession(fde: "uday"), on: .mac) { _ in RecordedServer([]) }, memory: SignInMemory(Support.defaults()))
         refused.reach("sail.example.com") { _ in }
         await refused.underWay?.value
         #expect(refused.memory.plane == nil, "an address that did not answer was remembered")
@@ -315,7 +316,7 @@ func signInExchanges() throws -> [Exchange] {
     /// back to the main actor, after the health call's own check of the stop) is neither remembered
     /// nor said: the action taking it is already stopped when it is taken.
     @Test func anAnswerTakenAfterTheStopIsNeitherRememberedNorSaid() async throws {
-        let defaults = ReattachTests.defaults()
+        let defaults = Support.defaults()
         let flow = AccountFlow(account: Account(authenticator: Signs(), vault: OneSession(fde: "uday"), on: .mac) { _ in RecordedServer([]) }, memory: SignInMemory(defaults))
         let late = Task { () -> Bool in
             var said = false
@@ -333,7 +334,7 @@ func signInExchanges() throws -> [Exchange] {
     /// A sign-in kept in a shape the vault cannot read is gone once read: the check says so, and a
     /// launch that finds it says so too, rather than reading it away unsaid.
     @Test func aSignInTheVaultCannotReadIsSaidByTheReadThatFindsIt() async throws {
-        let defaults = ReattachTests.defaults()
+        let defaults = Support.defaults()
         SignInMemory(defaults).reached(Self.plane)
         for launch in [false, true] {
             let flow = AccountFlow(account: Account(authenticator: Signs(), vault: UnreadableOnce(), on: .mac) { _ in RecordedServer([]) }, memory: SignInMemory(defaults))
@@ -354,7 +355,7 @@ func signInExchanges() throws -> [Exchange] {
     func anEndedSessionEndedOnItsEndOrToday(_ offset: Double) async throws {
         let now = Date(timeIntervalSince1970: 1_795_608_000)
         let vault = MemoryVaultOf(PasskeySession(sessionToken: "tok", fde: "uday", expiresAt: now.addingTimeInterval(offset)))
-        let defaults = ReattachTests.defaults()
+        let defaults = Support.defaults()
         SignInMemory(defaults).reached(Self.plane)
         let server = RecordedServer([try Exchange("refusal-invalid-bearer-token")])
         let flow = AccountFlow(account: Account(authenticator: Signs(), vault: vault, on: .mac) { _ in server }, memory: SignInMemory(defaults), now: { now })
@@ -366,7 +367,7 @@ func signInExchanges() throws -> [Exchange] {
 
     /// A flow at the drive's control plane over `vault`, its sign-in asked of a passkey that waits on `sheet`.
     static func flow(over vault: any TokenVault, _ transport: any Transport, sheet: Gate? = nil, asked: Gate? = nil) -> AccountFlow {
-        let defaults = ReattachTests.defaults()
+        let defaults = Support.defaults()
         SignInMemory(defaults).reached(plane)
         let account = Account(authenticator: Signs(sheet: sheet, asked: asked), vault: vault, on: .mac) { _ in transport }
         return AccountFlow(account: account, memory: SignInMemory(defaults))
@@ -701,11 +702,11 @@ actor Desk: Transport {
     /// At the least window every row's detail is one line.
     @Test func everyRowsDetailIsOneLineAtTheLeastWindow() async throws {
         let desk = try Desk(Self.goldens)
-        let (pane, window) = try await Self.signedIn(desk, width: ShellApp.leastFrame.width - Rail.width)
+        let (pane, window) = try await Self.signedIn(desk, width: ShellApp.least.width - Rail.width)
         defer { window.orderOut(nil) }
         let font = NSFont.interface(.small), line = Double(NSLayoutManager().defaultLineHeight(for: font))
         let rows = try Self.rows(pane)
-        try #require(rows.count == 8, "\(rows.count) rows: \(pane.text)")
+        try #require(rows.count == 7, "\(rows.count) rows: \(pane.text)")
         for row in rows {
             #expect(Double(row.detail.frame.height) < 1.5 * line, "\(row.title.stringValue): \"\(row.detail.stringValue)\" is \(row.detail.frame.height) pt high in \(row.detail.frame.width) pt")
         }
@@ -716,31 +717,31 @@ actor Desk: Transport {
     @Test func noLineExplainsThePage() async throws {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
         defer { window.orderOut(nil) }
-        let framed: [NSView] = [pane.planeFrame, pane.passkeyFrame, pane.keyFrame, pane.workFrame, pane.signOut]
-        let loose = WorkspacesViewTests.found(NSTextField.self, in: pane).filter { label in
+        let framed: [NSView] = [pane.planeFrame, pane.passkeyFrame, pane.keyFrame, pane.signOut]
+        let loose = Support.found(NSTextField.self, in: pane).filter { label in
             !label.isHiddenOrHasHiddenAncestor && !framed.contains { label.isDescendant(of: $0) }
         }
         #expect(Set(loose.map(\.stringValue)) == ["Uday", "uday@example.com"], "the page says \(loose.map(\.stringValue))")
     }
 
-    /// Sign Out, then four groups in order, How you work last as in 4l, and no primary button
-    /// anywhere, a row chosen or not: Sign Out is secondary, with its icon.
+    /// Sign Out, then three groups in order, and no primary button anywhere, a row chosen or not: Sign Out is secondary, with its
+    /// icon.
     @Test(arguments: [Look.light, .dark])
-    func fourGroupsInOrderAndNoPrimary(_ look: Look) async throws {
+    func threeGroupsInOrderAndNoPrimary(_ look: Look) async throws {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens), look: look)
         defer { window.orderOut(nil) }
-        let tops = [pane.signOut, pane.planeFrame, pane.passkeyFrame, pane.keyFrame, pane.workFrame].map { Double($0.frame.minY) }
-        #expect(tops == tops.sorted() && Set(tops).count == 5, "the groups stand at \(tops)")
+        let tops = [pane.signOut, pane.planeFrame, pane.passkeyFrame, pane.keyFrame].map { Double($0.frame.minY) }
+        #expect(tops == tops.sorted() && Set(tops).count == 4, "the groups stand at \(tops)")
         for list in [pane.passkeyList, pane.keyList] {
             for entry in list.entries {
                 guard case let .item(item) = entry, !item.inert else { continue }
                 list.choose(item.id)
                 pane.layoutSubtreeIfNeeded()
-                let primary = WorkspacesViewTests.found(SailButton.self, in: pane).filter { $0.kind == .primary }.map(\.title)
+                let primary = Support.found(SailButton.self, in: pane).filter { $0.kind == .primary }.map(\.title)
                 #expect(primary.isEmpty, "\(item.name) chosen, primary: \(primary)")
             }
         }
-        #expect(pane.signOut.kind == .secondary && pane.signOut.title == "Sign Out" && pane.signOut.icon == .out)
+        #expect(pane.signOut.kind == .secondary && pane.signOut.title == "Sign out" && pane.signOut.icon == .out)
     }
 
     /// The groups are the server's rows: a passkey each, This Mac's tagged; a harness each in the
@@ -753,10 +754,10 @@ actor Desk: Transport {
         #expect(pane.text.contains("Sail for Mac · This Mac · last used 11 November"), "\(pane.text)")
         #expect(pane.text.contains("Claude Code · No key\nClaude Code · API key “home” · not in use"), "\(pane.text)")
         let actions = Self.items(pane.keyList).map { $0.actions.map(\.title) }
-        #expect(actions == [["Add Key"], ["Remove"], ["Replace", "Remove"], ["Add Key"]], "a key not in use offers more than Remove: \(actions)")
+        #expect(actions == [["Add key"], ["Remove"], ["Replace", "Remove"], ["Add key"]], "a key not in use offers more than Remove: \(actions)")
         let first = try #require(pane.keyList.rowView(atRow: 1, makeIfNecessary: true)?.view(atColumn: 0) as? NSView)
-        let offered = WorkspacesViewTests.found(SailButton.self, in: first).filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.title)
-        #expect(offered == ["Add Key"], "the row with no key offers \(offered)")
+        let offered = Support.found(SailButton.self, in: first).filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.title)
+        #expect(offered == ["Add key"], "the row with no key offers \(offered)")
         try await desk.answer("logins-with-a-default")
         pane.load()
         await pane.loading?.value
@@ -1032,7 +1033,7 @@ actor Desk: Transport {
     @Test func addKeyAndReplaceOpenTheStoreAKeySheet() async throws {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
         defer { window.orderOut(nil) }
-        try #require(try Self.item("Claude Code", in: pane.keyList).actions.first { $0.title == "Add Key" }).run()
+        try #require(try Self.item("Claude Code", in: pane.keyList).actions.first { $0.title == "Add key" }).run()
         let added = try #require(pane.loginSheet)
         #expect(added.model.harness == "claude-code" && added.model.title == "Store a Claude Code key" && added.model.name == "work" && window.attachedSheet === added)
         added.withdraw()
@@ -1054,12 +1055,12 @@ actor Desk: Transport {
         await pane.flow.refresh()
         pane.layoutSubtreeIfNeeded()
         let banner = try #require(pane.banner)
-        #expect(banner.tone == .error && banner.action?.title == "Try Again" && banner.superview === pane.planeFrame)
+        #expect(banner.tone == .error && banner.action?.title == "Try again" && banner.superview === pane.planeFrame)
         await pane.flow.refresh()
         #expect(pane.banner === banner, "a check out of reach again made the banner, and its Try Again, again")
         #expect(pane.planeLines == ["Sail cannot reach 127.0.0.1:7979.", "Check that this Mac is on its network."] && banner.action?.busyWord == nil)
         #expect(pane.passkeyFrame.alphaValue == 1 && pane.keyFrame.alphaValue == 1 && Self.names(pane.passkeyList).count == 2)
-        #expect(pane.text.contains("\n127.0.0.1:7979\n") && pane.text.contains("network.\nTry Again\n"), "\(pane.text)")
+        #expect(pane.text.contains("\n127.0.0.1:7979\n") && pane.text.contains("network.\nTry again\n"), "\(pane.text)")
         #expect(pane.email.stringValue.isEmpty && pane.email.frame.height == 0 && near(pane.heading.frame.midY, pane.disc.frame.midY), "with no email the name stands at \(pane.heading.frame) beside the disc at \(pane.disc.frame)")
         try await desk.answer("whoami")
         await desk.hold("GET /v1/whoami")
@@ -1085,10 +1086,10 @@ actor Desk: Transport {
             try list.entries.indices.compactMap { index -> AccountRowView? in
                 let row = try #require(list.rowView(atRow: index, makeIfNecessary: true))
                 row.layoutSubtreeIfNeeded()
-                return WorkspacesViewTests.found(AccountRowView.self, in: row).first
+                return Support.found(AccountRowView.self, in: row).first
             }
         }
-        return [pane.planeRow] + listed + [pane.workRow]
+        return [pane.planeRow] + listed
     }
 
     /// Every group's tile, and the words after it, stand on one line at the frame's leading inset,
@@ -1105,7 +1106,7 @@ actor Desk: Transport {
         if rightToLeft { Self.direct(pane) }
         pane.show()
         let rows = try Self.rows(pane)
-        try #require(rows.count == 8, "\(pane.text)")
+        try #require(rows.count == 7, "\(pane.text)")
         let frame = pane.planeFrame.convert(pane.planeFrame.bounds, to: pane), inset = 1 + RowStyle.list.leading
         let edge = rightToLeft ? Double(frame.maxX) - inset : Double(frame.minX) + inset
         let tiles = rows.map { row in row.convert(row.tileBox, to: pane) }.map { Double(rightToLeft ? $0.maxX : $0.minX) }
@@ -1114,7 +1115,7 @@ actor Desk: Transport {
         let banner = try #require(pane.banner), box = banner.convert(banner.bounds, to: pane)
         let bannerStart = Double(rightToLeft ? box.maxX : box.minX)
         #expect(abs(bannerStart - words) < 0.5, "the banner starts at \(bannerStart), the rows' words at \(words)")
-        let refusal = try #require(WorkspacesViewTests.found(NSTextField.self, in: pane.passkeyList).first { $0.stringValue.contains("You are signed in with this passkey.") })
+        let refusal = try #require(Support.found(NSTextField.self, in: pane.passkeyList).first { $0.stringValue.contains("You are signed in with this passkey.") })
         let field = refusal.convert(refusal.bounds, to: pane)
         let style = try #require(refusal.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         let said = rightToLeft ? Double(field.maxX) - 2 + Double(style.tailIndent) : Double(field.minX) + 2 + Double(style.firstLineHeadIndent)
@@ -1129,7 +1130,7 @@ actor Desk: Transport {
         defer { window.orderOut(nil) }
         #expect(soon.ending?.soon == true && soon.ending?.said == "Signed in · 2 days left" && !soon.signInAgain.isHidden)
         let ink = soon.planeRow.detail.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-        #expect(ink == NSColor(Tint(soon.look.warning)) && soon.signInAgain.kind == .secondary)
+        #expect(ink == NSColor(soon.look.text) && soon.signInAgain.kind == .secondary)
         let before = soon.flow.standing?.until, listed = await desk.asked.filter { $0 == "GET /v1/passkeys" }.count
         var landing: [Bool] = []
         soon.flow.onStanding = { _, byAPerson in landing.append(byAPerson) }
@@ -1138,7 +1139,7 @@ actor Desk: Transport {
         await soon.loading?.value
         let asked = await desk.asked
         #expect(soon.flow.standing?.until != before && soon.flow.standing != nil && asked.contains("POST /v1/auth/login/finish"))
-        #expect(landing == [false], "Sign In Again was shown as a person's sign-in, which leaves for Workspaces: \(landing)")
+        #expect(landing == [false], "Sign In Again was shown as a person's sign-in, which lands the window again: \(landing)")
         #expect(asked.filter { $0 == "GET /v1/passkeys" }.count == listed + 1, "the groups were not asked again after Sign In Again")
         let (later, other) = try await Self.signedIn(try Desk(Self.goldens))
         defer { other.orderOut(nil) }
@@ -1158,27 +1159,6 @@ actor Desk: Transport {
         await pane.loading?.value
         let asked = await desk.asked
         #expect(asked.filter { $0 == "GET /v1/passkeys" }.count == listed + 1 && !pane.planeLines.isEmpty, "asked \(asked), said \(pane.planeLines)")
-    }
-
-    /// A key stored from the Account view is the one New Session starts with, as one stored from
-    /// the New Session panel is: the person's starts take it as the harness's way in.
-    @Test func aKeyStoredHereIsTheOneNewSessionStartsWith() async throws {
-        let desk = try Desk(Self.goldens)
-        let shell = try ShellApp(
-            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in desk }, vault: OneSession(fde: "uday", lasts: Self.month),
-            defaults: ReattachTests.defaults()
-        )
-        defer { shell.window.orderOut(nil) }
-        shell.flow.show(Self.someone)
-        let client = try #require(shell.flow.client())
-        var model = try LoginSheetTests.model()
-        model.typed(holdsSomething: true)
-        _ = model.store(LoginSheetTests.pasted, clipboard: StoreLogin.Clipboard(count: 1, text: nil))
-        model.answered(try LoginSheetTests.answer("login-stored"), clipboard: 1)
-        #expect(shell.workspaces.memory.ways.isEmpty)
-        shell.account.stored(model, by: client)
-        await shell.account.acting?.value
-        #expect(shell.workspaces.memory.ways == ["claude-code": .key], "New Session does not start with the key stored here: \(shell.workspaces.memory)")
     }
 
     /// Sign Out signs out at once and asks nothing, as one action of the flow's; the menu item
@@ -1204,14 +1184,14 @@ actor Desk: Transport {
             _ = try await Self.removed("Sail for Mac", in: pane)
             pane.layoutSubtreeIfNeeded()
             #expect(pane.refusals.count == 1, "\(width) pt: no refusal under a row")
-            faults += WorkspacesReachTests.outOfReach(in: pane).map { "\(width) pt: \($0)" }
+            faults += FilesReach.outOfReach(in: pane).map { "\(width) pt: \($0)" }
             window.orderOut(nil)
             let desk = try Desk(Self.goldens.filter { $0 != "whoami" })
             let long = try Self.pane(remembering: String(repeating: "k", count: 63), desk, lasts: Self.month)
             let longWindow = Self.shown(long, width: width)
             await long.flow.refresh()
             await long.loading?.value
-            faults += WorkspacesReachTests.outOfReach(in: long).map { "\(width) pt, long and out of reach: \($0)" }
+            faults += FilesReach.outOfReach(in: long).map { "\(width) pt, long and out of reach: \($0)" }
             longWindow.orderOut(nil)
         }
         #expect(faults.isEmpty, "\(faults.count) faults: \(faults.prefix(20).joined(separator: "\n"))")
@@ -1228,11 +1208,11 @@ actor Desk: Transport {
             let row = try #require(pane.keyList.rowView(atRow: index, makeIfNecessary: true) as? SailRowView)
             row.hovered = true
             row.layoutSubtreeIfNeeded()
-            return WorkspacesViewTests.found(SailButton.self, in: row).filter { !$0.isHiddenOrHasHiddenAncestor && !$0.title.isEmpty }.map(\.title)
+            return Support.found(SailButton.self, in: row).filter { !$0.isHiddenOrHasHiddenAncestor && !$0.title.isEmpty }.map(\.title)
         }
         try #require(try shown("Codex CLI").contains("Replace"), "a hovered row with a key does not show Replace")
         let offered = try shown("Claude Code")
-        #expect(offered == ["Add Key"], "hovered, the row with no key shows \(offered)")
+        #expect(offered == ["Add key"], "hovered, the row with no key shows \(offered)")
     }
 
     /// A row's words are no text to select, so the pointer over them stays the arrow and a click
@@ -1241,7 +1221,7 @@ actor Desk: Transport {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
         defer { window.orderOut(nil) }
         let rows = try Self.rows(pane)
-        try #require(rows.count == 8, "\(pane.text)")
+        try #require(rows.count == 7, "\(pane.text)")
         for row in rows {
             #expect(!row.title.isSelectable && !row.detail.isSelectable, "\(row.title.stringValue)'s words can be selected")
         }
@@ -1321,7 +1301,7 @@ actor Desk: Transport {
     @Test(arguments: ["connected", "ends soon", "ended"], [false, true])
     func atTheLeastWindowEveryRowIsReadWhole(_ state: String, _ rightToLeft: Bool) async throws {
         let host = try ControlPlane(address: "https://sail.standardapplied.com")
-        let width = Double(ShellApp.leastFrame.width) - Rail.width, lasts = state == "ends soon" ? 2 * 86_400 + 600 : Self.month
+        let width = Double(ShellApp.least.width) - Rail.width, lasts = state == "ends soon" ? 2 * 86_400 + 600 : Self.month
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens), lasts: lasts, at: host)
         defer { window.orderOut(nil) }
         if state == "ended" {
@@ -1330,13 +1310,13 @@ actor Desk: Transport {
         }
         if rightToLeft { Self.direct(pane) }
         pane.show()
-        window.setContentSize(NSSize(width: width, height: Double(ShellApp.leastFrame.height)))
+        window.setContentSize(NSSize(width: width, height: Double(ShellApp.least.height)))
         let rows = try Self.rows(pane)
-        try #require(rows.count == 8 && pane.ending?.soon == (state != "connected") && !pane.signInAgain.isHidden == (state != "connected"), "\(pane.text)")
+        try #require(rows.count == 7 && pane.ending?.soon == (state != "connected") && !pane.signInAgain.isHidden == (state != "connected"), "\(pane.text)")
         #expect(pane.planeRow.title.stringValue == "sail.standardapplied.com" && pane.planeRow.detail.stringValue == pane.ending?.said)
         let cut = rows.flatMap(Self.cut)
         #expect(cut.isEmpty, "cut short: \(cut)")
-        for (row, group) in zip(rows, [pane.planeFrame] + [ListFrame](repeating: pane.passkeyFrame, count: 2) + [ListFrame](repeating: pane.keyFrame, count: 4) + [pane.workFrame]) {
+        for (row, group) in zip(rows, [pane.planeFrame] + [ListFrame](repeating: pane.passkeyFrame, count: 2) + [ListFrame](repeating: pane.keyFrame, count: 4)) {
             let box = row.convert(row.bounds, to: group)
             #expect(group.bounds.contains(box), "\(row.title.stringValue) at \(box) runs out of its group's \(group.bounds)")
             let tile = row.tileBox, title = row.title.frame, detail = row.detail.frame
@@ -1344,7 +1324,7 @@ actor Desk: Transport {
             #expect(far, "\(row.title.stringValue)'s words at \(title) and \(detail), its tile at \(tile) in \(row.bounds)")
             #expect(row.offered.map { $0.userInterfaceLayoutDirection == row.userInterfaceLayoutDirection } != false, "\(row.title.stringValue)'s own button is drawn in the other direction")
         }
-        var faults = WorkspacesReachTests.outOfReach(in: pane)
+        var faults = FilesReach.outOfReach(in: pane)
         window.setContentSize(NSSize(width: width, height: 1600))
         pane.layoutSubtreeIfNeeded()
         for list in [pane.passkeyList, pane.keyList] {
@@ -1352,7 +1332,7 @@ actor Desk: Transport {
                 guard case .item = list.entries[index] else { continue }
                 let row = try #require(list.rowView(atRow: index, makeIfNecessary: true) as? SailRowView)
                 row.hovered = true
-                faults += WorkspacesReachTests.outOfReach(in: pane).map { "row \(index) hovered: \($0)" }
+                faults += FilesReach.outOfReach(in: pane).map { "row \(index) hovered: \($0)" }
                 row.hovered = false
             }
         }
@@ -1369,7 +1349,7 @@ actor Desk: Transport {
         #expect(question.look == .dark, "the question kept the light look")
         question.withdraw()
         await pane.acting?.value
-        try #require(try Self.item("Claude Code", in: pane.keyList).actions.first { $0.title == "Add Key" }).run()
+        try #require(try Self.item("Claude Code", in: pane.keyList).actions.first { $0.title == "Add key" }).run()
         let sheet = try #require(pane.loginSheet)
         pane.look = .light
         #expect(sheet.look == .light, "the Store a Key sheet kept the dark look")

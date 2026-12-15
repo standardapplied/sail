@@ -254,30 +254,27 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
     /// The signed-in client speaks with the session the vault holds for that control plane, to
     /// that control plane; with none held there is no client.
     @Test func theSignedInClientCarriesTheSessionTheVaultHolds() async throws {
-        let (account, server) = try makeAccount([Exchange("workspaces")], vault: MemoryVault().holding(held, at: plane()))
+        let (account, server) = try makeAccount([Exchange("whoami")], vault: MemoryVault().holding(held, at: plane()))
         let client = try #require(try account.client(at: plane()))
-        _ = try await client.send(.workspaces(project: "harbor"))
+        _ = try await client.send(.whoami)
         #expect(await server.requests.first?.headers["Authorization"] == "Bearer sess_golden14")
         let (other, _) = try makeAccount([])
         #expect(try other.client(at: plane()) == nil)
     }
 
-    /// A chat's reader speaks with the same session and tells the same `ended`, on the long-poll
-    /// transport alone: a held read that finds the session ended is the ended sign-in, told once,
-    /// and no other call's transport is asked. With no session held there is no reader.
-    @Test(.timeLimit(.minutes(1))) func aChatsReaderCarriesTheSessionOnTheLongPollTransport() async throws {
-        let calls = RecordedServer([])
-        let desk = try ChatDesk("chat-items")
+    /// A reader speaks with the same session and tells the same `ended`, on the long-poll transport
+    /// alone: a read that finds the session ended is the ended sign-in, told once, and no other
+    /// call's transport is asked. With no session held there is no reader.
+    @Test func aReaderCarriesTheSessionOnTheLongPollTransport() async throws {
+        let calls = RecordedServer([]), reads = RecordedServer([try Exchange("refusal-missing-bearer-token")])
         let account = Account(
-            authenticator: ToldPasskey(), vault: try MemoryVault().holding(held, at: plane()), on: .mac, connect: { _ in calls }, longPoll: { _ in desk }
+            authenticator: ToldPasskey(), vault: try MemoryVault().holding(held, at: plane()), on: .mac, connect: { _ in calls }, longPoll: { _ in reads }
         )
         let told = Told()
         let reader = try #require(try account.reader(at: plane()) { told.tell() })
-        let read = Task { try await reader.send(.chat(fifthChat, after: 5)) }
-        await desk.holding(1)
-        desk.signOut()
-        await #expect(throws: SailError.signIn(.ended)) { try await read.awaited }
-        #expect(told.count == 1 && desk.requests.first?.headers["Authorization"] == "Bearer sess_golden14")
+        await #expect(throws: SailError.signIn(.ended)) { try await reader.send(.whoami) }
+        let read = await reads.requests
+        #expect(told.count == 1 && read.count == 1 && read.first?.headers["Authorization"] == "Bearer sess_golden14")
         #expect(await calls.requests.isEmpty)
         let (none, _) = try makeAccount([])
         #expect(try none.reader(at: plane()) == nil)

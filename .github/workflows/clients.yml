@@ -12,9 +12,6 @@ on:
       full-drive:
         type: boolean
         default: false
-      include-ios:
-        type: boolean
-        default: false
     outputs:
       app-artifact:
         value: ${{ jobs.app.outputs.artifact }}
@@ -32,13 +29,9 @@ on:
         type: boolean
         default: false
       full-drive:
-        description: Run the full drive (including workspaces and timing figures) and shipped-app notarization check
+        description: Run the full drive (including the kit sheet both ways and gated timing figures) and shipped-app notarization check
         type: boolean
         default: true
-      include-ios:
-        description: Also run the parked iOS lanes (SailKit on iOS and SailPhone on iOS)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -408,224 +401,20 @@ jobs:
           if-no-files-found: ignore
           path: ${{ runner.temp }}/reports
 
-  # The kit as the iOS app takes it: every target built for a device and tested on the simulator,
-  # through the scheme xcodebuild makes of the package. The pinned xcframework's simulator slice is
-  # arm64 alone, so the simulator builds arm64 alone. The simulator is the newest iPhone of the
-  # newest iOS runtime the image holds, asked of simctl, so a device the image renames breaks
-  # nothing. It is booted first, before both builds, which take minutes: the first bundle tested
-  # within about 1 to 3 minutes of a simulator's first boot ran up to 50 times slower (4.4 to 167 s
-  # against 3.3 s warm). Every portable suite runs, the exhaustive ones after the rest, as
-  # scripts/suites says and with the suites it names, over the one build; the fixtures prove the
-  # xcframework's simulator slice of libghostty-vt fixture by fixture. It reads the kit alone, so
-  # it runs on the kit's changes (ci/changes' kit), never on the app's or the Java modules'.
-  # Parked while the desktop model pivot is under way: runs only when explicitly requested via
-  # workflow_dispatch or nightly with include-ios=true.
-  sailkit-ios:
-    name: SailKit on iOS
-    needs: changes
-    if: ${{ inputs.include-ios && !inputs.release }}
-    runs-on: macos-15
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: clients/SailKit
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
-
-      - name: The iPhone simulator
-        run: |
-          echo "Runner image: $ImageOS $ImageVersion, $(sysctl -n hw.ncpu) cores, $(sysctl -n hw.memsize) bytes"
-          xcodebuild -version
-          chosen=$(xcrun simctl list devices available -j | jq -r '
-            [.devices | to_entries[]
-              | select(.key | test("SimRuntime\\.iOS-[0-9]+"))
-              | (.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)) as $runtime
-              | .value[] | select(.name | test("^iPhone [0-9]+$"))
-              | {runtime: $runtime, number: (.name | ltrimstr("iPhone ") | tonumber), name, udid}]
-            | sort_by(.runtime, .number) | last | select(. != null) | "\(.udid) \(.name) iOS \(.runtime | map(tostring) | join("."))"')
-          [[ -n $chosen ]] || { echo "::error::this image holds no available iPhone simulator"; xcrun simctl list devices available; exit 1; }
-          echo "Simulator: ${chosen#* }"
-          echo "SIMULATOR=${chosen%% *}" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "${chosen%% *}" -b
-          echo "SIMULATOR_BOOTED=$(date +%s)" >> "$GITHUB_ENV"
-
-      - name: Keep SwiftPM's downloads
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-ios-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
-
-      - name: Resolve the packages, in three tries at most
-        uses: ./.github/actions/swift-packages
-        with:
-          package: clients/SailKit
-          scheme: SailKit-Package
-
-      - name: Build for an iOS device
-        run: |
-          xcodebuild build -scheme SailKit-Package -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
-
-      - name: Build for the iOS simulator
-        run: |
-          xcodebuild build-for-testing -scheme SailKit-Package -destination "id=$SIMULATOR" \
-            -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
-
-      - name: Test on the iOS simulator
-        run: |
-          set -o pipefail
-          echo "The simulator booted $(( $(date +%s) - SIMULATOR_BOOTED )) s ago"
-          exhaustive=$(scripts/suites names | tr . /)
-          skip=()
-          only=()
-          for suite in $exhaustive; do
-            skip+=("-skip-testing:$suite")
-            only+=("-only-testing:$suite")
-          done
-          suites() {
-            xcodebuild test-without-building -scheme SailKit-Package -destination "id=$SIMULATOR" \
-              -derivedDataPath "$RUNNER_TEMP/derived" -resultBundlePath "$RUNNER_TEMP/ios-$1.xcresult" \
-              ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "${@:2}" | tee "$RUNNER_TEMP/ios-$1.log"
-          }
-          suites rest "${skip[@]}"
-          suites exhaustive "${only[@]}"
-          for suite in $exhaustive; do
-            grep -qF "Suite ${suite#*/} started." "$RUNNER_TEMP/ios-exhaustive.log" ||
-              { echo "::error::scripts/suites names $suite, and no such suite ran"; exit 1; }
-          done
-          for run in rest exhaustive; do
-            grep -oE 'Test run with [0-9]+ tests? in [0-9]+ suites?' "$RUNNER_TEMP/ios-$run.log" |
-              awk -v run="$run" '{ tests += $4; suites += $7 } END { print run ": " tests " tests in " suites " suites" }'
-          done
-
-      - name: Leave the test results
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sailkit-ios-results
-          if-no-files-found: ignore
-          retention-days: 7
-          path: ${{ runner.temp }}/ios-*.xcresult
-
-  # The iOS app: built for a device, its touch kit tested on the simulator, then the drive, which is
-  # the app's own shell run in the simulator against the kit's recorded control plane: every
-  # scenario a step with its checks, every screen a frame in both looks, uploaded. No Xcode project:
-  # xcodebuild builds the package's executables and ci/bundle lays the .app out, unsigned, which a
-  # simulator runs as it is. The simulator is chosen and booted first, as the kit's iOS lane does
-  # and for its reason. It reads the iOS app, the kit, the fonts it bundles and the Mac's terminal
-  # goldens, which its own terminal is held to on the simulator, so it runs when
-  # one of them, this workflow, its swift-packages action or ci/changes changed (the phone output): never for the server alone.
-  # Parked while the desktop model pivot is under way: runs only when explicitly requested via
-  # workflow_dispatch or nightly with include-ios=true.
-  sailphone-ios:
-    name: SailPhone on iOS
-    needs: changes
-    if: ${{ inputs.include-ios && !inputs.release }}
-    runs-on: macos-15
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: clients/SailPhone
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - name: Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
-
-      - name: The iPhone simulator
-        run: |
-          chosen=$(xcrun simctl list devices available -j | jq -r '
-            [.devices | to_entries[]
-              | select(.key | test("SimRuntime\\.iOS-[0-9]+"))
-              | (.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)) as $runtime
-              | .value[] | select(.name | test("^iPhone [0-9]+$"))
-              | {runtime: $runtime, number: (.name | ltrimstr("iPhone ") | tonumber), name, udid}]
-            | sort_by(.runtime, .number) | last | select(. != null) | "\(.udid) \(.name) iOS \(.runtime | map(tostring) | join("."))"')
-          [[ -n $chosen ]] || { echo "::error::this image holds no available iPhone simulator"; xcrun simctl list devices available; exit 1; }
-          echo "Simulator: ${chosen#* }"
-          echo "SIMULATOR=${chosen%% *}" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "${chosen%% *}" -b
-
-      - name: Keep SwiftPM's downloads
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-ios-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
-
-      - name: Resolve the packages, in three tries at most
-        uses: ./.github/actions/swift-packages
-        with:
-          package: clients/SailPhone
-          scheme: SailPhone
-
-      - name: Build for an iOS device
-        run: |
-          xcodebuild build -scheme SailPhone -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
-
-      - name: Test the touch kit on the simulator
-        run: |
-          set -o pipefail
-          TEST_RUNNER_SAIL_FRAMES_OUT="$RUNNER_TEMP/terminal-frames" \
-          xcodebuild test -scheme SailPhone-Package -destination "id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/derived" \
-            -resultBundlePath "$RUNNER_TEMP/sailphone.xcresult" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/sailphone-tests.log"
-          grep -oE 'Test run with [0-9]+ tests? in [0-9]+ suites? passed' "$RUNNER_TEMP/sailphone-tests.log"
-
-      - name: Drive the app on the simulator
-        if: success() || failure()
-        run: |
-          ci/bundle SailPhoneDrive "$RUNNER_TEMP/SailPhoneDrive.app" "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator"
-          ci/drive "$SIMULATOR" "$RUNNER_TEMP/SailPhoneDrive.app" "$RUNNER_TEMP/frames"
-
-      - name: Bundle the app as it ships
-        run: ci/bundle SailPhone "$RUNNER_TEMP/Sail.app" "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator"
-
-      - name: Leave the frames
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sailphone-frames-${{ github.event.pull_request.head.sha || github.sha }}
-          if-no-files-found: ignore
-          retention-days: 14
-          path: ${{ runner.temp }}/frames
-
-      - name: Leave the terminal's pictures, as the simulator drew each fixture
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sailphone-terminal-${{ github.event.pull_request.head.sha || github.sha }}
-          if-no-files-found: ignore
-          retention-days: 14
-          path: ${{ runner.temp }}/terminal-frames
-
-      - name: Leave the test results
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sailphone-ios-results
-          if-no-files-found: ignore
-          retention-days: 7
-          path: ${{ runner.temp }}/sailphone.xcresult
-
   # Whether this change can affect the client lanes, as ci/changes decides it for this workflow and
   # CI: clients/ (SailApp's one dependency is ../SailKit by path), this workflow, the action that
   # resolves the packages, that script, and
   # what the darwin sail the macOS lanes test against and bundle is built from (the build files and
   # the Java modules' main sources); the macOS lanes', as its mac output: the first four
   # alone in a pull request, which waits for no Mac on the server's account (SailKit on Linux holds
-  # the wire there), and all of it on a push, so a server change is driven against the app on main; the iOS lane's, as its kit output: SailKit, this workflow, that action and
-  # that script alone; the iOS app's, as its phone output: those and SailPhone, the fonts and the terminal's goldens. A job skipped by `if:` reports success, unlike a workflow-level path filter,
+  # the wire there), and all of it on a push, so a server change is driven against the app on main. A job skipped by `if:` reports success, unlike a workflow-level path filter,
   # so a required check is not left waiting. An unknown base (a new branch, a forced push), an
   # empty change and a dispatch run the lanes.
   #
   # It also says whether the owner's VM already proved a pull request's head commit, as its proved
   # output: the clients lane runs the whole client proof in a throwaway VM on the owner's Mac and
   # posts it on the commit as the status clients/vm-proof, and a pull request that carries it skips
-  # the hosted Mac jobs the proof covers (SailKit on macOS, the suites, the drive); its ios output
-  # says the proof ran the iOS lanes too, which then skip as well. The darwin sail and the shipped
+  # the hosted Mac jobs the proof covers (SailKit on macOS, the suites, the drive). The darwin sail and the shipped
   # app, which bundles it and is signed and notarized here alone, run all the same. A push, a
   # dispatch and a release are never proved, so every hosted job runs on main and at a release.
   changes:
@@ -644,8 +433,6 @@ jobs:
       run-mac: ${{ steps.policy.outputs.run-mac }}
       full-drive: ${{ steps.policy.outputs.full-drive }}
       run-shipped: ${{ steps.policy.outputs.run-shipped }}
-      kit: ${{ steps.diff.outputs.kit }}
-      phone: ${{ steps.diff.outputs.phone }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -798,19 +585,15 @@ jobs:
             ${{ runner.temp }}/frames
             ${{ runner.temp }}/test-logs
 
-  # The drive, in two parts that run beside each other, each on a Mac of its own: the workspaces run
-  # alone (544 s of the 825 s the whole drive's runs took on main's run 47928562082) and every other
-  # run (first, second, third, shots, sessions, kit and kit-rtl: 281 s there; fourth, fifth and
-  # channels came after, fourth and fifth staged as third is). ci/drive takes the runs it
-  # is told (SAIL_DRIVE_RUNS) in its own order, and starts each from none of the app's settings
-  # but the second's, which stands on the first's and so is in the same part; the workspaces and
-  # sessions runs, and channels, answer from the goldens and start with no host, so none stands on another. A
-  # part saves this account's settings and puts them back, as the whole drive did. It bundles this
-  # commit's darwin sail, so it waits for `host`; a release does not drive.
-  # On pushes to main, runs a single fast smoke drive (first, second, third, fourth, fifth,
-  # shots, sessions, channels) without the 9-minute workspaces run and its f-budgets/p-figures timing gates.
-  # On nightly and full-drive dispatches, runs both full parts (workspaces + other-runs including
-  # kit and kit-rtl). A release does not drive.
+  # The drive, one part on a Mac of its own. ci/drive takes the runs it is told (SAIL_DRIVE_RUNS) in
+  # its own order, and starts each from none of the app's settings but terminals-relaunched's, which
+  # stands on what terminals left and so is in the same part; channels, kit and kit-rtl answer from
+  # the goldens. The part saves this account's settings and puts them back. It bundles this commit's
+  # darwin sail, so it waits for `host`; a release does not drive.
+  # On pushes to main, a smoke drive: this Mac's terminals, their relaunch, another copy's host held,
+  # used and handed over, and the channels, its wall-clock budgets said, not gated. On nightly and
+  # full-drive dispatches, the full drive: those runs and the kit sheet left to right and right to
+  # left (kit, kit-rtl), its budgets gated.
   drive:
     name: SailApp drive (${{ matrix.part }})
     needs: [changes, host]
@@ -820,7 +603,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.full-drive == 'true' && '[{"part":"workspaces","runs":"workspaces","refusal":false},{"part":"other-runs","runs":"first second third fourth fifth shots sessions channels kit kit-rtl","refusal":true}]' || '[{"part":"smoke","runs":"first second third fourth fifth shots sessions channels","refusal":true}]') }}
+        include: ${{ fromJSON(needs.changes.outputs.full-drive == 'true' && '[{"part":"full","runs":"terminals terminals-relaunched host-held host-used host-handed channels kit kit-rtl"}]' || '[{"part":"smoke","runs":"terminals terminals-relaunched host-held host-used host-handed channels"}]') }}
     defaults:
       run:
         working-directory: clients/SailApp
@@ -942,10 +725,8 @@ jobs:
           if pgrep -U "$UID" -fx 'tail -f /dev/null'; then echo "the drive left its attach feeder running" >&2; exit 1; fi
 
       # A second ci/drive on this account must start: get past its start-up checks (the account's Sail
-      # hosts and settings) to its first mktemp, which a stand-in ends with 3. One part holds this
-      # check, so the whole drive makes it once.
+      # hosts and settings) to its first mktemp, which a stand-in ends with 3.
       - name: A second drive on this account starts
-        if: ${{ matrix.refusal }}
         run: |
           stand_in=$(mktemp -d)
           printf '#!/bin/sh\nexit 3\n' > "$stand_in/mktemp"

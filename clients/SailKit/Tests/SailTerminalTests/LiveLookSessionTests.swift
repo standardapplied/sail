@@ -39,13 +39,13 @@ import Testing
         try await watch.text("ready")
         try await watched.until("took the prologue") { watched.seen.contains(.writerChanged("ada", yours: false)) }
 
-        try observer.setPalette(.light)
+        try observer.setPalette(.paper)
         observer.send(KeyInput(key: .o, text: "o"))
         #expect(try await Self.input(seen) == Array("o".utf8), "the observer's look is not told")
         try writer.setPalette(.dark)
         writer.send(KeyInput(key: .w, text: "w"))
         #expect(try await Self.input(peer) == Array("w".utf8), "the writer's look is unchanged: nothing new to tell")
-        try writer.setPalette(.light)
+        try writer.setPalette(.paper)
         #expect(try await Self.input(peer) == Self.light, "the writer's look reaches the program")
 
         try writer.setPalette(.dark)
@@ -62,7 +62,7 @@ import Testing
         let (_, session, peer, watch) = try await attachedLocally()
         try peer.send(output("ready"))
         try await watch.text("ready")
-        try session.setPalette(.light)
+        try session.setPalette(.paper)
         session.send(KeyInput(key: .k, text: "k"))
         #expect(try await Self.input(peer) == Array("k".utf8), "the first input is the key, no report before it")
         session.close()
@@ -77,7 +77,7 @@ import Testing
         try peer.send(output("ready"))
         try await watch.text("ready")
         peer.close()
-        try session.setPalette(.light)
+        try session.setPalette(.paper)
         let again = try await host.accept()
         try await again.welcome()
         #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false), "a reconnect never takes the keyboard from another live client")
@@ -99,7 +99,7 @@ import Testing
         let timers = ManualTimers()
         let host = try FakeHost()
         let create = SessionCreate(session: "work", command: [], workingDirectory: "/tmp", project: "", room: "", size: TerminalSize(columns: 80, rows: 24))
-        let screen = try Screen(size: GridSize(columns: 80, rows: 24), scrollbackBytes: 1 << 20, palette: .light, now: { hands.now })
+        let screen = try Screen(size: GridSize(columns: 80, rows: 24), scrollbackBytes: 1 << 20, palette: .paper, now: { hands.now })
         let session = TerminalSession(
             open: create, door: .local(host.address), screen: screen, timeout: Patience.answer, stableAfter: .zero, sleep: Naps().sleep, after: timers.after
         )
@@ -148,7 +148,7 @@ import Testing
             _ = await tell.next()
         }
         #expect(try screen.text().contains("ready-for-the-flood"), "the asker's output is held")
-        for palette in [Palette.light, .dark, .light, .light] {
+        for palette in [Palette.paper, .dark, .paper, .paper] {
             try session.setPalette(palette)
         }
         expected += 4

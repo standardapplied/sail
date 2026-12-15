@@ -4,7 +4,6 @@ import SailFiles
 @testable import SailTerminal
 import SailTerminalWire
 import SailVT
-import SailWorkbench
 @testable import sail_term_probe
 import Synchronization
 import Testing

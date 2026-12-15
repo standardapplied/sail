@@ -1,7 +1,6 @@
 import Foundation
 @testable import sail_term_probe
 import Testing
-#if LOCAL_HOST
 import SailKitTestSupport
 import SailTerminal
 import Synchronization
@@ -40,16 +39,3 @@ import Synchronization
         await #expect(throws: CancellationError.self) { try await start.value }
     }
 }
-#else
-/// An iOS build of the probe has no local mode: `--local` is refused by name as no option of it.
-@Suite struct ProbeHostTests {
-    @Test func anIOSProbeKnowsNoLocalHost() {
-        #expect {
-            try Arguments.parse(["--local", "--script", "s.json"], currentDirectory: "/")
-        } throws: { error in
-            "\(error)" == "'--local' is not an option of sail-term-probe"
-        }
-        #expect(!Arguments.usage.contains("--local"))
-    }
-}
-#endif

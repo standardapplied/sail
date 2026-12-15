@@ -34,7 +34,7 @@ extension GalleryEntry {
         return [
             inbox("every kind open, snoozed until the next reply and until a time; one under the pointer", .items(inboxItems, more: false, failed: nil), hovered: "deploy"),
             inbox("writes: a snooze under way, refused, and not known", .items(inboxWrites, more: false, failed: nil)),
-            inbox("a page left: no count where the pages read may not hold every row, Show More", .items(Array(inboxItems.prefix(3)), more: true, failed: nil)),
+            inbox("a page left: no count where the pages read may not hold every row, Show more", .items(Array(inboxItems.prefix(3)), more: true, failed: nil)),
             inbox("first read", .reading),
             inbox("empty", .empty),
             inbox("its read failed", .failed(error)),
@@ -110,11 +110,11 @@ extension GalleryEntry {
             return Specimen(label: label, view: view, size: view.size)
         }
         return [
-            hovered("under the pointer: Mark Done and its ⋯", inboxItems[3]), hovered("a question under the pointer: its ⋯ alone", inboxItems[1]),
+            hovered("under the pointer: Mark done and its ⋯", inboxItems[3]), hovered("a question under the pointer: its ⋯ alone", inboxItems[1]),
         ].compactMap(\.self) + [
             menu("open", inboxItems[2]),
-            menu("an approval: no Mark Done", inboxItems[0]),
-            menu("a question: no Mark Done", inboxItems[1]),
+            menu("an approval: no Mark done", inboxItems[0]),
+            menu("a question: no Mark done", inboxItems[1]),
             menu("snoozed until the next reply", inboxItems[5]),
             menu("snoozed until a time", inboxItems[6]),
             menu("a write under way", inboxWrites[2]),

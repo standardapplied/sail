@@ -1,6 +1,6 @@
 size 80x24
 cursor 1,23 block visible blinking
-colors fg #f6f1e9 bg #0a0e11 cursor #fc4926
+colors fg #f5f7ff bg #141416 cursor #f5f7ff
 row 0 |line 24|
 row 1 |line 25|
 row 2 |line 26|

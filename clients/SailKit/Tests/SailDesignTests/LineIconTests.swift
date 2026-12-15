@@ -31,14 +31,10 @@ import Testing
         #expect(LineIcon.width == 1.75 && LineIcon.side == 24)
     }
 
-    /// This Mac's `i-house` as its three paths, and `i-folder`
+    /// The folder, `i-folder`
     /// (`M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z`) as one
     /// outline: each stroke starts where the one before it ends, the last where the first starts.
-    @Test func thisMacsHouseAndFolderAreTheDesigns() {
-        #expect(LineIcon.house.strokes == [
-            Self.line((4, 11.2), (12, 4.5), (20, 11.2)), Self.line((6.2, 9.5), (6.2, 19.5), (17.8, 19.5), (17.8, 9.5)),
-            Self.line((10.2, 19.5), (10.2, 14.3), (13.8, 14.3), (13.8, 19.5)),
-        ])
+    @Test func theFolderIsTheDesigns() {
         let ends = LineIcon.folder.strokes.map { stroke -> (LineIcon.Point, LineIcon.Point) in
             switch stroke {
             case let .arc(centre, radius, from, to):
@@ -111,17 +107,6 @@ import Testing
         #expect(Self.isOneLine(chat[...], closed: true), "\(Self.ends(chat))")
         #expect(chat.contains(Self.line((18, 16.5), (8, 16.5), (3.5, 20), (3.5, 7))) && !LineIcon.chat.mirrors)
         #expect(LineIcon.terminal.strokes.suffix(2) == [Self.line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), Self.line((12.5, 15), (16.5, 15))])
-    }
-
-    /// The rail's Sessions icon, a chat before a terminal: the bubble whole, the terminal's
-    /// prompt beside it. The terminal behind is one open line that ends clear of the bubble, by
-    /// more than the line is wide, so the two never run into each other.
-    @Test func theRailsSessionsIsAChatBeforeATerminal() {
-        let both = LineIcon.chatOverTerminal.strokes, terminal = both.prefix(7), chat = both.dropFirst(7).prefix(6)
-        #expect(Self.isOneLine(terminal, closed: false) && Self.isOneLine(chat, closed: true), "\(Self.ends(both))")
-        #expect(both.last == Self.line((5.5, 7), (8, 9.5), (5.5, 12)))
-        let open = Self.ends(Array(terminal))
-        #expect(open.first.map { 10.5 - $0.0.x > LineIcon.width } == true && open.last.map { 10 - $0.1.y > LineIcon.width } == true, "\(open)")
     }
 
     /// Where each stroke of an outline starts and where it ends.

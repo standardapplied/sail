@@ -3,25 +3,26 @@ import SailAPI
 import SailChat
 import SailControls
 import SailLook
+import SailSession
 import SailShell
 
-/// The sections the window entry shows, each from the section's own parts, laid as the section
-/// lays them: Channels as ``ChannelsView`` lays its sidebar, header, threads and thread; its Inbox
-/// in place of the channel; Workspaces as ``WorkspacesView`` lays its panel and project.
+/// The places the window entry shows, each from the place's own parts, laid as ``ChannelsView`` lays them: a channel, its side
+/// panel, header, threads and thread; the Inbox in place of the channel; Terminals, this Mac's listed in the side panel and the
+/// chosen one under its header line; no channel yet, one empty state across the canvas.
 @MainActor
 extension GalleryEntry {
     /// Channels with `app` chosen and Fix the flaky upload test open: the sidebar, the channel's
     /// header over its threads, and the thread's header over its conversation and composer.
     static func channelsSection(look: Look, mono: LabelFont) -> Section {
         let sidebar = channelsSidebar(look: look, mono: mono)
-        let header = ChannelHeader(name: "app", members: everyone, connection: .live, parts: ChannelPart.allCases, chosen: .threads, look: look, mono: mono) {}
+        let header = ChannelHeader(name: "app", members: everyone, connection: .live, parts: ChannelPart.allCases, chosen: .threads, look: look, mono: mono)
         let threads = SailList(rowStyle: .list, look: look, mono: mono)
         threads.entries = channelThreads.map { .item(TwoLineRowCell.item(id: $0.id, $0.row, look: look)) }
         let thread = ThreadHeader(ThreadHeaderFacts(title: upload, parts: ThreadPart.offered(owner: true)), status: Status(state(.init(turn: true, agent: true)), stage: .inProgress), look: look, mono: mono)
-        thread.task = ThreadTask(said: BoardWords.staged(.inProgress, claimant: "Ada"), offers: [.moveToReview, .moveToDone, .release])
+        thread.said = [ThreadState.working.said, BoardWords.staged(.inProgress, claimant: "Ada"), ChannelWords.agent("Claude", for: "Ada")].compactMap(\.self).joined(separator: " · ")
         let rows = channelTalk.map { MessageRow($0, look: look, mono: mono) }
         let composer = ComposerView(ink: ChatInk(look: look, mono: mono))
-        composer.show(Composer(verb: .send, stop: .stop, changes: false), placeholder: ThreadWords.reply, answering: false, queued: [], line: nil, ended: nil)
+        composer.show(Composer(verb: .send, stop: .stop), placeholder: ThreadWords.reply, answering: false, line: nil)
         let columns: @MainActor (NSSize) -> (sidebar: Double, threads: Double, rest: Double) = { ChannelsView.columns(Double($0.width), sidebar: sidebar.chosenWidth) }
         let ruled: @MainActor (NSSize) -> [Double] = { size in [columns(size).sidebar + columns(size).threads - Look.hairline] }
         let laid = Laid(look: look, parts: [sidebar, header, threads, thread, composer] + rows, rules: ruled) { size in
@@ -52,37 +53,56 @@ extension GalleryEntry {
         }
     }
 
-    /// Workspaces with the project tide chosen: the panel, its projects under the control plane's
-    /// head, and tide's page of workspaces.
-    static func workspacesSection(look: Look, mono: LabelFont, titles: TitleFont) -> Section {
-        var model = WorkspacesModel(person: WorkspacesModel.Person(handle: me, admin: false, confirmed: true, controlPlane: "sail.example.com"), on: .mac)
-        let projects = ["tide", "acme-billing", "onboarding"].map { ProjectSummary(name: $0, containerStatus: .known(.running), template: .known(.ready)) }
-        _ = model.projectsListed(.success(ProjectList(projects: projects, total: projects.count)))
-        let request = model.choose("tide")
-        let rows = [("main", WorkspaceState.running, me), ("docs", .stopped, me), ("new", .frozen, me), ("grace", .error, "grace")].map { name, state, owner in
-            WorkspaceRow(name: "tide-" + name, instance: "sail-ws-tide-" + name, state: .known(state), owner: owner)
+    /// Terminals: this Mac's three listed in the side panel under its name, zsh chosen, filling the canvas on the terminal's
+    /// ground under its header line.
+    static func terminalsSection(look: Look, mono: LabelFont) -> Section {
+        let sidebar = ChannelsSidebar(look: look, mono: mono, defaults: .standard)
+        sidebar.company = company.name
+        let rows = [
+            LocalTerminals.Row(session: "mac-1", title: "zsh", detail: "~/Projects/sail"), LocalTerminals.Row(session: "mac-2", title: "Home", detail: "Your home folder"),
+            LocalTerminals.Row(session: "mac-3", title: "npm run dev", detail: "~/Projects/web · Ended 11:02 · exit 1"),
+        ]
+        sidebar.show(.terminals("Ada’s MacBook Pro", rows), inbox: 2, chosen: "mac-1")
+        let header = TerminalsHeader()
+        header.look = look
+        header.words = (rows[0].title, rows[0].detail)
+        let canvas = Laid(look: look, ground: Tint(look.palette.background), parts: []) { _ in [] }
+        let laid = Laid(look: look, parts: [sidebar, header, canvas]) { size in
+            let side = sidebar.chosenWidth, rest = max(Double(size.width) - side, 0), top = ChannelHeaderMeasure.height
+            return [
+                (sidebar, NSRect(x: 0, y: 0, width: side, height: Double(size.height))), (header, NSRect(x: side, y: 0, width: rest, height: top)),
+                (canvas, NSRect(x: side, y: top, width: rest, height: max(Double(size.height) - top, 0))),
+            ]
         }
-        model.listed(.success(WorkspaceList(project: "tide", workspaces: rows)), request: request, at: now)
-        let panel = LeftPanel(look: look, mono: mono)
-        panel.render(model.panel)
-        let project = ProjectView(look: look, mono: mono, titleFont: titles)
-        if case let .shown(_, .project(page)) = model.screen { project.render(page) }
-        let laid = Laid(look: look, parts: [panel, project]) { size in
-            let side = panel.chosenWidth
-            return [(panel, NSRect(x: 0, y: 0, width: side, height: Double(size.height))), (project, NSRect(x: side, y: 0, width: Double(size.width) - side, height: Double(size.height)))]
-        }
-        return Section(view: laid, panel: { panel.chosenWidth }) { project.layoutSubtreeIfNeeded() }
+        return Section(view: laid, panel: { sidebar.chosenWidth })
     }
 
-    /// The Channels sidebar: the Inbox with 2 open, the person's channels, This Mac.
+    /// No channel yet: the side panel's Channels head with nothing under it, and one empty state across the canvas offering to
+    /// create one.
+    static func noChannelsSection(look: Look, mono: LabelFont, titles: TitleFont) -> Section {
+        let sidebar = ChannelsSidebar(look: look, mono: mono, defaults: .standard)
+        sidebar.company = company.name
+        sidebar.show(.channels([]), inbox: 0, chosen: nil)
+        let create = SailButton(ChannelWords.createAChannel, kind: .primary, look: look, target: nil, action: nil)
+        let state = EmptyState(icon: .channel, title: ChannelWords.noChannels, body: ChannelWords.noChannelsBody, actions: [create], look: look, titleFont: titles)
+        let laid = Laid(look: look, parts: [sidebar, state]) { size in
+            let side = sidebar.chosenWidth
+            return [(sidebar, NSRect(x: 0, y: 0, width: side, height: Double(size.height)))]
+        }
+        return Section(view: laid, panel: { sidebar.chosenWidth }) {
+            let side = sidebar.chosenWidth
+            ChannelsView.centre(state, in: NSRect(x: side, y: 0, width: max(Double(laid.bounds.width) - side, 0), height: Double(laid.bounds.height)))
+        }
+    }
+
+    /// The side panel: the company's name, the Inbox with 2 open, Terminals, and the person's channels.
     static func channelsSidebar(look: Look, mono: LabelFont) -> ChannelsSidebar {
-        let sidebar = ChannelsSidebar(look: look, mono: mono)
-        let channels = [
-            ("app", ChannelRow(name: "app", unread: true)), ("web", ChannelRow(name: "web", unread: true)), ("design", ChannelRow(name: "design")),
-            ("tasks", ChannelRow(name: "tasks", agentsPaused: true)), (ChannelsSidebar.thisMac, ChannelRow.thisMac()),
-        ]
-        sidebar.list.entries = [.item(SidebarRowCell.inbox(id: ChannelsSidebar.inbox, open: 2, look: look, mono: mono))]
-            + channels.map { .item(SidebarRowCell.item(id: $0.0, $0.1, look: look, mono: mono)) }
+        let sidebar = ChannelsSidebar(look: look, mono: mono, defaults: .standard)
+        sidebar.company = company.name
+        let channels = [("app", "app", true, false), ("web", "web", true, false), ("design", "design", false, false), ("tasks", "tasks", false, true)].map { id, name, unread, paused in
+            SidebarEntry.channel(SidebarChannel(id: id, name: name, unread: unread, agentsPaused: paused))
+        }
+        sidebar.show(.channels(channels), inbox: 2, chosen: nil)
         return sidebar
     }
 
@@ -133,7 +153,7 @@ extension GalleryEntry {
         [
             .said(by: grace, at: "10:42", text: "The upload test failed again on main. Can someone look?", grouped: false),
             .said(by: claude, at: "10:44", text: answer, grouped: false),
-            .mine(text: "Good, take the first. Run it ten times before you push.", sending: .sent),
+            .mine(by: "Ada", at: "10:45", text: "Good, take the first. Run it ten times before you push.", sending: .sent, grouped: false),
         ]
     }
 }

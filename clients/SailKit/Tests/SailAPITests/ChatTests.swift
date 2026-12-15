@@ -6,11 +6,11 @@ import Testing
 
 /// A chat as the server writes it: every item of each golden log decoded whole, each type and each
 /// field a case of this app's, a type it does not know kept by its name, a known one whose body does
-/// not read kept as undecodable naming its seq; an ended sign-in and a refusal said through the one
-/// check; the agents route's forms and chat; and the person's preference.
+/// not read kept as undecodable naming its seq; and a refusal in the server's words.
 @Suite(.timeLimit(.minutes(1))) struct ChatTests {
+    /// The page `exchange` answered with, read as the client reads the server's JSON.
     static func page(_ exchange: Exchange) throws -> ChatPage {
-        try Endpoint<ChatPage>.chat(fifthChat, after: 0).decode(response(exchange))
+        try SailJSON.decode(ChatPage.self, from: exchange.body, route: "GET \(exchange.path)")
     }
 
     static func every() throws -> ChatPage {
@@ -41,7 +41,7 @@ import Testing
     /// A chat opened on a model says so first; its harness's list is read whole, each model by the
     /// name a choice is asked by, and the model chosen from it is asked of its process.
     @Test func aChatsModelsAndTheOneChosenAreReadFromItsLog() throws {
-        let items = try Endpoint<ChatPage>.chat(modelChat, after: 0).decode(response(try Exchange("chat-items-model"))).items
+        let items = try Self.page(try Exchange("chat-items-model")).items
         let chosen = try recordedModel()
         guard case let .models(listed)? = items.first(where: { if case .models = $0.body { true } else { false } })?.body else { Issue.record("no models are listed"); return }
         #expect(items.first?.body == .modelChanged(.init(model: chosen)))
@@ -52,7 +52,7 @@ import Testing
     }
 
     @Test func whatAPersonAnsweredIsReadAsAnswered() throws {
-        let items = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(try Exchange("chat-items-answered"))).items
+        let items = try Self.page(try Exchange("chat-items-answered")).items
         func body(_ seq: Int64) -> ChatItem.Body? {
             items.first { $0.seq == seq }?.body
         }
@@ -83,12 +83,12 @@ import Testing
     }
 
     @Test func everyGoldenLogDecodes() throws {
-        let after = try Endpoint<ChatPage>.chat(fifthChat, after: 5).decode(response(try Exchange("chat-items-after")))
+        let after = try Self.page(try Exchange("chat-items-after"))
         #expect(after.items.map(\.body) == [
             .message(.init(text: "again", queued: false)), .message(.init(text: "and this", queued: true)),
             .turnEnded(.init(costUsd: 3.01485E-4, tokensIn: 23708, tokensOut: 86, durationMs: 940)), .delivered(.init(message: 7)),
         ])
-        let ended = try Endpoint<ChatPage>.chat(fifthChat, after: 10).decode(response(try Exchange("chat-items-ended")))
+        let ended = try Self.page(try Exchange("chat-items-ended"))
         #expect(ended.ended && ended.items.isEmpty)
     }
 
@@ -218,8 +218,8 @@ import Testing
     /// the next request, the turn's end.
     @Test func aPermissionWithABadFieldIsKeptAndTheConversationContinues() throws {
         let bad = try Exchange("chat-items-answered").altered(at: ["items", 5, "id"], to: NSNull())
-        let items = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(bad)).items
-        let golden = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(try Exchange("chat-items-answered"))).items
+        let items = try Self.page(bad).items
+        let golden = try Self.page(try Exchange("chat-items-answered")).items
         try #require(items.count == golden.count)
         #expect(items[5].seq == 6)
         #expect(items[5].body == .undecodable(type: .permission, reason: "id: it is null, in the item at seq 6"))
@@ -261,8 +261,8 @@ import Testing
         let marked = try golden.altered(at: ["items", 18, "tokens_in"], to: "tokens-in-of-seq-19")
         let raw = try #require(String(data: marked.body, encoding: .utf8)).replacingOccurrences(of: "\"tokens-in-of-seq-19\"", with: number)
         let bad = Exchange(method: golden.method, path: golden.path, status: golden.status, body: Data(raw.utf8))
-        let items = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(bad)).items
-        let read = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(golden)).items
+        let items = try Self.page(bad).items
+        let read = try Self.page(golden).items
         try #require(items.count == read.count)
         #expect(items[18].seq == 19)
         #expect(items[18].body == .undecodable(type: .turnEnded, reason: "it does not read, in the item at seq 19"))
@@ -274,7 +274,7 @@ import Testing
     @Test func noGoldenItemIsUndecodableOrUnknown() throws {
         var pages = [try Self.every()]
         for name in try Goldens.names(in: "http").filter({ $0.hasPrefix("chat-items") }) {
-            pages.append(try Endpoint<ChatPage>.chat(fifthChat, after: 0).decode(response(try Exchange(name))))
+            pages.append(try Self.page(try Exchange(name)))
         }
         #expect(pages.count > 4)
         for item in pages.flatMap(\.items) {
@@ -285,68 +285,33 @@ import Testing
         }
     }
 
-    @Test func anEndedSignInMidChatIsTheEndedSignInAndToldOnce() async throws {
-        let told = Told()
-        let unsigned = Exchange(method: "GET", path: "/v1/sessions/\(fifthChat)/chat?after=0", status: 401, body: try Exchange("refusal-missing-bearer-token").body)
-        let client = SailClient(transport: RecordedServer([unsigned]), token: "tok") { told.tell() }
-        await #expect(throws: SailError.signIn(.ended)) { try await client.send(.chat(fifthChat, after: 0)) }
-        #expect(told.count == 1)
-    }
-
-    @Test func aWithdrawnRequestIsRefusedInTheServersWords() async throws {
-        let (result, _) = try await answer("refusal-chat-request-withdrawn") { client in
-            try await client.send(.answer(chatRequest(14), chat: sixthChat, with: .allow))
-        }
-        #expect(throws: SailError.refused(Refusal(
+    @Test func aWithdrawnRequestIsRefusedInTheServersWords() throws {
+        #expect(SailJSON.refusal(response(try Exchange("refusal-chat-request-withdrawn")), route: "") == SailError.refused(Refusal(
             code: .known(.requestWithdrawn), message: "Claude Code no longer waits for this answer, so it was not sent.",
             action: "Answer what it asks next, or send a message."
-        ))) { try result.get() }
-    }
-
-    @Test func eachRouteReadsItsAnswerAsTheServerWroteIt() throws {
-        func read<Response>(_ endpoint: Endpoint<Response>, _ name: String) throws -> Response {
-            try endpoint.decode(response(try Exchange(name)))
-        }
-        #expect(try read(.openChat(claudeChat, workspace: "berth", project: "harbor"), "chat-opened") == ChatOpened(session: fifthChat))
-        #expect(try read(.send("hi", chat: fifthChat), "chat-message-sent") == ChatSent(seq: 1, queued: false))
-        #expect(try read(.send("and this", chat: fifthChat), "chat-message-queued") == ChatSent(seq: 7, queued: true))
-        #expect(try read(.answer(chatRequest(9), chat: sixthChat, with: .allowAlways), "chat-request-allowed-always") == ChatLogged(seq: 7))
-        #expect(try read(.setMode("plan", chat: sixthChat), "chat-mode-set") == ChatLogged(seq: 20))
-        #expect(try read(.setModel(try recordedModel(), chat: modelChat), "chat-model-set") == ChatLogged(seq: 6))
-        #expect(try read(.interrupt(chat: sixthChat), "chat-stopping") == ChatStopping(stopping: true))
-        #expect(try read(.interrupt(chat: sixthChat), "chat-not-stopping") == ChatStopping(stopping: false))
-        #expect(try read(.endChat(fifthChat), "chat-ended") == NoContent())
+        )))
     }
 
     @Test func eachDecisionIsSentByItsOwnName() throws {
         #expect(ChatAnswer.allow.decision.rawValue == "allow" && ChatAnswer.allowAlways.decision.rawValue == "allow_always")
         #expect(ChatAnswer.deny(nil).decision == .deny && ChatAnswer.answer([:]).decision == .answer)
-        let denied = try #require(try Endpoint<ChatLogged>.answer(chatRequest(7), chat: sixthChat, with: .deny(nil)).request.body)
-        #expect(String(decoding: denied, as: UTF8.self) == #"{"decision":"deny"}"#)
+        #expect(String(decoding: try SailJSON.encode(ChatAnswer.deny(nil)), as: UTF8.self) == #"{"decision":"deny"}"#)
     }
+}
 
-    /// The agents route names the forms each harness opens in and how a chat of it starts.
-    @Test func everyOfferSaysItsFormsAndHowItChats() throws {
-        for name in try Goldens.names(in: "http").filter({ $0.hasPrefix("workspace-agents") }) {
-            let agents = try Endpoint.agents(workspace: "any", project: "harbor").decode(response(try Exchange(name)))
-            for offer in agents.offered {
-                #expect(!offer.forms.isEmpty, "\(name): \(offer.harness) opens in no form")
-                #expect(offer.forms.contains(.known(.chat)) == (offer.chat != nil), "\(name): \(offer.harness)")
-            }
-        }
-        let agents = try Endpoint.agents(workspace: "berth", project: "harbor").decode(response(try Exchange("workspace-agents")))
-        #expect(agents.offered.map(\.forms) == [[.known(.terminal), .known(.chat)], [.known(.terminal), .known(.chat)], [.known(.terminal), .known(.chat)]])
-        let chat = try #require(agents.offered.first?.chat)
-        #expect(chat.modes.map(\.label) == ["Asks first", "Edits freely", "Plans first"] && chat.modeDefault == "default" && chat.inside)
-    }
+/// The chat the server's golden logs are read from.
+let fifthChat = "00000000-0000-7000-8000-000000000005"
 
-    @Test func thePreferenceIsReadAndKeptByItsWord() throws {
-        #expect(try Endpoint.preferences.decode(response(try Exchange("preferences"))) == Preferences(sessionForm: .known(.chat)))
-        let kept = try Endpoint.setPreferences(Preferences(sessionForm: .known(.both)))
-        #expect(try kept.decode(response(try Exchange("preferences-set"))) == Preferences(sessionForm: .known(.both)))
-        let later = try Exchange("preferences").altered(at: ["session_form"], to: "pair")
-        #expect(try Endpoint.preferences.decode(response(later)).sessionForm == .unknown("pair"))
-    }
+/// The model the server's golden of a choice names: a model's name is the harness's, read from
+/// what was recorded and written nowhere here.
+func recordedModel() throws -> String {
+    let asked = try Goldens.object("http/chat-model-set.json")["request"] as? [String: Any]
+    return try #require((asked?["body"] as? [String: Any])?["model"] as? String)
+}
+
+/// The id of the server's golden chat's request numbered `number`.
+func chatRequest(_ number: Int) -> String {
+    "00000000-0000-7000-8000-0000000000\(number < 10 ? "0" : "")\(number)"
 }
 
 /// How many times a client was told its sign-in ended.

@@ -1,0 +1,18 @@
+{"opening": "o-landed-on-the-inbox", "steps": [
+  {"name": "u-another-copys-host-with-a-live-session-is-used-and-its-bytes-replay", "otherHost": "used"},
+  {"name": "o-the-inbox", "wireAnswers": {"route": "GET /v1/inbox?limit=50", "name": "inbox"}},
+  {"name": "o-address", "address": "http://127.0.0.1:7979"},
+  {"name": "o-continue", "clickButton": "Continue"},
+  {"name": "o-enroll", "exactly": ["Enroll this Mac", "127.0.0.1:7979"]},
+  {"name": "o-a-passkey", "passkey": "credential"},
+  {"name": "o-a-ticket", "typeTicket": "enr_golden0123456789abcdef"},
+  {"name": "o-create-passkey", "clickButton": "Create passkey"},
+  {"name": "o-signed-in", "pane": "Uday"},
+  {"name": "o-landed-on-the-inbox", "place": ["Inbox"]},
+  {"name": "u-a-terminal-asked-for-is-served-by-it", "press": "t", "modifiers": ["command"]},
+  {"name": "u-another-asked-for-is-not-refused-for-the-first-ones-client", "press": "t", "modifiers": ["command"]},
+  {"name": "u-two-terminals", "terminalRows": ["Home", "Home 2"]},
+  {"name": "u-attached", "attached": true, "seconds": 30},
+  {"name": "u-it-works", "type": "echo p7-$((3+3))\r"},
+  {"name": "u-echoed", "line": "p7-6", "seconds": 20}
+]}

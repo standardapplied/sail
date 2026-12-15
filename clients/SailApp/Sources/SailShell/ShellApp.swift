@@ -8,67 +8,65 @@ import SailRenderer
 import SailSession
 import SailTerminal
 import SailTerminalView
-import SailWorkbench
 
-/// "Sail": one window, 1180 by 800 and no smaller than `leastFrame`: one band across the window's
-/// top on the chrome (``WindowBand``), the window buttons' home and its drag surface; under it the
-/// rail on the chrome at the leading side, and beside the rail one sheet (``SectionSheet``) holding
-/// the selected section (Workspaces, or the welcome while no one is signed in; Channels; Sessions,
-/// the tabs and splits; or the account), its top leading corner rounded where it meets the band and
-/// the rail, its other edges the window's, a hairline along its top and leading edges
-/// (``CardEdge``). The band's row is the title bar–toolbar area of a full-size-content window with
-/// an empty toolbar in the compact unified style, so AppKit gives it its height and centres the
-/// window buttons in it; the band itself is a title bar accessory (`.left`) after the buttons, whose
-/// empty part is inside the title bar's own view: a drag there moves the window and a double-click
-/// does what System Settings says, as AppKit does it. In full screen, where macOS hides the title
-/// bar and the buttons, the toolbar is hidden and the band is laid in the window's top row. In
-/// Sessions its tabs stand in a row of their own on the chrome between the band and the sheet, the
-/// sheet a row lower, the selected tab opening into it. The look follows the appearance while the
-/// app runs. It opens on Workspaces at every launch and after every sign-in, and asks the control
-/// plane who it is signed in as at launch and each time the app is activated.
+/// "Sail": one window, 1180 by 800 and no smaller than ``least`` (DESIGN-SYSTEM.md section 4): one band across the window's top on
+/// the chrome (``WindowBand``), the window buttons' home and its drag surface, a hairline at its foot; under it the Company Rail
+/// (``Rail``) at the leading side, and beside it the place shown: the side panel and the canvas (``ChannelsView``: a channel, the
+/// Inbox, or Terminals), or the Account. Signed out, the side panel offers this Mac's terminals alone, which need no sign-in, and
+/// the canvas shows the welcome while Terminals is not chosen. The panes meet edge to edge at single
+/// hairlines; no sheet is drawn round them. The band's row is the title bar–toolbar area of a full-size-content window with an
+/// empty toolbar in the compact unified style, so AppKit gives it its height and centres the window buttons in it; the band itself
+/// is a title bar accessory (`.left`) after the buttons, whose empty part is inside the title bar's own view: a drag there moves the
+/// window and a double-click does what System Settings says, as AppKit does it. In full screen, where macOS hides the title bar
+/// and the buttons, the toolbar is hidden and the band is laid in the window's top row. The look follows the appearance while the
+/// app runs. It opens, at launch and at a person's sign-in, on the channel the person last had open on this Mac, else their Inbox
+/// (``landing(last:channels:)``), and asks the control plane who it is signed in as at launch and each time the app is activated.
 @MainActor
 public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public static let title = "Sail"
-    /// Said once a launch when macOS runs the app from the temporary copy it makes of a download.
-    static let translocated = "Sail is running from a copy macOS made of the download. Move Sail to Applications and open it from there."
     public let window: NSWindow
     public let rail: Rail
     /// Who is signed in, and every action that changes it.
     public let flow: AccountFlow
     public let account: AccountPane
-    /// The signed-out Workspaces card: welcome, enroll, sign in.
+    /// The signed-out welcome, enroll and sign in, in the canvas while Terminals is not chosen.
     public let welcome: WelcomeView
-    /// The card's outline on the chrome, over its edge, taking no clicks; none in light.
-    let cardEdge: CardEdge
-    /// The menu behind the rail's user button: who is signed in and where, Account, Keys (the
-    /// Account view at its keys), Appearance and Sign Out.
+    /// The menu behind the rail's avatar: who is signed in and where, Account, Change Server and Sign Out.
     package let userMenu: UserMenu
     /// Where the app keeps what a person chose: the Appearance among it.
     package let defaults: UserDefaults
-    public let workspaces: WorkspacesView
-    public let thisMac: WorkbenchView
-    /// The person's channels, shown where the rail offers them.
+    /// The side panel and the place chosen in it: a channel, the Inbox, or this Mac's terminals.
     public let channels: ChannelsView
-    /// Whether the rail offers Channels: this setting alone, off unless set (`defaults write` or a
-    /// launch's `-SailChannels YES`), until the old screens go.
-    package static let channelsKey = "SailChannels"
-    /// What the app holds of the channels of the person signed in, while the rail offers them: one
-    /// at a time, started at their sign-in and stopped when they sign out or another signs in.
+    /// This Mac's terminals, the Terminals place's.
+    package let terminals: TerminalsView
+    /// What the app holds of the channels of the person signed in: one at a time, started at their sign-in and stopped when they
+    /// sign out or another signs in.
     package private(set) var sessions: SessionStore?
     /// Whose sessions are held: the control plane, the person and the sign-in whose session asks.
     private var sessionsOf: Holder?
-    /// The person's sign-in the terminals last stood on: one made since has each terminal whose
-    /// session ended for want of it attach again.
+    /// The person's sign-in the thread's terminals last stood on: one made since has each terminal whose session ended for want of
+    /// it attach again.
     private var terminalsSignIn = 0
     private struct Holder: Equatable {
         let plane: ControlPlane, fde: String, signIn: Int
     }
     /// Makes the store of a person's channels over the API as them: a test's own waits in its place.
     package var makeSessions: @MainActor (SailClient) -> SessionStore = { SessionStore(client: $0) }
+    /// What the app gives every files stage: the wall clock, Downloads, Finder; a test's or the drive's own.
+    package var filesSupply = FilesSupply.standard
     public private(set) var look: Look
 
+    /// What the window shows beside the rail: the side panel and its place, or the Account. Signed out, the welcome stands over
+    /// both.
+    package enum Section: Equatable, Sendable {
+        case work, account
+    }
+    package private(set) var section = Section.work
+
     private let root = NSView()
-    private let content = SectionSheet()
+    private let content = NSView()
+    /// The band's foot: a hairline across the window under it.
+    private let bandFoot = NSView()
     private var appearanceWatch: NSKeyValueObservation?
     private lazy var editorWatch = HolderWatch { [weak self] in self?.paintFieldEditor() }
     private var contrastWatch: (any NSObjectProtocol)?
@@ -102,10 +100,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     package let jumpField: JumpField
     private var bandInTheWindow: [NSLayoutConstraint] = []
     private var bandWatch: (any NSObjectProtocol)?
-    /// The left panels' frames watched: the place line stands over what they leave.
-    private var panelWatches: [any NSObjectProtocol] = []
-    /// The sheet's top under the rail's: lower by ``tabsRow`` in Sessions, under its tabs.
-    private var sheetUnderTheRail: NSLayoutConstraint?
+    /// The side panel's frame watched: the place line stands over what it leaves.
+    private var panelWatch: (any NSObjectProtocol)?
     /// The window buttons watched while hidden after full screen; empty otherwise.
     private var buttonsWatch: [NSKeyValueObservation] = []
     /// Whether the band waits for the window buttons to come back after full screen.
@@ -115,9 +111,16 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var fitting = false
     /// What keeps a release of the app at its control plane's release; none for any other build.
     package private(set) var updates: AppUpdate?
-    /// A release staged, said over Workspaces and Account as Sessions says it over its tabs: every
-    /// launch opens on Workspaces, where the launch's check stages it.
+    /// A release staged, and that the app runs from a copy macOS made, said over whichever place shows.
     package let news: ToastStack
+    /// The release of Sail staged to open next, said until the person closes its toast.
+    package var updateReady: String? {
+        didSet { if updateReady != oldValue { sayNews(atOnce: false) } }
+    }
+    /// That the app runs from the copy macOS made of a download, said until the person closes it or its time is up.
+    package var translocated = false {
+        didSet { if translocated != oldValue { sayNews(atOnce: false) } }
+    }
     /// How the app waits between checks of its control plane's release while it runs: what a test
     /// holds. Taken when the app starts to follow its control plane (``follow(_:)``).
     package var updateWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -135,6 +138,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The band's width when last fitted beside the window buttons: back in the title bar it keeps
     /// it until they show again, never 0 pt, at which it would be laid out with no control shown.
     private var fittedWidth = 0.0
+    /// The launch's check of the session this Mac holds is out: the welcome waits for its answer.
+    package private(set) var waiting = false
+    /// The window lands once the person's channels are read: at launch, and at a person's sign-in.
+    package private(set) var landing = false
 
     /// The app from its bundle: the fonts in `Contents/Resources/Fonts`, the host in
     /// `Contents/Helpers/sail`, the look the appearance names. `passkeys` makes the authenticator,
@@ -178,18 +185,22 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             throw .resources("the app's fonts cannot be read: \(error)")
         }
         TooltipChip.serif = title
+        let local: LocalHost
         if let host {
-            thisMac = try WorkbenchView(fonts: fonts, host: host, look: look, defaults: defaults, home: home)
+            local = host
         } else {
-            thisMac = try WorkbenchView(fonts: fonts, helper: helper, look: look, defaults: defaults, home: home)
+            do {
+                local = try LocalHost(binary: helper)
+            } catch {
+                throw .host("this Mac's terminals have no place to listen: \(error)")
+            }
         }
         flow = AccountFlow(account: Account(authenticator: passkeys { [weak window] in window }, vault: vault, on: .mac, connect: connect, longPoll: longPoll), memory: SignInMemory(defaults))
         account = AccountPane(flow: flow, look: look, title: title, labels: labels)
         welcome = WelcomeView(flow: flow, look: look, title: title, mono: labels, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-        workspaces = WorkspacesView(look: look, title: title, mono: labels, locals: thisMac.locals)
-        rail = Rail(look: look, items: Rail.Item.shown(channels: defaults.bool(forKey: Self.channelsKey)))
-        channels = ChannelsView(look: look, mono: labels, titleFont: title)
-        cardEdge = CardEdge(look: look)
+        rail = Rail(look: look)
+        terminals = TerminalsView(host: local, fonts: mono, look: look, mono: labels, titleFont: title, defaults: defaults, home: home)
+        channels = ChannelsView(look: look, mono: labels, titleFont: title, terminals: terminals, defaults: defaults)
         userMenu = UserMenu(look: look, mono: labels)
         band = WindowBand(look: look, mono: labels)
         jumpField = JumpField(line: band.line, look: look, mono: labels)
@@ -202,8 +213,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             signedIn: { [weak self] in
                 guard let self, let reached = signedIn(), let api = client() else { return nil }
                 return (reached.handle, api)
-            }, host: thisMac.host, fonts: mono, onSignIn: { [weak self] in self?.signInAgain() },
-            files: { [weak self] in self?.thisMac.filesSupply ?? .standard }
+            }, host: local, fonts: mono, onSignIn: { [weak self] in self?.signInAgain() },
+            files: { [weak self] in self?.filesSupply ?? .standard }
         )
         channels.environment.machine = channels.pane.machine
     }
@@ -224,34 +235,33 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
         placeTheBand()
         land()
-        if Bundle.main.bundlePath.contains("/AppTranslocation/") { thisMac.tell(Self.translocated) }
+        terminals.restore()
+        translocated = Bundle.main.bundlePath.contains("/AppTranslocation/")
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Where the window opens at every launch: Workspaces, Sail's mark drawing itself while the
-    /// session this Mac holds is checked, else the welcome. The check starts here, not at the
-    /// app's activation, which a launch may never get.
+    /// Where the window opens at every launch: while this Mac holds a session, its check is asked here (not at the app's
+    /// activation, which a launch may never get) and the window lands once the person's channels are read; else the welcome.
     func land() {
-        if flow.holdsASession(), let host = flow.memory.plane?.named {
-            workspaces.waitForSignIn(at: host)
+        if flow.holdsASession() {
+            waiting = true
+            landing = true
+            channels.signedOut = false
+            channels.showInbox(movingKeys: false)
             askWhoIsSignedIn()
         }
-        select(.workspaces)
+        showWork()
     }
 
-    /// The app came to the front, at launch too: who is signed in asked again, this Mac's name read
-    /// again, and its workspaces looked at, gone ones said so and those come back found, in a task
-    /// of its own, as a disk that does not answer holds that look alone.
+    /// The app came to the front, at launch too: who is signed in asked again.
     public func applicationDidBecomeActive(_: Notification) {
         askWhoIsSignedIn()
-        workspaces.readMacName()
-        Task { await thisMac.locals.refresh() }
     }
 
-    /// This Mac may reach its runners and its control plane again: the terminals try at once, and so
-    /// does the stream of the channels, whatever wait it was in.
+    /// This Mac may reach its terminal host and its control plane again: the terminals try at once, and so does the stream of the
+    /// channels, whatever wait it was in.
     package func reached() {
-        thisMac.reached()
+        terminals.reached()
         channels.pane.reached()
         channels.environment.edit.reached()
         sessions?.reconnectNow()
@@ -266,14 +276,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         checking = Task { await flow.refresh() }
     }
 
-    /// Closing the window keeps the app and every tab, this Mac's and the runner's, as a Mac app
-    /// that holds terminals does; the Dock icon brings the window back.
+    /// Closing the window keeps the app and every terminal, as a Mac app that holds terminals does; the Dock icon brings the window
+    /// back.
     public func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
         false
     }
 
     public func windowShouldClose(_: NSWindow) -> Bool {
-        _ = thisMac.endSignIn()
         buttonsWatch = []
         window.orderOut(nil)
         away(true)
@@ -311,14 +320,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// window in, says in its place.
     package var onScreen: @MainActor (NSWindow) -> Bool = { $0.occlusionState.contains(.visible) }
 
-    /// The window off screen or back: a workspace's files are followed, the sessions swept, a
-    /// template being built read and its time ticking, and Channels' board, Environment and inbox
-    /// held and its times said, only while it is on screen.
+    /// The window off screen or back: the channels' board, Environment and inbox held and their times said only while it is on
+    /// screen.
     private func away(_ away: Bool) {
         guard away != offScreen else { return }
         offScreen = away
-        thisMac.away(away)
-        workspaces.away = away
         channels.away(away)
     }
 
@@ -342,14 +348,15 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var answerTerminate: @MainActor (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
     var terminateAgain: @MainActor () -> Void = { NSApp.terminate(nil) }
 
-    /// Quitting asks about each file pane's unsaved text first, Save, Discard or Cancel, one at a
-    /// time, the tabs' and then the open thread's Files', each shown; a Cancel, a conflict, a refusal
-    /// or no connection keeps the app open (M52). Then a chat's sign-in up is ended, and the quit
-    /// waits for its end. AppKit's deferred terminate is answered on every path, or it keeps its run
-    /// loop in the modal mode.
+    /// Quitting asks about the open thread's unsaved file first, Save, Discard or Cancel, shown; a Cancel, a conflict, a refusal
+    /// or no connection keeps the app open (M52). AppKit's deferred terminate is answered on every path, or it keeps its run loop in
+    /// the modal mode.
     public func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
-        guard !asking else { return .terminateCancel }
-        guard thisMac.unsavedFilePanes.isEmpty, channels.pane.unsavedFile == nil else {
+        guard !asking else {
+            restarting = false
+            return .terminateCancel
+        }
+        guard channels.pane.unsavedFile == nil else {
             askAboutUnsaved(then: { [weak self] in
                 self?.answerTerminate(false)
                 self?.terminateAgain()
@@ -359,30 +366,25 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             })
             return .terminateLater
         }
-        guard let ending = thisMac.endSignIn() else { return .terminateNow }
-        Task { [weak self] in
-            _ = await ending.value
-            self?.answerTerminate(true)
-        }
-        return .terminateLater
+        return .terminateNow
     }
 
-    /// A question about unsaved text is up (a quit's, a sign-out's, or a thread left in Channels): a second quit or sign-out asks
-    /// nothing over it.
+    /// A question about unsaved text is up (a quit's, a sign-out's, or a thread left): a second quit or sign-out asks nothing over
+    /// it.
     private var asking: Bool {
         askingAboutUnsaved || channels.askingToLeave
     }
 
     private var askingAboutUnsaved = false
 
-    /// Each file pane's unsaved text asked about in turn, over the window brought forward where it was off screen (a quit from the
-    /// Dock with the window closed), Save, Discard or Cancel, the tabs' first, each shown, then the open
-    /// thread's Files', shown in Channels' threads, the section shown before shown again on Cancel (one that cannot be saved now,
-    /// Discard or Cancel, shown only to its owner); `then` once none is left, `otherwise` at the first kept or not saved. What
-    /// quitting and signing out both ask. With unsaved text and a sheet asking over the window (a template's Save with its note),
-    /// nothing is asked and `otherwise` is told at once: the question would wait behind the sheet, whose words the quit would lose.
+    /// The open thread's unsaved file asked about, over the window brought forward where it was off screen (a quit from the Dock
+    /// with the window closed), Save, Discard or Cancel, shown in its channel's threads, what showed before shown again on Cancel
+    /// (one that cannot be saved now, Discard or Cancel, shown only to its owner); `then` once it is saved or discarded, at once with
+    /// none, `otherwise` when it is kept or not saved. What quitting, signing out and changing server ask. With unsaved text and a
+    /// sheet asking over the window (a template's Save with its note), nothing is asked and `otherwise` is told at once: the
+    /// question would wait behind the sheet, whose words the quit would lose.
     func askAboutUnsaved(then: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
-        let unsaved = !thisMac.unsavedFilePanes.isEmpty || channels.pane.unsavedFile != nil
+        let unsaved = channels.pane.unsavedFile != nil
         if unsaved, [window, channels.window].contains(where: { $0?.attachedSheet != nil }) { return otherwise() }
         if offScreen, unsaved {
             bringForward(window)
@@ -402,52 +404,35 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func ask(then: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
-        if let (tab, pane) = thisMac.unsavedFilePanes.first {
-            thisMac.show(tab)
-            return pane.askToLeave(then: { [weak self] in
-                pane.finishClosing()
-                self?.ask(then: then, otherwise: otherwise)
-            }, otherwise: otherwise)
-        }
         guard channels.pane.unsavedFile != nil else { return then() }
-        let before = rail.selected
-        if channels.pane.kept == nil || channels.pane.keptShows { select(channels.inboxChosen ? .inbox : .channels) }
+        let before = section
+        if channels.pane.kept == nil || channels.pane.keptShows { showWork() }
         channels.askToLeave(then: then, otherwise: { [weak self] in
-            if let self, let before, before.section != section { select(before) }
+            if let self, before != section { show(before) }
             otherwise()
         })
     }
 
-    /// Quitting detaches every terminal, this Mac's and the runner's, and asks nothing: each
-    /// session lives on at its host. Every tab's drops and downloads end, so a download under way
-    /// or cut short leaves no temporary file on this Mac. A release staged takes the app's place,
-    /// so Sail opens as it next time, and at once when Restart asked for the quit.
+    /// Quitting detaches every terminal and asks nothing: each session lives on at its host. The open thread's drops and downloads
+    /// end, so one under way or cut short leaves no temporary file on this Mac. A release staged takes the app's place, so Sail
+    /// opens as it next time, and at once when Restart asked for the quit.
     public func applicationWillTerminate(_: Notification) {
-        thisMac.detachAll()
-        thisMac.endDrops()
+        terminals.detachAll()
         channels.pane.endFiles()
         guard let updates else { return }
         _ = updates.apply()
         if restarting { relaunch(updates.installed) }
     }
 
-    /// Keeps this app at the release of the control plane it is signed in to, checked at each answer
-    /// of who is signed in: at launch, at each activation, when a runner's terminal attaches again
-    /// after a drop (its server restarted for an upgrade), and every ``updateEvery`` while the app
-    /// runs. A release staged is said wherever the person is, and its Restart quits, asking first
-    /// what any quit asks.
+    /// Keeps this app at the release of the control plane it is signed in to, checked at each answer of who is signed in: at
+    /// launch, at each activation, and every ``updateEvery`` while the app runs. A release staged is said wherever the person is,
+    /// and its Restart quits, asking first what any quit asks.
     package func follow(_ updates: AppUpdate?) {
         self.updates = updates
-        updates?.onStaged = { [weak self] in self?.ready($0) }
-        thisMac.onRestart = { [weak self] in
-            self?.restarting = true
-            self?.terminateAgain()
-        }
+        updates?.onStaged = { [weak self] in self?.updateReady = $0 }
         rechecking?.cancel()
         rechecking = nil
-        thisMac.onReconnected = {}
         guard updates != nil else { return }
-        thisMac.onReconnected = { [weak self] in self?.askWhoIsSignedIn() }
         rechecking = Task { [weak self, updateWait] in
             while (try? await updateWait(Self.updateEvery)) != nil {
                 guard let self else { return }
@@ -456,18 +441,23 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// Release `version` is staged: said over the tabs, and over whichever section is shown.
-    private func ready(_ version: String) {
-        thisMac.updateReady = version
-        sayNews(atOnce: false)
+    /// Restart, on the toast that says a release is ready: the app quits, asking first what any quit asks, and opens again as the
+    /// release staged.
+    package func restart() {
+        restarting = true
+        terminateAgain()
     }
 
-    /// The release staged, said over Workspaces and Account; in Sessions the tabs' stack says it,
-    /// over the selected tab with its drops.
+    /// The release staged, and the copy the app runs from, said over whichever place shows.
     private func sayNews(atOnce: Bool) {
-        let ready = section == .sessions ? nil : thisMac.updateReady
         news.userInterfaceLayoutDirection = content.userInterfaceLayoutDirection
-        news.show(ready.map { [ToastStack.Item(id: WorkbenchView.updateToast, says: WorkbenchView.ready($0))] } ?? [], atOnce: atOnce)
+        news.show(UpdateNews.items(updateReady, translocated: translocated), atOnce: atOnce)
+    }
+
+    /// A toast of the news closed, or its time up: what it said is said no more.
+    private func unsay(_ id: Int) {
+        if id == UpdateNews.toast { updateReady = nil }
+        if id == UpdateNews.copyToast { translocated = false }
     }
 
     /// Check for Updates: who is signed in asked, then the release their control plane runs checked
@@ -508,7 +498,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// What a check the person asked for came to, said.
     private func say(_ outcome: AppUpdate.Outcome) {
         switch outcome {
-        case let .ready(version): ready(version)
+        case let .ready(version): updateReady = version
         case let .current(version): tell("Sail \(version) is up to date", "It is the release your control plane runs.")
         case let .failed(why): tell("Sail could not check for updates", why)
         }
@@ -563,73 +553,78 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// keys: there is nothing to bring, and ``validateMenuItem(_:)`` dims it under its plain name.
     @objc func downloadFiles(_: Any?) {}
 
-    /// Whether Workspaces shows the welcome: no one is signed in and no held session is being
-    /// checked.
+    /// Whether no one is signed in and no held session is being checked: the side panel offers Terminals alone, and the welcome
+    /// shows in the canvas while Terminals is not chosen.
     var welcoming: Bool {
-        flow.standing == nil && !workspaces.asking
+        flow.standing == nil && !waiting
     }
 
-    /// The section shown: the rail's item, the Inbox being Channels'.
-    package var section: Rail.Item? {
-        rail.selected?.section
-    }
-
-    /// Shows `item`'s pane; the account, the channels and the inbox, with no one signed in, are the
-    /// welcome on Workspaces. The Inbox shows Channels with the person's inbox in place of a channel,
-    /// as View ▸ Show Inbox does; Channels, while the inbox shows there, the channel chosen in its
-    /// place. Another item than the one shown shuts the jump field first, so the section shown takes
-    /// the keys as it would.
-    public func select(_ item: Rail.Item) {
-        let item = [.account, .channels, .inbox].contains(item) && flow.standing == nil ? .workspaces : item
-        if item != rail.selected { jumpField.shut() }
-        let section = item.section
-        thisMac.isHidden = section != .sessions
-        channels.isHidden = section != .channels
-        thisMac.strip.showsTabs = !thisMac.isHidden
-        thisMac.strip.isHidden = thisMac.isHidden
-        sheetUnderTheRail?.constant = thisMac.isHidden ? 0 : Self.tabsRow
-        workspaces.isHidden = section != .workspaces || welcoming
-        welcome.isHidden = section != .workspaces || !welcoming
+    /// The side panel and its place shown, or the Account: the jump field shut first when that changes, so what shows takes the
+    /// keys as it would. Signed out, the side panel and its place: the welcome takes the keys while it shows.
+    package func show(_ section: Section) {
+        let section = welcoming ? .work : section
+        if section != self.section { jumpField.shut() }
+        self.section = section
+        channels.signedOut = welcoming
+        channels.isHidden = section != .work
         account.isHidden = section != .account
-        rail.show(item)
         sayNews(atOnce: true)
-        paintChrome()
-        thisMac.connectFiles()
-        switch section {
-        case .sessions:
-            thisMac.shown()
-            thisMac.apply()
-        case .workspaces:
-            window.title = Self.title
-            if welcoming { welcome.claimKeys() } else { workspaces.shown() }
-        case .account:
-            window.title = Self.title
+        if channels.welcomes {
+            welcome.claimKeys()
+        } else if section == .account {
             account.shown()
-        case .channels, .inbox:
-            window.title = Self.title
+        } else {
             channels.shown()
-            if item == .inbox { channels.showInbox() } else { channels.showChannel() }
         }
         placeChanged()
     }
 
-    /// What a section shows changed, or the inbox's count: the rail says at once which of Channels
-    /// and the Inbox shows, and the Inbox's count; the history and the band, once settled.
+    /// The side panel and the place chosen in it shown.
+    package func showWork() {
+        show(.work)
+    }
+
+    /// What the place shows changed, or the terminals: the Window menu lists the terminals again, the window lands once the
+    /// person's channels are read, and the history and the band follow once settled.
     private func placeChanged() {
-        rail.inboxOpen = channels.sidebar.inboxOpen
-        if section == .channels { rail.show(channels.inboxChosen ? .inbox : .channels) }
+        listTerminals()
+        landWhenRead()
         settleSoon()
     }
 
-    /// Where the window is now: the section shown and what is chosen in it.
+    /// Where the window lands for `channels`, the person's channels' ids as read: the channel they last had open on this Mac
+    /// (`last`) while it is still theirs, else their Inbox (rule 20).
+    package static func landing(last: String?, channels: [String]) -> WindowPlace {
+        guard let last, channels.contains(last) else { return .inbox }
+        return .channel(last, part: .threads, thread: nil)
+    }
+
+    /// Landing, once the person's channels are read: the place ``landing(last:channels:)`` names, shown.
+    private func landWhenRead() {
+        guard landing, !welcoming, let me = sessions?.me else { return }
+        landing = false
+        guard section == .work, channels.inboxChosen else { return }
+        show(Self.landing(last: lastChannel, channels: me.channels.map(\.id)))
+    }
+
+    /// Where the channel the person last had open is kept on this Mac: one person on one control plane.
+    package static func lastChannelKey(plane: String, handle: String) -> String {
+        "sail.lastChannel \(plane) \(handle)"
+    }
+
+    private var lastChannelKey: String? {
+        guard let standing = flow.standing else { return nil }
+        return Self.lastChannelKey(plane: standing.controlPlane.named, handle: standing.fde)
+    }
+
+    /// The channel the person last had open on this Mac, nil for none.
+    private var lastChannel: String? {
+        lastChannelKey.flatMap(defaults.string(forKey:))
+    }
+
+    /// Where the window is now: the Account, or the place the side panel chose; nil while the welcome shows.
     package var currentPlace: WindowPlace? {
-        switch section {
-        case .channels?: channels.place
-        case .workspaces?: .workspaces(welcoming ? nil : workspaces.chosenPlace)
-        case .sessions?: .sessions(thisMac.model.selected)
-        case .account?: .account
-        case .inbox?, nil: nil
-        }
+        section == .account ? .account : channels.place
     }
 
     /// The place shown read on the next turn, once the action that moved it is done: so a choice
@@ -642,15 +637,16 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// The place shown visited (``History/visit(_:)``), its words kept, and the band told where the
-    /// window is and where it can go. While a question about unsaved text is up over the window, what
-    /// it shows to ask is no visit: its answer moves the window on, or puts back what showed; a save it
-    /// began, still under way with the question gone, leaves the person moving the window as ever.
+    /// The place shown visited (``History/visit(_:)``), its words kept, a channel kept as the last one open, and the band told
+    /// where the window is and where it can go. While a question about unsaved text is up over the window, what it shows to ask
+    /// is no visit: its answer moves the window on, or puts back what showed; a save it began, still under way with the question
+    /// gone, leaves the person moving the window as ever.
     package func settle() {
         settling = false
         if let place = currentPlace {
             if !(asking && (channels.window ?? window).attachedSheet != nil) { history.visit(place) }
             called[place] = Called(words: words(of: place), restricted: restricted(place))
+            if case let .channel(id, _, _) = place, let key = lastChannelKey { defaults.set(id, forKey: key) }
         }
         called = called.filter { place, _ in history.entries.contains(place) && !gone(place) }
         showTheBand()
@@ -704,75 +700,57 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// What of `place` the window can show now (``History/go(_:_:)``): a channel still the
-    /// person's (a thread of it the store knows gone, the channel alone), their inbox, a project or folder still listed, a tab still open, the account while
-    /// someone is signed in, and a section with nothing chosen only while nothing is (showing it
-    /// would show what is chosen there); nil, nothing.
+    /// What of `place` the window can show now (``History/go(_:_:)``): a terminal still open (Terminals with none only while none
+    /// is), whoever is signed in; and only while someone is, a channel still the person's (a thread of it the store knows gone, the
+    /// channel alone), their inbox, and the account.
     package func restorable(_ place: WindowPlace) -> WindowPlace? {
-        let signedIn = flow.standing != nil
+        if case .terminals = place {} else if flow.standing == nil { return nil }
         switch place {
         case let .channel(id, part, _):
-            guard signedIn, rail.items.contains(.channels), channels.store?.me?.channels.contains(where: { $0.id == id }) == true else { return nil }
+            guard channels.store?.me?.channels.contains(where: { $0.id == id }) == true else { return nil }
             return gone(place) ? .channel(id, part: part, thread: nil) : place
         case .inbox:
-            return signedIn && rail.items.contains(.inbox) && channels.store?.me != nil ? place : nil
-        case let .workspaces(name):
-            guard let name else { return welcoming || workspaces.chosenPlace == nil ? place : nil }
-            return workspaces.lists(name) ? place : nil
-        case let .sessions(tab):
-            guard let tab else { return thisMac.model.tabs.isEmpty ? place : nil }
-            return thisMac.model.tabs.contains { $0.id == tab } ? place : nil
+            return channels.store?.me != nil ? place : nil
+        case let .terminals(session):
+            guard let session else { return terminals.model.terminals.isEmpty ? place : nil }
+            return terminals.model.terminal(session) != nil ? place : nil
         case .account:
-            return signedIn ? place : nil
+            return place
         }
     }
 
-    /// Shows `place` by the paths a click takes: the rail's, then the section's own (a channel's
-    /// row, its switch and its thread's row; a project's or folder's row; a tab), with their guards.
-    /// A guard's question answered by keeping what is shown moves nothing, the section shown before
-    /// shown again, and tells `kept`.
+    /// Shows `place` by the paths a click takes: the side panel's, then the place's own (a channel's
+    /// row, its switch and its thread's row; a terminal's row), with their guards. A guard's question answered by keeping what is
+    /// shown moves nothing, what showed before shown again, and tells `kept`.
     package func show(_ place: WindowPlace, otherwise kept: @escaping @MainActor () -> Void = {}) {
         switch place {
         case let .channel(id, part, thread):
-            let before = rail.selected
-            if section != .channels { select(channels.inboxChosen ? .inbox : .channels) }
+            let before = section
+            showWork()
             channels.go(to: id, part: part, thread: thread, otherwise: { [weak self] in
-                if let self, let before, before.section != section { select(before) }
+                if let self, before != section { show(before) }
                 kept()
             })
         case .inbox:
-            select(.inbox)
-        case let .workspaces(name):
-            select(.workspaces)
-            if let name { workspaces.go(to: name) }
-        case let .sessions(tab):
-            select(.sessions)
-            if let tab, thisMac.model.selected != tab { thisMac.strip.onSelect(tab) }
+            showWork()
+            channels.showInbox()
+        case let .terminals(session):
+            showWork()
+            channels.showTerminals()
+            if let session { terminals.choose(session) }
         case .account:
-            select(.account)
+            show(.account)
         }
     }
 
-    /// Go ▸ Back (⌘[ but in Sessions, whose splits keep it) and the band's Back.
-    @objc func goBack(_ sender: Any?) {
-        step(-1, sender)
+    /// Go ▸ Back (⌘[) and the band's Back.
+    @objc func goBack(_: Any?) {
+        go(-1)
     }
 
-    /// Go ▸ Forward (⌘] but in Sessions) and the band's Forward.
-    @objc func goForward(_ sender: Any?) {
-        step(1, sender)
-    }
-
-    /// Whether the event being handled is a key chord: a menu item it reaches stands for its key.
-    package var byAKey: @MainActor () -> Bool = { NSApp.currentEvent?.type == .keyDown }
-
-    /// Back or Forward, `step` away; but a chord of the Go menu's in Sessions, where ⌘[ and ⌘] are
-    /// the splits', selects the split as Window's item would (on, as it is, only with two panes or
-    /// more and no sheet), whichever of the two items AppKit matched the chord to.
-    private func step(_ step: Int, _ sender: Any?) {
-        guard section == .sessions, sender is NSMenuItem, byAKey() else { return go(step) }
-        guard window.attachedSheet == nil, (thisMac.model.selectedTab?.layout.leaves.count ?? 0) > 1 else { return }
-        if step < 0 { thisMac.selectPreviousSplit(sender) } else { thisMac.selectNextSplit(sender) }
+    /// Go ▸ Forward (⌘]) and the band's Forward.
+    @objc func goForward(_: Any?) {
+        go(1)
     }
 
     /// The nearest place `step` away the window can show, shown, once what was shown last has
@@ -787,7 +765,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// What `place` is called, outermost first, as the place line says it: "# app", "Fix the flaky
-    /// upload test"; the names as they are now, else as last shown.
+    /// upload test"; "Terminals", "zsh"; the names as they are now, else as last shown.
     package func words(of place: WindowPlace) -> [String] {
         let store = channels.store
         switch place {
@@ -799,30 +777,28 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return [channel] + (title(of: place).map { [$0] } ?? [])
         case .inbox:
             return [InboxWords.inbox]
-        case let .workspaces(name):
-            let title = name.flatMap { name in workspaces.places.first { $0.name == name }?.title } ?? (name == nil ? nil : called[place]?.words.last)
-            return [Rail.Item.workspaces.title] + (title.map { [$0] } ?? [])
-        case let .sessions(tab):
-            return [Rail.Item.sessions.title] + (tab.flatMap { id in thisMac.model.tabs.contains { $0.id == id } ? thisMac.model.title(of: id) : nil }.map { [$0] } ?? [])
+        case let .terminals(session):
+            return [TerminalsWords.terminals] + (session.flatMap { session in terminals.rows.first { $0.session == session }?.title }.map { [$0] } ?? [])
         case .account:
             return [Rail.Item.account.title]
         }
     }
 
     /// The band says where the window is, offers Back and Forward where they lead somewhere, and the
-    /// sidebar toggle as ⌃⌘S would act; ⌘[ and ⌘] are named only where they go back and forward.
+    /// sidebar toggle as ⌘\ would act.
     private func showTheBand() {
         band.line.parts = currentPlace.map(words(of:)) ?? []
         band.back.isEnabled = !asking && history.can(-1, restorable)
         band.forward.isEnabled = !asking && history.can(1, restorable)
-        let keys = section != .sessions
-        band.back.says(menuKey: keys ? Self.backKey : nil, mono: labels)
-        band.forward.says(menuKey: keys ? Self.forwardKey : nil, mono: labels)
+        band.back.says(menuKey: Self.backKey, mono: labels)
+        band.forward.says(menuKey: Self.forwardKey, mono: labels)
         let sidebar = sidebarCommand
         band.sidebar.isEnabled = sidebar.enabled
-        band.sidebar.title = sidebar.title
+        let title = sidebar.hides ? ShellWords.hideSidebar : ShellWords.showSidebar
+        band.sidebar.title = title
         band.sidebar.why = sidebar.reason
-        band.sidebar.tip = sidebar.reason ?? sidebar.title
+        band.sidebar.tip = sidebar.reason ?? title
+        band.trailing = section == .work ? channels.bandButtons : []
         band.needsLayout = true
     }
 
@@ -834,12 +810,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         jumpField.open()
     }
 
-    /// Every place the jump field can list, as the app holds them now: the person's channels and
-    /// their inbox, the threads held of the open channel, then the threads visited, their
-    /// workspaces and projects, and the open tabs. No search of the server: none exists yet.
+    /// Every place the jump field can list, as the app holds them now: the person's channels and their inbox, the threads held of
+    /// the open channel, then the threads visited, and this Mac's terminals, which need no sign-in. No search of the server: none
+    /// exists yet.
     package func jumpTargets() -> [JumpTarget] {
         var targets: [JumpTarget] = []
-        if rail.items.contains(.channels), flow.standing != nil, let store = channels.store, let me = store.me {
+        if let store = channels.store, let me = store.me {
             targets += me.channels.map { JumpTarget(.channel, $0.name, place: .channel($0.id, part: channels.parts[$0.id] ?? .threads, thread: nil)) }
             targets.append(JumpTarget(.channel, InboxWords.inbox, place: .inbox))
             if let open = store.openChannel, let name = me.channels.first(where: { $0.id == open })?.name {
@@ -850,10 +826,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard case .channel(_, _, _?) = place, restorable(place) == place, let title = title(of: place), let channel = words(of: place).first else { continue }
             targets.append(JumpTarget(.thread, title, context: channel, place: place))
         }
-        if !welcoming {
-            targets += workspaces.places.map { JumpTarget(.workspace, $0.title, place: .workspaces($0.name)) }
-        }
-        targets += thisMac.model.tabs.map { JumpTarget(.tab, thisMac.model.title(of: $0.id), place: .sessions($0.id)) }
+        targets += terminals.rows.map { JumpTarget(.terminal, $0.title, context: TerminalsWords.terminals, place: .terminals($0.session)) }
         return targets
     }
 
@@ -869,8 +842,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return switch place {
             case let .channel(_, _, thread): JumpTarget(thread == nil ? .channel : .thread, title, context: context, place: place)
             case .inbox: JumpTarget(.channel, title, place: place)
-            case .workspaces: JumpTarget(.workspace, title, context: context, place: place)
-            case .sessions: JumpTarget(.tab, title, context: context, place: place)
+            case .terminals: JumpTarget(.terminal, title, context: context, place: place)
             case .account: nil
             }
         }
@@ -883,7 +855,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Whether the window can still show exactly `target`'s place: not a channel left, a thread
-    /// gone or a tab closed since it was listed.
+    /// gone or a terminal closed since it was listed.
     package func shows(_ target: JumpTarget) -> Bool {
         restorable(target.place) == target.place
     }
@@ -891,54 +863,92 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Back's and Forward's keys as their tooltips say them.
     static let backKey = "⌘[", forwardKey = "⌘]"
 
-    /// Where the section's content stands across the window, in window x, past its left panel where
-    /// one stands beside it: what the place line is centred over.
+    /// Where the place's content stands across the window, in window x, past the side panel while it stands beside it: what the
+    /// place line is centred over.
     package func contentSpan() -> ClosedRange<Double> {
         let card = content.convert(content.bounds, to: nil)
-        let panel: NSView? = switch section {
-        case .channels?: channels.tucked ? nil : channels.sidebar
-        case .workspaces?: workspaces.panelBeside ? workspaces.panel : nil
-        default: nil
-        }
+        let panel: NSView? = section == .work && !channels.tucked ? channels.sidebar : nil
         guard let panel, !panel.isHiddenOrHasHiddenAncestor, panel.frame.width > 0 else { return Double(card.minX) ... Double(card.maxX) }
         let side = panel.convert(panel.bounds, to: nil)
         return side.minX <= card.minX + 1 ? Double(side.maxX) ... Double(card.maxX) : Double(card.minX) ... Double(side.minX)
     }
 
-    /// Opens the user menu over the rail's user button, or closes it when it is open. Opened by
-    /// anything but the pointer (the keys, VoiceOver), the keys go back to the button when it closes.
+    /// Opens the user menu over the rail's avatar, or closes it when it is open. Opened by
+    /// anything but the pointer (the keys, VoiceOver), the keys go back to the avatar when it closes.
     @objc public func toggleUserMenu(_: Any?) {
         if userMenu.isOpen { return userMenu.close() }
-        guard let button = rail.button(.account) else { return }
         rail.menuOpen = true
-        userMenu.open(from: button, saying: flow.menuContent, appearance: Appearance.stored(in: defaults), withKeys: !rail.pressedByPointer)
+        userMenu.open(from: rail.account, saying: flow.menuContent, withKeys: !rail.pressedByPointer)
     }
 
+    /// Who is signed in changed, or what the control plane said of them: the user menu while it is open, and the rail's company
+    /// and avatar.
     private func updateMenu() {
-        userMenu.update(flow.menuContent, appearance: Appearance.stored(in: defaults))
+        let content = flow.menuContent
+        userMenu.update(content)
+        rail.avatar = content.disc
+        let company = flow.standing.map { Company.of($0.controlPlane) }
+        rail.company = company
+        channels.sidebar.company = company?.name
     }
 
-    /// Where the keys rest in the pane shown: the focused terminal, the welcome's field.
-    private var restingResponder: NSResponder? {
-        switch section {
-        case .sessions?: thisMac.focused?.terminal
-        case .workspaces? where welcoming: welcome.field?.field
-        default: nil
+    /// The rail's Configure: a menu of the foundations that work today: the chosen channel's Environment, off while no channel is
+    /// chosen.
+    private func configure(from button: NSView) {
+        hang(configureMenu(), from: button)
+    }
+
+    /// The Configure menu: what a test reads.
+    package func configureMenu() -> NSMenu {
+        SystemMenu.menu("", [SystemMenu.item(ChannelPart.environment.said, action: #selector(showEnvironment(_:)), target: self)])
+    }
+
+    /// Configure ▸ Environment: the chosen channel's Environment shown.
+    @objc func showEnvironment(_: Any?) {
+        guard let chosen = channels.chosen else { return }
+        show(.channel(chosen, part: .environment, thread: nil))
+    }
+
+    /// The rail's Theme: Light, Dark and System, the one chosen ticked.
+    private func theme(from button: NSView) {
+        hang(themeMenu(), from: button)
+    }
+
+    /// The Theme menu, the chosen one ticked: what a test reads.
+    package func themeMenu() -> NSMenu {
+        let chosen = Appearance.stored(in: defaults)
+        let items = Appearance.allCases.map { appearance in
+            let item = SystemMenu.item(appearance.said, action: #selector(chooseTheme(_:)), target: self)
+            item.representedObject = appearance.rawValue
+            item.state = appearance == chosen ? .on : .off
+            return item
         }
+        return SystemMenu.menu("", items)
+    }
+
+    /// `menu` hung under `button`'s leading corner, in its direction, as a pop-up hangs.
+    private func hang(_ menu: NSMenu, from button: NSView) {
+        menu.userInterfaceLayoutDirection = button.userInterfaceLayoutDirection
+        menu.popUp(positioning: nil, at: MenuOpener.corner(under: button), in: button)
+    }
+
+    @objc private func chooseTheme(_ sender: NSMenuItem) {
+        guard let appearance = (sender.representedObject as? String).flatMap(Appearance.init(rawValue:)) else { return }
+        choose(appearance)
+    }
+
+    /// Where the keys rest in what shows: the chosen terminal in Terminals, the welcome's field.
+    private var restingResponder: NSResponder? {
+        guard section == .work else { return nil }
+        if channels.welcomes { return welcome.field?.field }
+        guard channels.terminalsChosen else { return nil }
+        return terminals.chosen?.terminal
     }
 
     /// Account (⌘,), from the app's menu or the user menu: the Account pane.
     @objc public func showAccount(_: Any?) {
         userMenu.close()
-        select(.account)
-    }
-
-    /// File ▸ Add Workspace, as the + on this Mac's head: in Workspaces, while it shows this Mac's
-    /// workspaces (signed in).
-    @objc public func addWorkspace(_: Any?) {
-        guard workspaces.addsWorkspaces else { return }
-        select(.workspaces)
-        workspaces.addWorkspace()
+        show(.account)
     }
 
     /// The Appearance chosen last, taken before the window shows, so it opens in that look.
@@ -952,7 +962,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// records it instead, so no other test's window changes look under it.
     var setAppearance: @MainActor (NSAppearance?) -> Void = { NSApp.appearance = $0 }
 
-    /// Appearance chosen: kept for the next launch, and the app's from now (Auto, the Mac's, which
+    /// Appearance chosen: kept for the next launch, and the app's from now (System, the Mac's, which
     /// the app follows as it changes).
     func choose(_ appearance: Appearance) {
         appearance.store(in: defaults)
@@ -961,24 +971,24 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func chose(_ item: UserMenuContent.Item) {
         switch item {
-        case .account: select(.account)
-        case .signIn: select(.workspaces)
+        case .account: show(.account)
+        case .signIn:
+            show(.work)
+            channels.showWelcome()
+            welcome.claimKeys()
         case .changeServer: changeServer(nil)
         case .signOut: signOut(nil)
         }
     }
 
-    /// Sign In where a lapsed sign-in offers it (a terminal's banner, a thread's terminal, the
-    /// channels): the passkey ceremony at once, as Account's Sign In Again while someone is signed
-    /// in here, else as the welcome's Sign In with Passkey.
-    /// While the launch's check is still out, the welcome's sign-in runs once it answers and leaves
-    /// no one signed in.
+    /// Sign In where a lapsed sign-in offers it (a thread's terminal, the channels): the passkey ceremony at once, as Account's
+    /// Sign In Again while someone is signed in here, else as the welcome's Sign In with Passkey. While the launch's check is still
+    /// out, the welcome's sign-in runs once it answers and leaves no one signed in.
     private func signInAgain() {
         guard flow.standing == nil else {
-            select(.account)
+            show(.account)
             return account.signInAgainNow(nil)
         }
-        select(.workspaces)
         if welcoming { welcome.signInWithPasskey(nil) } else { signInOnceChecked = true }
     }
 
@@ -1000,7 +1010,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             let lines = account.signOutRefusal()
             guard !lines.isEmpty else { return after() }
-            if flow.standing != nil { select(.account) } else { tell("Sail could not sign out", lines.joined(separator: " ")) }
+            if flow.standing != nil { show(.account) } else { tell("Sail could not sign out", lines.joined(separator: " ")) }
         }, otherwise: {})
     }
 
@@ -1013,50 +1023,44 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         })
     }
 
-    /// Who is signed in, as the flow learnt it: Workspaces and the runner's tickets are theirs, and
-    /// go with them. Signed out, the welcome shows this Mac's screen; a person's sign-in opens
-    /// Workspaces, and has every terminal whose session ended for want of it attach again.
+    /// Who is signed in, as the flow learnt it: the channels and the thread's terminals are theirs, and go with them. Signed out,
+    /// the welcome shows; a person's sign-in lands as a launch does, and has every thread's terminal whose session ended for want of
+    /// it attach again.
     private func standing(_ signedIn: SignedIn?, byAPerson: Bool) {
-        let person = WorkspacesModel.Person(signedIn), whoami = signedIn.flatMap { try? $0.whoami.get() }
-        let whose = "\(person.controlPlane) \(person.handle)"
+        let whose = signedIn.map { "\($0.controlPlane.named) \($0.fde)" }
         if whose != historyOf {
             jumpField.shut()
             historyOf = whose
             history.clear()
             called = [:]
         }
-        if let whoami { updates?.check(server: whoami.version) }
-        workspaces.client = flow.client()
-        workspaces.person = person
-        takePreference(defaults.string(forKey: Self.chosenKey(person, Self.preferenceKind)).flatMap(FormPreference.init(rawValue:)))
-        readPreference(of: person)
+        if let whoami = signedIn.flatMap({ try? $0.whoami.get() }) { updates?.check(server: whoami.version) }
         holdSessions(of: signedIn)
-        thisMac.standingChanged()
+        updateMenu()
         if signedIn != nil, terminalsSignIn != flow.signIns {
             terminalsSignIn = flow.signIns
-            thisMac.signedInAgain()
             channels.pane.signedInAgain()
             channels.environment.edit.signedInAgain()
         }
         if signedIn == nil {
-            workspaces.signedOut()
             welcome.reset()
+            landing = false
+            waiting = false
         }
-        if byAPerson {
-            select(.workspaces)
-        } else if let shown = rail.selected, shown.section != .sessions {
-            select(shown)
+        if byAPerson, signedIn != nil {
+            landing = true
+            channels.signedOut = false
+            channels.showInbox(movingKeys: false)
         }
+        show(byAPerson ? .work : section)
     }
 
-    /// The channels of `signedIn` held while the rail offers them: theirs kept while they stay signed
-    /// in, as each check finds them; stopped, nothing asked after, when they sign out; another
-    /// person's, another control plane's, or a sign-in's again with its new session, started in
-    /// their place. One the server signed out waits for that new sign-in: on its own session it
-    /// would only be refused again.
+    /// The channels of `signedIn` held: theirs kept while they stay signed in, as each check finds them; stopped, nothing asked
+    /// after, when they sign out; another person's, another control plane's, or a sign-in's again with its new session, started in
+    /// their place. One the server signed out waits for that new sign-in: on its own session it would only be refused again.
     private func holdSessions(of signedIn: SignedIn?) {
         let holder = signedIn.map { Holder(plane: $0.controlPlane, fde: $0.fde, signIn: flow.signIns) }
-        guard rail.items.contains(.channels), holder != sessionsOf else { return }
+        guard holder != sessionsOf else { return }
         sessions?.stop()
         sessions = nil
         sessionsOf = nil
@@ -1069,71 +1073,20 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         channels.store = sessions
     }
 
-    /// How `person`, signed in now, works, as the server says it: where Sessions lands them and what
-    /// ⌘T and the strip's + open, kept on this Mac as the last known; until it lands, and when it
-    /// fails, the last known is used. A late answer for someone else is dropped.
-    private func readPreference(of person: WorkspacesModel.Person) {
-        guard let client = flow.client(), !person.handle.isEmpty else { return }
-        readingPreference = Task { [weak self] in
-            guard case let .known(form)? = try? await client.send(.preferences).sessionForm else { return }
-            self?.known(form, for: person)
-        }
-    }
-
-    /// How the person signed in now works, as last known on this Mac: Sessions' landing, ⌘T, the
-    /// strip's + and what New session offers all go by it; nil, never known.
-    private func takePreference(_ form: FormPreference?) {
-        thisMac.preference = form
-        workspaces.preference = form ?? .terminal
-    }
-
-    /// `person` works as `form`, as the server said it just now (a read, or a choice in Account):
-    /// kept on this Mac as their last known and taken at once, unless someone else signed in since.
-    private func known(_ form: FormPreference, for person: WorkspacesModel.Person) {
-        guard workspaces.person == person else { return }
-        defaults.set(form.rawValue, forKey: Self.chosenKey(person, Self.preferenceKind))
-        takePreference(form)
-    }
-
-    static let preferenceKind = "sail.preference"
-    /// The read of How you work under way, or the last.
-    package private(set) var readingPreference: Task<Void, Never>?
-
-    /// A check found no one, or could not say who: the wait at launch ends. A session it found
-    /// ended takes the person to the welcome that says so, from whichever section they were in.
+    /// A check found no one, or could not say who: the wait at launch ends, and the welcome shows. A session it found ended takes
+    /// the person to the welcome that says so, from wherever they were.
     private func checked(_ answer: Result<SignedIn?, AccountRefusal>, endedOn: Date?) {
         welcome.checked(answer, endedOn: endedOn)
-        let waited = flow.standing == nil && workspaces.asking
-        if waited { workspaces.signedOut() }
-        if endedOn != nil || (waited && section == .workspaces) { select(.workspaces) }
+        let waited = waiting
+        waiting = false
+        if waited || endedOn != nil { show(section) }
         if signInOnceChecked {
             signInOnceChecked = false
             if welcoming { welcome.signInWithPasskey(nil) }
         }
     }
 
-    /// What a person does on a workspace of this Mac's, done in Sessions: a row's Open shows its tab
-    /// with that terminal focused, New Shell opens a shell in its folder, End Session ends it as
-    /// Close does, and Remove from Sail, confirmed, ends its shells and lists it no more. The rest
-    /// is the page's own.
-    private func onLocal(_ act: LocalWorkspaceView.Act) {
-        switch act {
-        case let .open(pane):
-            thisMac.focus(pane)
-            select(.sessions)
-        case let .newShell(path): thisMac.openShell(in: path)
-        case let .end(pane): thisMac.endSession(pane)
-        case let .remove(path):
-            thisMac.remove(path) { [weak self] mayStillRun in
-                guard let self else { return }
-                if thisMac.isHiddenOrHasHiddenAncestor { workspaces.tell(.mayStillRun(mayStillRun)) } else { thisMac.tell(mayStillRun) }
-            }
-        case .listAgain: thisMac.listAgain()
-        case .showInFinder, .copyPath, .chooseFolder, .openSettings: break
-        }
-    }
-
-    /// Who is signed in now and the API as them, which every runner tab asks at each ticket.
+    /// Who is signed in now and the API as them, which a thread's terminal asks at each ticket.
     private func signedIn() -> (handle: String, tickets: any TicketSource)? {
         guard let standing = flow.standing, let api = client() else { return nil }
         return ((try? standing.whoami.get())?.fde ?? standing.fde, api)
@@ -1144,14 +1097,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         held(flow.signedInClient)
     }
 
-    /// What reads a chat as the person signed in now, nil as for ``client()``.
-    private func reader() -> SailClient? {
-        held(flow.signedInReader)
-    }
-
     /// The API `make` gives. A session the vault cannot give up signs no one out: every call fails
     /// in the vault's words, as not sent while the Keychain is locked (from a wake until the Mac is
-    /// unlocked), which a terminal, a files panel or a chat tries again, and refused otherwise.
+    /// unlocked), which a terminal or a files panel tries again, and refused otherwise.
     private func held(_ make: () throws(AccountRefusal) -> SailClient?) -> SailClient? {
         do throws(AccountRefusal) {
             return try make()
@@ -1185,13 +1133,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.look = look
         window.backgroundColor = NSColor(look.canvas)
         paintFieldEditor()
-        cardEdge.look = look
         userMenu.look = look
         rail.look = look
         account.look = look
         welcome.look = look
-        workspaces.look = look
-        thisMac.look = look
         channels.look = look
         news.look = look
         band.look = look
@@ -1265,41 +1210,18 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The row the window buttons and the band's controls are centred in: the compact unified title
     /// bar–toolbar area's height in a window (AppKit sets that one, and centres the buttons in it),
-    /// and the band's in full screen; Sessions' tabs stand in a row as tall under it.
+    /// and the band's in full screen.
     package static let titleRow = NSWindow.titleRow
-    /// The chrome over the sheet: the title row less its last line, which is the sheet's top edge.
+    /// The chrome over the rail and the content: the title row less its last line, the band's foot.
     package static let bandHeight = titleRow - Look.hairline
-    /// How much lower the sheet stands in Sessions, under its tabs' row: a title row less its last
-    /// line, so the tabs stand on the sheet's top edge and the selected one, drawn over that line,
-    /// opens into it.
-    package static let tabsRow = titleRow - Look.hairline
-    /// The least frame the window takes. AppKit keeps the compact toolbar's row out of `minSize` and
-    /// adds it above: with `minSize` 600 a frame asked for at 100 pt is held at 610, the 38 pt band
-    /// less a 28 pt title bar. So `minSize` is this less that row, and the drive and the tests read
-    /// this alone. Its width leaves the sheet 416 pt beside the labelled rail.
-    public static let leastFrame = NSSize(width: 488, height: 610)
-    /// The least frame while the rail offers Channels: wide enough for the rail and the section's least
-    /// (``ChannelsView/least``), the threads and the thread side by side.
-    package static let channelsLeastFrame = NSSize(width: max(Double(leastFrame.width), Rail.width + ChannelsView.least), height: Double(leastFrame.height))
-    /// The sheet's top leading corner, where it meets the band and the rail: a box's.
-    package static let sheetCorner = Look.Corner.panel
-
-    /// Where the top edge of a sheet at `sheet` (window x) is straight: past its rounded leading
-    /// corner (on the right right to left), short of its other side by a point.
-    package static func straightTop(of sheet: NSRect, rightToLeft: Bool) -> ClosedRange<Double> {
-        rightToLeft ? (Double(sheet.minX) + Look.hairline) ... (Double(sheet.maxX) - sheetCorner - Look.hairline) : (Double(sheet.minX) + sheetCorner + Look.hairline) ... (Double(sheet.maxX) - Look.hairline)
-    }
-    /// The least frame this window takes.
-    package var least: NSSize {
-        rail.items.contains(.channels) ? Self.channelsLeastFrame : Self.leastFrame
-    }
+    /// The least frame the window takes: the rail and the content's least (``ChannelsView/least``), the threads and the thread
+    /// side by side. AppKit keeps the compact toolbar's row out of `minSize` and adds it above, so `minSize` is this less that row,
+    /// and the drive and the tests read this alone.
+    package static let least = NSSize(width: Rail.width + ChannelsView.least, height: 610)
     /// The unified toolbar's row: the title row less a plain title bar.
     static var toolbarRow: Double {
         titleRow - Double(NSWindow.frameRect(forContentRect: .zero, styleMask: [.titled]).height)
     }
-    /// The first tab's leading edge past the sheet's: the sheet's 10 pt corner, then the tab's 6 pt
-    /// foot.
-    package static let tabsIn = Look.Space.l
 
     /// Where AppKit put the window's buttons in the band, in window coordinates: the union of their
     /// frames, nil when it shows none.
@@ -1407,10 +1329,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editor.paintSelection(look)
     }
 
-    /// The band, the rail and the card's margin are one chrome surface: the grey ground the paper
-    /// card stands on, outlined in dark.
+    /// The band and the rail are one chrome surface, the band's foot a hairline across the window.
     private func paintChrome() {
         root.layer?.backgroundColor = NSColor(look.chrome).cgColor
+        bandFoot.layer?.backgroundColor = NSColor(look.separator).cgColor
     }
 
     /// Runs the app, `configure` given it before it launches; a bundle missing its fonts or host
@@ -1441,10 +1363,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func compose() {
         window.title = Self.title
-        window.minSize = NSSize(width: least.width, height: least.height - Self.toolbarRow)
+        window.minSize = NSSize(width: Self.least.width, height: Self.least.height - Self.toolbarRow)
         window.delegate = self
         window.isReleasedWhenClosed = false
         editorWatch.watch(window)
+        root.wantsLayer = true
+        bandFoot.wantsLayer = true
         apply(look)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -1453,14 +1377,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.toolbar = toolbar
         window.toolbarStyle = .unifiedCompact
         window.titlebarSeparatorStyle = .none
-        root.wantsLayer = true
-        paintChrome()
         titleBarRow.layoutAttribute = .left
-        for view in [rail, content] as [NSView] {
+        for view in [rail, content, bandFoot] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
-        for side in [thisMac, workspaces, welcome, account, channels] as [NSView] {
+        channels.welcome = welcome
+        for side in [account, channels] as [NSView] {
             side.frame = content.bounds
             side.autoresizingMask = [.width, .height]
             side.isHidden = true
@@ -1469,60 +1392,42 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         news.frame = content.bounds
         news.autoresizingMask = [.width, .height]
         content.addSubview(news)
-        news.onAction = { [weak self] _ in self?.thisMac.onRestart() }
-        news.onClose = { [weak self] _ in
-            self?.thisMac.updateReady = nil
-            self?.sayNews(atOnce: false)
-        }
-        let strip = thisMac.strip
-        strip.showsTabs = false
-        strip.isHidden = true
-        strip.leading = Self.tabsIn
-        strip.userInterfaceLayoutDirection = root.userInterfaceLayoutDirection
-        strip.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(strip)
+        news.onAction = { [weak self] id in if id == UpdateNews.toast { self?.restart() } }
+        news.onClose = { [weak self] id in self?.unsay(id) }
+        news.onLeft = { [weak self] id in if id == UpdateNews.copyToast { self?.unsay(id) } }
+        welcome.onTerminals = { [weak self] in self?.showTerminals(nil) }
         window.contentView = root
         let belowTheTitleBar = (window.contentLayoutGuide as? NSLayoutGuide)?.topAnchor ?? root.topAnchor
         let underTheRow = rail.topAnchor.constraint(equalTo: belowTheTitleBar, constant: Self.bandHeight - Self.titleRow)
         underTheRow.priority = .defaultHigh
-        let sheetUnderTheRail = content.topAnchor.constraint(equalTo: rail.topAnchor)
-        self.sheetUnderTheRail = sheetUnderTheRail
         NSLayoutConstraint.activate([
             rail.leadingAnchor.constraint(equalTo: root.leadingAnchor), underTheRow, rail.topAnchor.constraint(greaterThanOrEqualTo: root.topAnchor, constant: Self.bandHeight),
             rail.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            content.leadingAnchor.constraint(equalTo: rail.trailingAnchor), content.trailingAnchor.constraint(equalTo: root.trailingAnchor), sheetUnderTheRail,
-            content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            strip.leadingAnchor.constraint(equalTo: content.leadingAnchor), strip.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            strip.bottomAnchor.constraint(equalTo: content.topAnchor, constant: Look.hairline), strip.heightAnchor.constraint(equalToConstant: Self.titleRow),
+            content.leadingAnchor.constraint(equalTo: rail.trailingAnchor), content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            content.topAnchor.constraint(equalTo: rail.topAnchor), content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            bandFoot.leadingAnchor.constraint(equalTo: root.leadingAnchor), bandFoot.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            bandFoot.topAnchor.constraint(equalTo: rail.topAnchor), bandFoot.heightAnchor.constraint(equalToConstant: Look.hairline),
         ])
-        cardEdge.place(around: content, in: root)
         band.postsFrameChangedNotifications = true
         bandWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: band, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.bandMoved() }
         }
         placeTheBand()
-        rail.onSelect = { [weak self] item in
-            guard let self else { return }
-            if item == .account { toggleUserMenu(nil) } else { select(item) }
-        }
+        rail.onCompany = { [weak self] in self?.showWork() }
+        rail.onConfigure = { [weak self] button in self?.configure(from: button) }
+        rail.onTheme = { [weak self] button in self?.theme(from: button) }
+        rail.onAccount = { [weak self] _ in self?.toggleUserMenu(nil) }
         userMenu.onChoose = { [weak self] item in self?.chose(item) }
-        userMenu.onAppearance = { [weak self] appearance in self?.choose(appearance) }
         userMenu.onClose = { [weak self] in self?.rail.menuOpen = false }
         flow.onStanding = { [weak self] signedIn, byAPerson in self?.standing(signedIn, byAPerson: byAPerson) }
         flow.onChecked = { [weak self] answer, endedOn in self?.checked(answer, endedOn: endedOn) }
         flow.onChange = { [weak self] in
-            self?.workspaces.canLeave = self?.flow.canSignOut ?? true
             self?.account.show()
             self?.updateMenu()
         }
-        welcome.onTerminals = { [weak self] in self?.select(.sessions) }
-        channels.onThisMac = { [weak self] in self?.select(.sessions) }
         channels.onSignInAgain = { [weak self] in self?.signInAgain() }
         channels.onPlace = { [weak self] in self?.placeChanged() }
-        workspaces.onPlace = { [weak self] in
-            guard self?.section == .workspaces else { return }
-            self?.settleSoon()
-        }
+        terminals.keysElsewhere = { [weak self] in self?.jumpField.isOpen == true }
         band.sidebar.target = self
         band.sidebar.action = #selector(toggleSidebar(_:))
         band.back.target = self
@@ -1530,7 +1435,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         band.forward.target = self
         band.forward.action = #selector(goForward(_:))
         band.over = { [weak self] in self?.contentSpan() }
-        band.sidebar.says(menuKey: WorkbenchBar.filesKey, mono: labels)
+        band.sidebar.says(menuKey: Self.sidebarKey, mono: labels)
         band.line.onPress = { [weak self] in self?.jump(nil) }
         jumpField.targets = { [weak self] in self?.jumpTargets() ?? [] }
         jumpField.recent = { [weak self] in self?.recentTargets() ?? [] }
@@ -1538,99 +1443,29 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         jumpField.resting = { [weak self] in self?.restingResponder }
         jumpField.onGo = { [weak self] target in self?.jump(to: target) }
         jumpField.shows = { [weak self] target in self?.shows(target) == true }
-        thisMac.keysElsewhere = { [weak self] in self?.jumpField.isOpen == true }
-        for panel in [channels.sidebar, workspaces.panel] as [NSView] {
-            panel.postsFrameChangedNotifications = true
-            panelWatches.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: panel, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated { self?.band.needsLayout = true }
-            })
+        channels.sidebar.postsFrameChangedNotifications = true
+        panelWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: channels.sidebar, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.band.needsLayout = true }
         }
         userMenu.popover.fallback = { [weak self] in self?.restingResponder }
-        thisMac.signedIn = { [weak self] in self?.signedIn() }
-        thisMac.chatClient = { [weak self] in self?.client() }
-        thisMac.chatReader = { [weak self] in self?.reader() }
-        thisMac.controlPlane = { [weak self] in self?.workspaces.person.controlPlane ?? "" }
-        thisMac.onSignIn = { [weak self] in self?.signInAgain() }
-        thisMac.onWorkspaces = { [weak self] in self?.select(.workspaces) }
-        thisMac.memory = { [weak self] in self?.workspaces.memory ?? ModeMemory() }
-        thisMac.keepModels = { [weak self] models, harness in self?.workspaces.memory.remember(models, of: harness) }
-        thisMac.onNewSession = { [weak self] place, anchor in
-            guard let self else { return }
-            workspaces.newSession(in: place, from: anchor, page: thisMac)
-        }
-        thisMac.startWorkspace = { [weak self] project, name in
-            guard let client = self?.flow.client() else { return SignIn.signedOut.lines }
-            do throws(SailError) {
-                _ = try await client.send(.startWorkspace(name, project: project))
-                return nil
-            } catch let .refused(refusal) {
-                return refusal.lines
-            } catch {
-                return [Said.sentence(error.description)]
-            }
-        }
-        workspaces.onChangeServer = { [weak self] in self?.changeServer(nil) }
-        workspaces.onSignOut = { [weak self] in self?.signOut(nil) }
-        workspaces.onPreference = { [weak self] form in self.map { $0.known(form, for: $0.workspaces.person) } }
-        account.onPreference = { [weak self] form in self.map { $0.known(form, for: $0.workspaces.person) } }
         account.beforeSignOut = { [weak self] signOut in
             guard let self else { return signOut() }
             guard !asking else { return }
             askAboutUnsaved(then: signOut, otherwise: {})
         }
-        account.onSignedOut = { [weak self] leaving in
-            self?.defaults.removeObject(forKey: Self.chosenKey(WorkspacesModel.Person(leaving), Self.preferenceKind))
-        }
-        thisMac.onRunnerTabs = { [weak self] project, name in self?.workspaces.recount(project: project, name: name) }
-        thisMac.locals.onChange = { [weak self] in
-            self?.thisMac.localsChanged()
-            self?.workspaces.localsChanged()
-        }
-        thisMac.onSessions = { [weak self] in self?.workspaces.localsChanged() }
-        workspaces.terminals = { [weak self] path in self?.thisMac.terminals(in: path) ?? .listing }
-        workspaces.onLocalShown = { [weak self] in self?.thisMac.restoreOnce() }
-        workspaces.whenListed = { [weak self] then in self?.thisMac.whenListed(then) ?? false }
-        workspaces.beingRemoved = { [weak self] in self?.thisMac.removing ?? [] }
-        workspaces.onLocal = { [weak self] act in self?.onLocal(act) }
-        workspaces.onOpen = { [weak self] project, name in self?.thisMac.openWorkspace(project: project, name: name) }
-        workspaces.remembered = { [defaults] person in ModeMemory.stored(in: defaults, for: person) }
-        workspaces.memory = workspaces.remembered(workspaces.person)
-        workspaces.keep = { [defaults] memory, person in memory.store(in: defaults, for: person) }
-        account.useStored = { [weak self] stored, client in await self?.workspaces.useStored(stored, by: client) ?? false }
-        workspaces.lastChosen = { [defaults] person in defaults.string(forKey: Self.chosenKey(person)) }
-        workspaces.keepChosen = { [defaults] name, person in defaults.set(name, forKey: Self.chosenKey(person)) }
-        workspaces.lastExpanded = { [defaults] person in OpenProjects(defaults).last(of: person) }
-        workspaces.keepExpanded = { [defaults] names, person in OpenProjects(defaults).keep(names, of: person) }
-        workspaces.onStart = { [weak self] start, project, name in
-            self?.thisMac.startSession(start, project: project, name: name)
-        }
-        thisMac.onShow = { [weak self] in
-            guard let self, section != .sessions else { return }
-            select(.sessions)
-        }
-        thisMac.onTabsListed = { [weak self] in self?.listTabs() }
-        thisMac.onTitle = { [weak self] title in
-            guard let self, section == .sessions else { return }
-            window.title = title
-            settleSoon()
-        }
+        updateMenu()
     }
 
-    /// Where a person's last project is kept, or another `kind` of theirs: one person on one control
-    /// plane, as the kit keys them (the projects they have open are the kit's `OpenProjects`).
-    static func chosenKey(_ person: WorkspacesModel.Person, _ kind: String = "sail.project") -> String {
-        person.key(kind)
-    }
+    /// View ▸ Show Sidebar's key, ⌘\ as DESIGN-SYSTEM.md section 4 gives it, declared once: the menu binds it and the band's toggle
+    /// names it, so the two cannot part.
+    static let sidebarShortcut = (key: "\\", modifiers: NSEvent.ModifierFlags.command)
+    static let sidebarKey = Shortcut.said(sidebarShortcut.key, command: true) ?? ""
 
     func menu() -> NSMenu {
         let submenu = SystemMenu.submenu, hidden = SystemMenu.hidden
         func item(_ title: String, _ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
             SystemMenu.item(title, key: key, modifiers: modifiers, action: action, target: target)
         }
-        func arrow(_ key: Int) -> String {
-            UnicodeScalar(UInt16(key)).map { String(Character($0)) } ?? ""
-        }
-        let terminals = thisMac
         let app: [NSMenuItem] = [
             item("About \(Self.title)", #selector(ShellApp.showAbout(_:)), "", target: self),
             item("Check for Updates", #selector(ShellApp.checkForUpdates(_:)), "", target: self), .separator(),
@@ -1640,13 +1475,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Quit \(Self.title)", #selector(NSApplication.terminate(_:)), "q"),
         ]
         let file: [NSMenuItem] = [
-            Command.newTab.item(target: terminals), item(LocalWords.addWorkspace, #selector(ShellApp.addWorkspace(_:)), "", target: self), .separator(),
-            Command.splitRight.item(target: terminals), Command.splitDown.item(target: terminals), .separator(),
-            Command.close.item(target: terminals), Command.closeTab.item(target: terminals), Command.closeOtherTabs.item(target: terminals), .separator(),
+            Command.newTerminal.item(target: self), .separator(),
             item("New File", #selector(FilesPanel.newFile(_:)), "n", [.option, .command]), item("New Folder", #selector(FilesPanel.newFolder(_:)), "N", [.command, .shift]),
             item("Rename", #selector(FilesPanel.renameFile(_:)), FilesPanel.renameKey, []), item("Reveal in Terminal", #selector(FilesPanel.revealInTerminal(_:)), ""),
             item(FilesPanel.download, #selector(FilesPanel.downloadFiles(_:)), "S", [.command, .shift]), item("Delete", #selector(FilesPanel.deleteFiles(_:)), FilesPanel.deleteKey), .separator(),
             item("Save", #selector(FilePane.saveDocument(_:)), "s"),
+            Command.closeTerminal.item(target: self),
             item("Close Window", #selector(NSWindow.performClose(_:)), "W", [.command, .shift]),
         ]
         let edit: [NSMenuItem] = [
@@ -1656,11 +1490,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Bigger", #selector(TerminalView.increaseFontSize(_:)), "+"), hidden(item("Bigger", #selector(TerminalView.increaseFontSize(_:)), "=")),
             item("Smaller", #selector(TerminalView.decreaseFontSize(_:)), "-"),
             item("Actual Size", #selector(TerminalView.resetFontSize(_:)), "0"), .separator(),
-            Command.renameTab.item(target: terminals),
-            item("Show Latency", #selector(WorkbenchView.toggleLatency(_:)), "l", [.command, .option], target: terminals), .separator(),
+            item("Show Latency", #selector(ShellApp.toggleLatency(_:)), "l", [.command, .option], target: self), .separator(),
             item("Show Preview", #selector(FilePane.toggleMarkdown(_:)), "P", [.command, .shift]),
-            item("Show Sidebar", #selector(ShellApp.toggleSidebar(_:)), WorkbenchBar.filesShortcut.key, WorkbenchBar.filesShortcut.modifiers, target: self), .separator(),
+            item(ShellWords.showSidebarItem, #selector(ShellApp.toggleSidebar(_:)), Self.sidebarShortcut.key, Self.sidebarShortcut.modifiers, target: self), .separator(),
             item("Show \(InboxWords.inbox)", #selector(ShellApp.showInbox(_:)), "I", [.command, .shift], target: self),
+            item("Show \(TerminalsWords.terminals)", #selector(ShellApp.showTerminals(_:)), "T", [.command, .shift], target: self),
         ] + ChannelPart.allCases.enumerated().map { index, part in
             let shows = item("Show \(part.said)", #selector(ShellApp.showChannelPart(_:)), "\(index + 1)", [.command, .option], target: self)
             shows.tag = index
@@ -1671,35 +1505,15 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 shows.tag = index
                 return shows
             }
-        }
-        func directed(_ title: String, _ action: Selector, _ direction: Direction, _ modifiers: NSEvent.ModifierFlags) -> NSMenuItem {
-            let keys: [Direction: Int] = [.left: NSLeftArrowFunctionKey, .right: NSRightArrowFunctionKey, .up: NSUpArrowFunctionKey, .down: NSDownArrowFunctionKey]
-            let made = item(title, action, arrow(keys[direction] ?? 0), modifiers, target: terminals)
-            made.tag = Direction.allCases.firstIndex(of: direction) ?? 0
-            return made
-        }
-        let select = #selector(WorkbenchView.selectSplit(_:)), move = #selector(WorkbenchView.moveDivider(_:))
-        let selectSplit: [NSMenuItem] = [
-            directed("Select Split Above", select, .up, [.command, .option]), directed("Select Split Below", select, .down, [.command, .option]),
-            directed("Select Split Left", select, .left, [.command, .option]), directed("Select Split Right", select, .right, [.command, .option]),
-        ]
-        let resizeSplit: [NSMenuItem] = [
-            item("Equalize Splits", #selector(WorkbenchView.equalizeSplits(_:)), "=", [.command, .control], target: terminals), .separator(),
-            directed("Move Divider Up", move, .up, [.command, .control]), directed("Move Divider Down", move, .down, [.command, .control]),
-            directed("Move Divider Left", move, .left, [.command, .control]), directed("Move Divider Right", move, .right, [.command, .control]),
-        ]
+        } + [item("Expand Terminal", #selector(ShellApp.expandTerminal(_:)), "", target: self)]
         let go: [NSMenuItem] = [
             item(ShellWords.back, #selector(ShellApp.goBack(_:)), "[", target: self), item(ShellWords.forward, #selector(ShellApp.goForward(_:)), "]", target: self), .separator(),
-            item(ShellWords.jump, #selector(ShellApp.jump(_:)), "k", target: self),
+            item(ShellWords.jumpItem, #selector(ShellApp.jump(_:)), "k", target: self),
         ]
         var windows: [NSMenuItem] = [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), .separator(),
-            Command.zoomSplit.item(target: terminals),
-            item("Select Previous Split", #selector(WorkbenchView.selectPreviousSplit(_:)), "[", target: terminals),
-            item("Select Next Split", #selector(WorkbenchView.selectNextSplit(_:)), "]", target: terminals),
-            submenu("Select Split", selectSplit), submenu("Resize Split", resizeSplit), .separator(),
-            item("Show Previous Tab", #selector(WorkbenchView.showPreviousTab(_:)), "{", [.command, .shift], target: terminals),
-            item("Show Next Tab", #selector(WorkbenchView.showNextTab(_:)), "}", [.command, .shift], target: terminals),
+            item("Show Previous Terminal", #selector(ShellApp.showPreviousTerminal(_:)), "{", [.command, .shift], target: self),
+            item("Show Next Terminal", #selector(ShellApp.showNextTerminal(_:)), "}", [.command, .shift], target: self),
         ]
         windowShipped = windows.count
         windows += listed()
@@ -1708,31 +1522,91 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return SystemMenu.menu("", [submenu(Self.title, app), submenu("File", file), submenu("Edit", edit), submenu("View", view), submenu(ShellWords.go, go), windowItem])
     }
 
-    /// The Window menu of the menu bar made last, and how many of its items come before the tabs.
+    /// The Window menu of the menu bar made last, and how many of its items come before the terminals.
     private weak var windowMenu: NSMenu?
     private var windowShipped = 0
-    /// What marks the Window menu's items for the tabs, so a relisting removes only those.
-    private static let listedTab = NSUserInterfaceItemIdentifier("sail.listedTab")
+    /// What marks the Window menu's items for the terminals, so a relisting removes only those.
+    private static let listedTerminal = NSUserInterfaceItemIdentifier("sail.listedTerminal")
+    /// The terminals the Window menu lists now, by their rows, and the one chosen: it lists them again only when they change.
+    private var listedRows: ([LocalTerminals.Row], String?)?
 
-    /// The tabs as the Window menu lists them after its own items: a separator, then every tab, and
-    /// with eight or fewer the hidden ⌘9 for the last.
+    /// The terminals as the Window menu lists them after its own items, signed in or not: a separator, then each, the first eight
+    /// on ⌘1 to ⌘8, and the hidden ⌘9 for the last, the one chosen ticked.
     private func listed() -> [NSMenuItem] {
-        let tabs = thisMac.tabItems()
-        let items = tabs.isEmpty ? [] : [.separator()] + tabs + [thisMac.lastTabItem()].compactMap(\.self)
-        items.forEach { $0.identifier = Self.listedTab }
+        let rows = terminals.rows
+        guard let last = rows.last else { return [] }
+        let made = rows.enumerated().map { index, row in
+            let terminal = SystemMenu.item(row.title, key: index < 8 ? "\(index + 1)" : "", action: #selector(chooseTerminal(_:)), target: self)
+            terminal.representedObject = row.session
+            terminal.state = row.session == terminals.model.chosen ? .on : .off
+            return terminal
+        }
+        let nine = SystemMenu.hidden(SystemMenu.item(last.title, key: "9", action: #selector(chooseTerminal(_:)), target: self))
+        nine.representedObject = last.session
+        let items = [.separator()] + made + [nine]
+        items.forEach { $0.identifier = Self.listedTerminal }
         return items
     }
 
-    /// The Window menu's tabs listed again where they were, as the strip now holds them; any other
-    /// item stays as it is.
-    private func listTabs() {
-        guard let windowMenu else { return }
-        let at = windowMenu.items.firstIndex { $0.identifier == Self.listedTab } ?? min(windowShipped, windowMenu.items.count)
-        windowMenu.items.filter { $0.identifier == Self.listedTab }.forEach(windowMenu.removeItem)
+    /// The Window menu's terminals listed again where they were, as they are now; any other item stays as it is.
+    private func listTerminals() {
+        let now = (terminals.rows, terminals.model.chosen)
+        guard let windowMenu, listedRows.map({ $0.0 != now.0 || $0.1 != now.1 }) ?? true else { return }
+        listedRows = now
+        let at = windowMenu.items.firstIndex { $0.identifier == Self.listedTerminal } ?? min(windowShipped, windowMenu.items.count)
+        windowMenu.items.filter { $0.identifier == Self.listedTerminal }.forEach(windowMenu.removeItem)
         for (offset, item) in listed().enumerated() { windowMenu.insertItem(item, at: at + offset) }
     }
 
-    /// ⌥⌘1 and ⌥⌘2 (a view a digit, in the switch's order), View ▸ Show Threads and Show Board: the channel shown switches to that view, as its header's switch does.
+    /// A terminal of the Window menu's: Terminals shown with it chosen.
+    @objc func chooseTerminal(_ sender: NSMenuItem) {
+        guard let session = sender.representedObject as? String else { return }
+        jumpField.shut()
+        show(.terminals(session))
+    }
+
+    /// File ▸ New Terminal (⌘T): Terminals shown, a terminal opened in it, as the side panel's `+` there opens one.
+    @objc func newTerminal(_: Any?) {
+        jumpField.shut()
+        showWork()
+        channels.newTerminal()
+    }
+
+    /// File ▸ Close Terminal (⌘W): the chosen terminal closed, as its row's Close does.
+    @objc func closeTerminal(_: Any?) {
+        guard let session = terminals.model.chosen else { return }
+        terminals.close(session)
+    }
+
+    /// View ▸ Show Terminals (⇧⌘T): Terminals shown, as its row in the side panel does.
+    @objc func showTerminals(_: Any?) {
+        jumpField.shut()
+        showWork()
+        channels.showTerminals()
+    }
+
+    /// Window ▸ Show Previous and Show Next Terminal: the terminal before or after the one chosen, shown, the jump field shut first.
+    @objc func showPreviousTerminal(_: Any?) {
+        jumpField.shut()
+        showWork()
+        channels.showTerminals()
+        terminals.step(-1)
+    }
+
+    @objc func showNextTerminal(_: Any?) {
+        jumpField.shut()
+        showWork()
+        channels.showTerminals()
+        terminals.step(1)
+    }
+
+    /// View ▸ Show Latency: the chosen terminal's figures over it, or hidden.
+    @objc func toggleLatency(_ sender: Any?) {
+        terminals.toggleLatency(sender)
+    }
+
+    /// ⌥⌘1 to ⌥⌘3 (a view a digit, in the switch's order), View ▸ Show Threads, Board and Environment: the channel shown switches to
+    /// that view, as its header's switch does.
     @objc func showChannelPart(_ sender: Any?) {
         guard let part = Self.channelPart(of: sender as? NSMenuItem) else { return }
         if part != channels.part { jumpField.shut() }
@@ -1750,14 +1624,20 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         _ = channels.pane.toggle(part)
     }
 
+    /// View ▸ Expand Terminal: the open thread's Terminal takes the whole canvas, or gives it back, as its drawer's Expand does.
+    @objc func expandTerminal(_: Any?) {
+        channels.pane.toggleExpanded()
+    }
+
     /// The thread's part a View item opens, by its place among them.
     private static func threadPart(of item: NSMenuItem?) -> ThreadPart? {
         item.flatMap { ThreadPart.allCases.indices.contains($0.tag) ? ThreadPart.allCases[$0.tag] : nil }
     }
 
-    /// ⇧⌘I, View ▸ Show Inbox: Channels shows the person's inbox, as its row in the sidebar does, the jump field shut first.
+    /// ⇧⌘I, View ▸ Show Inbox: the person's inbox shown, as its row in the side panel does, the jump field shut first.
     @objc func showInbox(_: Any?) {
         if !channels.inboxChosen { jumpField.shut() }
+        showWork()
         channels.showInbox()
     }
 
@@ -1766,88 +1646,91 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.flatMap { ChannelPart.allCases.indices.contains($0.tag) ? ChannelPart.allCases[$0.tag] : nil }
     }
 
-    /// ⌃⌘S, one View item for what is in front, and the band's sidebar toggle: a workspace's tab
-    /// shows or hides its files; the Workspaces section, its projects sidebar; Channels, its sidebar.
-    /// The jump field, whose line moves with the content beside the sidebar, is left first.
-    @objc func toggleSidebar(_ sender: Any?) {
+    /// ⌘\, View ▸ Show Sidebar, and the band's sidebar toggle: the side panel hidden or shown again. The jump field, whose line
+    /// moves with the content beside the side panel, is left first.
+    @objc func toggleSidebar(_: Any?) {
+        guard sidebarCommand.enabled else { return }
         jumpField.leave()
-        switch section {
-        case .sessions: thisMac.toggleFiles(sender)
-        case .workspaces: workspaces.toggleSidebar(sender)
-        case .channels: channels.toggleSidebar()
-        default: break
-        }
+        channels.toggleSidebar()
         showTheBand()
     }
 
-    /// What ⌃⌘S says and does in front now: its title, and the true reason when it does nothing.
-    var sidebarCommand: (title: String, enabled: Bool, reason: String?) {
-        guard window.attachedSheet == nil else { return ("Show Sidebar", false, "A sheet is open.") }
-        switch section {
-        case .sessions: return thisMac.filesCommand
-        case .workspaces: return welcoming ? ("Show Sidebar", false, "The sidebar lists projects once you sign in.") : workspaces.sidebarCommand
-        case .channels: return (channels.tucked ? ShellWords.showSidebar : ShellWords.hideSidebar, true, nil)
-        default: return ("Show Sidebar", false, "The account has no sidebar.")
-        }
+    /// What ⌘\ says and does now: whether it hides the sidebar, not shows it, and the true reason when it does nothing.
+    var sidebarCommand: (hides: Bool, enabled: Bool, reason: String?) {
+        guard window.attachedSheet == nil else { return (false, false, "A sheet is open.") }
+        guard section == .work else { return (false, false, "The account has no sidebar.") }
+        return (!channels.tucked, true, nil)
     }
 }
 
 extension ShellApp: NSMenuItemValidation {
-    /// View ▸ ⌃⌘S says what it will do right now, and is off, with its reason, where it does nothing;
-    /// View ▸ Show Threads and Show Board are on only while Channels shows a channel in the window shown and no sheet, the view
-    /// shown ticked; View ▸ Show Inbox is on only while Channels shows in the window shown and its sidebar offers the Inbox (the
-    /// person read), and no sheet, ticked while it shows;
-    /// View ▸ Show Terminal and Show Files are on only for the owner of the thread shown in the window shown, and no sheet, while Sail
-    /// asks the server (whatever the thread's computer, whose state the part says) or the part is open to close, each saying Hide
-    /// while its part is open, and why it is off where Sail does not ask the server; off, each lets go of its key (⌥⌘T, ⌥⌘F), so the chord goes on
-    /// to whatever holds the keys, a terminal in Sessions among them: AppKit asks the menu bar for its items' state before it matches
-    /// a key, and an item that is off but keeps its key takes the chord and does nothing;
-    /// File ▸ Add Workspace is off while Workspaces shows no workspace of this Mac's (signed out);
-    /// Sail ▸ Check for Updates is off, with its reason, for a build that is no release or while
-    /// no one is signed in; Sail ▸ Change Server and Sign Out are off where there is no session to
-    /// forget or a person's action is under way.
+    /// Every item says whether it acts now. View ▸ ⌘\ says what it will do, and is off, with its reason, where it does nothing;
+    /// View ▸ Show Threads, Board and Environment are on only while a channel shows in the window shown and no sheet, the view shown
+    /// ticked; View ▸ Show Inbox and Show Terminals while someone is signed in and the window shows with no sheet, ticked while each
+    /// shows; View ▸ Show Terminal and Show Files are on only for the owner of the thread shown in the window shown, and no sheet,
+    /// while Sail asks the server or the part is open to close, each saying Hide while its part is open, and why it is off where
+    /// Sail does not ask the server; off, each lets go of its key (⌥⌘T, ⌥⌘F), so the chord goes on to whatever holds the keys, a
+    /// terminal among them: AppKit asks the menu bar for its items' state before it matches a key, and an item that is off but
+    /// keeps its key takes the chord and does nothing. View ▸ Expand Terminal is on while the thread shown offers its Terminal the whole canvas,
+    /// saying Collapse while it fills it. This Mac's terminals need no sign-in: File ▸ New Terminal and View ▸ Show Terminals are
+    /// on with no sheet, Show Terminals ticked while Terminals shows; Close Terminal and View ▸ Show Latency while Terminals shows a
+    /// terminal; Window's terminals and Show Previous and Next Terminal while there are terminals to go to. Sail ▸ Check for Updates is off, with its reason, for a build that is no release or
+    /// while no one is signed in; Sail ▸ Change Server and Sign Out are off where there is no session to forget or a person's
+    /// action is under way; Configure ▸ Environment while a channel is chosen.
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(addWorkspace(_:)) { return workspaces.addsWorkspaces }
-        if item.action == #selector(changeServer(_:)) || item.action == #selector(signOut(_:)) { return flow.canSignOut }
-        if item.action == #selector(checkForUpdates(_:)) {
+        let free = window.attachedSheet == nil, signedIn = !welcoming && flow.standing != nil
+        let inTerminals = section == .work && channels.terminalsChosen && shown(window)
+        switch item.action {
+        case #selector(changeServer(_:)), #selector(signOut(_:)):
+            return flow.canSignOut
+        case #selector(checkForUpdates(_:)):
             item.toolTip = updatesOff
             return updatesOff == nil
-        }
-        if item.action == #selector(downloadFiles(_:)) {
+        case #selector(downloadFiles(_:)):
             item.title = FilesPanel.download
             return false
-        }
-        if item.action == #selector(showChannelPart(_:)) {
+        case #selector(showChannelPart(_:)):
             let part = Self.channelPart(of: item)
-            item.state = !channels.inboxChosen && channels.part == part ? .on : .off
-            return section == .channels && window.isVisible && !channels.inboxChosen && channels.header?.parts != nil && window.attachedSheet == nil
-        }
-        if item.action == #selector(showThreadPart(_:)) {
+            item.state = !channels.inboxChosen && !channels.terminalsChosen && channels.part == part ? .on : .off
+            return section == .work && signedIn && shown(window) && !channels.inboxChosen && !channels.terminalsChosen && channels.header?.parts != nil && free
+        case #selector(showThreadPart(_:)):
             guard let part = Self.threadPart(of: item), let keys = part.keys else { return false }
             let offered = channels.pane.offers(part)
-            let on = offered.enabled && shown(window) && !channels.pane.isHiddenOrHasHiddenAncestor && window.attachedSheet == nil
+            let on = offered.enabled && shown(window) && !channels.pane.isHiddenOrHasHiddenAncestor && free
             item.title = "\(offered.open ? "Hide" : "Show") \(part.said)"
             item.toolTip = offered.why
             item.keyEquivalent = on ? keys.key : ""
             return on
+        case #selector(expandTerminal(_:)):
+            item.title = channels.pane.expands.expanded ? "Collapse Terminal" : "Expand Terminal"
+            return channels.pane.expands.enabled && shown(window) && !channels.pane.isHiddenOrHasHiddenAncestor && free
+        case #selector(goBack(_:)), #selector(goForward(_:)):
+            return free && !asking && history.can(item.action == #selector(goBack(_:)) ? -1 : 1, restorable)
+        case #selector(jump(_:)):
+            return shown(window) && free
+        case #selector(showInbox(_:)):
+            item.state = section == .work && channels.inboxChosen ? .on : .off
+            return signedIn && shown(window) && channels.sidebar.inboxOpen != nil && free
+        case #selector(showTerminals(_:)):
+            item.state = section == .work && channels.terminalsChosen ? .on : .off
+            return shown(window) && free
+        case #selector(newTerminal(_:)), #selector(chooseTerminal(_:)):
+            return free
+        case #selector(closeTerminal(_:)), #selector(toggleLatency(_:)):
+            return inTerminals && terminals.chosen != nil && free
+        case #selector(showPreviousTerminal(_:)), #selector(showNextTerminal(_:)):
+            return free && terminals.model.terminals.count > 1
+        case #selector(showEnvironment(_:)):
+            item.toolTip = channels.chosen == nil ? "Choose a channel first." : nil
+            return signedIn && channels.chosen != nil && free
+        case #selector(toggleSidebar(_:)):
+            let command = sidebarCommand
+            item.title = command.hides ? ShellWords.hideSidebarItem : ShellWords.showSidebarItem
+            item.toolTip = command.reason
+            return command.enabled
+        default:
+            return true
         }
-        if item.action == #selector(goBack(_:)) || item.action == #selector(goForward(_:)) {
-            let back = item.action == #selector(goBack(_:))
-            item.keyEquivalent = section == .sessions ? "" : back ? "[" : "]"
-            return window.attachedSheet == nil && !asking && history.can(back ? -1 : 1, restorable)
-        }
-        if item.action == #selector(jump(_:)) {
-            return shown(window) && window.attachedSheet == nil
-        }
-        if item.action == #selector(showInbox(_:)) {
-            item.state = channels.inboxChosen ? .on : .off
-            return section == .channels && window.isVisible && channels.sidebar.inboxOpen != nil && window.attachedSheet == nil
-        }
-        guard item.action == #selector(toggleSidebar(_:)) else { return true }
-        let command = sidebarCommand
-        item.title = command.title
-        item.toolTip = command.reason
-        return command.enabled
     }
 }
 
@@ -1869,7 +1752,7 @@ public enum ShellError: Error, Equatable, CustomStringConvertible {
 }
 
 /// The window, whose toolbar is the band and nothing else: it cannot be hidden (that would leave a
-/// 28 pt title bar over a card laid out for the band), and offers no display modes.
+/// 28 pt title bar over content laid out for the band), and offers no display modes.
 final class ShellWindow: NSWindow {
     override func toggleToolbarShown(_: Any?) {}
 

@@ -211,7 +211,7 @@ import Testing
         let other = try EndableHost(asked: Self.refusing)
         defer { other.remove() }
         #expect(await LocalHostTests.until { other.host.address.listenerPID() == other.pid }, "the child never listened")
-        #expect(await other.served() == .host("this Mac's terminal host stopped as it started"), "this build's stand-in host exits as it starts")
+        #expect(await other.served() == .host("this Mac's terminal service stopped as it started"), "this build's stand-in host exits as it starts")
         #expect(other.asked, "the host was never asked")
         #expect(other.ended, "the host that refused and held nothing was not ended")
         #expect(other.started, "this build's host was not started in its place")
@@ -333,8 +333,7 @@ import Testing
         let limit = Duration.milliseconds(300)
         let other = try OtherCopy(asked: "exit 0", sessions: [Self.live], manner: Manner(silentOnceAsked: true), startLimit: limit)
         defer { other.end() }
-        let address = other.host.address
-        #expect(await other.served() == .host("this Mac's terminal host did not answer at \(address) as this build's within \(limit) of being handed over"))
+        #expect(await other.served() == .host("this Mac's terminal service did not answer as this build's within \(limit) of being handed over"))
         #expect(!other.started)
     }
 

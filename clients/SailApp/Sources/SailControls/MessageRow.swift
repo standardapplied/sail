@@ -1,4 +1,5 @@
 import AppKit
+import SailAPI
 import SailChat
 import SailLook
 
@@ -12,14 +13,15 @@ import SailLook
 ///   grouped, its mark alone at the trailing end of its first line, its word on hover; an agent's
 ///   grouped words keep that room whether it speaks or its message has landed, so the row is as
 ///   tall either way;
-/// - the person's own message: the chat's card (``SaidCard``) at the trailing side, in the pending
-///   strength until the server has it; refused, or not known to be sent, its reason in the error's ink
-///   under the card and Try Again after it, which gives `onTryAgain`;
+/// - the person's own message: their name and the time as anyone's, grouped the same way; under
+///   them its words as plain body text (``SaidCard``), in the pending strength until the server has
+///   it; refused, or not known to be sent, its reason in the error's ink under the words and Try
+///   Again after it, which gives `onTryAgain`;
 /// - an agent's folded work: one line that opens in place (``FoldLine``) saying how long it worked
 ///   and how many steps it took, its chevron turning down while it is open and its steps' lines
 ///   (``StepLine``) under it, indented as a list's items are; a click on the line gives `onSteps`;
 /// - a quiet line in words in the small style;
-/// - where the unread begins: a hairline, then New in the eyebrow style in the info ink.
+/// - where the unread begins: a hairline, then New in the eyebrow style in ink.
 /// Its words are aligned to the reading direction's start; mirrored right to left.
 @MainActor
 package final class MessageRow: Fitted {
@@ -60,7 +62,7 @@ package final class MessageRow: Fitted {
             words = BlockStack(MessageBlocks(text).blocks, ink: ink)
             working = ThreadStateLabel(.working, style: MessageRowMeasure.time, look: ink.look)
             if facts.grouped { working?.tip = ThreadState.working.said }
-        case let .mine(text, sending): makeMine(text, sending)
+        case let .mine(_, _, text, sending, _): makeMine(text, sending)
         case let .steps(folded): makeSteps(folded)
         case .line: words = MessageText(NSAttributedString(), look: ink.look)
         case .new: break
@@ -69,12 +71,11 @@ package final class MessageRow: Fitted {
 
     private func makeMine(_ text: String, _ sending: MessageFacts.Sending) {
         let card = SaidCard(ink: ink)
-        card.say(text)
         card.pending = sending.dimmed
         mine = card
         guard sending.why != nil else { return }
         reason = MessageText(NSAttributedString(), look: ink.look)
-        let button = SailButton(ChatWords.tryAgain, kind: .secondary, size: MessageRowMeasure.again, look: ink.look, target: nil, action: nil)
+        let button = SailButton(Said.tryAgain, kind: .secondary, size: MessageRowMeasure.again, look: ink.look, target: nil, action: nil)
         button.target = self
         button.action = #selector(tryAgain)
         again = button
@@ -106,7 +107,9 @@ package final class MessageRow: Fitted {
         switch facts {
         case let .said(author, _, text, _) where !author.agent: (words as? MessageText)?.show(TextSetting.interface(.body).said(text, ink.look.text, alignment: alignment))
         case let .line(text): (words as? MessageText)?.show(TextSetting.interface(MessageRowMeasure.line).said(text, ink.look.textSecondary, alignment: alignment))
-        case let .mine(_, sending): reason?.show(TextSetting.interface(MessageRowMeasure.line).said(sending.why ?? "", Tint(ink.look.error), alignment: alignment))
+        case let .mine(_, _, text, sending, _):
+            mine?.say(text, alignment: alignment)
+            reason?.show(TextSetting.interface(MessageRowMeasure.line).said(sending.why ?? "", Tint(ink.look.error), alignment: alignment))
         default: break
         }
     }
@@ -119,6 +122,7 @@ package final class MessageRow: Fitted {
     private var authored: (name: String, time: String?)? {
         switch facts {
         case let .said(author, at, _, false): (author.name, at)
+        case let .mine(name, at, _, _, false): (name, at)
         case let .speaking(agent, _, false): (agent, nil)
         default: nil
         }
@@ -128,7 +132,7 @@ package final class MessageRow: Fitted {
     /// what the time or the working state leaves it, and where those start.
     private func line(_ width: Double) -> (name: NSAttributedString, whole: Bool, after: Double, time: NSAttributedString?)? {
         guard let authored else { return nil }
-        let time = authored.time.map { Draw.text($0, .interface(MessageRowMeasure.time), ink.look.textTertiary) }
+        let time = authored.time.map { Draw.text($0, .digits(MessageRowMeasure.time), ink.look.textTertiary) }
         let end = Double(time?.size().width ?? 0).rounded(.up) + (working?.fittingWidth ?? 0).rounded(.up)
         let whole = Draw.text(authored.name, .interface(MessageRowMeasure.author), ink.look.text)
         let name = whole.cut(to: width - end - MessageRowMeasure.timeGap, .byTruncatingTail)
@@ -199,8 +203,8 @@ package final class MessageRow: Fitted {
 
     private func fitMine(_ width: Double) -> Double {
         guard let mine else { return 0 }
-        let card = mine.fit(width)
-        mine.frame = NSRect(x: 0, y: 0, width: width, height: card)
+        let card = wordsTop + mine.fit(width)
+        mine.frame = NSRect(x: 0, y: wordsTop, width: width, height: card - wordsTop)
         guard let reason, let again else { return card }
         let button = again.intrinsicContentSize, top = card + MessageRowMeasure.failedGap
         let room = max(1, width - Double(button.width) - MessageRowMeasure.againGap), said = min(reason.lineWidth, room), tall = reason.fit(said)
@@ -235,7 +239,7 @@ package final class MessageRow: Fitted {
 
     /// The unread boundary: a hairline across to a group's gap before New, in the line's middle.
     private func drawNew() {
-        let word = Draw.eyebrow(ThreadWords.new, mono: ink.mono, ink: Tint(ink.look.info)), points = TextStyle.eyebrow.size, tall = TextStyle.eyebrow.lineHeight
+        let word = Draw.eyebrow(ThreadWords.new, mono: ink.mono, ink: ink.look.text), points = TextStyle.eyebrow.size, tall = TextStyle.eyebrow.lineHeight
         let wide = Double(word.size().width).rounded(.up), run = max(0, Double(bounds.width) - wide - MessageRowMeasure.newGap)
         NSColor(ink.look.separator).setFill()
         reading(NSRect(x: 0, y: (tall / 2).rounded(.down), width: run, height: Look.hairline)).fill()

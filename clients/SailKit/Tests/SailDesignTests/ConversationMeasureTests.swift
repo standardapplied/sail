@@ -9,8 +9,8 @@ import Testing
         #expect(ChatColumn(pane: 20).width == 0 && ChatColumn(pane: 20).start == 10)
     }
 
-    @Test func aPersonsMessageTakesItsShareOfTheColumnAndListedRowsSitCloserThanTheRest() {
-        #expect(ConversationMeasure.saidShare == 0.8 && ConversationMeasure.saidPadding.x == 12 && ConversationMeasure.saidPadding.y == 9)
+    @Test func aCodeBlockHasItsRoomAndListedRowsSitCloserThanTheRest() {
+        #expect(ConversationMeasure.codePadding.x == 12 && ConversationMeasure.codePadding.y == 9)
         #expect(ConversationMeasure.listedGap < ConversationMeasure.gap && ConversationMeasure.blockGap < ConversationMeasure.gap)
     }
 }

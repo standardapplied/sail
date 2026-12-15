@@ -2,19 +2,13 @@
 
 import PackageDescription
 
-/// `#if LOCAL_HOST`: what only a machine that hosts its own shells has, its terminal host, the
-/// processes it starts, and its folders and disk. A Mac's, and Linux's, which builds it for the
-/// kit's tests; never an iOS build's, whose app starts no process and lists no folder of the
-/// person's. The platforms are named, so one added later is left out until it is.
-let localHost: SwiftSetting = .define("LOCAL_HOST", .when(platforms: [.macOS, .linux]))
+let strict: [SwiftSetting] = [.enableUpcomingFeature("ExistentialAny")]
 
-let strict: [SwiftSetting] = [.enableUpcomingFeature("ExistentialAny"), localHost]
-
-let apple: [Platform] = [.macOS, .iOS]
+let apple: [Platform] = [.macOS]
 
 let package = Package(
     name: "SailKit",
-    platforms: [.macOS(.v15), .iOS(.v26)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "SailAPI", targets: ["SailAPI"]),
         .library(name: "SailEvents", targets: ["SailEvents"]),
@@ -24,7 +18,6 @@ let package = Package(
         .library(name: "SailFiles", targets: ["SailFiles"]),
         .library(name: "SailSurface", targets: ["SailSurface"]),
         .library(name: "SailRenderer", targets: ["SailRenderer"]),
-        .library(name: "SailWorkbench", targets: ["SailWorkbench"]),
         .library(name: "SailMeasures", targets: ["SailMeasures"]),
         .library(name: "SailDesign", targets: ["SailDesign"]),
         .library(name: "SailChat", targets: ["SailChat"]),
@@ -41,7 +34,7 @@ let package = Package(
         ),
         .systemLibrary(name: "CGhosttyVT", pkgConfig: "libghostty-vt"),
         .target(name: "SailAPI", swiftSettings: strict),
-        .target(name: "SailEvents", dependencies: ["SailAPI"], swiftSettings: strict),
+        .target(name: "SailEvents", swiftSettings: strict),
         .target(name: "SailTerminalWire", dependencies: ["SailAPI"], swiftSettings: strict),
         .target(
             name: "SailVT",
@@ -59,15 +52,14 @@ let package = Package(
         .target(name: "SailFiles", dependencies: ["SailAPI", "SailTerminal", "SailTerminalWire"], swiftSettings: strict),
         .target(name: "SailSurface", dependencies: ["SailVT", "SailTerminal"], swiftSettings: strict),
         .target(name: "SailRenderer", dependencies: ["SailDesign", "SailSurface", "SailVT"], swiftSettings: strict),
-        .target(name: "SailWorkbench", dependencies: ["SailAPI", "SailTerminalWire"], swiftSettings: strict),
         .target(name: "SailMeasures", dependencies: ["SailSurface", "SailTerminal"], swiftSettings: strict),
         .target(name: "SailDesign", dependencies: ["SailAPI", "SailVT"], swiftSettings: strict),
-        .target(name: "SailChat", dependencies: ["SailAPI", "SailDesign", "SailFiles", "SailTerminal", "SailWorkbench"], swiftSettings: strict),
+        .target(name: "SailChat", dependencies: ["SailAPI", "SailDesign", "SailFiles"], swiftSettings: strict),
         .target(name: "SailAccount", dependencies: ["SailAPI"], swiftSettings: strict),
         .target(name: "SailSession", dependencies: ["SailAPI", "SailChat", "SailDesign", "SailEvents", "SailTerminal"], swiftSettings: strict),
         .executableTarget(
             name: "sail-term-probe",
-            dependencies: ["SailAPI", "SailMeasures", "SailSurface", "SailTerminal", "SailVT", "SailWorkbench"],
+            dependencies: ["SailAPI", "SailMeasures", "SailSurface", "SailTerminal", "SailVT"],
             swiftSettings: strict
         ),
         .target(
@@ -107,7 +99,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SailTerminalTests",
-            dependencies: ["SailFiles", "SailMeasures", "SailSurface", "SailTerminal", "SailTerminalWire", "SailVT", "SailWorkbench", "sail-term-probe", "SailKitTestSupport"],
+            dependencies: ["SailFiles", "SailMeasures", "SailSurface", "SailTerminal", "SailTerminalWire", "SailVT", "sail-term-probe", "SailKitTestSupport"],
             swiftSettings: strict
         ),
         .testTarget(
@@ -115,16 +107,11 @@ let package = Package(
             dependencies: ["SailFiles", "SailAPI", "SailTerminal", "SailTerminalWire", "SailKitTestSupport"],
             swiftSettings: strict
         ),
-        .testTarget(
-            name: "SailWorkbenchTests",
-            dependencies: ["SailWorkbench", "SailAPI", "SailTerminalWire", "SailKitTestSupport"],
-            swiftSettings: strict
-        ),
         .testTarget(name: "SailMeasuresTests", dependencies: ["SailKitTestSupport", "SailMeasures", "SailSurface"], swiftSettings: strict),
         .testTarget(name: "SailDesignTests", dependencies: ["SailDesign", "SailAPI", "SailVT"], swiftSettings: strict),
         .testTarget(
             name: "SailChatTests",
-            dependencies: ["SailChat", "SailAPI", "SailDesign", "SailFiles", "SailTerminal", "SailTerminalWire", "SailWorkbench", "SailKitTestSupport"],
+            dependencies: ["SailChat", "SailAPI", "SailDesign", "SailFiles", "SailKitTestSupport"],
             swiftSettings: strict
         ),
         .testTarget(

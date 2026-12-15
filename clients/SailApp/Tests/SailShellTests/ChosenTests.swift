@@ -269,7 +269,7 @@ import Testing
     /// The frame cuts by its scroller's layer alone: the frame's corner less its hairline, set once.
     @Test func theScrollerIsCutToTheFramesInnerCorner() throws {
         let frame = ListFrame(scrolling: NSView(), look: .light), layer = try #require(frame.scroll?.layer)
-        #expect(Double(layer.cornerRadius) == Look.Corner.panel - Look.hairline && layer.masksToBounds && frame.layer?.masksToBounds != true)
+        #expect(Double(layer.cornerRadius) == Look.Corner.box - Look.hairline && layer.masksToBounds && frame.layer?.masksToBounds != true)
     }
 }
 

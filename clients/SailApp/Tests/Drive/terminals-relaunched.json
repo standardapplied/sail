@@ -1,0 +1,14 @@
+{"opening": "r-landed-on-the-inbox", "steps": [
+  {"name": "r-unsigned-kept-no-sign-in-a-passkey", "signed": false, "passkey": "credential"},
+  {"name": "r-unsigned-kept-no-sign-in-sign-in-again", "signed": false, "clickButton": "Sign in with passkey"},
+  {"name": "r-signed-in", "pane": "Uday", "seconds": 20},
+  {"name": "r-landed-on-the-inbox", "place": ["Inbox"]},
+  {"name": "r-terminals", "select": "terminals"},
+  {"name": "r-the-terminal-kept", "terminalRows": ["Home"], "seconds": 20},
+  {"name": "r-reattached", "attached": true, "seconds": 30},
+  {"name": "r-its-earlier-output", "line": "kept-8", "seconds": 30},
+  {"name": "r-the-place-line-names-it", "place": ["Terminals", "Home"]},
+  {"name": "r-still-live", "type": "echo again-$((3+4))\r"},
+  {"name": "r-answers", "line": "again-7", "seconds": 10},
+  {"name": "r-every-live-session-a-terminals", "heldAtHost": true}
+]}

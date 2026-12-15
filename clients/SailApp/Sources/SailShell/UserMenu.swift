@@ -3,14 +3,11 @@ import SailAPI
 import SailControls
 import SailLook
 
-/// The menu behind the rail's user button: who is signed in; Account (⌘,), Keys (the Account view
-/// at its keys), Appearance Light / Dark / Auto filling its width, and Sign Out apart; signed out,
-/// Not signed in, Sign In and Appearance. It never names the control plane: its address is the
-/// Account view's. It is the app's picker, 260 pt wide over the button: opened by the pointer it
-/// highlights nothing, as a Mac menu does; opened by the keys or VoiceOver its first item; ↑ ↓
-/// and Tab stop at each item and at Appearance, which ← → step. The avatar and the chosen
-/// Appearance are turned over to ink. It closes on Escape, a click outside it, the button again, a
-/// choice (but Appearance), or the window resigning key.
+/// The menu behind the Company Rail's avatar: who is signed in and the control plane they are signed in to; Account (⌘,), and
+/// apart Change Server and Sign Out; signed out, Not signed in and Sign In. The theme is the rail's own button. It is the app's
+/// picker, 260 pt wide over the button: opened by the pointer it highlights nothing, as a Mac menu does; opened by the keys or
+/// VoiceOver its first item; ↑ ↓ and Tab stop at each item. The avatar is turned over to ink. It closes on Escape, a click outside
+/// it, the button again, a choice, or the window resigning key.
 @MainActor
 package final class UserMenu: NSObject {
     static let width = 260.0
@@ -19,31 +16,26 @@ package final class UserMenu: NSObject {
         didSet {
             picker.look = look
             identity.look = look
-            segments.look = look
         }
     }
 
     var onChoose: @MainActor (UserMenuContent.Item) -> Void = { _ in }
-    var onAppearance: @MainActor (Appearance) -> Void = { _ in }
     /// Told when it closes, so the button stops being drawn open.
     var onClose: @MainActor () -> Void = {}
 
     package let picker: Picker
     package let identity: UserIdentity
-    package let segments: Segments<Appearance>
     package private(set) var content = UserMenuContent.signedOut
 
     init(look: Look, mono: LabelFont) {
         self.look = look
         picker = Picker(look: look, mono: mono)
         identity = UserIdentity(look: look)
-        segments = Segments(Appearance.allCases, chosen: .auto, height: ButtonSize.small.height, style: .menu, voice: "Appearance", look: look, said: \.said)
         super.init()
         picker.width = Self.width
         picker.list.top = identity
         picker.keys.setAccessibilityLabel("Account")
         picker.onClose = { [weak self] in self?.onClose() }
-        segments.onChoose = { [weak self] appearance in self?.onAppearance(appearance) }
     }
 
     package var isOpen: Bool {
@@ -54,18 +46,18 @@ package final class UserMenu: NSObject {
         picker.popover
     }
 
-    /// Opens from `button` saying `content`, `appearance` chosen; `withKeys` when the keys opened it.
-    func open(from button: NSView, saying content: UserMenuContent, appearance: Appearance, withKeys: Bool) {
+    /// Opens from `button` saying `content`; `withKeys` when the keys opened it.
+    func open(from button: NSView, saying content: UserMenuContent, withKeys: Bool) {
         guard !isOpen else { return }
         identity.direction = button.userInterfaceLayoutDirection
-        say(content, appearance: appearance)
+        say(content)
         picker.open(items, from: button, withKeys: withKeys) { [weak self] index in self?.chose(index) }
     }
 
     /// Says `content` while open: who is signed in changed.
-    func update(_ content: UserMenuContent, appearance: Appearance) {
+    func update(_ content: UserMenuContent) {
         guard isOpen else { return }
-        say(content, appearance: appearance)
+        say(content)
         picker.relist(items)
     }
 
@@ -73,14 +65,12 @@ package final class UserMenu: NSObject {
         picker.close()
     }
 
-    private func say(_ content: UserMenuContent, appearance: Appearance) {
+    private func say(_ content: UserMenuContent) {
         self.content = content
         identity.show(content)
-        segments.chosen = appearance
-        picker.list.control = PickerList.Control(segments, head: "Appearance", before: content.items.firstIndex(where: \.leaves) ?? content.items.count)
     }
 
-    /// The items under the identity's divider, those that leave apart under Appearance.
+    /// The items under the identity's divider, those that leave apart.
     private var items: [Picker.Item] {
         let firstLeaving = content.items.firstIndex(where: \.leaves)
         return content.items.enumerated().map { index, item in
@@ -101,7 +91,7 @@ package final class UserMenu: NSObject {
     }
 }
 
-/// Who a user menu is for, over its items: the avatar's disc, the name, and a line under it.
+/// Who a user menu is for, over its items: the avatar's disc, the name, a line under it, and the control plane under that.
 @MainActor
 package final class UserIdentity: NSView {
     static let padding = MenuRow.leading, top = UserMenuHead.top, foot = Look.Space.m, avatar = Look.avatarSide
@@ -113,11 +103,12 @@ package final class UserIdentity: NSView {
     package private(set) var content = UserMenuContent.signedOut
     private let name = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
+    private let server = NSTextField(labelWithString: "")
 
     init(look: Look) {
         self.look = look
         super.init(frame: .zero)
-        for label in [name, detail] {
+        for label in [name, detail, server] {
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
             addSubview(label)
@@ -148,7 +139,12 @@ package final class UserIdentity: NSView {
     }
 
     package override var fittingSize: NSSize {
-        NSSize(width: UserMenu.width, height: Self.top + (content.disc == nil ? 18 : Self.avatar) + Self.foot)
+        NSSize(width: UserMenu.width, height: Self.top + max(content.disc == nil ? 18 : Self.avatar, lines) + Self.foot)
+    }
+
+    /// The height of its words: the name, and the line under it and the control plane where it says them.
+    private var lines: Double {
+        UserMenuHead.nameLine + (content.detail == nil ? 0 : UserMenuHead.detailLine) + (content.server == nil ? 0 : UserMenuHead.detailLine)
     }
 
     /// `rect` laid out left to right, turned about the middle in a right-to-left layout.
@@ -170,6 +166,8 @@ package final class UserIdentity: NSView {
         name.frame = mirrored(NSRect(x: text, y: alone ? Self.top + (Self.avatar - UserMenuHead.nameLine) / 2 : Self.top, width: width - text - Self.padding, height: UserMenuHead.nameLine))
         detail.frame = mirrored(NSRect(x: text, y: Self.top + UserMenuHead.nameLine, width: width - text - Self.padding, height: UserMenuHead.detailLine))
         detail.isHidden = content.detail == nil
+        server.frame = mirrored(NSRect(x: text, y: Self.top + UserMenuHead.nameLine + UserMenuHead.detailLine, width: width - text - Self.padding, height: UserMenuHead.detailLine))
+        server.isHidden = content.server == nil
     }
 
     /// `words` on one line in `font` and `ink`, cut at its end with an ellipsis, set to the
@@ -184,6 +182,7 @@ package final class UserIdentity: NSView {
     private func repaint() {
         name.attributedStringValue = line(content.name, .interface(.body.weighted(.semibold)), look.text)
         detail.attributedStringValue = line(content.detail ?? "", .interface(.small), look.textTertiary)
+        server.attributedStringValue = line(content.server ?? "", .interface(.small), look.textTertiary)
         needsLayout = true
         needsDisplay = true
     }

@@ -1,4 +1,3 @@
-#if LOCAL_HOST
 import Foundation
 import SailKitTestSupport
 import SailTerminal
@@ -91,4 +90,3 @@ import Testing
         #expect(!HostHandover.offered(by: .tcp(host: "127.0.0.1", port: 1)))
     }
 }
-#endif

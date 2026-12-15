@@ -102,7 +102,7 @@ package final class IconMark: NSView {
 }
 
 extension RunState {
-    /// The state in the kit's words where a row says it, set in `style`: crimson
+    /// The state in the kit's words where a row says it, set in `style`: the danger colour
     /// when failed, else the tertiary ink; nil while running, the ordinary state.
     package func words(_ style: NSFont.InterfaceStyle, look: Look) -> NSAttributedString? {
         said.map { Draw.text($0, .interface(style), RunPaint(self, look: look).text) }

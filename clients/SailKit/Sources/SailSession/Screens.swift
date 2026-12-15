@@ -5,11 +5,10 @@ import SailDesign
 
 /// A line of the sidebar: one of the person's channels, in the order the server lists them; then, while the store asks, each channel
 /// the person is creating that the server has not made, by its client id and name, which opens nothing: under way, or not confirmed
-/// where its outcome is not known (one the server refused is not listed); then This Mac, the person's own space.
+/// where its outcome is not known (one the server refused is not listed).
 public enum SidebarEntry: Equatable, Sendable {
     case channel(SidebarChannel)
     case creating(ClientID, name: String, unconfirmed: Bool)
-    case thisMac
 }
 
 /// Where what the person asked for under a client id (a new channel, a person added to a channel) stands: under way; refused in
@@ -29,6 +28,13 @@ public struct SidebarChannel: Equatable, Sendable {
     public let name: String
     public let unread: Bool
     public let agentsPaused: Bool
+
+    public init(id: String, name: String, unread: Bool, agentsPaused: Bool) {
+        self.id = id
+        self.name = name
+        self.unread = unread
+        self.agentsPaused = agentsPaused
+    }
 }
 
 /// What a channel's screen draws: its threads, newest activity first, after those the person started that the server has not
@@ -106,7 +112,7 @@ extension SessionStore {
         let held = Set(channels.map(\.name))
         let creating = asks ? pending.filter { $0.into == .channels && $0.made == nil && ($0.failed == nil || $0.mayBeTaken) && !held.contains($0.text) } : []
         return channels.map { .channel(SidebarChannel(id: $0.id, name: $0.name, unread: $0.unread ?? false, agentsPaused: $0.agentsPaused)) }
-            + creating.map { .creating($0.clientID, name: $0.text, unconfirmed: $0.failed != nil) } + [.thisMac]
+            + creating.map { .creating($0.clientID, name: $0.text, unconfirmed: $0.failed != nil) }
     }
 
     /// Where the channel created, or the person added, under `clientID` stands; nil when nothing was asked under it, or what was is

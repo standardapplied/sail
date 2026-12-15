@@ -20,17 +20,36 @@ private let threads = "POST /v1/channels/\(channelID)/threads"
         let first = try await bench.asked("POST /v1/threads/\(threadID)/messages")
         first.reply(.failure(.unexpected(route: "POST /v1/threads/\(threadID)/messages", status: 502)))
         await bench.until { bench.store.outgoing.first?.failed != nil }
-        #expect(mine(bench) == ThreadLine(key: .mine(id), facts: .message(.mine(text: "Ready.", sending: .unconfirmed))))
+        #expect(mine(bench) == ThreadLine(key: .mine(id), facts: .message(.mine(by: "Bob", at: "just now", text: "Ready.", sending: .unconfirmed, grouped: false))))
         bench.store.retry(id)
         let again = try await bench.asked("POST /v1/threads/\(threadID)/messages")
         #expect(again.request.body == first.request.body)
         again.answer(try slowDown())
         await bench.until { bench.store.outgoing.first?.failed != nil }
-        #expect(mine(bench) == ThreadLine(key: .mine(id), facts: .message(.mine(text: "Ready.", sending: .unconfirmed))), "a refusal of the retry alone says nothing of the first")
+        #expect(mine(bench) == ThreadLine(key: .mine(id), facts: .message(.mine(by: "Bob", at: "just now", text: "Ready.", sending: .unconfirmed, grouped: false))), "a refusal of the retry alone says nothing of the first")
         let other = try #require(bench.store.post("Again."))
         try await bench.asked("POST /v1/threads/\(threadID)/messages").answer(try slowDown())
         await bench.until { bench.store.outgoing.last?.failed != nil }
-        #expect(mine(bench) == ThreadLine(key: .mine(other), facts: .message(.mine(text: "Again.", sending: .failed("Slow down.")))))
+        #expect(mine(bench) == ThreadLine(key: .mine(other), facts: .message(.mine(by: "Bob", at: "just now", text: "Again.", sending: .failed("Slow down."), grouped: true))))
+    }
+
+    /// A post that failed, and one whose outcome is not known, says how long ago it was sent, on the store's clock, however long it
+    /// stands; not "just now".
+    @Test func aPostStandingSaysWhenItWasSent() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await bench.open(thread: threadID)
+        bench.clock.advance(by: .seconds(30))
+        let id = try #require(bench.store.post("Ready."))
+        try await bench.asked("POST /v1/threads/\(threadID)/messages").answer(try slowDown())
+        await bench.until { bench.store.outgoing.first?.failed != nil }
+        bench.clock.advance(by: .seconds(180))
+        #expect(mine(bench) == ThreadLine(key: .mine(id), facts: .message(.mine(by: "Bob", at: "3 min ago", text: "Ready.", sending: .failed("Slow down."), grouped: false))))
+        let other = try #require(bench.store.post("Again."))
+        try await bench.asked("POST /v1/threads/\(threadID)/messages").reply(.failure(.unexpected(route: "POST /v1/threads/\(threadID)/messages", status: 502)))
+        await bench.until { bench.store.outgoing.last?.failed != nil }
+        bench.clock.advance(by: .seconds(60))
+        #expect(mine(bench) == ThreadLine(key: .mine(other), facts: .message(.mine(by: "Bob", at: "1 min ago", text: "Again.", sending: .unconfirmed, grouped: true))))
     }
 
     /// Let go, a post not known is not sent again, and when the server has it after all it is a message as any other, once.
@@ -46,8 +65,9 @@ private let threads = "POST /v1/channels/\(channelID)/threads"
         let me = try #require(bench.store.me?.person.id)
         stream.write(try Wire.frame("message-added", id: 9) { $0["object"] = posted(id, $0["object"]).merging(["author": me]) { $1 } })
         await bench.until { bench.store.cursor == Cursor(9) }
-        #expect(mine(bench) == ThreadLine(key: .message("\(threadID).3"), facts: .message(.mine(text: "Ready.", sending: .sent))))
-        #expect(bench.store.threadScreen(now: .now)?.lines.filter { $0 == mine(bench) }.count == 1 && bench.desk.asked.count == 0)
+        let came = Ago.said(ScreensTests.now.timeIntervalSince(try #require(bench.store.messages.last?.at)))
+        #expect(mine(bench) == ThreadLine(key: .message("\(threadID).3"), facts: .message(.mine(by: "Bob", at: came, text: "Ready.", sending: .sent, grouped: false))))
+        #expect(bench.store.threadScreen(now: ScreensTests.now)?.lines.filter { $0 == mine(bench) }.count == 1 && bench.desk.asked.count == 0)
     }
 
     /// The row of a new thread: not confirmed, to ask again, while it may be the server's, through a refusal of its retry alone;
@@ -270,7 +290,7 @@ private let threads = "POST /v1/channels/\(channelID)/threads"
         #expect(bench.store.pending.map(\.unattended) == [true])
         create.answer(try Wire.answer("channel-created", seq: 7) { $0.merge(["id": madeChannel, "name": "design"]) { $1 } })
         await bench.until { bench.store.pending.isEmpty }
-        #expect(bench.store.me?.channels.map(\.name) == ["app", "design"] && bench.store.sidebar().count == 3)
+        #expect(bench.store.me?.channels.map(\.name) == ["app", "design"] && bench.store.sidebar().count == 2)
     }
 
     /// A create not known stays not known through a refusal of its retry alone, and is settled by its name being taken, which
@@ -336,7 +356,7 @@ func slowDown(retryAfter: Int? = nil) throws -> HTTPResponse {
 /// The last line of the open thread: the person's own newest.
 @MainActor
 private func mine(_ bench: Bench) -> ThreadLine? {
-    bench.store.threadScreen(now: .now)?.lines.last
+    bench.store.threadScreen(now: ScreensTests.now)?.lines.last
 }
 
 /// The first row of the channel's list.

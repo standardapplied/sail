@@ -1,6 +1,6 @@
 size 80x24
 cursor 7,1 block visible steady
-colors fg #f6f1e9 bg #0a0e11 cursor #fc4926
+colors fg #f5f7ff bg #141416 cursor #f5f7ff
 row 0 |  1 The terminal core keeps the exact screen.|
   0-3 fg #e6ba69
 row 1 |  2 It is libghostty-vt underneath.|
@@ -52,7 +52,7 @@ row 21 |~|
 row 22 |~|
   0-79 fg #aec8e8
 row 23 |"sample.txt" 5L, 137B                                         2,4           All|
-reply 1b5b323b32521b5b333b31521b5b3e313b303b30631b5d31303b7267623a663666362f663166312f65396539071b5d31313b7267623a306130612f306530652f31313131071b5b3f31323b322479
+reply 1b5b323b32521b5b333b31521b5b3e313b303b30631b5d31303b7267623a663566352f663766372f66666666071b5d31313b7267623a313431342f313431342f31363136071b5b3f31323b322479
 input ctrl-c 1b5b32373b353b39397e
 input paste 1b5b3230307e780a791b5b3230317e
 input focus-lost 1b5b4f

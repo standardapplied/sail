@@ -5,16 +5,16 @@ import SailSurface
 import SailVT
 
 /// One fixture's bytes drawn offscreen at scale 2 in JetBrains Mono 15 pt, in one theme, against
-/// its golden PNG: the comparison the Mac's renderer tests and the phone's both make, so a picture
-/// the simulator draws is held to the picture the Mac drew. A pixel differs when any channel
+/// its golden PNG: the comparison the Mac's renderer tests make, so a picture a
+/// machine draws is held to the picture the Mac drew. A pixel differs when any channel
 /// differs by more than 8 of 255; a frame fails when more than 0.1% of its pixels differ. The same
 /// OS and GPU draw bit for bit the same; the bound absorbs Core Text's antialiasing changing
 /// between OS releases and rounding between GPUs, while a wrong colour, a missing glyph or a cell
 /// out of place changes far more than 0.1% of these small grids. An emoji's own pixels change with
 /// the system's emoji font, so its cells are left out of that comparison and must instead hold
 /// colour: a missing emoji fails, a redrawn one does not. Another system than the one that drew the
-/// goldens draws the wide characters JetBrains Mono lacks from its own fallback fonts (iOS picks
-/// another form of 漢 than macOS): such a fixture is held, as whole, to a golden that system drew.
+/// goldens draws the wide characters JetBrains Mono lacks from its own fallback fonts (another system
+/// may pick another form of 漢 than macOS): such a fixture is held, as whole, to a golden that system drew.
 public struct RenderedGolden: Sendable {
     public typealias Area = (x: Range<Int>, y: Range<Int>)
 

@@ -40,46 +40,35 @@ enum WindowButtons {
     }
 }
 
-/// A window of the app as ``ShellApp`` lays it, drawn offscreen from its own parts: the chrome; in
-/// the title row the window buttons and the band (``WindowBand``) after them, fitted as
-/// ``ShellApp/bandFit(buttons:start:width:rightToLeft:)`` fits it; under the band the labelled rail
-/// (``Rail``) and the one sheet (``SectionSheet``) with its hairline edge (``CardEdge``), a section's
-/// content filling it; in Sessions the tab strip in its row between the band and the sheet. With no
-/// rail it is the title row alone, what stands under it the gallery's surface. The place line is
-/// centred over the content past the section's panel, ``panel`` wide from the sheet's leading edge.
+/// A window of the app as ``ShellApp`` lays it, drawn offscreen from its own parts: the chrome; in the title row the window
+/// buttons and the band (``WindowBand``) after them, fitted as ``ShellApp/bandFit(buttons:start:width:rightToLeft:)`` fits it, a
+/// hairline at its foot; under the band the Company Rail (``Rail``) and beside it a place's content, edge to edge. With no rail it
+/// is the title row alone, what stands under it the gallery's surface. The place line is centred over the content past the side
+/// panel, ``panel`` wide from the content's leading edge.
 @MainActor
 final class ShellFrame: NSView {
     let look: Look
     let band: WindowBand
     let buttons = WindowButtons.made()
     let rail: Rail?
-    let sheet = SectionSheet()
-    let edge: CardEdge
-    let strip: TabStrip?
     let section: NSView?
-    /// How wide the section's panel is at the sheet's leading edge; without a sheet, past the rail's room.
+    /// How wide the side panel is at the content's leading edge.
     var panel = 0.0 {
         didSet { band.needsLayout = true }
     }
 
-    init(look: Look, mono: LabelFont, rail: Rail? = nil, section: NSView? = nil, strip: TabStrip? = nil) {
+    init(look: Look, mono: LabelFont, rail: Rail? = nil, section: NSView? = nil) {
         self.look = look
         self.rail = rail
         self.section = section
-        self.strip = strip
         band = WindowBand(look: look, mono: mono)
-        edge = CardEdge(look: look)
         super.init(frame: .zero)
         buttons.forEach(addSubview)
         addSubview(band)
         if let rail {
             addSubview(rail)
-            sheet.layer?.backgroundColor = NSColor(Tint(look.surface)).cgColor
-            addSubview(sheet)
-            section.map(sheet.addSubview)
-            edge.place(around: sheet, in: self)
+            section.map(addSubview)
         }
-        strip.map(addSubview)
         band.over = { [weak self] in self?.contentSpan() }
     }
 
@@ -102,16 +91,15 @@ final class ShellFrame: NSView {
         return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
-    /// The sheet's frame from the leading edge: under the band, and under the tabs' row in Sessions.
-    private var sheetBox: NSRect {
-        let top = ShellApp.bandHeight + (strip == nil ? 0 : ShellApp.tabsRow)
-        return NSRect(x: Rail.width, y: top, width: max(0, Double(bounds.width) - Rail.width), height: max(0, Double(bounds.height) - top))
+    /// The content's frame from the leading edge: under the band, past the rail.
+    private var contentBox: NSRect {
+        NSRect(x: Rail.width, y: ShellApp.titleRow, width: max(0, Double(bounds.width) - Rail.width), height: max(0, Double(bounds.height) - ShellApp.titleRow))
     }
 
     /// The content past the panel, in window x, as ``ShellApp/contentSpan()`` says it.
     func contentSpan() -> ClosedRange<Double>? {
         guard window != nil else { return nil }
-        let past = sheetBox
+        let past = contentBox
         let content = convert(reading(NSRect(x: Double(past.minX) + panel, y: 0, width: max(0, Double(past.width) - panel), height: 1)), to: nil)
         return Double(content.minX) ... Double(content.maxX)
     }
@@ -125,15 +113,15 @@ final class ShellFrame: NSView {
         let fit = ShellApp.bandFit(buttons: WindowButtons.union.map(reading), start: 0, width: width, rightToLeft: rightToLeft)
         band.leading = fit.leading
         band.frame = NSRect(x: 0, y: 0, width: fit.end, height: ShellApp.titleRow)
-        rail?.frame = reading(NSRect(x: 0, y: ShellApp.bandHeight, width: Rail.width, height: max(0, height - ShellApp.bandHeight)))
-        sheet.frame = reading(sheetBox)
-        section?.frame = sheet.bounds
-        let box = sheetBox
-        strip?.frame = reading(NSRect(x: Double(box.minX), y: Double(box.minY) + Look.hairline - ShellApp.titleRow, width: Double(box.width), height: ShellApp.titleRow))
+        rail?.frame = reading(NSRect(x: 0, y: ShellApp.titleRow, width: Rail.width, height: max(0, height - ShellApp.titleRow)))
+        section?.frame = reading(contentBox)
     }
 
     override func draw(_: NSRect) {
         NSColor(Tint(look.chrome)).setFill()
         NSRect(x: 0, y: 0, width: Double(bounds.width), height: rail == nil ? ShellApp.titleRow : Double(bounds.height)).fill()
+        guard rail != nil else { return }
+        NSColor(look.separator).setFill()
+        NSRect(x: 0, y: ShellApp.bandHeight, width: Double(bounds.width), height: Look.hairline).fill()
     }
 }

@@ -128,13 +128,13 @@ package final class Segments<Choice: Equatable>: NSView {
         hover?.point.flatMap { point in rects.firstIndex { $0.contains(point) } }
     }
 
-    /// The track's fill: the canvas in a pane, none in a menu.
+    /// The track's fill: the well in a pane, none in a menu.
     package var trackFill: Tint? {
-        style == .pane ? Tint(look.canvas) : nil
+        style == .pane ? look.fillWell : nil
     }
 
     private var thumb: (fill: Tint?, edge: Tint?) {
-        style == .pane ? (Tint(look.surface), look.separatorStrong) : (look.menuHighlight.fill, nil)
+        style == .pane ? (Tint(look.surfacePop), look.separatorStrong) : (look.menuHighlight.fill, nil)
     }
 
     /// Segment `index`'s word's ink now.

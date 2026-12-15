@@ -62,6 +62,10 @@ public final class SessionStore {
         public let clientID: ClientID
         public let text: String
         public let into: Into
+        /// Whom a post or a new thread names, as sent: every send under its client id names the same, as the wire requires.
+        public let mentions: [String]
+        /// When it was sent, on the store's clock (``SessionStore/uptime``): its row says how long ago, pending or failed.
+        public let sent: Duration
         public internal(set) var failed: SailError?
         /// Whether the server may have taken it: from its first failure that does not say it took nothing, through every later
         /// one but a refusal that settles a retry (the class's rule).
@@ -74,6 +78,15 @@ public final class SessionStore {
         /// How many times it was asked again while unattended since the stream was last live: which of the reconnect's waits
         /// comes before the next.
         var resends = 0
+
+        init(clientID: ClientID, text: String, into: Into, mentions: [String] = [], sent: Duration, failed: SailError? = nil) {
+            self.clientID = clientID
+            self.text = text
+            self.into = into
+            self.mentions = mentions
+            self.sent = sent
+            self.failed = failed
+        }
 
         /// A thread a message is posted in; a channel a thread is started in; the person's channels, for a new one; or a channel a
         /// person is added to.
@@ -523,8 +536,9 @@ public final class SessionStore {
         failed[.channel(id)] = nil
     }
 
-    /// The thread `id` is the open one, and nothing of another is held.
+    /// The thread `id` is the open one, and nothing of another is held: a look at another thread's computer is let go with it.
     func show(thread id: String?) {
+        if computerLook?.thread != id { computerLook = nil }
         openThread = id
         thread = nil
         messages = []

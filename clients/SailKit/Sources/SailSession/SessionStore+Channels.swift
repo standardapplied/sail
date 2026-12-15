@@ -7,7 +7,7 @@ extension SessionStore {
     /// unless it ``asks``.
     @discardableResult
     public func createChannel(named name: String) -> ClientID? {
-        asks ? send(Outgoing(clientID: ClientID(), text: name, into: .channels)) : nil
+        asks ? send(Outgoing(clientID: ClientID(), text: name, into: .channels, sent: uptime())) : nil
     }
 
     /// Adds the person `person` to `channel`: the member joins the channel's list when the server answers or its `member.added` is
@@ -17,7 +17,7 @@ extension SessionStore {
     /// (``settleAdds(to:)``); let go, it is let go, and the members say what came of it. Nil, none added, unless it ``asks``.
     @discardableResult
     public func add(_ person: String, to channel: String) -> ClientID? {
-        asks ? send(Outgoing(clientID: ClientID(), text: person, into: .member(channel))) : nil
+        asks ? send(Outgoing(clientID: ClientID(), text: person, into: .member(channel), sent: uptime())) : nil
     }
 
     /// Each add to `channel` of a person its members now hold is done, whatever its own answer said or never said.

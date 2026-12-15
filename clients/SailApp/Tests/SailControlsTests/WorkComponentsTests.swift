@@ -107,7 +107,7 @@ import Testing
         #expect(TwoLineRowCell.item(id: "row", needs, look: .light).voice == "Deploy the docs site, Needs you")
         let canvas = NSColor(Tint(Look.light.surface)), middle = top + side / 2
         let left = ControlsTests.colour(cell, on: canvas, at: NSPoint(x: rightToLeft ? 400 - side / 2 - 3.5 : side / 2 - 3.5, y: middle), scale: 2)
-        let accent = ControlsTests.swatch(canvas, [NSColor(Tint(Look.light.accent))], scale: 2)
+        let accent = ControlsTests.swatch(canvas, [NSColor(Look.light.text)], scale: 2)
         #expect(ControlsTests.tells(left, accent, from: ControlsTests.swatch(canvas, [], scale: 2)), "\(direction): the glyph's disc is \(left)")
         let quiet = TwoLineRowCell(TwoLineRow(title: "t", time: "now", detail: "d", keepsGlyphSlot: true), look: .light)
         #expect(quiet.glyph.isHidden && quiet.start == TwoLineRowMeasure.glyphSlot, "a quiet row shows no glyph and keeps its place")
@@ -120,22 +120,22 @@ import Testing
     /// only the ways it is given, and offers no Mark Done where it is given no done.
     @Test func anInboxRowOffersOneAnswerOnTheRow() {
         var said: [String] = []
-        let buttons = [CardButton(title: "Allow", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Don’t Allow", kind: .quiet, decision: .deny, trailing: true)]
+        let buttons = [CardButton(title: "Allow", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Don’t allow", kind: .quiet, decision: .deny, trailing: true)]
         let actions = InboxRow.actions(answers: buttons, answer: { said.append($0.rawValue) }, snooze: { said.append("\($0)") }, done: { said.append("done") })
-        #expect(actions.map(\.title) == ["Allow", "Don’t Allow", "Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply", "Mark Done"])
+        #expect(actions.map(\.title) == ["Allow", "Don’t allow", "Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply", "Mark done"])
         #expect(actions.map(\.onRow) == [true, false, false, false, false, false])
         #expect(actions.map(\.startsGroup) == [false, false, true, false, false, true])
         actions.forEach { $0.run() }
         #expect(said == ["allow", "deny", "hour", "tomorrow", "nextReply", "done"])
         let plain = InboxRow.actions(answers: [], answer: { _ in }, snooze: { _ in }, done: {})
-        #expect(plain.map(\.title) == ["Mark Done", "Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply"] && plain.map(\.onRow) == [true, false, false, false])
+        #expect(plain.map(\.title) == ["Mark done", "Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply"] && plain.map(\.onRow) == [true, false, false, false])
         #expect(plain.map(\.startsGroup) == [false, false, false, false])
         let snoozed = InboxRow.actions(answers: [], snoozes: [.hour, .tomorrow], answer: { _ in }, snooze: { _ in }, done: {})
-        #expect(snoozed.map(\.title) == ["Mark Done", "Snooze for an Hour", "Snooze Until Tomorrow"], "only the ways it is given")
+        #expect(snoozed.map(\.title) == ["Mark done", "Snooze for an hour", "Snooze until tomorrow"], "only the ways it is given")
         let asked = InboxRow.actions(answers: [], answer: { _ in }, snooze: { _ in }, done: nil)
-        #expect(asked.map(\.title) == ["Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply"] && !asked.contains(where: \.onRow), "no done, no Mark Done")
+        #expect(asked.map(\.title) == ["Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply"] && !asked.contains(where: \.onRow), "no done, no Mark Done")
         let approved = InboxRow.actions(answers: buttons, answer: { _ in }, snooze: { _ in }, done: nil)
-        #expect(approved.map(\.title) == ["Allow", "Don’t Allow", "Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply"])
+        #expect(approved.map(\.title) == ["Allow", "Don’t allow", "Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply"])
     }
 
     static let overflowing = TwoLineRow(
@@ -144,7 +144,7 @@ import Testing
     )
 
     static var answered: [SailList.Action] {
-        let buttons = [CardButton(title: "Allow", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Don’t Allow", kind: .quiet, decision: .deny, trailing: true)]
+        let buttons = [CardButton(title: "Allow", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Don’t allow", kind: .quiet, decision: .deny, trailing: true)]
         return InboxRow.actions(answers: buttons, answer: { _ in }, snooze: { _ in }, done: {})
     }
 
@@ -196,7 +196,7 @@ import Testing
             }
             return (at(words.titleEnd), at(words.detailEnd))
         }
-        let time = Double(NSAttributedString(string: Self.overflowing.time, attributes: [.font: NSFont.interface(TwoLineRowMeasure.time)]).size().width) + gap
+        let time = Double(NSAttributedString(string: Self.overflowing.time, attributes: [.font: NSFont.digits(TwoLineRowMeasure.time)]).size().width) + gap
         let rest = ends(), toInset = rightToLeft ? inset : width - inset
         #expect(near(rest.detail, toInset) && near(rest.title, rightToLeft ? toInset + time : toInset - time), "\(direction): at rest the lines end at \(rest)")
         #expect(cell.actions.isHidden, "\(direction): the actions show at rest")
@@ -259,7 +259,7 @@ import Testing
             Hover.put(over: row, true)
             list.layoutSubtreeIfNeeded()
             let words = content.convert(content.bounds, to: list), backing = cell.actions.convert(cell.actions.bounds, to: list)
-            let time = Double(NSAttributedString(string: shows.time, attributes: [.font: NSFont.interface(TwoLineRowMeasure.time)]).size().width)
+            let time = Double(NSAttributedString(string: shows.time, attributes: [.font: NSFont.digits(TwoLineRowMeasure.time)]).size().width)
             let column = time + TwoLineRowMeasure.gap
             #expect(near(content.trailingColumn, column), "\(direction), \(name): the column is \(content.trailingColumn)")
             let cluster = cell.actions.fittingWidth + RowActions.backingRoom
@@ -271,12 +271,12 @@ import Testing
 
     /// Where the actions lie over the row, every pixel between the row's words and the first action
     /// is the row's own colour, the hover fill or the chosen tile on the surface, and the words under
-    /// it never show; with the list on another ground (the accent) it is still that colour: opaque.
+    /// it never show; with the list on another ground (the panel) it is still that colour: opaque.
     /// At rest the words are there.
     @Test(arguments: ["light", "dark"], [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func aRowsActionsAreBackedInTheRowsOwnColour(_ name: String, _ direction: NSUserInterfaceLayoutDirection) throws {
         let look = name == "dark" ? Look.dark : .light
-        for (groundName, ground) in [("the surface", look.surface), ("the accent", look.accent)] {
+        for (groundName, ground) in [("the surface", look.surface), ("the panel", look.chrome)] {
             let (_, backdrop, list, row, cell) = try Self.overflowing(direction, look: look, on: ground)
             func gap() -> NSRect {
                 list.layoutSubtreeIfNeeded()
@@ -379,7 +379,7 @@ import Testing
         fitted = narrow.fitted
         let room = narrow.wordsEnd - InboxLineMeasure.glyphSlot
         #expect(fitted.place.string.hasSuffix("\u{2026}") && Double(fitted.text.size().width) > room / 2 - InboxLineMeasure.gap - 12, "narrow, both cut, the words keep about half: \(fitted)")
-        #expect(near(narrow.trailingColumn, Double(NSAttributedString(string: "12 min", attributes: [.font: NSFont.interface(InboxLineMeasure.time)]).size().width) + InboxLineMeasure.gap))
+        #expect(near(narrow.trailingColumn, Double(NSAttributedString(string: "12 min", attributes: [.font: NSFont.digits(InboxLineMeasure.time)]).size().width) + InboxLineMeasure.gap))
         narrow.covered = 120
         #expect(near(narrow.wordsEnd, Double(narrow.bounds.width) - 120) && narrow.fitted.text.string.hasSuffix("\u{2026}"))
     }
@@ -466,7 +466,7 @@ import Testing
 
     static let ask = AskFacts(about: "Claude, for Ada · wants to run a command", body: .words("Run npm run deploy in docs?"), buttons: [
         CardButton(title: "Allow", kind: .primary, decision: .allow, trailing: false), CardButton(title: "Always Allow", kind: .secondary, decision: .allowAlways, trailing: false),
-        CardButton(title: "Don’t Allow", kind: .quiet, decision: .deny, trailing: true),
+        CardButton(title: "Don’t allow", kind: .quiet, decision: .deny, trailing: true),
     ], state: .open)
 
     /// A press on a button gives its answer; while this Mac's answer is on its way, its button
@@ -477,7 +477,7 @@ import Testing
         let card = AskCard(Self.ask, look: .light, mono: try ControlsTests.mono()) { answered.append($0) }
         card.frame = NSRect(x: 0, y: 0, width: 420, height: card.height(at: 420))
         card.layoutSubtreeIfNeeded()
-        #expect(card.buttons.map(\.title) == ["Allow", "Always Allow", "Don’t Allow"] && card.sentence.isHidden)
+        #expect(card.buttons.map(\.title) == ["Allow", "Always Allow", "Don’t allow"] && card.sentence.isHidden)
         card.buttons[2].performClick(nil)
         #expect(answered == [.deny(nil)])
         card.show(.sending(.allow))
@@ -509,5 +509,13 @@ import Testing
         let mirrored = laid(420)
         #expect(near(mirrored[0].maxX, 420 - inset) && near(mirrored[2].minX, inset), "\(mirrored)")
         #expect(near(card.question.frame.minX, inset))
+    }
+
+    /// A row's time is set in digits of one width (`NSFont.digits`), as every count and time is: a two-line row's and an inbox
+    /// row's time column is as wide for "11 min" as for "88 min", so a time that changes in place keeps its column.
+    @Test func aRowsTimeIsSetInDigitsOfOneWidth() {
+        let thread = ["11 min", "88 min"].map { TwoLineRowCell(TwoLineRow(title: "t", time: $0, detail: "d"), look: .light).trailingColumn }
+        let inbox = ["11 min", "88 min"].map { InboxRowCell(InboxLine(kind: .ask, text: "t", channel: "app", snoozed: nil, time: $0), look: .light).trailingColumn }
+        #expect(thread[0] == thread[1] && inbox[0] == inbox[1], "the time's column is \(thread) in a two-line row and \(inbox) in an inbox row")
     }
 }

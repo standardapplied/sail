@@ -31,21 +31,21 @@ public final class LocalHost: Sendable {
     /// How long between two looks at whether a host being started answers.
     static let startPoll = Duration.milliseconds(100)
 
-    public static let startedElsewhere = "Another program started this Mac's terminal host while Sail was starting its own. Close it, then try again."
-    public static let stoppedSentence = "This Mac's terminal host was stopped, and with it these terminals."
+    public static let startedElsewhere = "Another program started this Mac's terminal service while Sail was starting it. Close it, then try again."
+    public static let stoppedSentence = "This Mac's terminal service was stopped, and with it these terminals."
 
     /// What answers at the socket speaks another version of Sail's terminal protocol and cannot be
     /// asked to hand over: this build cannot talk to it, and a host of its own would only lose the
     /// socket's lock to it. Ending it is the person's, with `kill` and the pid serving there when it
     /// is known.
     public static func otherVersion(pid: pid_t?) -> String {
-        "This Mac's terminal host is from another version of Sail, and this one cannot talk to it. End it in Terminal with \(ending(pid)), then try again."
+        "This Mac's terminals are run by another version of Sail, which this one cannot talk to. End it in Terminal with \(ending(pid)), then try again."
     }
 
     /// What answers at the socket took the connection and then said nothing in time: a host of its
     /// own would only lose the socket's lock to it, so it is said, with how to end it.
     public static func notAnswering(pid: pid_t?) -> String {
-        "This Mac's terminal host is not answering. End it in Terminal with \(ending(pid)), then try again."
+        "This Mac's terminal service is not answering. End it in Terminal with \(ending(pid)), then try again."
     }
 
     /// The command that ends it, which the words that say it offer to copy.
@@ -57,7 +57,7 @@ public final class LocalHost: Sendable {
     /// tell whose client it is (another copy of Sail, or a `sail session attach`), and its session
     /// names are its own, never shown to the person.
     public static func inUse(attached: Int) -> String {
-        "This Mac's terminal host is in use by another program, attached to \(attached == 1 ? "one of its terminals" : "\(attached) of its terminals"). Close it, then try again."
+        "Another program is using this Mac's terminals, attached to \(attached == 1 ? "one of them" : "\(attached) of them"). Close it, then try again."
     }
 
     public let address: HostAddress
@@ -134,7 +134,7 @@ public final class LocalHost: Sendable {
             return
         case .serving:
             guard let copy else {
-                if let copyFailure { await say("This build's terminal host could not be copied (\(copyFailure)), so the one already running is used.") }
+                if let copyFailure { await say("This build of Sail could not copy this Mac's terminal service (\(copyFailure)), so what already runs them is used.") }
                 _ = truncate(log, 0)
                 return
             }
@@ -145,7 +145,7 @@ public final class LocalHost: Sendable {
                 return
             }
         }
-        guard let copy else { throw copyFailure ?? .host("no terminal host answers at \(address), and this build carries none to start") }
+        guard let copy else { throw copyFailure ?? .host("Nothing runs this Mac's terminals, and this build of Sail has nothing to start them with.") }
         stopped.withLock { $0 = nil }
         if startedPID == nil {
             try start(copy)
@@ -159,11 +159,11 @@ public final class LocalHost: Sendable {
             }
             guard startedPID != nil else {
                 if await answers(), !serves(copy) { throw .host(Self.startedElsewhere) }
-                throw .host("this Mac's terminal host stopped as it started\(said)")
+                throw .host("this Mac's terminal service stopped as it started\(said)")
             }
             try? await Task.sleep(for: Self.startPoll)
         }
-        throw .host("the bundled terminal host did not answer at \(address) within \(startLimit)\(said)")
+        throw .host("this Mac's terminal service did not answer within \(startLimit)\(said)")
     }
 
     /// What became of the host serving now.
@@ -195,7 +195,7 @@ public final class LocalHost: Sendable {
             return try await takeOver(keeping: copy, spoken: true, asking: false)
         case .end:
             guard await ProcessEnd.end(serving.pid, running: serving.executable, runs: runs, within: Self.endDeadline) else {
-                throw .host("the terminal host of another copy of Sail (pid \(serving.pid)) did not stop when asked to")
+                throw .host("what another copy of Sail runs this Mac's terminals with (pid \(serving.pid)) did not stop when asked to")
             }
             return .ended
         }
@@ -215,7 +215,7 @@ public final class LocalHost: Sendable {
         if found != .none, serves(copy) { return nil }
         switch answer {
         case .handing:
-            throw .host("this Mac's terminal host did not answer at \(address) as this build's within \(startLimit) of being handed over\(said)")
+            throw .host("this Mac's terminal service did not answer as this build's within \(startLimit) of being handed over\(said)")
         case let .refused(sentence):
             guard found == .serving else { throw .host(sentence) }
             return sentence
@@ -265,7 +265,7 @@ public final class LocalHost: Sendable {
         do {
             bytes = try Data(contentsOf: URL(filePath: binary), options: .mappedIfSafe)
         } catch {
-            throw .host("the bundled terminal host \(binary) cannot be read: \(error.localizedDescription)")
+            throw .host("what this build runs this Mac's terminals with, \(binary), cannot be read: \(error.localizedDescription)")
         }
         let digest = Self.digest(bytes)
         let place = folder.appending(path: String(digest.prefix(16)))
@@ -280,10 +280,10 @@ public final class LocalHost: Sendable {
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: staged.path)
         } catch {
             try? FileManager.default.removeItem(at: staged)
-            throw .host("the terminal host could not be copied to \(place.path): \(error.localizedDescription)")
+            throw .host("this Mac's terminal service could not be copied to \(place.path): \(error.localizedDescription)")
         }
         guard rename(staged.path, copy.path) == 0 else {
-            throw .host("the terminal host could not be copied to \(copy.path): \(String(cString: strerror(errno)))")
+            throw .host("this Mac's terminal service could not be copied to \(copy.path): \(String(cString: strerror(errno)))")
         }
         return copy.path
     }

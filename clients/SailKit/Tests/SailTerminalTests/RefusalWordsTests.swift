@@ -158,7 +158,7 @@ import Testing
         #expect(door.sessions == ["mac-b"])
         let late = try await attached("mac-c")
         door.holdKills()
-        #expect(await late.end(within: .seconds(1)) == .unconfirmed(["This Mac's terminal host did not answer within 1 s."]))
+        #expect(await late.end(within: .seconds(1)) == .unconfirmed(["This Mac's terminal service did not answer within 1 s."]))
         #expect(door.sessions == ["mac-b", "mac-c"])
         #expect(door.kills == ["mac-a", "mac-b"], "the held Kill is not yet counted")
     }

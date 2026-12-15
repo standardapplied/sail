@@ -1,9 +1,9 @@
 import AppKit
 import SailLook
 
-/// A banner in the flow above what it is about (`BannerPaint`): the tone mixed into the surface in
-/// a box's corners, a 16 pt mark, a semibold title (regular where the banner is one calm sentence,
-/// not `bold`), an optional line under it, and at most one small secondary action at its trailing
+/// A banner in the flow above what it is about (`BannerPaint`): a neutral well in a box's corners
+/// under its line, a 16 pt mark, a semibold title (regular where the banner is one calm sentence,
+/// not `bold`), the two in the danger colour for an error, an optional line under it, and at most one small secondary action at its trailing
 /// edge, padded 10, 10, 10 and 12 pt inside its 1 pt edge and mirrored right to left. Its words are
 /// a ``SaidText``: selected and copied as text, the command it is given offered to copy. VoiceOver reads it
 /// as a group with its words, the action inside it.
@@ -71,7 +71,7 @@ public final class Banner: NSView {
     }
 
     var words: NSAttributedString {
-        let words = NSMutableAttributedString(attributedString: Self.said(title, .interface(bold ? .labelStrong : .label), look.text, rightToLeft: rightToLeft))
+        let words = NSMutableAttributedString(attributedString: Self.said(title, .interface(bold ? .labelStrong : .label), BannerPaint(tone, look: look).title, rightToLeft: rightToLeft))
         if let line {
             words.append(Self.said("\n" + line, .interface(.small), look.textSecondary, before: 2, rightToLeft: rightToLeft))
         }
@@ -130,7 +130,7 @@ public final class Banner: NSView {
 
     override public func draw(_: NSRect) {
         let paint = BannerPaint(tone, look: look)
-        Draw.box(bounds, radius: Look.Corner.panel, fill: Tint(paint.fill), edge: paint.edge)
+        Draw.box(bounds, radius: Look.Corner.box, fill: Tint(paint.fill), edge: paint.edge)
         Draw.icon(tone.icon, in: reading(NSRect(x: Self.padding, y: Self.padding + 1, width: Self.mark, height: Self.mark)), ink: paint.mark)
     }
 }

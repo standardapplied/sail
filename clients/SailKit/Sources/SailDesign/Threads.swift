@@ -29,7 +29,7 @@ public enum ThreadWords {
     /// A thread's Terminal and Files before it has a computer.
     public static let noComputer = "No computer yet", noComputerBody = "Terminal and Files come with the thread’s computer."
     /// What its owner's Terminal and Files offer before it has one, and after it failed.
-    public static let startComputer = "Start Computer", tryAgain = "Try Again"
+    public static let startComputer = "Start computer"
     /// Its owner's Start Computer while the start is on its way.
     public static let startingWord = "Starting"
     /// A thread's Terminal and Files while its computer is being made or started.
@@ -40,17 +40,29 @@ public enum ThreadWords {
     /// A thread's Terminal and Files when its computer's last make or start failed, said over why, to its owner.
     public static let couldNotStart = "Couldn’t start"
     /// A start of a thread's computer whose answer never came: the server may have begun it.
-    public static let notKnownStartedComputer = "Not known whether it started. Start Computer asks again."
-    /// Why the header's button for `part` does nothing while Sail no longer asks the server, on hover: the connection's word where
-    /// it has one ("Terminal: signed out", "Terminal: update Sail"), else that Sail is not connected.
+    public static let notKnownStartedComputer = "Not known whether it started. Start computer asks again."
+    /// Why the band's button for `part` does nothing while Sail no longer asks the server, on hover: the connection's word where it
+    /// has one ("Terminal: signed out", "Terminal: update Sail"), else that Sail is not connected.
     public static func notConnected(_ part: ThreadPart, _ word: String?) -> String {
         "\(part.said): " + (word.map { $0.prefix(1).lowercased() + $0.dropFirst() } ?? "not connected")
     }
 
     /// What the header's glyph is to VoiceOver; its state's word is its value.
     public static let status = "Status"
-    /// The pane beside the conversation: its close, and its way back where it took the conversation's place.
+    /// A drawer's close, and its way back where it took the conversation's place.
     public static let close = "Close", backToConversation = "Back to the conversation"
+    /// The Terminal drawer's button that makes it take the whole canvas, and puts it back.
+    public static let expandTerminal = "Expand terminal", collapseTerminal = "Collapse terminal"
+    /// The band's ⋯ while a thread is open: what the person may do with it.
+    public static let more = "More"
+
+    /// What VoiceOver calls the divider that drags `pane`'s width: "Files width".
+    public static func width(of pane: String) -> String {
+        "\(pane) width"
+    }
+
+    /// The side panel and the threads, as VoiceOver names the dividers that drag them.
+    public static let sidebar = "Sidebar", threads = "Threads"
     /// A thread's Files whose first ticket was refused or could not be asked, over why.
     public static let filesRefused = "Sail can’t open this thread’s files"
     /// Why a thread's file with unsaved text cannot be saved now, while it is kept past its thread, in its line.
@@ -59,11 +71,11 @@ public enum ThreadWords {
     public static let keptGone = "This thread or its computer is gone. Your changes are kept here: copy them before you close the file."
     public static let keptChanged = "This thread’s computer changed while you were away. Your changes are kept here: copy them before you close the file."
     /// What a file over a thread's tree offers, putting it behind the tree with its text kept.
-    public static let showFiles = "Show Files"
+    public static let showFiles = "Show files"
     /// A new thread's row in its channel's list while the server has not answered, or did not take it.
     public static let starting = "Starting", notStarted = "Not started"
     /// What such a row offers: to ask again for one that may be started, to let go of one that was not.
-    public static let askAgain = "Ask Again", discard = "Discard"
+    public static let askAgain = "Ask again", discard = "Discard"
     /// A post, under its card, and a new thread, over its composer, whose outcome is not known: the server may have it.
     public static let notKnownSent = "Not known whether it was sent.", notKnownStarted = "Not known whether it was started. Send asks again; Sail keeps asking if you leave."
 
@@ -95,8 +107,8 @@ public enum ThreadWords {
     }
 }
 
-/// A part of a thread (MODEL, threads rule 5): its conversation, always shown, and its owner's Terminal and Files, which open in a
-/// pane beside it.
+/// A part of a thread (MODEL, threads rule 5): its conversation, always there, and its owner's Files and Terminal, each a drawer at
+/// the conversation's trailing side.
 public enum ThreadPart: CaseIterable, Equatable, Sendable {
     case conversation, terminal, files
 
@@ -112,11 +124,20 @@ public enum ThreadPart: CaseIterable, Equatable, Sendable {
     public static func offered(owner: Bool) -> [ThreadPart] {
         owner ? allCases : [.conversation]
     }
+
+    /// The width its drawer is dragged within; nil for the conversation, which takes what the drawers leave.
+    public var drawer: PaneWidth? {
+        switch self {
+        case .conversation: nil
+        case .files: ThreadDrawers.files
+        case .terminal: ThreadDrawers.terminal
+        }
+    }
 }
 
-/// Why a thread's Terminal and Files cannot be opened: Sail no longer asks the server (signed out, an update needed, stopped),
+/// Why a thread's Files and Terminal cannot be opened: Sail no longer asks the server (signed out, an update needed, stopped),
 /// with the connection's word where it has one. A thread with no computer yet, or one starting, stopped or failed, opens them:
-/// its owner's pane says the computer's state and offers its start.
+/// its owner's drawer says the computer's state and offers its start.
 public enum ThreadPartsOff: Equatable, Sendable {
     case notConnected(String?)
 
@@ -125,6 +146,94 @@ public enum ThreadPartsOff: Equatable, Sendable {
         switch self {
         case let .notConnected(word): ThreadWords.notConnected(part, word)
         }
+    }
+}
+
+/// Where a thread's conversation and its open drawers stand across its pane (``ThreadDrawers/laid(width:open:chosen:)``): the
+/// conversation's width from the leading edge, each drawer shown from the conversation outward with its width, and the drawer that
+/// stands in the conversation's place, if one does. A drawer open but not among them is set aside while there is no room for it.
+public struct ThreadLaid: Equatable, Sendable {
+    public struct Drawer: Equatable, Sendable {
+        public let part: ThreadPart
+        public let width: Double
+
+        public init(_ part: ThreadPart, _ width: Double) {
+            self.part = part
+            self.width = width
+        }
+    }
+
+    public let conversation: Double
+    public let drawers: [Drawer]
+    public let inPlace: ThreadPart?
+
+    public init(conversation: Double, drawers: [Drawer], inPlace: ThreadPart? = nil) {
+        self.conversation = conversation
+        self.drawers = drawers
+        self.inPlace = inPlace
+    }
+
+    /// Whether `part`'s drawer shows, beside the conversation or in its place.
+    public func shows(_ part: ThreadPart) -> Bool {
+        drawers.contains { $0.part == part }
+    }
+
+    /// How far `part`'s drawer stands from the pane's leading edge, and how wide it is; nil while it does not show.
+    public func span(of part: ThreadPart) -> (start: Double, width: Double)? {
+        var start = conversation
+        for drawer in drawers {
+            if drawer.part == part { return (start, drawer.width) }
+            start += drawer.width
+        }
+        return nil
+    }
+}
+
+/// A thread's drawers, Files and Terminal (DESIGN-SYSTEM.md section 4.5): closed until the person opens them, both open at once
+/// where there is room, Files nearer the conversation and Terminal at the far edge, edge to edge at single hairlines. Each is
+/// dragged within its own width (``ThreadPart/drawer``); Files want a tree and a file's useful width, Terminal a terminal's. The
+/// conversation never goes under ``conversationLeast``: the drawers shrink to their leasts first, the one opened first giving way
+/// first; then the one opened last stands beside the conversation alone, the other set aside while there is no room for it; then
+/// it stands in the conversation's place. The threads beside the thread give way before any of that (``wants(_:)``).
+public enum ThreadDrawers {
+    /// The least the conversation is laid at beside a drawer: a reading column and its composer.
+    public static let conversationLeast = 360.0
+    public static let files = PaneWidth(least: 280, standard: 360, most: 720)
+    public static let terminal = PaneWidth(least: 360, standard: 520, most: 1200)
+    /// The drawers from the conversation outward.
+    public static let order: [ThreadPart] = [.files, .terminal]
+    /// How far a drawer slides in from as it opens.
+    public static let slide = Look.Space.l
+
+    /// Where the conversation and the drawers `open` (in the order they were opened, the newest last) stand in a pane `width`
+    /// wide, each drawer at the width `chosen` for it (its standard where none is), clamped to its own.
+    public static func laid(width: Double, open: [ThreadPart], chosen: [ThreadPart: Double] = [:]) -> ThreadLaid {
+        let open = open.filter { $0.drawer != nil }
+        guard let last = open.last else { return ThreadLaid(conversation: width, drawers: []) }
+        for shown in open.count > 1 ? [open, [last]] : [open] {
+            let spans = shown.compactMap(\.drawer)
+            guard conversationLeast + spans.map(\.least).reduce(0, +) <= width else { continue }
+            var widths = zip(shown, spans).map { part, span in span.clamped(chosen[part] ?? span.standard) }
+            var over = widths.reduce(0, +) + conversationLeast - width
+            for index in widths.indices where over > 0 {
+                let given = min(over, widths[index] - spans[index].least)
+                widths[index] -= given
+                over -= given
+            }
+            let drawers = order.compactMap { part in shown.firstIndex(of: part).map { ThreadLaid.Drawer(part, widths[$0]) } }
+            return ThreadLaid(conversation: width - widths.reduce(0, +), drawers: drawers)
+        }
+        return ThreadLaid(conversation: 0, drawers: [ThreadLaid.Drawer(last, width)], inPlace: last)
+    }
+
+    /// The room the thread wants for the drawers `open` to stand beside its conversation, the most first: all of them at their
+    /// leasts, then the one opened last alone; none while none is open. The threads give way down to their least for the first of
+    /// these that their giving way makes room for.
+    public static func wants(_ open: [ThreadPart]) -> [Double] {
+        let open = open.compactMap(\.drawer)
+        guard let last = open.last else { return [] }
+        let all = conversationLeast + open.map(\.least).reduce(0, +)
+        return open.count > 1 ? [all, conversationLeast + last.least] : [all]
     }
 }
 
@@ -142,26 +251,24 @@ public struct ThreadHeaderFacts: Equatable, Sendable {
         self.parts = parts
     }
 
-    /// The parts it opens beside the conversation, its owner's Terminal and Files; none for anyone else.
-    public var beside: [ThreadPart] {
+    /// The parts it opens as drawers beside the conversation, its owner's Terminal and Files; none for anyone else.
+    public var drawers: [ThreadPart] {
         parts.filter { $0 != .conversation }
     }
 }
 
-/// A thread's header bar's measures: a channel's header's bar, edges and title; its state's glyph
-/// leading, a group's gap before the title; the lock a mark before its label is, after the title;
-/// the task's words in the label style, secondary, a group's gap after the title (or the lock);
-/// its buttons small and square, a cluster's gap apart, a group's gap after the words; the title
-/// never under the least a channel's name keeps. The pane beside the conversation has a bar of the
-/// same height, its tabs and its close small controls a group's gap in from its edges.
+/// A thread's header line over its conversation: a bar as tall as a channel's header, so its hairline meets the drawers'; its state's
+/// glyph at a channel header's edge, a group's gap before its words in the small style; a restricted thread's lock a mark's gap after
+/// them. Each drawer's header is a bar of the same height: its name in the label style, strong, a group's gap in from its edges; the
+/// template's words in the label style a group's gap after it; its small square buttons a cluster's gap apart at its end.
 public enum ThreadHeaderMeasure {
     public static let height = ChannelHeaderMeasure.height
     public static let leading = ChannelHeaderMeasure.leading, trailing = ChannelHeaderMeasure.trailing
-    public static let title = ChannelHeaderMeasure.title, task = TextStyle<TextFace.Sans>.label
+    public static let words = TextStyle<TextFace.Sans>.small
     public static let glyph = StatusGlyph.side, glyphGap = Look.Space.m
     public static let lock = ButtonSize.mark, lockGap = ButtonSize.markGap
     public static let control = ButtonSize.small, controlGap = Look.Space.xs, gap = Look.Space.m
-    public static let titleLeast = ChannelHeaderMeasure.nameLeast
+    public static let name = TextStyle<TextFace.Sans>.label.weighted(.semibold), standing = TextStyle<TextFace.Sans>.label
     public static let sideInset = Look.Space.m
 }
 
@@ -170,8 +277,9 @@ public enum MessageFacts: Equatable, Sendable {
     /// Someone else's message, `at` the time it came: a person's words as typed, an agent's in
     /// Markdown; under its author's name unless it follows one of theirs (`grouped`).
     case said(by: Author, at: String, text: String, grouped: Bool)
-    /// The person's own message, on the trailing side in its card, as its sending stands.
-    case mine(text: String, sending: Sending)
+    /// The person's own message, as its sending stands, `at` the time it came (or was sent): its words as typed, plain text as
+    /// everyone's are, under the person's own name unless it follows one of theirs (`grouped`).
+    case mine(by: String, at: String, text: String, sending: Sending, grouped: Bool)
     /// An agent's words as it says them, its working mark in the time's place.
     case speaking(by: String, text: String, grouped: Bool)
     /// An agent's folded work: one line, and its steps under it while it is open.
@@ -252,8 +360,8 @@ public enum MessageFacts: Equatable, Sendable {
     /// It follows a message of the same author's, and stands nearer it.
     public var grouped: Bool {
         switch self {
-        case let .said(_, _, _, grouped), let .speaking(_, _, grouped): grouped
-        case .mine, .steps, .line, .new: false
+        case let .said(_, _, _, grouped), let .speaking(_, _, grouped), let .mine(_, _, _, _, grouped): grouped
+        case .steps, .line, .new: false
         }
     }
 }
@@ -274,5 +382,135 @@ public enum MessageRowMeasure {
     /// row's gap otherwise.
     public static func above(_ facts: MessageFacts) -> Double {
         facts.grouped ? ConversationMeasure.blockGap : ConversationMeasure.gap
+    }
+}
+
+/// The words of a thread's computer stopped and deleted by its owner from the thread (V8 rule 16), each once.
+public enum ComputerWords {
+    /// The band's ⋯ items for the computer, and each said, off, while it is under way.
+    public static let stop = "Stop computer", delete = "Delete computer"
+    public static let stopping = "Stopping computer", deleting = "Deleting computer"
+    /// The delete's sheet: its title, what a delete does, and its button.
+    public static let deleteTitle = "Delete this thread’s computer?"
+    public static let deleteBody = "Everything on it goes, and this cannot be undone. Start computer makes the thread a new one from its channel’s template."
+    /// While Sail looks at what it holds.
+    public static let looking = "Looking at what it holds"
+    /// What it found, or that it found nothing a delete would lose.
+    public static let loses = "Deleting it loses this work:"
+    public static let nothing = "Sail found nothing a delete would lose: no uncommitted, untracked, stashed or unpushed work in its repositories."
+    /// A computer the owner's other threads share: a workspace from before threads had computers of their own.
+    public static let shared = "Your other threads that use this computer lose it too."
+    /// What Sail cannot see, said under whatever it found.
+    public static let notSeen = "Sail sees only git repositories in its home folder: files outside them, and files git ignores, go too."
+    /// What the sheet offers where the look failed.
+    public static let lookAgain = "Look again"
+    /// A delete confirmed while Sail no longer asks the server: the connection's word ("Signed out", "Update Sail").
+    public static func notDeleted(_ word: String) -> String {
+        "The computer was not deleted: " + word.prefix(1).lowercased() + word.dropFirst()
+    }
+
+    /// A stop or a delete whose answer never came.
+    public static let notKnownStopped = "Not known whether it stopped.", notKnownDeleted = "Not known whether it was deleted."
+
+    /// Sail looked, but could not look inside the computer: why, in the server's words.
+    public static func unread(_ why: String) -> String {
+        "Sail could not look inside it (\(why)), so deleting it may lose work."
+    }
+
+    /// The look was refused or not answered: why.
+    public static func lookFailed(_ why: String) -> String {
+        "Sail could not look at what it holds. \(why)"
+    }
+
+    /// A repository its Environment names that is not in it.
+    public static func missing(_ path: String) -> String {
+        "\(path) is not in it."
+    }
+
+    /// How many of a kind of work a repository holds: "2 uncommitted changes", "1 untracked file", "1 stash", "3 unpushed commits".
+    public static func counted(_ kind: ComputerLoss.Kind, _ count: Int) -> String {
+        let (one, many) = switch kind {
+        case .uncommitted: ("uncommitted change", "uncommitted changes")
+        case .untracked: ("untracked file", "untracked files")
+        case .stashes: ("stash", "stashes")
+        case .unpushed: ("unpushed commit", "unpushed commits")
+        }
+        return "\(count) \(count == 1 ? one : many)"
+    }
+
+    /// The rest of a kind past those named.
+    public static func more(_ count: Int) -> String {
+        "and \(count) more"
+    }
+}
+
+/// What deleting a thread's stopped computer loses, as its sheet says it, line by line, from the look Sail made at it
+/// (``ComputerHoldings``): that the owner's other threads lose a shared computer too; then that Sail could not look inside it, and
+/// why; or that it found nothing a delete would lose; or, repository by repository, each its path, then each kind of work it holds
+/// (uncommitted changes, untracked files, stashes, unpushed commits) counted, its first names under it and the rest counted after
+/// them, or that the repository is not in it; and, under whatever it found, what Sail cannot see.
+public struct ComputerLoss: Equatable, Sendable {
+    /// A kind of work a repository holds that no remote has.
+    public enum Kind: CaseIterable, Equatable, Sendable {
+        case uncommitted, untracked, stashes, unpushed
+    }
+
+    public enum Line: Equatable, Sendable {
+        case shared
+        case unread(String)
+        case nothing
+        case loses
+        case repository(String)
+        case missing(String)
+        case kind(Kind, count: Int)
+        case named(String)
+        case more(Int)
+        case notSeen
+
+        /// Its words.
+        public var said: String {
+            switch self {
+            case .shared: ComputerWords.shared
+            case let .unread(why): ComputerWords.unread(why)
+            case .nothing: ComputerWords.nothing
+            case .loses: ComputerWords.loses
+            case let .repository(path): path
+            case let .missing(path): ComputerWords.missing(path)
+            case let .kind(kind, count): ComputerWords.counted(kind, count)
+            case let .named(name): name
+            case let .more(count): ComputerWords.more(count)
+            case .notSeen: ComputerWords.notSeen
+            }
+        }
+    }
+
+    public let lines: [Line]
+
+    public init(_ holdings: ComputerHoldings) {
+        var lines: [Line] = holdings.shared ? [.shared] : []
+        if let unread = holdings.unread {
+            lines.append(.unread(unread))
+        } else if holdings.repositories.isEmpty {
+            lines.append(.nothing)
+        } else {
+            lines.append(.loses)
+            for repository in holdings.repositories {
+                guard !repository.missing else {
+                    lines.append(.missing(repository.path))
+                    continue
+                }
+                lines.append(.repository(repository.path))
+                let kinds: [(Kind, ComputerHoldings.Listed?)] = [
+                    (.uncommitted, repository.uncommitted), (.untracked, repository.untracked), (.stashes, repository.stashes), (.unpushed, repository.unpushed),
+                ]
+                for case let (kind, listed?) in kinds {
+                    lines.append(.kind(kind, count: listed.count))
+                    lines += listed.shown.map(Line.named)
+                    if listed.count > listed.shown.count { lines.append(.more(listed.count - listed.shown.count)) }
+                }
+            }
+        }
+        lines.append(.notSeen)
+        self.lines = lines
     }
 }

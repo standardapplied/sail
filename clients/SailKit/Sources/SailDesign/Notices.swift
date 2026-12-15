@@ -4,7 +4,8 @@ import CoreGraphics
 import Foundation
 import SailVT
 
-/// A banner's tone: what it tells, in Mast's status colours, never the accent.
+/// A banner's tone: what it tells, by its glyph and its words; only an error takes a colour, the
+/// danger's, on its glyph and its title.
 public enum BannerTone: CaseIterable, Sendable {
     case info, warning, error
 
@@ -18,22 +19,20 @@ public enum BannerTone: CaseIterable, Sendable {
     }
 }
 
-/// How a banner is drawn: the tone mixed 8% into the surface, a 35% edge in the tone, the mark in
-/// the tone; the title in ink and the line under it secondary.
+/// How a banner is drawn: a neutral well on the surface under a full hairline, never a tint; its
+/// mark in the secondary ink and its title in ink, both in the danger colour for an error; the line
+/// under the title secondary.
 public struct BannerPaint: Equatable, Sendable {
     public let fill: RGB
     public let edge: Tint
     public let mark: Tint
+    public let title: Tint
 
     public init(_ tone: BannerTone, look: Look) {
-        let ink = switch tone {
-        case .info: look.info
-        case .warning: look.warning
-        case .error: look.error
-        }
-        fill = look.surface.blended(toward: ink, by: 0.08)
-        edge = Tint(ink, alpha: 0.35)
-        mark = Tint(ink)
+        fill = look.surface.blended(toward: look.fillWell.rgb, by: look.fillWell.alpha)
+        edge = look.separator
+        mark = tone == .error ? Tint(look.error) : look.textSecondary
+        title = tone == .error ? Tint(look.error) : look.text
     }
 
     /// A notice with nothing to warn of, drawn quietly: the surface, the separator for its edge, and
@@ -42,11 +41,12 @@ public struct BannerPaint: Equatable, Sendable {
         fill = look.surface
         edge = look.separator
         mark = look.textSecondary
+        title = look.text
     }
 }
 
 /// An empty state's tile: the surface with an 8 pt grid, its edge solid when the place is only
-/// empty and dashed in the strong separator when something is missing.
+/// empty and dashed in the dashed line when something is missing.
 public struct EmptyTilePaint: Equatable, Sendable {
     public static let size = 56.0, grid = 8.0
     /// How far inside its frame, over and under, an empty list's words stand.
@@ -60,7 +60,7 @@ public struct EmptyTilePaint: Equatable, Sendable {
 
     public init(missing: Bool, look: Look) {
         fill = Tint(look.surface)
-        edge = missing ? look.separatorStrong : look.separator
+        edge = missing ? look.separatorDashed : look.separator
         dashed = missing
         grid = look.gridLine
         ink = look.textSecondary
@@ -68,9 +68,9 @@ public struct EmptyTilePaint: Equatable, Sendable {
 }
 
 /// How a tooltip looks and when it shows, in one place so its look can change in one place: a
-/// small card on the look's own pop surface (light in light, dark in dark) in a control's corners, a
-/// hairline in the separator, the raised shadow (`Look.Shadow.raised`); 8 pt over and under its line and 11 beside it; the words in the display serif,
-/// upright, at the label's size in the text colour, a key after them as a key hint in the quiet colour,
+/// small card turned over to ink (`inverse`) in a control's corners, no line of its own, the
+/// raised shadow (`Look.Shadow.raised`); 8 pt over and under its line and 11 beside it; the words in the display serif,
+/// upright, at the label's size in the inverse's ink, a key after them as a key hint in that ink at the dark look's secondary strength,
 /// 10 pt on, the capitals of both centred on the card's middle; 4 pt from its control. It shows
 /// after the pointer rests `Look.Timing.tooltipDelay`, at once for another control within
 /// `tooltipWarm` of the last going, fading in over `fade` as it rises 2 pt. Its paddings are its
@@ -82,19 +82,15 @@ public enum TooltipStyle {
     public static let rise = 2.0
 
     public static func ground(_ look: Look) -> Tint {
-        Tint(look.surfacePop)
-    }
-
-    public static func edge(_ look: Look) -> Tint {
-        look.separator
+        Tint(look.inverse)
     }
 
     public static func ink(_ look: Look) -> Tint {
-        look.text
+        Tint(look.onInverse)
     }
 
     public static func keyInk(_ look: Look) -> Tint {
-        look.textTertiary
+        Tint(look.onInverse, alpha: Look.dark.textSecondary.alpha)
     }
 }
 
@@ -158,47 +154,47 @@ public struct TooltipPlacement: Equatable, Sendable {
     }
 }
 
-/// The conversation's paints that are a tone at a strength of their own and no token of the
-/// contract (clients/DESIGN.md): each stays only until the spec its comment names takes it away,
-/// and nothing is added here.
+/// The conversation's paints that are a token in a role of its own: a card that needs the person
+/// on the strong line and no ring, a failed card a neutral well under the line that says so in
+/// danger words, a card's foot and a harness's chip in the well, and a link's underline in the
+/// link's ink.
 public enum ConversationPaint {
-    /// Goes with `sail-app-chosen-is-neutral-everywhere`: a card that needs the person takes a 1 pt `accent` edge.
+    /// A card that needs the person: the full strong line, the design's approval card.
     public static func needsEdge(_ look: Look) -> Tint {
-        Tint(look.error, alpha: 0.45)
+        look.separatorStrong
     }
 
-    /// Goes with `sail-app-chosen-is-neutral-everywhere`: no ring round a card that needs the person.
+    /// No ring round a card that needs the person: its edge says it, and nothing is drawn round it.
     public static func needsRing(_ look: Look) -> Tint {
-        Tint(look.error, alpha: 0.1)
+        Tint(look.ink, alpha: 0)
     }
 
-    /// Goes with `sail-app-the-conversation-is-set-from-the-system`: a failed card says so in `error` words and is not tinted.
+    /// A failed card: the neutral well; its words say it failed, in the danger colour.
     public static func failedFill(_ look: Look) -> Tint {
-        Tint(look.surface.blended(toward: look.error, by: 0.05))
+        look.fillWell
     }
 
-    /// Goes with `sail-app-the-conversation-is-set-from-the-system`: a failed card keeps the card's own hairline.
+    /// A failed card keeps the card's own line.
     public static func failedEdge(_ look: Look) -> Tint {
-        Tint(look.error, alpha: 0.35)
+        look.separator
     }
 
-    /// Goes with `sail-app-the-conversation-is-set-from-the-system`: one card recipe, with no foot of its own.
+    /// A card's foot, under its buttons: the well.
     public static func foot(_ look: Look) -> Tint {
-        Tint(look.surface.blended(toward: look.text.rgb, by: 0.02))
+        look.fillWell
     }
 
-    /// Goes with `sail-app-chosen-is-neutral-everywhere`: a harness's chip is neutral.
+    /// A harness's chip over an empty chat: the well under the line.
     public static func chipFill(_ look: Look) -> Tint {
-        Tint(look.accentText, alpha: 0.13)
+        look.fillWell
     }
 
-    /// Goes with `sail-app-chosen-is-neutral-everywhere`: a harness's chip is neutral.
     public static func chipEdge(_ look: Look) -> Tint {
-        Tint(look.accentText, alpha: 0.26)
+        look.separator
     }
 
-    /// Goes with `sail-app-chosen-is-neutral-everywhere`: a link is ink on a 1 pt `accent` underline.
+    /// A link's 1 pt underline: the link's ink at a third.
     public static func linkUnderline(_ look: Look) -> Tint {
-        Tint(look.accentText, alpha: 0.35)
+        Tint(look.link, alpha: 0.35)
     }
 }

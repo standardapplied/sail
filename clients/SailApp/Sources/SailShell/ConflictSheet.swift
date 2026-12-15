@@ -37,7 +37,7 @@ final class ConflictSheet: NSWindow {
         self.look = look
         self.mono = mono
         heading = NSTextField(labelWithString: deleted ? "\(name) was deleted on the workspace" : again ? "\(name) changed again on the workspace" : "\(name) changed on the workspace")
-        detail = NSTextField(labelWithString: deleted ? "Save Anyway creates it again; Discard drops what you typed."
+        detail = NSTextField(labelWithString: deleted ? "Save anyway creates it again; Discard drops what you typed."
             : again ? "It changed again while you compared; this is what it holds now. Keep one version. The other is lost; nothing is merged."
             : "Keep one version. The other is lost; nothing is merged.")
         super.init(contentRect: NSRect(x: 0, y: 0, width: 900, height: 560), styleMask: [.titled], backing: .buffered, defer: true)
@@ -52,8 +52,8 @@ final class ConflictSheet: NSWindow {
         sides.distribution = .fillEqually
         sides.spacing = Look.Space.m
         let titles: [(String, ButtonKind, Choice)] = deleted
-            ? [("Cancel", .secondary, .cancel), ("Discard", .secondary, .discard), ("Save Anyway", .destructiveQuiet, .saveAnyway)]
-            : [("Cancel", .secondary, .cancel), ("Keep Theirs", .secondary, .keepTheirs), ("Keep Mine", .destructiveQuiet, .keepMine)]
+            ? [("Cancel", .secondary, .cancel), ("Discard", .secondary, .discard), ("Save anyway", .destructiveQuiet, .saveAnyway)]
+            : [("Cancel", .secondary, .cancel), ("Keep theirs", .secondary, .keepTheirs), ("Keep mine", .destructiveQuiet, .keepMine)]
         buttons = titles.map { title, kind, choice in
             let button = SailButton(title, kind: kind, look: look, target: self, action: #selector(chosen(_:)))
             button.tag = [Choice.keepMine, .keepTheirs, .saveAnyway, .discard, .cancel].firstIndex(of: choice) ?? 4

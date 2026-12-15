@@ -1,6 +1,5 @@
 import Foundation
 import SailControls
-import SailWorkbench
 
 /// Where the window is: a section and what is chosen in it. It carries no words, so a place said
 /// again says the names as they are now (``ShellApp/words(of:)``).
@@ -9,11 +8,8 @@ package enum WindowPlace: Hashable, Sendable {
     /// board and the Environment show no thread.
     case channel(String, part: ChannelPart, thread: String?)
     case inbox
-    /// Workspaces, the project or This Mac's workspace (its folder) chosen in its panel; none while
-    /// nothing is (the welcome, a section not yet listed).
-    case workspaces(String?)
-    /// Sessions and its tab selected; none while no tab is open.
-    case sessions(TabID?)
+    /// Terminals and its terminal chosen, by its session; none while this Mac has none.
+    case terminals(String?)
     case account
 
     /// A channel's place as the switch and the threads hold it: the board and the Environment keep
@@ -129,7 +125,7 @@ package struct History: Equatable, Sendable {
 /// and the place it goes to.
 package struct JumpTarget: Equatable, Sendable {
     package enum Kind: Int, CaseIterable, Comparable, Sendable {
-        case channel, thread, workspace, tab
+        case channel, thread, terminal
 
         package static func < (one: Kind, other: Kind) -> Bool {
             one.rawValue < other.rawValue

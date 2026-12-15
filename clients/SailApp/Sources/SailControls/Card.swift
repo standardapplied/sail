@@ -2,8 +2,9 @@ import AppKit
 import SailLook
 
 /// A card over what it is about (a terminal), saying where things stand and what to do about it:
-/// drawn as a banner is (`BannerPaint`, in a panel's corners, its edge, its 16 pt mark), information on
-/// the quiet surface and a warning or an error in its tone; its words in callout ink, a primary
+/// drawn as a banner is (`BannerPaint`, in a box's corners, its edge, its 16 pt mark), information on
+/// the quiet surface and a warning or an error on the neutral well; its words in ink, an error's in
+/// the danger colour, a primary
 /// action and at most one secondary beside it, the primary answering Return while it shows unless
 /// Return belongs to what the card is over. While what it says is under way the app's spinner
 /// turns in the mark's place. As wide as its words on one line, or its actions' row when wider,
@@ -26,7 +27,7 @@ public final class Card: NSView {
         let said = SaidText(look: .light, mono: nil)
         let room = width - Banner.padding - Banner.mark - Banner.gap - Banner.padding
         func height(_ text: String) -> Double {
-            said.show(Self.words(text, look: .light))
+            said.show(Self.words(text, ink: Look.light.text))
             return said.height(width: room)
         }
         let most = height(Array(repeating: "X", count: lines).joined(separator: "\n")) + 0.5
@@ -84,7 +85,7 @@ public final class Card: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        layer?.cornerRadius = Look.Corner.panel
+        layer?.cornerRadius = Look.Corner.box
         layer?.borderWidth = 1
         mark.wantsLayer = true
         mark.layer?.mask = markShape
@@ -168,9 +169,9 @@ public final class Card: NSView {
         (superview ?? self).layoutSubtreeIfNeeded()
     }
 
-    /// `text` as the card draws it, in callout ink.
-    static func words(_ text: String, look: Look) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor(look.text)])
+    /// `text` as the card draws it, in `ink`.
+    static func words(_ text: String, ink: Tint) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor(ink)])
     }
 
     public func hide() {
@@ -217,11 +218,11 @@ public final class Card: NSView {
     /// when the tone changes, never at a change of look.
     private func paint() {
         said.look = look
-        said.show(Self.words(text, look: look), command: command)
+        let paint = bannerPaint
+        said.show(Self.words(text, ink: paint.title), command: command)
         spinner.look = look
         primary.look = look
         secondary.look = look
-        let paint = bannerPaint
         layer?.backgroundColor = NSColor(Tint(paint.fill)).cgColor
         layer?.borderColor = NSColor(paint.edge).cgColor
         mark.layer?.backgroundColor = NSColor(paint.mark).cgColor

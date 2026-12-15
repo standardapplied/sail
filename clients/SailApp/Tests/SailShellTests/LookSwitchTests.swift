@@ -4,13 +4,13 @@ import SailAPI
 import SailKitTestSupport
 @testable import SailControls
 import SailLook
+import SailSession
 @testable import SailShell
 import SailVT
-import SailWorkbench
 import Testing
 
-/// A change of look recolours and lays nothing out, and colours each symbol once per look (the
-/// spec `sail-app-a-change-of-look-holds-the-main-thread-briefly`, I2 and I3).
+/// A change of look recolours and lays nothing out, and resolves no symbol again (the spec
+/// `sail-app-a-change-of-look-holds-the-main-thread-briefly`, I2 and I3).
 @MainActor @Suite struct LookSwitchTests {
     init() {
         ExitWatch.install()
@@ -34,7 +34,7 @@ import Testing
         }
         var found: [String] = []
         for next in [other, look, other, look] {
-            let to = next.palette.isDark ? "dark" : "light"
+            let to = next.isDark ? "dark" : "light"
             let views = RecolourWatch.views(under: frame), passes = LayoutPasses.ran, watch = RecolourWatch(over: [frame])
             defer { watch.stop() }
             let owing = Set(views.filter { $0.needsUpdateConstraints || $0.needsLayout }.map { ObjectIdentifier($0) })
@@ -60,39 +60,38 @@ import Testing
         return window
     }
 
-    /// I1: with four panes in the workbench and its files open, a change of look between looks
-    /// shown lays out no view of the window, the tabs' panes among them.
-    @Test func aChangeOfLookLaysNothingOut() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
-        shell.select(.sessions)
+    /// I1: with four terminals open in Terminals, a change of look between looks shown lays out no view of the window, the
+    /// terminals among them; the place's banner shows as a card in the window, one more than the terminals' own.
+    @Test func aChangeOfLookLaysNothingOut() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let (shell, _, _) = try ChannelsViewTests.shell(host: TerminalsAtADoor.host(at: door))
+        shell.flow.show(AccountPaneTests.someone)
         shell.window.orderFront(nil)
         defer { shell.window.orderOut(nil) }
-        let bench = shell.thisMac
-        let place = Place.thisMac(folder: "/")
-        for name in ["a", "b", "c", "d"] {
-            let id = bench.model.newTab(session: "mac-look-\(name)", place: place)
-            let pane = try #require(bench.model.panes[id])
-            try #require(bench.makeView(pane, start: .attach, points: 15) != nil)
+        let terminals = shell.terminals
+        terminals.restore()
+        try #require(await Support.until(10) { terminals.listing == .listed }, "the host was never listed: \(terminals.listing)")
+        for _ in 0 ..< 4 {
+            shell.newTerminal(nil)
         }
-        let laidOut = bench.tabLayouts
+        try #require(await Support.until(10) { terminals.panes.count == 4 && terminals.panes.values.allSatisfy(\.attachedOnce) }, "the terminals did not attach")
+        try #require(shell.channels.terminalsChosen)
         let found = try Self.laidOut(by: shell.apply, in: shell.window, from: .light)
         #expect(found.isEmpty, "\(found.joined(separator: "; "))")
         let frame = try #require(shell.window.contentView?.superview)
         func cards() -> [Card] { RecolourWatch.views(under: frame).compactMap { $0 as? Card } }
-        let saying = bench.panes.values.filter { $0.status.says != nil }.count
-        #expect(bench.bannerSays == nil && cards().count == saying, "\(cards().count) cards are in the window and \(saying) say something")
-        bench.tell("No folder is there.")
-        let told = try #require(cards().first { $0.shown == "No folder is there." }, "the workbench's card is not in the window while it shows")
-        let order = bench.subviews.firstIndex(of: told), under = bench.subviews.firstIndex(of: bench.toasts)
-        #expect(cards().count == saying + 1 && order.flatMap { card in under.map { card > $0 } } == true, "the card shown does not stand over the toasts")
-        #expect(bench.tabLayouts == laidOut, "changes of look laid the workbench's tabs out \(bench.tabLayouts - laidOut) times")
+        let saying = terminals.panes.values.filter { $0.status.says != nil }.count
+        #expect(terminals.bannerSays == nil && cards().count == saying, "\(cards().count) cards are in the window and \(saying) say something")
+        terminals.tell("No folder is there.")
+        #expect(cards().contains { $0.shown == "No folder is there." } && cards().count == saying + 1, "the place's banner is not in the window while it shows")
     }
 
     /// A banner with a line, a command and an action, 420 pt wide.
     static func banner(_ look: Look) throws -> Banner {
         let banner = Banner(
             .error, title: "Sail could not start dock.", line: "Run sail up dock in a terminal.", command: "sail up dock",
-            action: SailButton("Try Again", kind: .secondary, size: .small, look: look, target: nil, action: nil), mono: try LabelFont(directory: LookTests.fonts), look: look
+            action: SailButton("Try again", kind: .secondary, size: .small, look: look, target: nil, action: nil), mono: try LabelFont(directory: LookTests.fonts), look: look
         )
         banner.frame = NSRect(x: 20, y: 20, width: 420, height: 80)
         return banner
@@ -102,7 +101,7 @@ import Testing
     static func card(_ look: Look) throws -> Card {
         let card = Card(look: look, mono: try LabelFont(directory: LookTests.fonts))
         card.translatesAutoresizingMaskIntoConstraints = true
-        card.show("The session ended. Run sail attach dock to return.", command: "sail attach dock", tone: .warning, button: "Start Again", second: "Close")
+        card.show("The session ended. Run sail attach dock to return.", command: "sail attach dock", tone: .warning, button: "Start again", second: "Close")
         card.frame = NSRect(x: 20, y: 120, width: 420, height: 110)
         return card
     }
@@ -140,7 +139,7 @@ import Testing
         #expect(found.isEmpty, "\(found.joined(separator: "; "))")
         toast.look = .dark
         shadow.look = .dark
-        #expect(toast.progress?.bar.backgroundColor == NSColor(SpinnerInk.working(.dark).arc).cgColor, "the toast's progress kept the other look's ink")
+        #expect(toast.progress?.bar.backgroundColor == NSColor(SpinnerInk.working(Look.dark.turnedOver).arc).cgColor, "the toast's progress kept the other look's ink")
         #expect(shadow.cast.first?.shadowColor == NSColor(Tint(Look.Shadow.floating.layers(.dark)[0].color.rgb)).cgColor, "the shadow kept the other look's colour")
     }
 
@@ -164,81 +163,46 @@ import Testing
                 try #require(!recoloured.text.bounds.isEmpty && !made.text.bounds.isEmpty, "words not laid out: \(recoloured.superview?.frame ?? .zero) \(recoloured.frame) \(recoloured.text.frame), made \(made.superview?.frame ?? .zero) \(made.frame) \(made.text.frame)")
                 #expect(washes.count == 1 && washes.allSatisfy { $0.wash == NSColor(look.fillHover) }, "the command's wash is \(washes.map { $0.wash })")
                 #expect(recoloured.copyControl.look == look && recoloured.frame == made.frame && recoloured.copyControl.frame == made.copyControl.frame)
-                let drawn = try ChatPaneTests.drawn(recoloured.text, scale: 2).tiffRepresentation, fresh = try ChatPaneTests.drawn(made.text, scale: 2).tiffRepresentation
-                #expect(drawn != nil && drawn == fresh, "words recoloured to \(look.palette.isDark ? "dark" : "light") are not drawn as words made in it")
+                let drawn = try Support.drawn(recoloured.text, scale: 2).tiffRepresentation, fresh = try Support.drawn(made.text, scale: 2).tiffRepresentation
+                #expect(drawn != nil && drawn == fresh, "words recoloured to \(look.isDark ? "dark" : "light") are not drawn as words made in it")
                 recoloured.text.setSelectedRange(NSRange(location: 0, length: recoloured.text.string.count))
-                let selected = try ChatPaneTests.drawn(recoloured.text, scale: 2).tiffRepresentation
+                let selected = try Support.drawn(recoloured.text, scale: 2).tiffRepresentation
                 recoloured.text.setSelectedRange(NSRange(location: 0, length: 0))
-                let deselected = try ChatPaneTests.drawn(recoloured.text, scale: 2).tiffRepresentation
+                let deselected = try Support.drawn(recoloured.text, scale: 2).tiffRepresentation
                 #expect(selected != fresh, "words selected are drawn as words that are not: the comparison sees no selection")
-                #expect(deselected == fresh, "words selected and let go in \(look.palette.isDark ? "dark" : "light") are not drawn as words made in it")
+                #expect(deselected == fresh, "words selected and let go in \(look.isDark ? "dark" : "light") are not drawn as words made in it")
             }
             made.forEach { $0.removeFromSuperview() }
         }
-        let dark = try ChatPaneTests.drawn(banner.said.text, scale: 2).tiffRepresentation
+        let dark = try Support.drawn(banner.said.text, scale: 2).tiffRepresentation
         banner.look = .light
-        #expect(try ChatPaneTests.drawn(banner.said.text, scale: 2).tiffRepresentation != dark, "the words in light are drawn as in dark: the comparison sees no colour")
-    }
-
-    /// I3: the rail's and the strip's symbols are non-template images coloured for the look, no
-    /// button carries a tint for Core Animation to apply, and a look returned to hands back the
-    /// very images it had.
-    @Test func symbolsAreColouredOncePerLook() throws {
-        let shell = try WorkbenchLookTests.shell(.dark)
-        let strip = shell.thisMac.strip
-        strip.showsTabs = true
-        strip.show(WorkbenchLookTests.items(), selected: TabID(1))
-        let rail = shell.rail.items.compactMap { shell.rail.button($0) }
-        let strips: [NSButton] = [strip.add as NSButton] + strip.tabs.map { $0.close as NSButton }
-        let marks = strip.tabs.map(\.zoomMark)
-        func images() -> [NSImage?] {
-            rail.map(\.image) + strips.map(\.image) + marks.map(\.image)
-        }
-        shell.apply(.dark)
-        let dark = images()
-        shell.apply(.light)
-        let light = images()
-        shell.apply(.dark)
-        let again = images()
-        #expect(zip(dark, again).allSatisfy { $0 === $1 }, "a look returned to made its symbols again")
-        #expect(zip(dark, light).allSatisfy { $0 !== $1 }, "a symbol kept its image across a change of look")
-        for button in rail + strips {
-            #expect(button.contentTintColor == nil, "\(button.tip ?? "a button") is tinted at each change of look")
-            #expect(button.image?.isTemplate == false, "\(button.tip ?? "a button")'s symbol is a template")
-        }
-        #expect(marks.allSatisfy { $0.contentTintColor == nil && $0.image?.isTemplate == false })
+        #expect(try Support.drawn(banner.said.text, scale: 2).tiffRepresentation != dark, "the words in light are drawn as in dark: the comparison sees no colour")
     }
 
     /// M3: a pane hidden at a change of look does no work for it, however many changes come; shown
     /// again, it paints once, in the look now.
     @Test func aHiddenPanePaintsNothingAtASwitchAndOnceWhenShownInTheLookNow() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
-        shell.select(.sessions)
-        #expect(shell.account.isHidden && shell.workspaces.isHidden && shell.welcome.isHidden)
-        let account = shell.account.lookPaints, workspaces = shell.workspaces.lookPaints, welcome = shell.welcome.lookPaints
+        let shell = try Support.shell(.light)
+        shell.flow.show(AccountPaneTests.someone)
+        #expect(shell.account.isHidden && shell.welcome.isHidden && !shell.channels.isHidden)
+        let account = shell.account.lookPaints, welcome = shell.welcome.lookPaints
         for look in [Look.dark, .light, .dark, .light, .dark] {
             shell.apply(look)
         }
         #expect(shell.account.lookPaints == account, "the hidden Account pane painted \(shell.account.lookPaints - account) times")
-        #expect(shell.workspaces.lookPaints == workspaces, "the hidden Workspaces pane painted \(shell.workspaces.lookPaints - workspaces) times")
         #expect(shell.welcome.lookPaints == welcome, "the hidden welcome painted \(shell.welcome.lookPaints - welcome) times")
         let canvas = NSColor(Look.dark.canvas).cgColor
-        shell.select(.workspaces)
-        #expect(shell.welcome.lookPaints == welcome + 1 && shell.welcome.layer?.backgroundColor == canvas, "shown, the welcome paints once, in the look now")
-        shell.flow.show(AccountPaneTests.someone)
-        shell.select(.account)
+        shell.show(.account)
         #expect(shell.account.lookPaints == account + 1 && shell.account.layer?.backgroundColor == canvas, "shown, it paints once, in the look now")
-        shell.select(.workspaces)
-        #expect(shell.workspaces.lookPaints == workspaces + 1 && shell.workspaces.layer?.backgroundColor == canvas, "shown, it paints once, in the look now")
+        shell.flow.show(nil)
+        #expect(shell.welcome.lookPaints == welcome + 1 && shell.welcome.layer?.backgroundColor == canvas, "shown, the welcome paints once, in the look now")
     }
 
     /// I3: once both looks were shown, a change of look resolves no symbol: every image it hands a
     /// button was made before (``SymbolInk/resolutions``).
     @Test func aChangeOfLookBetweenLooksShownResolvesNoSymbol() throws {
-        let shell = try WorkbenchLookTests.shell(.dark)
-        let strip = shell.thisMac.strip
-        strip.showsTabs = true
-        strip.show(WorkbenchLookTests.items(), selected: TabID(1))
+        let shell = try Support.shell(.dark)
+        shell.flow.show(AccountPaneTests.someone)
         shell.apply(.light)
         shell.apply(.dark)
         let resolved = SymbolInk.resolutions
@@ -264,14 +228,14 @@ import Testing
             return card
         }
         func show(_ card: Card) {
-            card.show("The session ended. Run sail attach dock to return.", command: "sail attach dock", tone: .warning, button: "Start Again", second: "Close")
+            card.show("The session ended. Run sail attach dock to return.", command: "sail attach dock", tone: .warning, button: "Start again", second: "Close")
             host.layoutSubtreeIfNeeded()
         }
         let card = stood(.light)
         #expect(card.superview == nil && card.shown == nil && host.subviews == [under, over], "a card that says nothing is in its host")
         show(card)
         let shown = card.frame
-        #expect(card.superview === host && host.subviews == [under, card, over] && card.offers == ["Start Again", "Close"] && card.returns)
+        #expect(card.superview === host && host.subviews == [under, card, over] && card.offers == ["Start again", "Close"] && card.returns)
         #expect(abs(shown.midX - host.bounds.midX) < 1 && shown.maxY == host.bounds.maxY - 40 && shown.width > 100 && shown.height > 40, "the card shown stands at \(shown)")
         #expect(window.makeFirstResponder(under))
         card.said.text.takeKeys()
@@ -294,7 +258,7 @@ import Testing
         let frames = RecolourWatch.views(under: card).map(\.frame), fresh = RecolourWatch.views(under: made).map(\.frame)
         #expect(frames == fresh, "a card shown after a change of look while hidden is laid out as \(frames), one made in the look as \(fresh)")
         for (again, new) in zip(RecolourWatch.views(under: card), RecolourWatch.views(under: made)) where again is SelectableText || again is SailButton {
-            let drawn = try ChatPaneTests.drawn(again, scale: 2).tiffRepresentation, fresh = try ChatPaneTests.drawn(new, scale: 2).tiffRepresentation
+            let drawn = try Support.drawn(again, scale: 2).tiffRepresentation, fresh = try Support.drawn(new, scale: 2).tiffRepresentation
             #expect(!again.bounds.isEmpty && drawn != nil && drawn == fresh, "\(type(of: again)) of a card shown after a change of look while hidden is not drawn as one made in the look")
         }
     }
@@ -307,7 +271,7 @@ import Testing
         defer { window.orderOut(nil) }
         func buttons(_ look: Look) -> [SailButton] {
             let made = [
-                SailButton("Open Again", kind: .primary, look: look, target: nil, action: nil), SailButton("Reconnect Now", kind: .secondary, size: .small, icon: .copy, look: look, target: nil, action: nil),
+                SailButton("Open again", kind: .primary, look: look, target: nil, action: nil), SailButton("Reconnect now", kind: .secondary, size: .small, icon: .copy, look: look, target: nil, action: nil),
                 SailButton("a-workspace-with-a-long-name", kind: .quiet, popUp: true, look: look, target: nil, action: nil), SailButton(icon: .copy, label: "Copy", kind: .quiet, size: .row, look: look, target: nil, action: nil),
             ]
             made[0].shortcut("\r", mono: mono)
@@ -337,17 +301,17 @@ import Testing
             let made = buttons(look)
             for (recoloured, made) in zip(recoloured, made) {
                 #expect(recoloured.frame.size == made.frame.size && recoloured.arrangement().label == made.arrangement().label)
-                let drawn = try ChatPaneTests.drawn(recoloured, scale: 2).tiffRepresentation, fresh = try ChatPaneTests.drawn(made, scale: 2).tiffRepresentation
+                let drawn = try Support.drawn(recoloured, scale: 2).tiffRepresentation, fresh = try Support.drawn(made, scale: 2).tiffRepresentation
                 #expect(drawn != nil && drawn == fresh, "\(recoloured.title) recoloured is not drawn as one made in the look")
             }
             made.forEach { $0.removeFromSuperview() }
         }
-        let dark = try ChatPaneTests.drawn(recoloured[0], scale: 2).tiffRepresentation
+        let dark = try Support.drawn(recoloured[0], scale: 2).tiffRepresentation
         recoloured[0].look = .light
-        let light = try ChatPaneTests.drawn(recoloured[0], scale: 2).tiffRepresentation
+        let light = try Support.drawn(recoloured[0], scale: 2).tiffRepresentation
         #expect(dark != light, "the comparison sees no colour")
         let fresh = WordSizes.measured
-        recoloured.forEach { button in (0 ..< 3).forEach { _ in _ = try? ChatPaneTests.drawn(button, scale: 2) } }
+        recoloured.forEach { button in (0 ..< 3).forEach { _ in _ = try? Support.drawn(button, scale: 2) } }
         #expect(WordSizes.measured == fresh, "a button drawn again measured its words \(WordSizes.measured - fresh) times")
         recoloured[0].title = "Open"
         _ = recoloured[0].intrinsicContentSize
@@ -357,17 +321,17 @@ import Testing
     /// The side panel's rows are given a new look where they stand: no row, cell or content made
     /// again, none filled afresh, each drawn in the look now.
     @Test func theSidePanelsRowsAreRecolouredWhereTheyStand() throws {
-        var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "127.0.0.1", builds: true), on: .mac)
-        let projects = ["demo", "harbor", "quarry"].map { ProjectSummary(name: $0, containerStatus: .known(.running), template: .known(.ready)) }
-        _ = model.projectsListed(.success(ProjectList(projects: projects, total: projects.count)))
-        let panel = LeftPanel(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let channels = ["demo", "harbor", "quarry"].enumerated().map { index, name in
+            SidebarEntry.channel(SidebarChannel(id: "c\(index)", name: name, unread: index == 1, agentsPaused: false))
+        }
+        let panel = ChannelsSidebar(look: .light, mono: try LabelFont(directory: LookTests.fonts), defaults: Support.defaults())
         let window = Self.window(panel, NSSize(width: 300, height: 600))
         defer { window.orderOut(nil) }
-        panel.render(model.panel)
+        panel.show(.channels(channels), inbox: 2, chosen: "c0")
         panel.layoutSubtreeIfNeeded()
         func cells() -> [SidebarRowCell] { RecolourWatch.views(under: panel).compactMap { $0 as? SidebarRowCell } }
         let rows = cells(), fills = panel.list.fills, made = panel.list.rowsMade
-        try #require(rows.count >= 3, "the panel shows \(rows.count) rows")
+        try #require(rows.count >= 5, "the panel shows \(rows.count) rows")
         let found = try Self.laidOut(by: { panel.look = $0 }, in: window, from: .light)
         #expect(found.isEmpty, "\(found.joined(separator: "; "))")
         #expect(panel.list.fills == fills && panel.list.rowsMade == made, "changes of look filled the list \(panel.list.fills - fills) times and made \(panel.list.rowsMade - made) rows")
@@ -375,34 +339,11 @@ import Testing
         #expect(cells().count == rows.count && zip(cells(), rows).allSatisfy { $0 === $1 })
         for cell in cells() {
             let ink = cell.label.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-            #expect(cell.look == .dark && (ink == NSColor(Look.dark.text) || ink == NSColor(Look.dark.textTertiary)), "\(cell.label.stringValue) is drawn in \(String(describing: ink))")
+            #expect(cell.look == .dark && [Look.dark.text, Look.dark.textSecondary, Look.dark.textTertiary].contains { ink == NSColor($0) }, "\(cell.label.stringValue) is drawn in \(String(describing: ink))")
         }
         let heads = RecolourWatch.views(under: panel).compactMap { $0 as? HeadCell }
         #expect(!heads.isEmpty && heads.allSatisfy { $0.look == .dark }, "a head kept the other look")
         #expect(panel.list.look == .dark)
-    }
-
-    /// The line a listing that failed leaves, given a new look where it stands, is drawn to the
-    /// pixel as one made in that look.
-    @Test func theLineOfAListingThatFailedIsDrawnInTheLookNow() throws {
-        var model = WorkspacesModel(person: WorkspacesViewTests.uday, on: .mac)
-        _ = model.projectsListed(.failure(.unreachable("lost")))
-        let mono = try LabelFont(directory: LookTests.fonts), failed = model.panel
-        func shown(_ look: Look) -> LeftPanel {
-            let panel = LeftPanel(look: look, mono: mono)
-            panel.frame = NSRect(x: 0, y: 0, width: 300, height: 600)
-            panel.render(failed)
-            return panel
-        }
-        func drawn(_ panel: LeftPanel) throws -> Data? { try ChatPaneTests.drawn(panel.emptyLine, scale: 2).tiffRepresentation }
-        let panel = shown(.light), made = shown(.dark)
-        try #require(!panel.emptyLine.isHidden && panel.emptyLine.stringValue == "Can’t reach the control plane.", "the panel says \(panel.emptyLine.stringValue)")
-        let light = try drawn(panel)
-        panel.look = .dark
-        let dark = try drawn(panel), fresh = try drawn(made)
-        #expect(dark != nil && dark == fresh, "the line recoloured to dark is not drawn as one made in it")
-        #expect(dark != light, "the line in dark is drawn as in light: the comparison sees no colour")
-        #expect(panel.emptyLine.frame == made.emptyLine.frame)
     }
 
     /// A list's row recoloured where it stands is drawn as the item made in the new look says, not

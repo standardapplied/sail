@@ -4,21 +4,18 @@ import SailControls
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
-import SailWorkbench
 import Testing
 
-/// Store a Key (`login-store-mockup.html`): the sheet over the New Session panel, from the
-/// server's recorded answers. Every stage laid out whole at its width and the least window's, in both
-/// looks and right to left, nothing out of reach, one accent primary and no grey; VoiceOver's names;
-/// the keys; and through the section, a key pasted and stored leaves the panel ready with Start
-/// holding the keys, a refusal and no answer said in place with the field cleared, Escape sends
-/// nothing, the name asked only where the person has a login of the harness, and the clipboard
-/// cleared only while it still holds the key. The value is an obvious fake held by no property,
+/// Store a Key (`login-store-mockup.html`): the sheet over the Account, from the server's recorded answers. Every stage laid out
+/// whole at its width and the least window's, in both looks and right to left, nothing out of reach, one accent primary and no
+/// grey; VoiceOver's names; the keys; and through the Account, a key pasted and stored said under the keys, a refusal and no
+/// answer said in place with the field cleared, Escape sends nothing, the name asked only where the person has a login of the
+/// harness, and the clipboard cleared only while it still holds the key. The value is an obvious fake held by no property,
 /// default or word of the app.
 ///
 /// One test at a time: each waits on the one main actor every AppKit test shares for the recorded
 /// answers, within a bound of the clock, while the sweeps beside it (every stage at both widths, both
-/// looks, both directions) hold that actor in long stretches, as the New Session panel's suite found.
+/// looks, both directions) hold that actor in long stretches.
 @MainActor @Suite(.serialized) struct LoginSheetTests {
     init() {
         ExitWatch.install()
@@ -27,11 +24,12 @@ import Testing
     static let pasted = "sk-ant-api03-login-sheet-tests-fake"
     static let least = 480.0 - 2 * LoginSheet.inset
 
-    /// The model for Claude Code in dock, the person's logins as `logins` recorded.
-    static func model(logins: String = "logins", agents: String = "workspace-agents-dock-no-login") throws -> StoreLogin {
-        let offered = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: try Exchange(agents).body)).offered
+    /// The model for Claude Code, as the Account's Add Key makes it from the harnesses the server knows, the person's logins as
+    /// `logins` recorded.
+    static func model(logins: String = "logins") throws -> StoreLogin {
+        let known = try Endpoint.knownAgents.decode(HTTPResponse(status: 200, headers: [:], body: try Exchange("agents").body)).agents
         let listed = try Endpoint.logins.decode(HTTPResponse(status: 200, headers: [:], body: try Exchange(logins).body)).logins
-        let claude = try #require(offered.first)
+        let claude = try #require(known.first { $0.name == "claude-code" })
         return try #require(StoreLogin(claude.declaration, logins: listed, address: "http://127.0.0.1:7979"))
     }
 
@@ -42,7 +40,7 @@ import Testing
         filled.typed(holdsSomething: true)
         var storing = filled
         _ = storing.store(pasted, clipboard: clipboard)
-        var named = try model(logins: "logins-no-default", agents: "workspace-agents-dock-no-login")
+        var named = try model(logins: "logins-no-default")
         named.typed(holdsSomething: true)
         var naming = named
         naming.changeName()
@@ -97,14 +95,14 @@ import Testing
                     let scene = "\(name) at \(width) pt\(rightToLeft ? " right to left" : "")"
                     let content = try #require(sheet.contentView)
                     if !near(content.frame.width, width) { faults.append("\(scene): \(content.frame.width) pt wide") }
-                    faults += WorkspacesReachTests.outOfReach(in: content).map { "\(scene): \($0)" }
+                    faults += FilesReach.outOfReach(in: content).map { "\(scene): \($0)" }
                     let count = CalmTests.Count(marks(in: content))
                     let refused: String? = switch model.stage {
                     case let .refused(said): said
                     case let .naming(said): said
                     default: nil
                     }
-                    if count.fill != 1 || count.tint != 0 || count.neutral != 0 || (count.error > 0) != (refused != nil) {
+                    if count.inverse != 1 || count.neutral != 0 || (count.error > 0) != (refused != nil) {
                         faults.append("\(scene): \(count)")
                     }
                     if let said = refused {
@@ -163,7 +161,7 @@ import Testing
         for (name, model) in try Self.stages() {
             let sheet = try Self.sheet(model)
             defer { sheet.orderOut(nil) }
-            let words = WorkspacesViewTests.found(NSTextField.self, in: try #require(sheet.contentView)).filter { !$0.isEditable }
+            let words = Support.found(NSTextField.self, in: try #require(sheet.contentView)).filter { !$0.isEditable }
             faults += words.filter(\.isSelectable).map { "\(name): “\($0.stringValue)”" }
         }
         #expect(faults.isEmpty, "these take a click: \(faults.joined(separator: "\n"))")
@@ -176,7 +174,7 @@ import Testing
             let sheet = try Self.sheet(model)
             defer { sheet.orderOut(nil) }
             let controls: [NSView] = ([sheet.cancel, sheet.store, sheet.done, sheet.field.field, sheet.name?.field, sheet.change] as [NSView?]).compactMap(\.self).filter { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }
-            faults += controls.compactMap { WorkspacesReachTests.missesAClick($0).map { "\(name): \($0)" } }
+            faults += controls.compactMap { FilesReach.missesAClick($0).map { "\(name): \($0)" } }
         }
         #expect(faults.isEmpty, "\(faults.joined(separator: "\n"))")
     }
@@ -186,7 +184,7 @@ import Testing
     /// and the key comes back holding the keys; Return in the key stores, Store's key is Return,
     /// Escape cancels.
     @Test func theKeysGoAsThePageSays() throws {
-        let sheet = try Self.sheet(try Self.model(logins: "logins-no-default", agents: "workspace-agents-dock-no-login"))
+        let sheet = try Self.sheet(try Self.model(logins: "logins-no-default"))
         defer { sheet.orderOut(nil) }
         let name = try #require(sheet.name), change = try #require(sheet.change)
         #expect(sheet.initialFirstResponder === sheet.field.field && name.superview == nil)
@@ -195,7 +193,7 @@ import Testing
         sheet.send = { _ in .failure(.unreachable("not here")) }
         let editor = NSTextView()
         Self.paste(into: sheet)
-        try NewSessionPanelTests.press(change)
+        Support.press(change)
         #expect(sheet.field.superview == nil && Self.cleared(sheet) && name.superview != nil && sheet.model.stage == .naming(refused: nil), "Change left the key in the sheet")
         #expect(name.field.nextKeyView === sheet.cancel && sheet.cancel.nextKeyView === sheet.done && sheet.done.nextKeyView === name.field)
         #expect(sheet.done.keyEquivalent == "\r" && sheet.store.keyEquivalent.isEmpty && sheet.store.isHidden && !sheet.done.isHidden)
@@ -213,20 +211,35 @@ import Testing
         #expect(!sheet.control(sheet.field.field, textView: editor, doCommandBy: #selector(NSResponder.moveLeft(_:))))
     }
 
-    // MARK: Through the section
+    // MARK: Through the Account
 
-    /// harbor listed for uday, dock's agents recorded as `agents`, the logins as `logins`, a store
-    /// answered as `stored`; the panel open on dock and Store a Key chosen, once the sheet is up.
+    /// What the person signed in already holds, as the Account reads it on its first showing.
+    static let read = ["whoami", "passkeys", "agents", "preferences"]
+
+    /// uday signed in, the Account shown in a key window over a control plane answering as recorded, the person's logins as
+    /// `logins` and a store answered as `stored`; row `row`'s `action` run, once the sheet is up.
     static func asked(
-        agents: String = "workspace-agents-dock-no-login", logins: String = "logins", stored: [Exchange] = [], look: Look = .light
-    ) async throws -> (view: WorkspacesView, window: KeyWindow, server: RecordedServer, sheet: LoginSheet) {
-        let (view, window, server) = try await NewSessionPanelTests.listed([agents, logins], also: stored, look: look)
-        view.pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
-        let panel = try await NewSessionPanelTests.open("dock", in: view)
-        try NewSessionPanelTests.storeKey(panel)
-        try #require(await RunnerTabTests.until { window.attachedSheet is LoginSheet }, "Store a Key opened no sheet: \(panel.view.words)")
+        logins: String = "logins", stored: [Exchange] = [], look: Look = .light, row: String = "Claude Code", action: String = "Add key", over transport: (RecordedServer) -> any Transport = { $0 }
+    ) async throws -> (pane: AccountPane, window: KeyWindow, server: RecordedServer, sheet: LoginSheet) {
+        let server = RecordedServer(try (Self.read + [logins]).map { try Exchange($0) } + stored)
+        let pane = try AccountPaneTests.pane(remembering: "uday", transport(server), lasts: AccountPaneTests.month)
+        pane.pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
+        pane.look = look
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = pane
+        pane.layoutSubtreeIfNeeded()
+        await pane.flow.refresh()
+        await pane.loading?.value
+        pane.layoutSubtreeIfNeeded()
+        let item = try #require(pane.keyList.entries.lazy.compactMap { entry -> SailList.Item? in
+            guard case let .item(item) = entry, item.name == row, item.actions.contains(where: { $0.title == action }) else { return nil }
+            return item
+        }.first, "no \(row) row offers \(action): \(pane.text)")
+        try #require(item.actions.first { $0.title == action }).run()
+        try #require(await Support.until { window.attachedSheet is LoginSheet }, "\(action) opened no sheet: \(pane.text)")
         let sheet = try #require(window.attachedSheet as? LoginSheet)
-        return (view, window, server, sheet)
+        try #require(pane.loginSheet === sheet)
+        return (pane, window, server, sheet)
     }
 
     /// The sheet's field holds nothing: said as a fact, so no failure prints what it holds.
@@ -240,74 +253,38 @@ import Testing
         sheet.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: sheet.field.field))
     }
 
-    /// The usual case: the panel stays open behind the sheet, which asks no name; Store is off
-    /// until the key is pasted; under it neither the panel nor the Workspaces foot names a key, all
-    /// of which the sheet takes. Stored, the field is empty at once, the one request held the key in
-    /// its body; the sheet goes, the panel shows dock's agents asked again, Claude Code ready on the
-    /// key just stored, which is chosen (Sign in reads it) and remembered, the store said in one line,
-    /// Start Claude Code holding the keys, and Return starts it on the key; nothing
-    /// is said of the key it replaced. Store a Key chosen again from Sign in after ⇥:
-    /// under that sheet neither Start nor Sign in wears Return's ring, which the sheet's Store has.
-    /// The key is in no default and no word the app shows.
-    @Test(.timeLimit(.minutes(1))) func aKeyStoredLeavesThePanelReadyWithStartHoldingTheKeys() async throws {
-        let (view, window, server, sheet) = try await Self.asked(stored: [try Exchange("login-replaced")])
+    /// Whether `pane` says `line` as one line of its own.
+    static func says(_ line: String, in pane: AccountPane) -> Bool {
+        pane.text.split(separator: "\n").contains(Substring(line))
+    }
+
+    /// The usual case: the sheet over the Account asks no name; Store is off until the key is pasted; with it up, one accent fill
+    /// is on screen, the sheet's Store. Stored, the field is empty at once, the one request held the key in its body; the sheet
+    /// goes, the Account says the store in one line under the keys and asks the keys again. The key is in no default and no word
+    /// the app shows.
+    @Test(.timeLimit(.minutes(1))) func aKeyStoredIsSaidUnderTheKeysAndTheKeysAskedAgain() async throws {
+        let (pane, window, server, sheet) = try await Self.asked(stored: [try Exchange("login-replaced")])
         defer { window.orderOut(nil) }
-        let panel = view.newSession
-        #expect(panel.isOpen && panel.popover.stays && sheet.name == nil && !sheet.store.isEnabled)
-        #expect(window.childWindows?.contains(panel.popover.panel) == true)
+        #expect(sheet.name == nil && !sheet.store.isEnabled)
         Self.paste(into: sheet)
         let underSheet = CalmTests.Count(marks(in: window))
-        #expect(underSheet.fill == 1 && underSheet.tint == 0 && underSheet.neutral == 0, "the window with the sheet up draws \(underSheet): one primary on screen, the sheet's Store")
-        #expect(panel.view.primary?.kind == .secondary && panel.view.veiled, "the panel behind the sheet keeps its primary or is not under the sheet's veil")
-        #expect(panel.view.subviews.last { $0 is Veil }?.layer?.backgroundColor == NSColor(Look.light.scrim).cgColor, "the panel under the sheet does not fall back with its window: its veil is not the scrim")
-        #expect(panel.view.primary?.namesKey == false && !panel.view.words.contains { $0.contains("↑↓") || $0.contains("⌘M") }, "the panel under the sheet names keys the sheet takes: \(panel.view.words)")
-        #expect(WorkspacesViewTests.footSays(view.project).isEmpty, "the Workspaces foot under the sheet names keys the sheet takes: \(WorkspacesViewTests.footSays(view.project))")
-        Self.paste(into: sheet)
+        #expect(underSheet.inverse == 1 && underSheet.neutral == AccountPane.disc * AccountPane.disc, "the window with the sheet up draws \(underSheet): one primary on screen, the sheet's Store, and the Account's header disc its one grey")
         #expect(sheet.store.isEnabled)
-        view.client = SailClient(transport: RecordedServer([try Exchange("workspace-agents-dock"), try Exchange("logins")]), token: "tok")
-        try NewSessionPanelTests.press(sheet.store)
+        let listed = await server.requests.filter { $0.route == "GET /v1/logins" }.count
+        Support.press(sheet.store)
         #expect(Self.cleared(sheet), "the field kept the key while it was sent")
-        try #require(await RunnerTabTests.until { window.attachedSheet == nil && panel.stored != nil && !view.busy }, "the panel never said the store: \(panel.view.words)")
+        try #require(await Support.until { window.attachedSheet == nil && pane.loginSheet == nil && Self.says("Stored “default”.", in: pane) }, "the Account never said the store: \(pane.text)")
+        await pane.acting?.value
+        await pane.loading?.value
         let puts = await server.requests.filter { $0.method == .put }
         #expect(puts.count == 1 && puts.first?.path == "/v1/logins/claude-code/default")
         let body = try #require(puts.first?.body)
         let sent = try JSONSerialization.jsonObject(with: body) as? [String: String] == ["kind": "api-key", "value": Self.pasted]
         #expect(sent, "the request's body is not the kind and the key")
-        #expect(panel.isOpen && !panel.popover.stays && panel.loginSheet == nil && !panel.view.veiled)
-        #expect(panel.view.rows.first?.content.about == "API key “default”" && panel.view.rows.first?.chosen == true)
-        #expect(panel.view.signIn?.title == "API key “default”" && view.memory.ways == ["claude-code": .key], "storing a key did not choose it")
-        #expect(panel.view.words.contains("Stored “default”.") && !panel.view.words.contains { $0.hasPrefix("Sign in with") || $0.contains("already running") }, "the store is not said in one line of its own: \(panel.view.words)")
-        let start = try #require(panel.view.primary)
-        #expect(start.title == "Start Claude Code" && start.isEnabled && start.holdsKeys && start.namesKey)
-        #expect(WorkspacesViewTests.footSays(view.project) == ["New"], "the sheet gone, the foot under the panel says \(WorkspacesViewTests.footSays(view.project))")
-        #expect(panel.view.words.contains("↑↓ choose · ⌘M mode"))
-        try NewSessionPanelTests.press(try NewSessionPanelTests.key(48, "\t"), in: window)
-        #expect(panel.view.signIn?.holdsKeys == true && panel.view.primary?.holdsKeys == false, "⇥ to Sign in left Start's ring on too")
-        #expect(panel.view.words.contains("⌘M mode") && !panel.view.words.contains("↑↓ choose · ⌘M mode"), "↑↓ choose is named while ↑↓ open Sign in's menu: \(panel.view.words)")
-        #expect(panel.view.primary?.namesKey == true, "Return, which still presses Start, is not named on it")
-        try NewSessionPanelTests.press(try NewSessionPanelTests.key(48, "\t", .shift), in: window)
-        #expect(panel.view.primary?.holdsKeys == true && panel.view.signIn?.holdsKeys == false, "⇧⇥ back did not give Start its ring again")
-        #expect(panel.view.words.contains("↑↓ choose · ⌘M mode"), "the rows' keys are not named again: \(panel.view.words)")
-        try NewSessionPanelTests.press(try NewSessionPanelTests.key(48, "\t"), in: window)
-        await withCheckedContinuation { (asked: CheckedContinuation<Void, Never>) in
-            window.onSheet = {
-                window.onSheet = {}
-                asked.resume()
-            }
-            try? NewSessionPanelTests.storeKey(panel)
-        }
-        let again = try #require(window.attachedSheet as? LoginSheet, "Store a Key from Sign in opened no sheet")
-        #expect(panel.view.primary?.holdsKeys == false && panel.view.signIn?.holdsKeys == false, "under the sheet Start or Sign in wears the ring of Return, which presses the sheet's Store")
-        try NewSessionPanelTests.press(again.cancel)
-        #expect(window.attachedSheet == nil && panel.view.signIn?.holdsKeys == true && panel.view.primary?.holdsKeys == false, "the sheet cancelled, Sign in does not hold the keys again")
-        try NewSessionPanelTests.press(try NewSessionPanelTests.key(48, "\t", .shift), in: window)
-        #expect(panel.view.primary?.holdsKeys == true, "⇧⇥ back did not give Start its ring again")
-        var started: [AgentStart?] = []
-        view.onStart = { start, _, _ in started.append(start) }
-        try NewSessionPanelTests.press(try NewSessionPanelTests.returnKey(), in: window)
-        #expect(started == [AgentStart(harness: "claude-code", display: "Claude Code", mode: "default")], "Return started \(started)")
+        #expect(await server.requests.filter { $0.route == "GET /v1/logins" }.count == listed + 1, "the keys were not asked again")
+        #expect(Self.says("Stored “default”.", in: pane), "the store is not said in one line of its own: \(pane.text)")
         let inDefaults = String(describing: UserDefaults.standard.dictionaryRepresentation()).contains(Self.pasted)
-        let said = view.text.contains(Self.pasted) || Driverless.words(window.contentView).contains(Self.pasted)
+        let said = pane.text.contains(Self.pasted) || Driverless.words(window.contentView).contains(Self.pasted)
         #expect(!inDefaults && !said, "the key is in the defaults or in what the app says")
     }
 
@@ -318,75 +295,67 @@ import Testing
 
     static let notUsed = "Start uses the old key; store “work” again."
 
-    /// A key stored beside the default the person already has is made the one in use (`:use`): the
-    /// panel's Sign in, its row and VoiceOver say that key, never the old default, and Start takes
-    /// it. Where that is not done, not answered or refused (the key removed meanwhile), the key is
-    /// not chosen, and the line and VoiceOver say the one same plain sentence of what that leaves
-    /// and what to do, never the server's words.
+    /// A key stored beside a key the person already has is made the one in use (`:use`), the store said once it is. Where that is
+    /// not done, not answered or refused (the key removed meanwhile), the line says the one same plain sentence of what that
+    /// leaves and what to do, never the server's words.
     @Test(arguments: Use.allCases)
-    func aKeyStoredBesideADefaultBecomesTheOneInUse(_ use: Use) async throws {
-        let (view, window, _, sheet) = try await Self.asked(
-            agents: "workspace-agents-dock", logins: "logins-with-a-default", stored: [try Exchange("login-stored-beside-the-default")]
-        )
+    func aKeyStoredBesideAnotherBecomesTheOneInUse(_ use: Use) async throws {
+        let answers: [Exchange] = switch use {
+        case .answered: [try Exchange("login-used")]
+        case .unreachable: []
+        case .refused: [try Exchange("refusal-not-found-login")]
+        }
+        let (pane, window, server, sheet) = try await Self.asked(logins: "logins-no-default", stored: [try Exchange("login-stored-beside-the-default")] + answers)
         defer { window.orderOut(nil) }
-        let panel = view.newSession
         #expect(sheet.model.name == "work", "the second key is named \(sheet.model.name)")
         Self.paste(into: sheet)
-        let onWork = try Exchange("workspace-agents-dock").altered(at: ["offered", 0, "login", "name"], to: "work")
-        let answers: [Exchange] = switch use {
-        case .answered: [try Exchange("login-used"), onWork]
-        case .unreachable: [try Exchange("workspace-agents-dock")]
-        case .refused: [try Exchange("refusal-not-found-login"), try Exchange("workspace-agents-dock")]
-        }
-        let after = RecordedServer(answers)
-        view.client = SailClient(transport: after, token: "tok")
-        try NewSessionPanelTests.press(sheet.store)
-        try #require(await RunnerTabTests.until { window.attachedSheet == nil && panel.stored != nil && !view.busy && panel.view.signIn != nil }, "the panel never came back: \(panel.view.words)")
-        let asked = await after.requests.map(\.route)
-        #expect(asked == ["POST /v1/logins/claude-code/work%3Ause", "GET /v1/projects/harbor/workspaces/dock/agents?sign_ins=true"], "asked \(asked)")
+        Support.press(sheet.store)
+        try #require(await Support.until { window.attachedSheet == nil && pane.loginSheet == nil }, "the sheet never went: \(pane.text)")
+        await pane.acting?.value
+        await pane.loading?.value
+        let asked = await server.requests.map(\.route).filter { $0.hasPrefix("POST ") || $0.hasPrefix("PUT ") }
+        #expect(asked == ["PUT /v1/logins/claude-code/work", "POST /v1/logins/claude-code/work%3Ause"], "asked \(asked)")
         if use == .answered {
-            #expect(panel.view.signIn?.title == "API key “work”" && panel.view.rows.first?.content.about == "API key “work”" && view.memory.ways == ["claude-code": .key])
-            #expect(panel.announced == "Claude Code ready, API key work." && panel.stored == "Stored “work”.")
+            #expect(Self.says("Stored “work”.", in: pane) && !pane.text.contains(Self.notUsed), "\(pane.text)")
         } else {
-            #expect(panel.view.signIn?.title == "Your Claude account" && view.memory.ways["claude-code"] == nil, "a key not in use was chosen: \(panel.view.words)")
-            #expect(panel.stored == Self.notUsed && panel.view.words.contains(Self.notUsed), "the line says \(String(describing: panel.stored))")
-            #expect(panel.announced == Self.notUsed, "VoiceOver heard \(String(describing: panel.announced))")
+            #expect(Self.says(Self.notUsed, in: pane) && !Self.says("Stored “work”.", in: pane), "the line says \(pane.text)")
         }
     }
 
-    /// Someone else signs in while the key stored beside a default is being made the one in use:
-    /// once it is, nothing is chosen for them, in their starts or in what is kept of them, and
-    /// nothing more is asked.
-    @Test func aKeyMadeTheOneInUseOnceSomeoneElseSignedInIsChosenForNoOne() async throws {
-        let (view, window, _, sheet) = try await Self.asked(
-            agents: "workspace-agents-dock", logins: "logins-with-a-default", stored: [try Exchange("login-stored-beside-the-default")]
-        )
+    /// Someone else signs in while the key stored beside another is being made the one in use: once it is, nothing is said of it
+    /// to them.
+    @Test func aKeyMadeTheOneInUseOnceSomeoneElseSignedInIsSaidToNoOne() async throws {
+        var held: Held?
+        let (pane, window, _, sheet) = try await Self.asked(logins: "logins-no-default", stored: [try Exchange("login-stored-beside-the-default"), try Exchange("login-used")]) { server in
+            let made = Held(server, holding: "work%3Ause")
+            held = made
+            return made
+        }
         defer { window.orderOut(nil) }
-        var kept: [ModeMemory] = []
-        view.keep = { memory, _ in kept.append(memory) }
+        let holding = try #require(held)
         Self.paste(into: sheet)
-        let held = Held(RecordedServer([try Exchange("login-used"), try Exchange("workspace-agents-dock")]), holding: "work%3Ause")
-        view.client = SailClient(transport: held, token: "tok")
-        try NewSessionPanelTests.press(sheet.store)
-        try #require(await RunnerTabTests.until { held.routes.contains("POST /v1/logins/claude-code/work%3Ause") }, "no :use was sent: \(held.routes)")
-        view.person = WorkspacesViewTests.ana
-        held.release()
-        try #require(await RunnerTabTests.until { !view.busy }, "the store never ended")
-        #expect(view.memory.ways.isEmpty && kept.allSatisfy(\.ways.isEmpty), "ana's starts took uday's key: \(view.memory), kept \(kept)")
-        #expect(!held.routes.contains { $0.contains("/agents") }, "asked on after someone else signed in: \(held.routes)")
+        Support.press(sheet.store)
+        try #require(await Support.until { holding.routes.contains("POST /v1/logins/claude-code/work%3Ause") }, "no :use was sent: \(holding.routes)")
+        let ana = SignedIn(
+            controlPlane: AccountFlowTests.plane, fde: "ana", until: Date(timeIntervalSinceNow: 3600),
+            whoami: .success(Whoami(fde: "ana", name: "ana", displayName: "Ana", role: .known(.member), capabilities: []))
+        )
+        pane.flow.show(ana)
+        holding.release()
+        await pane.acting?.value
+        #expect(!pane.text.contains("Stored “work”.") && !pane.text.contains(Self.notUsed), "ana is told of uday's key: \(pane.text)")
     }
 
     /// The clipboard still holding exactly the key once stored is cleared, and the line says so;
     /// one that changed meanwhile is left alone, and the line says nothing of it.
     @Test(arguments: [true, false])
     func theClipboardIsClearedOnlyWhileItStillHoldsTheKey(_ unchanged: Bool) async throws {
-        let (view, window, _, sheet) = try await Self.asked(stored: [try Exchange("login-stored")])
+        let (pane, window, _, sheet) = try await Self.asked(stored: [try Exchange("login-stored")])
         defer { window.orderOut(nil) }
-        view.pasteboard.clearContents()
-        view.pasteboard.setString(Self.pasted, forType: .string)
+        pane.pasteboard.clearContents()
+        pane.pasteboard.setString(Self.pasted, forType: .string)
         Self.paste(into: sheet)
-        view.client = SailClient(transport: RecordedServer([try Exchange("workspace-agents-dock")]), token: "tok")
-        let stored = try Exchange("login-stored"), pasteboard = view.pasteboard
+        let stored = try Exchange("login-stored"), pasteboard = pane.pasteboard
         sheet.send = { endpoint in
             if !unchanged {
                 pasteboard.clearContents()
@@ -398,27 +367,28 @@ import Testing
                 return .failure(error)
             }
         }
-        try NewSessionPanelTests.press(sheet.store)
-        try #require(await RunnerTabTests.until { view.newSession.stored != nil && !view.busy })
+        Support.press(sheet.store)
+        try #require(await Support.until { window.attachedSheet == nil && pane.loginSheet == nil })
+        await pane.acting?.value
         let line = "Stored “default”." + (unchanged ? " Clipboard cleared." : "")
-        #expect(view.newSession.stored == line && view.newSession.view.words.contains(line))
-        let left = view.pasteboard.string(forType: .string) == (unchanged ? nil : Self.pasted)
+        #expect(Self.says(line, in: pane), "the Account says \(pane.text)")
+        let left = pane.pasteboard.string(forType: .string) == (unchanged ? nil : Self.pasted)
         #expect(left, unchanged ? "the clipboard still holds the key" : "the clipboard changed meanwhile was cleared")
     }
 }
 
 extension LoginSheetTests {
     /// A refusal is the server's sentence under the field, the field cleared and holding the keys,
-    /// Store off and the sheet up; the panel stays as it was.
+    /// Store off and the sheet up; the Account says no store.
     @Test func aRefusalIsSaidUnderTheFieldWhichIsClearedAndHoldsTheKeys() async throws {
-        let (view, window, _, sheet) = try await Self.asked(stored: [try Exchange("refusal-invalid-request-login-lines")])
+        let (pane, window, _, sheet) = try await Self.asked(stored: [try Exchange("refusal-invalid-request-login-lines")])
         defer { window.orderOut(nil) }
         Self.paste(Self.pasted + "\n" + Self.pasted, into: sheet)
-        try NewSessionPanelTests.press(sheet.store)
-        try #require(await RunnerTabTests.until { sheet.field.error != nil }, "no refusal was said")
+        Support.press(sheet.store)
+        try #require(await Support.until { sheet.field.error != nil }, "no refusal was said")
         #expect(sheet.field.error == "A key is one line: paste only the key." && Self.cleared(sheet))
         #expect(sheet.firstResponder === sheet.field.field || (sheet.firstResponder as? NSText)?.delegate === sheet.field.field, "the keys are not in the field: \(String(describing: sheet.firstResponder))")
-        #expect(!sheet.store.isEnabled && window.attachedSheet === sheet && view.newSession.isOpen && view.newSession.stored == nil)
+        #expect(!sheet.store.isEnabled && window.attachedSheet === sheet && pane.loginSheet === sheet && !pane.text.contains("Stored"))
         Self.paste(into: sheet)
         #expect(sheet.field.error == nil && sheet.store.isEnabled, "pasting again kept the refusal")
         sheet.withdraw()
@@ -429,23 +399,23 @@ extension LoginSheetTests {
         let (_, window, _, sheet) = try await Self.asked()
         defer { window.orderOut(nil) }
         Self.paste(into: sheet)
-        try NewSessionPanelTests.press(sheet.store)
-        try #require(await RunnerTabTests.until { sheet.field.error != nil })
-        #expect(sheet.field.error == "Can't reach 127.0.0.1. Nothing was stored." && Self.cleared(sheet))
+        Support.press(sheet.store)
+        try #require(await Support.until { sheet.field.error != nil })
+        #expect(sheet.field.error == "Can't reach 127.0.0.1:7979. Nothing was stored." && Self.cleared(sheet))
         sheet.withdraw()
     }
 
-    /// Escape, and Cancel, send nothing and clear the field; the panel stays open behind, as it was.
+    /// Escape, and Cancel, send nothing and clear the field; the Account is left as it was, its sheet gone.
     @Test(arguments: [true, false])
     func escapeAndCancelSendNothing(_ escape: Bool) async throws {
-        let (view, window, server, sheet) = try await Self.asked(stored: [try Exchange("login-stored")])
+        let (pane, window, server, sheet) = try await Self.asked(stored: [try Exchange("login-stored")])
         defer { window.orderOut(nil) }
+        let before = pane.text
         Self.paste(into: sheet)
-        if escape { sheet.cancelOperation(nil) } else { try NewSessionPanelTests.press(sheet.cancel) }
-        #expect(window.attachedSheet == nil && Self.cleared(sheet))
+        if escape { sheet.cancelOperation(nil) } else { Support.press(sheet.cancel) }
+        #expect(window.attachedSheet == nil && Self.cleared(sheet) && pane.loginSheet == nil)
         #expect(await server.requests.filter { $0.method == .put }.isEmpty, "a cancelled sheet sent the key")
-        #expect(view.newSession.view.primary?.kind == .primary && !view.newSession.view.veiled, "the panel's primary did not come back with the sheet gone")
-        #expect(view.newSession.isOpen && !view.newSession.popover.stays && view.newSession.view.primary?.title == "Start Claude Code")
+        #expect(pane.text == before, "the Account changed under a cancelled sheet: \(pane.text)")
     }
 
     /// With a Claude Code login that is not the default, `work` is suggested as words beside the one
@@ -454,19 +424,19 @@ extension LoginSheetTests {
     /// the key's field put away and empty.
     @Test func theNameIsAskedWhereThePersonHasALoginOfTheHarness() async throws {
         let refused = try Exchange("refusal-invalid-request-login-name")
-        let (_, window, server, sheet) = try await Self.asked(agents: "workspace-agents-dock-no-login", logins: "logins-no-default", stored: [refused])
+        let (_, window, server, sheet) = try await Self.asked(logins: "logins-no-default", stored: [refused])
         defer { window.orderOut(nil) }
         let name = try #require(sheet.name, "no name was asked of a person with a Claude Code login")
         let said = Driverless.words(sheet.contentView)
         #expect(name.superview == nil && said.range(of: #"Name\s+work\s"#, options: .regularExpression) != nil && said.contains("you already have “home”"), "\(said)")
-        try NewSessionPanelTests.press(sheet.change)
+        Support.press(try #require(sheet.change))
         name.field.stringValue = "Work"
         sheet.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: name.field))
-        try NewSessionPanelTests.press(sheet.done)
+        Support.press(sheet.done)
         #expect(Driverless.words(sheet.contentView).range(of: #"Name\s+Work\s"#, options: .regularExpression) != nil && name.superview == nil)
         Self.paste(into: sheet)
-        try NewSessionPanelTests.press(sheet.store)
-        try #require(await RunnerTabTests.until { name.error != nil })
+        Support.press(sheet.store)
+        try #require(await Support.until { name.error != nil })
         #expect(name.error == refused.said && name.superview != nil && sheet.field.superview == nil && Self.cleared(sheet))
         #expect(!sheet.done.isEnabled, "Done is on with the refused name unchanged")
         name.field.stringValue = "work"
@@ -476,33 +446,13 @@ extension LoginSheetTests {
         sheet.withdraw()
     }
 
-    /// The panel closing, its section hidden, ends the sheet; a click in the sheet and the sheet
-    /// taking the window's keys leave the panel open, and its controls do nothing under the sheet.
-    /// That the sheet is drawn over the panel is the window server's order, which the drive reads.
-    @Test func theSheetGoesWithThePanelAndThePanelStaysUnderIt() async throws {
-        let (view, window, _, sheet) = try await Self.asked()
-        defer { window.orderOut(nil) }
-        let panel = view.newSession
-        let inside = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 20, y: 20), modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        panel.popover.clickedAnywhere(inside)
-        NotificationCenter.default.post(name: panel.popover.keysLeft, object: window)
-        #expect(panel.isOpen, "a click in the sheet or the sheet taking the keys closed the panel")
-        var started = 0
-        view.onStart = { _, _, _ in started += 1 }
-        try NewSessionPanelTests.press(panel.view.primary)
-        #expect(started == 0 && panel.isOpen && window.attachedSheet === sheet, "the panel's Start acted under its sheet")
-        Self.paste(into: sheet)
-        view.isHidden = true
-        #expect(!panel.isOpen && window.attachedSheet == nil && panel.loginSheet == nil && Self.cleared(sheet))
-    }
-
     /// A change of look while the sheet asks reaches all of it.
     @Test func aChangeOfLookReachesTheSheet() async throws {
-        let (view, window, _, sheet) = try await Self.asked()
+        let (pane, window, _, sheet) = try await Self.asked()
         defer { window.orderOut(nil) }
-        view.look = .dark
+        pane.look = .dark
         #expect(sheet.look == .dark)
-        let kept = WorkspacesViewTests.keptLightAnywhere(view)
+        let kept = Support.keptLightAnywhere(pane)
         #expect(kept.isEmpty, "kept the light look: \(kept)")
         sheet.withdraw()
     }
@@ -516,45 +466,14 @@ extension Exchange {
 }
 
 extension LoginSheetTests {
-    /// The person's logins not read: the panel says why, in the server's words where it gives them,
-    /// and no sheet opens (a name not asked could replace one they have).
-    @Test func loginsNotReadOpenNoSheetAndSayWhy() async throws {
-        let (view, window, _) = try await NewSessionPanelTests.listed(["workspace-agents-dock-no-login"])
+    /// Cancel while storing, then the store succeeds: the Account says so, and the clipboard still holding the key is cleared and
+    /// said.
+    @Test func aStoreAnsweredAfterTheSheetEndedIsSaidAndClearsTheClipboard() async throws {
+        let (pane, window, _, sheet) = try await Self.asked()
         defer { window.orderOut(nil) }
-        let panel = try await NewSessionPanelTests.open("dock", in: view)
-        try NewSessionPanelTests.storeKey(panel)
-        try #require(await RunnerTabTests.until { !view.busy }, "the ask of the logins never ended")
-        #expect(window.attachedSheet == nil && panel.isOpen, "a sheet opened with the logins not read")
-        #expect(panel.line == .unread("Can't reach 127.0.0.1 to store a key.") && panel.view.words.contains("Can't reach 127.0.0.1 to store a key."), "\(panel.view.words)")
-        #expect(panel.view.primary?.holdsKeys == false && panel.stored == nil)
-        view.client = SailClient(transport: RecordedServer([try Exchange("logins")]), token: "tok")
-        try NewSessionPanelTests.storeKey(panel)
-        try #require(await RunnerTabTests.until { window.attachedSheet is LoginSheet }, "a later listing that succeeded opened no sheet")
-        #expect(panel.line == nil, "the line of the failed listing stayed once one succeeded")
-        window.attachedSheet?.cancelOperation(nil)
-        #expect(window.attachedSheet == nil && panel.isOpen && panel.line == nil && !panel.view.words.contains { $0.hasPrefix("Can't reach") }, "the failed listing's line came back")
-        let refused = try Exchange("refusal-forbidden")
-        let forbidden = Exchange(method: "GET", path: "/v1/logins", status: refused.status, body: refused.body)
-        let (other, otherWindow, _) = try await NewSessionPanelTests.listed(["workspace-agents-dock-no-login"], also: [forbidden])
-        defer { otherWindow.orderOut(nil) }
-        let again = try await NewSessionPanelTests.open("dock", in: other)
-        try NewSessionPanelTests.storeKey(again)
-        try #require(await RunnerTabTests.until { !other.busy })
-        let said = try #require(refused.said)
-        #expect(otherWindow.attachedSheet == nil && again.line == .unread(said), "the server's refusal of the listing is not its words: \(String(describing: again.line))")
-    }
-
-    /// Cancel while storing, then the store succeeds: with the panel still open it says so, and the
-    /// clipboard still holding the key is cleared and said; with the panel gone under the sheet,
-    /// nothing says it, so the clipboard is left as it was.
-    @Test(arguments: [true, false])
-    func aStoreAnsweredAfterTheSheetEndedClearsTheClipboardOnlyWhereItIsSaid(_ panelOpen: Bool) async throws {
-        let (view, window, _, sheet) = try await Self.asked()
-        defer { window.orderOut(nil) }
-        view.pasteboard.clearContents()
-        view.pasteboard.setString(Self.pasted, forType: .string)
+        pane.pasteboard.clearContents()
+        pane.pasteboard.setString(Self.pasted, forType: .string)
         Self.paste(into: sheet)
-        view.client = SailClient(transport: RecordedServer([try Exchange("workspace-agents-dock")]), token: "tok")
         let stored = try Exchange("login-stored"), gate = Gate()
         sheet.send = { endpoint in
             await gate.wait()
@@ -564,19 +483,21 @@ extension LoginSheetTests {
                 return .failure(error)
             }
         }
-        try NewSessionPanelTests.press(sheet.store)
+        Support.press(sheet.store)
         sheet.cancelOperation(nil)
         #expect(window.attachedSheet == nil && sheet.model.stage == .storing)
-        if !panelOpen { view.isHidden = true }
         gate.open()
-        try #require(await RunnerTabTests.until { if case .stored = sheet.model.stage { true } else { false } }, "the store never answered")
-        if panelOpen {
-            try #require(await RunnerTabTests.until { view.newSession.stored != nil && !view.busy })
-            #expect(view.newSession.stored == "Stored “default”. Clipboard cleared.")
-            #expect(view.pasteboard.string(forType: .string) == nil, "the clipboard said cleared still holds the key")
-        } else {
-            let kept = view.pasteboard.string(forType: .string) == Self.pasted
-            #expect(kept && !view.newSession.isOpen, "the clipboard was cleared with nothing to say so")
-        }
+        try #require(await Support.until { if case .stored = sheet.model.stage { true } else { false } }, "the store never answered")
+        try #require(await Support.until { Self.says("Stored “default”. Clipboard cleared.", in: pane) }, "the Account says \(pane.text)")
+        await pane.acting?.value
+        #expect(pane.pasteboard.string(forType: .string) == nil, "the clipboard said cleared still holds the key")
+    }
+}
+
+/// A sheet's words and buttons, found in its view tree.
+@MainActor enum Driverless {
+    static func words(_ view: NSView?) -> String {
+        guard let view else { return "" }
+        return (((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.map { words($0) }).joined(separator: " ")
     }
 }

@@ -41,14 +41,14 @@ public struct TextStyle<Face>: Equatable, Sendable {
 }
 
 public extension TextStyle where Face == TextFace.Serif {
-    /// The welcome's title, once per window.
-    static var display: Self { Self(30, .medium, lineHeight: 36) }
-    /// A page's title: Workspaces, Account, a project's name.
-    static var pageTitle: Self { Self(26, .medium, lineHeight: 32) }
-    /// A sheet's or an empty state's title.
+    /// The welcome's title, once per window: the design's `display`.
+    static var display: Self { Self(22, .medium, lineHeight: 28) }
+    /// A page's title: Workspaces, Account, a project's name, a document's heading, at `display`.
+    static var pageTitle: Self { Self(22, .medium, lineHeight: 28) }
+    /// A sheet's or a quiet empty state's title, at `display`.
     static var title: Self { Self(22, .medium, lineHeight: 28) }
-    /// A card's or a section's title inside a page.
-    static var heading: Self { Self(18, .medium, lineHeight: 24) }
+    /// A card's or a section's title inside a page: the design's `title`, at the serif's one weight.
+    static var heading: Self { Self(15, .medium, lineHeight: 22) }
 
     /// Every title style under the name the design gives it, largest first.
     static var named: [(name: String, style: Self)] {
@@ -57,29 +57,33 @@ public extension TextStyle where Face == TextFace.Serif {
 }
 
 public extension TextStyle where Face == TextFace.Sans {
-    /// The conversation: what a person and an agent say.
-    static var body: Self { Self(14, .regular, lineHeight: 22) }
-    /// The interface's default: row names, button labels, menu items, banner words.
-    static var label: Self { Self(13, .regular, lineHeight: 18) }
-    /// The chosen row's name, a primary button's label, a banner's title.
+    /// A panel's title in the interface's face: the side panel's company, a right panel's name: the design's `title`.
+    static var panelTitle: Self { Self(15, .semibold, lineHeight: 22) }
+    /// The conversation, a document's body: the design's `body`.
+    static var body: Self { Self(13, .regular, lineHeight: 20) }
+    /// The interface's default: row names, button labels, menu items, banner words, inputs: `body`.
+    static var label: Self { Self(13, .regular, lineHeight: 20) }
+    /// The chosen row's name, a primary button's label, a banner's title, a section's head: the
+    /// design's `heading`.
     static var labelStrong: Self { label.weighted(.semibold) }
-    /// Detail lines, help under a field, small buttons.
-    static var small: Self { Self(12, .regular, lineHeight: 16) }
-    /// Counts and times beside something else.
-    static var micro: Self { Self(11, .regular, lineHeight: 14) }
+    /// Detail lines, help under a field, small buttons, metadata: the design's `small`.
+    static var small: Self { Self(12, .regular, lineHeight: 18) }
+    /// Counts and times beside something else: `small`, as the design has nothing smaller.
+    static var micro: Self { Self(12, .regular, lineHeight: 18) }
 
     /// Every interface style under the name the design gives it, largest first.
     static var named: [(name: String, style: Self)] {
-        [("body", body), ("label", label), ("label-strong", labelStrong), ("small", small), ("micro", micro)]
+        [("title", panelTitle), ("body", body), ("label", label), ("label-strong", labelStrong), ("small", small), ("micro", micro)]
     }
 }
 
 public extension TextStyle where Face == TextFace.Mono {
-    /// A section's or a field's label, in capitals: the one eyebrow.
-    static var eyebrow: Self { Self(10, .medium, lineHeight: 14, tracking: 0.2) }
-    /// Inline code, code blocks, commands, paths.
+    /// A section's or a field's label, in capitals: the one eyebrow, the design's `eyebrow`.
+    static var eyebrow: Self { Self(12, .medium, lineHeight: 18, tracking: 0.2) }
+    /// Inline code, code blocks, commands, paths, git SHAs: the design's `code`.
     static var code: Self { Self(12, .regular, lineHeight: 18) }
-    /// A key hint: in a keycap, after a button's label, in a tooltip.
+    /// A key hint: in a keycap, after a button's label, in a tooltip; a step under `code`, as a
+    /// keycap and a row's hint are measured round it.
     static var key: Self { Self(11, .regular, lineHeight: 14) }
 
     /// Every mono style under the name the design gives it.

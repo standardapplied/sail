@@ -4,22 +4,22 @@ import SailAPI
 /// A state said by one line-drawn glyph, the ring set of the design's round three (SHELL-LOOK-3): a task's stage, a thread's agent,
 /// a workspace and an inbox item's kind, each its own shape so its colour is never all it says. Drawn as ``LineIcon`` is, in a
 /// 24-unit box, y down, angles growing clockwise on screen from three o'clock; in one ink (the secondary) but where it needs the
-/// person (the accent) or failed (the error's), a faint track under a turn, and the parts cut out of a filled disc. At its 16 pt
-/// every straight bar across or up stands where it is drawn crisp: the bars are two points wide, their edges on whole pixels at one
-/// pixel a point and at two. It is never drawn under ``least``: below it the dashed ring turns to a grey smudge.
+/// person (the ink at full strength) or failed (the danger's), a faint track under a turn, and the parts cut out of a filled
+/// disc. At its 16 pt every straight bar across or up stands where it is drawn crisp: the bars are two points wide, their edges
+/// on whole pixels at one pixel a point and at two. It is never drawn under ``least``: below it the dashed ring turns to a grey smudge.
 public enum StatusGlyph: String, CaseIterable, Sendable {
     /// A task's stage: ready an open ring; in progress half filled, as a clock's face; in review three quarters; done filled with
     /// a check cut out; dropped a ring struck through.
     case ready, inProgress, inReview, done, dropped
-    /// A thread's agent: working a quarter arc on a faint ring, which turns; needs you the accent's disc with a bar and a point cut
-    /// out, the one hue; waiting a dashed ring, someone else holds it; paused, its channel's agents held, a ring round two upright
+    /// A thread's agent: working a quarter arc on a faint ring, which turns; needs you the full ink's disc with a bar and a point
+    /// cut out, the one strong mark; waiting a dashed ring, someone else holds it; paused, its channel's agents held, a ring round two upright
     /// bars, as a player's pause; stopped a ring with a bar across, halted (a workspace's too, and a limit an agent reached);
-    /// failed a cross in a ring, in the error's ink (a workspace's too).
+    /// failed a cross in a ring, in the danger's ink (a workspace's too).
     case working, needsYou, waiting, paused, stopped, failed
     /// A workspace running: a ring round a dot, alive. One building turns as working does; one stopped or failed is the agent's.
     case running
     /// An inbox item's kind: a question mark in a ring; leave to act, an arrow in a ring; a review, an eye; a mention, the at sign;
-    /// a task that waits on the person, a dashed ring round the accent's dot.
+    /// a task that waits on the person, a dashed ring round the full ink's dot.
     case question, approval, review, mention, waitsOnYou
 
     /// The box, the side it is drawn at, its line, and how far from the middle the ring every glyph is drawn round reaches: 6.5 pt
@@ -34,10 +34,10 @@ public enum StatusGlyph: String, CaseIterable, Sendable {
     /// How many dashes the waiting ring is cut into, and how much of each dash's span is drawn.
     public static let dashes = 10, dashShare = 0.55
 
-    /// What a part of it is drawn in: the secondary ink; the separator's, under a turn; the accent; the error's; or nothing, cut
-    /// out of what is drawn before it, so whatever it stands on shows through.
+    /// What a part of it is drawn in: the secondary ink; the separator's, under a turn; the ink at full strength; the danger's;
+    /// or nothing, cut out of what is drawn before it, so whatever it stands on shows through.
     public enum Ink: Equatable, Sendable {
-        case line, track, accent, error, cut
+        case line, track, strong, error, cut
     }
 
     /// One way a pen goes along a path: straight to a point, or round an arc about `centre` from `from` to `to` degrees, clockwise
@@ -100,7 +100,7 @@ public enum StatusGlyph: String, CaseIterable, Sendable {
         case .working: return [Part(.ring(reach: Self.reach, dashes: nil), .track), Part(.arc(reach: Self.reach, from: -90, to: 10), .line)]
         case .needsYou:
             return [
-                Part(.disc(reach: Self.disc), .accent), Part(.lines([point(12, 6.5), point(12, 11.5)], width: Self.bar), .cut),
+                Part(.disc(reach: Self.disc), .strong), Part(.lines([point(12, 6.5), point(12, 11.5)], width: Self.bar), .cut),
                 Part(.dot(point(12, 16.25), reach: 1.5), .cut),
             ]
         case .waiting: return [Part(.ring(reach: Self.reach, dashes: Self.dashes), .line)]
@@ -134,7 +134,7 @@ public enum StatusGlyph: String, CaseIterable, Sendable {
                 Part(.ring(reach: inner, dashes: nil), .line),
                 Part(.path([.to(point(stem, 12 - inner)), .to(point(stem, foot)), .arc(point(stem + hook, foot), reach: hook, from: 180, to: 0), .to(point(12 + Self.reach, 12)), .arc(middle, reach: Self.reach, from: 0, to: tail)], width: Self.width), .line),
             ]
-        case .waitsOnYou: return [Part(.ring(reach: Self.reach, dashes: Self.dashes), .line), Part(.dot(middle, reach: Self.dot), .accent)]
+        case .waitsOnYou: return [Part(.ring(reach: Self.reach, dashes: Self.dashes), .line), Part(.dot(middle, reach: Self.dot), .strong)]
         }
     }
 

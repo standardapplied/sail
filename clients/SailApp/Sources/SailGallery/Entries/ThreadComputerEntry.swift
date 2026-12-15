@@ -4,7 +4,7 @@ import SailLook
 import SailSession
 import SailShell
 
-/// What a thread's Terminal and Files say of its computer to its owner, in their place: none yet with Start Computer, the start on its
+/// What a thread's Terminal and Files say of its computer to its owner, in their place: none yet with Start computer, the start on its
 /// way, refused in the server's words and not known; being made or started; stopped, in Files; failed, with why and Try Again, and
 /// before why is read; right to left.
 @MainActor
@@ -24,13 +24,13 @@ extension GalleryEntry {
             return Specimen(label: label, view: state, size: size, rightToLeft: rightToLeft)
         }
         return [
-            said("none: Start Computer", .none(start: nil)),
+            said("none: Start computer", .none(start: nil)),
             said("none: its start on its way", .none(start: .underWay)),
             said("none: its start refused, in the server's words", .none(start: .refused("You have 4 computers running: “Build check”, “Build check”, “Build check” and 1 more. Stop one in Workspaces first."))),
             said("none: its start not known", .none(start: .unconfirmed("Sail could not reach the control plane."))),
             said("starting", .starting),
-            said("stopped: Files offer Start Computer", .stopped(start: nil), in: .files),
-            said("failed: why, with Try Again", .failed(reason: failedWhy, start: nil)),
+            said("stopped: Files offer Start computer", .stopped(start: nil), in: .files),
+            said("failed: why, with Try again", .failed(reason: failedWhy, start: nil)),
             said("failed: why not read yet", .failed(reason: nil, start: nil), in: .files),
             said("right to left: failed", .failed(reason: failedWhy, start: nil), rightToLeft: true),
             said("right to left: starting", .starting, in: .files, rightToLeft: true),

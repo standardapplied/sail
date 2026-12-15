@@ -1,38 +1,32 @@
 #!/usr/bin/env bash
-# Runs the drive build against this Mac's own host and two control planes the bundled sail starts
-# here, each on a data directory of its own: one taking passkeys for sail.standardapplied.com on
-# 7979, with uday an admin and a ticket to enroll him, and one with no relying party on 7980.
-# Every run but the second starts with none of the app's settings.
-# Tests/Drive/first.json runs, then the app is quit and opened again for Tests/Drive/second.json,
-# which keeps what the first left. Then another copy of Sail's host runs from another bundle's
-# path, with a client attached to one of its sessions, and the app is opened once more for
-# Tests/Drive/third.json, where it ends that host only once it holds nothing; then another copy's
-# host with a session running `cat` and no client, for Tests/Drive/fourth.json, where the app uses
-# it and the session's bytes replay. Both are staged as a host from before the handover, which the
-# release in people's hands is: the socket it is asked on (new.sock) is removed from under it,
-# which the host does not miss, and the app asks only a host that keeps one. Then the same host as
-# it is, with a client on a session that printed a marker, for Tests/Drive/fifth.json: the app asks
-# nothing while the client holds it, then has it become this build's copy in place, the session
-# and its bytes with it. The other copy is the bundled sail's bytes at another path, so both copies
-# know `session handover`. Then, with no host, once more for Tests/Drive/shots.json: the window as
-# the screen shows it; then the same way once more for Tests/Drive/workspaces.json, every
-# control-plane call answered from the goldens, and for Tests/Drive/sessions.json, a Chat person's
-# first Sessions and the sessions a sweep adopts, on the goldens too, and for Tests/Drive/channels.json,
-# the Channels section the rail offers with -SailChannels YES, its stream written with recorded frames;
-# then, with keyboard navigation on, for Tests/Drive/kit.json, the controls' gallery, left to right
-# and once more right to left (kit-rtl).
+# Runs the drive build against this Mac's own host, every control-plane call answered in the app
+# from the goldens.
+# Every run but terminals-relaunched starts with none of the app's settings, and every run but the
+# kit's signs in. Tests/Drive/terminals.json runs with
+# no host: this Mac's terminals in the Terminals place. Then the app is quit and opened again for
+# Tests/Drive/terminals-relaunched.json, which keeps what that run left, its host and its terminal
+# with it. Then another copy of Sail's host runs from another bundle's path, with a client attached
+# to one of its sessions, and the app is opened once more for Tests/Drive/host-held.json, where it
+# ends that host only once it holds nothing; then another copy's host with a session running `cat`
+# and no client, for Tests/Drive/host-used.json, where the app uses it and the session's bytes
+# replay. Both are staged as a host from before the handover, which the release in people's hands
+# is: the socket it is asked on (new.sock) is removed from under it, which the host does not miss,
+# and the app asks only a host that keeps one. Then the same host as it is, with a client on a
+# session that printed a marker, for Tests/Drive/host-handed.json: the app asks nothing while the
+# client holds it, then has it become this build's copy in place, the session and its bytes with
+# it. The other copy is the bundled sail's bytes at another path, so both copies know `session
+# handover`. Then, with no host, once more for Tests/Drive/channels.json, the channels, their
+# stream written with recorded frames; then, with keyboard navigation on, for Tests/Drive/kit.json,
+# the controls' gallery, left to right and once more right to left (kit-rtl).
 # Each run's texts and report land in OUT, and a step's image only when it failed; SAIL_DRIVE_FRAMES=all
 # (off unless set, so off on CI) brings every step's image and every shot back, in both looks, right
 # to left and with each menu open, to look at a design change by eye. What it prints, and the
-# servers' logs, land beside them. Every run is opened by LaunchServices (`open -W -n -a`), as a
+# other copy's host's log, land beside them. Every run is opened by LaunchServices (`open -W -n -a`), as a
 # person's Sail is: exec'd from this shell, the app had no application role, every thread was held at the utility priority (20)
-# and its timers were coalesced, so the drive measured an app no person runs. The ticket is handed
-# to the drive in a file only it reads, never in the environment a launch passes on, and printed
-# nowhere. Nothing is opened when the window server answers no new process (ci/window-server).
+# and its timers were coalesced, so the drive measured an app no person runs. Nothing is opened
+# when the window server answers no new process (ci/window-server).
 # Everything the drive makes for its steps goes in this run's private folder (SAIL_DRIVE_PRIVATE),
-# removed when it ends, so two runs on one Mac never share a path, but for ~/sail-drive, the
-# workspaces run's folders under the home (below): one drive at a time on a Mac keeps runs apart
-# there, as mac-drive's lock does on the build Macs. It ends only this account's
+# removed when it ends, so two runs on one Mac never share a path. It ends only this account's
 # processes and, of those, only what this run started: the drives writing into this OUT and the
 # terminal hosts Sail apps start from Application Support, which it ends when it ends; since it ends
 # those, it does not run while this account already has one (a person's Sail, whose terminals would
@@ -45,14 +39,14 @@
 # while that ci/drive still runs, it is named, and no command to undo its save is given.
 # SAIL_DRIVE_RUNS (a build Mac's drive) names some of the runs, which run in their order: RUN, or
 # RUN:PREFIX,… for its script's opening and then only its steps whose names start with a PREFIX.
-# The second stands on what the first left, so it is not named without it. With SAIL_DRIVE_LOCAL=on
+# terminals-relaunched stands on what terminals left, so it is not named without it. With SAIL_DRIVE_LOCAL=on
 # a failed run does not end the drive: the next runs run too, and the drive fails at the end, so a
 # build Mac shows every run's frames at once.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: ci/drive DRIVE_APP OUT" >&2; exit 2; }
 readonly app=$1 out=$2
-readonly every_run="first second third fourth fifth shots workspaces sessions channels kit kit-rtl"
+readonly every_run="terminals terminals-relaunched host-held host-used host-handed channels kit kit-rtl"
 readonly chosen_runs=${SAIL_DRIVE_RUNS:-$every_run}
 # What SAIL_DRIVE_RUNS chose of RUN: "all" its steps, its prefixes, or nothing when it does not run.
 chosen() {
@@ -67,8 +61,8 @@ for item in $chosen_runs; do
   [[ " $every_run " == *" ${item%%:*} "* && $item != *: ]] \
     || { echo "ci/drive: SAIL_DRIVE_RUNS names $item, not RUN or RUN:PREFIX,… of the runs $every_run" >&2; exit 2; }
 done
-[[ -z $(chosen second) || -n $(chosen first) ]] \
-  || { echo "ci/drive: SAIL_DRIVE_RUNS names the second run without the first, whose sign-in and settings it stands on" >&2; exit 2; }
+[[ -z $(chosen terminals-relaunched) || -n $(chosen terminals) ]] \
+  || { echo "ci/drive: SAIL_DRIVE_RUNS names the terminals-relaunched run without the terminals run, whose settings, host and terminal it stands on" >&2; exit 2; }
 codesign --verify --deep --strict "$app" \
   || { echo "ci/drive: $app is not soundly signed (codesign --verify --deep --strict failed above); the drive runs no half-signed app" >&2; exit 1; }
 cd "$(dirname "$0")/.."
@@ -154,8 +148,8 @@ end_hosts() {
   gone_within 30 "${pids[@]}" || { echo "ci/drive: the terminal hosts this run started (pid ${pids[*]}) did not end within 30 s" >&2; return 1; }
 }
 
-passkeys=$(mktemp -d) plain=$(mktemp -d) private_dir=$(mktemp -d /tmp/sail-drive.XXXXXX) shooter=''
-# The third and fifth runs' attach client reads a `tail -f /dev/null` that never ends, which records
+private_dir=$(mktemp -d /tmp/sail-drive.XXXXXX) shooter=''
+# The host-held and host-handed runs' attach client reads a `tail -f /dev/null` that never ends, which records
 # its own pid here (macOS's script gets nothing through a FIFO), to be ended by that pid.
 readonly feeder=$private_dir/attach-feeder
 # A client attached to SESSION of the other copy's host (`other`, at `socket`), there once the host
@@ -166,11 +160,6 @@ attach_client() {
     | script -q /dev/null "$other/sail" session attach "$1" --socket "$socket" > /dev/null 2>&1 &)
   perl -e 'alarm shift; exec @ARGV' 30 bash -c 'until "$1" session ls --socket "$2" --json | grep -Eq "\"attached\" *: *1"; do :; done' _ "$other/sail" "$socket"
 }
-SAIL_DATA_DIR=$passkeys "$sail" server start --port 7979 --rp-id sail.standardapplied.com --origin https://sail.standardapplied.com \
-  > "$out/server-7979.log" 2>&1 &
-servers=($!)
-SAIL_DATA_DIR=$plain "$sail" server start --port 7980 > "$out/server-7980.log" 2>&1 &
-servers+=($!)
 # The kit runs turn Keyboard Navigation on (a setting of the whole Mac) and it is put back as it was
 # when this ends; outside CI they change it only when SAIL_DRIVE_KEYBOARD_NAVIGATION=on says so.
 keyboard_was=$(defaults read -g AppleKeyboardUIMode 2> /dev/null || echo unset) keyboard_changed=0
@@ -197,33 +186,8 @@ stop_drive() {
     { kill -0 "$pid" 2> /dev/null && kill -KILL "$pid" 2> /dev/null; } || true
   done
 }
-# The workspaces run's folders, ~/sail-drive, one of which a step closes to its owner: opened again
-# and removed before the run and on every exit, so a run stopped or hung before its own last step
-# leaves nothing in the next run's way.
-remove_drive_folders() {
-  [[ -e $HOME/sail-drive ]] || return 0
-  [[ -z ${1:-} ]] || echo "ci/drive: $1" >&2
-  chmod -R u+rwx "$HOME/sail-drive" 2> /dev/null || true
-  rm -rf "$HOME/sail-drive"
-}
-remove_drive_folders "removing ~/sail-drive, left by a run that ended before its clean-up"
-trap 'stop_drive; remove_drive_folders || true; restore_settings; end_hosts || true; [[ ! -s $feeder ]] || kill "$(< "$feeder")" 2> /dev/null || true; declare -F stop_shots > /dev/null && stop_shots; kill "${servers[@]}" 2>/dev/null || true; rm -rf "$passkeys" "$plain" "$private_dir"; restore_keyboard' EXIT
-for port in 7979 7980; do
-  for _ in $(seq 1 60); do
-    curl -fsS "http://127.0.0.1:$port/v1/health" > /dev/null 2>&1 && break
-    sleep 1
-  done
-  curl -fsS "http://127.0.0.1:$port/v1/health" > /dev/null || {
-    echo "ci/drive: the control plane on $port did not answer within 60 s:" >&2
-    tail -20 "$out/server-$port.log" >&2
-    exit 1
-  }
-done
-
-export SAIL_DATA_DIR=$passkeys
-"$sail" fde add uday --name Uday --role admin
-(umask 077 && "$sail" fde enroll uday --json | plutil -extract ticket raw - > "$private_dir/ticket")
-export SAIL_DRIVE_TICKET_FILE=$private_dir/ticket SAIL_DRIVE_PASSKEY=$out_dir/software-passkey.json SAIL_DRIVE_PRIVATE=$private_dir
+trap 'stop_drive; restore_settings; end_hosts || true; [[ ! -s $feeder ]] || kill "$(< "$feeder")" 2> /dev/null || true; declare -F stop_shots > /dev/null && stop_shots; rm -rf "$private_dir"; restore_keyboard' EXIT
+export SAIL_DRIVE_PASSKEY=$out_dir/software-passkey.json SAIL_DRIVE_PRIVATE=$private_dir
 rm -f "$SAIL_DRIVE_PASSKEY"
 
 # Opened by LaunchServices, the app is its own responsible process for the privacy grants and holds
@@ -397,29 +361,17 @@ open_drive() {
   esac
 }
 
-# What the run's page shows, run or fail: every timing figure against its marks and the machine's
-# reading, as a table (the runs' figures.tsv joined into OUT's), and a warning naming each step
-# judged at twice its ceilings because the machine was starved.
+# What the run's page shows, run or fail: every figure the runs told, as a table (the runs'
+# figures.tsv joined into OUT's).
 report_figures() {
-  local tables=("$out_dir"/*/figures.tsv) starved
-  if [[ -e ${tables[0]} ]]; then
-    { head -1 "${tables[0]}"; for table in "${tables[@]}"; do tail -n +2 "$table"; done; } > "$out_dir/figures.tsv"
-    [[ -z ${GITHUB_STEP_SUMMARY:-} ]] || {
-      echo "### Drive figures"
-      echo
-      awk -F'\t' '{ row = "|"; for (i = 1; i <= NF; i++) row = row " " $i " |"; print row }
-        NR == 1 { row = "|"; for (i = 1; i <= NF; i++) row = row " --- |"; print row }' "$out_dir/figures.tsv"
-      echo
-    } >> "$GITHUB_STEP_SUMMARY"
-  fi
-  starved=$(grep -h -E '^drive: [1-9][0-9]* steps? not measured cleanly' "$out_dir"/*-output.txt 2> /dev/null || true)
-  [[ -n $starved ]] || return 0
-  while IFS= read -r line; do echo "::warning title=Drive::$line"; done <<< "$starved"
+  local tables=("$out_dir"/*/figures.tsv)
+  [[ -e ${tables[0]} ]] || return 0
+  { head -1 "${tables[0]}"; for table in "${tables[@]}"; do tail -n +2 "$table"; done; } > "$out_dir/figures.tsv"
   [[ -z ${GITHUB_STEP_SUMMARY:-} ]] || {
-    echo "### Not measured cleanly"
+    echo "### Drive figures"
     echo
-    echo "$starved" | sed 's/^/- /'
-    grep -h -E '^drive [0-9]+ .*not measured cleanly' "$out_dir"/*-output.txt | cut -c1-400 | sed 's/^/- /'
+    awk -F'\t' '{ row = "|"; for (i = 1; i <= NF; i++) row = row " " $i " |"; print row }
+      NR == 1 { row = "|"; for (i = 1; i <= NF; i++) row = row " --- |"; print row }' "$out_dir/figures.tsv"
     echo
   } >> "$GITHUB_STEP_SUMMARY"
 }
@@ -428,7 +380,7 @@ failed_run=0
 for run in $every_run; do
   steps=$(chosen "$run")
   [[ -n $steps ]] || continue
-  if [[ $run == third || $run == fourth || $run == fifth ]]; then
+  if [[ $run == host-* ]]; then
     echo "ci/drive: another copy's host for the $run run"
     end_hosts
     other="$HOME/Library/Application Support/Sail/Host/other-build"
@@ -438,36 +390,35 @@ for run in $every_run; do
     perl -e 'alarm shift; exec @ARGV' 30 bash -c 'until "$1" session ls --socket "$2" > /dev/null 2>&1; do :; done' _ "$other/sail" "$socket"
     asked=${socket%/*}/new.sock
     [[ -S $asked ]] || { echo "ci/drive: the bundled sail's host keeps no $asked: it is from before session handover, and the $run run stands on one that has it" >&2; exit 1; }
-    if [[ $run != fifth ]]; then
+    if [[ $run != host-handed ]]; then
       echo "ci/drive: that host as one from before the handover: without the socket it is asked on"
       rm -f "$asked"
     fi
   fi
-  if [[ $run == fourth ]]; then
+  if [[ $run == host-used ]]; then
     "$other/sail" session new kept --socket "$socket" --command sh -c 'echo p7-kept-marker; exec cat' > /dev/null
     printf '\035' | perl -e 'alarm shift; exec @ARGV' 20 script -q /dev/null "$other/sail" session attach kept --socket "$socket" > /dev/null 2>&1 || true
   fi
-  if [[ $run == third ]]; then
+  if [[ $run == host-held ]]; then
     "$other/sail" session new held --socket "$socket" --command cat > /dev/null
     attach_client held
   fi
-  if [[ $run == fifth ]]; then
+  if [[ $run == host-handed ]]; then
     "$other/sail" session new kept --socket "$socket" --command sh -c 'echo p8-kept-marker; exec cat' > /dev/null
     attach_client kept
   fi
-  if [[ $run == shots || $run == workspaces || $run == sessions || $run == channels ]]; then
+  if [[ $run == terminals || $run == channels ]]; then
     echo "ci/drive: a fresh start for the $run: no host"
     end_hosts
   fi
-  if [[ $run != second ]]; then
+  if [[ $run != terminals-relaunched ]]; then
     echo "ci/drive: none of the app's settings for the $run"
     defaults delete "$bundle_id" 2> /dev/null || true
   fi
   echo "ci/drive: $run"
-  goldens=off
-  [[ $run == workspaces || $run == sessions || $run == channels ]] && goldens=on
-  script=$run directions=() choosing=() switches=()
-  [[ $run == channels ]] && switches=(-SailChannels YES)
+  goldens=on
+  [[ $run == kit* ]] && goldens=off
+  script=$run directions=() choosing=()
   [[ $steps == all ]] || choosing=(--steps "$steps")
   if [[ $run == kit* ]]; then
     if [[ ${CI:-} != true && ${SAIL_DRIVE_KEYBOARD_NAVIGATION:-} != on ]]; then
@@ -479,10 +430,7 @@ for run in $every_run; do
   fi
   [[ $run == kit-rtl ]] && directions=(-AppleTextDirection YES -NSForceRightToLeftWritingDirection YES)
   status=0
-  open_drive "$run" "$goldens" --drive "$scripts/$script.json" --out "$out_dir/$run" ${directions[@]+"${directions[@]}"} ${switches[@]+"${switches[@]}"} ${choosing[@]+"${choosing[@]}"} || status=$?
-  echo "ci/drive: the arrangement the $run saved, which the next launch restores; a live This Mac session it does not hold is an extra tab then:"
-  defaults export "$bundle_id" - 2> /dev/null \
-    | python3 -c 'import plistlib, sys; print(plistlib.loads(sys.stdin.buffer.read()).get("workbench.arrangement", b"none saved").decode())' 2>&1 || true
+  open_drive "$run" "$goldens" --drive "$scripts/$script.json" --out "$out_dir/$run" ${directions[@]+"${directions[@]}"} ${choosing[@]+"${choosing[@]}"} || status=$?
   (( status == 0 )) || {
     echo "ci/drive: the sessions this Mac's host holds now:"
     "$sail" session ls --socket "$HOME/.sail/local/pty.sock" --json 2>&1 || true
@@ -509,7 +457,7 @@ for run in $every_run; do
 done
 report_figures
 (( failed_run == 0 )) || exit "$failed_run"
-# The third script measures nothing: its sampler never runs, and its last line says so rather
+# The host-held script measures nothing: its sampler never runs, and its last line says so rather
 # than judging the CPU share of a watcher that had no period to run in.
-[[ -z $(chosen third) ]] || grep -qF "the main thread's sampler never ran: no step measured a wait" "$out/third-output.txt" \
-  || { echo "ci/drive: the third script measured nothing, yet its last line did not say its sampler never ran" >&2; exit 1; }
+[[ -z $(chosen host-held) ]] || grep -qF "the main thread's sampler never ran: no step measured a wait" "$out/host-held-output.txt" \
+  || { echo "ci/drive: the host-held script measured nothing, yet its last line did not say its sampler never ran" >&2; exit 1; }

@@ -129,9 +129,9 @@ import Testing
         try await Self.onTheEnvironment(bench)
         bench.view.environment.page.onChange()
         let sheet = try #require(bench.view.environment.sheet)
-        #expect(bench.window.attachedSheet === sheet && sheet.save.title == "Save Changes")
+        #expect(bench.window.attachedSheet === sheet && sheet.save.title == "Save changes")
         sheet.rows.sizes.onChoose(.large)
-        CreateProjectSheetTests.press(sheet.save)
+        Support.press(sheet.save)
         let put = try await bench.asked(Self.put)
         #expect(put.request.headers["If-Match"] == "9774e4831b84")
         #expect(put.request.body == Data(#"{"computer":{"cpu":8,"disk":"100GB","memory":"16GB"}}"#.utf8))
@@ -164,27 +164,27 @@ import Testing
         bench.view.environment.page.onChange()
         let sheet = try #require(bench.view.environment.sheet)
         sheet.rows.sizes.onChoose(.large)
-        CreateProjectSheetTests.press(sheet.save)
+        Support.press(sheet.save)
         try await bench.asked(Self.put).answer(HTTPResponse(status: 422, body: Data(
             #"{"error":{"code":"invalid_request","message":"The request is invalid.","field_errors":[{"field":"repositories[0].path","message":"A folder has no spaces."}]},"schema_version":1}"#.utf8
         )))
         await bench.until { !sheet.model.underWay }
         #expect(sheet.rows.paths[0].error == nil && sheet.refusal?.tone == .error, "a path not sent is refused over the foot")
-        CreateProjectSheetTests.type("app two", into: sheet.rows.paths[0])
-        CreateProjectSheetTests.press(sheet.save)
+        Support.type("app two", into: sheet.rows.paths[0])
+        Support.press(sheet.save)
         try await bench.asked(Self.put).answer(HTTPResponse(status: 422, body: Data(
             #"{"error":{"code":"invalid_request","message":"The request is invalid.","field_errors":[{"field":"repositories[0].path","message":"A folder has no spaces."}]},"schema_version":1}"#.utf8
         )))
         await bench.until { !sheet.model.underWay }
         #expect(sheet.rows.paths[0].error == "A folder has no spaces." && sheet.refusal == nil)
-        CreateProjectSheetTests.type("app", into: sheet.rows.paths[0])
-        CreateProjectSheetTests.press(sheet.save)
+        Support.type("app", into: sheet.rows.paths[0])
+        Support.press(sheet.save)
         try await bench.asked(Self.put).answer(try Wire.answer("refusal-environment-stale", seq: 0))
         try await bench.asked(Self.read).answer(try Self.answer("environment-put", seq: 8))
         await bench.until { sheet.model.theirs != nil }
-        #expect(sheet.refusal?.tone == .warning && sheet.refusal?.action?.title == "Start Over" && sheet.model.fields.size == .large)
-        #expect(sheet.refusal?.said.string.contains("Ada Lovelace changed it at 09:00. Save Changes puts yours in place of theirs; Start Over shows theirs.") == true)
-        CreateProjectSheetTests.press(try #require(sheet.refusal?.action))
+        #expect(sheet.refusal?.tone == .warning && sheet.refusal?.action?.title == "Start over" && sheet.model.fields.size == .large)
+        #expect(sheet.refusal?.said.string.contains("Ada Lovelace changed it at 09:00. Save changes puts yours in place of theirs; Start over shows theirs.") == true)
+        Support.press(try #require(sheet.refusal?.action))
         #expect(sheet.model.fields.repos.map(\.path) == ["app", "web"] && sheet.model.fields.size == .medium && sheet.refusal == nil && sheet.model.tag == "de3de696850a")
     }
 }

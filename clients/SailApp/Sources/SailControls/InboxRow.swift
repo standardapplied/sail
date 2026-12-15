@@ -26,7 +26,7 @@ public enum InboxRow {
         return answers.isEmpty ? [markDone] + snoozed : answered + snoozed + [markDone]
     }
 
-    public static let markDoneTitle = "Mark Done"
+    public static let markDoneTitle = "Mark done"
 }
 
 /// The words of the person's inbox, each once: its row in the sidebar, its screen's heads and what it says in place of rows, and
@@ -110,7 +110,7 @@ public final class InboxRowCell: NSView {
     }
 
     private var timeWords: NSAttributedString {
-        Draw.text(line.time, .interface(InboxLineMeasure.time), look.textTertiary)
+        Draw.text(line.time, .digits(InboxLineMeasure.time), look.textTertiary)
     }
 
     /// How far in from its trailing edge its row's actions cover it while they show (``CoveredRow``): its words and place end

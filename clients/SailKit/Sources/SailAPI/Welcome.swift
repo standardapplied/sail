@@ -239,8 +239,8 @@ public struct Welcome: Equatable, Sendable {
     public static func primary(_ screen: Screen) -> String {
         switch screen {
         case .address: "Continue"
-        case .ticket: "Create Passkey"
-        case .back: "Sign In with Passkey"
+        case .ticket: "Create passkey"
+        case .back: "Sign in with passkey"
         }
     }
 
@@ -254,8 +254,8 @@ public struct Welcome: Equatable, Sendable {
     public var busyWord: String? {
         switch stage {
         case .connecting?: "Connecting"
-        case .creating?: "Creating Passkey"
-        case .signingAfterEnrolling?, .signingIn?: "Signing In"
+        case .creating?: "Creating passkey"
+        case .signingAfterEnrolling?, .signingIn?: "Signing in"
         case nil: nil
         }
     }
@@ -269,22 +269,17 @@ public struct Welcome: Equatable, Sendable {
         }
     }
 
-    /// The quiet line's link on `screen`, as its button is made with its words.
-    public static func link(_ screen: Screen) -> String {
-        switch screen {
-        case .address: "Open Terminals"
-        case .ticket: primary(.back)
-        case .back: "Enroll with a Ticket"
-        }
-    }
+    /// The quiet line's links, as their buttons are made with their words: the welcome's to this Mac's terminals, which need no
+    /// sign-in; Enroll's to sign in; and Welcome back's to enroll.
+    public static let terminalsLink = "Open Terminals", signInLink = primary(.back), enrollLink = "Enroll with a ticket"
 
-    /// The quiet line on `screen` on `device`; none under the address but on a device with shells
-    /// of its own, which is all that line offers.
+    /// The quiet line on `screen` on `device`; none under the address on a device with no shells of its own, which is all that
+    /// line offers there.
     public static func other(_ screen: Screen, on device: Device) -> Other? {
         switch screen {
-        case .address: device.hasLocalShells ? Other(before: "No control plane yet?", link: link(screen), after: "for shells on \(device.this).") : nil
-        case .ticket: Other(before: "Already enrolled?", link: link(screen), after: nil)
-        case .back: Other(before: "New on \(device.this)?", link: link(screen), after: nil)
+        case .address: device.hasLocalShells ? Other(before: "No control plane yet?", link: terminalsLink, after: "for shells on \(device.this).") : nil
+        case .ticket: Other(before: "Already enrolled?", link: signInLink, after: nil)
+        case .back: Other(before: "New on \(device.this)?", link: enrollLink, after: nil)
         }
     }
 

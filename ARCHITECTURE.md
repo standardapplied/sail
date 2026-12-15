@@ -5939,31 +5939,24 @@ no pairing is removed through the gateway as before, and no key file is touched.
 ## Native clients
 
 `clients/SailKit` is the Swift package the native apps share: portable, Foundation only, built and
-tested on Linux, macOS and iOS by the `Clients` workflow (`.github/workflows/clients.yml`). Its HTTP
+tested on Linux and macOS by the `Clients` workflow (`.github/workflows/clients.yml`). Its HTTP
 client (`SailAPI`), event stream (`SailEvents`) and frame codec (`SailTerminalWire`) read shapes the
 server's own tests write (`ClientGoldensTest`). Its terminal core is two targets: `SailVT`, the
 screen of one session, and `SailTerminal`, the session client, with the `sail-term-probe` CLI that
 drives them with no window.
 
-It builds for macOS, Linux and iOS 26 (device and simulator, arm64): the `SailKit on iOS` lane
-builds every target for a device and runs every portable suite, the exhaustive ones after the
-rest (`scripts/suites names` them), on the newest iPhone simulator (the VT fixtures prove the
-xcframework's simulator slice); it runs when the kit, the Clients workflow or `ci/changes` change
-(`ci/changes`' `kit`).
-What only a Mac does is left out of an iOS build whole, behind `#if LOCAL_HOST`, which
+What only a Mac does is left out of a build for any other platform whole, behind `#if LOCAL_HOST`, which
 `Package.swift` defines for macOS and Linux alone, the same as `os(macOS) || os(Linux)`: Linux
-keeps that code for the kit's tests, and a platform is named, never inferred from `!os(iOS)`, so
+keeps that code for the kit's tests, and a platform is named, never inferred from one it is not, so
 one added later is left out until it is. Behind it, whole files: this Mac's own terminal host and
 starting a process (`LocalHost.swift`, `Spawn.swift`, `HostTakeover.swift`), local workspaces and
 their words (`LocalWorkspaces`, `LocalDisk`, `LocalWords`; the `LocalWorkspace` value a workbench
-names its tabs by stays shared, and on iOS none is made), local files (`LocalFiles`), and the
-tests of each, with the exit tests (an iOS app starts no process); and the probe's `--local` mode,
+names its tabs by stays shared), local files (`LocalFiles`), and the
+tests of each, with the exit tests; and the probe's `--local` mode,
 its process whole (`LocalHostProcess.swift`) and, within files, its `Run.Host` case, its argument,
 its usage line and its branch. The libproc and Mach reads of other processes the benches make
 (`Mach`) are behind `#if os(macOS)`, libproc being macOS's alone.
-An iPhone has no shells of its own to start or folders to list. `Door.local`, `SessionListing` and
-`Socket`'s unix connect stay callable on iOS: nothing there can name a local host's address. The
-words that name the device ("this Mac", "Touch ID", "macOS", "System Settings", "another Mac")
+The words that name the device ("this Mac", "Touch ID", "macOS", "System Settings", "another Mac")
 come from one place, `Device` in `SailAPI`, which the app passes in (`.mac`, `.iPhone(.faceID)`,
 `.iPad(.touchID)`), as are key glyphs such as ⌘ (`Shortcut`, beside it). What only a Mac has is
 said only on a Mac: its terminals in the Workspaces page's unreachable card and the welcome's Open
@@ -6086,11 +6079,11 @@ the typing rules, pointer and wheel gestures, and the latency marks. `SailApp` h
 `SailLook` (JetBrains Mono 2.304 and Newsreader 500, vendored with their OFLs and pinned by
 checksum; it re-exports SailKit's `SailDesign`, the Sail look's tokens, type steps and spacing and
 what each control is in each state, pure Swift tested on Linux, with the makers of the title and
-label faces from those files where Core Text is, which the iOS app shares), `SailControls` (the controls every
+label faces from those files where Core Text is), `SailControls` (the controls every
 pane is drawn from, each a thin AppKit view over `SailDesign`'s tables; the drive's `kit` run shoots
 each in every state and look), `SailTerminalView` (the `NSView` over SailKit's `SailRenderer`: Metal and Core
 Text with no AppKit or UIKit, the terminal's four faces, the frame pacer and the display-link clock, built
-where Metal is, so both apps draw a screen with the same code and are held to the same goldens), `SailShell` (the app: window, rail, Workspaces with the welcome, Terminals and the account; who is signed in, the welcome's steps and what Workspaces asks of the control plane are SailKit's `AccountFlow`, `WelcomeFlow` and `WorkspacesDesk`, and the platform's passkeys and the Keychain its `SailAccount`, all shared with the iOS app), `SailTestPasskey` (a
+where Metal is, so both apps draw a screen with the same code and are held to the same goldens), `SailShell` (the app: window, rail, Workspaces with the welcome, Terminals and the account; who is signed in, the welcome's steps and what Workspaces asks of the control plane are SailKit's `AccountFlow`, `WelcomeFlow` and `WorkspacesDesk`, and the platform's passkeys and the Keychain its `SailAccount`), `SailTestPasskey` (a
 software passkey, never shipped), and two executables: `Sail`, shipped, and `SailDrive`, the drive
 harness, never shipped. `ci/bundle` assembles a `.app` from `swift build -c release` (the bundled
 `sail` in `Contents/Helpers`), `ci/sign` signs with the hardened runtime (Developer ID from a
@@ -6099,42 +6092,17 @@ keychain made for the run and deleted after it, the provisioning profile embedde
 `ci/notarize` notarizes and staples, `ci/drive` runs the drive scripts against two control planes it
 starts.
 
-The iOS app is `clients/SailPhone`, a SwiftPM package for iOS 26 over `../SailKit` and no Xcode
-project: `SailTouch` (the touch kit: `SailDesign`'s tokens as UIKit colours, Dynamic Type fonts by
-style name, and the one button, field, link, row, list, bar, tab bar and sheet, each at least 44 pt
-under a finger; and the conversation's parts: a person's message, the agent's text in blocks, a
-code block, a tool line, a quiet line, the working line and the transcript that follows its newest
-line; the state mark of a chat that needs the person, and `Raised`, the phone's one maker of a
-shadow; the banner; and `TerminalView`, a `CAMetalLayer` and a `CADisplayLink` over `SailRenderer`, which
-draws only in a window of an app in front and scrolls the history by the system's own scroll physics),
-`SailPhoneShell` (first run, a tab bar over Workspaces and Sessions, a workspace's page, a
-chat, a terminal and the account sheet: views alone, drawing what the kit's flows leave), and two executables:
-`SailPhone`, shipped, and `SailPhoneDrive`, the shell run in the simulator against the kit's
-recorded control plane and its chat server (`ChatDesk`), each scenario a checked step and each
-screen a frame in both looks. What a conversation decides is SailKit's, shared with the Mac app:
-which form a row takes and what a quiet line says (`SailChat` `ChatModel.Kind.form`,
+What a conversation decides is SailKit's: which form a row takes and what a quiet line says (`SailChat` `ChatModel.Kind.form`,
 `ChatWords.line`), what a composer, its mode control and a card's foot show and do
 (`SailChat` `ComposerBox`, `ModeControl`, `CardButton`, `ChatConversation.press`), inline Markdown as runs (`InlineText`), the reading column and the
 conversation's measures (`SailDesign` `ChatColumn`, `ConversationMeasure`), and every live session
 of a person as one list (`SailChat` `SessionsList`, asked by `SessionsDesk` through the same sweep
 the Mac app lands with), and a conversation's rows as heights (`SailChat` `ConversationHeights`,
 `ChatModel.Row.estimate`): each row measured once it was in sight and estimated before, where each
-stands, and the row the person reads, held in place while the rows above it are measured. Both
-apps keep views only for the rows near what is in sight over those heights (the Mac's
-`ConversationView`, the phone's `Transcript`, whose `RowViews` hands a view a row left behind to
-the next row of its form), so a chat of two thousand messages opens, streams and scrolls at the
-cost of a screen of them. A chat on the phone reads on from the last item it took when the app
-comes back in front, and rests while its screen is away (`ChatConversation.rest`: what it was
-sending still goes, and words not sent then are the conversation's to hand to the chat's draft,
-`onLeft`, since no screen is there to take them). Drafts are kept by chat in the device's defaults
-for the person signed in (`SailChat` `ChatDrafts`) and go at sign-out. Its chat box rides the keyboard's guide; a request that waits is a card, a
-row of the transcript like any other; the modes and the workspace's sessions open in the touch
-kit's picker sheet. The harness's own sign-in runs in a terminal, so until the phone has one a
-signed-out chat says to sign in from the Mac. `ci/bundle` lays the `.app` out by
-hand from what `xcodebuild` builds of the package, with the Mac app's fonts; `ci/drive` runs the
-drive on a booted simulator and brings its frames out. The Clients workflow's "SailPhone on iOS"
-lane builds for a device, tests the touch kit on the simulator, drives the app and uploads the
-frames. Nothing is signed yet: a device build is a later slice.
+stands, and the row the person reads, held in place while the rows above it are measured. The Mac's
+`ConversationView` keeps views only for the rows near what is in sight over those heights, so a chat of two thousand messages opens, streams and scrolls at the
+cost of a screen of them. Drafts are kept by chat in the device's defaults
+for the person signed in (`SailChat` `ChatDrafts`) and go at sign-out.
 
 - **V1. Output shows on the next frame.** Output that finds the view idle (its display link
   paused) is drawn at once and the link resumed, so an echo meets the next display refresh;
@@ -6212,8 +6180,7 @@ a `success` (a later `failure` overrides an earlier `success`) whose creator is 
 account (the workflow's `VM_PROOF_LOGIN`; anyone who can write to the repository can post a
 status of any context, so the context proves nothing) and whose description starts
 `kit ok; app suites ok; drive ` and holds ` 0 failed`. A proved pull request skips SailKit on
-macOS, the suites and the drive, and, once the description also holds `; ios ok`, SailKit on iOS
-and SailPhone on iOS. It still runs `host` and the shipped app, which bundles that `sail` and is
+macOS, the suites and the drive. It still runs `host` and the shipped app, which bundles that `sail` and is
 signed and notarized on GitHub's runner alone, SailKit on Linux, the rules and all of CI.
 `SailApp on macOS` then passes only when the suites and the drive were skipped and the other two
 succeeded, and names the proof on each skipped part's line. No status, a status that fails any of
@@ -6254,8 +6221,7 @@ GitHub scopes a cache a pull request saves to that pull request's own merge ref 
 pull request restore its base branch's, so no pull request can replace the binary another run
 takes, and the cache grows by one binary of about 28 MB per change of an input on main. Both
 cache steps run on GitHub's own Linux runner: a Blacksmith runner sends `actions/cache` to
-Blacksmith's store, which GitHub's runners do not read. Every other macOS job (SailKit on macOS, SailKit on iOS,
-SailPhone on iOS, and `SailApp on macOS`, which holds the signing and notarization secrets) runs on
+Blacksmith's store, which GitHub's runners do not read. Every other macOS job (SailKit on macOS and `SailApp on macOS`, which holds the signing and notarization secrets) runs on
 GitHub's `macos-15` runner. A release dispatched from a branch, not a tag, ships no app: the check
 refuses a version that is no tag's, and says so. The app's zip, and its artifact, is named for its
 attempt after the first (`Sail-<sha>-attemptN.zip`): a run's artifacts outlive their attempt, and
@@ -7488,8 +7454,7 @@ shards). The macOS Java unit suite runs in `.github/workflows/macos-units.yml` (
 `darwin-sail` on `macos-15`, `SailKit on macOS` (latency probes reported, not gating), `SailApp`
 unit suites, and a fast smoke drive (`first second third fourth fifth shots sessions channels`). Full drive
 (`workspaces` with `f-budgets`/`p-figures`, `kit`/`kit-rtl`) and `shipped` notarization run in
-`.github/workflows/nightly.yml` and at release; iOS lanes (`sailkit-ios`, `sailphone-ios`) are
-parked behind `include-ios: true`.
+`.github/workflows/nightly.yml` and at release.
 
 - **One entry point.** `ci/check` is what CI runs and what a contributor runs, so the two cannot
   drift; see CONTRIBUTING.

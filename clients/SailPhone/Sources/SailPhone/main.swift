@@ -1,3 +1,0 @@
-import SailPhoneShell
-
-PhoneApp.run()

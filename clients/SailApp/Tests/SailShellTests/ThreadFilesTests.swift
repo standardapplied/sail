@@ -36,7 +36,7 @@ import Testing
     /// What the app gives a thread's stage in a test: waits that never end, nothing slides, downloads in a folder of the test's.
     static var supply: FilesSupply {
         FilesSupply(
-            reconnectWait: RunnerTabTests.unending, dropWait: RunnerTabTests.unending, downloadsFolder: downloads.path, windowSeen: { _ in false },
+            reconnectWait: Support.unending, dropWait: Support.unending, downloadsFolder: downloads.path, windowSeen: { _ in false },
             showInFinder: { _ in }, defaults: UserDefaults(suiteName: "sail.thread-files") ?? .standard, home: NSHomeDirectory()
         )
     }
@@ -67,14 +67,14 @@ import Testing
             let client = SailClient(transport: bench.desk, token: "tok")
             bench.view.pane.machine = ThreadMachine(
                 signedIn: { who.handle.map { ($0, client) } }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts),
-                files: { Self.supply }, reconnectWait: RunnerTabTests.unending
+                files: { Self.supply }, reconnectWait: Support.unending
             )
         }
         holding(door)
         try ThreadComputerTests.press(bench, .files)
         answer(try await bench.asked(ticket), at: door)
         let files = try #require(bench.view.pane.files)
-        try #require(await RunnerTabTests.until(10) { files.stage?.panel?.list.numberOfRows == 1 }, "the tree never listed its root")
+        try #require(await Support.until(10) { files.stage?.panel?.list.numberOfRows == 1 }, "the tree never listed its root")
         return (bench, door, stream, files)
     }
 
@@ -83,8 +83,8 @@ import Testing
     }
 
     /// Files, opened on a running computer, say they connect while one ticket is asked of the thread alone, with no body; the
-    /// answer's place makes the tree, which takes the keys; closing the pane, switching it to Terminal and back, or opening it
-    /// again asks no other files ticket while the thread stays open, and the connection holds.
+    /// answer's place makes the tree, which takes the keys; closing their drawer, opening it again, or setting it aside for Terminal
+    /// and bringing it forward asks no other files ticket while the thread stays open, and the connection holds.
     @Test func filesAskOneTicketAndChoosingThemAgainAsksNothing() async throws {
         let (bench, door, _) = try await ThreadComputerTests.opened(width: ThreadComputerTests.wide)
         Self.holding(door)
@@ -92,7 +92,7 @@ import Testing
         let asked = try await bench.asked(Self.ticket), files = try #require(bench.view.pane.files)
         #expect(asked.request.body == nil && files.saidTitle == "Connecting to this thread’s computer on the runner" && files.stage == nil)
         Self.answer(asked, at: door)
-        #expect(await RunnerTabTests.until(10) { files.stage?.panel?.list.numberOfRows == 1 }, "the tree never listed its root")
+        #expect(await Support.until(10) { files.stage?.panel?.list.numberOfRows == 1 }, "the tree never listed its root")
         let panel = try #require(files.stage?.panel)
         #expect(panel.project == "acme" && panel.workspace == "try" && files.saidTitle == nil && !files.isHidden)
         #expect(bench.window.firstResponder === panel.list, "the keys went to \(String(describing: bench.window.firstResponder))")
@@ -113,7 +113,7 @@ import Testing
         let stage = try #require(files.stage), panel = try #require(stage.panel)
         #expect(panel.openFile(FileName(Self.readme)))
         let pane = try #require(stage.pane)
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable }, "the file never opened")
+        #expect(await Support.until(10) { pane.editor.isEditable }, "the file never opened")
         files.layoutSubtreeIfNeeded()
         #expect(!pane.isHidden && panel.isHidden && pane.covering && pane.frame == files.bounds && pane.header.showBehind.title == ThreadWords.showFiles)
         #expect(KeyHolder.isFirst(pane.keyView) || bench.window.firstResponder === pane.keyView)
@@ -123,7 +123,7 @@ import Testing
         #expect(panel.openFile(FileName(Self.readme)))
         #expect(stage.pane === pane && !pane.isHidden && panel.isHidden && pane.unsaved)
         pane.saveDocument(nil)
-        #expect(await RunnerTabTests.until(10) { door.file(Self.readme) == Array("Mine. # Tide\n".utf8) && !pane.unsaved }, "the save never landed")
+        #expect(await Support.until(10) { door.file(Self.readme) == Array("Mine. # Tide\n".utf8) && !pane.unsaved }, "the save never landed")
         pane.closePressed()
         #expect(stage.pane == nil && !panel.isHidden && bench.window.firstResponder === panel.list)
         #expect(Self.tickets(bench) == 1)
@@ -136,16 +136,16 @@ import Testing
         Self.holding(door)
         try await ThreadComputerTests.turn(bench, computer: ["kind": "workspace", "state": "stopped"])
         try ThreadComputerTests.press(bench, .files)
-        #expect(try bench.view.pane.stated == ThreadWords.computerStopped && ThreadComputerTests.offered(bench).title == ThreadWords.startComputer)
+        #expect(try ThreadComputerTests.stated(bench) == ThreadWords.computerStopped && ThreadComputerTests.offered(bench).title == ThreadWords.startComputer)
         #expect(bench.view.pane.files == nil && Self.tickets(bench) == 0)
         try ThreadComputerTests.offered(bench).performClick(nil)
         try await bench.asked(Self.start).answer(try Wire.answer("thread-computer-start", seq: 24))
-        await bench.until { bench.view.pane.stated == ThreadWords.startingComputer }
+        await bench.until { ThreadComputerTests.stated(bench) == ThreadWords.startingComputer }
         #expect(bench.view.pane.files == nil && Self.tickets(bench) == 0)
         stream.write(try ThreadComputerTests.changed("running", id: 25))
         Self.answer(try await bench.asked(Self.turnTicket), at: door)
         let files = try #require(bench.view.pane.files)
-        #expect(await RunnerTabTests.until(10) { files.stage?.panel?.list.numberOfRows == 1 }, "the tree never listed its root")
+        #expect(await Support.until(10) { files.stage?.panel?.list.numberOfRows == 1 }, "the tree never listed its root")
         #expect(bench.window.firstResponder === files.stage?.panel?.list && Self.tickets(bench) == 1)
     }
 
@@ -157,17 +157,17 @@ import Testing
         let stage = try #require(files.stage), panel = try #require(stage.panel)
         #expect(panel.openFile(FileName(Self.readme)))
         let pane = try #require(stage.pane)
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable }, "the file never opened")
+        #expect(await Support.until(10) { pane.editor.isEditable }, "the file never opened")
         pane.editor.insertText("Mine. ", replacementRange: NSRange(location: 0, length: 0))
         stream.write(try ThreadComputerTests.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
         door.endFiles(saying: "dock is stopped.", code: ErrorCode.workspaceStopped.rawValue)
-        #expect(await RunnerTabTests.until(10) { panel.phase == .stopped("dock is stopped.") }, "the connection says \(panel.phase)")
-        #expect(files.isHidden && bench.view.pane.stated == ThreadWords.computerStopped && stage.pane === pane && pane.unsaved)
+        #expect(await Support.until(10) { panel.phase == .stopped("dock is stopped.") }, "the connection says \(panel.phase)")
+        #expect(files.isHidden && ThreadComputerTests.stated(bench) == ThreadWords.computerStopped && stage.pane === pane && pane.unsaved)
         #expect(KeyHolder.isFirst(bench.view.pane.composer.field) || !(bench.window.firstResponder is NSView))
         stream.write(try ThreadComputerTests.told("running", since: "2026-11-27T11:05:00.000Z", id: 25))
         Self.answer(try await bench.asked(Self.ticket), at: door)
-        #expect(await RunnerTabTests.until(10) { panel.phase == .connected }, "the connection says \(panel.phase)")
+        #expect(await Support.until(10) { panel.phase == .connected }, "the connection says \(panel.phase)")
         #expect(!files.isHidden && stage.pane === pane && pane.unsaved && Self.tickets(bench) == 2)
     }
 
@@ -181,7 +181,7 @@ import Testing
         #expect(files.stage == nil && files.saidTitle == ThreadWords.filesRefused && files.said?.body.stringValue == "This thread's computer is stopped: start it to open its files.")
         try #require(files.said?.actions.first).performClick(nil)
         Self.answer(try await bench.asked(Self.ticket), at: door)
-        #expect(await RunnerTabTests.until(10) { files.stage != nil } && Self.tickets(bench) == 2)
+        #expect(await Support.until(10) { files.stage != nil } && Self.tickets(bench) == 2)
     }
 
     /// Each upload and each download asks one ticket of the thread; the Files' toasts say the jobs their drops hold.
@@ -193,11 +193,11 @@ import Testing
         defer { try? FileManager.default.removeItem(at: local) }
         panel.drop(files: [local.path], into: "")
         Self.answer(try await bench.asked(Self.ticket), at: door)
-        #expect(await RunnerTabTests.until(10) { door.file(Self.root + "/" + local.lastPathComponent) == Array("up".utf8) }, "the upload never landed")
+        #expect(await Support.until(10) { door.file(Self.root + "/" + local.lastPathComponent) == Array("up".utf8) }, "the upload never landed")
         try FileManager.default.createDirectory(at: Self.downloads, withIntermediateDirectories: true)
         panel.onDownload([FileName(Self.readme)])
         Self.answer(try await bench.asked(Self.ticket), at: door)
-        #expect(await RunnerTabTests.until(10) { FileManager.default.fileExists(atPath: Self.downloads.appendingPathComponent("README.md").path) }, "the download never came")
+        #expect(await Support.until(10) { FileManager.default.fileExists(atPath: Self.downloads.appendingPathComponent("README.md").path) }, "the download never came")
         let jobs = try #require(files.stage?.drops?.jobs)
         #expect(Self.tickets(bench) == 3 && files.toasts.items.map(\.id) == jobs.map(\.id))
     }
@@ -209,7 +209,7 @@ import Testing
         bench.view.threads.list.choose(ThreadPaneTests.turn)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
         #expect(bench.view.pane.files == nil && files.superview == nil && files.stage == nil)
-        #expect(await RunnerTabTests.until(10) { door.filesConnections == 0 }, "the connection outlived the thread")
+        #expect(await Support.until(10) { door.filesConnections == 0 }, "the connection outlived the thread")
     }
 
     /// An unsaved file holds the thread: choosing another asks first, and nothing changes until the question is answered.
@@ -218,7 +218,7 @@ import Testing
         let panel = try #require(files.stage?.panel)
         #expect(panel.openFile(FileName(Self.readme)))
         let pane = try #require(files.stage?.pane)
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable }, "the file never opened")
+        #expect(await Support.until(10) { pane.editor.isEditable }, "the file never opened")
         pane.editor.insertText("Mine. ", replacementRange: NSRange(location: 0, length: 0))
         let before = ThreadComputerTests.requests(bench).count
         bench.view.threads.list.choose(ThreadPaneTests.turn)
@@ -232,7 +232,7 @@ import Testing
         let (bench, _, stream, files) = try await Self.opened()
         stream.write(try Wire.frame("computer-changed-none", id: 24) { frame in (frame["thread_id"], frame["channel_id"]) = (ThreadPaneTests.asking, ThreadPaneTests.agents) })
         await bench.until { bench.store.thread?.computer.state == .known(.none) }
-        #expect(bench.view.pane.files == nil && files.stage == nil && bench.view.pane.stated == ThreadWords.noComputer)
+        #expect(bench.view.pane.files == nil && files.stage == nil && ThreadComputerTests.stated(bench) == ThreadWords.noComputer)
     }
 
     /// Paste in Terminal from the tree has nothing to paste into while the thread has no attached terminal.
@@ -248,7 +248,7 @@ import Testing
         let panel = try #require(files.stage?.panel)
         #expect(panel.openFile(FileName(Self.readme)))
         let pane = try #require(files.stage?.pane)
-        try #require(await RunnerTabTests.until(10) { pane.editor.isEditable }, "the file never opened")
+        try #require(await Support.until(10) { pane.editor.isEditable }, "the file never opened")
         pane.editor.insertText("Mine. ", replacementRange: NSRange(location: 0, length: 0))
         return (bench, door, stream, files, pane)
     }
@@ -265,16 +265,16 @@ import Testing
         return view.subviews.lazy.compactMap { button(title, in: $0) }.first
     }
 
-    /// Cancel on the question keeps the thread, its row chosen in the list, its file and its text, and puts back the part the
-    /// person had open: the question showed the file to ask about it.
+    /// Cancel on the question keeps the thread, its row chosen in the list, its file and its text, and puts back the drawers the
+    /// person had open: the question opened Files to ask about the file.
     @Test func cancelKeepsTheThreadItsRowAndThePart() async throws {
         let (bench, _, _, files, pane) = try await Self.unsaved()
         try ThreadComputerTests.close(bench)
         bench.view.threads.list.choose(ThreadPaneTests.turn)
-        #expect(bench.view.pane.part == .files && !files.isHidden, "the file asked about is not in sight")
+        #expect(bench.view.pane.front == .files && !files.isHidden, "the file asked about is not in sight")
         try Self.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.view.threads.list.chosen == ThreadPaneTests.asking }, "the list chose \(bench.view.threads.list.chosen ?? "nothing")")
-        #expect(bench.view.pane.part == .conversation && bench.view.pane.files === files && pane.unsaved && bench.store.openThread == ThreadPaneTests.asking)
+        #expect(await Support.until { bench.view.threads.list.chosen == ThreadPaneTests.asking }, "the list chose \(bench.view.threads.list.chosen ?? "nothing")")
+        #expect(bench.view.pane.front == nil && bench.view.pane.files === files && pane.unsaved && bench.store.openThread == ThreadPaneTests.asking)
     }
 
     /// Discard lets the thread go with its file, and the other thread opens.
@@ -303,21 +303,21 @@ import Testing
         #expect(bench.view.pane.files === files && files.stage === stage && stage?.pane === pane && pane.unsaved && !files.isHidden && Self.tickets(bench) == 1)
     }
 
-    /// Asked about with the computer stopped, the file shows in its part over what is said there, and the question offers Discard
-    /// or Cancel, saying why it cannot be saved; Cancel puts back the computer's word in the part's place, the file kept.
+    /// Asked about with the computer stopped, the file shows in its drawer over what is said there, and the question offers Discard
+    /// or Cancel, saying why it cannot be saved; Cancel puts back the computer's word in the drawer, the file kept.
     @Test func askedWhileTheComputerIsStoppedTheFileShowsAndCannotBeSaved() async throws {
         let (bench, _, stream, files, pane) = try await Self.unsaved()
         stream.write(try ThreadComputerTests.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
-        try #require(files.isHidden && bench.view.pane.stated == ThreadWords.computerStopped)
+        try #require(files.isHidden && ThreadComputerTests.stated(bench) == ThreadWords.computerStopped)
         bench.view.threads.list.choose(ThreadPaneTests.turn)
         let sheet = try #require(bench.window.attachedSheet, "no question was asked")
-        #expect(!files.isHiddenOrHasHiddenAncestor && bench.view.pane.stated == nil, "the file asked about is hidden behind \(bench.view.pane.stated ?? "nothing")")
+        #expect(!files.isHiddenOrHasHiddenAncestor && ThreadComputerTests.stated(bench) == nil, "the file asked about is hidden behind \(ThreadComputerTests.stated(bench) ?? "nothing")")
         #expect(Self.button("Save", in: sheet.contentView) == nil && Self.button("Discard", in: sheet.contentView) != nil, "Save was offered on a stopped computer")
         #expect(Self.says("They cannot be saved now. " + ThreadWords.unsaveableNotRunning, in: sheet.contentView))
         try Self.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
-        #expect(files.isHidden && bench.view.pane.stated == ThreadWords.computerStopped && pane.unsaved && bench.store.openThread == ThreadPaneTests.asking)
+        #expect(await Support.until { bench.window.attachedSheet == nil })
+        #expect(files.isHidden && ThreadComputerTests.stated(bench) == ThreadWords.computerStopped && pane.unsaved && bench.store.openThread == ThreadPaneTests.asking)
     }
 
     /// Asked about while their connection is down on a running computer, the file offers Discard or Cancel, saying it is not
@@ -326,30 +326,30 @@ import Testing
         let (bench, door, _, files, _) = try await Self.unsaved()
         let panel = try #require(files.stage?.panel)
         door.dropFiles()
-        #expect(await RunnerTabTests.until(10) { panel.phase != .connected }, "the connection never dropped")
+        #expect(await Support.until(10) { panel.phase != .connected }, "the connection never dropped")
         bench.view.threads.list.choose(ThreadPaneTests.turn)
         let sheet = try #require(bench.window.attachedSheet, "no question was asked")
         #expect(Self.button("Save", in: sheet.contentView) == nil && Self.says("They cannot be saved now. " + ThreadWords.unsaveableNotConnected, in: sheet.contentView))
         try Self.answer("Cancel", in: bench)
     }
 
-    /// Asked about while the Terminal is open and Sail no longer asks the server, the file shows in Files, and Cancel puts the
-    /// Terminal back, though the header's buttons are off.
+    /// Asked about while Terminal is in front of the Files and Sail no longer asks the server, the file shows in Files, brought
+    /// forward though the band's buttons are off, and Cancel puts Terminal back in front.
     @Test func cancelOfflinePutsTheTerminalBack() async throws {
         let (bench, _, _, files, pane) = try await Self.unsaved()
         try ThreadComputerTests.tab(bench, .terminal)
         _ = try await bench.asked(ThreadComputerTests.ticket)
         bench.store.stop()
-        try #require(bench.view.pane.header?.off != nil && bench.view.pane.part == .terminal)
+        try #require(bench.view.pane.actions.off != nil && bench.view.pane.front == .terminal)
         bench.view.threads.list.choose(ThreadPaneTests.turn)
-        #expect(bench.view.pane.part == .files && !files.isHiddenOrHasHiddenAncestor)
+        #expect(bench.view.pane.front == .files && !files.isHiddenOrHasHiddenAncestor)
         try Self.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
-        #expect(bench.view.pane.part == .terminal && files.isHidden && pane.unsaved, "Cancel left \(bench.view.pane.part) open")
+        #expect(await Support.until { bench.window.attachedSheet == nil })
+        #expect(bench.view.pane.front == .terminal && bench.view.pane.drawers == [.files, .terminal] && files.isHidden && pane.unsaved, "Cancel left \(bench.view.pane.drawers) open")
     }
 
-    /// Asked about while the Terminal is open on a computer that stopped, Cancel puts the Terminal back and starts nothing: the
-    /// part put back is no person's press.
+    /// Asked about while Terminal is in front on a computer that stopped, Cancel puts Terminal back in front and starts nothing:
+    /// the drawers put back are no person's press.
     @Test func cancelOnAStoppedComputerStartsNothing() async throws {
         let (bench, _, stream, _, pane) = try await Self.unsaved()
         try ThreadComputerTests.tab(bench, .terminal)
@@ -358,24 +358,24 @@ import Testing
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
         bench.view.threads.list.choose(ThreadPaneTests.turn)
         try Self.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
-        #expect(bench.view.pane.part == .terminal && pane.unsaved)
+        #expect(await Support.until { bench.window.attachedSheet == nil })
+        #expect(bench.view.pane.front == .terminal && pane.unsaved)
         #expect(bench.store.computerStarts[ThreadPaneTests.asking] == nil && !ThreadComputerTests.requests(bench).contains { $0.hasSuffix("/computer:start") }, "Cancel started the computer")
     }
 
-    /// Asked about while Sail no longer asks the server, the header's buttons off, the file still shows in its part, over what is
-    /// said there; Cancel puts back the part the person had.
+    /// Asked about while Sail no longer asks the server, the band's buttons off, the file still shows in its drawer, over what is
+    /// said there; Cancel puts back the drawers the person had: none.
     @Test func askedOfflineTheFileStillShows() async throws {
         let (bench, _, _, files, pane) = try await Self.unsaved()
         try ThreadComputerTests.close(bench)
         bench.store.stop()
-        try #require(bench.view.pane.header?.off != nil && bench.view.pane.part == .conversation)
+        try #require(bench.view.pane.actions.off != nil && bench.view.pane.drawers.isEmpty)
         bench.view.threads.list.choose(ThreadPaneTests.turn)
         _ = try #require(bench.window.attachedSheet, "no question was asked")
-        #expect(bench.view.pane.part == .files && !files.isHiddenOrHasHiddenAncestor, "the file asked about is hidden")
+        #expect(bench.view.pane.front == .files && !files.isHiddenOrHasHiddenAncestor, "the file asked about is hidden")
         try Self.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
-        #expect(bench.view.pane.part == .conversation && files.isHidden && pane.unsaved)
+        #expect(await Support.until { bench.window.attachedSheet == nil })
+        #expect(bench.view.pane.front == nil && files.isHidden && pane.unsaved)
     }
 
     /// Asked about from the board or the inbox, the thread's file shows in the channel's threads first, the place it was asked from
@@ -389,7 +389,7 @@ import Testing
         _ = try #require(bench.window.attachedSheet, "no question was asked")
         #expect(!bench.view.inboxChosen && bench.view.part == .threads && !files.isHiddenOrHasHiddenAncestor, "the file asked about is hidden")
         try Self.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
+        #expect(await Support.until { bench.window.attachedSheet == nil })
         #expect(bench.view.inboxChosen == inbox && bench.view.part == (inbox ? .threads : .board) && files.isHiddenOrHasHiddenAncestor && pane.unsaved)
         #expect(bench.store.openThread == ThreadPaneTests.asking)
     }
@@ -406,14 +406,14 @@ import Testing
         #expect(KeyHolder.isFirst(bench.view.pane.composer.field), "the keys kept for the tree are with \(String(describing: bench.window.firstResponder))")
         stream.write(try ThreadComputerTests.told("running", since: "2026-11-27T11:05:00.000Z", id: 24))
         Self.answer(try await bench.asked(Self.ticket), at: door)
-        #expect(await RunnerTabTests.until(10) { files.stage?.panel?.list.numberOfRows == 1 } && Self.tickets(bench) == 2)
+        #expect(await Support.until(10) { files.stage?.panel?.list.numberOfRows == 1 } && Self.tickets(bench) == 2)
     }
 
     /// Quitting with the thread's file unsaved asks first and answers AppKit's deferred terminate on both answers: no on Cancel; no,
     /// then a quit asked again, on Discard.
     @Test(arguments: ["Cancel", "Discard"])
     func quittingAsksAboutTheThreadsUnsavedFile(_ answer: String) async throws {
-        let shell = try WorkbenchLookTests.shell(.light)
+        let shell = try Support.shell(.light)
         shell.channels.isHidden = false
         let (bench, _, _, _, pane) = try await Self.unsaved(view: shell.channels)
         var replies: [Bool] = [], again = 0
@@ -421,7 +421,7 @@ import Testing
         shell.terminateAgain = { again += 1 }
         #expect(shell.applicationShouldTerminate(NSApp) == .terminateLater)
         try Self.answer(answer, in: bench)
-        #expect(await RunnerTabTests.until { replies == [false] && again == (answer == "Discard" ? 1 : 0) }, "replied \(replies), asked again \(again) times")
+        #expect(await Support.until { replies == [false] && again == (answer == "Discard" ? 1 : 0) }, "replied \(replies), asked again \(again) times")
         #expect((bench.view.pane.unsavedFile === pane) == (answer == "Cancel"))
     }
 
@@ -429,13 +429,13 @@ import Testing
     /// Discard lets it go and signs out.
     @Test func signingOutAsksAboutTheThreadsUnsavedFile() async throws {
         for (from, answer) in [("menu", "Cancel"), ("menu", "Discard"), ("account", "Cancel"), ("account", "Discard")] {
-            let shell = try WorkbenchLookTests.shell(.light)
+            let shell = try Support.shell(.light)
             shell.channels.isHidden = false
             let (bench, _, _, _, pane) = try await Self.unsaved(view: shell.channels)
             if from == "menu" { shell.signOut(nil) } else { shell.account.signOutHere(nil) }
             #expect(bench.window.attachedSheet != nil, "\(from): no question was asked")
             try Self.answer(answer, in: bench)
-            #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
+            #expect(await Support.until { bench.window.attachedSheet == nil })
             #expect((bench.view.pane.unsavedFile === pane) == (answer == "Cancel"), "\(from), \(answer)")
         }
     }
@@ -447,7 +447,7 @@ import Testing
         if from == "board" { bench.view.board.onOpen(ThreadPaneTests.turn) } else { bench.view.inbox.onOpen(ThreadPaneTests.agents, ThreadPaneTests.turn) }
         #expect(bench.view.pane.files === files && bench.store.openThread == ThreadPaneTests.asking)
         try Self.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
+        #expect(await Support.until { bench.window.attachedSheet == nil })
         #expect(bench.store.openThread == ThreadPaneTests.asking && pane.unsaved)
     }
 }

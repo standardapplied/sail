@@ -6,7 +6,6 @@ import SailRenderer
 import SailSurface
 import SailTerminal
 import SailTerminalView
-import SailWorkbench
 
 /// The terminal into a channel's template, its editor's alone, asked of the channel: the server says which session it attaches to
 /// or opens, and where. It asks a ticket only when its owner tells it to (``start()``), which its owner does for a person's press
@@ -108,7 +107,7 @@ package final class TemplateTerminal: NSView {
     /// `title` and `body` in the pane's place, with Try Again when `again`.
     private func say(_ title: String, body: String, again: Bool) {
         unsay()
-        let action = again ? [SailButton("Try Again", kind: .secondary, look: look, target: self, action: #selector(tryAgain))] : []
+        let action = again ? [SailButton(Said.tryAgain, kind: .secondary, look: look, target: self, action: #selector(tryAgain))] : []
         let made = EmptyState(icon: .terminal, title: title, body: body, actions: action, look: look, titleFont: titleFont)
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)

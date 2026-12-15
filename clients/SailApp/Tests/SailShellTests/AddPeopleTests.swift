@@ -74,8 +74,8 @@ import Testing
         try await bench.answerChannel()
         let members = try #require(bench.view.header?.members)
         let offered = MembersButton.items(members.members, adds: members.adds)
-        #expect(members.adds && offered.last == Picker.Item(MenuRow.Content("Add People", lead: .icon(.plus)), divided: true))
-        #expect(offered.dropLast() == MembersButton.items(members.members)[...] && MembersButton.items(members.members).allSatisfy { $0.row.title != "Add People" })
+        #expect(members.adds && offered.last == Picker.Item(MenuRow.Content("Add people", lead: .icon(.plus)), divided: true))
+        #expect(offered.dropLast() == MembersButton.items(members.members)[...] && MembersButton.items(members.members).allSatisfy { $0.row.title != "Add people" })
         bench.store.stop()
         #expect(!members.adds)
         members.onAddPeople()
@@ -140,7 +140,7 @@ import Testing
     @Test func aRefusalKeepsTheSheetAndThePersonAndIsSentAgainAsItWas() async throws {
         let (bench, asking, _) = try await Self.listed()
         asking.people.list.choose(Self.carol)
-        CreateProjectSheetTests.press(asking.sheet.confirm)
+        Support.press(asking.sheet.confirm)
         let first = try await bench.asked(Self.add)
         first.answer(try Self.refusal("Channel members must not exceed 1000 active members."))
         await bench.until { asking.facts.stage != .adding }
@@ -148,19 +148,19 @@ import Testing
         #expect(bench.window.attachedSheet === asking.sheet.window && asking.people.chosen == Self.carol)
         #expect(asking.sheet.said == Sheet.Said(error: "Channel members must not exceed 1000 active members.") && field.isEnabled && asking.sheet.confirm.isEnabled && asking.sheet.cancel.isEnabled)
         #expect(bench.view.header?.members.button.title == "2")
-        CreateProjectSheetTests.press(asking.sheet.confirm)
+        Support.press(asking.sheet.confirm)
         let again = try await bench.asked(Self.add)
         #expect(again.request.body == first.request.body && bench.store.pending.count == 1)
         again.answer(try Self.refusal("Channel members must not exceed 1000 active members."))
         await bench.until { asking.facts.stage != .adding }
         asking.people.list.choose(Self.amy)
         #expect(asking.sheet.said == Sheet.Said() && asking.facts.stage == .choosing)
-        CreateProjectSheetTests.press(asking.sheet.confirm)
+        Support.press(asking.sheet.confirm)
         let other = try await bench.asked(Self.add)
         #expect(try JSONSerialization.jsonObject(with: other.request.body ?? Data()) as? [String: String] == ["id": Self.amy] && bench.store.pending.map(\.text) == [Self.amy])
         other.answer(try Self.refusal("Channel not found."))
         await bench.until { asking.facts.stage != .adding }
-        CreateProjectSheetTests.press(asking.sheet.cancel)
+        Support.press(asking.sheet.cancel)
         #expect(bench.window.attachedSheet == nil && bench.view.addPeople == nil && bench.store.pending.isEmpty && bench.desk.asked.count == 0)
     }
 
@@ -170,7 +170,7 @@ import Testing
     @Test func anAddNotKnownLocksTheChoiceIsAskedAgainOnlyByAddAndLetGoByCancel() async throws {
         let (bench, asking, _) = try await Self.listed()
         asking.people.list.choose(Self.carol)
-        CreateProjectSheetTests.press(asking.sheet.confirm)
+        Support.press(asking.sheet.confirm)
         let first = try await bench.asked(Self.add)
         first.reply(.failure(.unreachable("gone")))
         await bench.until { asking.facts.stage != .adding }
@@ -178,16 +178,16 @@ import Testing
         #expect(asking.facts.stage == .unconfirmed && !field.isEnabled && !asking.people.list.isEnabled)
         #expect(asking.sheet.said == Sheet.Said(error: "Not known whether they were added.", remedy: "Add asks again.") && asking.sheet.confirm.isEnabled && asking.sheet.cancel.isEnabled)
         #expect(try Self.key(#selector(NSResponder.moveDown(_:)), in: asking) && asking.people.chosen == Self.carol, "the choice is locked")
-        CreateProjectSheetTests.press(asking.sheet.confirm)
+        Support.press(asking.sheet.confirm)
         let again = try await bench.asked(Self.add)
         #expect(again.request.body == first.request.body)
         again.answer(try Self.refusal("Channel members must not exceed 1000 active members."))
         await bench.until { asking.facts.stage != .adding }
         #expect(asking.sheet.said == Sheet.Said(error: "Channel members must not exceed 1000 active members.", remedy: "Not known whether an earlier try added them."))
-        CreateProjectSheetTests.press(asking.sheet.confirm)
+        Support.press(asking.sheet.confirm)
         try await bench.asked(Self.add).reply(.failure(.unexpected(route: Self.add, status: 502)))
         await bench.until { asking.facts.stage == .unconfirmed }
-        CreateProjectSheetTests.press(asking.sheet.cancel)
+        Support.press(asking.sheet.cancel)
         #expect(bench.window.attachedSheet == nil && bench.view.addPeople == nil && bench.store.pending.isEmpty)
         await Self.settled()
         #expect(bench.view.header?.members.button.title == "2" && bench.desk.asked.count == 0, "let go, it is never sent again")
@@ -197,7 +197,7 @@ import Testing
     @Test func anAddNotKnownEndsTheSheetOnceTheMembersHoldThePerson() async throws {
         let (bench, asking, stream) = try await Self.listed()
         asking.people.list.choose(Self.carol)
-        CreateProjectSheetTests.press(asking.sheet.confirm)
+        Support.press(asking.sheet.confirm)
         try await bench.asked(Self.add).reply(.failure(.unreachable("gone")))
         await bench.until { asking.facts.stage == .unconfirmed }
         stream.write(try Wire.frame("member-added", id: 4) { $0["object"] = ["channel_id": Wire.channel, "id": Self.carol, "kind": "person", "left": false, "name": "Carol"] })
@@ -211,7 +211,7 @@ import Testing
     @Test func withdrawnMidAddItLeavesNothingBehind() async throws {
         let (bench, asking, stream) = try await Self.listed()
         asking.people.list.choose(Self.carol)
-        CreateProjectSheetTests.press(asking.sheet.confirm)
+        Support.press(asking.sheet.confirm)
         let add = try await bench.asked(Self.add)
         stream.write(try Wire.frame("channel-removed", id: 4))
         await bench.until { bench.view.addPeople == nil }
@@ -226,9 +226,9 @@ import Testing
         read.reply(.failure(.unreachable("gone")))
         await bench.until { asking.facts.place != .reading }
         let state = try #require(asking.people.state)
-        #expect(state.title.stringValue == "Sail can’t list who can be added" && state.body.stringValue == "Sail could not reach the control plane: gone" && state.actions.map(\.title) == ["Try Again"])
+        #expect(state.title.stringValue == "Sail can’t list who can be added" && state.body.stringValue == "Sail could not reach the control plane: gone" && state.actions.map(\.title) == ["Try again"])
         #expect(!asking.sheet.confirm.isEnabled && asking.people.spinner.isHidden)
-        CreateProjectSheetTests.press(try #require(state.actions.first))
+        Support.press(try #require(state.actions.first))
         #expect(asking.facts.place == .reading && asking.people.state == nil)
         try await bench.asked(Self.candidates).answer(try Wire.answer("channel-candidates", seq: 1) { $0["candidates"] = Self.people })
         await bench.until { asking.facts.place == .rows }
@@ -248,14 +248,14 @@ import Testing
     @Test func nothingIsSentOnceTheStoreNoLongerAsks() async throws {
         let (bench, asking, _) = try await Self.listed()
         asking.people.list.choose(Self.carol)
-        CreateProjectSheetTests.press(asking.sheet.confirm)
+        Support.press(asking.sheet.confirm)
         _ = try await bench.asked(Self.add)
         bench.store.stop()
         #expect(asking.facts.stage == .choosing && !asking.sheet.confirm.isEnabled && asking.sheet.cancel.isEnabled && !asking.people.list.isEnabled)
         #expect(asking.sheet.said == Sheet.Said(help: "Signed out") && asking.sheet.field?.isEnabled == false)
-        CreateProjectSheetTests.press(asking.sheet.confirm)
+        Support.press(asking.sheet.confirm)
         #expect(try Self.key(#selector(NSResponder.insertNewline(_:)), in: asking))
-        CreateProjectSheetTests.press(asking.sheet.cancel)
+        Support.press(asking.sheet.cancel)
         #expect(bench.view.addPeople == nil && bench.window.attachedSheet == nil && bench.desk.asked.count == 0)
     }
 

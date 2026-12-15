@@ -3,10 +3,10 @@ import SailAPI
 import SailControls
 import SailLook
 
-/// The signed-out Workspaces card (section 1 of the first impressions page): a centred 380 pt
-/// column asking one question a screen (``Welcome``) with the app's version at the card's foot.
+/// The signed-out welcome, in the canvas beside the side panel: a centred 380 pt
+/// column asking one question a screen (``Welcome``) with the app's version at the page's foot.
 /// Welcome: Sail's still mark, the Newsreader title, the CONTROL PLANE field (holding the keys),
-/// Continue and a quiet line whose link opens Terminals. Enroll: the mark, the reached control plane
+/// Continue and a quiet line whose link opens Terminals, which need no sign-in. Enroll: the mark, the reached control plane
 /// as a chip with Change, the ENROLLMENT TICKET field and Create Passkey. Welcome back: the title by
 /// name, Sign In with Passkey, the chip centred under it. Under way, the primary says its "-ing"
 /// word with its spinner and never narrows, the field dims and takes no input (Continue's address
@@ -107,9 +107,9 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         create = SailButton(Welcome.primary(.ticket), kind: .primary, size: .large, icon: .fingerprint, look: look, target: nil, action: nil)
         signIn = SailButton(Welcome.primary(.back), kind: .primary, size: .large, icon: .fingerprint, look: look, target: nil, action: nil)
         note = TouchNote(look: look)
-        toTerminals = LinkButton(Welcome.link(.address), look: look, target: nil, action: nil)
-        toSignIn = LinkButton(Welcome.link(.ticket), look: look, target: nil, action: nil)
-        toEnroll = LinkButton(Welcome.link(.back), look: look, target: nil, action: nil)
+        toTerminals = LinkButton(Welcome.terminalsLink, look: look, target: nil, action: nil)
+        toSignIn = LinkButton(Welcome.signInLink, look: look, target: nil, action: nil)
+        toEnroll = LinkButton(Welcome.enrollLink, look: look, target: nil, action: nil)
         self.version = NSTextField(labelWithString: Welcome.version(version))
         super.init(frame: .zero)
         steps.onChange = { [weak self] claim in self?.render(claim: claim) }
@@ -613,7 +613,7 @@ final class TouchNote: NSView {
         self.look = look
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Look.Corner.panel
+        layer?.cornerRadius = Look.Corner.box
         layer?.borderWidth = Look.hairline
         let row = NSStackView(views: [icon, words])
         row.orientation = .horizontal

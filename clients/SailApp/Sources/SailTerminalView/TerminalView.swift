@@ -787,10 +787,3 @@ private final class DrawableFetch: @unchecked Sendable {
 public enum RefreshOutcome: Int, CaseIterable, Sendable {
     case noSession, hidden, askedForDrawable, noFrame, nothingChanged, drew, buffersInFlight, couldNotEncode
 }
-
-extension TerminalView: Marked {
-    /// The cursor, in the accent only where the keys go; elsewhere it is hollow ink.
-    package var drawnMarks: [Mark] {
-        holdsTheKeys ? [.accentLine] : []
-    }
-}

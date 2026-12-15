@@ -43,13 +43,12 @@ import Testing
         #expect(Welcome(plane: nil, person: nil, on: .iPad(.touchID)).lede == "Run Claude Code, Codex and your shells in workspaces that keep going. \(rest)")
     }
 
-    /// The welcome offers this machine's own shells only where there are some: a Mac's, never an
-    /// iPhone's or an iPad's, which say nothing under the address.
-    @Test func theWelcomeOffersLocalShellsOnlyOnAMac() {
-        #expect(Welcome(plane: nil, person: nil, on: .mac).other == Welcome.Other(before: "No control plane yet?", link: "Open Terminals", after: "for shells on this Mac."))
+    /// Only a Mac, which has shells of its own, says anything under the address: its way to this Mac's terminals.
+    @Test func theAddressHasAQuietLineOnAMacAlone() {
+        #expect(Welcome(plane: nil, person: nil, on: .mac).other == Welcome.Other(before: "No control plane yet?", link: Welcome.terminalsLink, after: "for shells on this Mac."))
         #expect(Welcome(plane: nil, person: nil, on: .iPhone(.faceID)).other == nil)
         #expect(Welcome(plane: nil, person: nil, on: .iPad(.touchID)).other == nil)
-        #expect(Welcome.link(.address) == "Open Terminals")
+        #expect(Welcome.signInLink == "Sign in with passkey" && Welcome.enrollLink == "Enroll with a ticket")
     }
 
     @Test func enrollingAndSigningInNameTheDeviceAndHowItUnlocks() throws {
@@ -59,7 +58,7 @@ import Testing
         enroll.began(.creating)
         #expect(enroll.note == Welcome.Note(created: false, words: "Confirm with Face ID to create your passkey."))
         var back = Welcome(plane: plane, person: RememberedSignIn(handle: "mara", name: "Mara Quill"), on: .iPad(.touchID))
-        #expect(back.other == Welcome.Other(before: "New on this iPad?", link: "Enroll with a Ticket", after: nil))
+        #expect(back.other == Welcome.Other(before: "New on this iPad?", link: "Enroll with a ticket", after: nil))
         back.began(.signingIn)
         #expect(back.note == Welcome.Note(created: false, words: "Confirm with Touch ID."))
         #expect(Account.passkeyLabel(on: .iPhone(.faceID)) == "Sail for iPhone" && Account.passkeyLabel(on: .mac) == "Sail for Mac")

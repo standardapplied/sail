@@ -7,54 +7,75 @@ import SailLook
 import SailSession
 import SailTerminalWire
 
-/// The thread a channel's list opened, in the third column of the Channels section: its header (``ThreadHeader``), its
-/// conversation (``ThreadConversation``) and the chat's own composer at its foot, as the store's ``ThreadScreen`` says them. Each is
-/// drawn again only for what touched it: the header for the thread, the conversation for its messages, the speaking line alone for
-/// the agent's words. Return sends while no turn of the agent's is open, and queues the reply after its step while one is (the
-/// composer's own Send or Queue says which); Stop stops the turn. What the person wrote is kept for each thread while the app runs.
-/// The thread is marked read to its newest message while it is shown, the window is key and that message is in sight, and again as
-/// newer ones come while that holds. The owner's Terminal and Files open in a pane beside the conversation, from the header's
-/// buttons or View ▸ Show Terminal and Show Files, which close it again, as its own header's Close does (``ThreadSideHeader``);
-/// its tabs switch between them, and after them it says the template version the computer was made from while a newer one is
-/// current, live as the thread is told it (``standing``). Where the thread is narrower than ``besideLeast`` the pane takes the conversation's place, and
-/// its header's Back closes it. Opening Terminal gives it the keys; closing the pane, or switching it to Files, gives them to the
-/// composer where they were held in the pane or by no view, and leaves them where they were elsewhere; nothing hidden holds them.
-/// Opening Files gives the keys to their tree, or the file in front of it (kept on no view until the first ticket is answered).
-/// Terminal is in the thread's computer (``ThreadTerminal``), asked of the thread
-/// alone, made the first time it is chosen and kept while the thread stays open, so choosing it again asks nothing; it ends when
-/// another thread or none is shown, the store is replaced or no longer asks, or the pane leaves its window. Files are the
-/// computer's files (``ThreadFiles``), asked of the thread alone the first time they show on a running computer and kept while the
-/// thread stays open, so choosing them again asks nothing: the tree, and a file opened from it over the tree, edited, saved and
-/// compared there; they end when another thread or none is shown, the store is replaced, the computer is gone, or the pane leaves its
-/// window, a file's unsaved text asking first wherever a person leaves it (``askToLeave(then:otherwise:)``) and kept where nothing
-/// can ask (``letGoFiles(gone:)``): shown only to its owner, over all of the pane, until saved or discarded. Terminal and Files say
-/// the computer in their place while it is not there to open (``ComputerSaid``): none yet, or failed, why, each offering Start
-/// Computer; being made or started; and stopped, offering Start Computer, in Files (a files ticket never starts it) and in a
-/// Terminal made before it stopped, whose reconnects wait for it to run, as Files' tickets do (``ComputerWatch``). So the header's buttons open them whatever the computer, and are off, saying why, only while Sail does not
-/// ask the server, when both say the connection's word in their place. A person's choice of Terminal on a stopped computer starts
-/// it, by its ticket where no terminal is made, else by a start, and a Terminal so opened stays through the start it begins; nothing
-/// else asks a ticket or a start of a stopped computer. The keys follow one rule: a person's gesture
-/// for the Terminal (choosing it on a computer a terminal comes from, Start Computer or Try Again pressed in it, Try Again or Open
-/// Again on it) gives it the keys where it shows, else gives them to no view, kept for it; a terminal coming into sight (made, or
-/// shown again as its computer runs) takes them only where no view holds them or they are already in it, never from a view the
-/// person gave them to (``ThreadTerminal/arrived()``); kept on no view for one that then does not come (its start refused, its
-/// computer failed), they go to the composer. With no thread it says to choose one; a thread let go while open says it is
-/// gone. New Thread writes a new thread here: an optional title over the composer, its
-/// first message in it. One that failed and made nothing is sent again as it was under the same client id, and with other words
-/// is another thread, under another. One on its way, or that may be the server's (``SessionStore/Outgoing/mayBeTaken``), keeps
-/// the words it was sent with, which cannot be changed, and Send asks again under the same client id, so no second thread is
-/// made. Words sent are no draft from then on: they are the attempt's, in the store. Left (another thread or channel, New Thread
-/// again, another sign-in), one on its way or that may be the server's is the store's to ask again
-/// (``SessionStore/discard(_:)``), and one that made nothing stays as it is; either keeps its row in the list, and choosing that
-/// row writes it here again, the person's to send (``SessionStore/attend(_:)``).
+/// The thread a channel's list opened, in the third column of the Channels section: its header line (``ThreadHeader``), its
+/// conversation (``ThreadConversation``) and the chat's own composer at its foot, as the store's ``ThreadScreen`` says them; its title
+/// is the band's place line's and its controls the band's trailing group (``ThreadActions``, ``bandButtons``). Each is drawn again
+/// only for what touched it: the header and the band's controls for the thread, the conversation for its messages, the speaking line
+/// alone for the agent's words. Return sends while no turn of the agent's is open, and queues the reply after its step while one is
+/// (the composer's own Send or Queue says which); Stop stops the turn. What the person wrote is kept for each thread while the app
+/// runs. The thread is marked read to its newest message while it is shown, the window is key and that message is in sight, and
+/// again as newer ones come while that holds.
+///
+/// The owner's Files and Terminal are drawers at the conversation's trailing side, closed until the person opens one: from the
+/// band's buttons or View ▸ Show Files and Show Terminal, which close a drawer that shows, as its own header's Close does
+/// (``DrawerHeader``), and bring forward one that is open but set aside. Both may be open: Files nearer the conversation, Terminal at
+/// the far edge, at single hairlines, each resized by the divider at its leading edge (``PaneDivider``) to a width this person keeps
+/// on this Mac; which are open is the thread's own for this launch, as the person left it, and opens with it again. Where the thread
+/// is too narrow the drawers shrink, then the one opened last stands beside the conversation alone, the other set aside while there
+/// is no room for it, then it stands in the conversation's place (``ThreadDrawers``), its header's Back closing every drawer. Each
+/// drawer's header says, after its name, the template version the computer was made from while a newer one is current, live as the
+/// thread is told it (``standing``). Terminal's Expand makes it take the whole canvas right of the side panel, over the channel's
+/// header, the threads, the conversation and Files (``expanded``): the same terminal, never a second connection; Collapse, the
+/// same button, or View ▸ Collapse Terminal puts everything back, the keys where they were; Escape is the terminal's. Leaving the
+/// thread, or closing Terminal, ends it.
+///
+/// The keys follow one rule: a person's gesture for a drawer (opening Terminal on a computer a terminal comes from, or Files on one
+/// that runs, Start computer or Try again pressed in it, Try again or Open Again on its terminal, Expand) gives it the keys where it
+/// shows (the terminal, or the Files' tree or the file in front of it), else gives them to no view, kept for it; a terminal or a
+/// tree coming into sight (made, or shown again as its computer runs) takes them only where no view holds them or they are already
+/// in it, never from a view the person gave them to (``ThreadTerminal/arrived()``, ``ThreadFiles/arrived()``); kept on no view for
+/// one that then does not come (its start refused, its computer failed), they go to the composer. Closing a drawer, or one going out
+/// of sight (set aside, said in its place), gives the keys it held, or that no view held, to the composer, or where the composer does
+/// not show to the drawer in its place, which holds them for the composer until the conversation shows again; elsewhere they stay. A drawer taking the conversation's place as the thread narrows takes the
+/// keys the composer held, which go back to it as the conversation shows again where nothing else took them meanwhile. Nothing
+/// hidden holds them.
+///
+/// Terminal is in the thread's computer (``ThreadTerminal``), asked of the thread alone, made the first time its drawer shows on a
+/// running computer (or a stopped one the person opened it on, which its ticket starts) and kept while the thread stays open, so
+/// opening it again asks nothing; it ends when another thread or none is shown, the store is replaced or no longer asks, the
+/// computer is none or failed, or the pane leaves its window. Files are the computer's files (``ThreadFiles``), asked of the thread
+/// alone the first time their drawer shows on a running computer and kept while the thread stays open, so opening them again asks
+/// nothing: the tree, and a file opened from it over the tree, edited, saved and compared there; they end when another thread or
+/// none is shown, the store is replaced, the computer is gone, or the pane leaves its window, a file's unsaved text asking first
+/// wherever a person leaves it (``askToLeave(then:otherwise:)``) and kept where nothing can ask (``letGoFiles(gone:)``): shown only to
+/// its owner, over all of the pane, until saved or discarded. Closing either drawer leaves them as they are. Each drawer says the
+/// computer in its place while it is not there to open (``ComputerSaid``): none yet, or failed, why, each offering Start computer;
+/// being made or started; and stopped, offering Start computer, in Files (a files ticket never starts it) and in a Terminal made
+/// before it stopped, whose reconnects wait for it to run, as Files' tickets do (``ComputerWatch``). So the band's buttons open them
+/// whatever the computer, and are off, saying why, only while Sail does not ask the server, when both drawers say the connection's
+/// word in their place. A person's opening of Terminal on a stopped computer starts it, by its ticket where no terminal is made,
+/// else by a start, and a Terminal so opened stays through the start it begins; nothing else asks a ticket or a start of a stopped
+/// computer.
+///
+/// With no thread it says to choose one; a thread let go while open says it is gone. New Thread writes a new thread here: an
+/// optional title over the composer, its first message in it. One that failed and made nothing is sent again as it was under the
+/// same client id, and with other words is another thread, under another. One on its way, or that may be the server's
+/// (``SessionStore/Outgoing/mayBeTaken``), keeps the words it was sent with, which cannot be changed, and Send asks again under the
+/// same client id, so no second thread is made. Words sent are no draft from then on: they are the attempt's, in the store. Left
+/// (another thread or channel, New Thread again, another sign-in), one on its way or that may be the server's is the store's to ask
+/// again (``SessionStore/discard(_:)``), and one that made nothing stays as it is; either keeps its row in the list, and choosing that
+/// row writes it here again, naming whom it was sent naming, the person's to send (``SessionStore/attend(_:)``).
 /// While the thread is not ``SessionStore/writable`` (its read has not answered, or the store no longer asks the server) nothing is
 /// sent from it and it is not marked read: the composer keeps what is typed with Send and Stop off, and an ask's card takes no
 /// press; once the store no longer asks, New Thread sends nothing either. A thread whose read failed while its rows are held says
-/// so in a banner over them, with Try Again where asking again may mend it. Its header says the thread's task (``ThreadTask``): its
-/// stage and claimant in words, and on ⋯ what the person may do with it (``TaskOffer``) as its own fields allow, Add to Board off
-/// the board; a write of it is in flight on ⋯, offering nothing until it is answered, and its
-/// failure is said in a banner under the header as a new thread's row says one: refused, in the server's words with Discard; or not
-/// known, with Ask Again. A store made again for another person lets go of what this one wrote.
+/// so in a banner over them, with Try again where asking again may mend it. Its header line says what it is doing: its agent's
+/// state, its task's stage and claimant, and its agent; the band's ⋯ offers what the person may do with its task (``TaskOffer``) as
+/// its own fields allow, Add to Board off the board, in flight, offering nothing, while a write of it is under way; and, to its owner,
+/// Stop computer while it runs and Delete computer while it is stopped, each off and saying so while it is under way. Delete computer
+/// asks first in a sheet over what Sail finds the computer would lose (``DeleteComputerSheet``), its look let go however the sheet
+/// ends; a delete refused because what it holds changed asks again over the new look. A write of the task, a stop or a delete that
+/// failed is said in a banner under the header line, as a new thread's row says one: refused, in the server's words with Discard; or
+/// not known, with Ask again. A store made again for another person lets go of what this one wrote and of the drawers it had open.
 @MainActor
 package final class ThreadPane: NSView {
     /// How many times its header was made or told its state, and its screen derived whole from the store.
@@ -71,14 +92,10 @@ package final class ThreadPane: NSView {
         case composing(channel: String, sent: ClientID?)
     }
 
-    /// The least it is ever laid in: the conversation's least, in which its owner's header leaves nothing overlapping
-    /// (``ThreadHeader/least``).
-    package static let least = 360.0
-    /// The least the pane beside the conversation is, a terminal's useful width, and the most it grows to, half the thread up to it.
-    package static let sideLeast = 360.0, sideMost = 480.0
-    /// The least it shows Terminal or Files beside the conversation, each at its least; narrower, they take the conversation's
-    /// place.
-    package static let besideLeast = least + sideLeast
+    /// The least it is ever laid in: the conversation's least.
+    package static let least = ThreadDrawers.conversationLeast
+    /// The defaults keys each drawer's width is remembered under.
+    static let remembered: [ThreadPart: String] = [.files: "thread.files.width", .terminal: "thread.terminal.width"]
 
     /// The store of the person signed in; another lets go of what was drawn from this one.
     var store: SessionStore? {
@@ -89,6 +106,7 @@ package final class ThreadPane: NSView {
             endComputer()
             letGoFiles()
             showKept()
+            withdrawDelete()
         }
     }
     /// What the owner's Terminal is made with; nil, none is.
@@ -101,8 +119,8 @@ package final class ThreadPane: NSView {
     var files: ThreadFiles?
     /// The Files kept past their thread with unsaved text (``letGoFiles(gone:)``).
     var kept: KeptFiles?
-    /// The Files' file is being asked about: they show in their part whatever would be said in its place, and their part opens
-    /// while the header's buttons are off.
+    /// The Files' file is being asked about: they show in their drawer whatever would be said in its place, and their drawer opens
+    /// while the band's buttons are off.
     private(set) var revealing = false
     /// The folder each workspace's tree was rooted at, by its key, while the app runs.
     var filesRoots: [String: FileName] = [:]
@@ -112,6 +130,12 @@ package final class ThreadPane: NSView {
     var look: Look {
         didSet { relook() }
     }
+    /// The band's controls changed what they offer outside a change of the store's: what holds the pane shows the band again.
+    var onActions: @MainActor () -> Void = {}
+    /// Terminal took the whole canvas, or gave it back: what holds the pane lays it again.
+    var onExpanded: @MainActor () -> Void = {}
+    /// Whether the person asked for less motion, which a drawer opening follows; a test gives one of its own.
+    var motion = Motion.shared
 
     package private(set) var showing = Showing.none {
         didSet {
@@ -124,42 +148,94 @@ package final class ThreadPane: NSView {
     private(set) var composer: ComposerView
     /// A new thread's title, while one is written.
     package let title: SailTextField
-    /// What the pane says in place of a thread: choose one, gone, or its computer; and its title.
+    /// What the pane says in place of a thread: choose one, gone, or its read failed; and its title.
     package private(set) var state: EmptyState?
     package private(set) var stated: String?
-    /// The part open in the pane beside the conversation, Terminal or Files; the conversation while none is.
-    package private(set) var part = ThreadPart.conversation
-    /// The header of the pane beside the conversation, while one is open.
-    package private(set) var sideHeader: ThreadSideHeader?
+    /// The drawers open, in the order the person opened them, the newest last; none while only the conversation is.
+    package private(set) var drawers: [ThreadPart] = []
+    /// The drawers each thread had open as the person left it, by thread, for this launch.
+    private var opened: [String: [ThreadPart]] = [:]
+    /// The width each drawer was dragged to, as remembered.
+    private var chosen: [ThreadPart: Double]
+    /// Terminal takes the whole canvas.
+    package private(set) var expanded = false
+    /// What held the keys as Terminal took the whole canvas, which they go back to as it gives it back.
+    private weak var keysBeforeExpanding: NSView?
+    /// Each drawer's header and the divider at its leading edge.
+    package let drawerHeaders: [ThreadPart: DrawerHeader]
+    package let dividers: [ThreadPart: PaneDivider]
+    /// What each open drawer says in its place, and its title.
+    private var drawerSaid: [ThreadPart: (said: DrawerSaid, view: EmptyState)] = [:]
+    /// The thread's controls in the band.
+    package let actions: ThreadActions
     package private(set) var draws = Draws()
     /// What the person wrote and did not send, by thread; a new thread's by its channel.
     package private(set) var drafts: [String: String] = [:]
+    /// Whom each draft's picks from the `@` list name, kept as ``drafts`` are.
+    private(set) var mentioned: [String: [Mentions.Pick]] = [:]
+    /// The composer's agent chip and `@` list.
+    let agents: ComposerAgents
     /// Whose words ``drafts`` are: the person of the store they were written under.
     private var writer: String?
     /// Why the thread's read failed while its rows are held, over them.
     package private(set) var banner: Banner?
     private var warned: SailError?
-    /// What became of a write of the thread's task that failed, under the header.
+    /// What became of a write of the thread's task, or a stop or delete of its computer, that failed, under the header line.
     package private(set) var taskNote: Banner?
-    private var noted: WriteOutcome?
+    private var noted: Noted?
+    /// Delete computer's sheet while it is up: whose thread, and the sheet.
+    package private(set) var deleting: (thread: String, asked: DeleteComputerSheet)?
+    /// The thread whose computer's delete was confirmed while the store no longer asked the server, which sent nothing: said under
+    /// the header line until Discard, or until the store asks again.
+    private var unsent: String?
     /// The composer was made in a look before the one shown, while it was hidden.
     private var composerStale = false
     private(set) var screen: ThreadScreen?
     let mono: LabelFont
     let titleFont: TitleFont
 
-    init(look: Look, mono: LabelFont, titleFont: TitleFont) {
+    init(look: Look, mono: LabelFont, titleFont: TitleFont, defaults: UserDefaults) {
         self.look = look
         self.mono = mono
         self.titleFont = titleFont
         conversation = ThreadConversation(look: look, mono: mono)
         composer = ComposerView(ink: ChatInk(look: look, mono: mono))
+        agents = ComposerAgents(look: look, mono: mono, memory: AgentMemory(defaults: defaults))
         title = SailTextField(label: nil, placeholder: ThreadWords.title, look: look, mono: mono)
+        actions = ThreadActions(look: look, mono: mono)
+        var headers: [ThreadPart: DrawerHeader] = [:], dividers: [ThreadPart: PaneDivider] = [:], chosen: [ThreadPart: Double] = [:]
+        for part in ThreadDrawers.order {
+            guard let span = part.drawer, let key = Self.remembered[part] else { continue }
+            let remembered = RememberedWidth(key: key, span: span, defaults: defaults)
+            headers[part] = DrawerHeader(part, look: look)
+            dividers[part] = PaneDivider(remembered, edge: .leading, label: ThreadWords.width(of: part.said), look: look)
+            chosen[part] = remembered.width
+        }
+        drawerHeaders = headers
+        self.dividers = dividers
+        self.chosen = chosen
         super.init(frame: .zero)
         for view: NSView in [conversation, composer, title] {
             addSubview(view)
         }
+        for part in ThreadDrawers.order {
+            guard let header = headers[part], let divider = dividers[part] else { continue }
+            header.isHidden = true
+            divider.isHidden = true
+            header.onClose = { [weak self] in self?.closeFromHeader(part) }
+            header.onExpand = { [weak self] in self?.toggleExpanded() }
+            divider.width = { [weak self] in self?.laid.span(of: part)?.width ?? 0 }
+            divider.onResize = { [weak self] width in self?.resize(part, to: width) }
+            addSubview(header)
+            addSubview(divider)
+        }
         wire()
+        actions.onOpen = { [weak self] part in _ = self?.toggle(part) }
+        actions.onTask = { [weak self] offer in
+            guard let self, case let .thread(id) = showing else { return }
+            store?.act(offer, on: id)
+        }
+        actions.onComputer = { [weak self] offer in self?.chose(offer) }
         conversation.onSteps = { [weak self] id in self?.store?.toggle(steps: id) }
         conversation.onAnswer = { [weak self] id, answer in self?.store?.answer(ask: id, with: answer) }
         conversation.onTryAgain = { [weak self] id in self?.store?.retry(id) }
@@ -184,6 +260,11 @@ package final class ThreadPane: NSView {
             guard let self, let key = draftKey, attempt == nil else { return }
             drafts[key] = text
         }
+        agents.attach(composer, look: look)
+        agents.onPicks = { [weak self] picks in
+            guard let self, let key = draftKey, attempt == nil else { return }
+            mentioned[key] = picks
+        }
     }
 
     /// The key the composer's words are kept under now.
@@ -195,14 +276,11 @@ package final class ThreadPane: NSView {
         }
     }
 
-    /// What a change of the store's touched, drawn again: the header for the thread, the conversation for its messages and for the
-    /// connection (whether an ask can be answered), the speaking line alone for the agent's words.
+    /// What a change of the store's touched, drawn again: the header and the band's controls for the thread, the conversation for its
+    /// messages and for the connection (whether an ask can be answered), the speaking line alone for the agent's words.
     func changed(_ changed: SessionStore.Changed) {
         if keysKept, KeyHolder.of(window?.firstResponder) is NSView { keysKept = false }
-        if let person = store?.me?.person.id, person != writer {
-            if writer != nil { drafts = [:] }
-            writer = person
-        }
+        takeWriter()
         closeKeptOfAnother()
         if case .composing = showing { return composed() }
         if changed == .spoken, let store, case let .thread(id) = showing, store.openThread == id { return conversation.speak(store.speakingLine()) }
@@ -213,32 +291,45 @@ package final class ThreadPane: NSView {
         }
         let fresh = showing != .thread(screen.id)
         if fresh { open(screen.id) }
+        self.screen = screen
         if fresh || !changed.isDisjoint(with: [.thread, .board, .connection]) { drawHeader(screen) }
         if fresh || !changed.isDisjoint(with: [.messages, .connection]) {
             conversation.show(screen.lines)
         } else if changed.contains(.spoken) {
             conversation.speak(store.speakingLine())
         }
-        if fresh || !changed.isDisjoint(with: [.thread, .messages, .connection]) { offer(screen) }
-        self.screen = screen
-        sideHeader?.standing = standing
-        showComputer()
-        showFiles()
-        say(screen.head == nil ? screen.failed.map { .failed($0) } : partSaid)
+        if fresh || !changed.isDisjoint(with: [.threads, .thread, .messages, .connection]) { offer(screen) }
+        for header in drawerHeaders.values {
+            header.standing = standing
+        }
+        refreshDrawers()
+        say(screen.head == nil ? screen.failed.map { .failed($0) } : nil)
         warn(screen.head == nil || !conversationShows ? nil : screen.failed)
         settleKeys()
         markRead()
     }
 
-    /// Thread `id` shown in place of what was: its draft in the composer, nothing beside the conversation.
+    /// What is written here is the person's signed in now: what another wrote (their drafts, the picks in them, the drawers they had
+    /// open) let go before anything of it is shown, as a change is drawn or a new thread is written.
+    private func takeWriter() {
+        guard let person = store?.me?.person.id, person != writer else { return }
+        if writer != nil { (drafts, mentioned, opened) = ([:], [:], [:]) }
+        writer = person
+    }
+
+    /// Thread `id` shown in place of what was: its draft in the composer, no drawer and nothing in the band until its header is read,
+    /// when the drawers it had open this launch open again.
     private func open(_ id: String) {
         showing = .thread(id)
         closeSide()
+        forgetActions()
         if files?.thread != id { letGoFiles() }
         header?.removeFromSuperview()
         header = nil
+        agents.restore(mentioned[id] ?? [])
         composer.text = drafts[id] ?? ""
         needsLayout = true
+        withdrawDelete()
     }
 
     /// No thread: the pane says to choose one, or that the one open is gone.
@@ -247,6 +338,7 @@ package final class ThreadPane: NSView {
         let was = showing
         showing = gone ? .gone : .none
         closeSide()
+        forgetActions()
         endComputer()
         letGoFiles(gone: gone && was != .none)
         header?.removeFromSuperview()
@@ -257,39 +349,62 @@ package final class ThreadPane: NSView {
         warn(nil)
         note(nil)
         say(gone ? .gone : .choose)
+        withdrawDelete()
     }
 
+    /// The header line and the band's controls for the thread read: the header made again for other facts, its drawers then opened as
+    /// the thread had them this launch, the person offered only theirs.
     private func drawHeader(_ screen: ThreadScreen) {
         guard let facts = screen.head else { return }
         draws.header += 1
         if header?.facts != facts {
+            let reopens = header == nil
             header?.removeFromSuperview()
             let made = ThreadHeader(facts, look: look, mono: mono)
-            made.onOpen = { [weak self] part in _ = self?.toggle(part) }
-            made.onTask = { [weak self] offer in
-                guard let self, case let .thread(id) = showing else { return }
-                store?.act(offer, on: id)
-            }
-            made.open = part == .conversation ? nil : part
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            addSubview(made)
+            addSubview(made, positioned: .below, relativeTo: drawerHeaders[.files])
             header = made
             needsLayout = true
+            let offered = (reopens ? opened[screen.id] ?? [] : drawers).filter(facts.drawers.contains)
+            if offered != drawers { setDrawers(offered) }
         }
         let thread = store?.thread.flatMap { $0.id == screen.id ? $0 : nil }
         let stage = thread?.task.flatMap { if case let .known(stage) = $0.stage { stage } else { nil } }
+        let task = task(screen.id)
         header?.status = Status(screen.state, stage: stage)
-        header?.off = store?.asks != true ? .notConnected(store.flatMap { ChannelConnection($0.connection).said }) : nil
-        header?.task = task(screen.id)
-        if part != .conversation, header?.facts.beside.contains(part) != true { choose(.conversation) }
-        note(store?.outcome(ofTask: screen.id).flatMap(WriteOutcome.init))
+        header?.said = [Status(screen.state, stage: nil)?.said, task?.words, agent(of: thread)].compactMap(\.self).joined(separator: " · ")
+        actions.drawers = facts.drawers
+        actions.off = partsOff
+        actions.task = task
+        actions.computer = computerItems(screen)
+        note(noted(screen.id))
+        showLook()
     }
 
-    /// Thread `id`'s task as its header says it to the person, once the thread is read: the stage and claimant of its task while it
-    /// is on the board in a stage the app knows; what they may do with it while the store asks the server, and a write of it under
-    /// way. It offers exactly what the task's own fields allow: whether the tasks it waits for are done, and whether another waits
-    /// for it, only the board knows, so Claim, Drop and Take Off the Board are offered here and the server's words refuse them where
-    /// those say no (the board's card, which knows, withholds them).
+    /// The band's controls say nothing of the thread shown before.
+    private func forgetActions() {
+        actions.drawers = []
+        actions.task = nil
+        actions.computer = []
+    }
+
+    /// The thread's agent as its header line says it: "Claude, for Ada"; nil where it has none.
+    private func agent(of thread: ChannelThread?) -> String? {
+        guard let store, let thread, let agent = thread.agent else { return nil }
+        let named = { (id: String) in store.name(of: id, in: thread.channelID) ?? SessionStore.someone }
+        return ChannelWords.agent(named(agent.id), for: named(agent.forPerson))
+    }
+
+    /// Why Files and Terminal cannot be opened now: Sail no longer asks the server.
+    private var partsOff: ThreadPartsOff? {
+        store?.asks != true ? .notConnected(store.flatMap { ChannelConnection($0.connection).said }) : nil
+    }
+
+    /// Thread `id`'s task as the band's ⋯ and the header line say it to the person, once the thread is read: the stage and claimant
+    /// of its task while it is on the board in a stage the app knows; what they may do with it while the store asks the server, and
+    /// a write of it under way. It offers exactly what the task's own fields allow: whether the tasks it waits for are done, and
+    /// whether another waits for it, only the board knows, so Claim, Drop and Take Off the Board are offered here and the server's
+    /// words refuse them where those say no (the board's card, which knows, withholds them).
     private func task(_ id: String) -> ThreadTask? {
         guard let store, let thread = store.thread, thread.id == id, let me = store.me?.person.id else { return nil }
         let said = thread.task.flatMap { task -> String? in
@@ -300,30 +415,133 @@ package final class ThreadPane: NSView {
         return ThreadTask(said: said, offers: offers, busy: store.busy(task: id))
     }
 
+    /// What the thread's owner may do with its computer from ⋯ (V8 rule 16, ``ComputerItem/offered(running:stopped:ending:free:)``):
+    /// Stop while it runs and Delete while it is stopped, while the person may write in the thread and no start of it is on its way;
+    /// a stop or delete under way, off, until the thread is told its computer after it. None for anyone else, whom the screen tells
+    /// no computer.
+    private func computerItems(_ screen: ThreadScreen) -> [ComputerItem] {
+        guard let store, let held = screen.computer else { return [] }
+        let ending: ComputerOffer? = store.outcome(ofComputerEnd: screen.id) == .underWay ? store.computerEnds[screen.id].map { $0.verb == .stop ? .stop : .delete } : nil
+        return ComputerItem.offered(running: held.state == .running, stopped: held.state == .stopped, ending: ending, free: store.writable && held.start != .underWay)
+    }
+
+    /// The owner chose `offer` of the thread's computer: a stop is sent at once, losing nothing; a delete is asked first, over what
+    /// Sail finds the computer holds.
+    private func chose(_ offer: ComputerOffer) {
+        guard case let .thread(id) = showing, let store else { return }
+        switch offer {
+        case .stop: store.stopComputer(thread: id)
+        case .delete: askToDelete(id)
+        }
+    }
+
+    /// Delete computer's sheet on the window over the look at what thread `id`'s computer holds, which it asks: Delete computer sends
+    /// the delete with that look's word; Look again, where the look failed, asks another; Cancel, the default, deletes nothing. The
+    /// look is let go however the sheet ends, by the store that asked it: a delete lets it go as it is sent, and one the store did not
+    /// send, as it no longer asks the server, lets it go here and is said under the header line in the connection's word. Withdrawn
+    /// (``withdrawDelete()``), the sheet tells the store nothing: the store lets the look go as its thread is no longer the open one,
+    /// so no change of the store's is drawn while the pane is let go.
+    private func askToDelete(_ id: String) {
+        guard deleting == nil, let window, let store else { return }
+        let asked = DeleteComputerSheet(look: look, titleFont: titleFont, mono: mono)
+        asked.onLookAgain = { [weak store] in store?.lookAtComputer(thread: id) }
+        deleting = (id, asked)
+        store.lookAtComputer(thread: id)
+        showLook()
+        asked.sheet.ask(on: window) { [weak self, weak store] confirmed in
+            guard let self, deleting?.asked === asked else { return }
+            deleting = nil
+            guard let store else { return }
+            guard confirmed, let confirm = asked.confirms else { return store.endLook() }
+            store.deleteComputer(thread: id, confirm: confirm)
+            guard store.computerEnds[id] == nil else { return }
+            store.endLook()
+            unsent = id
+            note(noted(id))
+        }
+    }
+
+    /// Look again on a delete refused because what the computer holds changed since its owner looked: the refusal let go, and the
+    /// sheet asked again over a new look.
+    @objc private func lookAgain() {
+        guard case let .thread(id) = showing else { return }
+        store?.discard(computerEnd: id)
+        askToDelete(id)
+    }
+
+    /// The sheet says the look as the store holds it now; while the store no longer asks the server (a look whose failure ended it
+    /// among them), the connection's word in its place, Delete computer off.
+    private func showLook() {
+        guard let deleting, let store else { return }
+        if let word = store.closed {
+            let facts = DeleteLook.failed(word + ".")
+            if facts != deleting.asked.facts { deleting.asked.show(facts) }
+            return
+        }
+        guard let look = store.computerLook, look.thread == deleting.thread else { return }
+        let facts: DeleteLook = if let holdings = look.holdings {
+            .looked(holdings)
+        } else if let error = look.failed {
+            .failed(ChatWords.refusal(error) ?? error.description)
+        } else {
+            .looking
+        }
+        if facts != deleting.asked.facts { deleting.asked.show(facts) }
+    }
+
+    /// The sheet ended unanswered, last as the pane lets go of what it showed, its state whole: its thread is no longer the one
+    /// shown, or the store let go.
+    private func withdrawDelete() {
+        guard let deleting else { return }
+        self.deleting = nil
+        deleting.asked.sheet.withdraw()
+    }
+
+    /// What became of a failed write the thread's banner says, the computer's first.
+    private func noted(_ id: String) -> Noted? {
+        guard let store else { return nil }
+        if let unsent {
+            if unsent == id, let word = store.closed { return Noted(of: .computer(.delete(confirm: "")), outcome: .refused(ComputerWords.notDeleted(word))) }
+            self.unsent = nil
+        }
+        if let end = store.computerEnds[id], let outcome = store.outcome(ofComputerEnd: id).flatMap(WriteOutcome.init) {
+            let changed = if case .delete = end.verb, case let .refused(refusal)? = end.failed { refusal.code == .known(.workspaceHoldsWork) } else { false }
+            return Noted(of: .computer(end.verb), outcome: outcome, changed: changed)
+        }
+        return store.outcome(ofTask: id).flatMap(WriteOutcome.init).map { Noted(of: .task, outcome: $0) }
+    }
+
     /// What the composer offers: Send or Queue while the person may post, Stop while a turn they may stop is open, and the server's
     /// refusal of the last stop on the line above it, or else why the agent's controls are absent for a person who may not direct
-    /// it; while an ask waits on the person, its card's button is the one primary.
+    /// it; while an ask waits on the person, its card's button is the one primary; its agent chip as the thread and its channel's
+    /// agents stand.
     private func offer(_ screen: ThreadScreen) {
+        if let thread = store?.thread, thread.id == screen.id { agents.show(store, in: thread.channelID, thread: thread) } else { agents.hide() }
         let composer = screen.composer
-        let offers = Composer(verb: composer.canPost ? composer.sendOrQueue ? .queue : .send : nil, stop: composer.canInterrupt ? .stop : nil, changes: false)
+        let offers = Composer(verb: composer.canPost ? composer.sendOrQueue ? .queue : .send : nil, stop: composer.canInterrupt ? .stop : nil)
         let line = composer.refused.flatMap(ChatWords.refusal).map { (words: $0, tone: Tint(look.error), tip: String?.none) }
             ?? (composer.commentsOnly ? (words: ThreadWords.commentsOnly, tone: look.textSecondary, tip: String?.none) : nil)
         let asked = screen.lines.contains { if case let .ask(ask) = $0.facts { ask.state.open && !ask.buttons.isEmpty } else { false } }
-        self.composer.show(offers, placeholder: ThreadWords.reply, answering: asked, queued: [], line: line, ended: nil)
+        self.composer.show(offers, placeholder: ThreadWords.reply, answering: asked, line: line)
     }
 
-    /// The person sent `text`: a reply, queued after the agent's step while its turn is open; or a new thread's first message.
+    /// The person sent `text`, naming whom its mentions and the agent chip name (``ComposerAgents/mentions(in:)``): a reply, queued
+    /// after the agent's step while its turn is open; or a new thread's first message, sent again under its client id while the
+    /// words, the title and the names are the attempt's.
     private func send(_ text: String) {
         guard let store, ComposerBox.hasWords(text) else { return }
+        let mentions = agents.mentions(in: text)
         switch showing {
-        case .thread:
-            store.post(text, when: screen?.composer.sendOrQueue == true ? .afterThisStep : .now)
+        case let .thread(id):
+            guard store.post(text, when: screen?.composer.sendOrQueue == true ? .afterThisStep : .now, mentions: mentions) != nil else { return }
+            mentioned[id] = nil
+            agents.restore([])
         case let .composing(channel, _):
             let named = title.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), titled = named.isEmpty ? nil : named
-            if let attempt, attempt.failed == nil || attempt.mayBeTaken || attempt.text == text && attempt.into == .channel(channel, title: titled) {
+            if let attempt, attempt.failed == nil || attempt.mayBeTaken || attempt.text == text && attempt.into == .channel(channel, title: titled) && attempt.mentions == mentions {
                 store.retry(attempt.clientID)
             } else {
-                guard let started = store.startThread(in: channel, text: text, title: titled) else { return }
+                guard let started = store.startThread(in: channel, text: text, title: titled, mentions: mentions) else { return }
                 if let attempt { store.discard(attempt.clientID) }
                 drafts["\u{0}" + channel] = nil
                 showing = .composing(channel: channel, sent: started)
@@ -346,45 +564,211 @@ package final class ThreadPane: NSView {
         markRead()
     }
 
-    /// `part` opened beside the conversation, or the pane beside it closed (the conversation). Terminal chosen on a stopped computer
-    /// whose terminal is made starts it, as a ticket would for one not made (``showComputer(pressed:)``). Terminal, on a computer a
-    /// terminal comes from, keeps the keys for it, and Files on a running computer for them (``keepKeysForPart()``); anything else
-    /// gives them to the composer where they were held in the pane beside the conversation or by no view, and leaves them where they
-    /// were elsewhere. Only a part the header offers opens, and only while Sail asks the server or its Files' file is asked about
-    /// (``revealing``), from its button, the menu or the pane's tabs alike. Not `pressed`, it is no person's gesture (the part a
-    /// question showed the Files over, put back): it starts nothing, and keys held in the side go to the part where it shows, else
-    /// to the composer.
-    func choose(_ part: ThreadPart, pressed: Bool = true) {
-        guard part != self.part, part == .conversation || header.map({ $0.facts.beside.contains(part) && ($0.off == nil || revealing) }) == true else { return }
-        let keysInSide = keysInTheSide
+    /// Where the conversation and the drawers stand across the pane now, as ``ThreadDrawers`` lays the drawers open at the widths the
+    /// person chose; Terminal alone over all of it while it fills the canvas.
+    package var laid: ThreadLaid {
+        let width = Double(bounds.width)
+        guard !expanded else { return ThreadLaid(conversation: 0, drawers: [ThreadLaid.Drawer(.terminal, width)]) }
+        return ThreadDrawers.laid(width: width, open: drawers, chosen: chosen)
+    }
+
+    /// Whether `part`'s drawer shows: open, and not set aside for want of room.
+    package func shows(_ part: ThreadPart) -> Bool {
+        laid.shows(part)
+    }
+
+    /// The conversation shows: no drawer stands in its place, and Terminal does not fill the canvas.
+    package var conversationShows: Bool {
+        !expanded && laid.inPlace == nil
+    }
+
+    /// `part`'s drawer opened, or closed where it shows, as the band's button and View ▸ Show Files and Show Terminal do: whether it
+    /// did. One the person is offered opens while Sail asks the server, whatever the computer, and one open but set aside comes
+    /// forward; one that shows always closes.
+    package func toggle(_ part: ThreadPart) -> Bool {
+        guard part != .conversation, offers(part).enabled else { return false }
+        if shows(part) { close(part) } else { openDrawer(part) }
+        return true
+    }
+
+    /// Whether `part`'s drawer can be opened or closed now, whether it shows, and why it cannot be where Sail does not ask the server:
+    /// the owner's, while the thread is read.
+    package func offers(_ part: ThreadPart) -> (enabled: Bool, open: Bool, why: String?) {
+        guard part != .conversation, case .thread = showing, let header, header.facts.drawers.contains(part) else { return (false, false, nil) }
+        let open = shows(part), free = open || partsOff == nil
+        return (free, open, free ? nil : partsOff?.said(part))
+    }
+
+    /// `part`'s drawer opened, the newest open (one open but set aside comes forward): only one the person is offered, and only while
+    /// Sail asks the server or the Files' file is asked about (``revealing``). Terminal opened by a person (`pressed`) on a stopped
+    /// computer whose terminal is made starts it, as a ticket would for one not made (``showComputer(pressed:)``); a person's opening
+    /// of Terminal on a computer a terminal comes from, or of Files on a running one, keeps the keys for it (``keepKeys(for:)``). Files
+    /// opened while Terminal fills the canvas give the canvas back first. Opening, it slides in from its trailing side
+    /// (``slideIn(_:)``).
+    func openDrawer(_ part: ThreadPart, pressed: Bool = true) {
+        guard part != .conversation, !shows(part), header.map({ $0.facts.drawers.contains(part) && (partsOff == nil || revealing) }) == true else { return }
         (keysOwed, keysKept) = (false, false)
-        self.part = part
-        placeSide()
+        if expanded { endExpansion() }
+        setDrawers(drawers.filter { $0 != part } + [part])
+        placeDrawers()
         if showComputer(pressed: pressed && part == .terminal), case let .thread(id) = showing {
             store?.startComputer(thread: id)
             computer?.terminal?.openOnceRunning()
         }
         showFiles()
-        say(partSaid)
-        guard pressed else {
-            if keysInSide {
-                if part == .terminal, let terminal = computer?.terminal, !terminal.isHiddenOrHasHiddenAncestor { terminal.focus() } else { _ = focusComposer() }
+        sayDrawers()
+        slideIn(part)
+        rescueKeys()
+        if pressed {
+            switch part {
+            case .terminal: if screen?.computer.map({ Self.keepsTerminal($0.state) }) == true { keepKeys(for: .terminal) }
+            case .files: if screen?.computer?.state == .running { keepKeys(for: .files) }
+            case .conversation: break
             }
-            return markRead()
-        }
-        switch part {
-        case .terminal: if screen?.computer.map({ Self.keepsTerminal($0.state) }) == true { keepKeysForPart() }
-        case .files: if screen?.computer?.state == .running { keepKeysForPart() } else if keysInSide { _ = focusComposer() }
-        case .conversation: if keysInSide { _ = focusComposer() }
         }
         markRead()
+        onActions()
     }
 
-    /// A person asked for the Terminal or the Files in this gesture, on a computer they come from: the keys go to the part where it
-    /// shows (the Files' tree or the file in front of it), else to no view, kept for it until it comes into sight
-    /// (``ThreadTerminal/arrived()``, ``ThreadFiles/arrived()``) unless the person gives them elsewhere.
-    private func keepKeysForPart() {
-        guard part != .conversation, !isHiddenOrHasHiddenAncestor, let window else { return }
+    /// `part`'s drawer sliding into its place, its header and what it holds, ``ThreadDrawers/slide`` from the trailing side (the left
+    /// right to left), as the design moves a drawer that opens; at once where the person asked for less motion.
+    private func slideIn(_ part: ThreadPart) {
+        guard shows(part) else { return }
+        let content: NSView? = part == .terminal ? computer?.terminal : files
+        let views = [drawerHeaders[part], content, drawerSaid[part]?.view].compactMap(\.self).filter { !$0.isHidden }
+        for view in views {
+            view.wantsLayer = true
+        }
+        Motion.slideIn(views.compactMap(\.layer), from: userInterfaceLayoutDirection == .rightToLeft ? -ThreadDrawers.slide : ThreadDrawers.slide, motion: motion)
+    }
+
+    /// `part`'s drawer closed, as the band's button, its header's Close and View ▸ Hide do: the keys it held, or that no view held, go
+    /// to the composer, or where it does not show to the drawer in its place; held elsewhere they stay. Terminal closed gives back the
+    /// canvas it filled.
+    func close(_ part: ThreadPart) {
+        guard drawers.contains(part) else { return }
+        let held = keysIn([part])
+        (keysOwed, keysKept) = (false, false)
+        setDrawers(drawers.filter { $0 != part })
+        refreshDrawers()
+        if held { giveKeysBack(leaving: part) }
+        rescueKeys()
+        markRead()
+        onActions()
+    }
+
+    /// A drawer's header's Close, or its Back where it stands in the conversation's place, which closes every drawer: the
+    /// conversation comes back, as its label says.
+    private func closeFromHeader(_ part: ThreadPart) {
+        guard drawerHeaders[part]?.inPlace == true else { return close(part) }
+        for open in drawers.reversed() where open != part {
+            close(open)
+        }
+        close(part)
+    }
+
+    /// The drawers `open`, no person's gesture (what a question about the Files' file put back): nothing starts, and keys held in a
+    /// drawer that no longer shows go to the composer, or the drawer in its place.
+    func show(drawers open: [ThreadPart]) {
+        setDrawers(open)
+        refreshDrawers()
+        rescueKeys()
+        onActions()
+    }
+
+    /// The drawers open now, kept as the thread's for this launch; the threads beside the thread laid again, as they give way to the
+    /// drawers. Terminal no longer open gives back the canvas it filled, however it was closed.
+    private func setDrawers(_ open: [ThreadPart]) {
+        drawers = open
+        if case let .thread(id) = showing { opened[id] = open }
+        if expanded, !open.contains(.terminal) { endExpansion() }
+        superview?.needsLayout = true
+    }
+
+    /// No drawer open, Terminal no longer filling the canvas, and the threads given back their width: another thread, none or a new
+    /// one is shown, which open none of this one's.
+    private func closeSide() {
+        drawers = []
+        if expanded { endExpansion() }
+        (keysOwed, keysKept) = (false, false)
+        placeDrawers()
+        sayDrawers()
+        superview?.needsLayout = true
+    }
+
+    /// The drawers as they lie, each told the computer and the person's choices: headers and dividers placed, Terminal and Files
+    /// shown, made or hidden, and what each says in its place.
+    private func refreshDrawers() {
+        placeDrawers()
+        showComputer()
+        showFiles()
+        sayDrawers()
+    }
+
+    /// Each drawer's header and divider as the drawers lie now: shown with its drawer, its header told whether it stands in the
+    /// conversation's place and whether Terminal fills the canvas, its divider only beside the conversation; the band's buttons held
+    /// for the drawers that show; what shows in the conversation's place said again.
+    private func placeDrawers() {
+        let laid = self.laid
+        for part in ThreadDrawers.order {
+            let shows = laid.shows(part)
+            drawerHeaders[part]?.isHidden = !shows
+            drawerHeaders[part]?.inPlace = laid.inPlace == part
+            drawerHeaders[part]?.expanded = expanded && part == .terminal
+            dividers[part]?.isHidden = !shows || laid.inPlace != nil || expanded
+        }
+        actions.shown = Set(laid.drawers.map(\.part))
+        shows(saying)
+        warn(screen?.head == nil || !conversationShows ? nil : screen?.failed)
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    /// `part`'s drawer dragged to `width`: kept as the person's choice, and the drawers laid again.
+    private func resize(_ part: ThreadPart, to width: Double) {
+        chosen[part] = width
+        needsLayout = true
+    }
+
+    /// Expand or Collapse on Terminal's header, and View ▸ Expand Terminal: Terminal takes the whole canvas right of the side panel, a
+    /// person's gesture for it, which keeps the keys for it on a computer a terminal comes from; or gives the canvas back, the keys
+    /// going back to what held them before, where it still shows. What holds the pane lays it again (``onExpanded``).
+    package func toggleExpanded() {
+        guard expanded || shows(.terminal) else { return }
+        if expanded {
+            let back = keysBeforeExpanding
+            endExpansion()
+            refreshDrawers()
+            if let back, back.window === window, !back.isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(back) }
+        } else {
+            keysBeforeExpanding = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
+            expanded = true
+            onExpanded()
+            refreshDrawers()
+            if screen?.computer.map({ Self.keepsTerminal($0.state) }) == true { keepKeys(for: .terminal) }
+        }
+        rescueKeys()
+        markRead()
+        onActions()
+    }
+
+    /// Terminal no longer fills the canvas: what held the keys before forgotten, and what holds the pane told.
+    private func endExpansion() {
+        expanded = false
+        keysBeforeExpanding = nil
+        onExpanded()
+    }
+
+    /// Whether Terminal can take the whole canvas now or give it back, and whether it fills it: View ▸ Expand Terminal's state.
+    package var expands: (enabled: Bool, expanded: Bool) {
+        (expanded || shows(.terminal), expanded)
+    }
+
+    /// A person asked for `part` in this gesture, on a computer it comes from: the keys go to it where it shows (the terminal, or the
+    /// Files' tree or the file in front of it), else to no view, kept for it until it comes into sight (``ThreadTerminal/arrived()``,
+    /// ``ThreadFiles/arrived()``) unless the person gives them elsewhere.
+    private func keepKeys(for part: ThreadPart) {
+        guard shows(part), !isHiddenOrHasHiddenAncestor, let window else { return }
         if part == .terminal, let terminal = computer?.terminal, !terminal.isHidden {
             terminal.focus()
         } else if part == .files, let files, !files.isHidden, files.front != nil {
@@ -395,13 +779,13 @@ package final class ThreadPane: NSView {
         keysKept = !(KeyHolder.of(window.firstResponder) is NSView)
     }
 
-    /// The keys were given to no view for the part a gesture asked for, which has not come yet.
+    /// The keys were given to no view for the drawer a gesture asked for, which has not come yet.
     private var keysKept = false
 
-    /// The wait for a terminal the keys were kept for ended with none coming (a start of its computer refused or not known, the
-    /// computer failed or gone), as a change of the store's is drawn: the keys go to the composer while no view holds them. A view
-    /// holding them ends the wait as well (looked at before the change is drawn, which may hide it); a terminal still coming (shown,
-    /// its computer starting, or a start of it on its way) keeps them waiting.
+    /// The wait for a terminal or a tree the keys were kept for ended with none coming (a start of its computer refused or not known,
+    /// the computer failed or gone, the Files' ticket refused), as a change of the store's is drawn: the keys go to the composer while
+    /// no view holds them. A view holding them ends the wait as well (looked at before the change is drawn, which may hide it); a
+    /// terminal or a tree still coming (shown, its computer starting, or a start of it on its way) keeps them waiting.
     func settleKeys() {
         guard keysKept else { return }
         if KeyHolder.of(window?.firstResponder) is NSView { return keysKept = false }
@@ -410,162 +794,183 @@ package final class ThreadPane: NSView {
         _ = focusComposer()
     }
 
-    /// Terminal is open and its terminal shows or is still to come: its computer starting, or a start of it on its way.
+    /// Terminal shows and its terminal shows or is still to come: its computer starting, or a start of it on its way.
     private var terminalComing: Bool {
-        guard part == .terminal, let held = screen?.computer else { return false }
-        return saying == nil || held.state == .starting || held.start == .underWay
+        guard shows(.terminal), let held = screen?.computer else { return false }
+        return !isSaid(.terminal) || held.state == .starting || held.start == .underWay
     }
 
-    /// Files are open and their tree is still to come: their first ticket asked, or their computer starting or a start of it on its
-    /// way.
+    /// Files show and their tree is still to come: their first ticket asked, or their computer starting or a start of it on its way.
     private var filesComing: Bool {
-        guard part == .files, let held = screen?.computer else { return false }
+        guard shows(.files), let held = screen?.computer else { return false }
         return files?.asking != nil || held.state == .starting || held.start == .underWay
     }
 
-    /// `part` opened beside the conversation, or closed where it is open, as its header's button and View ▸ Show Terminal and Show
-    /// Files do: whether it did. One the header offers opens while Sail asks the server, whatever the computer; an open one always
-    /// closes.
-    package func toggle(_ part: ThreadPart) -> Bool {
-        guard part != .conversation, offers(part).enabled else { return false }
-        choose(self.part == part ? .conversation : part)
-        return true
-    }
-
-    /// Whether `part` can be opened or closed beside the conversation now, whether it is open, and why it cannot be where Sail does
-    /// not ask the server: the owner's, while the thread is read.
-    package func offers(_ part: ThreadPart) -> (enabled: Bool, open: Bool, why: String?) {
-        guard part != .conversation, case .thread = showing, let header, header.facts.beside.contains(part) else { return (false, false, nil) }
-        let open = self.part == part, free = open || header.off == nil
-        return (free, open, free ? nil : header.off?.said(part))
-    }
-
-    /// The Files shown in their part over what would be said in its place while their file is asked about (``revealing``), or no
+    /// The Files shown in their drawer over what would be said in its place while their file is asked about (``revealing``), or no
     /// longer.
     func reveal(_ on: Bool) {
         guard revealing != on else { return }
         revealing = on
-        say(partSaid)
+        sayDrawers()
         showFiles()
     }
 
-    /// The keys are held in the pane beside the conversation, or by no view of the window: they then go to the composer as the
-    /// pane closes or Files take Terminal's place.
-    private var keysInTheSide: Bool {
+    /// The keys are held in one of `parts`' drawers (its terminal or files, its header, its divider, what it says in its place), or
+    /// by no view of the window.
+    private func keysIn(_ parts: [ThreadPart]) -> Bool {
         guard let window else { return false }
         guard let holder = KeyHolder.of(window.firstResponder) as? NSView else { return true }
-        return [computer?.terminal, files, sideHeader, saying?.isThePart == true ? state : nil].compactMap(\.self).contains { holder.isDescendant(of: $0) }
-    }
-
-    /// The pane beside the conversation stands in its place, not beside it: the thread is narrower than ``besideLeast``.
-    package var inPlace: Bool {
-        part != .conversation && Double(bounds.width) < Self.besideLeast
-    }
-
-    /// The conversation shows: nothing is open beside it, or what is stands beside it.
-    package var conversationShows: Bool {
-        part == .conversation || !inPlace
-    }
-
-    /// The pane beside the conversation as ``part`` says: its header made, or told its part and whether it stands in the
-    /// conversation's place; or let go with nothing open. What shows in each place is said again, and the header's button of the
-    /// part open held.
-    private func placeSide() {
-        header?.open = part == .conversation ? nil : part
-        if part == .conversation {
-            closeSide()
-        } else if let sideHeader {
-            sideHeader.part = part
-            sideHeader.inPlace = inPlace
-        } else if let header {
-            let made = ThreadSideHeader(header.facts.beside, part: part, inPlace: inPlace, look: look)
-            made.standing = standing
-            made.onChoose = { [weak self] part in self?.choose(part) }
-            made.onClose = { [weak self] in self?.choose(.conversation) }
-            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            addSubview(made)
-            sideHeader = made
+        let views: [NSView?] = parts.flatMap { part -> [NSView?] in
+            [part == .terminal ? computer?.terminal : files, drawerHeaders[part], dividers[part], drawerSaid[part]?.view]
         }
-        shows(saying)
-        warn(screen?.head == nil || !conversationShows ? nil : screen?.failed)
-        needsLayout = true
-        needsDisplay = true
-        superview?.needsLayout = true
+        return views.compactMap(\.self).contains { holder.isDescendant(of: $0) }
+    }
+
+    /// Keys a drawer gave up go to the composer, or, where it does not show, to the drawer in the conversation's place, which holds
+    /// them for the composer until the conversation shows again (``keysOwed``), or to Terminal filling the canvas, unless that is
+    /// `leaving`; else to no view.
+    func giveKeysBack(leaving: ThreadPart? = nil) {
+        guard !focusComposer() else { return }
+        let front = expanded ? ThreadPart.terminal : laid.inPlace
+        if let front, front != leaving, focus(front) {
+            keysOwed = !expanded
+            return
+        }
+        window?.makeFirstResponder(nil)
+    }
+
+    /// `part`'s terminal or files take the keys where they show: whether they did.
+    @discardableResult
+    private func focus(_ part: ThreadPart) -> Bool {
+        let view: NSView? = part == .terminal ? computer?.terminal : files
+        guard let view, !view.isHiddenOrHasHiddenAncestor else { return false }
+        if part == .terminal { computer?.terminal?.focus() } else { files?.focus() }
+        return (KeyHolder.of(window?.firstResponder) as? NSView)?.isDescendant(of: view) == true
+    }
+
+    /// Nothing hidden holds the keys: held in a view of the pane that no longer shows (a drawer set aside, closed or said in its
+    /// place), they are given back (``giveKeysBack(leaving:)``).
+    private func rescueKeys() {
+        guard let window, let holder = KeyHolder.of(window.firstResponder) as? NSView, holder.isDescendant(of: self), holder.isHiddenOrHasHiddenAncestor else { return }
+        giveKeysBack()
     }
 
     /// Where the open thread's computer stands beside its channel's template, as the thread last told it (`template_current`, told
-    /// again by `computer.changed`), for the pane beside the conversation's header to say: to the thread's owner alone, whose
-    /// computer it is; nil for anyone else.
+    /// again by `computer.changed`), for its drawers' headers to say: to the thread's owner alone, whose computer it is; nil for anyone
+    /// else.
     package var standing: TemplateStanding? {
         guard let screen, let store, let thread = store.thread, thread.id == screen.id, thread.owner == store.me?.person.id else { return nil }
         return thread.computer.standing
     }
 
-    /// Nothing beside the conversation: the pane's header let go, and the threads beside the thread given back their width.
-    private func closeSide() {
-        part = .conversation
-        (keysOwed, keysKept) = (false, false)
-        header?.open = nil
-        sideHeader?.removeFromSuperview()
-        sideHeader = nil
-        needsDisplay = true
-        superview?.needsLayout = true
-    }
-
-    /// The composer held the keys as the pane beside the conversation took its place, so they are owed to it when it shows again.
+    /// The composer held the keys as a drawer took the conversation's place, or would have had them but for it, so they are owed to
+    /// it when it shows again.
     private var keysOwed = false
 
-    /// The thread made narrower or wider than ``besideLeast`` while a part is open: it moves into the conversation's place, or
-    /// beside it again. Keys the hidden composer held go to the terminal shown in its place, and back to the composer once it
-    /// shows again, where nothing else took them meanwhile.
+    /// The thread made narrower or wider while drawers are open, so that one more or one fewer shows, or one moves into the
+    /// conversation's place or beside it again: the drawers placed again, and what is made shown or hidden. Keys the hidden composer
+    /// held go to the drawer shown in its place, and back to the composer once it shows again, where nothing else took them
+    /// meanwhile; keys a drawer set aside held go back (``rescueKeys()``). Nothing is made or started here, inside the layout pass
+    /// that sizes the pane: a drawer coming into sight that was never made, and what each drawer says in its place, are made after
+    /// it.
     override package func setFrameSize(_ newSize: NSSize) {
-        let was = inPlace, held = composerHoldsKeys
+        let was = laid, held = composerHoldsKeys
         super.setFrameSize(newSize)
-        guard inPlace != was else { return }
-        let given = computer?.terminal.flatMap { $0.pane?.terminal }
-        placeSide()
-        if inPlace, held {
+        let now = laid
+        guard now.inPlace != was.inPlace || now.drawers.map(\.part) != was.drawers.map(\.part) else { return }
+        let given: NSView? = was.inPlace.flatMap { $0 == .terminal ? computer?.terminal?.pane?.terminal : files }
+        placeDrawers()
+        showComputer(making: false)
+        showFiles(making: false)
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshDrawers()
+            self?.rescueKeys()
+        }
+        if let inPlace = now.inPlace, was.inPlace == nil, held {
             keysOwed = true
-            if part == .terminal { computer?.terminal?.focus() } else if part == .files { files?.focus() }
-        } else if !inPlace, keysOwed {
+            focus(inPlace)
+        } else if now.inPlace == nil, was.inPlace != nil, keysOwed {
             keysOwed = false
             let holder = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
-            if holder == nil || given.map({ holder?.isDescendant(of: $0) == true }) == true || files.map({ holder?.isDescendant(of: $0) == true }) == true { _ = focusComposer() }
+            if holder == nil || given.map({ holder?.isDescendant(of: $0) == true }) == true { _ = focusComposer() }
         }
+        rescueKeys()
         markRead()
     }
 
-    /// What the part chosen says in its place: nothing for the conversation, or for Terminal and Files in a computer running (which
-    /// say their own connecting or refusal), for Terminal starting once it was made in it, or stopped while the Terminal a person
-    /// opened on it starts it; else its computer, as its owner is told it; and that there is none, with nothing offered, where nothing can be
-    /// asked of it; and the connection's word in place of any of that while Sail no longer asks the server.
-    /// Something is said in the part's place: what is open beside the conversation does not show.
-    var partIsSaid: Bool {
-        partSaid != nil
-    }
-
-    private var partSaid: Said? {
-        guard part != .conversation, !(revealing && part == .files) else { return nil }
-        guard let store, store.asks else { return .notConnected(store.flatMap { ChannelConnection($0.connection).said }, in: part) }
+    /// What `part`'s drawer says in its place: nothing while it is closed or set aside, or for Terminal and Files in a computer running
+    /// (which say their own connecting or refusal), for Terminal starting once it was made in it, or stopped while the Terminal a
+    /// person opened on it starts it, or for Files over their file while it is asked about; else its computer, as its owner is told
+    /// it; and that there is none, with nothing offered, where nothing can be asked of it; and the connection's word in place of any
+    /// of that while Sail no longer asks the server.
+    private func says(_ part: ThreadPart) -> DrawerSaid? {
+        guard shows(part), !(revealing && part == .files) else { return nil }
+        guard let store, store.asks else { return .notConnected(store.flatMap { ChannelConnection($0.connection).said }) }
         guard let held = screen?.computer, machine != nil else { return .noComputer }
         switch held.state {
-        case .none: return .computer(.none(start: held.start), in: part)
-        case .starting: return part == .terminal && computer?.thread == screen?.id && computer?.terminal != nil ? nil : .computer(.starting, in: part)
+        case .none: return .computer(.none(start: held.start))
+        case .starting: return part == .terminal && computer?.thread == screen?.id && computer?.terminal != nil ? nil : .computer(.starting)
         case .running: return nil
-        case .stopped: return part == .terminal && startsComputer != nil && computer?.terminal != nil ? nil : .computer(.stopped(start: held.start), in: part)
-        case let .failed(reason): return .computer(.failed(reason: reason, start: held.start), in: part)
+        case .stopped: return part == .terminal && startsComputer != nil && computer?.terminal != nil ? nil : .computer(.stopped(start: held.start))
+        case let .failed(reason): return .computer(.failed(reason: reason, start: held.start))
         }
     }
 
-    /// Terminal chosen in the thread's computer: made and started the first time it is running, or stopped when a person chose it
-    /// (`pressed`), which its ticket starts; and shown, but where its computer is said in its place. Chosen by a person on a stopped
-    /// computer whose terminal is made, it stays shown through the start that choice asks, and answers true: the caller asks it,
-    /// outside this pass. One made for another thread, while the store no longer asks, or once the computer is none or failed, is
-    /// ended first; one made stays while the computer starts or stops, told the computer as the store holds it, and a start of a
-    /// stopped one refused or not known says so in its place. Coming into sight, made or shown again, it takes only keys no view
-    /// holds (``ThreadTerminal/arrived()``).
+    /// Something is said in `part`'s drawer: its terminal or its files do not show.
+    func isSaid(_ part: ThreadPart) -> Bool {
+        says(part) != nil
+    }
+
+    /// What `part`'s drawer says in its place, while it says something.
+    package func said(in part: ThreadPart) -> EmptyState? {
+        drawerSaid[part]?.view
+    }
+
+    /// The drawer in front: the one the person opened last that shows.
+    package var front: ThreadPart? {
+        drawers.last { shows($0) }
+    }
+
+    /// What a drawer says in its place: no computer for this person, the connection's word, or the computer as its owner is told it.
+    private enum DrawerSaid: Equatable {
+        case noComputer
+        case notConnected(String?)
+        case computer(ComputerSaid)
+    }
+
+    /// What each drawer says in its place, made again only where that changes.
+    private func sayDrawers() {
+        for part in ThreadDrawers.order {
+            let now = says(part)
+            guard now != drawerSaid[part]?.said else { continue }
+            drawerSaid[part]?.view.removeFromSuperview()
+            drawerSaid[part] = now.map { now in
+                let icon: LineIcon = part == .files ? .folder : .terminal
+                let made: EmptyState = switch now {
+                case .noComputer: EmptyState(icon: icon, title: ThreadWords.noComputer, body: ThreadWords.noComputerBody, actions: [], look: look, titleFont: titleFont)
+                case let .notConnected(word): EmptyState(icon: icon, title: ThreadWords.notConnected(part, word), body: "", actions: [], look: look, titleFont: titleFont)
+                case let .computer(said):
+                    said.state(in: part, look: look, titleFont: titleFont, target: self, action: part == .files ? #selector(startFromFiles) : #selector(startFromTerminal))
+                }
+                made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+                made.isHidden = keptShows
+                addSubview(made, positioned: .below, relativeTo: drawerHeaders[.files])
+                return (now, made)
+            }
+        }
+        needsLayout = true
+    }
+
+    /// Terminal shown in the thread's computer: made and started the first time its drawer shows on a running computer, or a stopped
+    /// one a person opened it on (`pressed`), which its ticket starts; and shown, but where its computer is said in its place or its
+    /// drawer does not show. Opened by a person on a stopped computer whose terminal is made, it stays shown through the start that
+    /// gesture asks, and answers true: the caller asks it, outside this pass. One made for another thread, while the store no longer
+    /// asks, or once the computer is none or failed, is ended first; one made stays while the computer starts or stops, told the
+    /// computer as the store holds it, and a start of a stopped one refused or not known says so in its place. Coming into sight, made
+    /// or shown again, it takes only keys no view holds (``ThreadTerminal/arrived()``); going from sight, the keys it held are given
+    /// back (``giveKeysBack(leaving:)``). Not `making` (inside a layout pass), none is made: one made is only shown or hidden.
     @discardableResult
-    private func showComputer(pressed: Bool = false) -> Bool {
+    private func showComputer(pressed: Bool = false, making: Bool = true) -> Bool {
         guard let screen, let store, let machine, let held = screen.computer, store.asks, Self.keepsTerminal(held.state) else {
             endComputer()
             return false
@@ -574,14 +979,15 @@ package final class ThreadPane: NSView {
         if self.computer == nil { self.computer = (screen.id, nil) }
         startsComputer = startsComputer?.after(held)
         let told = store.thread.flatMap { $0.id == screen.id ? $0.computer : nil }
-        let restarts = part == .terminal && pressed && held.state == .stopped && self.computer?.terminal != nil && startsComputer == nil
+        let shows = shows(.terminal)
+        let restarts = shows && pressed && held.state == .stopped && self.computer?.terminal != nil && startsComputer == nil
         if restarts { startsComputer = .byStart }
-        if part == .terminal, self.computer?.terminal == nil, held.state == .running || held.state == .stopped && pressed {
+        if making, shows, self.computer?.terminal == nil, held.state == .running || held.state == .stopped && pressed {
             let id = screen.id
             let made = ThreadTerminal(
                 thread: id, machine: machine, current: { [weak self] in self?.store?.holdsCurrent(thread: id) == true }, look: look, mono: mono, titleFont: titleFont
             )
-            place(made)
+            place(made, in: .terminal)
             self.computer?.terminal = made
             startsComputer = held.state == .stopped ? .byTicket : nil
             made.told(told)
@@ -589,19 +995,17 @@ package final class ThreadPane: NSView {
         }
         guard let terminal = self.computer?.terminal else { return false }
         terminal.told(told)
-        let hidden = terminal.isHidden, hides = part != .terminal || partSaid != nil
-        if hides, !hidden, let window, (KeyHolder.of(window.firstResponder) as? NSView)?.isDescendant(of: terminal) == true, !focusComposer() {
-            window.makeFirstResponder(nil)
-        }
+        let hidden = terminal.isHidden, hides = !shows || isSaid(.terminal)
+        if hides, !hidden, let window, (KeyHolder.of(window.firstResponder) as? NSView)?.isDescendant(of: terminal) == true { giveKeysBack(leaving: .terminal) }
         terminal.isHidden = hides
         if hidden, !terminal.isHidden { terminal.arrived() }
         return restarts
     }
 
     /// How the Terminal a person opened on a stopped computer starts it: by its ticket, none made before; or by a start asked with
-    /// the press of Terminal on it with its terminal made, which the store holds as its newest start of the computer from then on.
+    /// the opening of Terminal on it with its terminal made, which the store holds as its newest start of the computer from then on.
     /// It ends once the computer is no longer stopped, and the start's way on that start's failure; a failure the store remembers
-    /// of a start before the press (Files' Start Computer refused) is no failure of a ticket's way.
+    /// of a start before the opening (Files' Start computer refused) is no failure of a ticket's way.
     private enum Starting: Equatable {
         case byTicket, byStart
 
@@ -648,15 +1052,22 @@ package final class ThreadPane: NSView {
         closeKept()
     }
 
-    /// The kept file over all of the pane, in front of the part and anything said (which ``shows(_:)`` hides), while its owner is
+    /// The kept file over all of the pane, in front of the drawers and anything said (which ``shows(_:)`` hides), while its owner is
     /// signed in now; hidden while no one is or the one signed in is not known to be its owner.
     func showKept() {
         shows(saying)
     }
 
-    /// The kept file placed as ``showKept()`` says. Shown, it takes keys left in a view it hides.
+    /// The kept file placed as ``showKept()`` says: shown, in front of all of the pane, taking keys left in a view it hides; followed
+    /// again, back under the drawers' headers and dividers, where it holds no keys.
     private func placeKept() {
-        guard let files, kept != nil else { return }
+        guard let files else { return }
+        guard kept != nil else {
+            if let header = drawerHeaders[.files], let at = subviews.firstIndex(of: files), let under = subviews.firstIndex(of: header), at > under, !files.holdsKeys {
+                addSubview(files, positioned: .below, relativeTo: header)
+            }
+            return
+        }
         let shown = keptShows
         if files.isHidden == shown { files.isHidden = !shown }
         if shown {
@@ -703,19 +1114,27 @@ package final class ThreadPane: NSView {
         }
     }
 
-    /// Start Computer, and Try Again after a failure: the open thread's computer made or started; pressed in Terminal, a gesture for
-    /// it, which keeps the keys for the terminal that comes.
-    @objc func startComputer() {
+    /// Start computer, and Try again after a failure, pressed in Terminal's drawer or in Files': the open thread's computer made or
+    /// started; a gesture for that drawer, which keeps the keys for it.
+    @objc private func startFromTerminal() {
+        startComputer(for: .terminal)
+    }
+
+    @objc private func startFromFiles() {
+        startComputer(for: .files)
+    }
+
+    func startComputer(for part: ThreadPart) {
         guard case let .thread(id) = showing else { return }
-        keepKeysForPart()
+        keepKeys(for: part)
         store?.startComputer(thread: id)
     }
 
-    /// `view` laid where the conversation is, in the pane's direction.
-    func place(_ view: NSView) {
+    /// `view` laid in `part`'s drawer, in the pane's direction, under the drawers' headers and dividers.
+    func place(_ view: NSView, in part: ThreadPart) {
         view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-        view.frame = partFrame
-        addSubview(view)
+        view.frame = body(of: part) ?? .zero
+        addSubview(view, positioned: .below, relativeTo: drawerHeaders[.files])
     }
 
     /// The thread's Terminal ended and let go: nothing it made is asked again.
@@ -741,10 +1160,10 @@ package final class ThreadPane: NSView {
         conversation.lines.map { line in
             switch line.facts {
             case let .message(.said(_, _, text, _)): text
-            case let .message(.mine(text, .pending)): text + ", sending"
-            case let .message(.mine(text, .sent)): text
-            case let .message(.mine(text, .unconfirmed)): text + ", not confirmed"
-            case let .message(.mine(text, .failed)): text + ", not sent"
+            case let .message(.mine(_, _, text, .pending, _)): text + ", sending"
+            case let .message(.mine(_, _, text, .sent, _)): text
+            case let .message(.mine(_, _, text, .unconfirmed, _)): text + ", not confirmed"
+            case let .message(.mine(_, _, text, .failed, _)): text + ", not sent"
             case let .message(.speaking(_, text, _)): text + ", speaking"
             case let .message(.steps(steps)): ([steps.said] + steps.lines.map(\.words)).joined(separator: ", ")
             case let .message(.line(text)): text
@@ -793,6 +1212,7 @@ package final class ThreadPane: NSView {
     /// A new thread written in `channel`: its title, empty, over the composer, which takes its first message; or the one sent
     /// as `sent` that the store still holds, written here again with its words.
     func compose(in channel: String, sent: ClientID? = nil) {
+        takeWriter()
         showing = .composing(channel: channel, sent: sent)
         if let sent { store?.attend(sent) }
         closeSide()
@@ -808,10 +1228,21 @@ package final class ThreadPane: NSView {
         header = made
         let words = attempt.map { post in (title: { if case let .channel(_, title?) = post.into { title } else { "" } }(), text: post.text) }
         title.field.stringValue = words?.title ?? ""
+        agents.restore(attempt.map { picks(of: $0, in: channel) } ?? mentioned["\u{0}" + channel] ?? [])
         composer.text = words?.text ?? drafts["\u{0}" + channel] ?? ""
         conversation.show([])
         composed()
         window?.makeFirstResponder(composer.field)
+        withdrawDelete()
+    }
+
+    /// Whom `attempt` named, as picks again from the channel's members, in the order it named them: a new thread written again from
+    /// its row names whom it was sent naming, whatever the channel's draft has picked since.
+    private func picks(of attempt: SessionStore.Outgoing, in channel: String) -> [Mentions.Pick] {
+        let members = store?.members[channel] ?? []
+        return attempt.mentions.compactMap { id in
+            members.first { $0.id == id }.map { Mentions.Pick(id: $0.id, name: $0.name, agent: $0.kind == .known(.agent)) }
+        }
     }
 
     /// The new thread sent that the store still holds as the person's own: on its way, refused, or not known.
@@ -840,13 +1271,14 @@ package final class ThreadPane: NSView {
     /// The new thread as it stands: written; on its way or maybe the server's, its words locked; or refused, nothing made, with
     /// the reason. Send sends one that failed again.
     private func composed() {
-        guard case let .composing(_, sent) = showing else { return }
+        guard case let .composing(channel, sent) = showing else { return }
+        agents.show(store, in: channel, thread: nil)
         let post = attempt, refused = post.map { $0.failed != nil && !$0.mayBeTaken } ?? false
         lock(refused ? nil : post)
         let said = post?.failed != nil && !refused ? ThreadWords.notKnownStarted : post?.failed.flatMap(ChatWords.refusal)
         let line = said.map { (words: $0, tone: Tint(look.error), tip: String?.none) }
         let verb: Composer.Verb? = store?.asks == true && (sent == nil || post?.failed != nil) ? .send : nil
-        composer.show(Composer(verb: verb, stop: nil, changes: false), placeholder: ThreadWords.firstMessage, answering: false, queued: [], line: line, ended: nil)
+        composer.show(Composer(verb: verb, stop: nil), placeholder: ThreadWords.firstMessage, answering: false, line: line)
         say(nil)
     }
 
@@ -854,6 +1286,8 @@ package final class ThreadPane: NSView {
     func started(_ clientID: ClientID) {
         guard case let .composing(channel, sent) = showing, sent == clientID else { return }
         drafts["\u{0}" + channel] = nil
+        mentioned["\u{0}" + channel] = nil
+        agents.restore([])
         composer.text = ""
         showing = .none
     }
@@ -864,18 +1298,8 @@ package final class ThreadPane: NSView {
     }
 
     private enum Said: Equatable {
-        case choose, gone, noComputer
-        case notConnected(String?, in: ThreadPart)
-        case computer(ComputerSaid, in: ThreadPart)
+        case choose, gone
         case failed(SailError)
-
-        /// It is said by the part open beside the conversation, in the pane's place, not in the conversation's.
-        var isThePart: Bool {
-            switch self {
-            case .noComputer, .notConnected, .computer: true
-            case .choose, .gone, .failed: false
-            }
-        }
     }
 
     private var saying: Said?
@@ -886,37 +1310,33 @@ package final class ThreadPane: NSView {
         guard what != saying || state == nil && what != nil else { return }
         saying = what
         state?.removeFromSuperview()
-        if case let .computer(said, part)? = what {
-            return put(said.state(in: part, look: look, titleFont: titleFont, target: self, action: #selector(startComputer)))
-        }
         let words: (icon: LineIcon, title: String, body: String, action: SailButton?)? = switch what {
-        case nil, .computer?: nil
+        case nil: nil
         case .choose?: (.chat, ChannelsView.chooseAThread, "", nil)
         case .gone?: (.chat, ThreadWords.gone, "", nil)
-        case .noComputer?: (.terminal, ThreadWords.noComputer, ThreadWords.noComputerBody, nil)
-        case let .notConnected(word, part)?: (part == .files ? .folder : .terminal, ThreadWords.notConnected(part, word), "", nil)
         case let .failed(error)?:
-            (.cloudOff, ThreadWords.unread, error.description, error.mayTryAgain ? SailButton("Try Again", kind: .secondary, look: look, target: self, action: #selector(tryAgain)) : nil)
+            (.cloudOff, ThreadWords.unread, error.description, error.mayTryAgain ? SailButton(SailAPI.Said.tryAgain, kind: .secondary, look: look, target: self, action: #selector(tryAgain)) : nil)
         }
         guard let words else { return (stated, state) = (nil, nil) }
-        put(EmptyState(icon: words.icon, title: words.title, body: words.body, actions: [words.action].compactMap(\.self), look: look, titleFont: titleFont))
-    }
-
-    /// `made` is what the pane says, in its direction, its title what it is said to say.
-    private func put(_ made: EmptyState) {
+        let made = EmptyState(icon: words.icon, title: words.title, body: words.body, actions: [words.action].compactMap(\.self), look: look, titleFont: titleFont)
         stated = made.title.stringValue
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)
         state = made
     }
 
-    /// The conversation shown, unless the pane says something in its place or the pane beside it took its place; the composer with
-    /// it while there is a thread to write in; the title while a new thread is written.
+    /// The conversation shown, unless the pane says something in its place or a drawer took its place; the composer with it while
+    /// there is a thread to write in; the title while a new thread is written; the header line but while Terminal fills the canvas;
+    /// all of it, and what the drawers say, under the kept file while it shows.
     private func shows(_ what: Said?) {
-        let thread = (what?.isThePart ?? true) && !keptShows
+        let thread = what == nil && !keptShows
         conversation.isHidden = !thread || !conversationShows
         state?.isHidden = keptShows
-        header?.isHidden = keptShows
+        header?.isHidden = keptShows || expanded
+        taskNote?.isHidden = expanded
+        for said in drawerSaid.values {
+            said.view.isHidden = keptShows
+        }
         let hidden = !thread || showing == .none || showing == .gone || !conversationShows
         if !hidden, composerStale { remakeComposer() }
         composer.isHidden = hidden
@@ -931,7 +1351,7 @@ package final class ThreadPane: NSView {
         warned = error
         banner?.removeFromSuperview()
         banner = error.map { error in
-            let again = error.mayTryAgain ? SailButton("Try Again", kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain)) : nil
+            let again = error.mayTryAgain ? SailButton(SailAPI.Said.tryAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain)) : nil
             let made = Banner(.error, title: ThreadWords.unread, line: error.description, action: again, look: look)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made)
@@ -940,20 +1360,50 @@ package final class ThreadPane: NSView {
         needsLayout = true
     }
 
-    /// The banner under the header saying what became of a write of the thread's task that failed, made again only when that
-    /// changes.
-    private func note(_ outcome: WriteOutcome?) {
-        guard outcome != noted else { return }
-        noted = outcome
+    /// A write that failed, said under the header line: of the thread's task, or a stop or delete of its computer; a delete refused
+    /// because what the computer holds changed since its owner looked (`changed`).
+    private struct Noted: Equatable {
+        enum Of: Equatable {
+            case task
+            case computer(ComputerEnd.Verb)
+        }
+
+        let of: Of
+        let outcome: WriteOutcome
+        var changed = false
+
+        /// What a write whose answer never came says it does not know.
+        var notKnown: String {
+            switch of {
+            case .task: BoardWords.notKnown
+            case .computer(.stop): ComputerWords.notKnownStopped
+            case .computer(.delete): ComputerWords.notKnownDeleted
+            }
+        }
+    }
+
+    /// The banner under the header line saying what became of a write of the thread's task, or a stop or delete of its computer, that
+    /// failed, made again only when that changes: refused, in the server's words with Discard, or, a delete refused because what the
+    /// computer holds changed, with Look again, which asks over the new look; not known, with Ask again.
+    private func note(_ noted: Noted?) {
+        guard noted != self.noted else { return }
+        self.noted = noted
         taskNote?.removeFromSuperview()
-        taskNote = outcome.map { outcome in
-            let made: Banner = switch outcome {
+        taskNote = noted.map { noted in
+            let made: Banner = switch noted.outcome {
             case let .refused(words):
-                Banner(.error, title: words, bold: false, action: SailButton(ThreadWords.discard, kind: .secondary, size: .small, look: look, target: self, action: #selector(discardTask)), look: look)
+                Banner(
+                    .error, title: words, bold: false,
+                    action: noted.changed
+                        ? SailButton(ComputerWords.lookAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(lookAgain))
+                        : SailButton(ThreadWords.discard, kind: .secondary, size: .small, look: look, target: self, action: #selector(discardTask)),
+                    look: look
+                )
             case .unconfirmed:
-                Banner(.warning, title: BoardWords.notConfirmed, line: BoardWords.notKnown, action: SailButton(ThreadWords.askAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(retryTask)), look: look)
+                Banner(.warning, title: BoardWords.notConfirmed, line: noted.notKnown, action: SailButton(ThreadWords.askAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(retryTask)), look: look)
             }
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            made.isHidden = expanded
             addSubview(made)
             return made
         }
@@ -961,13 +1411,17 @@ package final class ThreadPane: NSView {
     }
 
     @objc private func discardTask() {
-        guard case let .thread(id) = showing else { return }
-        store?.discard(task: id)
+        guard case let .thread(id) = showing, let noted else { return }
+        if unsent == id {
+            unsent = nil
+            return note(self.noted(id))
+        }
+        if noted.of == .task { store?.discard(task: id) } else { store?.discard(computerEnd: id) }
     }
 
     @objc private func retryTask() {
-        guard case let .thread(id) = showing else { return }
-        store?.retry(task: id)
+        guard case let .thread(id) = showing, let noted else { return }
+        if noted.of == .task { store?.retry(task: id) } else { store?.retry(computerEnd: id) }
     }
 
     private var isComposing: Bool {
@@ -987,10 +1441,16 @@ package final class ThreadPane: NSView {
         files?.look = look
         title.look = look
         header?.look = look
-        sideHeader?.look = look
+        actions.look = look
+        for part in ThreadDrawers.order {
+            drawerHeaders[part]?.look = look
+            dividers[part]?.look = look
+            drawerSaid[part]?.view.look = look
+        }
         state?.look = look
         banner?.look = look
         taskNote?.look = look
+        deleting?.asked.look = look
         if composer.isHidden { composerStale = true } else { remakeComposer() }
         needsDisplay = true
     }
@@ -1003,7 +1463,7 @@ package final class ThreadPane: NSView {
         composer = ComposerView(ink: ChatInk(look: look, mono: mono))
         composer.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         composer.isHidden = hidden
-        addSubview(composer)
+        addSubview(composer, positioned: .below, relativeTo: drawerHeaders[.files])
         wire()
         composer.text = text
         if isComposing { composed() } else if let screen { offer(screen) }
@@ -1012,24 +1472,30 @@ package final class ThreadPane: NSView {
 
     override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
-            for view: NSView in [conversation, composer, title, header, sideHeader, state, banner, taskNote, computer?.terminal, files].compactMap(\.self) {
+            let drawn: [NSView?] = [conversation, composer, title, header, state, banner, taskNote, computer?.terminal, files]
+            for view in drawn.compactMap(\.self) + Array(drawerHeaders.values) as [NSView] + Array(dividers.values) as [NSView] + drawerSaid.values.map(\.view) {
                 view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             }
             needsLayout = true
         }
     }
 
+    /// The conversation at the leading side, as wide as the drawers leave it, under its header line, its banners and a new thread's
+    /// title, over the composer; each drawer that shows, from the conversation outward, its header over its body (its terminal, its
+    /// files, or what it says in their place), the divider centred on its leading edge; a drawer in the conversation's place under the
+    /// header line and the banner of a write that failed, which stay in sight; Terminal over all of it while it fills the canvas.
     override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let height = Double(bounds.height), top = ThreadHeaderMeasure.height, talk = places.talk, start = Double(talk.minX), width = Double(talk.width)
+        let laid = self.laid, height = Double(bounds.height), top = ThreadHeaderMeasure.height
+        let talk = reading(NSRect(x: 0, y: 0, width: conversationShows ? laid.conversation : Double(bounds.width), height: height))
+        let start = Double(talk.minX), width = Double(talk.width)
         header?.frame = NSRect(x: start, y: 0, width: width, height: top)
-        if let sideHeader, let side = places.side { sideHeader.frame = NSRect(x: Double(side.minX), y: Double(side.minY), width: Double(side.width), height: top) }
         let column = ChatColumn(pane: width), room = ComposerView.room
         let composerHeight = composer.isHidden ? 0 : composer.fit(column.width + 2 * room)
         composer.frame = NSRect(x: start + column.start - room, y: height - composerHeight, width: column.width + 2 * room, height: composerHeight)
         var body = NSRect(x: start, y: top, width: width, height: max(0, height - top - composerHeight))
-        for banner in [taskNote, banner].compactMap(\.self) {
+        for banner in [taskNote, banner].compactMap(\.self) where !banner.isHidden {
             banner.frame = NSRect(x: start + column.start, y: Double(body.minY) + Look.Space.m, width: column.width, height: banner.height(width: column.width))
             body = NSRect(x: start, y: Double(banner.frame.maxY), width: width, height: max(0, height - Double(banner.frame.maxY) - composerHeight))
         }
@@ -1039,13 +1505,39 @@ package final class ThreadPane: NSView {
             body = NSRect(x: start, y: Double(title.frame.maxY), width: width, height: max(0, height - Double(title.frame.maxY) - composerHeight))
         }
         if conversation.frame != body { conversation.frame = body }
-        if let terminal = computer?.terminal, terminal.frame != partFrame { terminal.frame = partFrame }
-        if let files, files.frame != (keptShows ? bounds : partFrame) { files.frame = keptShows ? bounds : partFrame }
+        for part in laid.drawers.map(\.part) {
+            guard let drawer = drawerFrame(part) else { continue }
+            drawerHeaders[part]?.frame = NSRect(x: Double(drawer.minX), y: Double(drawer.minY), width: Double(drawer.width), height: top)
+            if let edge = laid.span(of: part)?.start {
+                dividers[part]?.frame = PaneDivider.strip(at: userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - edge - Look.hairline / 2 : edge + Look.hairline / 2, height: height)
+            }
+            if let said = drawerSaid[part]?.view, let inside = self.body(of: part) { ChannelsView.centre(said, in: inside) }
+        }
+        if let terminal = computer?.terminal, let inside = self.body(of: .terminal), terminal.frame != inside { terminal.frame = inside }
+        if let files, let inside = keptShows ? bounds : self.body(of: .files), files.frame != inside { files.frame = inside }
         guard let state else { return }
-        ChannelsView.centre(state, in: saying?.isThePart == true ? partFrame : NSRect(x: start, y: top, width: width, height: max(0, height - top - composerHeight)))
+        ChannelsView.centre(state, in: NSRect(x: start, y: top, width: width, height: max(0, height - top - composerHeight)))
     }
 
-    /// What the drive reads of the thread's Terminal: its pane; and the button its place offers.
+    /// Where `part`'s drawer stands in the pane while it shows, its header at its top: beside the conversation from top to foot; in
+    /// the conversation's place under the header line and the banner of a write that failed; over all of the pane while Terminal
+    /// fills the canvas.
+    package func drawerFrame(_ part: ThreadPart) -> NSRect? {
+        let laid = self.laid
+        guard let span = laid.span(of: part) else { return nil }
+        let height = Double(bounds.height), top = ThreadHeaderMeasure.height
+        let under = laid.inPlace == nil ? 0 : taskNote.map { Double($0.frame.maxY) + Look.Space.m } ?? top
+        return reading(NSRect(x: span.start, y: under, width: span.width, height: max(0, height - under)))
+    }
+
+    /// Where `part`'s terminal or files, or what its drawer says in their place, stand: its drawer under its header.
+    func body(of part: ThreadPart) -> NSRect? {
+        guard let drawer = drawerFrame(part) else { return nil }
+        let top = ThreadHeaderMeasure.height
+        return NSRect(x: Double(drawer.minX), y: Double(drawer.minY) + top, width: Double(drawer.width), height: max(0, Double(drawer.height) - top))
+    }
+
+    /// What the drive reads of the thread's Terminal: its pane; and the button the pane's place offers.
     package var terminalShown: TerminalPane? {
         computer?.terminal?.pane
     }
@@ -1054,26 +1546,10 @@ package final class ThreadPane: NSView {
         state?.actions.first
     }
 
-    /// Where the conversation and the pane beside it stand: the conversation the whole pane while nothing is open beside it, or
-    /// while what is open stands in its place under its header and under the banner of a task's write, which stays in sight; else
-    /// the pane beside it at the trailing side, half the thread between ``sideLeast`` and ``sideMost``, leaving the conversation at
-    /// least ``least``.
-    package var places: (talk: NSRect, side: NSRect?) {
-        let width = Double(bounds.width), height = Double(bounds.height), top = ThreadHeaderMeasure.height
-        guard part != .conversation else { return (bounds, nil) }
-        guard !inPlace else {
-            let under = taskNote.map { top + 2 * Look.Space.m + $0.height(width: ChatColumn(pane: width).width) } ?? top
-            return (bounds, NSRect(x: 0, y: under, width: width, height: max(0, height - under)))
-        }
-        let side = min(width - Self.least, Self.sideMost, max(Self.sideLeast, (width / 2).rounded())), talk = width - side
-        return (reading(NSRect(x: 0, y: 0, width: talk, height: height)), reading(NSRect(x: talk, y: 0, width: side, height: height)))
-    }
-
-    /// Where Terminal and Files stand: the pane beside the conversation under its header, or, while none is open, the whole pane
-    /// under the thread's header.
-    private var partFrame: NSRect {
-        let top = ThreadHeaderMeasure.height, side = places.side ?? NSRect(x: 0, y: 0, width: Double(bounds.width), height: Double(bounds.height))
-        return NSRect(x: Double(side.minX), y: Double(side.minY) + top, width: Double(side.width), height: max(0, Double(side.height) - top))
+    /// The thread's controls the band shows while a thread is shown (``ThreadActions/buttons``); none while none is, or a new one is
+    /// written.
+    package var bandButtons: [SailButton] {
+        if case .thread = showing { actions.buttons } else { [] }
     }
 
     /// `rect`, measured from the leading edge, where it stands in the reading direction.
@@ -1082,13 +1558,9 @@ package final class ThreadPane: NSView {
         return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
-    /// The surface, and a hairline down the pane beside the conversation's edge while it stands beside it.
+    /// The surface; the hairlines between the conversation and the drawers are their dividers'.
     override package func draw(_: NSRect) {
         NSColor(Tint(look.surface)).setFill()
         bounds.fill()
-        guard !inPlace, let side = places.side else { return }
-        NSColor(look.separator).setFill()
-        let edge = userInterfaceLayoutDirection == .rightToLeft ? Double(side.maxX) - Look.hairline : Double(side.minX)
-        NSRect(x: edge, y: 0, width: Look.hairline, height: Double(bounds.height)).fill()
     }
 }

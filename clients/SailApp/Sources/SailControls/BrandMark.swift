@@ -3,8 +3,8 @@ import SailLook
 
 /// Sail's mark, Mast's number for number and where Mast draws it (`icons.tsx` `Logo`,
 /// `Loading.tsx`): in a 100-unit box the sigma at 15 with round caps and joins, and the short line
-/// over it at 7 in the accent. Still, that box stands 25 units in on its 150-unit tile (34-unit
-/// corners) turned over to ink, as the welcome draws it. Drawing, the box is the mark's side, as
+/// over it at 7, in the sigma's ink on the tile and in full ink without it. Still, that box stands
+/// 25 units in on its 150-unit tile (34-unit corners) turned over to ink, as the welcome draws it. Drawing, the box is the mark's side, as
 /// Mast's loader's is; it has no tile and stands for a wait that owns a view or a card: the sigma
 /// in secondary ink draws itself and leaves while the line flares, Mast's loading mark
 /// (`Look.Timing.draw`), with an optional label under it in the eyebrow face that is also what
@@ -205,7 +205,7 @@ public final class BrandMark: NSView {
         still {
             tile.fillColor = NSColor(Tint(look.inverse)).cgColor
             sigma.strokeColor = presentation == .still ? NSColor(Tint(look.onInverse)).cgColor : NSColor(look.textSecondary).cgColor
-            line.strokeColor = NSColor(Tint(look.accent)).cgColor
+            line.strokeColor = presentation == .still ? NSColor(Tint(look.onInverse)).cgColor : NSColor(look.text).cgColor
         }
         invalidateIntrinsicContentSize()
         needsDisplay = true

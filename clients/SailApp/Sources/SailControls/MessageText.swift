@@ -3,7 +3,7 @@ import SailChat
 import SailLook
 
 /// The conversation's type, from the approved chat (4a): `body` for the agent's text, its inline
-/// code in `code` on the hover fill, links in the accent's text ink; headings in the body's size;
+/// code in `code` on the hover fill, links in the link's ink; headings in the body's size;
 /// code blocks in `code`. Every line is as tall as its style says. A document read in it (a
 /// Markdown file's preview) has `titles`, for its first headings.
 @MainActor
@@ -72,7 +72,7 @@ package struct ChatInk {
             if run.struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let url = run.link {
                 attributes[.link] = url
-                attributes[.foregroundColor] = NSColor(Tint(look.accentText))
+                attributes[.foregroundColor] = NSColor(Tint(look.link))
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
                 attributes[.underlineColor] = NSColor(ConversationPaint.linkUnderline(look))
             }
@@ -385,7 +385,7 @@ package final class Paragraph: Fitted {
 /// never set or laid out again.
 @MainActor
 package final class CodeBlock: Fitted {
-    package static let head = Look.Size.controlSmall, padding = ConversationMeasure.saidPadding
+    package static let head = Look.Size.controlSmall, padding = ConversationMeasure.codePadding
 
     package private(set) var code = ""
     package let copy: SailButton
@@ -406,9 +406,9 @@ package final class CodeBlock: Fitted {
         copy = SailButton(ChatWords.copy, kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Look.Corner.panel
+        layer?.cornerRadius = Look.Corner.box
         layer?.borderWidth = Look.hairline
-        layer?.backgroundColor = NSColor(Tint(ink.look.surface)).cgColor
+        layer?.backgroundColor = NSColor(ink.look.fillWell).cgColor
         layer?.borderColor = NSColor(ink.look.separator).cgColor
         title.attributedStringValue = Draw.eyebrow(language, mono: ink.mono, ink: ink.look.textTertiary)
         copy.target = self

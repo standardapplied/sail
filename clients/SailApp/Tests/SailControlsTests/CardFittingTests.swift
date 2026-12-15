@@ -93,15 +93,15 @@ import Testing
     static let states: [(words: String, tone: BannerTone, working: Bool, button: String?, second: String?)] = [
         ("Connecting to harbor · agy on the runner", .info, true, nil, nil),
         ("Starting Claude Code in harbor · agy, with your key", .info, true, nil, nil),
-        ("Reconnecting to harbor · agy…", .info, true, "Reconnect Now", nil),
-        ("Reconnecting to this Mac's terminal host", .info, true, nil, nil),
+        ("Reconnecting to harbor · agy…", .info, true, "Reconnect now", nil),
+        ("Reconnecting to this Mac's terminals", .info, true, nil, nil),
         ("Ending this terminal on the runner…", .info, true, nil, nil),
-        ("The runner does not answer.", .warning, false, "Reconnect Now", nil),
-        ("The runner restarted, which ends every session it held.", .warning, false, "Open Again", nil),
-        ("This terminal ended while you were away.", .warning, false, "Open a New One", "Close"),
+        ("The runner does not answer.", .warning, false, "Reconnect now", nil),
+        ("The runner restarted, which ends every session it held.", .warning, false, "Open again", nil),
+        ("This terminal ended while you were away.", .warning, false, "Open a new one", "Close"),
         ("No Claude Code login stored for uday, so a Claude Code session cannot start in pier.", .warning, false, "Close", nil),
         ("The terminal screen could not be made: the font has no glyph for the cell.", .error, false, nil, nil),
-        ("Typing here is paused: you took the keyboard in another window or on another Mac.", .info, false, "Take Keyboard", nil),
+        ("Typing here is paused: you took the keyboard in another window or on another Mac.", .info, false, "Take keyboard", nil),
     ]
 
     /// A card stood in a pane `width` wide as the terminal pane stands it: centred, near its foot,
@@ -174,7 +174,7 @@ import Testing
         Self.show(Self.states[7], on: card, in: window)
         let words = card.said.frame, mark = card.markBox, faces = Self.faces(card)
         #expect(abs(Double(words.maxX + Banner.gap - mark.minX)) < 0.5 && abs(Double(card.bounds.width - mark.maxX) - Double(words.minX)) <= 1, "the mark at \(mark), the words at \(words)")
-        let primary = try #require(faces.first { $0.title == "Open a New One" }?.box), secondary = try #require(faces.first { $0.title == "Close" }?.box)
+        let primary = try #require(faces.first { $0.title == "Open a new one" }?.box), secondary = try #require(faces.first { $0.title == "Close" }?.box)
         #expect(primary.minX >= secondary.maxX && abs(Double(secondary.minX + primary.maxX) / 2 - Double(card.bounds.midX)) <= 1, "\(faces)")
     }
 

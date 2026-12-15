@@ -19,9 +19,9 @@ public enum TaskOffer: CaseIterable, Equatable, Sendable {
         case .claim: "Claiming"
         case .moveToReview, .moveToDone, .sendBack, .reopen: "Moving"
         case .release: "Releasing"
-        case .takeOver: "Taking Over"
+        case .takeOver: "Taking over"
         case .drop: "Dropping"
-        case .takeOff: "Taking Off"
+        case .takeOff: "Taking off"
         }
     }
 
@@ -30,14 +30,14 @@ public enum TaskOffer: CaseIterable, Equatable, Sendable {
         switch self {
         case .addToBoard: "Add to Board"
         case .claim: "Claim"
-        case .moveToReview: "Move to In Review"
+        case .moveToReview: "Move to In review"
         case .moveToDone: "Move to Done"
         case .release: "Release"
-        case .takeOver: "Take Over"
-        case .sendBack: "Send Back to Ready"
+        case .takeOver: "Take over"
+        case .sendBack: "Send back to Ready"
         case .reopen: "Reopen"
         case .drop: "Drop"
-        case .takeOff: "Take Off the Board"
+        case .takeOff: "Take off the Board"
         }
     }
 
@@ -97,7 +97,7 @@ public enum BoardWords {
     public static let failed = "Sail can’t read the board", readFailed = "The board could not be read."
     /// What a column says at its foot: that it holds or may hold more, which pressed or scrolled into sight it shows; that the
     /// pages read reach none of it yet.
-    public static let showMore = "Show More", notLoadedYet = "Not loaded yet"
+    public static let showMore = "Show more", notLoadedYet = "Not loaded yet"
     /// A write to a task whose answer never came.
     public static let notConfirmed = "Not confirmed", notKnown = "Not known whether the task changed."
     /// What a card says at its foot in place of its claim: under Needs you, its stage; in Ready, the tasks it waits for that are

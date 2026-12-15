@@ -30,15 +30,17 @@ import Testing
         #expect(ThreadWords.answered(by: "Ada", .unknown("later"), plan: false) == "Ada answered.")
     }
 
-    /// Only a thread's owner gets its terminal and its files, beside the conversation; everyone else its conversation alone, and
-    /// so nothing to open beside it. While Sail no longer asks the server, the header says why each does nothing; a thread with no
-    /// computer yet opens them (its pane offers Start Computer), so that is no reason.
+    /// Only a thread's owner gets its terminal and its files, as drawers beside the conversation; everyone else its conversation
+    /// alone, and so no drawer. While Sail no longer asks the server, the band says why each does nothing; a thread with no computer
+    /// yet opens them (its drawer offers Start computer), so that is no reason. Each drawer drags within its own width; the
+    /// conversation within none.
     @Test func onlyTheOwnerGetsTheTerminalAndTheFiles() {
         #expect(ThreadPart.offered(owner: true) == [.conversation, .terminal, .files])
         #expect(ThreadPart.offered(owner: false) == [.conversation])
         #expect(ThreadPart.allCases.map(\.said) == ["Conversation", "Terminal", "Files"])
-        #expect(ThreadHeaderFacts(title: "t", parts: ThreadPart.offered(owner: true)).beside == [.terminal, .files])
-        #expect(ThreadHeaderFacts(title: "t", parts: ThreadPart.offered(owner: false)).beside.isEmpty)
+        #expect(ThreadHeaderFacts(title: "t", parts: ThreadPart.offered(owner: true)).drawers == [.terminal, .files])
+        #expect(ThreadHeaderFacts(title: "t", parts: ThreadPart.offered(owner: false)).drawers.isEmpty)
+        #expect(ThreadPart.conversation.drawer == nil && ThreadPart.files.drawer == ThreadDrawers.files && ThreadPart.terminal.drawer == ThreadDrawers.terminal)
         #expect(ThreadPartsOff.notConnected(ChannelConnection.signedOut.said).said(.terminal) == "Terminal: signed out")
         #expect(ThreadPartsOff.notConnected(ChannelConnection.needsUpdate.said).said(.files) == "Files: update Sail")
         #expect(ThreadPartsOff.notConnected(nil).said(.terminal) == "Terminal: not connected")
@@ -50,7 +52,8 @@ import Testing
         let grace = MessageFacts.Author("Grace")
         #expect(MessageRowMeasure.above(.said(by: grace, at: "10:42", text: "a", grouped: true)) == ConversationMeasure.blockGap)
         #expect(MessageRowMeasure.above(.speaking(by: "Claude", text: "a", grouped: true)) == ConversationMeasure.blockGap)
-        for facts: MessageFacts in [.said(by: grace, at: "10:42", text: "a", grouped: false), .mine(text: "a", sending: .sent), .new, .line("a"), .steps(.init(count: 1, worked: 1))] {
+        #expect(MessageRowMeasure.above(.mine(by: "Ada", at: "10:43", text: "a", sending: .sent, grouped: true)) == ConversationMeasure.blockGap)
+        for facts: MessageFacts in [.said(by: grace, at: "10:42", text: "a", grouped: false), .mine(by: "Ada", at: "10:43", text: "a", sending: .sent, grouped: false), .new, .line("a"), .steps(.init(count: 1, worked: 1))] {
             #expect(MessageRowMeasure.above(facts) == ConversationMeasure.gap, "\(facts)")
         }
         #expect(MessageFacts.Sending.pending.dimmed && MessageFacts.Sending.failed("no").dimmed && !MessageFacts.Sending.sent.dimmed)
@@ -58,12 +61,12 @@ import Testing
         #expect(MessageFacts.Sending.failed("no").why == "no" && MessageFacts.Sending.pending.why == nil && MessageFacts.Sending.sent.why == nil)
     }
 
-    /// The header's measures are the channel's header's, its glyph the status glyph's side, its lock a button's mark and its
-    /// buttons small.
+    /// The header line's measures are the channel's header's bar and edges, its words small, its glyph the status glyph's side, its
+    /// lock a button's mark; a drawer's header's buttons are small, its name the label style strong.
     @Test func theHeadersMeasuresAreTheChannelHeaders() {
         #expect(ThreadHeaderMeasure.height == Look.Size.bar && ThreadHeaderMeasure.leading == ChannelHeaderMeasure.leading && ThreadHeaderMeasure.trailing == ChannelHeaderMeasure.trailing)
-        #expect(ThreadHeaderMeasure.titleLeast == ChannelHeaderMeasure.nameLeast && ThreadHeaderMeasure.lock == ButtonSize.mark && ThreadHeaderMeasure.control == ButtonSize.small)
-        #expect(ThreadHeaderMeasure.glyph == StatusGlyph.side && ThreadHeaderMeasure.title == ChannelHeaderMeasure.title)
+        #expect(ThreadHeaderMeasure.words == .small && ThreadHeaderMeasure.lock == ButtonSize.mark && ThreadHeaderMeasure.control == ButtonSize.small)
+        #expect(ThreadHeaderMeasure.glyph == StatusGlyph.side && ThreadHeaderMeasure.name == TextStyle<TextFace.Sans>.label.weighted(.semibold))
     }
 
     /// The lock's every straight line is on an odd number of sevenths of six units, so a 14 pt mark

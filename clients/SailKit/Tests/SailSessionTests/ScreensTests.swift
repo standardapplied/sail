@@ -11,13 +11,13 @@ import Testing
     /// Five minutes and a second after the recorded threads' newest line, clear of a millisecond's rounding.
     static let now = Date(timeIntervalSince1970: Double(Goldens.pinnedMilliseconds) / 1000 + 301)
 
-    @Test func theSidebarListsTheChannelsAsTheServerDoesThenThisMac() async throws {
+    @Test func theSidebarListsTheChannelsAsTheServerDoes() async throws {
         let bench = Bench()
-        #expect(bench.store.sidebar() == [.thisMac])
+        #expect(bench.store.sidebar().isEmpty)
         try await start(bench, channels: [channel(elsewhere, "web", unread: nil), channel(channelID, "app", unread: true)])
         #expect(bench.store.sidebar() == [
             .channel(SidebarChannel(id: elsewhere, name: "web", unread: false, agentsPaused: false)),
-            .channel(SidebarChannel(id: channelID, name: "app", unread: true, agentsPaused: false)), .thisMac,
+            .channel(SidebarChannel(id: channelID, name: "app", unread: true, agentsPaused: false)),
         ])
     }
 

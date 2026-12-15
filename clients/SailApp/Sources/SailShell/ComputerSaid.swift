@@ -1,4 +1,5 @@
 import AppKit
+import SailAPI
 import SailControls
 import SailLook
 import SailSession
@@ -22,7 +23,7 @@ package enum ComputerSaid: Equatable {
         case .starting: (ThreadWords.startingComputer, ThreadWords.startingComputerBody, ThreadWords.startComputer, .underWay)
         case let .stopped(start):
             (ThreadWords.computerStopped, part == .files ? ThreadWords.computerStoppedBody : ThreadWords.computerStoppedTerminalBody, ThreadWords.startComputer, start)
-        case let .failed(reason, start): (ThreadWords.couldNotStart, reason ?? "", ThreadWords.tryAgain, start)
+        case let .failed(reason, start): (ThreadWords.couldNotStart, reason ?? "", Said.tryAgain, start)
         }
         let button = SailButton(verb, kind: .primary, look: look, target: target, action: action)
         if start == .underWay { button.fly(ThreadWords.startingWord) }

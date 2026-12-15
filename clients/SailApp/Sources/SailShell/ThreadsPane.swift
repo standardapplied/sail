@@ -166,8 +166,8 @@ package final class ThreadsPane: NSView {
 
     /// What mends `error`, as a button says it: asking again, signing in again, or nothing here.
     static func again(_ error: SailError) -> String? {
-        if error.mayTryAgain { return "Try Again" }
-        return error == .signIn(.ended) ? "Sign In Again" : nil
+        if error.mayTryAgain { return Said.tryAgain }
+        return error == .signIn(.ended) ? Said.signInAgain : nil
     }
 
     @objc private func tryAgain(_: Any?) {

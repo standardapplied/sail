@@ -186,7 +186,7 @@ package final class EnvironmentView: NSView {
         switch shows {
         case .reading: column = BlockColumn(reading())
         case let .failed(error):
-            let again = error.mayTryAgain ? [button("Try Again", .regular, #selector(tryAgain(_:)))] : []
+            let again = error.mayTryAgain ? [button(Said.tryAgain, .regular, #selector(tryAgain(_:)))] : []
             state = EmptyState(icon: .cloudOff, title: EnvironmentWords.failed, body: error.description, actions: again, look: look, titleFont: titleFont)
         case let .notSetUp(setsUp):
             let setUp = setsUp ? [button(EnvironmentWords.setUp, .regular, #selector(setUp(_:)), kind: .primary)] : []
@@ -311,7 +311,7 @@ package final class EnvironmentView: NSView {
     package var said: [String] {
         switch shows {
         case nil, .reading?: return ["reading"]
-        case let .failed(error)?: return [EnvironmentWords.failed, error.description] + (error.mayTryAgain ? ["Try Again"] : [])
+        case let .failed(error)?: return [EnvironmentWords.failed, error.description] + (error.mayTryAgain ? [Said.tryAgain] : [])
         case let .notSetUp(setsUp)?: return [EnvironmentWords.notSetUp, setsUp ? EnvironmentWords.setsUp : EnvironmentWords.othersSetUp] + (setsUp ? [EnvironmentWords.setUp] : [])
         case let .shown(facts)?:
             let head = { (name: String, acts: Bool) in acts && facts.changes ? "\(name) · \(EnvironmentWords.change)" : name }

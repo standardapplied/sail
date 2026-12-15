@@ -35,7 +35,7 @@ extension GalleryEntry {
     static func row(
         _ label: String, _ shows: TwoLineRow, look: Look, mono: LabelFont, actions: [SailList.Action]? = nil, pose: Pose = Pose()
     ) -> Specimen {
-        let made = actions ?? [SailList.Action("Copy Link", onRow: false) {}, SailList.Action("Mark as Unread", onRow: false) {}]
+        let made = actions ?? [SailList.Action("Copy link", onRow: false) {}, SailList.Action("Mark as unread", onRow: false) {}]
         return listed(label, TwoLineRowCell.item(id: "row", shows, look: look, actions: made), style: .list, width: wide, look: look, mono: mono, pose: pose)
     }
 

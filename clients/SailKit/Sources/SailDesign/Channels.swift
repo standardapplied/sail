@@ -11,10 +11,12 @@ public enum ChannelWords {
     public static let people = "People", agents = "Agents"
     /// After the person's own name among a channel's members.
     public static let you = "You"
-    /// The channel's one primary action, in its header.
-    public static let newThread = "New Thread"
+    /// A new thread in the chosen channel: the side panel's compose button, at its title's end.
+    public static let newThread = "New thread"
+    /// What the canvas says while the person has no channel, and its one action.
+    public static let noChannels = "No channels yet", noChannelsBody = "A channel holds a team’s threads, its board and its Environment.", createAChannel = "Create a channel"
     /// The sidebar's action at its head, and the sheet it opens; the sheet's field, and its primary.
-    public static let newChannel = "New Channel", name = "Name", create = "Create", creating = "Creating"
+    public static let newChannel = "New channel", name = "Name", create = "Create", creating = "Creating"
 
     /// What a channel's name breaks of the wire's rule, said under its field.
     public static func broken(_ broken: ChannelName.Broken) -> String {
@@ -29,7 +31,7 @@ public enum ChannelWords {
     public static let notKnown = "Not known whether it was made.", askAgain = "Create asks again.", notConfirmed = "Not confirmed"
 
     /// Add People: the row at the end of a channel's members and the sheet it opens; the sheet's filter and its primary.
-    public static let addPeople = "Add People", filter = "Filter", add = "Add", adding = "Adding"
+    public static let addPeople = "Add people", filter = "Filter", add = "Add", adding = "Adding"
     /// What Add People's list says in place of people: no one is left to add, no one matches the filter, their read failed.
     public static let everyoneHere = "Everyone is already here.", noOneMatches = "No one matches.", cantListPeople = "Sail can’t list who can be added"
     /// An add whose answer never came, which the server may have made, and what Add then does.
@@ -197,27 +199,21 @@ public struct AddPeopleFacts: Equatable, Sendable {
     }
 }
 
-/// A place the sidebar lists, on its row (`RowStyle.sidebar`): a channel, its `#` before its name,
-/// or This Mac, its laptop. While everything in it is read, its name is in the secondary ink;
+/// A place the sidebar lists, on its row (`RowStyle.sidebar`): a channel, its `#` before its name, or a place of the app's own
+/// (the Inbox, Terminals), its icon before it. While everything in it is read, its name is in the secondary ink;
 /// while something is unread, and while its row is chosen or under the pointer, it is semibold in
 /// full ink. At the row's end a quiet glyph (``status``): paused, where its agents are. A channel
 /// the person is creating is `pending`: dimmed, and it opens nothing until the server has made it; one whose
 /// outcome is not known says Not confirmed at its end.
 public struct ChannelRow: Equatable, Sendable {
-    public enum Place: Equatable, Sendable {
-        case channel, thisMac
-    }
-
     public let name: String
-    public let place: Place
     public let unread: Bool
     public let agentsPaused: Bool
     public let pending: Bool
     public let unconfirmed: Bool
 
-    public init(name: String, place: Place = .channel, unread: Bool = false, agentsPaused: Bool = false, pending: Bool = false, unconfirmed: Bool = false) {
+    public init(name: String, unread: Bool = false, agentsPaused: Bool = false, pending: Bool = false, unconfirmed: Bool = false) {
         self.name = name
-        self.place = place
         self.unread = unread
         self.agentsPaused = agentsPaused
         self.pending = pending
@@ -230,18 +226,8 @@ public struct ChannelRow: Equatable, Sendable {
         self.init(name: channel.name, unread: channel.unread == true, agentsPaused: channel.agentsPaused)
     }
 
-    /// The person's own space on this Mac.
-    public static func thisMac(unread: Bool = false) -> Self {
-        Self(name: Device.mac.thisAtStart, place: .thisMac, unread: unread)
-    }
-
     /// What leads a channel's name, in its row and its header.
     public static let sign = "#"
-
-    /// What leads This Mac's name; a channel is led by its ``sign``.
-    public var icon: LineIcon? {
-        place == .thisMac ? .laptop : nil
-    }
 
     /// Its words at the row's end: its create not confirmed, or none.
     public var note: String? {

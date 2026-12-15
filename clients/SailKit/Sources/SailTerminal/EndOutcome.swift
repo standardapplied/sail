@@ -94,7 +94,7 @@ extension Door {
     }
 
     /// The local host, which only a Mac runs.
-    private static let localHost = "\(Device.mac.thisAtStart)'s terminal host"
+    private static let localHost = "\(Device.mac.thisAtStart)'s terminal service"
 
     private var answerer: String {
         if case .runner = self { "The runner" } else { Self.localHost }

@@ -90,7 +90,7 @@ import Testing
     @Test func aMenuGroupsWhatItOffers() {
         var ran: [TaskOffer] = []
         let actions = TaskOffer.actions([.moveToReview, .moveToDone, .takeOver, .sendBack, .drop, .takeOff]) { ran.append($0) }
-        #expect(actions.map(\.title) == ["Move to In Review", "Move to Done", "Take Over", "Send Back to Ready", "Drop", "Take Off the Board"])
+        #expect(actions.map(\.title) == ["Move to In review", "Move to Done", "Take over", "Send back to Ready", "Drop", "Take off the Board"])
         #expect(actions.map(\.startsGroup) == [false, false, true, false, true, false] && actions.map(\.destructive) == [false, false, false, false, true, true])
         #expect(actions.allSatisfy { !$0.onRow })
         actions[2].run()
@@ -261,7 +261,7 @@ import Testing
         #expect(tried == 1)
         let later = try Self.board(.columns(Self.columns(), failed: .unreachable("the server")))
         let banner = try #require(later.banner)
-        #expect(banner.action?.title == "Try Again" && near(later.scroll.frame.minY, banner.frame.maxY) && later.columns.count == 4)
+        #expect(banner.action?.title == "Try again" && near(later.scroll.frame.minY, banner.frame.maxY) && later.columns.count == 4)
         later.show(.columns(Self.columns(), failed: nil), chosen: nil)
         #expect(later.banner == nil)
     }
@@ -296,7 +296,7 @@ import Testing
         refused.action?.performClick(nil)
         view.show(.columns([BoardColumnFacts(id: "ready", title: "Ready", tiles: [Self.tile("a", outcome: .unconfirmed)])], failed: nil), chosen: nil)
         let unknown = try #require(tile.note)
-        #expect(unknown.tone == .warning && unknown.action?.title == "Ask Again")
+        #expect(unknown.tone == .warning && unknown.action?.title == "Ask again")
         unknown.action?.performClick(nil)
         #expect(discarded == ["a"] && again == ["a"])
     }
@@ -324,14 +324,14 @@ import Testing
                 var chose: [ChannelPart] = []
                 let header = ChannelHeader(
                     name: name, members: ChannelComponentsTests.members, parts: ChannelPart.allCases, chosen: .board, look: .light, mono: try ControlsTests.mono(), onPart: { chose.append($0) }
-                ) {}
+                )
                 header.userInterfaceLayoutDirection = direction
                 header.frame = NSRect(x: 0, y: 0, width: width, height: ChannelHeaderMeasure.height)
                 for connection in ChannelConnection.allCases {
                     header.connection = connection
                     header.layoutSubtreeIfNeeded()
                     let parts = try #require(header.parts)
-                    let shown: [(String, NSView)] = [("sign", header.sign), ("name", header.title), ("switch", parts), ("word", header.word), ("mark", header.spinner), ("members", header.members.button), ("New Thread", header.newThread)].filter { !$0.1.isHidden }
+                    let shown: [(String, NSView)] = [("sign", header.sign), ("name", header.title), ("switch", parts), ("word", header.word), ("mark", header.spinner), ("members", header.members.button)].filter { !$0.1.isHidden }
                     for (index, (one, view)) in shown.enumerated() {
                         #expect(header.bounds.contains(view.frame), "\(width) pt \(direction) \(connection): \(one) \(view.frame) leaves the bar")
                         for (other, beside) in shown.dropFirst(index + 1) {
@@ -346,7 +346,7 @@ import Testing
                 #expect(chose == [.threads] && header.parts?.chosen == .threads)
             }
         }
-        let without = ChannelHeader(name: "app", members: ChannelComponentsTests.members, look: .light, mono: try ControlsTests.mono()) {}
+        let without = ChannelHeader(name: "app", members: ChannelComponentsTests.members, look: .light, mono: try ControlsTests.mono())
         #expect(without.parts == nil)
     }
 }

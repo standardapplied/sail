@@ -18,9 +18,9 @@ import Testing
     /// The shell signed in, its Channels section the bench's, the person read and app's first page
     /// answered: Secret (restricted) and Plan.
     static func shell() async throws -> (ShellApp, ChannelsViewTests.Bench) {
-        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.channels)
+        shell.showWork()
         let bench = try ChannelsViewTests.Bench(view: shell.channels)
         try await bench.launch()
         var secret = try ChannelsViewTests.row(Self.secret, "Secret", activity: 9)
@@ -82,9 +82,9 @@ import Testing
     /// the thread shown holds an unsaved file: Cancel keeps the thread, the place unvisited; Discard
     /// goes on, and the place it lands on is visited.
     @Test func goingElsewhereAsksAboutAnUnsavedFileAsAClickDoes() async throws {
-        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.channels)
+        shell.showWork()
         let (bench, _, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         shell.settle()
         let asking = WindowPlace.channel(ThreadPaneTests.agents, part: .threads, thread: ThreadPaneTests.asking)
@@ -93,7 +93,7 @@ import Testing
         try ThreadComputerTests.close(bench)
         shell.show(turn)
         try ThreadFilesTests.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.store.openThread == ThreadPaneTests.asking && bench.window.attachedSheet == nil })
+        #expect(await Support.until { bench.store.openThread == ThreadPaneTests.asking && bench.window.attachedSheet == nil })
         shell.settle()
         #expect(shell.currentPlace == asking && pane.unsaved && !shell.history.entries.contains(turn), "Cancel moved the window or visited the place")
         shell.show(turn)
@@ -106,9 +106,9 @@ import Testing
     /// Back kept by the question an unsaved file asks moves nothing and goes nowhere later: the place it was going to, visited after
     /// by a click's path, is pushed as any visit is.
     @Test func backKeptByTheQuestionIsGoneToNoLonger() async throws {
-        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.channels)
+        shell.showWork()
         let (bench, _, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         shell.settle()
         let channel = WindowPlace.channel(ThreadPaneTests.agents, part: .threads, thread: nil)
@@ -116,12 +116,12 @@ import Testing
         try #require(shell.history.entries.suffix(2) == [channel, asking], "\(shell.history.entries)")
         shell.goBack(shell.band.back)
         try ThreadFilesTests.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
+        #expect(await Support.until { bench.window.attachedSheet == nil })
         shell.settle()
         #expect(shell.currentPlace == asking && pane.unsaved && shell.history.pending == nil, "Cancel left Back going to \(String(describing: shell.history.pending))")
         shell.show(channel)
         try ThreadFilesTests.answer("Discard", in: bench)
-        #expect(await RunnerTabTests.until { bench.store.openThread == nil })
+        #expect(await Support.until { bench.store.openThread == nil })
         shell.settle()
         #expect(shell.history.entries.suffix(3) == [channel, asking, channel] && shell.history.current == channel, "\(shell.history.entries)")
     }
@@ -129,9 +129,9 @@ import Testing
     /// A second Back while the first's Save is under way goes nowhere and leaves the first going where it went: the save landed,
     /// the window is back where Back went, nothing pushed. Back and Forward are off meanwhile.
     @Test func aSecondBackDuringASaveLeavesTheFirstGoing() async throws {
-        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.channels)
+        shell.showWork()
         let (bench, door, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         shell.settle()
         let channel = WindowPlace.channel(ThreadPaneTests.agents, part: .threads, thread: nil)
@@ -142,8 +142,8 @@ import Testing
         shell.settle()
         #expect(!shell.band.back.isEnabled && !shell.band.forward.isEnabled, "Back or Forward is on while the save is under way")
         shell.goBack(shell.band.back)
-        #expect(await RunnerTabTests.until(10) { door.file(ThreadFilesTests.readme) == Array("Mine. # Tide\n".utf8) && !pane.unsaved }, "the save never landed")
-        #expect(await RunnerTabTests.until { bench.store.openThread == nil })
+        #expect(await Support.until(10) { door.file(ThreadFilesTests.readme) == Array("Mine. # Tide\n".utf8) && !pane.unsaved }, "the save never landed")
+        #expect(await Support.until { bench.store.openThread == nil })
         shell.settle()
         #expect(shell.history.entries.suffix(2) == [channel, asking] && shell.history.current == channel && shell.history.pending == nil, "\(shell.history.entries) at \(String(describing: shell.history.cursor))")
     }
@@ -151,9 +151,9 @@ import Testing
     /// A question about the thread's unsaved file asked from the board shows the thread to ask, which is no visit, and Cancel shows
     /// the board again, where the window was.
     @Test func theThreadShownToAskIsNoVisit() async throws {
-        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.channels)
+        shell.showWork()
         let (bench, _, _, files, _) = try await ThreadFilesTests.unsaved(view: shell.channels)
         let board = WindowPlace.channel(ThreadPaneTests.agents, part: .board, thread: nil)
         shell.show(board)
@@ -163,23 +163,23 @@ import Testing
         shell.settle()
         #expect(bench.window.attachedSheet != nil && !files.isHiddenOrHasHiddenAncestor && shell.history.entries == visited, "\(shell.history.entries)")
         try ThreadFilesTests.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
+        #expect(await Support.until { bench.window.attachedSheet == nil })
         shell.settle()
         #expect(shell.currentPlace == board && shell.history.entries == visited, "\(shell.history.entries)")
     }
 
-    /// Quitting from Sessions with the thread's file unsaved shows it in Channels to ask, and Cancel shows Sessions again.
+    /// Quitting from the Account with the thread's file unsaved shows it in its thread to ask, and Cancel shows the Account again.
     @Test func quittingShowsTheThreadsFileThenTheSectionAgain() async throws {
-        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.channels)
+        shell.showWork()
         let (bench, _, _, files, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         shell.answerTerminate = { _ in }
-        shell.select(.sessions)
+        shell.show(.account)
         #expect(shell.applicationShouldTerminate(NSApp) == .terminateLater)
-        #expect(shell.section == .channels && !files.isHiddenOrHasHiddenAncestor, "the file asked about is not in sight")
+        #expect(shell.section == .work && !files.isHiddenOrHasHiddenAncestor, "the file asked about is not in sight")
         try ThreadFilesTests.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil } && shell.section == .sessions && pane.unsaved)
+        #expect(await Support.until { bench.window.attachedSheet == nil } && shell.section == .account && pane.unsaved)
     }
 
     /// The Environment is a place: the line names it, Back from it returns to the thread, Forward and
@@ -271,9 +271,9 @@ import Testing
 
     /// Quitting from the Dock with the window closed and a thread's file unsaved brings the window forward to ask, on screen.
     @Test func quittingWithTheWindowClosedBringsItForwardToAsk() async throws {
-        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.channels)
+        shell.showWork()
         let (bench, _, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         var brought = 0
         shell.bringForward = { _ in brought += 1 }
@@ -282,7 +282,7 @@ import Testing
         #expect(shell.applicationShouldTerminate(NSApp) == .terminateLater)
         #expect(brought == 1 && !shell.offScreen && !shell.channels.offScreen, "the question was asked over a window off screen")
         try ThreadFilesTests.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil } && pane.unsaved)
+        #expect(await Support.until { bench.window.attachedSheet == nil } && pane.unsaved)
     }
 
     /// Signing out forgets the words of every place.

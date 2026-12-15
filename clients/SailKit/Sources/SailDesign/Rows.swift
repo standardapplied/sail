@@ -27,9 +27,6 @@ public struct RowStyle: Equatable, Sendable {
         radius: Look.Corner.control, hairline: false
     )
     public static let tree = RowStyle(height: Look.Size.rowTree, head: Look.Size.rowTree, margin: 6, leading: Look.Space.xs, trailing: Look.Space.m + (ButtonSize.small.height - ButtonSize.row.height) / 2 - 6, radius: Look.Corner.control, hairline: false)
-    /// A row under a finger: the main list's two lines, 16 pt in from both sides of its list's frame;
-    /// with one line it is as tall as the least a finger needs, and so is a group's head.
-    public static let touch = RowStyle(height: Look.Size.rowTwoLine, head: Look.touchTarget, margin: 0, leading: Look.Space.l, trailing: Look.Space.l, radius: 0, hairline: true)
     /// How much further in a tree's row is for each folder it is in: the disclosure's own slot.
     public static let indent = 12.0
     public static let disclosure = 12.0, gap = Look.Space.s
@@ -66,7 +63,7 @@ public struct RowState: Equatable, Sendable {
 }
 
 /// How a row is drawn, on paper: no row is filled at rest. A chosen row is on the look's chosen
-/// tile with its name at full weight, the accent kept for what acts; one under the pointer has its
+/// tile with its name at full weight; one under the pointer has its
 /// name at full weight too, on the lighter hover fill, so it reads as one to click. Its actions
 /// show while it is hovered or chosen.
 public struct RowPaint: Equatable, Sendable {
@@ -119,7 +116,8 @@ public struct RowPaint: Equatable, Sendable {
 
 /// The one state mark (clients/DESIGN.md, Marks): an 8 pt square in a state mark's corners, drawn
 /// by each app's one view. Filled in its ink, or hollow: a hairline of the ink inside the same
-/// box. Where it needs the person it is the accent, a soft ring of the selection's tint round it.
+/// box. Where it needs the person it is the ink, filled, a soft ring of the selection's tint round
+/// it.
 public struct StateMarkPaint: Equatable, Sendable {
     public static let side = 8.0, radius = Look.Corner.stateMark, line = Look.hairline, ringReach = 3.0
 
@@ -146,13 +144,13 @@ public struct StateMarkPaint: Equatable, Sendable {
 
     /// It waits for the person: the call to act.
     public static func needsYou(_ look: Look) -> Self {
-        Self(ink: Tint(look.accent), ring: look.textSelection)
+        Self(ink: look.text, ring: look.textSelection)
     }
 
-    /// New, written by someone else while the person looks: `info`, hollow, so it reads apart from
+    /// New, written by someone else while the person looks: the ink, hollow, so it reads apart from
     /// a state that is.
     public static func new(_ look: Look) -> Self {
-        Self(ink: Tint(look.info), hollow: true)
+        Self(ink: look.text, hollow: true)
     }
 
     public static func failed(_ look: Look) -> Self {

@@ -12,31 +12,21 @@ public enum LineIcon: String, CaseIterable, Sendable {
     /// Back to where one came from, a thread's conversation from the pane that took its place: the
     /// shut disclosure turned to point against the line, mirrored right to left.
     case back
-    /// This Mac's: its group's head, its project's tile and a shell (New session's Shell tile too).
-    case laptop, terminal
+    /// A terminal: the Terminals row of the side panel, a thread's Terminal.
+    case terminal
     /// The bar's Files button: a window with its panel at the trailing side (SF's `sidebar.right`,
     /// the design's `i-side`), mirrored right to left.
     case panel
-    /// This Mac's workspaces: Home's, and a folder's.
-    case house, folder
+    /// A folder.
+    case folder
     /// The files panel's Up One Level and the composer's Send.
     case up
-    /// The phone composer's Queue, where Send's arrow would say the message goes now: the arrow
-    /// stopped under a bar, a message that waits its turn.
-    case queue
     /// The composer's Stop: the design's `i-stop`, filled.
     case stop
     /// A banner's Copy after its command: a sheet over another, as Lucide's `copy` draws it.
     case copy
     /// A chat's tab, where a terminal's tab shows ``terminal``.
     case chat
-    /// The rail's Sessions: a chat before a terminal.
-    case chatOverTerminal
-    /// The arrow keys of the row over a phone's keyboard, with ``up``, and its key that puts the
-    /// keyboard away.
-    case arrowLeft, arrowDown, arrowRight, keyboardDown
-    /// That row's Paste: a clipboard.
-    case paste
     /// A file that is no image, on its chip: a sheet with its corner folded, as Lucide's `file`
     /// draws it.
     case file
@@ -61,6 +51,15 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case search
     /// A channel, where the jump field lists one: the hash its name follows.
     case channel
+    /// A thread's Terminal drawer taking the whole canvas, and given back its place: two corners drawn out along the diagonal, as
+    /// Lucide's `maximize-2`, and drawn in, as its `minimize-2`.
+    case expand, collapse
+    /// The Company Rail's Configure: three rules, each with its knob, as a mixer's sliders.
+    case sliders
+    /// The Company Rail's Theme: a disc halved, its one half ruled across as ink would fill it.
+    case theme
+    /// The side panel's New Thread: a sheet and the pen writing on it.
+    case compose
 
     public static let side = 24.0, width = 1.75
 
@@ -98,7 +97,6 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .hammer: return [line((14.5, 4.5), (19.5, 9.5), (17, 12), (12, 7), closed: true), line((12, 7), (4, 15), (7, 18), (15, 10))]
         case .plus: return [line((12, 5), (12, 19)), line((5, 12), (19, 12))]
         case .up: return [line((5, 12), (12, 5), (19, 12)), line((12, 5), (12, 19))]
-        case .queue: return [line((6, 5), (18, 5)), line((6.5, 14.5), (12, 9), (17.5, 14.5)), line((12, 9), (12, 19.5))]
         case .close: return [line((7, 7), (17, 17)), line((17, 7), (7, 17))]
         case .box:
             return [
@@ -137,16 +135,9 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .down: return [line((6, 9), (12, 15), (18, 9))]
         case .back: return [line((15, 6), (9, 12), (15, 18))]
         case .more: return [.dot(Point(5.5, 12), radius: 1.2), .dot(Point(12, 12), radius: 1.2), .dot(Point(18.5, 12), radius: 1.2)]
-        case .laptop: return Self.box(4.5, 5, 15, 10.5, corner: 1.5) + [line((2.5, 18.5), (21.5, 18.5))]
         case .terminal: return Self.box(3, 4.5, 18, 15, corner: 2.5) + [line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), line((12.5, 15), (16.5, 15))]
         case .panel: return Self.box(3.5, 4.5, 17, 15, corner: 2.5) + [line((14.5, 4.5), (14.5, 19.5)), line((16.6, 8), (18.2, 8)), line((16.6, 10.6), (18.2, 10.6)), line((16.6, 13.2), (18.2, 13.2))]
-        case .arrowLeft: return [line((12, 5), (5, 12), (12, 19)), line((5, 12), (19, 12))]
-        case .arrowDown: return [line((5, 12), (12, 19), (19, 12)), line((12, 5), (12, 19))]
-        case .arrowRight: return [line((12, 5), (19, 12), (12, 19)), line((5, 12), (19, 12))]
-        case .keyboardDown: return Self.box(2.5, 3.5, 19, 11.5, corner: 2) + [line((8, 11), (16, 11)), line((9, 18.5), (12, 21.5), (15, 18.5))]
-        case .paste: return Self.box(5.5, 5, 13, 16, corner: 2) + [line((9, 5), (9, 3.5), (15, 3.5), (15, 5))]
         case .stop: return [.block(Point(7, 7), side: 10, corner: 1.5)]
-        case .house: return [line((4, 11.2), (12, 4.5), (20, 11.2)), line((6.2, 9.5), (6.2, 19.5), (17.8, 19.5), (17.8, 9.5)), line((10.2, 19.5), (10.2, 14.3), (13.8, 14.3), (13.8, 19.5))]
         case .copy:
             return Self.box(9, 9, 11.5, 11.5, corner: 2) + [
                 .arc(Point(5.5, 13), radius: 2, from: 90, to: 180), line((3.5, 13), (3.5, 5.5)), .arc(Point(5.5, 5.5), radius: 2, from: 180, to: 270),
@@ -156,14 +147,6 @@ public enum LineIcon: String, CaseIterable, Sendable {
             return [
                 line((6, 4.5), (18, 4.5)), .arc(Point(18, 7), radius: 2.5, from: -90, to: 0), line((20.5, 7), (20.5, 14)), .arc(Point(18, 14), radius: 2.5, from: 0, to: 90),
                 line((18, 16.5), (8, 16.5), (3.5, 20), (3.5, 7)), .arc(Point(6, 7), radius: 2.5, from: 180, to: 270),
-            ]
-        case .chatOverTerminal:
-            return [
-                line((8, 15.5), (5, 15.5)), .arc(Point(5, 13), radius: 2.5, from: 90, to: 180), line((2.5, 13), (2.5, 6)), .arc(Point(5, 6), radius: 2.5, from: 180, to: 270),
-                line((5, 3.5), (16, 3.5)), .arc(Point(16, 6), radius: 2.5, from: -90, to: 0), line((18.5, 6), (18.5, 7.5)),
-                line((12.5, 10), (19.5, 10)), .arc(Point(19.5, 12), radius: 2, from: -90, to: 0), line((21.5, 12), (21.5, 20.5), (18.5, 18), (12.5, 18)),
-                .arc(Point(12.5, 16), radius: 2, from: 90, to: 180), line((10.5, 16), (10.5, 12)), .arc(Point(12.5, 12), radius: 2, from: 180, to: 270),
-                line((5.5, 7), (8, 9.5), (5.5, 12)),
             ]
         case .file:
             return [
@@ -188,6 +171,18 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .sidebar: return Self.box(3.5, 4.5, 17, 15, corner: 2.5) + [line((9.5, 4.5), (9.5, 19.5))]
         case .search: return [.circle(Point(10.5, 10.5), radius: 6.5), line((15.25, 15.25), (20, 20))]
         case .channel: return [line((10, 4), (8, 20)), line((16, 4), (14, 20)), line((4.5, 9), (20, 9)), line((4, 15), (19.5, 15))]
+        case .expand: return [line((15, 4), (20, 4), (20, 9)), line((9, 20), (4, 20), (4, 15)), line((20, 4), (14, 10)), line((4, 20), (10, 14))]
+        case .collapse: return [line((5, 14), (10, 14), (10, 19)), line((19, 10), (14, 10), (14, 5)), line((14, 10), (20, 4)), line((4, 20), (10, 14))]
+        case .sliders:
+            return [
+                line((4, 6), (7, 6)), .circle(Point(9, 6), radius: 2), line((11, 6), (20, 6)),
+                line((4, 12), (13, 12)), .circle(Point(15, 12), radius: 2), line((17, 12), (20, 12)),
+                line((4, 18), (5, 18)), .circle(Point(7, 18), radius: 2), line((9, 18), (20, 18)),
+            ]
+        case .theme: return [.circle(Point(12, 12), radius: 8.5), line((12, 3.5), (12, 20.5)), line((12, 8), (19.3, 8)), line((12, 12), (20.5, 12)), line((12, 16), (19.3, 16))]
+        case .compose:
+            return Self.box(4, 6, 13, 14, corner: 2.5).filter { $0 != .lines([Point(6.5, 6), Point(14.5, 6)], closed: false) }
+                + [line((6.5, 6), (10, 6)), line((19, 4.5), (11.5, 12), (10.5, 14.5), (13, 13.5), (20.5, 6), closed: true)]
         case .people:
             return [
                 .circle(Point(7.75, 10), radius: 3), .circle(Point(17.25, 8), radius: 3),

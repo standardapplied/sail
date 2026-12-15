@@ -1,4 +1,3 @@
-#if LOCAL_HOST
 import Foundation
 @testable import SailTerminal
 import Testing
@@ -31,4 +30,3 @@ import Testing
         )) { try HostAddress.local(home: home) }
     }
 }
-#endif

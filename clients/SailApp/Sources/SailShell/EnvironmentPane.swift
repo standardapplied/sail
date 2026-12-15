@@ -137,7 +137,7 @@ package final class EnvironmentPane: NSView {
             named: { [weak self] changed in
                 guard let self else { return (SessionStore.someone, "") }
                 let who = changed.by == store.me?.person.id ? "You" : named(changed.by)
-                return (who, WorkspacesModel.BuildCard.clock(changed.at, timeZone))
+                return (who, TemplateBuild.clock(changed.at, timeZone))
             }, look: look, titleFont: titleFont, mono: mono
         )
         made.onSave = { [weak store] change, tag in store?.change(environment: channel, change, tag: tag) }
@@ -224,7 +224,7 @@ package struct EnvironmentSaying {
     }
 
     func clock(_ date: Date) -> String {
-        WorkspacesModel.BuildCard.clock(date, timeZone)
+        TemplateBuild.clock(date, timeZone)
     }
 }
 
@@ -300,7 +300,7 @@ extension EnvironmentFacts.Template {
             line = EnvironmentWords.missing + (saying.builds ? "" : " " + EnvironmentWords.askToBuild)
         case .known(.building): if card != nil { rows = [] }
         case .known(.failed):
-            if card == nil { notices.append(.init(.error, EnvironmentWords.buildFailed, line: saying.builds ? nil : WorkspacesModel.BuildCard.askABuilder)) } else { rows = [] }
+            if card == nil { notices.append(.init(.error, EnvironmentWords.buildFailed, line: saying.builds ? nil : TemplateBuild.askABuilder)) } else { rows = [] }
         default:
             if builtNow { rows = [] }
             if template.stale, !builtNow {
@@ -383,7 +383,7 @@ extension EnvironmentFacts.Template {
     private static func card(_ build: ChannelEnvironment.Template.Build, _ stage: BuildCardShows.Stage, version: String?, saying: EnvironmentSaying) -> BuildCardShows {
         let steps = max(build.steps, 1), step = stage == .done ? steps : min(max(build.step, 1), steps)
         let started = EnvironmentWords.started(by: build.by == saying.me ? "you" : saying.named(build.by), at: saying.clock(build.startedAt))
-        let groups = WorkspacesModel.BuildCard.marks(groups: build.groups, of: steps, at: stage == .done ? steps + 1 : step, failed: stage == .failed).map { BuildCardShows.Group($0.name, $0.mark) }
+        let groups = TemplateBuild.marks(groups: build.groups, of: steps, at: stage == .done ? steps + 1 : step, failed: stage == .failed).map { BuildCardShows.Group($0.name, $0.mark) }
         switch stage {
         case .building:
             return BuildCardShows(
@@ -400,8 +400,8 @@ extension EnvironmentFacts.Template {
             return BuildCardShows(
                 stage: .failed, title: began ? EnvironmentWords.buildFailed : TemplateWords.didNotStart, started: started, startedAt: build.startedAt,
                 endedAt: build.endedAt ?? build.startedAt, done: began ? Double(step) / Double(steps) : 0, at: began ? "stopped at step \(step) of \(steps)" : nil,
-                groups: began ? groups : [], reason: WorkspacesModel.BuildCard.reason(build.reason, remedy: build.remedy), buildsAgain: again, asking: saying.asking == .build,
-                foot: again ? (began ? WorkspacesModel.BuildCard.picksUp(at: step, of: steps) : nil) : saying.builds ? nil : WorkspacesModel.BuildCard.askABuilder
+                groups: began ? groups : [], reason: TemplateBuild.reason(build.reason, remedy: build.remedy), buildsAgain: again, asking: saying.asking == .build,
+                foot: again ? (began ? TemplateBuild.picksUp(at: step, of: steps) : nil) : saying.builds ? nil : TemplateBuild.askABuilder
             )
         }
     }

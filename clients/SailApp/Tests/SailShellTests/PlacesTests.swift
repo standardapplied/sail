@@ -1,6 +1,5 @@
 import SailControls
 @testable import SailShell
-import SailWorkbench
 import Testing
 
 /// The places the window showed, Back and Forward among them, and what the jump field lists: pure
@@ -9,8 +8,8 @@ import Testing
     static let app = WindowPlace.channel("app", part: .threads, thread: nil)
     static let flaky = WindowPlace.channel("app", part: .threads, thread: "flaky")
     static let board = WindowPlace.channel("app", part: .board, thread: nil)
-    static let tide = WindowPlace.workspaces("tide")
-    static let tab = WindowPlace.sessions(TabID(3))
+    static let tide = WindowPlace.terminals("mac-tide")
+    static let tab = WindowPlace.terminals(nil)
 
     static func walked(_ places: [WindowPlace]) -> History {
         var history = History()
@@ -108,7 +107,7 @@ import Testing
         history.visit(first)
         #expect(history.entries == [Self.tab, Self.app, Self.tide, Self.app, .inbox])
         let second = try Self.went(&history, -1, restorable)
-        #expect(second == Self.tab, "the project gone, then the channel shown now, were not passed")
+        #expect(second == Self.tab, "the terminal closed, then the channel shown now, were not passed")
         #expect(history.entries == [Self.tab, Self.app, .inbox])
         history.visit(second)
         #expect(history.current == Self.tab && history.cursor == 0)
@@ -124,9 +123,9 @@ import Testing
     }
 
     @Test func theOldestGoesPastTheCap() {
-        let history = Self.walked((0 ..< History.cap + 5).map { WindowPlace.sessions(TabID($0)) })
+        let history = Self.walked((0 ..< History.cap + 5).map { WindowPlace.terminals("mac-\($0)") })
         #expect(history.entries.count == History.cap)
-        #expect(history.entries.first == .sessions(TabID(5)))
+        #expect(history.entries.first == .terminals("mac-5"))
         #expect(history.cursor == History.cap - 1)
     }
 
@@ -154,9 +153,9 @@ import Testing
 
     @Test func rankingGroupsByKindThenMatchThenRecencyThenTitle() {
         let targets = [
-            JumpTarget(.tab, "app server", place: Self.tab), JumpTarget(.thread, "Ship the app", context: "# web", place: .channel("web", part: .threads, thread: "ship")),
+            JumpTarget(.terminal, "app server", context: TerminalsWords.terminals, place: Self.tab), JumpTarget(.thread, "Ship the app", context: "# web", place: .channel("web", part: .threads, thread: "ship")),
             JumpTarget(.channel, "web-app", place: .channel("web-app", part: .threads, thread: nil)), JumpTarget(.channel, "app", place: Self.app),
-            JumpTarget(.channel, "apple", place: .channel("apple", part: .threads, thread: nil)), JumpTarget(.workspace, "tide", place: Self.tide),
+            JumpTarget(.channel, "apple", place: .channel("apple", part: .threads, thread: nil)), JumpTarget(.terminal, "tidal", context: TerminalsWords.terminals, place: Self.tide),
             JumpTarget(.thread, "Apply the fix", context: "# app", place: Self.flaky),
         ]
         let ages: [WindowPlace: Int] = [.channel("apple", part: .threads, thread: nil): 0, Self.app: 4]

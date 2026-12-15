@@ -96,7 +96,7 @@ import Testing
     @Test func theSidebarCountsOpenItemsWithTheInboxClosed() async throws {
         let bench = try Bench()
         let stream = try await ThreadPaneTests.launch(bench, as: Self.bob)
-        #expect(bench.view.sidebar.inboxOpen == 0 && bench.view.sidebar.list.entries.count == 3, "the Inbox, app and This Mac")
+        #expect(bench.view.sidebar.inboxOpen == 0 && bench.view.sidebar.list.entries.count == 4, "the Inbox, Terminals, the Channels head and app")
         stream.write(try Wire.frame("inbox-added", id: 8) { frame in
             frame["object"] = Self.item(Self.mention, "mention", "Bob, look at this.").merging(["inbox_open": 1]) { $1 }
         })
@@ -172,7 +172,7 @@ import Testing
         let first = try #require(Self.row(bench, "a1").content as? InboxRowCell), snoozed = try #require(Self.row(bench, "s1").content as? InboxRowCell)
         #expect(first.line.time == "4 min" && first.line.place == "# app" && first.glyph.tip == "Approval" && first.glyph.accessibilityValue() as? String == "Approval")
         #expect(snoozed.line.place == "# app · until the next reply" && snoozed.line.time == "11 min" && snoozed.glyph.tip == "Mention")
-        let every = ["Mark Done", "Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply"]
+        let every = ["Mark done", "Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply"]
         for done in ["a3", "a4", "a5", "a6", "s2"] {
             #expect(try Self.row(bench, done).actions.map(\.title) == every, "\(done)")
         }
@@ -190,7 +190,7 @@ import Testing
         let bench = try Bench()
         try await Self.inTheInbox(bench, [Self.item(Self.ask, "ask", "Which region?"), Self.item(Self.mention, "mention", "Ada: look", ago: 300)])
         let now = ChannelsViewTests.now
-        try Self.run("Snooze for an Hour", on: Self.ask, bench)
+        try Self.run("Snooze for an hour", on: Self.ask, bench)
         let hour = try await bench.asked("POST /v1/inbox/\(Self.ask):snooze")
         #expect(Self.instant(try Self.until(hour)) == now.addingTimeInterval(3600))
         await bench.until { Self.said(bench).last?.hasSuffix(", pending") == true }
@@ -210,12 +210,12 @@ import Testing
         })
         await bench.until { bench.store.inboxWrites.isEmpty }
         #expect(Self.said(bench).last?.hasSuffix(", pending") == false && bench.view.sidebar.inboxOpen == 1)
-        try Self.run("Snooze Until Tomorrow", on: Self.mention, bench)
+        try Self.run("Snooze until tomorrow", on: Self.mention, bench)
         let tomorrow = try await bench.asked("POST /v1/inbox/\(Self.mention):snooze")
         #expect(Self.instant(try Self.until(tomorrow)) == Self.instant("2026-11-12T09:00:00Z"), "now is 09:05 on 11 Nov, in UTC")
         tomorrow.reply(.failure(.unreachable("The server could not be reached.")))
         await bench.until { bench.store.inboxWrites[Self.mention]?.failed != nil }
-        try Self.run("Snooze Until the Next Reply", on: Self.mention, bench)
+        try Self.run("Snooze until the next reply", on: Self.mention, bench)
         #expect(try Self.until(try await bench.asked("POST /v1/inbox/\(Self.mention):snooze")) == "next_reply")
     }
 
@@ -224,7 +224,7 @@ import Testing
     @Test func whatBecameOfAWriteIsSaidUnderItsRow() async throws {
         let bench = try Bench()
         try await Self.inTheInbox(bench, [Self.item(Self.mention, "mention", "Ada: look"), Self.item(Self.ask, "ask", "Which region?", ago: 300)])
-        try Self.run("Mark Done", on: Self.mention, bench)
+        try Self.run("Mark done", on: Self.mention, bench)
         try await bench.asked("POST /v1/inbox/\(Self.mention):done").answer(try Wire.answer("refusal-read-only-credential", in: "http", seq: 6) { body in
             body["error"] = ["code": "read_only_credential", "field_errors": [], "message": "This credential is read-only."]
         })
@@ -236,7 +236,7 @@ import Testing
         refused.banner.action?.performClick(nil)
         await bench.until { bench.store.inboxWrites.isEmpty }
         #expect(Self.said(bench) == ["Inbox 2", "Ada: look · # app · Mention", "Which region? · # app · Question"])
-        try Self.run("Mark Done", on: Self.mention, bench)
+        try Self.run("Mark done", on: Self.mention, bench)
         let done = try await bench.asked("POST /v1/inbox/\(Self.mention):done")
         #expect(Self.said(bench) == ["Inbox 1", "Which region? · # app · Question"], "shown at once as the server will take it")
         done.reply(.failure(.unreachable("The server could not be reached.")))
@@ -295,7 +295,7 @@ import Testing
         try await bench.asked(Self.first).reply(.failure(.unreachable("The server could not be reached.")))
         await bench.until { Self.said(bench) == [InboxWords.failed] }
         let again = try #require(bench.view.inbox.inbox.state?.actions.first)
-        #expect(again.title == "Try Again")
+        #expect(again.title == "Try again")
         again.performClick(nil)
         try await bench.asked(Self.first).answer(try Wire.answer("inbox", seq: 5) { body in
             body["items"] = [Self.item(Self.ask, "ask", "Which region?")]

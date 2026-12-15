@@ -12,9 +12,8 @@ import Testing
 
 /// Files of this Mac dropped on the tree or pasted with a row chosen: where they go, the one
 /// question when a name is taken, a folder not listed yet, a panel not connected; then through a
-/// played runner door, the strip floating over the tab's foot while a drop runs, once it landed,
-/// when it was refused, with the files panel closed and across a change of look, on a tab selected
-/// again, and a tab that closes. A drop stopped mid-way is of `DropPause.unsent` bytes, so its end is not written when it is stopped.
+/// played runner door, the strip floating over the files' foot while a drop runs, once it landed,
+/// when it was refused, with the files hidden and across a change of look, and files that end. A drop stopped mid-way is of `DropPause.unsent` bytes, so its end is not written when it is stopped.
 @MainActor @Suite(.serialized) struct FilesDropTests {
     static let root = FilesPanelTests.root
     static let quiet = Duration.seconds(Look.Timing.dropQuiet), said = Duration.seconds(Look.Timing.toastStays)
@@ -65,19 +64,19 @@ import Testing
         let played = try Self.played(beside: [FilesPanelTests.file("report.pdf"), FilesPanelTests.folder("shots")]), panel = played.panel, asked = Asked(panel)
         panel.drop(files: ["/Users/me/report.pdf", "/Users/me/new.txt"], into: "")
         let one = try #require(panel.question)
-        #expect(one.title.stringValue == "report.pdf is already in dock." && one.body.stringValue == "Keep Both adds it under a new name.")
-        #expect(one.confirm.title == "Keep Both" && one.confirm.kind == .primary && one.confirm.isDefault && one.cancel.title == "Stop", "the default is not Keep Both")
+        #expect(one.title.stringValue == "report.pdf is already in dock." && one.body.stringValue == "Keep both adds it under a new name.")
+        #expect(one.confirm.title == "Keep both" && one.confirm.kind == .primary && one.confirm.isDefault && one.cancel.title == "Stop", "the default is not Keep Both")
         #expect(asked.requests.isEmpty, "sent before the answer")
         panel.drop(files: ["/Users/me/other.txt"], into: "")
         #expect(panel.question === one && asked.requests.isEmpty, "a second drop went past the question")
         one.cancel.performClick(nil)
-        #expect(await RunnerTabTests.until { panel.question == nil } && asked.requests.isEmpty, "Stop sent the drop")
+        #expect(await Support.until { panel.question == nil } && asked.requests.isEmpty, "Stop sent the drop")
         let sources = ["/Users/me/report.pdf", "/Users/me/shots", "/Users/me/new.txt"]
         panel.drop(files: sources, into: "")
         let several = try #require(panel.question)
-        #expect(several.title.stringValue == "2 items are already in dock." && several.body.stringValue == "Keep Both adds them under new names.")
+        #expect(several.title.stringValue == "2 items are already in dock." && several.body.stringValue == "Keep both adds them under new names.")
         several.confirm.performClick(nil)
-        #expect(await RunnerTabTests.until { asked.requests.count == 1 } && panel.question == nil)
+        #expect(await Support.until { asked.requests.count == 1 } && panel.question == nil)
         #expect(asked.requests.first?.sources == sources && asked.requests.first?.folder == FileName(Self.root))
     }
 
@@ -145,7 +144,7 @@ import Testing
         panel.drop(files: ["/Users/me/other.txt"], into: "")
         #expect(asked.requests.isEmpty && panel.question === question && panel.refused == "Answer the question, then drop again.", "said: \(panel.refused ?? "nothing")")
         question.confirm.performClick(nil)
-        #expect(await RunnerTabTests.until { asked.requests.count == 1 } && asked.requests.first?.sources == ["/Users/me/report.pdf"])
+        #expect(await Support.until { asked.requests.count == 1 } && asked.requests.first?.sources == ["/Users/me/report.pdf"])
         #expect(panel.landing(nil) == "")
     }
 
@@ -185,36 +184,6 @@ import Testing
         #expect(panel.takesFiles && panel.list.registeredDraggedTypes.contains(.fileURL))
     }
 
-    @Test func aWorkspaceOfThisMacTakesNoFilesYet() throws {
-        let local = LocalWorkspace(path: NSTemporaryDirectory(), name: "ws", shownPath: "~/ws", isHome: false, presence: .found)
-        let panel = FilesPanel(local: local, home: NSHomeDirectory(), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
-        let asked = Asked(panel), files = Self.board([NSURL(fileURLWithPath: "/Users/me/shot.png")])
-        panel.pasteboard = { files }
-        #expect(!panel.takesFiles && panel.list.registeredDraggedTypes.contains(.fileURL), "a panel of this Mac's takes files, or never hears of a drag of them")
-        panel.paste(nil)
-        panel.list.moves?.refused()
-        #expect(asked.requests.isEmpty && panel.refused == FilesPanel.onThisMac, "said: \(panel.refused ?? "nothing")")
-    }
-
-    /// A workspace on this Mac has its files here: its rows offer Show in Finder, folders too, and
-    /// never Download.
-    @Test func aWorkspaceOfThisMacShowsItsFilesInFinder() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-here-\(UUID().uuidString.prefix(8))")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let local = LocalWorkspace(path: folder.path, name: "ws", shownPath: "~/ws", isHome: false, presence: .found)
-        let panel = FilesPanel(local: local, home: NSHomeDirectory(), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
-        var shown: [[String]] = [], asked: [[FileName]] = []
-        panel.onShowInFinder = { shown.append($0) }
-        panel.onDownload = { asked.append($0) }
-        let path = FileName(folder.path + "/docs"), actions = panel.rowActions(path)
-        #expect(!actions.contains { $0.title == "Download" })
-        let show = try #require(actions.first { $0.title == "Show in Finder" })
-        #expect(show.enabled() && show.key.isEmpty && show.named == nil)
-        show.run()
-        #expect(shown == [[folder.path + "/docs"]] && asked.isEmpty)
-    }
-
     /// Files let go over the tree where no row took them are refused in the line, in the words of
     /// what stood in the way: a name being typed, a question, a row nothing lands on.
     @Test func filesLetGoWhereNoRowTakesThemAreRefusedInTheLine() throws {
@@ -237,25 +206,20 @@ import Testing
 
     // MARK: Through the door
 
-    /// A shell on `door` with its files panel open on a root holding docs, and the waits of its
-    /// tabs' drops held. The window is displayed once the tree came: its display cycle owes a row
-    /// the table made in that same turn a layout pass that `layoutIfNeeded` does not pay, which
-    /// would otherwise land in a later turn, inside whatever a test counts from here.
-    /// A shell whose tab's terminal has answered its connecting (here: refused, its session is not
-    /// the door's) and whose tree is listed, so that nothing arrives under a toast shown next, and
-    /// the views a test watches are laid out by what it does and by nothing still on its way.
-    static func bench(_ door: FakeRunnerDoor, _ waits: HeldWaits) async throws -> (ShellApp, WorkbenchView, FilesPanel) {
+    /// Files on `door` shown on a root holding docs, the waits of their drops held, the tree listed, so that nothing arrives under
+    /// a toast shown next. The window is displayed once the tree came: its display cycle owes a row the table made in that same
+    /// turn a layout pass that `layoutIfNeeded` does not pay, which would otherwise land in a later turn, inside whatever a test
+    /// counts from here.
+    static func bench(_ door: FakeRunnerDoor, _ waits: HeldWaits) async throws -> (FilesBench, FilesPanel) {
         door.setFolder(Self.root, [FilesPanelTests.folder("docs")])
         door.setFolder(Self.root + "/docs", [])
-        let (shell, bench) = try FilesPanelTests.shell(door)
+        let bench = try FilesPanelTests.bench(door)
         bench.dropWait = { await waits.sleep($0) }
         bench.toggleFiles(nil)
         let panel = try #require(FilesPanelTests.panel(bench))
-        let terminal = try #require(bench.model.selectedTab.flatMap { bench.panes[$0.focused] })
-        try #require(await RunnerTabTests.until(10) { !terminal.statusWorking && terminal.status.says != nil }, "the terminal never answered its connecting: \(terminal.status.says ?? "nothing said")")
-        try #require(await RunnerTabTests.until(10) { panel.list.numberOfRows == 1 }, "the tree never came: \(panel.shownLine?.words ?? "no line")")
+        try #require(await Support.until(10) { panel.list.numberOfRows == 1 }, "the tree never came: \(panel.shownLine?.words ?? "no line")")
         bench.window?.displayIfNeeded()
-        return (shell, bench, panel)
+        return (bench, panel)
     }
 
     static func scratch(_ name: String, _ bytes: [UInt8]) throws -> URL {
@@ -266,29 +230,28 @@ import Testing
         return file
     }
 
-    @Test func aDropIsSaidAtTheTabsFootUntilItsRowsArriveThroughTheWatch() async throws {
+    @Test func aDropIsSaidAtTheFilesFootUntilItsRowsArriveThroughTheWatch() async throws {
         let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
-        let (shell, bench, panel) = try await Self.bench(door, waits)
-        let tab = try #require(bench.model.selectedTab), view = try #require(bench.tabViews[tab.id]), whole = view.frame
+        let (bench, panel) = try await Self.bench(door, waits)
+        let room = bench.bounds, whole = panel.frame
         let file = try Self.scratch("big.bin", [UInt8](repeating: 7, count: 600 << 10))
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let paused = DropPause(door), docs = Self.root + "/docs"
         panel.drop(files: [file.path], into: docs)
-        #expect(bench.toasts.items.isEmpty && view.frame == whole, "the strip shows before a drop has run 300 ms")
+        #expect(bench.toasts.items.isEmpty && panel.frame == whole, "the strip shows before a drop has run 300 ms")
         await waits.end(Self.quiet)
-        try #require(await RunnerTabTests.until(10) { paused.reached && bench.said?.words.hasPrefix("Copying 1 of") == true }, "said: \(bench.said?.words ?? "nothing")")
+        try #require(await Support.until(10) { paused.reached && bench.said?.words.hasPrefix("Copying 1 of") == true }, "said: \(bench.said?.words ?? "nothing")")
         #expect(bench.said == Toast.Says(.working(0), words: "Copying 1 of 1 to docs", detail: "0 bytes of 600 KB", action: "Stop"))
         let corner = try Self.corner(bench)
-        #expect(Self.inTheCorner(corner, of: whole) && view.frame == whole, "the toast stands at \(corner), the tab at \(view.frame) of \(whole)")
-        #expect(panel.frame.maxY <= view.bounds.maxY && panel.tree.rows.map(\.name) == ["docs"], "a row was shown while its bytes stream: \(panel.tree.rows.map(\.name))")
+        #expect(Self.inTheCorner(corner, of: room) && panel.frame == whole, "the toast stands at \(corner), the tree at \(panel.frame) of \(whole)")
+        #expect(panel.frame.maxY <= bench.bounds.maxY && panel.tree.rows.map(\.name) == ["docs"], "a row was shown while its bytes stream: \(panel.tree.rows.map(\.name))")
         paused.go()
-        try #require(await RunnerTabTests.until(10) { bench.said == Toast.Says(.done, words: "Copied 1 item", detail: "to docs") }, "said: \(bench.said?.words ?? "nothing")")
+        try #require(await Support.until(10) { bench.said == Toast.Says(.done, words: "Copied 1 item", detail: "to docs") }, "said: \(bench.said?.words ?? "nothing")")
         let landed = FileName(docs + "/big.bin")
-        try #require(await RunnerTabTests.until(10) { panel.tree.rows.contains { $0.path == landed } }, "the row never arrived: \(panel.tree.rows.map(\.name))")
+        try #require(await Support.until(10) { panel.tree.rows.contains { $0.path == landed } }, "the row never arrived: \(panel.tree.rows.map(\.name))")
         #expect(!panel.shownNew.contains(landed) && door.file(docs + "/big.bin")?.count == 600 << 10)
         await waits.end(Self.said)
-        #expect(await RunnerTabTests.until { bench.toasts.items.isEmpty } && view.frame == whole, "the toast stayed: \(bench.said?.words ?? "")")
-        _ = shell
+        #expect(await Support.until { bench.toasts.items.isEmpty } && panel.frame == whole, "the toast stayed: \(bench.said?.words ?? "")")
     }
 
     /// The kinds of view laid out since `before`.
@@ -300,7 +263,7 @@ import Testing
     static let toastsOwn: Set<String> = ["ToastStack", "Toast", "ShadowView", "ProgressLine", "SailButton"]
 
     /// Where the newest toast stands in `bench`.
-    static func corner(_ bench: WorkbenchView) throws -> NSRect {
+    static func corner(_ bench: FilesBench) throws -> NSRect {
         bench.layoutSubtreeIfNeeded()
         return bench.convert(try #require(bench.toasts.toasts.last).frame, from: bench.toasts)
     }
@@ -311,19 +274,19 @@ import Testing
         abs(Double(room.maxX - toast.maxX) - 16) < 0.01 && abs(Double(room.maxY - toast.maxY) - 16) < 0.01 && abs(Double(toast.width) - 340) < 0.01
     }
 
-    static func press(_ title: String, in bench: WorkbenchView) throws {
+    static func press(_ title: String, in bench: FilesBench) throws {
         let button = try #require(bench.toastButton(title), "no toast shows \(title): \(bench.toastsSaid)")
         _ = button.sendAction(button.action, to: button.target)
     }
 
     /// The kinds laid out by toasts alone: one shown, its progress moving, a second arriving,
     /// the first grown to two rows, each gone, with nothing else changing, in one turn of the
-    /// main thread, the window laid out whole before, between and after, and the tab's content
+    /// main thread, the window laid out whole before, between and after, and the files' content
     /// standing where it stood at each. A drop that runs also changes what is under the toasts
     /// (a file lands and the tree lists it, a file opens and its tabs are laid out), at a moment
     /// the machine chooses, so its passes cannot say which change laid a view out; here only the
     /// toasts change.
-    static func laidOutByToastsAlone(in bench: WorkbenchView) throws -> Set<String> {
+    static func laidOutByToastsAlone(in bench: FilesBench) throws -> Set<String> {
         func settle() {
             bench.window?.layoutIfNeeded()
             bench.layoutSubtreeIfNeeded()
@@ -332,17 +295,17 @@ import Testing
             ToastStack.Item(id: 1, says: Toast.Says(.working(share), words: "Downloading tide.bin from dock", detail: "20 MB of 21 MB", action: "Stop"))
         }
         let done = ToastStack.Item(id: 2, says: Toast.Says(.done, words: "Copied 1 item", detail: "to docs"))
-        let long = ToastStack.Item(id: 1, says: Toast.Says(.failed, words: "tide.bin changed while it was downloading, so it was not downloaded.", action: "Try Again"))
+        let long = ToastStack.Item(id: 1, says: Toast.Says(.failed, words: "tide.bin changed while it was downloading, so it was not downloaded.", action: "Try again"))
         try #require(bench.toasts.items.isEmpty, "a toast already says \(bench.said?.words ?? "")")
         settle()
-        let stood = bench.contentStands, passes = LayoutPasses.ran
+        let stood = Self.contentStands(bench), passes = LayoutPasses.ran
         for shown in [[working(0.2)], [working(0.6)], [working(0.6), done], [long, done], [done], []] {
             let tall = bench.toasts.toasts.first?.frame.height
             bench.toasts.show(shown)
             settle()
             try #require(bench.toasts.toasts.count == shown.count, "the toasts were taken back by a layout of the bench")
             if shown.first == long { try #require(bench.toasts.toasts[0].frame.height > (tall ?? 0), "the sentence did not grow its toast") }
-            #expect(bench.contentStands == stood, "showing \(shown.map(\.says.words)), the content stands at \(bench.contentStands), not \(stood)")
+            #expect(Self.contentStands(bench) == stood, "showing \(shown.map(\.says.words)), the content stands at \(Self.contentStands(bench)), not \(stood)")
         }
         bench.toasts.settle()
         settle()
@@ -350,74 +313,73 @@ import Testing
         return laidOut(since: passes)
     }
 
-    /// The toasts float: the tab, its terminal, the terminal's grid and the files panel stand as
-    /// they did before a drop is said, while it is and once it is not, none of them laid out by
-    /// it, so nothing under it moves and a program in the terminal is never resized by a drop. A
-    /// toast stands in the tab's bottom trailing corner, over the files panel's foot while that is
-    /// open. A click on it is its own, a click beside or above it the content's, and nothing of it
-    /// takes the keys.
+    /// Where the files' content stands: the tree and its list, and an open file. What a toast never moves.
+    static func contentStands(_ bench: FilesBench) -> [NSRect] {
+        bench.layoutSubtreeIfNeeded()
+        return ([bench.panel?.frame, bench.panel?.list.frame, bench.pane?.frame] as [NSRect?]).compactMap(\.self)
+    }
+
+    /// The toasts float: the tree and its list stand as they did before a drop is said, while it is and once it is not, none of
+    /// them laid out by it, so nothing under it moves. A toast stands in the files' bottom trailing corner, over the tree's foot.
+    /// A click on it is its own, a click beside or above it the content's, and nothing of it takes the keys.
     @Test func theToastsFloatOverContentThatNeverMovesAndTakeOnlyTheirOwnClicks() async throws {
         let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
-        let (shell, bench, panel) = try await Self.bench(door, waits)
-        let tab = try #require(bench.model.selectedTab), view = try #require(bench.tabViews[tab.id]), pane = try #require(bench.panes[tab.focused])
+        let (bench, panel) = try await Self.bench(door, waits)
         bench.toasts.motion = Motion(reduced: false)
         func stands() -> [NSRect] {
             bench.layoutSubtreeIfNeeded()
-            return [view.frame, pane.frame, pane.terminal.frame, panel.frame, panel.list.frame]
+            return [panel.frame, panel.list.frame]
         }
         func hit(_ x: Double, _ y: Double) -> NSView? {
             bench.hitTest(bench.superview?.convert(NSPoint(x: x, y: y), from: bench) ?? NSPoint(x: x, y: y))
         }
-        let before = stands(), grid = pane.terminal.grid, alone = try Self.laidOutByToastsAlone(in: bench)
+        let before = stands(), alone = try Self.laidOutByToastsAlone(in: bench)
         #expect(alone.isSubset(of: Self.toastsOwn), "toasts alone, shown, changed and gone with nothing else changing, laid out \(alone.subtracting(Self.toastsOwn).sorted())")
         let keys = bench.window?.firstResponder
         let paused = DropPause(door)
         panel.drop(files: [try Self.scratch("big.bin", [UInt8](repeating: 5, count: DropPause.unsent)).path], into: "")
         await waits.end(Self.quiet)
-        try #require(await RunnerTabTests.until(10) { paused.reached && bench.said?.action == "Stop" }, "said: \(bench.said?.words ?? "nothing")")
-        #expect(stands() == before && pane.terminal.grid == grid, "the toast moved the content: \(stands()) from \(before), grid \(String(describing: pane.terminal.grid))")
+        try #require(await Support.until(10) { paused.reached && bench.said?.action == "Stop" }, "said: \(bench.said?.words ?? "nothing")")
+        #expect(stands() == before, "the toast moved the content: \(stands()) from \(before)")
         let toast = try #require(bench.toasts.toasts.last), box = try Self.corner(bench), stop = toast.action
-        #expect(Self.inTheCorner(box, of: view.frame) && panel.convert(panel.bounds, to: bench).intersects(box), "the toast stands at \(box) in the tab at \(view.frame), the panel at \(panel.convert(panel.bounds, to: bench))")
-        let order = bench.subviews, above = try #require(order.firstIndex(of: bench.toasts)), under = try #require(order.firstIndex(of: view))
-        #expect(above > under, "the toasts are under the tab's content")
+        #expect(Self.inTheCorner(box, of: bench.bounds) && panel.convert(panel.bounds, to: bench).intersects(box), "the toast stands at \(box) in the files at \(bench.bounds), the panel at \(panel.convert(panel.bounds, to: bench))")
+        let order = bench.subviews, above = try #require(order.firstIndex(of: bench.toasts)), under = try #require(order.firstIndex(of: panel))
+        #expect(above > under, "the toasts are under the files' content")
         let onStop = bench.convert(NSPoint(x: stop.bounds.midX, y: stop.bounds.midY), from: stop)
         #expect(hit(Double(onStop.x), Double(onStop.y))?.isDescendant(of: stop) == true, "a click on Stop reaches \(String(describing: hit(Double(onStop.x), Double(onStop.y))))")
         #expect(hit(Double(box.minX) + 20, Double(box.midY))?.isDescendant(of: toast) == true, "a click on the toast reaches what is under it")
         for (where_, x, y) in [("beside", Double(box.minX) - 4, Double(box.midY)), ("above", Double(box.midX), Double(box.minY) - 4), ("under", Double(box.midX), Double(box.maxY) + 4)] {
-            #expect(hit(x, y)?.isDescendant(of: view) == true, "a click \(where_) the toast reaches \(String(describing: hit(x, y)))")
+            #expect(hit(x, y)?.isDescendant(of: panel) == true, "a click \(where_) the toast reaches \(String(describing: hit(x, y)))")
         }
         #expect(!bench.toasts.acceptsFirstResponder && !toast.acceptsFirstResponder && bench.window?.firstResponder === keys, "the toast took the keys from \(String(describing: keys))")
         try Self.press("Stop", in: bench)
         paused.go()
-        try #require(await RunnerTabTests.until(10) { bench.toasts.items.isEmpty && door.dropped.last == "cancel" }, "said: \(bench.said?.words ?? "nothing")")
-        #expect(toast.superview === bench.toasts && hit(Double(box.midX), Double(box.midY))?.isDescendant(of: view) == true, "a toast that is going still takes the click")
+        try #require(await Support.until(10) { bench.toasts.items.isEmpty && door.dropped.last == "cancel" }, "said: \(bench.said?.words ?? "nothing")")
+        #expect(toast.superview === bench.toasts && hit(Double(box.midX), Double(box.midY))?.isDescendant(of: panel) == true, "a toast that is going still takes the click")
         bench.toasts.settle()
-        #expect(stands() == before && pane.terminal.grid == grid, "the toast going moved the content: \(stands()) from \(before)")
+        #expect(stands() == before, "the toast going moved the content: \(stands()) from \(before)")
         #expect(bench.toasts.subviews.isEmpty && bench.window?.firstResponder === keys)
-        _ = shell
     }
 
     /// A drop of nothing that is there fails at once, and its failure stays said until closed: the
     /// toast that stays longest.
-    static func failedDrop(in bench: WorkbenchView) async throws {
-        let tab = try #require(bench.model.selectedTab)
-        try #require(bench.drops(of: tab.id)).add(DropRequest(project: "harbor", workspace: "dock", folder: FileName(Self.root), place: "dock", sources: ["/nowhere/gone-\(UUID()).txt"]))
-        try #require(await RunnerTabTests.until(10) { bench.said?.state == .failed }, "said: \(bench.said?.words ?? "nothing")")
+    static func failedDrop(in bench: FilesBench) async throws {
+        bench.stage.dropsMade().add(DropRequest(project: "harbor", workspace: "dock", folder: FileName(Self.root), place: "dock", sources: ["/nowhere/gone-\(UUID()).txt"]))
+        try #require(await Support.until(10) { bench.said?.state == .failed }, "said: \(bench.said?.words ?? "nothing")")
     }
 
-    /// An open file and the tree beside it stand whole under a toast, which stands in the tab's
-    /// corner over the tree's foot, as they did before it and do after: neither is framed or laid
+    /// An open file and the tree under it stand whole under a toast, which stands in the files'
+    /// corner over the file's foot, as they did before it and do after: neither is framed or laid
     /// out by it.
     @Test func anOpenFileAndTheTreeStandWholeUnderAToast() async throws {
-        let (door, shell, bench, panel, pane) = try await FilePaneTests.opened(Array("let tide = 1\n".utf8))
-        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
-        view.stage.slide?.finish()
-        try #require(await RunnerTabTests.until(10) { pane.editor.isEditable }, "the file never came whole")
+        let (door, _, bench, panel, pane) = try await FilePaneTests.opened(Array("let tide = 1\n".utf8))
+        bench.stage.slide?.finish()
+        try #require(await Support.until(10) { pane.editor.isEditable }, "the file never came whole")
         bench.layoutSubtreeIfNeeded()
         let whole = pane.frame, beside = panel.frame
         try await Self.failedDrop(in: bench)
         let corner = try Self.corner(bench)
-        #expect(pane.frame == whole && panel.frame == beside && Self.inTheCorner(corner, of: view.frame), "under a toast at \(corner) the file stands at \(pane.frame) of \(whole), the tree at \(panel.frame) of \(beside)")
+        #expect(pane.frame == whole && panel.frame == beside && Self.inTheCorner(corner, of: bench.bounds), "under a toast at \(corner) the file stands at \(pane.frame) of \(whole), the tree at \(panel.frame) of \(beside)")
         bench.closeToast()
         bench.toasts.settle()
         bench.layoutSubtreeIfNeeded()
@@ -428,38 +390,15 @@ import Testing
         bench.toggleFiles(nil)
         try await Self.failedDrop(in: bench)
         let closed = try Self.corner(bench)
-        #expect(Self.inTheCorner(closed, of: view.frame), "with the files panel toggled the toast stands at \(closed) in \(view.frame)")
-        _ = (door, shell)
+        #expect(Self.inTheCorner(closed, of: bench.bounds), "with the files toggled the toast stands at \(closed) in \(bench.bounds)")
+        _ = door
     }
 
-    /// A drop that fails while another tab is selected is said by neither tab's strip until its own
-    /// tab is selected again: then it is there, with what it offers.
-    @Test func aFailureWaitsOnItsTabUntilTheTabIsSelectedAgain() async throws {
-        let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
-        let (shell, bench, panel) = try await Self.bench(door, waits)
-        let first = try #require(bench.model.selectedTab)
-        let file = try Self.scratch("notes.txt", [1, 2, 3])
-        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        let refusal = Toast.Says(.failed, words: "The workspace's disk has no room for this drop. Nothing was added.", action: "Try Again")
-        door.refuseNextDrop(.noSpace, saying: refusal.words)
-        panel.drop(files: [file.path], into: "")
-        let id = bench.model.newTab(session: "uday-dock-2", place: .workspace(project: "harbor", name: "dock"))
-        bench.makeView(try #require(bench.model.panes[id]), start: .attach, points: 15)
-        bench.apply()
-        #expect(bench.model.selectedTab?.id != first.id && bench.tabViews[first.id]?.stage.drops?.jobs.isEmpty == true)
-        try #require(await RunnerTabTests.until(10) { bench.tabViews[first.id]?.stage.drops?.jobs.last?.said.kind == .failed(again: true) }, "the drop never failed: \(door.dropped)")
-        #expect(bench.toasts.items.isEmpty, "another tab says this tab's failure: \(bench.said?.words ?? "")")
-        bench.model.select(first.id)
-        bench.apply()
-        #expect(bench.said == refusal, "the failure was gone when its tab came back: \(bench.said?.words ?? "nothing")")
-        _ = shell
-    }
-
-    /// Until `holds`, asked as the tab's jobs change: the wait is the model's own word that
+    /// Until `holds`, asked as the files' jobs change: the wait is the model's own word that
     /// something changed, so it ends with the change and no time is counted. A test cancelled
     /// meanwhile, by its limit, stops waiting and fails naming the `change` that never came.
-    static func jobs(of bench: WorkbenchView, until change: String, _ holds: @escaping @MainActor () -> Bool) async throws {
-        let tab = try #require(bench.model.selected), drops = try #require(bench.drops(of: tab)), shown = drops.onChange, came = Gate()
+    static func jobs(of bench: FilesBench, until change: String, _ holds: @escaping @MainActor () -> Bool) async throws {
+        let drops = try #require(bench.stage.drops), shown = drops.onChange, came = Gate()
         defer { drops.onChange = shown }
         drops.onChange = {
             shown()
@@ -474,17 +413,17 @@ import Testing
     /// once the door holds part of the drop, so it ends a drop that streams.
     @Test(.timeLimit(.minutes(1))) func tryAgainCloseAndStopInAToastDoWhatTheySay() async throws {
         let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
-        let (shell, bench, panel) = try await Self.bench(door, waits)
+        let (bench, panel) = try await Self.bench(door, waits)
         let file = try Self.scratch("notes.txt", [1, 2, 3])
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        let refusal = Toast.Says(.failed, words: "The workspace's disk has no room for this drop. Nothing was added.", action: "Try Again")
+        let refusal = Toast.Says(.failed, words: "The workspace's disk has no room for this drop. Nothing was added.", action: "Try again")
         door.refuseNextDrop(.noSpace, saying: refusal.words)
         panel.drop(files: [file.path], into: "")
         await waits.end(Self.quiet)
         try await Self.jobs(of: bench, until: "the refusal") { bench.said == refusal }
         let first = try #require(bench.toasts.items.last?.id)
         door.refuseNextDrop(.noSpace, saying: refusal.words)
-        try Self.press("Try Again", in: bench)
+        try Self.press("Try again", in: bench)
         #expect(bench.toasts.items.isEmpty, "the failure sent again is still said: \(bench.toastsSaid)")
         await waits.end(Self.quiet)
         try await Self.jobs(of: bench, until: "the refusal of the drop sent again") { bench.said == refusal }
@@ -495,18 +434,17 @@ import Testing
         panel.drop(files: [try Self.scratch("big.bin", [UInt8](repeating: 9, count: DropPause.unsent)).path], into: "")
         await waits.end(Self.quiet)
         try await Self.jobs(of: bench, until: "Stop") { bench.said?.action == "Stop" }
-        try #require(await RunnerTabTests.until(10) { paused.reached }, "the door never held any of the drop: \(bench.toastsSaid)")
+        try #require(await Support.until(10) { paused.reached }, "the door never held any of the drop: \(bench.toastsSaid)")
         try Self.press("Stop", in: bench)
         paused.go()
         try await Self.jobs(of: bench, until: "the stopped drop's end") { bench.toasts.items.isEmpty }
         await door.heard("cancel")
         #expect(door.dropped.last == "cancel" && door.file(Self.root + "/big.bin") == nil, "Stop did not reach the door: \(door.dropped.suffix(3))")
-        _ = shell
     }
 
     @Test func aFileDownloadedFromItsRowIsSaidAtTheFootWithShowInFinder() async throws {
         let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
-        let (shell, bench, panel) = try await Self.bench(door, waits)
+        let (bench, panel) = try await Self.bench(door, waits)
         let folder = FileManager.default.temporaryDirectory.appending(path: "sail-down-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -515,35 +453,35 @@ import Testing
         bench.showInFinder = { shown.append($0) }
         door.setFile(Self.root + "/notes.md", Array("notes".utf8))
         let notes = FileName(Self.root + "/notes.md"), docs = FileName(Self.root + "/docs")
-        try #require(await RunnerTabTests.until(10) { panel.tree.rows.contains { $0.path == notes } }, "the row never came")
-        #expect(panel.rowActions(notes).map(\.title) == ["New File", "New Folder", "Rename", "Reveal in Terminal", "Download", "Delete"])
+        try #require(await Support.until(10) { panel.tree.rows.contains { $0.path == notes } }, "the row never came")
+        #expect(panel.rowActions(notes).map(\.title) == ["New file", "New folder", "Rename", "Reveal in terminal", "Download", "Delete"])
         let download = try #require(panel.rowActions(notes).first { $0.title == "Download" })
         #expect(download.enabled() && download.named?() == "Download" && download.key == "s" && download.modifiers == [.shift, .command])
         #expect(panel.rowActions(docs).first { $0.title == "Download" }?.enabled() == false, "a folder's Download is offered before folders download")
         download.run()
         let done = Toast.Says(.done, words: "Downloaded notes.md", detail: "to \(folder.lastPathComponent)", action: "Show in Finder")
-        try #require(await RunnerTabTests.until(10) { bench.said == done }, "said: \(bench.said?.words ?? "nothing")")
+        try #require(await Support.until(10) { bench.said == done }, "said: \(bench.said?.words ?? "nothing")")
         #expect(try String(contentsOf: folder.appending(path: "notes.md"), encoding: .utf8) == "notes")
         try Self.press("Show in Finder", in: bench)
         #expect(shown == [[folder.appending(path: "notes.md").path]])
         await waits.end(Self.said)
-        #expect(await RunnerTabTests.until { bench.toasts.items.isEmpty }, "the toast stayed: \(bench.said?.words ?? "")")
+        #expect(await Support.until { bench.toasts.items.isEmpty }, "the toast stayed: \(bench.said?.words ?? "")")
         door.beforeRead { _ in door.dropFiles() }
         download.run()
-        let lost = Toast.Says(.failed, words: "Lost dock while downloading.", action: "Try Again")
-        try #require(await RunnerTabTests.until(10) { bench.said?.action == "Try Again" }, "said: \(bench.said?.words ?? "nothing")")
+        let lost = Toast.Says(.failed, words: "Lost dock while downloading.", action: "Try again")
+        try #require(await Support.until(10) { bench.said?.action == "Try again" }, "said: \(bench.said?.words ?? "nothing")")
         #expect(bench.said?.words.hasPrefix("Lost ") == true && bench.said?.state == lost.state)
         door.beforeRead(nil)
-        try Self.press("Try Again", in: bench)
-        try #require(await RunnerTabTests.until(10) { bench.said?.words == "Downloaded notes 2.md" && bench.said?.detail == "to \(folder.lastPathComponent)" }, "said: \(bench.said?.words ?? "nothing")")
+        try Self.press("Try again", in: bench)
+        try #require(await Support.until(10) { bench.said?.words == "Downloaded notes 2.md" && bench.said?.detail == "to \(folder.lastPathComponent)" }, "said: \(bench.said?.words ?? "nothing")")
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["notes 2.md", "notes.md"])
-        _ = shell
     }
 
     /// The File menu's Download goes to whoever holds the keys: the open file while its pane does,
     /// the tree's chosen row while the tree does, dimmed there with no row chosen.
     @Test func theFileMenusDownloadActsOnTheOpenFileOrTheTreesChosenRowByWhoHoldsTheKeys() async throws {
-        let (door, shell, bench, panel, pane) = try await FilePaneTests.opened(Array("let tide = 1\n".utf8))
+        let (door, _, bench, panel, pane) = try await FilePaneTests.opened(Array("let tide = 1\n".utf8))
+        let shell = try Support.shell(.light)
         var asked: [[FileName]] = []
         panel.onDownload = { asked.append($0) }
         let item = NSMenuItem(title: "Download", action: #selector(FilesPanel.downloadFiles(_:)), keyEquivalent: "S")
@@ -559,79 +497,57 @@ import Testing
         panel.list.choose(nil)
         #expect(!panel.validateMenuItem(item), "Download is offered with no row chosen")
         item.title = "Download 3 Items"
-        #expect(!shell.validateMenuItem(item) && item.title == "Download", "with the keys in a terminal the item kept what it last said: \(item.title)")
+        #expect(!shell.validateMenuItem(item) && item.title == "Download", "with the keys elsewhere the item kept what it last said: \(item.title)")
         _ = door
     }
 
-    /// The app quits with a download under way: it is stopped as the app goes, nothing of it is
-    /// placed, and the tab's drops are ended (which removes every temporary file: `DropsTests`).
+    /// The app quits with a download under way in the open thread's Files: it is stopped as the app goes, nothing of it is
+    /// placed, and the Files' drops are ended (which removes every temporary file: `DropsTests`).
     @Test func quittingMidDownloadStopsItAndPlacesNothing() async throws {
-        let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
-        let (shell, bench, panel) = try await Self.bench(door, waits)
-        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-down-\(UUID().uuidString.prefix(8))")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        bench.downloadsFolder = folder.path
-        door.setFile(Self.root + "/notes.md", Array("notes".utf8))
-        let notes = FileName(Self.root + "/notes.md"), goOn = DispatchSemaphore(value: 0), asked = Mutex(false)
+        let (shell, _, _) = try ChannelsViewTests.shell()
+        shell.flow.show(AccountPaneTests.someone)
+        shell.showWork()
+        let (bench, door, _, files) = try await ThreadFilesTests.opened(view: shell.channels)
+        let stage = try #require(files.stage), panel = try #require(stage.panel)
+        try FileManager.default.createDirectory(at: ThreadFilesTests.downloads, withIntermediateDirectories: true)
+        let name = "notes-\(UUID().uuidString.prefix(8)).md", notes = FileName(Self.root + "/" + name), goOn = DispatchSemaphore(value: 0), asked = Mutex(false)
+        door.setFile(notes.shown, Array("notes".utf8))
+        door.setFolder(Self.root, [FilesPanelTests.file("README.md"), FilesPanelTests.file(name)])
         door.beforeRead { _ in
             asked.withLock { $0 = true }
             goOn.wait()
         }
-        try #require(await RunnerTabTests.until(10) { panel.tree.rows.contains { $0.path == notes } }, "the row never came")
+        try #require(await Support.until(10) { panel.tree.rows.contains { $0.path == notes } }, "the row never came")
         panel.rowActions(notes).first { $0.title == "Download" }?.run()
-        try #require(await RunnerTabTests.until(10) { asked.withLock { $0 } }, "the download never asked for its bytes")
+        ThreadFilesTests.answer(try await bench.asked(ThreadFilesTests.ticket), at: door)
+        try #require(await Support.until(10) { asked.withLock { $0 } }, "the download never asked for its bytes")
         shell.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
-        #expect(bench.tabViews.values.allSatisfy { $0.stage.drops == nil })
+        #expect(stage.drops == nil)
         goOn.signal()
-        try #require(await RunnerTabTests.until(10) { door.filesConnections <= 1 }, "the download's connection stayed open")
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+        try #require(await Support.until(10) { door.filesConnections <= 1 }, "the download's connection stayed open")
+        let placed = (try? FileManager.default.contentsOfDirectory(atPath: ThreadFilesTests.downloads.path)) ?? []
+        #expect(!placed.contains { $0.hasPrefix(String(name.dropLast(3))) }, "the download was placed: \(placed)")
     }
 
-    @Test func theStripIsItsOwnTabsAndAClosedTabsDropEnds() async throws {
+    /// The strip is the files': it stays, where it stood, with the files hidden and across a change of look; the files ended,
+    /// their drop ends.
+    @Test func theStripStaysWithTheFilesAndFilesEndedEndTheirDrop() async throws {
         let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
-        let (shell, bench, panel) = try await Self.bench(door, waits)
-        let first = try #require(bench.model.selectedTab), pane = first.focused
+        let (bench, panel) = try await Self.bench(door, waits)
         let paused = DropPause(door)
         panel.drop(files: [try Self.scratch("big.bin", [UInt8](repeating: 5, count: DropPause.unsent)).path], into: "")
         await waits.end(Self.quiet)
-        try #require(await RunnerTabTests.until(10) { paused.reached && bench.said?.action == "Stop" })
+        try #require(await Support.until(10) { paused.reached && bench.said?.action == "Stop" })
         let corner = try Self.corner(bench), toast = try #require(bench.toasts.toasts.last)
         bench.toggleFiles(nil)
         let closed = try Self.corner(bench)
-        #expect(bench.toasts.toasts == [toast] && closed == corner, "the toast went or moved with the files panel: \(closed) from \(corner)")
+        #expect(bench.toasts.toasts == [toast] && closed == corner, "the toast went or moved with the files: \(closed) from \(corner)")
         bench.look = .dark
         let dark = try Self.corner(bench)
         #expect(bench.toasts.look == .dark && toast.look == .dark && bench.toasts.toasts == [toast] && dark == corner, "a change of look lost the toast")
-        bench.look = .light
-        let id = bench.model.newTab(session: "uday-dock-2", place: .workspace(project: "harbor", name: "dock"))
-        bench.makeView(try #require(bench.model.panes[id]), start: .attach, points: 15)
-        bench.apply()
-        let second = try #require(bench.model.selectedTab)
-        #expect(second.id != first.id && bench.toasts.items.isEmpty && bench.tabViews[second.id]?.frame.height == bench.room.height, "another tab shows this tab's drop")
-        bench.model.select(first.id)
-        bench.apply()
-        #expect(bench.said?.action == "Stop" && bench.toasts.toasts.first?.layer?.animationKeys() == nil, "a tab's toast came back with motion, or not at all")
-        bench.model.close(pane)
-        bench.apply()
-        #expect(bench.tabViews[first.id] == nil && bench.toasts.items.isEmpty)
+        bench.stage.end()
+        #expect(bench.stage.drops == nil)
         paused.go()
-        #expect(await RunnerTabTests.until(10) { door.dropped.last == "cancel" }, "the closed tab's drop ran on: \(door.dropped.suffix(3))")
-        _ = shell
-    }
-}
-
-/// A test of one toast at a time reads and closes the newest, the only one there.
-extension WorkbenchView {
-    var said: Toast.Says? {
-        toasts.items.last?.says
-    }
-
-    func closeToast() {
-        toasts.items.last.map { dropClosed($0.id) }
-    }
-
-    func actToast() {
-        toasts.items.last.map { dropActed($0.id) }
+        #expect(await Support.until(10) { door.dropped.last == "cancel" }, "the ended files' drop ran on: \(door.dropped.suffix(3))")
     }
 }

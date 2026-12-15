@@ -69,7 +69,7 @@ import Testing
         bench.view.environment.timeZone = TimeZone(identifier: "UTC") ?? .current
         let client = SailClient(transport: bench.desk, token: "tok")
         bench.view.environment.machine = ThreadMachine(
-            signedIn: { ("ada", client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: RunnerTabTests.unending
+            signedIn: { ("ada", client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: Support.unending
         )
         let stream = try await ThreadPaneTests.launch(bench, as: bob)
         #expect(bench.view.pick(.environment))
@@ -87,7 +87,7 @@ import Testing
     static func press(_ bench: Bench, _ title: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
         let button = try #require(bench.view.environment.page.templateAction, sourceLocation: sourceLocation)
         try #require(button.title == title && button.busyWord == nil, "the head offers \(button.busyWord ?? button.title)", sourceLocation: sourceLocation)
-        CreateProjectSheetTests.press(button)
+        Support.press(button)
     }
 
     /// `asked`, the template's terminal ticket, answered with a ticket of `door`'s to a new shell in the template's place, or to
@@ -108,10 +108,10 @@ import Testing
     /// Bob's own edit open and running, Continue Editing pressed, its terminal asked once and attached at the door.
     static func inTheSession() async throws -> (bench: Bench, door: FakeRunnerDoor, stream: StreamDesk.Opened, terminal: TemplateTerminal) {
         let (bench, door, stream) = try await opened { $0["editing"] = editing() }
-        try press(bench, "Continue Editing")
+        try press(bench, "Continue editing")
         answer(try await bench.asked(ticket), at: door)
         let terminal = try #require(bench.view.environment.edit.terminal)
-        try #require(await RunnerTabTests.until { terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
+        try #require(await Support.until { terminal.pane?.attachedOnce == true }, "the door holds \(door.sessions)")
         return (bench, door, stream, terminal)
     }
 
@@ -183,7 +183,7 @@ import Testing
         }
         let card = try #require(facts(Template(state: .known(.failed), version: "v5", build: build(3, reason: "No token."))).build)
         #expect(card.groups == [.init("Container created", .done), .init("Runtimes installed", .failed), .init("Ready for workspaces", .coming)], "the server's groups, one it does not know part of the one before")
-        #expect(card.buildsAgain && card.foot == "Build Again picks up at step 3; the 2 before it are kept." && card.reason == ["No token."])
+        #expect(card.buildsAgain && card.foot == "Build again picks up at step 3; the 2 before it are kept." && card.reason == ["No token."])
         #expect(facts(Template(state: .known(.failed), version: "v5", build: build(3, reason: "No token."))).offer == .init(.edit), "the card builds again, so the head edits")
         let members = try #require(facts(Template(state: .known(.failed), version: "v5", build: build(3, reason: "No token.")), admin: false).build)
         #expect(!members.buildsAgain && members.foot == "Ask an admin to build it again.")
@@ -218,7 +218,7 @@ import Testing
         #expect(failed.buildsAgain && !failed.asking && failed.at == "stopped at step 11 of 18")
         #expect(failed.reason == ["github.com did not give the repo to the token stored for it."])
         #expect(failed.groups.first { $0.mark == .failed }?.name == "Repositories cloned")
-        CreateProjectSheetTests.press(bench.view.environment.page.buildCard.again)
+        Support.press(bench.view.environment.page.buildCard.again)
         let again = try await bench.asked(Self.verb("build"))
         #expect(try Self.template(bench).build?.asking == true)
         again.answer(try Wire.answer("refusal-template-not-admin", seq: 0))
@@ -247,7 +247,7 @@ import Testing
         Self.answer(try await bench.asked(Self.ticket), at: door)
         let session = try #require(pane.edit.session), terminal = try #require(pane.edit.terminal)
         #expect(pane.page.isHidden && session.shows == TemplateSessionShows(since: "Editing since 09:00"))
-        try #require(await RunnerTabTests.until { terminal.pane?.attachedOnce == true })
+        try #require(await Support.until { terminal.pane?.attachedOnce == true })
         #expect(bench.window.firstResponder === terminal.pane?.terminal, "the person asked for it, so it takes the keys")
         #expect(session.save.keyEquivalent.isEmpty && session.discard.keyEquivalent.isEmpty, "Save is pressed, never typed")
         let before = Self.requests(bench)
@@ -307,7 +307,7 @@ import Testing
         try await bench.asked("GET /v1/channels/\(ThreadPaneTests.agents)/environment").answer(made)
         await bench.until { bench.view.environment.shows != .reading }
         bench.view.layoutSubtreeIfNeeded()
-        try Self.press(bench, "Continue Editing")
+        try Self.press(bench, "Continue editing")
         Self.answer(try await bench.asked("POST /v1/channels/\(ThreadPaneTests.agents)/environment/template/terminal:ticket"), at: door)
         let session = try #require(bench.view.environment.edit.session)
         return (bench, files, pane, session)
@@ -321,7 +321,7 @@ import Testing
         bench.view.askToLeave(then: {}, otherwise: {})
         #expect(bench.view.part == .threads && !files.isHiddenOrHasHiddenAncestor && bench.window.attachedSheet != nil, "the file asked about is hidden")
         try ThreadFilesTests.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil })
+        #expect(await Support.until { bench.window.attachedSheet == nil })
         let edit = bench.view.environment.edit
         #expect(bench.view.part == .environment && edit.session === session && edit.terminal === terminal && terminal != nil, "Cancel came back without the session")
         #expect(pane.unsaved && Self.requests(bench) == before, "Cancel asked \(Self.requests(bench).dropFirst(before.count))")
@@ -330,17 +330,17 @@ import Testing
     /// Quitting while the template's Save asks for its note, a thread's file unsaved, asks nothing and quits nothing: the sheet and
     /// the note typed stay.
     @Test func quittingUnderTheSaveSheetKeepsItsNote() async throws {
-        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.channels)
+        shell.showWork()
         let (bench, _, pane, session) = try await Self.sessionOverAnUnsavedFile(view: shell.channels)
         var replies: [Bool] = []
         shell.answerTerminate = { replies.append($0) }
-        CreateProjectSheetTests.press(session.save)
+        Support.press(session.save)
         let edit = bench.view.environment.edit, sheet = try #require(edit.saveSheet), field = try #require(sheet.field)
         field.field.stringValue = "Added the toolchain."
         #expect(shell.applicationShouldTerminate(NSApp) == .terminateLater)
-        #expect(await RunnerTabTests.until { replies == [false] }, "the quit was answered \(replies)")
+        #expect(await Support.until { replies == [false] }, "the quit was answered \(replies)")
         #expect(edit.saveSheet === sheet && bench.window.attachedSheet === sheet.window && field.field.stringValue == "Added the toolchain." && edit.session === session)
         #expect(bench.view.part == .environment && pane.unsaved)
         sheet.withdraw()
@@ -377,7 +377,7 @@ import Testing
     @Test func aStoppedTemplateIsStartedOnlyByStart() async throws {
         let (bench, door, stream) = try await Self.opened { $0["editing"] = Self.editing(Self.bob, "stopped", left: Self.eleven) }
         let edit = bench.view.environment.edit
-        try Self.press(bench, "Continue Editing")
+        try Self.press(bench, "Continue editing")
         #expect(try Self.session(bench) == TemplateSessionShows(
             since: "Editing since 09:00 · stopped", notice: .init(.info, "The template stopped after 2 hours with no terminal open.", line: "Your changes are kept. Start it to go on editing."), starts: true
         ))
@@ -388,20 +388,20 @@ import Testing
         })
         await bench.until { bench.store.environment?.environment?.template?.note == "Told again." }
         #expect(edit.terminal == nil && !Self.requests(bench).contains(Self.ticket), "a store change starts nothing")
-        CreateProjectSheetTests.press(try #require(edit.session?.banner?.action))
+        Support.press(try #require(edit.session?.banner?.action))
         Self.answer(try await bench.asked(Self.ticket), at: door)
         let terminal = try #require(edit.terminal)
-        try #require(await RunnerTabTests.until { terminal.pane?.attachedOnce == true })
+        try #require(await Support.until { terminal.pane?.attachedOnce == true })
         let started = try Self.session(bench)
         #expect(started.notice == nil && !started.starts && bench.window.firstResponder === terminal.pane?.terminal)
         #expect(Self.requests(bench).filter { $0 == Self.ticket }.count == 1)
         door.cut("tmpl-new")
-        try #require(await RunnerTabTests.until { terminal.pane?.status.offers == ["Reconnect Now"] }, "the pane says \(terminal.pane?.status.says ?? "nothing")")
+        try #require(await Support.until { terminal.pane?.status.offers == ["Reconnect now"] }, "the pane says \(terminal.pane?.status.says ?? "nothing")")
         let before = Self.requests(bench)
         edit.reached()
         try await bench.asked(Self.read).answer(try Self.answer(seq: 7) { $0["editing"] = Self.editing(Self.bob, "stopped", left: Self.eleven) })
         Self.answer(try await bench.asked(Self.ticket), at: door, attach: true)
-        #expect(await RunnerTabTests.until { terminal.pane?.attaches == 2 }, "attached \(terminal.pane?.attaches ?? 0) times")
+        #expect(await Support.until { terminal.pane?.attaches == 2 }, "attached \(terminal.pane?.attaches ?? 0) times")
         #expect(Array(Self.requests(bench).dropFirst(before.count)) == [Self.read, Self.ticket])
     }
 
@@ -418,10 +418,10 @@ import Testing
         stream.write(try Self.frame(id: 7) { $0["editing"] = Self.editing() })
         await bench.until { (try? Self.session(bench))?.starts == false }
         #expect(edit.terminal == nil && Self.requests(bench) == before, "it runs again by someone's start elsewhere: this terminal waits for a press")
-        #expect(try Self.session(bench).said == .init("The template is running", action: "Open Terminal"))
-        CreateProjectSheetTests.press(try #require(edit.session?.state?.actions.first))
+        #expect(try Self.session(bench).said == .init("The template is running", action: "Open terminal"))
+        Support.press(try #require(edit.session?.state?.actions.first))
         Self.answer(try await bench.asked(Self.ticket), at: door)
-        try #require(await RunnerTabTests.until { edit.terminal?.pane?.attachedOnce == true })
+        try #require(await Support.until { edit.terminal?.pane?.attachedOnce == true })
     }
 
     /// The first ask is handed the ticket the person's press got, whatever the stream. A reconnect after it asks a ticket only
@@ -431,15 +431,15 @@ import Testing
         let (bench, door, stream, terminal) = try await Self.inTheSession()
         let pane = try #require(terminal.pane)
         door.cut("tmpl-new")
-        try #require(await RunnerTabTests.until { pane.status.offers == ["Reconnect Now"] }, "the pane says \(pane.status.says)")
+        try #require(await Support.until { pane.status.offers == ["Reconnect now"] }, "the pane says \(pane.status.says)")
         stream.writer.finish()
         await bench.until { bench.store.connection == .reconnecting }
         let before = Self.requests(bench)
-        #expect(!bench.store.liveWithoutGap && pane.press("Reconnect Now"))
-        #expect(await RunnerTabTests.until { terminal.watch.waits }, "the reconnect asked \(Self.requests(bench).dropFirst(before.count))")
+        #expect(!bench.store.liveWithoutGap && pane.press("Reconnect now"))
+        #expect(await Support.until { terminal.watch.waits }, "the reconnect asked \(Self.requests(bench).dropFirst(before.count))")
         #expect(!Self.requests(bench).dropFirst(before.count).contains(Self.ticket))
         terminal.end()
-        #expect(await RunnerTabTests.until { !terminal.watch.waits }, "the wait outlived the terminal")
+        #expect(await Support.until { !terminal.watch.waits }, "the wait outlived the terminal")
     }
 
     /// A take-over arriving while the person types ends the terminal, asks nothing, and says who took it and since when in its
@@ -463,34 +463,34 @@ import Testing
         ))
         #expect(shows.save == .off && shows.discard == .off && Self.requests(bench) == before)
         #expect((bench.window.firstResponder as? NSView)?.isDescendant(of: terminal) != true, "the keys are in no terminal that ended")
-        CreateProjectSheetTests.press(try #require(edit.session?.state?.actions.first))
+        Support.press(try #require(edit.session?.state?.actions.first))
         #expect(edit.session == nil && !bench.view.environment.page.isHidden)
     }
 
     /// The keys stay where the person gave them while the terminal they asked for was on its way.
     @Test func aTerminalThatComesLateTakesNoKeysGivenElsewhere() async throws {
         let (bench, door, _) = try await Self.opened { $0["editing"] = Self.editing() }
-        try Self.press(bench, "Continue Editing")
+        try Self.press(bench, "Continue editing")
         let asked = try await bench.asked(Self.ticket)
         #expect(bench.view.environment.edit.terminal?.saidTitle == "Connecting to the template")
         #expect(bench.window.makeFirstResponder(bench.view.sidebar.list))
         Self.answer(asked, at: door)
         let terminal = try #require(bench.view.environment.edit.terminal)
-        try #require(await RunnerTabTests.until { terminal.pane?.attachedOnce == true })
+        try #require(await Support.until { terminal.pane?.attachedOnce == true })
         #expect(bench.window.firstResponder === bench.view.sidebar.list)
     }
 
     /// A ticket the server refuses is said in its words in the terminal's place, with Try Again, which asks once more.
     @Test func aTicketRefusedIsSaidWithTryAgain() async throws {
         let (bench, door, _) = try await Self.opened { $0["editing"] = Self.editing() }
-        try Self.press(bench, "Continue Editing")
+        try Self.press(bench, "Continue editing")
         try await bench.asked(Self.ticket).answer(try Wire.answer("refusal-template-no-edit", seq: 0))
         let terminal = try #require(bench.view.environment.edit.terminal)
-        try #require(await RunnerTabTests.until { terminal.said?.actions.isEmpty == false })
+        try #require(await Support.until { terminal.said?.actions.isEmpty == false })
         #expect(terminal.saidTitle == "Sail can’t open the template’s terminal" && terminal.said?.body.stringValue == "This channel's template has no edit open: Edit opens one.")
-        CreateProjectSheetTests.press(try #require(terminal.said?.actions.first))
+        Support.press(try #require(terminal.said?.actions.first))
         Self.answer(try await bench.asked(Self.ticket), at: door)
-        try #require(await RunnerTabTests.until { terminal.pane?.attachedOnce == true })
+        try #require(await Support.until { terminal.pane?.attachedOnce == true })
     }
 
     // MARK: Save
@@ -501,20 +501,20 @@ import Testing
     @Test func saveAsksForANoteAndSaysTheVersionTheServerReports() async throws {
         let (bench, _, stream, _) = try await Self.inTheSession()
         let edit = bench.view.environment.edit
-        CreateProjectSheetTests.press(try #require(edit.session?.save))
+        Support.press(try #require(edit.session?.save))
         let sheet = try #require(edit.saveSheet), field = try #require(sheet.field)
         let rule = "1 to 200 characters, with at least one letter or digit."
         #expect(bench.window.attachedSheet === sheet.window && !sheet.confirm.isEnabled && field.help == rule)
         #expect(sheet.said == Sheet.Said(help: rule), "the rule is said under the note from the moment the sheet opens")
         sheet.look = .dark
         #expect(sheet.said == Sheet.Said(help: rule) && field.help == rule, "a new look keeps it")
-        CreateProjectSheetTests.type("— · —", into: field)
+        Support.type("— · —", into: field)
         #expect(!sheet.confirm.isEnabled && field.error == "A note needs at least one letter or digit.")
-        CreateProjectSheetTests.type(String(repeating: "a", count: 201), into: field)
+        Support.type(String(repeating: "a", count: 201), into: field)
         #expect(!sheet.confirm.isEnabled && field.error == "A note is at most 200 characters.")
-        CreateProjectSheetTests.type("Added the linters.", into: field)
+        Support.type("Added the linters.", into: field)
         #expect(sheet.confirm.isEnabled && field.error == nil)
-        CreateProjectSheetTests.press(sheet.confirm)
+        Support.press(sheet.confirm)
         let refused = try await bench.asked(Self.verb("save"))
         #expect(refused.request.body == Data(#"{"note":"Added the linters."}"#.utf8) && sheet.confirm.busyWord == "Saving" && !sheet.cancel.isEnabled && !field.isEnabled)
         #expect(try Self.session(bench).save == .flying)
@@ -522,7 +522,7 @@ import Testing
         await bench.until { bench.store.templateWrite == nil }
         #expect(edit.saveSheet === sheet && field.error == "The note must include at least one letter or digit." && sheet.confirm.busyWord == nil && field.isEnabled && sheet.cancel.isEnabled)
         #expect(try Self.session(bench).save == .on && edit.terminal != nil, "nothing was saved: the terminal stays")
-        CreateProjectSheetTests.press(sheet.confirm)
+        Support.press(sheet.confirm)
         try await bench.asked(Self.verb("save")).answer(try Self.answer(seq: 12, status: 202) { $0["editing"] = Self.editing(Self.bob, "saving") })
         await bench.until { edit.saveSheet == nil }
         let saving = try Self.session(bench)
@@ -542,10 +542,10 @@ import Testing
     @Test func aSaveThatFailsKeepsTheEditAndSaysWhy() async throws {
         let (bench, door, stream, _) = try await Self.inTheSession()
         let edit = bench.view.environment.edit
-        CreateProjectSheetTests.press(try #require(edit.session?.save))
+        Support.press(try #require(edit.session?.save))
         let sheet = try #require(edit.saveSheet)
-        CreateProjectSheetTests.type("Added the linters.", into: try #require(sheet.field))
-        CreateProjectSheetTests.press(sheet.confirm)
+        Support.type("Added the linters.", into: try #require(sheet.field))
+        Support.press(sheet.confirm)
         try await bench.asked(Self.verb("save")).answer(try Self.answer(seq: 12, status: 202) { $0["editing"] = Self.editing(Self.bob, "saving") })
         await bench.until { edit.saveSheet == nil && edit.terminal == nil }
         let failed: [String: Any] = ["verb": "save", "by": Self.bob, "at": Self.eleven]
@@ -562,7 +562,7 @@ import Testing
         #expect(shows.notice == .init(.error, "The template could not be saved: its disk is full.", line: "Your changes are kept and the edit stays open."))
         #expect(shows.save == .on && shows.discard == .on && shows.said == nil)
         let terminal = try #require(edit.terminal)
-        try #require(await RunnerTabTests.until { terminal.pane?.attachedOnce == true })
+        try #require(await Support.until { terminal.pane?.attachedOnce == true })
     }
 
     /// The sign-in ended while a save is asked: the store asks no more and answers nothing, so the sheet is withdrawn, not left
@@ -570,10 +570,10 @@ import Testing
     @Test func aSaveCutByTheSignInEndingLeavesNoSheetInFlight() async throws {
         let (bench, _, _, _) = try await Self.inTheSession()
         let edit = bench.view.environment.edit
-        CreateProjectSheetTests.press(try #require(edit.session?.save))
+        Support.press(try #require(edit.session?.save))
         let sheet = try #require(edit.saveSheet)
-        CreateProjectSheetTests.type("Added the linters.", into: try #require(sheet.field))
-        CreateProjectSheetTests.press(sheet.confirm)
+        Support.type("Added the linters.", into: try #require(sheet.field))
+        Support.press(sheet.confirm)
         try await bench.asked(Self.verb("save")).answer(try Wire.answer("refusal-invalid-bearer-token", in: "http", seq: 0))
         await bench.until { edit.saveSheet == nil }
         #expect(bench.window.attachedSheet == nil && !bench.store.asks)
@@ -585,9 +585,9 @@ import Testing
     @Test func aRefusalIsSaidOnAStoppedTemplateToo() async throws {
         let (bench, _, _) = try await Self.opened { $0["editing"] = Self.editing(Self.bob, "stopped", left: Self.eleven) }
         let edit = bench.view.environment.edit
-        try Self.press(bench, "Continue Editing")
-        CreateProjectSheetTests.press(try #require(edit.session?.discard))
-        CreateProjectSheetTests.press(try #require(edit.discardSheet).confirm)
+        try Self.press(bench, "Continue editing")
+        Support.press(try #require(edit.session?.discard))
+        Support.press(try #require(edit.discardSheet).confirm)
         try await bench.asked(Self.verb("discard")).answer(try Wire.answer("refusal-template-not-editor", seq: 0))
         await bench.until { edit.discardSheet == nil }
         let shows = try Self.session(bench)
@@ -618,23 +618,23 @@ import Testing
     @Test func discardAsksFirst() async throws {
         let (bench, _, stream, _) = try await Self.inTheSession()
         let edit = bench.view.environment.edit, before = Self.requests(bench)
-        CreateProjectSheetTests.press(try #require(edit.session?.discard))
+        Support.press(try #require(edit.session?.discard))
         let asking = try #require(edit.discardSheet)
-        #expect(asking.cancel.isDefault && !asking.confirm.isDefault && asking.confirm.title == "Discard Changes")
+        #expect(asking.cancel.isDefault && !asking.confirm.isDefault && asking.confirm.title == "Discard changes")
         #expect(asking.body.stringValue == "Everything done in the template since 09:00 is thrown away: what was installed, the files changed and the settings. The template stays at v3.")
-        CreateProjectSheetTests.press(asking.cancel)
+        Support.press(asking.cancel)
         #expect(edit.discardSheet == nil && Self.requests(bench) == before && edit.terminal != nil)
-        CreateProjectSheetTests.press(try #require(edit.session?.discard))
-        CreateProjectSheetTests.press(try #require(edit.discardSheet).confirm)
+        Support.press(try #require(edit.session?.discard))
+        Support.press(try #require(edit.discardSheet).confirm)
         let refused = try await bench.asked(Self.verb("discard"))
         #expect(refused.request.body == nil && edit.discardSheet?.confirm.busyWord == "Discarding" && edit.discardSheet?.cancel.isEnabled == false)
         refused.answer(try Wire.answer("refusal-template-not-editor", seq: 0))
         await bench.until { edit.discardSheet == nil }
         #expect(try Self.session(bench).notice == .init(.error, "Only the person who opened this edit saves or discards it: take it over first."))
         #expect(try Self.session(bench).discard == .on && edit.terminal != nil)
-        CreateProjectSheetTests.press(try #require(edit.session?.discard))
+        Support.press(try #require(edit.session?.discard))
         #expect(try Self.session(bench).notice == nil, "asked again, the refusal is let go")
-        CreateProjectSheetTests.press(try #require(edit.discardSheet).confirm)
+        Support.press(try #require(edit.discardSheet).confirm)
         try await bench.asked(Self.verb("discard")).answer(try Self.answer(seq: 12, status: 202) { $0["editing"] = Self.editing(Self.bob, "discarding") })
         await bench.until { edit.discardSheet == nil && edit.terminal == nil }
         let discarding = try Self.session(bench)
@@ -651,13 +651,13 @@ import Testing
     @Test func takeOverAsksFirstAndNamesWhomItTakesFrom() async throws {
         let (bench, _, stream) = try await Self.opened { $0["editing"] = Self.editing(Self.ada) }
         let edit = bench.view.environment.edit
-        try Self.press(bench, "Take Over")
+        try Self.press(bench, "Take over")
         let asking = try #require(edit.takeOverSheet)
         #expect(asking.body.stringValue == "Ada Lovelace is editing it since 09:00. Taking over ends their session; what they changed stays in the template, for you to save or discard.")
         #expect(Self.requests(bench).filter { $0.contains("template:") }.isEmpty)
-        CreateProjectSheetTests.press(asking.confirm)
+        Support.press(asking.confirm)
         let asked = try await bench.asked(Self.verb("take-over"))
-        #expect(asked.request.body == Data(#"{"from":"\#(Self.ada)"}"#.utf8) && bench.view.environment.page.templateAction?.busyWord == "Taking Over")
+        #expect(asked.request.body == Data(#"{"from":"\#(Self.ada)"}"#.utf8) && bench.view.environment.page.templateAction?.busyWord == "Taking over")
         asked.answer(try Self.answer(seq: 9, status: 202) { $0["editing"] = Self.editing(Self.bob, "taking_over", since: Self.eleven, from: Self.ada) })
         await bench.until { bench.store.templateWrite == nil }
         #expect(try Self.template(bench).offer == .init(.takeOver, flying: true) && edit.session == nil)
@@ -672,7 +672,7 @@ import Testing
     /// The edit changing hands while Take Over asks withdraws the question: it would name someone who no longer holds it.
     @Test func takeOverIsWithdrawnWhenTheEditChangesHands() async throws {
         let (bench, _, stream) = try await Self.opened { $0["editing"] = Self.editing(Self.ada) }
-        try Self.press(bench, "Take Over")
+        try Self.press(bench, "Take over")
         #expect(bench.view.environment.edit.takeOverSheet != nil)
         stream.write(try Self.frame(id: 6))
         await bench.until { bench.view.environment.edit.takeOverSheet == nil }

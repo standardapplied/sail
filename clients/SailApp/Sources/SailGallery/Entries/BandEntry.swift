@@ -2,7 +2,6 @@ import AppKit
 import SailControls
 import SailLook
 import SailShell
-import SailWorkbench
 
 /// The window's band in the title row, after the window buttons: the sidebar toggle, Back and
 /// Forward, and the place line centred over the content past the section's panel; at the app's
@@ -14,7 +13,7 @@ extension GalleryEntry {
     static let band = GalleryEntry(name: "band", title: "The window's band", columns: 1, specimens: bands)
 
     /// The app's window as it opens, and its least.
-    static let windowWide = 1180.0, windowLeast = Double(ShellApp.leastFrame.width)
+    static let windowWide = 1180.0, windowLeast = Double(ShellApp.least.width)
     static let uploadPlace = ["# app", "Fix the flaky upload test"]
 
     static func bands(look: Look, mono: LabelFont) -> [Specimen] {
@@ -22,7 +21,7 @@ extension GalleryEntry {
         let channels = SidePanel.width.standard
         return [
             bar("at rest: Back, no Forward; the place line over the content past the panel", look: look, mono: mono, panel: channels),
-            bar("the least window: the line gives way, then moves along", look: look, mono: mono, width: windowLeast, place: ["Workspaces", "tide"]),
+            bar("the least window: the line gives way, then moves along", look: look, mono: mono, width: windowLeast, place: ["Terminals", "zsh"]),
             bar("long words cut at the line's end", look: look, mono: mono, panel: channels, place: long),
             bar("the least window, long words", look: look, mono: mono, width: windowLeast, place: long),
             bar("Back and Forward", look: look, mono: mono, panel: channels, forward: true),
@@ -84,7 +83,7 @@ extension GalleryEntry {
         }
     }
 
-    /// The places the jump field can list: the person's channels, threads, workspaces and tabs.
+    /// The places the jump field can list: the person's channels, threads and this Mac's terminals.
     static var jumpTargets: [JumpTarget] {
         [
             JumpTarget(.channel, "app", place: .channel("app", part: .threads, thread: nil)),
@@ -94,9 +93,8 @@ extension GalleryEntry {
             JumpTarget(.thread, "Fix the flaky upload test", context: "# app", place: .channel("app", part: .threads, thread: "upload")),
             JumpTarget(.thread, "Upload the release notes", context: "# web", place: .channel("web", part: .threads, thread: "notes")),
             JumpTarget(.thread, "Quarterly numbers for Acme", context: "# acme", place: .channel("acme", part: .threads, thread: "acme")),
-            JumpTarget(.workspace, "upload-service", place: .workspaces("upload-service")),
-            JumpTarget(.workspace, "harbor", place: .workspaces("/Users/ada/harbor")),
-            JumpTarget(.tab, "Upload tests", place: .sessions(TabID(2))),
+            JumpTarget(.terminal, "Upload tests", context: "Terminals", place: .terminals("mac-uploads")),
+            JumpTarget(.terminal, "zsh", context: "Terminals", place: .terminals("mac-zsh")),
         ]
     }
 

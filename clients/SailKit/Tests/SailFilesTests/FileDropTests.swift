@@ -580,7 +580,7 @@ import Testing
 
     /// The seam's speed on this machine, printed for a reader and never judged: CryptoKit and
     /// Compression on Apple's platforms, SailKit's own hash and no compression on Linux. A few
-    /// chunks, so it takes seconds in a debug build on every lane, an iOS simulator's included.
+    /// chunks, so it takes seconds in a debug build on every lane.
     @Test func theSeamsSpeedIsPrinted() {
         let chunks = 4
         let words = ["let", "drop", "=", "FileDrop(", "project:", "name,", "workspace:", "door)", "\n", "    ", "guard", "else", "return", "case", "try", "await"]

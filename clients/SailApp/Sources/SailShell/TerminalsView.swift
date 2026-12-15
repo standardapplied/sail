@@ -1,0 +1,575 @@
+import AppKit
+import SailAPI
+import SailControls
+import SailLook
+import SailRenderer
+import SailSurface
+import SailTerminal
+import SailTerminalView
+
+/// The Terminals place's canvas: this Mac's terminals (``LocalTerminals``), the chosen one filling it on its own ground, edge to
+/// edge, under one quiet header line saying its title and where it is; the side panel lists them all. With none, one empty state
+/// offers New terminal. Each terminal is a ``TerminalPane`` on this Mac's host (``LocalHost``), made once and kept attached while
+/// another terminal or another place shows, so its program runs on and its screen is current when it shows again. They are the
+/// person's own shells: no sign-in is asked for, and signing out leaves them attached.
+///
+/// At launch the host is made to serve and listed (``restore()``): each terminal kept from the last run that the host still runs
+/// comes back attached, as does every other session of this Mac's the app opened. A sentence told meanwhile (the host's own, as
+/// another copy's host handed over) is held until the place shows, and said for ten seconds from then. A listing that fails says
+/// why in a sentence, the command that would help offered to copy, with Try again; a terminal asked for meanwhile opens once the
+/// host lists its terminals (not after a failure, when New terminal lists it again). A new terminal takes the chosen one's text
+/// size. A terminal whose program exits goes; one that ended otherwise stays, saying how. Close asks first where it may end a
+/// running program, then ends the session at the host, the terminal going once the host confirms, or saying it may still run and
+/// offering End again and Close anyway. Quitting detaches every terminal and asks nothing: each lives on at the host.
+@MainActor
+package final class TerminalsView: NSView {
+    /// Where what is kept of the terminals between launches is kept: on this Mac, whoever signs in.
+    package static let keptKey = "terminals.kept"
+
+    package let host: LocalHost
+    package private(set) var model = LocalTerminals()
+    /// Each terminal's pane, by its session, made once.
+    package private(set) var panes: [String: TerminalPane] = [:]
+    /// How the host's listing stands: not asked yet, asked, answered, or why it failed and the command that would help.
+    package enum Listing: Equatable {
+        case waiting, listing, listed, failed(String, command: String?)
+    }
+    package private(set) var listing = Listing.waiting
+    /// The list, the choice or a row's words changed: the side panel and the Window menu say it again.
+    var onChange: @MainActor () -> Void = {}
+    /// Whether something outside holds the keys and keeps them (the band's jump field): the chosen terminal takes none then.
+    var keysElsewhere: @MainActor () -> Bool = { false }
+    /// How a terminal's session waits between its attempts after a drop: the drive's own.
+    package var reconnectWait = Door.wallClock
+    /// How this Mac names itself to a shell's folder reports, and whether a path is a folder: a test's own.
+    var hostNames: Set<String> = [TerminalsView.hostName]
+    var isFolder: (String) -> Bool = TerminalsView.isFolder {
+        didSet { folders = [:] }
+    }
+    /// Makes a terminal's pane in place of ``TerminalPane``'s own: a test's, to refuse one.
+    var makePane: (@MainActor (Pane, TerminalPane.Start, Double) throws(ShellError) -> TerminalPane)?
+    /// How a told sentence waits out its ten seconds: a test's to hold.
+    var toldWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+
+    var look: Look {
+        didSet { relook() }
+    }
+
+    private let fonts: TerminalFonts
+    private let mono: LabelFont
+    private let titleFont: TitleFont
+    private let defaults: UserDefaults
+    package let home: String
+    private let header = TerminalsHeader()
+    /// New terminal, the band's trailing group while Terminals shows.
+    package let adds: SailButton
+    private let banner: Card
+    /// What the place says in a terminal's place: the empty state, or why the listing failed.
+    private var said: NSView?
+    /// Terminals asked for while the host was being listed, opened once it answers.
+    private var asked = 0
+    /// What is kept now, so an unchanged list is not written again; a write asked for the next turn.
+    private var kept: LocalTerminals.Kept?
+    private var keeping = false
+    /// Whether each folder a shell reported is a folder here, asked once a report: a title report asks the disk nothing.
+    private var folders: [String: Bool] = [:]
+    /// The sentence told and not yet said, held until the place shows.
+    private var held: (sentence: String, tone: BannerTone)?
+    private var told = 0
+
+    init(host: LocalHost, fonts: TerminalFonts, look: Look, mono: LabelFont, titleFont: TitleFont, defaults: UserDefaults, home: String) {
+        self.host = host
+        self.fonts = fonts
+        self.look = look
+        self.mono = mono
+        self.titleFont = titleFont
+        self.defaults = defaults
+        self.home = home
+        banner = Card(look: look, mono: mono)
+        adds = SailButton(icon: .plus, label: TerminalsWords.newTerminal, kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil)
+        super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        adds.target = self
+        adds.action = #selector(newTerminal)
+        wantsLayer = true
+        addSubview(header)
+        banner.stand(in: self, .above, header, held: [
+            banner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            banner.topAnchor.constraint(equalTo: topAnchor, constant: ChannelHeaderMeasure.height + Look.Space.l),
+            banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
+        ])
+        banner.hide()
+        relook()
+        say()
+    }
+
+    @available(*, unavailable)
+    package required init?(coder: NSCoder) {
+        nil
+    }
+
+    override package var isFlipped: Bool {
+        true
+    }
+
+    /// The rows the side panel lists, made once a change.
+    package private(set) var rows: [LocalTerminals.Row] = []
+
+    /// The chosen terminal's pane.
+    package var chosen: TerminalPane? {
+        model.chosen.flatMap { panes[$0] }
+    }
+
+    // MARK: The host's listing
+
+    /// The host made to serve and listed, once: what it still runs of the kept terminals comes back, attached, and every other
+    /// session of this Mac's the app opened. Again only by Try again, or by a terminal asked for after a listing failed.
+    package func restore() {
+        guard listing == .waiting else { return }
+        list()
+    }
+
+    private func list() {
+        listing = .listing
+        say()
+        Task { [weak self] in
+            guard let self else { return }
+            let answer: Result<[String], ShellError>
+            do throws(ShellError) {
+                answer = .success(try await live())
+            } catch {
+                answer = .failure(error)
+            }
+            listed(answer)
+        }
+    }
+
+    /// The host's live sessions, the host made to serve first, its sentences told.
+    private func live() async throws(ShellError) -> [String] {
+        try await host.ensureServing { [weak self] sentence in await self?.tell(sentence) }
+        do {
+            return try await SessionListing.sessions(at: host.address).filter(\.live).map(\.name)
+        } catch {
+            throw .host(Said.sentence("this Mac's terminals could not be listed: \(error)"))
+        }
+    }
+
+    /// The listing answered: its terminals brought back, the chosen one taking the keys where Terminals shows; or why it failed,
+    /// said in the place. A listing answers only once, the terminals asked for meanwhile opened after it; after a failure they are
+    /// not opened, and New terminal lists the host again. A test gives it an answer no host it can play would.
+    func listed(_ answer: Result<[String], ShellError>) {
+        switch answer {
+        case let .success(live):
+            listing = .listed
+            var restored = LocalTerminals.restored(Self.stored(in: defaults), live: live, home: home)
+            for terminal in restored.terminals where !open(terminal, start: .resume, points: FontLadder.standard) { restored.close(terminal.session) }
+            model = restored
+        case let .failure(error):
+            listing = .failed(Said.sentence(error.description), command: error.command)
+        }
+        let waiting = asked
+        asked = 0
+        if listing == .listed { (0 ..< waiting).forEach { _ in newTerminal() } }
+        changed()
+        giveKeys()
+    }
+
+    /// What was kept of the terminals at the last run, nil for nothing.
+    static func stored(in defaults: UserDefaults) -> LocalTerminals.Kept? {
+        defaults.data(forKey: keptKey).flatMap { try? JSONDecoder().decode(LocalTerminals.Kept.self, from: $0) }
+    }
+
+    /// Try again on a listing that failed.
+    @objc private func tryAgain() {
+        guard case .failed = listing else { return }
+        list()
+    }
+
+    // MARK: What the person does
+
+    /// New terminal: a shell in the chosen terminal's folder, else the home folder, at its text size, last in the list, chosen and
+    /// given the keys; a pane that cannot be made leaves the list and the choice as they were. Asked before the host was listed,
+    /// it opens once it is; after a listing failed, the host is listed again first.
+    @objc package func newTerminal() {
+        switch listing {
+        case .listed: break
+        case .listing:
+            asked += 1
+            return
+        case .waiting, .failed:
+            asked += 1
+            return list()
+        }
+        let folder = model.folderForNew(home: home, hostNames: hostNames, isFolder: knownFolder)
+        let session = Place.thisMac(folder: folder).newSessionName
+        guard open(LocalTerminals.Terminal(session: session, folder: folder), start: .open, points: chosen?.terminal.fontPoints ?? FontLadder.standard) else { return }
+        model.open(session, in: folder)
+        changed()
+        giveKeys()
+    }
+
+    /// Terminal `session` chosen, from its row or the Window menu: shown, given the keys unless `givingKeys` is false (a row
+    /// reached by the arrow keys, which stay with the list).
+    package func choose(_ session: String, givingKeys: Bool = true) {
+        if model.chosen != session {
+            model.choose(session)
+            changed()
+        }
+        if givingKeys { giveKeys() }
+    }
+
+    /// Show Next or Show Previous Terminal, `step` along the list.
+    package func step(_ step: Int) {
+        model.step(step)
+        changed()
+        giveKeys()
+    }
+
+    /// Close on terminal `session` (its row's ×, its menu, ⌘W on the one chosen): asking first where its program may still be
+    /// running, naming it where it is not the one shown.
+    package func close(_ session: String) {
+        guard let pane = panes[session], let window else { return }
+        guard pane.mayEndAProgram else { return end(pane) }
+        let title = rows.first { $0.session == session }?.title
+        let question = session == model.chosen || title == nil ? "Close this terminal?" : "Close \(title ?? "")?"
+        Confirmation.ask(question, detail: "The program running in it will end. Quitting Sail instead leaves every terminal running.", action: TerminalsWords.close, on: window) { [weak self] close in
+            if close, let pane = self?.panes[session] { self?.end(pane) }
+        }
+    }
+
+    /// Ends `pane`'s session at the host: it goes once the host says its session ended, or had; unconfirmed, it says so where it
+    /// is and offers End again and Close anyway.
+    private func end(_ pane: TerminalPane) {
+        guard let task = pane.end() else { return remove(pane) }
+        pane.showEnding()
+        Task { [weak self, weak pane] in
+            let outcome = await task.value
+            guard let self, let pane, panes[pane.name] === pane else { return }
+            guard !outcome.closesTab, case let .unconfirmed(why) = outcome else { return remove(pane) }
+            pane.showUnended(why, endAgain: { [weak self, weak pane] in pane.map { self?.end($0) } }, closeAnyway: { [weak self, weak pane] in
+                pane.map { self?.remove($0) }
+            })
+        }
+    }
+
+    private func remove(_ pane: TerminalPane) {
+        guard panes[pane.name] === pane else { return }
+        let wasChosen = model.chosen == pane.name
+        pane.detach()
+        pane.removeFromSuperview()
+        panes[pane.name] = nil
+        model.close(pane.name)
+        changed()
+        if wasChosen { giveKeys() }
+    }
+
+    /// The place shows: the chosen terminal takes the keys.
+    package func shown() {
+        giveKeys()
+    }
+
+    private func giveKeys() {
+        guard let pane = chosen, !isHiddenOrHasHiddenAncestor, !keysElsewhere() else { return }
+        window?.makeFirstResponder(pane.terminal)
+    }
+
+    /// View ▸ Show Latency on the chosen terminal.
+    @objc func toggleLatency(_ sender: Any?) {
+        chosen?.toggleLatency(sender)
+    }
+
+    /// The Mac woke or reaches its network again: every terminal whose connection is down tries now.
+    func reached() {
+        panes.values.forEach { $0.reconnect() }
+    }
+
+    /// Quitting: what is kept written now, and every terminal detached, its session living on at the host.
+    func detachAll() {
+        write()
+        panes.values.forEach { $0.detach() }
+    }
+
+    /// `sentence` said in the place's banner, in `tone`, for ten seconds from when the place next shows (at once where it shows),
+    /// unless something else is told meanwhile: the host's own (another copy's host handed over), or why a terminal could not be
+    /// opened. The newer replaces the older, whose time leaves it said.
+    package func tell(_ sentence: String, tone: BannerTone = .info) {
+        told += 1
+        held = (sentence, tone)
+        sayHeld()
+    }
+
+    /// The sentence held, said now and timed from now, where the place shows.
+    private func sayHeld() {
+        guard let held, window != nil, !isHiddenOrHasHiddenAncestor else { return }
+        self.held = nil
+        banner.show(held.sentence, tone: held.tone)
+        let telling = told, wait = toldWait
+        Task { [weak self] in
+            await wait(.seconds(Look.Timing.told))
+            guard let self, told == telling else { return }
+            banner.hide()
+        }
+    }
+
+    override package func viewDidUnhide() {
+        super.viewDidUnhide()
+        sayHeld()
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        sayHeld()
+    }
+
+    /// What the banner says now, nil while it says nothing.
+    package var bannerSays: String? {
+        banner.isHidden ? nil : banner.shown
+    }
+
+    /// What the place has told: said in the banner now, or held until it shows; nil for nothing. What the drive reads.
+    package var tells: String? {
+        held?.sentence ?? bannerSays
+    }
+
+    // MARK: Panes
+
+    /// `terminal`'s pane at `points`, made and added once; false, told why, where it cannot be made.
+    private func open(_ terminal: LocalTerminals.Terminal, start: TerminalPane.Start, points: Double) -> Bool {
+        let made = Pane.local(session: terminal.session, in: terminal.folder)
+        let pane: TerminalPane
+        do throws(ShellError) {
+            if let makePane {
+                pane = try makePane(made, start, points)
+            } else {
+                pane = try TerminalPane(made, start: start, host: host, runner: nil, person: "", fonts: fonts, points: points, mono: mono, look: look, reconnectWait: reconnectWait)
+            }
+        } catch {
+            tell(Said.sentence(error.description), tone: .error)
+            return false
+        }
+        pane.onEvent = { [weak self] pane, event in self?.handle(event, from: pane) }
+        pane.onRefused = { [weak pane] words in _ = pane?.tell(words) }
+        pane.terminal.contextMenu = { [weak self, session = terminal.session] in self?.menu(for: session) }
+        pane.isHidden = true
+        pane.frame = canvas
+        addSubview(pane, positioned: .below, relativeTo: banner.superview === self ? banner : nil)
+        panes[terminal.session] = pane
+        pane.begin()
+        return true
+    }
+
+    /// What a terminal's session said: a title or a folder that changes what is listed, an end, an attach after one. One that
+    /// changes nothing (a program setting the same title again) draws nothing.
+    private func handle(_ event: SessionEvent, from pane: TerminalPane) {
+        let before = model
+        switch event {
+        case let .screen(.title(title)):
+            model.title(title, of: pane.name)
+        case let .screen(.workingDirectory(folder)):
+            if let path = ReportedFolder.path(folder, hostNames: hostNames) { folders[path] = nil }
+            model.report(folder, of: pane.name)
+        case let .phase(.ended(.ended(reason))) where Ending.closesPane(reason: reason, lived: ContinuousClock.now - pane.opened):
+            return remove(pane)
+        case let .phase(.ended(end)) where end != .closed:
+            model.ended(Self.said(end, at: Date()), of: pane.name)
+        case .phase(.attached) where model.terminal(pane.name)?.ended != nil:
+            model.ended(nil, of: pane.name)
+        default:
+            break
+        }
+        if model != before { changed() }
+    }
+
+    /// Whether `path` is a folder here, asked of the disk once until a shell reports it again.
+    private func knownFolder(_ path: String) -> Bool {
+        if let known = folders[path] { return known }
+        let found = isFolder(path)
+        folders[path] = found
+        return found
+    }
+
+    /// When a session of this Mac ended, its terminal kept, as `locale` tells the time, and how, unless its program exited 0:
+    /// "Ended 11:02", "Ended 11:02 AM · exit 3".
+    static func said(_ end: SessionEnd, at date: Date, locale: Locale = .autoupdatingCurrent) -> String {
+        let how: String? = if case let .ended(reason) = end, reason.hasPrefix("exited("), reason.hasSuffix(")") {
+            reason == "exited(0)" ? nil : "exit " + reason.dropFirst("exited(".count).dropLast()
+        } else {
+            end.description
+        }
+        return Said.ended(date, how: how, locale: locale)
+    }
+
+    /// This Mac's name as `hostname` says it, read from the kernel: `ProcessInfo.hostName` asks the network, which can hold the
+    /// main thread for seconds. A shell's folder report names it; it is sent nowhere.
+    nonisolated package static let hostName: String = {
+        var name = [CChar](repeating: 0, count: 256)
+        gethostname(&name, name.count)
+        return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }()
+
+    nonisolated static func isFolder(_ path: String) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && folder.boolValue
+    }
+
+    // MARK: Drawing
+
+    /// The list, the choice or a row's words changed: the rows made again, what is kept written on the next turn, the canvas
+    /// drawn, the side panel told.
+    private func changed() {
+        rows = model.rows(home: home, hostNames: hostNames, isFolder: knownFolder)
+        keep()
+        say()
+        onChange()
+    }
+
+    /// Keeps the list as it stands, once the host was listed, so a launch whose listing failed forgets nothing: written on the next
+    /// turn, once, however many changes come in this one.
+    private func keep() {
+        guard listing == .listed, !keeping else { return }
+        keeping = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.write() }
+        }
+    }
+
+    private func write() {
+        keeping = false
+        guard listing == .listed else { return }
+        let now = model.kept
+        guard now != kept else { return }
+        kept = now
+        if let data = try? JSONEncoder().encode(now) { defaults.set(data, forKey: Self.keptKey) }
+    }
+
+    /// The chosen terminal shown, the others hidden, under its header; with none, what the place says in its place.
+    private func say() {
+        for (session, pane) in panes {
+            pane.isHidden = session != model.chosen
+        }
+        let row = rows.first { $0.session == model.chosen }
+        header.isHidden = row == nil
+        header.words = row.map { ($0.title, $0.detail) }
+        header.look = look
+        unsay()
+        if model.terminals.isEmpty { sayEmpty() }
+        needsLayout = true
+    }
+
+    private func sayEmpty() {
+        switch listing {
+        case .waiting, .listing:
+            return
+        case let .failed(why, command):
+            let again = SailButton(Said.tryAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain))
+            show(Banner(.error, title: TerminalsWords.unreached, line: why, command: command, action: again, mono: mono, look: look))
+        case .listed:
+            show(EmptyState(
+                icon: .terminal, title: TerminalsWords.none, body: "",
+                actions: [SailButton(TerminalsWords.newTerminal, kind: .primary, look: look, target: self, action: #selector(newTerminal))], look: look, titleFont: titleFont
+            ))
+        }
+    }
+
+    private func show(_ state: NSView) {
+        state.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        addSubview(state)
+        said = state
+    }
+
+    private func unsay() {
+        said?.removeFromSuperview()
+        said = nil
+    }
+
+    /// What the place says in a terminal's place: its title (the failed listing's with its sentence and command) and its button,
+    /// nil while a terminal shows.
+    package var saying: (title: String, button: NSButton?)? {
+        switch said {
+        case let state as EmptyState: (state.title.stringValue, state.actions.first)
+        case let failed as Banner: (failed.accessibilityLabel() ?? "", failed.action)
+        default: nil
+        }
+    }
+
+    /// Why the listing failed, as the place says it, while it does: its sentence, the command it offers to copy, Try again.
+    package var failure: Banner? {
+        said as? Banner
+    }
+
+    /// Where a terminal stands: all of it under the header line.
+    private var canvas: NSRect {
+        NSRect(x: 0, y: ChannelHeaderMeasure.height, width: Double(bounds.width), height: max(Double(bounds.height) - ChannelHeaderMeasure.height, 0))
+    }
+
+    override package func layout() {
+        super.layout()
+        LayoutPasses.ran(in: self)
+        header.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: ChannelHeaderMeasure.height)
+        let room = canvas
+        for pane in panes.values where pane.frame != room {
+            pane.frame = room
+        }
+        switch said {
+        case let state as EmptyState: ChannelsView.centre(state, in: bounds)
+        case let failed as Banner:
+            let width = max(min(ChannelsView.cardWidth, Double(bounds.width) - 2 * Look.Space.l), 0), height = failed.height(width: width)
+            failed.frame = NSRect(x: (Double(bounds.width) - width) / 2, y: (Double(bounds.height) - height) / 2, width: width, height: height)
+        default: break
+        }
+    }
+
+    override package func draw(_: NSRect) {
+        NSColor(look.surface).setFill()
+        bounds.fill()
+    }
+
+    private func relook() {
+        layer?.backgroundColor = NSColor(look.surface).cgColor
+        banner.look = look
+        header.look = look
+        adds.look = look
+        (said as? EmptyState)?.look = look
+        (said as? Banner)?.look = look
+        panes.values.forEach { $0.look = look }
+        needsDisplay = true
+    }
+}
+
+/// The Terminals place's one quiet header line: the chosen terminal's title, then where it is in the tertiary ink, cut at its end
+/// where the line is short, a hairline along its foot. Drawn, mirrored right to left.
+@MainActor
+package final class TerminalsHeader: NSView {
+    package var words: (title: String, detail: String)? {
+        didSet { needsDisplay = true }
+    }
+
+    package var look: Look = .light {
+        didSet { needsDisplay = true }
+    }
+
+    override package var isFlipped: Bool {
+        true
+    }
+
+    /// What it says, as drawn: the title strong, where it is after it.
+    var said: NSAttributedString {
+        let line = NSMutableAttributedString()
+        guard let words else { return line }
+        line.append(Draw.text(words.title, .interface(ChannelHeaderMeasure.title), look.text))
+        if !words.detail.isEmpty { line.append(Draw.text(" · " + words.detail, .interface(.small), look.textTertiary)) }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        style.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
+        line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
+        return line
+    }
+
+    override package func draw(_: NSRect) {
+        NSColor(look.surface).setFill()
+        bounds.fill()
+        let words = said, tall = Double(words.size().height), inset = ChannelHeaderMeasure.leading
+        words.draw(with: NSRect(x: inset, y: (Double(bounds.height) - tall) / 2, width: max(Double(bounds.width) - 2 * inset, 0), height: tall), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        NSColor(look.separator).setFill()
+        NSRect(x: 0, y: Double(bounds.height) - Look.hairline, width: Double(bounds.width), height: Look.hairline).fill()
+    }
+}

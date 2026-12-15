@@ -89,7 +89,7 @@ import Testing
     @Test(arguments: [RowStyle.sidebar, .tree], [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func aSidebarsChosenRowIsARoundedTile(_ style: RowStyle, _ direction: NSUserInterfaceLayoutDirection) throws {
         for look in [Look.light, .dark] {
-            let canvas = NSColor(Tint(look.canvas)), name = "\(look.palette.isDark ? "dark" : "light") \(style.height) pt \(direction == .rightToLeft ? "right to left" : "left to right")"
+            let canvas = NSColor(Tint(look.canvas)), name = "\(look.isDark ? "dark" : "light") \(style.height) pt \(direction == .rightToLeft ? "right to left" : "left to right")"
             let list = try Self.list(style, look: look, counts: Counts())
             list.entries = Array(list.entries.dropFirst())
             list.userInterfaceLayoutDirection = direction
@@ -238,29 +238,6 @@ import Testing
             return [box.minX, box.minY, box.maxX, box.maxY].contains { abs($0 - $0.rounded()) > 0.001 }
         }
         #expect(off.isEmpty, "off the pixel grid: \(off.map { "\(type(of: $0)) \($0.frame)" })")
-    }
-
-    /// A sidebar row lays a project out as the left panel does: the tile after the disclosure's
-    /// 12 pt slot, the name's ink starting where the mockup's does (x 58, 7 pt after the tile), the
-    /// template's words ending 12 pt in from the row's trailing edge, at whatever width the row is.
-    @Test func aSidebarRowIsThePanelsProjectRow() throws {
-        let mono = try ControlsTests.mono()
-        let list = SailList(rowStyle: .sidebar, look: .light, mono: mono)
-        let cell = SidebarRowCell("demo", template: .noTemplate, look: .light, mono: mono)
-        list.entries = [.item(SailList.Item(id: "demo", name: "demo", voice: "demo", content: cell))]
-        list.frame = NSRect(x: 0, y: 0, width: 235, height: 30)
-        let (window, backdrop) = Self.shown(list)
-        defer { window.orderOut(nil) }
-        let row = try Self.row(list, 0)
-        row.layoutSubtreeIfNeeded()
-        let said = try #require(cell.note)
-        let tile = cell.convert(try #require(cell.tile).frame, to: row)
-        let words = cell.convert(said.alignmentRect(forFrame: said.frame), to: row)
-        #expect(near(tile.minX, 32) && near(tile.width, 20) && abs(Double(tile.midY) - 14) <= 0.5, "the tile is at \(tile)")
-        let name = try #require(backdrop.ink(in: NSRect(x: 52, y: 2, width: 60, height: 26)))
-        #expect(abs(Double(name.minX) - 60) <= 1, "the name's ink starts at \(name.minX), not a row's gap after the tile, at 60")
-        let trailing = Double(row.bounds.width) - 12
-        #expect(abs(Double(words.maxX) - trailing) <= 0.5, "the template's words end at \(words.maxX), not 12 pt in from the row's \(row.bounds.width)")
     }
 
     /// A row's state set to what it already is touches nothing: the table sets it on every layout
@@ -770,7 +747,7 @@ import Testing
         #expect(tip.isShown, "the note's tooltip did not show")
         cell.configure(SailList.Item(id: "b", name: "b", voice: "b", content: NSTextField(labelWithString: "b")), actionsColumn: nil, returnKey: true, look: .light)
         #expect(!tip.isShown, "the old note's tooltip stayed on screen over another row")
-        let button = SailButton(icon: .refresh, label: "List Again", look: .light, target: nil, action: nil)
+        let button = SailButton(icon: .refresh, label: "List again", look: .light, target: nil, action: nil)
         button.frame = NSRect(x: 100, y: 10, width: 40, height: 40)
         list.addSubview(button)
         let next = try #require(button.tooltip)
@@ -979,10 +956,10 @@ import Testing
         link.title = "Show pier"
         link.frame = NSRect(origin: .zero, size: link.intrinsicContentSize)
         let words = link.attributedTitle
-        #expect(words.string == "Show pier" && (words.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == NSColor(look.text), "\(words)")
+        #expect(words.string == "Show pier" && (words.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == NSColor(Tint(look.link)), "\(words)")
         let under = link.underline, title = link.cell?.titleRect(forBounds: link.bounds) ?? .zero
         #expect(near(under.height, 1) && under.width > 20 && under.width <= title.width + 0.5, "the underline is \(under) under \(title)")
-        #expect(link.underlineInk == Tint(look.accent) && link.drawnMarks == [.accentLine])
+        #expect(link.underlineInk == Tint(look.link, alpha: 0.35))
     }
 
     /// The underline runs under the words from their leading edge, which is the trailing side of
@@ -1008,7 +985,7 @@ import Testing
         link.userInterfaceLayoutDirection = direction
         link.frame = NSRect(x: 0, y: 0, width: ceil(link.intrinsicContentSize.width) + 40, height: ceil(link.intrinsicContentSize.height) + 4)
         let image = try #require(Backdrop(NSColor(Tint(look.surface)), holding: link).drawn(scale: scale))
-        let accent = [Double(look.accent.red), Double(look.accent.green), Double(look.accent.blue)]
+        let drawn = look.surface.blended(toward: look.link, by: ConversationPaint.linkUnderline(look).alpha), accent = [Double(drawn.red), Double(drawn.green), Double(drawn.blue)]
         var words: [Int] = [], line: [Int] = []
         for x in 0 ..< image.pixelsWide {
             for y in 0 ..< image.pixelsHigh {
@@ -1044,7 +1021,7 @@ import Testing
             list.entries = ids.map { id in
                 .item(SailList.Item(id: id, name: id, voice: id, content: NSTextField(labelWithString: id), actions: [
                     SailList.Action("Rename", key: "\u{F705}", onRow: false) { [unowned self] in ran.append("Rename \(id)") },
-                    SailList.Action("Reveal in Terminal", onRow: false, enabled: { [unowned self] in revealing }) { [unowned self] in ran.append("Reveal \(id)") },
+                    SailList.Action("Reveal in terminal", onRow: false, enabled: { [unowned self] in revealing }) { [unowned self] in ran.append("Reveal \(id)") },
                     SailList.Action("Delete", key: "\u{8}", modifiers: .command, onRow: false, startsGroup: true, destructive: true) { [unowned self] in ran.append("Delete \(id)") },
                 ]))
             }
@@ -1091,8 +1068,8 @@ import Testing
         let tree = try Tree(["src"])
         tree.list.choose("src")
         let menu = try #require(try Self.row(tree.list, 0).menu(for: try Self.key(0, "")))
-        #expect(menu.items.map { $0.isSeparatorItem ? "-" : $0.title } == ["Rename", "Reveal in Terminal", "-", "Delete"])
-        let reveal = try #require(menu.items.first { $0.title == "Reveal in Terminal" })
+        #expect(menu.items.map { $0.isSeparatorItem ? "-" : $0.title } == ["Rename", "Reveal in terminal", "-", "Delete"])
+        let reveal = try #require(menu.items.first { $0.title == "Reveal in terminal" })
         #expect((reveal.target as? NSMenuItemValidation)?.validateMenuItem(reveal) == false, "Reveal is on with nothing to paste into")
         tree.revealing = true
         #expect((reveal.target as? NSMenuItemValidation)?.validateMenuItem(reveal) == true)
@@ -1280,9 +1257,9 @@ import Testing
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
         row.drawDraggingDestinationFeedback(in: row.bounds)
         NSGraphicsContext.restoreGraphicsState()
-        let edge = try #require(image.colorAt(x: Int(RowStyle.tree.margin), y: 12)), accent = try #require(NSColor(Tint(look.accent)).usingColorSpace(.deviceRGB))
+        let edge = try #require(image.colorAt(x: Int(RowStyle.tree.margin), y: 12)), accent = try #require(NSColor(look.text).usingColorSpace(.deviceRGB))
         let apart = max(abs(edge.redComponent - accent.redComponent), abs(edge.greenComponent - accent.greenComponent), abs(edge.blueComponent - accent.blueComponent))
-        #expect(apart < 0.04 && edge.alphaComponent > 0.9, "\(name): the edge is \(edge), the accent \(accent)")
+        #expect(apart < 0.04 && edge.alphaComponent > 0.9, "\(name): the edge is \(edge), the ink \(accent)")
         #expect(image.colorAt(x: 112, y: 12)?.alphaComponent == 0, "\(name): the target row is filled")
     }
 
@@ -1374,7 +1351,7 @@ import Testing
     @Test func anIconButtonsTooltipShowsAfterItsRestAndGoes() throws {
         let clock = TipClock()
         defer { clock.restore() }
-        let button = SailButton(icon: .refresh, label: "List Again", look: .light, target: nil, action: nil)
+        let button = SailButton(icon: .refresh, label: "List again", look: .light, target: nil, action: nil)
         button.frame = NSRect(x: 100, y: 100, width: 40, height: 40)
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
         holder.addSubview(button)
@@ -1382,7 +1359,7 @@ import Testing
         defer { window.orderOut(nil) }
         if let screen = window.screen?.visibleFrame { window.setFrameOrigin(NSPoint(x: screen.midX - 150, y: screen.midY - 100)) }
         let tooltip = try #require(button.tooltip), hover = try #require(tooltip.hover), middle = NSPoint(x: button.box.midX, y: button.box.midY)
-        #expect(button.accessibilityHelp() == "List Again" && button.toolTip == nil && Hover.of(button) !== hover)
+        #expect(button.accessibilityHelp() == "List again" && button.toolTip == nil && Hover.of(button) !== hover)
         hover.mouseEntered(with: try ControlsTests.pointer(.mouseEntered, at: middle, in: button))
         #expect(!tooltip.isShown)
         clock.now += Look.Timing.tooltipDelay
@@ -1450,7 +1427,7 @@ import Testing
     func eachBannerToneIsTheSheets(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
         for tone in BannerTone.allCases {
-            let action = SailButton("Try Again", kind: .secondary, size: .small, look: look, target: nil, action: nil)
+            let action = SailButton("Try again", kind: .secondary, size: .small, look: look, target: nil, action: nil)
             let banner = Banner(tone, title: "This runner is creating another workspace", line: "That takes about a minute.", action: action, look: look)
             banner.frame = NSRect(x: 0, y: 0, width: 440, height: 100)
             banner.frame.size.height = banner.intrinsicContentSize.height
@@ -1483,7 +1460,7 @@ import Testing
         let card = Card(look: look)
         card.show(
             "This terminal ended: Workspace dock of harbor was stopped by ana, after a long afternoon of work in it.",
-            tone: .warning, button: "Open a New One", second: "Close"
+            tone: .warning, button: "Open a new one", second: "Close"
         )
         let room = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -1492,7 +1469,7 @@ import Testing
         room.layoutSubtreeIfNeeded()
         #expect(card.frame.width <= 420.5 && card.frame.width > 200, "\(name): the card is \(card.frame)")
         let buttons = card.subviews.compactMap { $0 as? SailButton }.filter { !$0.isHidden }
-        #expect(buttons.map(\.title) == ["Open a New One", "Close"] && card.offers == ["Open a New One", "Close"])
+        #expect(buttons.map(\.title) == ["Open a new one", "Close"] && card.offers == ["Open a new one", "Close"])
         let boxes = buttons.map { card.convert($0.alignmentRect(forFrame: $0.bounds), from: $0) }
         for box in boxes {
             #expect(card.bounds.insetBy(dx: 10, dy: 10).contains(box), "\(name): an action at \(box) is not inside the card's padding \(card.bounds)")

@@ -21,8 +21,8 @@ final class Reached: Sendable {
     }
 }
 
-/// The signed-out Workspaces card (section 1 of the first impressions page): one question a
-/// screen, chosen from what this Mac remembers; Continue, Create Passkey and Sign In with Passkey
+/// The signed-out welcome in the canvas (section 1 of the first impressions page): one question a
+/// screen, chosen from what this Mac remembers, the address's quiet line opening Terminals; Continue, Create Passkey and Sign In with Passkey
 /// through the flow; busy, refused and ended as drawn.
 @MainActor @Suite(.timeLimit(.minutes(1))) struct WelcomeViewTests {
     init() {
@@ -34,7 +34,7 @@ final class Reached: Sendable {
 
     /// A welcome over a flow whose control plane is `transport`, with this Mac's `defaults`.
     static func welcome(
-        _ transport: any Transport, defaults: UserDefaults = ReattachTests.defaults(), passkey: Signs = Signs(), reached: Reached = Reached()
+        _ transport: any Transport, defaults: UserDefaults = Support.defaults(), passkey: Signs = Signs(), reached: Reached = Reached()
     ) throws -> WelcomeView {
         let account = Account(authenticator: passkey, vault: MemoryVaultOf(), on: .mac, reachWithin: .seconds(Patience.answer)) { plane in
             reached.note(plane)
@@ -49,7 +49,7 @@ final class Reached: Sendable {
     /// The welcome in a window the size of the design's card (1024 × 684, less the rail and band),
     /// laid out.
     static func shown(
-        _ transport: any Transport, look: Look = .light, defaults: UserDefaults = ReattachTests.defaults(), passkey: Signs = Signs(),
+        _ transport: any Transport, look: Look = .light, defaults: UserDefaults = Support.defaults(), passkey: Signs = Signs(),
         size: NSSize = NSSize(width: 1024 - Rail.width, height: 684 - ShellApp.bandHeight), reached: Reached = Reached()
     ) throws -> (WelcomeView, NSWindow) {
         let welcome = try welcome(transport, defaults: defaults, passkey: passkey, reached: reached)
@@ -61,12 +61,12 @@ final class Reached: Sendable {
         return (welcome, window)
     }
 
-    static func reached(_ defaults: UserDefaults = ReattachTests.defaults()) -> UserDefaults {
+    static func reached(_ defaults: UserDefaults = Support.defaults()) -> UserDefaults {
         SignInMemory(defaults).reached(plane)
         return defaults
     }
 
-    static func signedInBefore(_ defaults: UserDefaults = ReattachTests.defaults()) -> UserDefaults {
+    static func signedInBefore(_ defaults: UserDefaults = Support.defaults()) -> UserDefaults {
         SignInMemory(defaults).signedIn(uday, at: plane)
         return defaults
     }
@@ -106,7 +106,7 @@ final class Reached: Sendable {
     /// its host, and whether a pass ran before the flow's answer resumed the test is the run loop's.
     @Test func continueReachesTheControlPlaneThenEnroll() async throws {
         let transport = Held(RecordedServer([try Exchange("health")]), holding: "health")
-        let defaults = ReattachTests.defaults(), reached = Reached()
+        let defaults = Support.defaults(), reached = Reached()
         let (welcome, window) = try Self.shown(transport, defaults: defaults, reached: reached)
         defer { window.orderOut(nil) }
         let width = welcome.proceed.frame.width
@@ -116,7 +116,7 @@ final class Reached: Sendable {
 
         await transport.arrived(during: welcome.flow.underWay)
         welcome.layoutSubtreeIfNeeded()
-        #expect(welcome.proceed.busyWord == "Connecting" && welcome.addressField.waits && welcome.addressField.paint.boxOpacity < 1 && !welcome.toTerminals.isEnabled)
+        #expect(welcome.proceed.busyWord == "Connecting" && welcome.addressField.waits && welcome.addressField.paint.boxOpacity < 1 && !welcome.toSignIn.isEnabled && !welcome.toEnroll.isEnabled)
         #expect(welcome.proceed.frame.width >= width && SignInMemory(defaults).plane == nil, "Connecting narrowed Continue, or the address was remembered before it answered")
         transport.release()
         await welcome.flow.underWay?.value
@@ -125,14 +125,14 @@ final class Reached: Sendable {
         #expect(SignInMemory(defaults).plane?.description == "https://sail.example.com")
         welcome.layoutSubtreeIfNeeded()
         let chip = welcome.chip, gap = NSRect(x: chip.host.frame.maxX, y: 2, width: chip.change.frame.minX - chip.host.frame.maxX, height: chip.bounds.height - 4)
-        let between = gap.insetBy(dx: 1, dy: 0), ink = try ChatPaneTests.ink(in: chip, between)
+        let between = gap.insetBy(dx: 1, dy: 0), ink = try Support.ink(in: chip, between)
         #expect(ink == nil, "ink at \(String(describing: ink)) between the host and Change in \(between)")
     }
 
     /// A control plane that does not answer is said under the field, its sentence crimson after the
     /// error's mark and its remedy under it, and nothing is remembered.
     @Test func anUnreachableControlPlaneIsSaidUnderTheField() async throws {
-        let defaults = ReattachTests.defaults()
+        let defaults = Support.defaults()
         let (welcome, window) = try Self.shown(RecordedServer([]), defaults: defaults)
         defer { window.orderOut(nil) }
         welcome.addressField.field.stringValue = "sail.example.com"
@@ -156,10 +156,10 @@ final class Reached: Sendable {
 
         welcome.createPasskey(nil)
 
-        #expect(welcome.ticketField.field.stringValue.isEmpty && welcome.create.busyWord == "Creating Passkey", "the ticket was not cleared as it was read")
+        #expect(welcome.ticketField.field.stringValue.isEmpty && welcome.create.busyWord == "Creating passkey", "the ticket was not cleared as it was read")
         #expect(welcome.text == "Enroll this Mac\n127.0.0.1:7979\nConfirm with Touch ID to create your passkey.")
         await transport.arrived(during: welcome.flow.underWay)
-        #expect(welcome.welcome.stage == .signingAfterEnrolling(handle: "uday") && welcome.create.busyWord == "Signing In")
+        #expect(welcome.welcome.stage == .signingAfterEnrolling(handle: "uday") && welcome.create.busyWord == "Signing in")
         #expect(welcome.text == "Enroll this Mac\n127.0.0.1:7979\nPasskey created for @uday. Confirm once more to sign in." && Self.visible(welcome.note))
         transport.release()
         await welcome.flow.underWay?.value
@@ -186,7 +186,7 @@ final class Reached: Sendable {
         let (welcome, window) = try Self.shown(RecordedServer([try Exchange("passkey-login-start")]), defaults: Self.signedInBefore(), passkey: Signs(failing: .cancelled))
         defer { window.orderOut(nil) }
         welcome.signInWithPasskey(nil)
-        #expect(welcome.signIn.busyWord == "Signing In" && welcome.text.hasSuffix("Confirm with Touch ID."))
+        #expect(welcome.signIn.busyWord == "Signing in" && welcome.text.hasSuffix("Confirm with Touch ID."))
         #expect(welcome.signIn.keyEquivalent.isEmpty, "Sign In with Passkey holds Return while signing in")
         await welcome.flow.underWay?.value
         welcome.layoutSubtreeIfNeeded()
@@ -201,8 +201,8 @@ final class Reached: Sendable {
 
     /// Each screen leads to the other: Enroll's Sign In with Passkey signs in at once, on Welcome
     /// back; Welcome back's Enroll with a Ticket shows Enroll; Change shows the welcome with the
-    /// control plane in the field, selected; Open Terminals opens Terminals. Each link is wired to
-    /// its action, which the test sends itself: no AppKit click runs in a unit test.
+    /// control plane in the field, selected; Open Terminals opens Terminals. Each link is wired to its
+    /// action, which the test sends itself: no AppKit click runs in a unit test.
     @Test func aWrongGuessCostsOneClick() async throws {
         let transport = Held(RecordedServer([]), holding: "login/start")
         let (welcome, window) = try Self.shown(transport, defaults: Self.signedInBefore())
@@ -212,7 +212,7 @@ final class Reached: Sendable {
         welcome.enrollInstead(nil)
         #expect(welcome.welcome.screen == .ticket && Self.visible(welcome.ticketField))
         welcome.signInWithPasskey(nil)
-        #expect(welcome.welcome.screen == .back && welcome.flow.isActing && welcome.signIn.busyWord == "Signing In", "the sign-in did not run at once")
+        #expect(welcome.welcome.screen == .back && welcome.flow.isActing && welcome.signIn.busyWord == "Signing in", "the sign-in did not run at once")
         transport.release()
         await welcome.flow.underWay?.value
         welcome.change(nil)
@@ -305,14 +305,14 @@ final class Reached: Sendable {
 
     /// Every state, at the least window's card: nothing out of reach.
     @Test func nothingIsOutOfReachAtTheLeastWindow() throws {
-        let least = NSSize(width: Double(ShellApp.leastFrame.width) - Rail.width, height: Double(ShellApp.leastFrame.height) - ShellApp.bandHeight)
+        let least = NSSize(width: Double(ShellApp.least.width) - Rail.width, height: Double(ShellApp.least.height) - ShellApp.bandHeight)
         let (welcome, window) = try Self.shown(RecordedServer([]), size: least)
         defer { window.orderOut(nil) }
         var faults: [String] = []
         for (name, state) in Self.states() {
             welcome.show(state)
             welcome.layoutSubtreeIfNeeded()
-            faults += WorkspacesReachTests.outOfReach(in: welcome).map { "\(name): \($0)" }
+            faults += FilesReach.outOfReach(in: welcome).map { "\(name): \($0)" }
         }
         #expect(faults.isEmpty, "\(faults.prefix(20).joined(separator: "\n"))")
     }
@@ -408,7 +408,7 @@ final class Reached: Sendable {
     /// after is neither said nor remembered; Return in the field meanwhile asks nothing again.
     @Test func editingTheAddressStopsConnecting() async throws {
         let transport = Held(RecordedServer([try Exchange("health")]), holding: "health")
-        let defaults = ReattachTests.defaults()
+        let defaults = Support.defaults()
         let (welcome, window) = try Self.shown(transport, defaults: defaults)
         defer { window.orderOut(nil) }
         let field = welcome.addressField.field
@@ -508,69 +508,58 @@ final class Reached: Sendable {
     }
 }
 
-/// The shell lands on Workspaces at every launch and after every sign-in; the rail reads
-/// Workspaces, Terminals, Account; the project chosen last is kept per person and control plane.
+/// The shell lands on the side panel's place at every launch and after every sign-in; while no one is signed in, the welcome
+/// stands in the canvas beside the side panel, whatever section was asked for.
 @MainActor @Suite(.timeLimit(.minutes(1))) struct LandingTests {
     init() {
         ExitWatch.install()
     }
 
-    @Test func aFreshLaunchOpensOnTheWelcomeInWorkspaces() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
+    @Test func aFreshLaunchOpensOnTheWelcome() throws {
+        let shell = try Support.shell(.light)
         shell.land()
-        #expect(shell.rail.selected == .workspaces && !shell.welcome.isHidden && shell.workspaces.isHidden && shell.welcome.text == "Welcome to Sail")
+        #expect(shell.section == .work && !shell.welcome.isHidden && !shell.channels.isHidden && shell.channels.welcomes && shell.welcome.text == "Welcome to Sail")
     }
 
-    /// With a session held for the control plane last reached, Sail's mark draws itself in
-    /// Workspaces, "Connecting to" it, until the check answers. The launch asks it itself, so the
-    /// words never stand while nothing is asked, though the app is never activated.
-    @Test func aLaunchHoldingASessionWaitsOnTheMarkInWorkspaces() async throws {
-        let defaults = ReattachTests.defaults()
+    /// With a session held for the control plane last reached, the launch asks who is signed in itself, the welcome hidden and the
+    /// Inbox chosen while the window waits to land, though the app is never activated; once the check answers, the person stands.
+    @Test func aLaunchHoldingASessionWaitsOnTheInbox() async throws {
+        let defaults = Support.defaults()
         SignInMemory(defaults).reached(AccountFlowTests.plane)
         let transport = Held(RecordedServer([try Exchange("whoami")]), holding: "whoami")
         let shell = try ShellApp(
-            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in transport }, vault: OneSession(fde: "uday"), defaults: defaults
+            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in transport }, vault: OneSession(fde: "uday"), defaults: defaults,
+            host: ChannelsViewTests.noHost()
         )
         shell.land()
-        #expect(shell.rail.selected == .workspaces && shell.welcome.isHidden && !shell.workspaces.isHidden)
-        #expect(shell.workspaces.text == "Workspaces\nConnecting to 127.0.0.1:7979" && shell.workspaces.card.subviews.first is BrandMark)
+        #expect(shell.section == .work && shell.welcome.isHidden && !shell.channels.isHidden && shell.waiting && shell.landing && shell.channels.inboxChosen)
         await transport.arrived(during: shell.checking)
-        #expect(transport.routes == ["GET /v1/whoami"], "Connecting to 127.0.0.1:7979 stands while nothing is asked: \(transport.routes)")
+        #expect(transport.routes == ["GET /v1/whoami"], "the launch waits while nothing is asked: \(transport.routes)")
         transport.release()
         await shell.checking?.value
-        #expect(shell.flow.standing?.fde == "uday" && !shell.workspaces.asking, "the check's answer left \(shell.workspaces.text)")
+        #expect(shell.flow.standing?.fde == "uday" && !shell.waiting && shell.welcome.isHidden, "the check's answer left the welcome showing")
     }
 
-    /// A sign-in made by a person opens Workspaces, wherever the window was.
-    @Test func aSignInOpensWorkspaces() async throws {
-        let defaults = ReattachTests.defaults()
+    /// A sign-in made by a person shows the side panel's place, wherever the window was, and lands once the person's channels are
+    /// read: the Inbox chosen meanwhile.
+    @Test func aSignInShowsThePanelsPlace() async throws {
+        let defaults = Support.defaults()
         SignInMemory(defaults).reached(AccountFlowTests.plane)
         let server = RecordedServer(try signInExchanges())
         let shell = try ShellApp(
-            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in server }, vault: MemoryVaultOf(), defaults: defaults
+            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in server }, vault: MemoryVaultOf(), defaults: defaults,
+            host: ChannelsViewTests.noHost()
         )
-        shell.select(.sessions)
+        shell.show(.account)
         _ = await AccountFlowTests.signIn(shell.flow)
-        #expect(shell.flow.standing?.fde == "uday" && shell.rail.selected == .workspaces, "signed in, the window shows \(shell.rail.selected?.rawValue ?? "nothing")")
+        #expect(shell.flow.standing?.fde == "uday" && shell.section == .work && shell.welcome.isHidden && shell.landing && shell.channels.inboxChosen, "signed in, the window shows \(shell.section)")
     }
 
-    /// Account with no one signed in is the welcome on Workspaces.
+    /// Account with no one signed in is the welcome, in the canvas beside the side panel.
     @Test func theAccountSignedOutIsTheWelcome() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
-        shell.select(.account)
-        #expect(shell.rail.selected == .workspaces && !shell.welcome.isHidden && shell.account.isHidden)
-    }
-
-    /// The rail, top to bottom: Workspaces, Sessions, then Account at the foot; each says its
-    /// name as its tooltip and to VoiceOver.
-    @Test func theRailReadsWorkspacesSessionsAccount() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
-        shell.window.contentView?.layoutSubtreeIfNeeded()
-        let buttons = try shell.rail.items.map { try #require(shell.rail.button($0)) }
-        #expect(buttons.allSatisfy { !$0.isHidden }, "signed out, an item is off the rail")
-        let order = buttons.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
-        #expect(order.map { $0.tip ?? "" } == ["Workspaces", "Sessions", "Account"] && order.map { $0.accessibilityLabel() ?? "" } == ["Workspaces", "Sessions", "Account"])
-        #expect(Rail.Item.sessions.rawValue == "sessions")
+        let shell = try Support.shell(.light)
+        shell.show(.account)
+        #expect(shell.section == .work && !shell.welcome.isHidden && shell.account.isHidden && shell.channels.welcomes)
     }
 
     /// A relaunch holding no session, after a sign-in, is Welcome back by name: a second shell over
@@ -581,72 +570,6 @@ final class Reached: Sendable {
         _ = await AccountFlowTests.signIn(first.flow)
         try #require(first.flow.standing?.fde == "uday")
         let again = try WelcomeViewTests.shell(RecordedServer([]), defaults: defaults)
-        #expect(again.rail.selected == .workspaces && !again.welcome.isHidden && again.welcome.text == "Welcome back, Uday\n127.0.0.1:7979", "the relaunch shows \(again.welcome.text)")
-    }
-
-    /// A launch holding a session waits on the drawing mark, then opens Workspaces on the project the
-    /// person chose last there, not the first listed.
-    @Test func aLaunchHoldingASessionLandsOnTheProjectChosenLast() async throws {
-        let defaults = WelcomeViewTests.reached()
-        let listed = #"{"schema_version": 1, "total": 2, "projects": [{"name": "harbor", "container_status": "running", "template": "ready"}, {"name": "lighthouse", "container_status": "running", "template": "ready"}]}"#
-        let none = #"{"schema_version": 1, "project": "lighthouse", "workspaces": []}"#
-        let server = RecordedServer([
-            try Exchange("whoami"), Exchange(method: "GET", path: "/v1/projects", status: 200, body: Data(listed.utf8)),
-            Exchange(method: "GET", path: "/v1/projects/lighthouse/workspaces", status: 200, body: Data(none.utf8)),
-        ])
-        let uday = WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: AccountFlowTests.plane.description)
-        defaults.set("lighthouse", forKey: ShellApp.chosenKey(uday))
-        let shell = try WelcomeViewTests.shell(server, defaults: defaults, vault: OneSession(fde: "uday"))
-        #expect(shell.workspaces.text == "Workspaces\nConnecting to 127.0.0.1:7979" && shell.welcome.isHidden)
-        await shell.checking?.value
-        await shell.workspaces.refresh()
-        let lines = shell.workspaces.text.split(separator: "\n").map(String.init)
-        #expect(shell.rail.selected == .workspaces && lines.dropFirst().first == "lighthouse", "the launch landed on \(lines)")
-    }
-
-    /// Signed in on Workspaces, a check that finds the same person, the same session and the same
-    /// answer (the app activated again, after the person was elsewhere) asks for the projects again,
-    /// so what others added meanwhile shows.
-    @Test func aCheckWhileSignedInAsksForTheProjectsAgain() async throws {
-        let server = RecordedServer([try Exchange("whoami"), try Exchange("projects"), try Exchange("workspaces-three")])
-        let held = MemoryVaultOf(PasskeySession(sessionToken: "tok-uday", fde: "uday", expiresAt: Date(timeIntervalSinceNow: 3600)))
-        let shell = try ShellApp(
-            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in Signs() }, connect: { _ in server }, vault: held, defaults: WelcomeViewTests.reached()
-        )
-        shell.select(.workspaces)
-        await shell.flow.refresh()
-        await shell.workspaces.projectsAsked?.value
-        let before = await server.requests.filter { $0.route == "GET /v1/projects" }.count
-        try #require(shell.flow.standing?.fde == "uday" && shell.rail.selected == .workspaces && before >= 1)
-        await shell.flow.refresh()
-        await shell.workspaces.projectsAsked?.value
-        let after = await server.requests.filter { $0.route == "GET /v1/projects" }.count
-        #expect(after == before + 1, "the check asked for the projects \(after - before) times")
-    }
-
-    /// Signed out on Terminals, Return in a terminal starts no sign-in: Welcome back's primary holds
-    /// Return only while the welcome is shown, as a key works only while its control is.
-    @Test func returnStartsNoSignInWhileTheWelcomeIsNotShown() throws {
-        let shell = try WelcomeViewTests.shell(RecordedServer([]), defaults: WelcomeViewTests.signedInBefore())
-        try #require(shell.welcome.welcome.screen == .back && shell.welcome.signIn.keyEquivalent == "\r")
-        shell.select(.sessions)
-        #expect(shell.welcome.signIn.keyEquivalent.isEmpty, "Sign In with Passkey holds Return on Terminals")
-        let returnKey = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
-            isARepeat: false, keyCode: 36
-        ))
-        _ = shell.window.contentView?.performKeyEquivalent(with: returnKey)
-        #expect(shell.flow.actions == 0, "Return on Terminals started a sign-in")
-        shell.select(.workspaces)
-        #expect(shell.welcome.signIn.keyEquivalent == "\r", "shown again, Welcome back's primary does not take Return")
-    }
-
-    /// The project chosen last is kept for one person on one control plane.
-    @Test func theProjectChosenLastIsKeptPerPersonAndControlPlane() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
-        let mara = WorkspacesModel.Person(handle: "mara", admin: false, confirmed: true, controlPlane: "sail.example.com")
-        let other = WorkspacesModel.Person(handle: "mara", admin: false, confirmed: true, controlPlane: "other.example.com")
-        shell.workspaces.keepChosen("lighthouse", mara)
-        #expect(shell.workspaces.lastChosen(mara) == "lighthouse" && shell.workspaces.lastChosen(other) == nil)
+        #expect(again.section == .work && !again.welcome.isHidden && again.welcome.text == "Welcome back, Uday\n127.0.0.1:7979", "the relaunch shows \(again.welcome.text)")
     }
 }

@@ -46,7 +46,7 @@ extension NSText {
 }
 
 extension NSTextView {
-    /// Selected text drawn as the look's: the text's ink on the accent's tint, never the system's
+    /// Selected text drawn as the look's: the text's ink on the ink's own tint, never the system's
     /// blue, and on its quiet form where AppKit would draw its grey.
     public func paintSelection(_ look: Look) {
         selectedTextAttributes = [.backgroundColor: NSColor(look.textSelection), .foregroundColor: NSColor(look.text)]
@@ -111,10 +111,10 @@ package enum Draw {
         if let edge { stroke(box.insetBy(dx: 0.5, dy: 0.5), radius: radius - 0.5, width: 1, ink: edge, dash: dash) }
     }
 
-    /// A check box in `box`: filled in the accent with its check when checked, else outlined.
+    /// A check box in `box`: turned over to ink with its check when checked, else outlined.
     package static func checkBox(_ box: NSRect, checked: Bool, radius: Double, look: Look) {
-        Draw.box(box, radius: radius, fill: checked ? Tint(look.accent) : nil, edge: checked ? nil : look.separatorStrong)
-        if checked { icon(.check, in: box.insetBy(dx: CheckBoxSize.inset, dy: CheckBoxSize.inset), ink: Tint(look.onAccent)) }
+        Draw.box(box, radius: radius, fill: checked ? Tint(look.inverse) : nil, edge: checked ? nil : look.separatorStrong)
+        if checked { icon(.check, in: box.insetBy(dx: CheckBoxSize.inset, dy: CheckBoxSize.inset), ink: Tint(look.onInverse)) }
     }
 
     /// The halo outside `box`: the gap, then the 3 pt ring, each following the box's corners.

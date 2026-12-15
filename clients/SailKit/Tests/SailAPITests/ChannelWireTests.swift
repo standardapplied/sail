@@ -564,6 +564,21 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(try json(first.body) == ["client_id": id.rawValue, "text": "hi", "when": "after_this_step"])
     }
 
+    /// The recorded post and new thread that name members and an agent (`wire-next/`): sent with `mentions` in the order given, and
+    /// with no `mentions` key where they name no one.
+    @Test func aPostAndANewThreadSendTheirMentionsInTheOrderGivenAndNoKeyForNone() throws {
+        let post = try Exchange("message-posted-mentions", in: "wire-next"), start = try Exchange("thread-created-agent", in: "wire-next")
+        let posted = try Endpoint.postMessage("Check the build with Bob.", thread: "00000000-0000-7000-8000-000000000007", clientID: ClientID(rawValue: "msg-mentions"), when: .now, mentions: [bob, "codex"]).request
+        #expect(try posted.path == post.path && json(posted.body) == json(post.requestBody))
+        let started = try Endpoint.startThread(
+            channel: "00000000-0000-7000-8000-000000000005", clientID: ClientID(rawValue: "th-agent-1"), title: "Review build", text: "Take a look at the failing test.",
+            visibility: .channel, mentions: ["claude-code"]
+        ).request
+        #expect(try started.path == start.path && json(started.body) == json(start.requestBody))
+        #expect(try json(Endpoint.postMessage("hi", thread: thread, clientID: ClientID(rawValue: "m"), when: .now, mentions: []).request.body) == ["client_id": "m", "text": "hi", "when": "now"])
+        #expect(try json(Endpoint.startThread(channel: channel, clientID: ClientID(rawValue: "t"), text: "hi", mentions: []).request.body) == ["client_id": "t", "text": "hi"])
+    }
+
     @Test func aNewClientIDIsOneTheServerTakesAndNeverTheSameTwice() {
         let (first, second) = (ClientID(), ClientID())
         #expect(first != second)

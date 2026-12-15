@@ -27,12 +27,12 @@ final class StageHost: FilesStageHost {
     }
 
     var reconnectWait: @Sendable (Duration) async throws -> Void {
-        RunnerTabTests.unending
+        Support.unending
     }
 
     var dropWait: @Sendable (Duration) async throws -> Void {
         waitsAsked += 1
-        return RunnerTabTests.unending
+        return Support.unending
     }
 
     var downloadsFolder: String {
@@ -79,18 +79,14 @@ struct FilesStageTests {
         )
     }
 
-    static func local(_ folder: URL) -> FilesPlace {
-        .local(LocalWorkspace(path: folder.path, name: folder.lastPathComponent, shownPath: folder.path, isHome: false, presence: .found))
-    }
+    /// The place every stage here is of: workspace dock of harbor on the runner.
+    static let dock = FilesPlace.runner(project: "harbor", name: "dock")
 
     @Test func itsViewsStandHiddenWhereItIsPutUntilItIsPutAway() throws {
         let host = StageHost(), stage = try Self.stage(host), room = NSView()
         stage.stand(in: room)
         #expect(room.subviews == [stage.divider] && stage.divider.isHidden && stage.divider.accessibilityLabel() == "Divider between the conversation and the file", "\(room.subviews)")
-        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-stage-\(UUID().uuidString.prefix(8))")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let panel = stage.makePanel(Self.local(folder))
+        let panel = stage.makePanel(Self.dock)
         #expect(stage.panel === panel && room.subviews == [stage.divider, panel.shadowView, panel, panel.edge] && panel.isHidden && panel.edge.isHidden, "\(room.subviews)")
         #expect(host.told.isEmpty && !stage.wantsConnection, "making the panel told the host \(host.told)")
         panel.onDismiss()
@@ -104,10 +100,7 @@ struct FilesStageTests {
     @Test func theRootIsTheHostsToKeep() throws {
         let host = StageHost(), stage = try Self.stage(host)
         stage.stand(in: NSView())
-        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-stage-\(UUID().uuidString.prefix(8))")
-        try FileManager.default.createDirectory(at: folder.appending(path: "src"), withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let place = Self.local(folder), src = FileName(folder.appending(path: "src").path)
+        let place = Self.dock, src = FileName(FilesPanelTests.root + "/src")
         stage.makePanel(place).onRoot(src)
         #expect(host.filesRoots == [place.key: src] && host.told == [.head])
         stage.putAway()
@@ -115,17 +108,12 @@ struct FilesStageTests {
     }
 
     /// Its drops are made once, at the first ask, waiting by the host's wait; a download from a
-    /// runner's workspace lands where the host says, and one from this Mac's makes none.
+    /// runner's workspace lands where the host says.
     @Test func itsDropsAreMadeOnceAndEndWithIt() throws {
         let host = StageHost(), stage = try Self.stage(host)
         stage.stand(in: NSView())
-        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-stage-\(UUID().uuidString.prefix(8))")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        stage.makePanel(Self.local(folder)).onDownload([FileName(folder.appending(path: "a.txt").path)])
-        #expect(stage.drops == nil && host.foldersAsked == 0, "a download from this Mac's workspace was queued")
-        stage.putAway()
-        stage.makePanel(.runner(project: "harbor", name: "dock")).onDownload([FileName("/workspace/a.txt")])
+        #expect(stage.drops == nil && host.foldersAsked == 0, "drops were made before a download")
+        stage.makePanel(Self.dock).onDownload([FileName("/workspace/a.txt")])
         let drops = try #require(stage.drops, "a download from the runner was not queued")
         #expect(stage.dropsMade() === drops && host.waitsAsked == 1 && host.foldersAsked == 1 && host.told.contains(.drops))
         stage.end()
@@ -139,12 +127,9 @@ struct FilesStageTests {
     @Test func aFileOpenedAndClosedTellsTheHostInTurn() throws {
         let host = StageHost(), stage = try Self.stage(host), room = NSView()
         stage.stand(in: room)
-        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-stage-\(UUID().uuidString.prefix(8))")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let panel = stage.makePanel(Self.local(folder))
+        let panel = stage.makePanel(Self.dock)
         let name = FileName("notes.txt"), entry = FileEntry(name: name, kind: .known(.file), target: .known(.none), size: 0, mtimeNanos: 0, mode: 0o100644)
-        stage.showFile(FileName(folder.appending(path: "notes.txt").path), entry)
+        stage.showFile(FileName(FilesPanelTests.root + "/notes.txt"), entry)
         let pane = try #require(stage.pane)
         #expect(host.told == [.following, .slid, .redraw] && stage.slide == nil && stage.wantsConnection && panel.filePane === pane && stage.paneInFront, "opened, the host was told \(host.told)")
         #expect(room.subviews == [stage.divider, panel.shadowView, panel, pane, panel.edge], "\(room.subviews)")

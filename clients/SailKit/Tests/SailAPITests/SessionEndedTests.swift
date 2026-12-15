@@ -6,14 +6,7 @@ import Testing
 
 /// Every call the app makes, by where a person makes it.
 let callSites: [(String, @Sendable (SailClient) async throws -> Void)] = [
-    ("the projects listing", { _ = try await $0.send(.projects) }),
-    ("a project's workspaces listing", { _ = try await $0.send(.workspaces(project: "harbor")) }),
     ("a workspace's sessions", { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) }),
-    ("Start", { _ = try await $0.send(.startWorkspace("dock", project: "harbor")) }),
-    ("Stop", { _ = try await $0.send(.stopWorkspace("dock", project: "harbor")) }),
-    ("Delete", { _ = try await $0.send(.deleteWorkspace("dock", project: "harbor")) }),
-    ("Create", { _ = try await $0.send(.createWorkspace("quay", project: "harbor")) }),
-    ("the New session popover's agents", { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) }),
     ("Store a Key's keys", { _ = try await $0.send(.logins) }),
     ("Store a Key", { _ = try await $0.send(.storeLogin("sk-test", kind: "api_key", harness: "claude-code", name: "work")) }),
     ("a key made the one in use", { _ = try await $0.send(.useLogin(harness: "claude-code", name: "work")) }),
@@ -21,9 +14,6 @@ let callSites: [(String, @Sendable (SailClient) async throws -> Void)] = [
     ("the harnesses", { _ = try await $0.send(.knownAgents) }),
     ("the passkeys", { _ = try await $0.send(.passkeys) }),
     ("a passkey removed", { _ = try await $0.send(.removePasskey("pk-1")) }),
-    ("Create Project", { _ = try await $0.create(marina, by: "uday").get() }),
-    ("the template's build", { _ = try await $0.send(.buildTemplate(project: "lighthouse")) }),
-    ("the template's read", { _ = try await $0.send(.template(project: "lighthouse")) }),
     ("a terminal's ticket", { _ = try await $0.send(.terminalTicket(open: "harbor", workspace: "dock")) }),
     ("a terminal's ticket to attach", { _ = try await $0.send(.terminalTicket(attach: "dock-a")) }),
     ("the files door's ticket", { _ = try await $0.send(.terminalTicket(files: "harbor", workspace: "dock")) }),
@@ -95,7 +85,7 @@ actor AnsweringAll: Transport {
     /// in its words, and tells nothing.
     @Test(arguments: ErrorCode.allCases.filter { ![.invalidBearerToken, .missingBearerToken].contains($0) }.map(\.rawValue) + ["harbor_closed"])
     func noOtherRefusalEndsTheSession(_ code: String) async throws {
-        let (error, told) = await Self.ending({ _ = try await $0.send(.projects) }, on: try AnsweringAll(code: code))
+        let (error, told) = await Self.ending({ _ = try await $0.send(.whoami) }, on: try AnsweringAll(code: code))
         guard case let .refused(refusal)? = error else {
             Issue.record("\(code): \(String(describing: error))")
             return
@@ -105,8 +95,8 @@ actor AnsweringAll: Transport {
 
     /// A call the server did not answer is unchanged, and tells nothing.
     @Test func noAnswerEndsNoSession() async {
-        let (error, told) = await Self.ending({ _ = try await $0.send(.projects) }, on: RefusingTransport())
-        #expect(error == .unreachable("GET /v1/projects") && told == 0)
+        let (error, told) = await Self.ending({ _ = try await $0.send(.whoami) }, on: RefusingTransport())
+        #expect(error == .unreachable("GET /v1/whoami") && told == 0)
     }
 
     /// A sign-in the server answers 429 `rate_limited` is said in the server's words, decoded by the real path: it stays the refusal
@@ -135,31 +125,5 @@ actor AnsweringAll: Transport {
     @Test func theCheckReadsAnEndedSignInAsEnded() throws {
         let refusal = AccountRefusal(.signIn(.ended), at: try ControlPlane(address: "sail.standardapplied.com"), step: .asking)
         #expect(refusal.reason == .ended && refusal.lines(on: .mac) == ["Your sign-in to https://sail.standardapplied.com has ended.", "Sign in again with your passkey."])
-    }
-
-    /// A list that could not be had for an ended sign-in offers no Try Again anywhere, which cannot
-    /// mend it (the welcome comes by itself): not the first listing's card nor the panel under it,
-    /// nor a listing's banner, nor Create Project's agents; for any other failure each does.
-    @Test func anEndedSignInOffersNoTryAgain() throws {
-        for (error, again) in [(SailError.signIn(.ended), false), (.unreachable("lost"), true)] {
-            var first = WorkspacesModel(person: WorkspacesModelTests.ana, on: .mac)
-            first.projectsListed(.failure(error), request: first.askingProjects())
-            guard case let .unreachable(card) = first.screen else {
-                Issue.record("no card: \(first.screen)")
-                continue
-            }
-            #expect(card.action == (again ? .checkAgain : nil) && first.panel.tryAgain == again, "\(error): \(card), the panel's \(first.panel.tryAgain)")
-            var project = NewProject(agents: [])
-            project.agentsListed(.failure(error), at: "main.acme.dev")
-            #expect(project.agentsTryAgain == again, "\(error): Create Project's agents")
-            var model = WorkspacesModelTests.listed(WorkspacesModelTests.ana)
-            model.projectsListed(.failure(error), request: model.askingProjects())
-            let projects = try #require(WorkspacesModelTests.page(model)?.banner)
-            model.listed(.failure(error), request: model.listAgain(), at: WorkspacesModelTests.at)
-            let workspaces = try #require(WorkspacesModelTests.page(model)?.banner)
-            let said = error.said(at: "main.acme.dev")
-            #expect(projects == WorkspacesModel.Notice(tone: .error, title: "Couldn’t list your projects", line: said, tryAgain: again), "\(projects)")
-            #expect(workspaces == WorkspacesModel.Notice(tone: .error, title: "Couldn’t list harbor’s workspaces", line: said, tryAgain: again), "\(workspaces)")
-        }
     }
 }

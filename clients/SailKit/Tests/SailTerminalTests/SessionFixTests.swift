@@ -380,7 +380,7 @@ import Testing
             Issue.record("the end was \(outcome)")
             return
         }
-        #expect(why[0].hasPrefix("This Mac's terminal host could not be reached ("), "said as what is true: \(why[0])")
+        #expect(why[0].hasPrefix("This Mac's terminal service could not be reached ("), "said as what is true: \(why[0])")
         #expect(why[0].hasSuffix("); if it has stopped, this terminal ended with it."))
     }
 
@@ -427,7 +427,7 @@ import Testing
         #expect(try await killer.read() == .kill(session: "work"))
         try await deadline.until(held: [.seconds(Patience.answer)])
         deadline.passAll()
-        #expect(await ended.value == .unconfirmed(["This Mac's terminal host did not answer within \(Patience.answer) s."]))
+        #expect(await ended.value == .unconfirmed(["This Mac's terminal service did not answer within \(Patience.answer) s."]))
     }
 
     /// The end's own reads time out with the limit too, and may do so first, on a busy machine:
@@ -438,7 +438,7 @@ import Testing
         let deadline = Timeline()
         defer { deadline.passAll() }
         let ended = await Door.local(host.address).end("work", within: .milliseconds(1500), sleep: deadline.sleep)
-        #expect(ended == .unconfirmed(["This Mac's terminal host did not answer within 1 s."]))
+        #expect(ended == .unconfirmed(["This Mac's terminal service did not answer within 1 s."]))
     }
 
     static func refuseTheKill(at host: FakeHost, saying words: String, listing: [SessionInfo]) async throws {

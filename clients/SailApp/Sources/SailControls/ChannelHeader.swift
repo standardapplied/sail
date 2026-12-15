@@ -20,12 +20,11 @@ public enum ChannelPart: CaseIterable, Equatable, Sendable {
 /// A channel's header bar over its views (``ChannelHeaderMeasure``): the channel's `#` and its
 /// name, cut at its end and said whole on hover while it is; after the name, where it is given them,
 /// the switch between the channel's views (``Segments``, as a thread's header switches its parts),
-/// which keeps its width and follows the name; at its end New Thread, the screen's one
-/// primary action, and before it the members button (``MembersButton``); before those, room kept
+/// which keeps its width and follows the name; at its end the members button (``MembersButton``); before it, room kept
 /// always for the widest word the connection says (``ChannelConnection``), its word at the room's
 /// end and nothing there while live, so the name ends at the same place whatever the connection
-/// does. A hairline runs along its foot. Narrow, the name is cut; the count, the switch and New
-/// Thread stay whole. The bar is laid from its end: New Thread and the members first, then the
+/// does. A hairline runs along its foot. Narrow, the name is cut; the count and the switch stay whole. New Thread is the side
+/// panel's, at its title. The bar is laid from its end: the members first, then the
 /// switch's room, then the name, which keeps at least ``ChannelHeaderMeasure/nameLeast``; the
 /// connection's room is given only from what is left (``Fit``), so nothing overlaps at any width.
 /// Placed by arithmetic, mirrored right to left.
@@ -40,7 +39,6 @@ public final class ChannelHeader: NSView {
     }
 
     public let members: MembersButton
-    public let newThread: SailButton
     /// The switch between the channel's views; none where it is given fewer than two.
     package let parts: Segments<ChannelPart>?
     package let sign: Tile
@@ -48,30 +46,25 @@ public final class ChannelHeader: NSView {
     package let word = NSTextField(labelWithString: "")
     package let spinner: Spinner
     private let name: String
-    private let onNewThread: @MainActor () -> Void
 
     /// The bar of channel `name`, switching between `parts` with `chosen` chosen, telling `onPart` of a part chosen.
     public init(
         name: String, members: ChannelMembers, connection: ChannelConnection = .live, parts: [ChannelPart] = [], chosen: ChannelPart = .threads, look: Look, mono: LabelFont,
-        onPart: @escaping @MainActor (ChannelPart) -> Void = { _ in }, onNewThread: @escaping @MainActor () -> Void
+        onPart: @escaping @MainActor (ChannelPart) -> Void = { _ in }
     ) {
         self.name = name
         self.connection = connection
         self.look = look
-        self.onNewThread = onNewThread
         self.members = MembersButton(members, look: look, mono: mono)
-        newThread = SailButton(ChannelWords.newThread, kind: .primary, size: ChannelHeaderMeasure.control, look: look, target: nil, action: nil)
         sign = Tile(ChannelRow.sign, bare: true, look: look, mono: mono)
         spinner = Spinner(look: look)
         self.parts = parts.count > 1 ? Segments(parts, chosen: chosen, height: ChannelHeaderMeasure.control.height, voice: ChannelPart.voice, look: look, said: \.said) : nil
         super.init(frame: .zero)
         self.parts?.onChoose = onPart
-        newThread.target = self
-        newThread.action = #selector(pressNewThread(_:))
         title.lineBreakMode = .byTruncatingTail
         title.maximumNumberOfLines = 1
         title.tipWhenCut(name)
-        for view: NSView in [sign, title, self.parts, spinner, word, self.members.button, newThread].compactMap(\.self) {
+        for view: NSView in [sign, title, self.parts, spinner, word, self.members.button].compactMap(\.self) {
             addSubview(view)
         }
         repaint()
@@ -101,10 +94,6 @@ public final class ChannelHeader: NSView {
         if window == nil { members.picker.close() }
     }
 
-    @objc private func pressNewThread(_: Any?) {
-        onNewThread()
-    }
-
     private func repaint() {
         title.attributedStringValue = Draw.text(name, .interface(ChannelHeaderMeasure.title), look.text).cut(.byTruncatingTail)
         word.attributedStringValue = Self.said(connection, look: look) ?? NSAttributedString()
@@ -112,7 +101,6 @@ public final class ChannelHeader: NSView {
         sign.look = look
         parts?.look = look
         members.look = look
-        newThread.look = look
         needsLayout = true
         needsDisplay = true
     }
@@ -139,16 +127,14 @@ public final class ChannelHeader: NSView {
     }
 
     /// Where its parts stand from the leading edge: the sign, the name's room, the switch, the
-    /// connection's room, the two buttons' boxes, each centred in the bar, and how the connection is
-    /// said.
-    package var arrangement: (sign: NSRect, title: NSRect, parts: NSRect, room: NSRect, members: NSRect, newThread: NSRect, fit: Fit) {
+    /// connection's room, the members' box, each centred in the bar, and how the connection is said.
+    package var arrangement: (sign: NSRect, title: NSRect, parts: NSRect, room: NSRect, members: NSRect, fit: Fit) {
         let width = Double(bounds.width), height = Double(bounds.height)
         func box(_ wide: Double, endingAt end: Double, tall: Double) -> NSRect {
             NSRect(x: end - wide, y: ((height - tall) / 2).rounded(.down), width: wide, height: tall)
         }
         let control = ChannelHeaderMeasure.control.height, gap = ChannelHeaderMeasure.gap
-        let made = box(Double(newThread.intrinsicContentSize.width), endingAt: width - ChannelHeaderMeasure.trailing, tall: control)
-        let counted = box(Double(members.button.intrinsicContentSize.width), endingAt: Double(made.minX) - gap, tall: control)
+        let counted = box(Double(members.button.intrinsicContentSize.width), endingAt: width - ChannelHeaderMeasure.trailing, tall: control)
         let sign = box(ChannelHeaderMeasure.sign, endingAt: ChannelHeaderMeasure.leading + ChannelHeaderMeasure.sign, tall: ChannelHeaderMeasure.sign)
         let start = Double(sign.maxX) + ChannelHeaderMeasure.signGap, end = Double(counted.minX) - gap
         let switched = parts.map { Double($0.fittingSize.width) + gap } ?? 0
@@ -158,7 +144,7 @@ public final class ChannelHeader: NSView {
         let title = box(max(0, named - start), endingAt: max(start, named), tall: Self.fitting(self.title).height)
         let after = start + min(Double(title.width), Self.fitting(self.title).width) + gap
         let parts = self.parts.map { box(Double($0.fittingSize.width), endingAt: after + Double($0.fittingSize.width), tall: ChannelHeaderMeasure.control.height) } ?? .zero
-        return (sign, title, parts, room, counted, made, fit)
+        return (sign, title, parts, room, counted, fit)
     }
 
     /// How `connection` is said with `spare` beside the name's least, its word `word` wide, and
@@ -206,7 +192,6 @@ public final class ChannelHeader: NSView {
         }
         parts?.frame = reading(laid.parts)
         members.button.frame = members.button.frame(forAlignmentRect: reading(laid.members))
-        newThread.frame = newThread.frame(forAlignmentRect: reading(laid.newThread))
     }
 
     override public func draw(_: NSRect) {

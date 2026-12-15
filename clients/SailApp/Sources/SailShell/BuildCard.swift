@@ -3,8 +3,7 @@ import SailAPI
 import SailControls
 import SailLook
 
-/// The build card on a new project's page (`buildCard` of the first-impressions page, section 6),
-/// drawn from what it is shown (``BuildCardShows``, made from ``WorkspacesModel/BuildCard``) inside
+/// The build card of a channel's Environment, drawn from what it is shown (``BuildCardShows``, made from its template's build) inside
 /// the page's list frame, which gives it the surface, its edge and a scroller where the window is too
 /// short for it. Its head: Sail's mark drawing itself while the build runs (the error mark once it
 /// stopped, a check once it finished), the title over who started it and when,
@@ -57,7 +56,7 @@ package final class BuildCard: NSView {
         self.mono = mono
         mark = BrandMark(.drawing(label: nil), side: Self.mark, look: look, mono: mono)
         spinner = Spinner(look: look)
-        again = SailButton("Build Again", kind: .primary, look: look, target: nil, action: nil)
+        again = SailButton(TemplateWords.buildAgain, kind: .primary, look: look, target: nil, action: nil)
         super.init(frame: .zero)
         again.target = self
         again.action = #selector(buildAgain(_:))
@@ -133,7 +132,7 @@ package final class BuildCard: NSView {
         var texts: [(text: NSAttributedString, rect: NSRect)] = []
         var bar: NSRect?
         var filled: NSRect?
-        var icons: [(mark: WorkspacesModel.BuildCard.Mark, rect: NSRect)] = []
+        var icons: [(mark: TemplateBuild.Mark, rect: NSRect)] = []
         var box: NSRect?
         var again: NSRect?
         var height = 0.0
@@ -165,7 +164,7 @@ package final class BuildCard: NSView {
         let tight = width < Self.compact.width, gap = tight ? Self.compact.gap : Self.gap, rowHeight = tight ? Self.compact.row : Self.row
         let ends = tight ? Self.compact.padding : Self.padding
         var y = ends
-        let elapsed = build.startedAt.map { text(WorkspacesModel.BuildCard.elapsed(from: $0, to: build.endedAt ?? now), .mono(.code, mono), look.textSecondary, lines: false) }
+        let elapsed = build.startedAt.map { text(TemplateBuild.elapsed(from: $0, to: build.endedAt ?? now), .mono(.code, mono), look.textSecondary, lines: false) }
         let elapsedWidth = elapsed.map { max(Double(ceil($0.size().width)), Double(ceil(text("00:00", .mono(.code, mono), look.textSecondary, lines: false).size().width))) }
         let wordsX = x + Self.markColumn + Self.headGap, wordsRoom = max(room - Self.markColumn - Self.headGap - (elapsedWidth.map { $0 + Self.headGap } ?? 0), 1)
         let title = text(build.title, .title(.heading, titleFont), look.text)
@@ -319,15 +318,15 @@ package final class BuildCard: NSView {
         let laid = laid(width: Double(bounds.width), now: Date())
         switch build.stage {
         case .building: break
-        case .done: Draw.icon(.check, in: laid.mark, ink: Tint(look.success))
+        case .done: Draw.icon(.check, in: laid.mark, ink: look.text)
         case .failed, .unstarted: Draw.icon(.error, in: laid.mark, ink: Tint(look.error))
         }
         if let bar = laid.bar { Draw.box(bar, radius: Look.Corner.full(Self.meter), fill: look.fillHover, edge: nil) }
-        if let filled = laid.filled { Draw.box(filled, radius: Look.Corner.full(Self.meter), fill: Tint(build.stage == .failed ? look.error : look.accent), edge: nil) }
+        if let filled = laid.filled { Draw.box(filled, radius: Look.Corner.full(Self.meter), fill: build.stage == .failed ? Tint(look.error) : look.text, edge: nil) }
         for (mark, rect) in laid.icons {
             let icon = NSRect(x: rect.midX - Self.icon / 2, y: rect.midY - Self.icon / 2, width: Self.icon, height: Self.icon)
             switch mark {
-            case .done: Draw.icon(.check, in: icon, ink: Tint(look.success))
+            case .done: Draw.icon(.check, in: icon, ink: look.text)
             case .failed: Draw.icon(.close, in: icon, ink: Tint(look.error))
             case .coming:
                 let dot = NSBezierPath(ovalIn: NSRect(x: rect.midX - Self.dot / 2, y: rect.midY - Self.dot / 2, width: Self.dot, height: Self.dot).insetBy(dx: 0.5, dy: 0.5))
@@ -339,7 +338,7 @@ package final class BuildCard: NSView {
         }
         if let box = laid.box {
             let paint = BannerPaint(.error, look: look)
-            Draw.box(box, radius: Look.Corner.panel, fill: Tint(paint.fill), edge: paint.edge)
+            Draw.box(box, radius: Look.Corner.box, fill: Tint(paint.fill), edge: paint.edge)
         }
         for (text, rect) in laid.texts {
             text.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
@@ -358,9 +357,9 @@ package struct BuildCardShows: Equatable {
 
     package struct Group: Equatable {
         package let name: String
-        package let mark: WorkspacesModel.BuildCard.Mark
+        package let mark: TemplateBuild.Mark
 
-        package init(_ name: String, _ mark: WorkspacesModel.BuildCard.Mark) {
+        package init(_ name: String, _ mark: TemplateBuild.Mark) {
             self.name = name
             self.mark = mark
         }
@@ -413,20 +412,8 @@ package struct BuildCardShows: Equatable {
             }
             return "\(group.name) · \(mark)"
         }
-        let again = buildsAgain ? [asking ? TemplateWords.building : "Build Again"] : []
+        let again = buildsAgain ? [asking ? TemplateWords.building : TemplateWords.buildAgain] : []
         return [title, started, [at, missed].compactMap(\.self).joined(separator: " · ")].compactMap(\.self).filter { !$0.isEmpty } + marks + reason + again + [foot].compactMap(\.self) + refusal
     }
 
-    /// The Workspaces page's `card`, as it is drawn.
-    package init(_ card: WorkspacesModel.BuildCard) {
-        let stage: Stage = switch card.stage {
-        case .building: .building
-        case .failed: .failed
-        case .unstarted: .unstarted
-        }
-        self.init(
-            stage: stage, title: card.title, started: card.started, startedAt: card.startedAt, endedAt: card.endedAt, done: card.done, at: card.at, missed: card.missed,
-            groups: card.groups.map { Group($0.name, $0.mark) }, reason: card.reason, buildsAgain: card.buildsAgain, asking: card.asking, refusal: card.refusal, foot: card.foot
-        )
-    }
 }

@@ -103,7 +103,7 @@ public final class AccountFlow {
         guard let standing else { return awaitsAnswer && memory.plane != nil ? .checking : .signedOut }
         let whoami = try? standing.whoami.get()
         let unreachable: Bool = if case let .failure(refusal) = standing.whoami { refusal.reason == .unreachable } else { false }
-        return .signedIn(handle: whoami?.fde ?? standing.fde, whoami: whoami, unreachable: unreachable, refreshing: checks > 0)
+        return .signedIn(handle: whoami?.fde ?? standing.fde, whoami: whoami, server: standing.controlPlane.named, unreachable: unreachable, refreshing: checks > 0)
     }
 
     /// The API as the person signed in, nil when no one is or the vault cannot say. Whichever of its

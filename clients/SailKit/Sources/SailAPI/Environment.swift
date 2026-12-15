@@ -349,3 +349,10 @@ extension Endpoint where Response == ChannelEnvironment {
         Self(.put, Route.channel(id) + ["environment"], headers: ["If-Match": tag], body: try SailJSON.encode(change))
     }
 }
+
+/// Where a project's template is: a version is current; one is being built; none is current and
+/// the last build failed or was cut short; there has never been one; or the server has no container
+/// engine to build one with.
+public enum TemplateState: String, CaseIterable, Sendable {
+    case ready, building, failed, missing, unavailable
+}

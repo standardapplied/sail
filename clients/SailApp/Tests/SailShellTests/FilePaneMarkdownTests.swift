@@ -11,7 +11,7 @@ import Testing
 /// A Markdown file in its pane, with no window: its title offers Preview and Raw where no other
 /// file's does; the preview shows the text as typed, and switching keeps the text, its unsaved state
 /// and its selection; clean, it follows the file; a change of look paints both. The keys and the
-/// remembered choice, which need a window and a workbench, are ``FilePaneTests``'.
+/// remembered choice, which need a window and files standing in it, are ``FilePaneTests``'.
 @MainActor @Suite struct FilePaneMarkdownTests {
     init() {
         ExitWatch.install()
@@ -37,7 +37,7 @@ import Testing
         /// `name` holding `text`, once the view holds all of it.
         convenience init(_ name: String, _ text: String, look: Look = .light) async throws {
             try self.init(name, bytes: Array(text.utf8), look: look)
-            #expect(await RunnerTabTests.until(10) { self.pane.editor.isEditable }, "\(name) never became whole: \(self.pane.editor.string)")
+            #expect(await Support.until(10) { self.pane.editor.isEditable }, "\(name) never became whole: \(self.pane.editor.string)")
         }
 
         /// The last read asked answered with `text`, the file at a new version.
@@ -82,7 +82,7 @@ import Testing
             ("a link to nothing", try Opened("README.md", bytes: [], kind: .missing)),
         ] {
             let pane = opened.pane
-            #expect(await RunnerTabTests.until(10) { pane.sentenceWords != nil || !pane.image.isHidden }, "\(label): \(pane.editor.string)")
+            #expect(await Support.until(10) { pane.sentenceWords != nil || !pane.image.isHidden }, "\(label): \(pane.editor.string)")
             let item = NSMenuItem(title: "", action: #selector(FilePane.toggleMarkdown(_:)), keyEquivalent: "")
             #expect(!pane.validateMenuItem(item) && pane.header.mode.isHidden && pane.preview.isHidden, "\(label): Preview and Raw are offered")
             pane.toggleMarkdown(nil)
@@ -185,12 +185,12 @@ import Testing
         #expect(await opened.previewed() == [.heading(level: 1, text: "One")])
         _ = pane.takes(.filesChanged(paths: [pane.path]))
         try opened.answer("# Two\n")
-        #expect(await RunnerTabTests.until(10) { pane.editor.string == "# Two\n" })
+        #expect(await Support.until(10) { pane.editor.string == "# Two\n" })
         #expect(await opened.previewed() == [.heading(level: 1, text: "Two")], "a clean preview did not follow the file")
         pane.editor.insertText("x", replacementRange: NSRange(location: 6, length: 0))
         _ = pane.takes(.filesChanged(paths: [pane.path]))
         try opened.answer("# Three\n")
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
+        #expect(await Support.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
         #expect(await opened.previewed() == [.heading(level: 1, text: "Two"), .paragraph("x")] && pane.unsaved)
         pane.layoutSubtreeIfNeeded()
         #expect(pane.preview.frame.minY >= FilePane.lineHeight, "the line is not over the preview")

@@ -85,7 +85,9 @@ extension SessionStore {
     public func threadScreen(now: Date) -> ThreadScreen? {
         guard let id = openThread else { return nil }
         let me = me?.person.id
-        let named = { [self] (member: String) in thread.flatMap { name(of: member, in: $0.channelID) } ?? Self.someone }
+        let named = { [self] (member: String) in
+            thread.flatMap { name(of: member, in: $0.channelID) } ?? (member == me ? self.me?.person.name : nil) ?? Self.someone
+        }
         let head = thread.map { ThreadHeaderFacts(title: $0.title, restricted: $0.visibility == .known(.restricted), parts: ThreadPart.offered(owner: $0.owner == me)) }
         let directs = thread.map { $0.owner == me || $0.agent?.directEffective == .known(.participants) } ?? false
         let working = directs && thread?.turn != nil && writable
@@ -127,8 +129,8 @@ extension SessionStore {
     public func speakingLine() -> ThreadLine? {
         guard let spoken, !spoken.text.isEmpty, let agent = thread?.turn?.agent else { return nil }
         let named = thread.flatMap { name(of: agent, in: $0.channelID) } ?? Self.someone
-        let me = me?.person.id, asked = askIDs
-        let last = messages.reduce(nil as String?) { said, message in self.said(after: message, said, me: me, asked: asked) }
+        let asked = askIDs
+        let last = messages.reduce(nil as String?) { said, message in self.said(after: message, said, asked: asked) }
         return ThreadLine(key: .speaking, facts: .message(.speaking(by: named, text: spoken.text, grouped: last == agent)))
     }
 
@@ -143,13 +145,13 @@ extension SessionStore {
     }
 
     /// Whose words stand last once `message` is drawn, `said` those before it, which the next message of the same author groups
-    /// under: someone else's message is its author's; an ask, folded work, a note, an answer or the person's own message is no one's;
-    /// an answer said on its ask's card, or none, draws nothing and leaves what stood before it.
-    private func said(after message: ChannelMessage, _ said: String?, me: String?, asked: Set<String>) -> String? {
+    /// under: a message is its author's, the person's own too; an ask, folded work, a note or an answer is no one's; an answer
+    /// said on its ask's card, or none, draws nothing and leaves what stood before it.
+    private func said(after message: ChannelMessage, _ said: String?, asked: Set<String>) -> String? {
         switch message.kind {
         case .known(.ask) where message.ask != nil, .known(.steps), .known(.note): nil
         case .known(.answer): message.answer.map { asked.contains($0.ask) } == false ? nil : self.said(before: message, said)
-        default: message.author == me ? nil : message.author
+        default: message.author
         }
     }
 
@@ -163,7 +165,7 @@ extension SessionStore {
         for message in messages {
             if message.seq == unreadFrom { add(.new, .new) }
             let key = ThreadLine.Key.message(message.id), author = message.author, before = self.said(before: message, said)
-            said = self.said(after: message, said, me: me, asked: asked)
+            said = self.said(after: message, said, asked: asked)
             if message.kind == .known(.ask), let ask = message.ask {
                 lines.append(ThreadLine(key: key, facts: .ask(self.ask(message, ask, me: me, named: named))))
                 continue
@@ -174,15 +176,21 @@ extension SessionStore {
             case .known(.answer):
                 guard let given = message.answer, !asked.contains(given.ask) else { continue }
                 add(key, .line(ThreadWords.answered(by: named(author), given.decision, plan: false, message: given.message, answers: given.answers)))
-            case _ where author == me: add(key, .mine(text: message.text ?? "", sending: .sent))
+            case _ where author == me:
+                add(key, .mine(by: named(author), at: Ago.said(now.timeIntervalSince(message.at)), text: message.text ?? "", sending: .sent, grouped: before == author))
             default:
                 let by = MessageFacts.Author(named(author), agent: agents.contains(author))
                 add(key, .said(by: by, at: Ago.said(now.timeIntervalSince(message.at)), text: message.text ?? "", grouped: before == author))
             }
         }
-        if let speaking = speakingLine() { lines.append(speaking) }
+        if let speaking = speakingLine() {
+            lines.append(speaking)
+            said = nil
+        }
         for post in outgoing {
-            add(.mine(post.clientID), .mine(text: post.text, sending: post.failed.map { post.mayBeTaken ? .unconfirmed : .failed(Self.refused($0)) } ?? .pending))
+            let sending: MessageFacts.Sending = post.failed.map { post.mayBeTaken ? .unconfirmed : .failed(Self.refused($0)) } ?? .pending
+            add(.mine(post.clientID), .mine(by: me.map(named) ?? Self.someone, at: Ago.said((uptime() - post.sent) / .seconds(1)), text: post.text, sending: sending, grouped: me != nil && said == me))
+            said = me
         }
         return lines
     }

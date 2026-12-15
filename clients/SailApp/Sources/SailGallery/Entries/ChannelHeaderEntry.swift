@@ -22,7 +22,7 @@ extension GalleryEntry {
             _ label: String, name: String = "app", members: ChannelMembers = everyone, connection: ChannelConnection = .live, parts: [ChannelPart] = [], chosen: ChannelPart = .threads,
             pose: Pose = Pose(), put: @escaping @MainActor (ChannelHeader) -> Void = { _ in }
         ) -> Specimen {
-            let header = ChannelHeader(name: name, members: members, connection: connection, parts: parts, chosen: chosen, look: look, mono: mono) {}
+            let header = ChannelHeader(name: name, members: members, connection: connection, parts: parts, chosen: chosen, look: look, mono: mono)
             let size = NSSize(width: pose.width ?? headerWide, height: ChannelHeaderMeasure.height)
             header.frame = NSRect(origin: .zero, size: size)
             return Specimen(label: label, view: header, size: size, rightToLeft: pose.rightToLeft) { _ in
@@ -30,17 +30,11 @@ extension GalleryEntry {
                 put(header)
             }
         }
-        let off: @MainActor (ChannelHeader) -> Void = { $0.newThread.isEnabled = false }
         return [
             bar("live, at rest"),
             bar("reconnecting", connection: .reconnecting),
-            bar("signed out, New Thread disabled", connection: .signedOut, put: off),
-            bar("update Sail, New Thread disabled", connection: .needsUpdate, put: off),
-            bar("New Thread, hover") { Hover.put(over: $0.newThread, true) },
-            bar("New Thread, pressed") {
-                Hover.put(over: $0.newThread, true)
-                $0.newThread.highlight(true)
-            },
+            bar("signed out", connection: .signedOut),
+            bar("update Sail", connection: .needsUpdate),
             bar("members, hover") { Hover.put(over: $0.members.button, true) },
             bar("members, open") { $0.members.button.held = true },
             bar("just you", members: justYou),

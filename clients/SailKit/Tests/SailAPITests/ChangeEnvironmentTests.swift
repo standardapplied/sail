@@ -138,14 +138,4 @@ import Testing
         sheet.fields.typePath("orphan", row: 2)
         #expect(!sheet.saves && sheet.send() == nil)
     }
-
-    /// New Project shares the rows: a refusal naming a repository's URL stands under it there too.
-    @Test func newProjectSaysARefusedURLUnderIt() {
-        var project = NewProject(agents: [])
-        project.named("harbor")
-        project.fields.typeURL("github.com/acme/app", row: 0)
-        _ = project.send()
-        project.refuse(Self.refusal(.invalidRequest, "The request is invalid.", fields: [("repos[0].url", "This is not a repository address.")]), at: "")
-        #expect(project.fields.urlsRefused == [0: .init(said: "This is not a repository address.", remedy: nil)] && project.fields.refused.isEmpty)
-    }
 }

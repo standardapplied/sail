@@ -21,8 +21,8 @@ import SailLook
 package final class JumpField: NSObject, NSTextFieldDelegate {
     let line: PlaceLine
     package let picker: Picker
-    /// Every place it can list: the person's channels and inbox, the threads it holds, their
-    /// workspaces and projects, the open tabs.
+    /// Every place it can list: the person's channels and inbox, the threads it holds, and this
+    /// Mac's terminals.
     var targets: @MainActor () -> [JumpTarget] = { [] }
     /// The places it lists before anything is typed, newest first.
     var recent: @MainActor () -> [JumpTarget] = { [] }
@@ -194,7 +194,7 @@ package final class JumpField: NSObject, NSTextFieldDelegate {
         picker.place()
     }
 
-    /// Goes to `target`; one gone since it was listed (a channel left, a thread removed, a tab
+    /// Goes to `target`; one gone since it was listed (a channel left, a thread removed, a terminal
     /// closed) is said in the list's place, the field staying.
     private func go(to target: JumpTarget) {
         guard shows(target) else { return sayGone(target) }
@@ -280,8 +280,7 @@ extension JumpTarget {
         switch place {
         case .inbox: InboxWords.icon
         case let .channel(_, _, thread): thread == nil ? .channel : .chat
-        case let .workspaces(name): name.map { WorkspacesModel.isLocal($0) ? LineIcon.folder : .box } ?? .box
-        case .sessions: .terminal
+        case .terminals: .terminal
         case .account: .out
         }
     }
@@ -293,8 +292,7 @@ extension JumpTarget.Kind {
         switch self {
         case .channel: ShellWords.channels
         case .thread: ShellWords.threads
-        case .workspace: ShellWords.workspaces
-        case .tab: ShellWords.tabs
+        case .terminal: ShellWords.terminals
         }
     }
 }

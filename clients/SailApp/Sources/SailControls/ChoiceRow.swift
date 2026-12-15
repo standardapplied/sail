@@ -4,7 +4,7 @@ import SailLook
 
 /// One choice of a question (4d): its mark at the leading edge, a ring for one choice and a box for
 /// several, its label and what it means under it, the whole row choosing, as a button does, on a
-/// release over it; chosen, on the chosen tile with its mark checked in the accent, never boxed; on
+/// release over it; chosen, on the chosen tile with its mark checked, turned over to ink, never boxed; on
 /// a row's hover fill under the pointer and the pressed fill while a press is held on it. Other's
 /// second line is the person's own words, typed in place in the system's small field
 /// (``SailTextField``), which choose it; where the question offers no choices, Other is those words
@@ -50,7 +50,7 @@ package final class ChoiceRow: Fitted {
 
     /// Its fill: the pressed fill while a press is held on it, else a list row's: the chosen tile
     /// chosen, the hover fill under the pointer while its card can be answered. Only its mark, a
-    /// checked control, is in the accent.
+    /// checked control, is turned over to ink.
     package var fill: Tint? {
         pressed ? ink.look.fillPressed : RowPaint(RowState(chosen: chosen && !alone, hovered: isEnabled && hover?.inside == true)).fill(ink.look)
     }
@@ -182,16 +182,16 @@ package final class ChoiceRow: Fitted {
         return y + Self.pad
     }
 
-    /// Its mark: a ring, filled in the accent with a dot when chosen; a box, filled with a check;
+    /// Its mark: a ring, turned over to ink with a dot when chosen; a box, filled with a check;
     /// none for the person's own words alone; dimmed while its card cannot be answered.
     override package func draw(_: NSRect) {
         guard !alone else { return }
         NSGraphicsContext.current?.cgContext.setAlpha(isEnabled ? 1 : Look.dim)
         let box = reading(NSRect(x: Self.pad, y: Self.pad + ConversationMeasure.choice.drop, width: Self.mark, height: Self.mark), in: Double(bounds.width))
         guard !multiple else { return Draw.checkBox(box, checked: chosen, radius: Look.Corner.mark, look: ink.look) }
-        Draw.box(box, radius: Look.Corner.full(Self.mark), fill: chosen ? Tint(ink.look.accent) : nil, edge: chosen ? nil : ink.look.separatorStrong)
+        Draw.box(box, radius: Look.Corner.full(Self.mark), fill: chosen ? Tint(ink.look.inverse) : nil, edge: chosen ? nil : ink.look.separatorStrong)
         guard chosen else { return }
-        NSColor(Tint(ink.look.onAccent)).setFill()
+        NSColor(Tint(ink.look.onInverse)).setFill()
         NSBezierPath(ovalIn: box.insetBy(dx: ConversationMeasure.choice.dot, dy: ConversationMeasure.choice.dot)).fill()
     }
 }

@@ -94,10 +94,10 @@ import Testing
         try await Self.read(as: ThreadPaneTests.ada, on: bench)
         try await Self.answering(bench, try Self.reread())
         Files.answer(try await bench.asked(Files.ticket), at: door)
-        #expect(await RunnerTabTests.until(10) { files.stage?.panel?.admittedAt != admitted && bench.view.pane.kept == nil }, "the file never followed its thread again")
-        #expect(bench.view.pane.part == .files && pane.unsaved && files.keptBecause == nil && !files.isHidden)
+        #expect(await Support.until(10) { files.stage?.panel?.admittedAt != admitted && bench.view.pane.kept == nil }, "the file never followed its thread again")
+        #expect(bench.view.pane.front == .files && pane.unsaved && files.keptBecause == nil && !files.isHidden)
         pane.saveDocument(nil)
-        #expect(await RunnerTabTests.until(10) { door.file(Files.readme) == Array("Mine. # Tide\n".utf8) && !pane.unsaved }, "the save never landed")
+        #expect(await Support.until(10) { door.file(Files.readme) == Array("Mine. # Tide\n".utf8) && !pane.unsaved }, "the save never landed")
     }
 
     /// Another person signing in closes the first person's kept file at the store's swap, before their person is read, unseen; it
@@ -125,7 +125,7 @@ import Testing
 
     /// Quitting while no one is signed in asks about the kept file, Discard or Cancel, without showing it.
     @Test func quittingSignedOutAsksWithoutShowingTheText() async throws {
-        let shell = try WorkbenchLookTests.shell(.light)
+        let shell = try Support.shell(.light)
         shell.channels.isHidden = false
         let who = Files.Who(), (bench, _, _, files, pane) = try await Files.unsaved(view: shell.channels, who: who)
         var replies: [Bool] = [], again = 0
@@ -137,7 +137,7 @@ import Testing
         #expect(files.isHidden && Files.button("Save", in: sheet.contentView) == nil, "the text showed, or Save was offered, while no one is signed in")
         #expect(shell.applicationShouldTerminate(NSApp) == .terminateCancel && bench.window.attachedSheet === sheet, "a second quit asked over the first")
         try Files.answer("Discard", in: bench)
-        #expect(await RunnerTabTests.until { replies == [false] && again == 1 } && bench.view.pane.files == nil && pane.unsaved)
+        #expect(await Support.until { replies == [false] && again == 1 } && bench.view.pane.files == nil && pane.unsaved)
     }
 
     /// A file kept because its thread went is never opened again by a later change, and keeps saying the thread is gone.
@@ -188,7 +188,7 @@ import Testing
         let sheet = try #require(bench.window.attachedSheet)
         #expect(Files.button("Discard", in: sheet.contentView) != nil && Files.button("Save", in: sheet.contentView) == nil)
         try Files.answer("Discard", in: bench)
-        #expect(await RunnerTabTests.until { bench.view.pane.files == nil } && files.stage == nil && bench.view.pane.kept == nil)
+        #expect(await Support.until { bench.view.pane.files == nil } && files.stage == nil && bench.view.pane.kept == nil)
     }
 
     /// Leaving for another thread while a gone file is kept asks about it; Discard leaves that thread's part as it was, its Files
@@ -201,7 +201,7 @@ import Testing
         bench.view.threads.list.choose(ThreadPaneTests.turn)
         try Files.answer("Discard", in: bench)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
-        #expect(bench.view.pane.files == nil && bench.view.pane.part == .conversation && Files.tickets(bench) == 1)
+        #expect(bench.view.pane.files == nil && bench.view.pane.front == nil && Files.tickets(bench) == 1)
     }
 
     /// The same person back to a computer that changed while they were away (made again under its name, or stopped and started):
@@ -212,7 +212,7 @@ import Testing
         Self.swapped(to: Self.store(bench), as: "ada", who, on: bench)
         try await Self.read(as: ThreadPaneTests.ada, on: bench)
         try await Self.answering(bench, try Self.reread(since: "2026-11-27T12:00:00.000Z"))
-        #expect(await RunnerTabTests.until { bench.view.pane.kept?.why == .changed })
+        #expect(await Support.until { bench.view.pane.kept?.why == .changed })
         #expect(Self.shown(bench, files, pane, saying: ThreadWords.keptChanged) && Files.tickets(bench) == 1)
     }
 
@@ -275,20 +275,21 @@ import Testing
         let sheet = try #require(bench.window.attachedSheet, "a thread was opened under the kept file unasked")
         #expect(Files.button("Save", in: sheet.contentView) == nil && bench.store.openThread == nil)
         try Files.answer("Cancel", in: bench)
-        #expect(await RunnerTabTests.until { bench.window.attachedSheet == nil } && bench.view.pane.files === files && pane.unsaved && bench.store.openThread == nil)
+        #expect(await Support.until { bench.window.attachedSheet == nil } && bench.view.pane.files === files && pane.unsaved && bench.store.openThread == nil)
     }
 
-    /// Sign Out asks about a workspace tab's unsaved file as well, as quitting does: Cancel keeps it and signs nothing out.
-    @Test func signingOutAsksAboutATabsUnsavedFile() async throws {
-        let (_, shell, _, _, pane) = try await FilePaneTests.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
-        pane.editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
+    /// Sign Out asks about the open thread's unsaved file as well, as quitting does: Cancel keeps it and signs nothing out.
+    @Test func signingOutAsksAboutTheThreadsUnsavedFile() async throws {
+        let (shell, _, _) = try ChannelsViewTests.shell()
+        shell.flow.show(AccountPaneTests.someone)
+        shell.showWork()
+        let (bench, _, _, _, pane) = try await Files.unsaved(view: shell.channels)
         shell.signOut(nil)
-        let window = try #require(pane.window)
-        #expect(await RunnerTabTests.until(5) { window.attachedSheet != nil }, "no question was asked")
+        let window = bench.window
+        #expect(await Support.until(5) { window.attachedSheet != nil }, "no question was asked")
         let sheet = try #require(window.attachedSheet)
         #expect(Files.button("Cancel", in: sheet.contentView) != nil)
         try #require(Files.button("Cancel", in: sheet.contentView)).performClick(nil)
-        #expect(await RunnerTabTests.until { window.attachedSheet == nil } && pane.unsaved)
+        #expect(await Support.until { window.attachedSheet == nil } && pane.unsaved && shell.flow.standing != nil)
     }
 }

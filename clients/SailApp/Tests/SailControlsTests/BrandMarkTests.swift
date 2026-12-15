@@ -197,9 +197,10 @@ extension ControlsTests {
         }
     }
 
-    /// The mark at 44 pt: the 34/150 tile in `inverse` under the sigma in `onInverse`, or no tile and
-    /// the sigma in `textSecondary`; the line in the accent; round caps and joins (its numbers are
-    /// Mast's, ``theMarkIsMastsNumberForNumber(_:)``); the line above the sigma as drawn, not under it.
+    /// The mark at 44 pt: the 34/150 tile in `inverse` under the sigma and the line in `onInverse`, or
+    /// no tile and the sigma in `textSecondary` under the line in `text`; round caps and joins (its numbers are
+    /// Mast's, ``theMarkIsMastsNumberForNumber(_:)``); drawing, the line above the sigma as drawn, not
+    /// under it.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theMarkIsSailsMark(_ name: String, _ look: Look) throws {
         for presentation in [BrandMark.Presentation.still, .drawing(label: nil)] {
@@ -211,29 +212,30 @@ extension ControlsTests {
             let tile = try #require(mark.tile.path), lineY = still ? 33 * 44.0 / 150 : 8 * 44.0 / 100
             #expect(mark.tile.fillColor == NSColor(Tint(look.inverse)).cgColor && near(tile.boundingBox, CGRect(x: 0, y: 0, width: 44, height: 44)))
             #expect(mark.sigma.strokeColor == (still ? NSColor(Tint(look.onInverse)).cgColor : NSColor(look.textSecondary).cgColor), "\(name) \(presentation): the sigma's ink")
-            #expect(mark.line.strokeColor == NSColor(Tint(look.accent)).cgColor, "\(name) \(presentation): the line is not the accent")
+            #expect(mark.line.strokeColor == (still ? NSColor(Tint(look.onInverse)).cgColor : NSColor(look.text).cgColor), "\(name) \(presentation): the line's ink")
             for shape in [mark.sigma, mark.line] {
                 #expect(shape.lineCap == .round && shape.lineJoin == .round && shape.fillColor == nil)
             }
             window.orderOut(nil)
-            let canvas = NSColor.white, accent = Self.channels(Tint(look.accent))
+            guard !still else { continue }
+            let canvas = NSColor(Tint(look.surface)), accent = Self.channels(look.text)
             let top = Self.colour(mark, on: canvas, at: NSPoint(x: 22, y: lineY), scale: 2), bottom = Self.colour(mark, on: canvas, at: NSPoint(x: 22, y: 44 - lineY), scale: 2)
             #expect(top.near(accent) && !bottom.near(accent), "\(name) \(presentation): the line is drawn at \(top) above and \(bottom) below (flipped \(mark.stage.contentsAreFlipped()), stage \(mark.stage.frame), glyph \(mark.glyph.frame))")
         }
     }
 
-    /// The drawing mark's label is the eyebrow (the `eyebrow` style, capitals, its tracking, `textTertiary`)
-    /// 16 pt under the mark, and VoiceOver's status in its own words; with none it is a busy
-    /// indicator; still, the image "Sail".
+    /// The drawing mark's label is the eyebrow (the `eyebrow` style, 12 pt capitals, its tracking, `textTertiary`)
+    /// 16 pt under the mark, its line 16 pt tall (the mono face's ascent and descent at 12 pt, each rounded), and
+    /// VoiceOver's status in its own words; with none it is a busy indicator; still, the image "Sail".
     @Test func theLabelIsTheEyebrowAndWhatVoiceOverSays() throws {
         let mono = try Self.mono()
         let labelled = BrandMark(.drawing(label: "Asking who is signed in"), look: .light, mono: mono)
         let text = try #require(labelled.labelText)
         let font = try #require(text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
-        #expect(text.string == "ASKING WHO IS SIGNED IN" && font.pointSize == 10 && font.fontName == "JetBrainsMono-Medium")
-        #expect(text.attribute(.kern, at: 0, effectiveRange: nil) as? Double == 0.2 * 10)
+        #expect(text.string == "ASKING WHO IS SIGNED IN" && font.pointSize == 12 && font.fontName == "JetBrainsMono-Medium")
+        #expect(text.attribute(.kern, at: 0, effectiveRange: nil) as? Double == 0.2 * 12)
         #expect(text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textTertiary))
-        #expect(labelled.intrinsicContentSize.height == 44 + 16 + 13 && labelled.intrinsicContentSize.width >= 44)
+        #expect(labelled.intrinsicContentSize.height == 44 + 16 + 16 && labelled.intrinsicContentSize.width >= 44)
         #expect(labelled.accessibilityRole() == .progressIndicator && labelled.accessibilityLabel() == "Asking who is signed in")
         let bare = BrandMark(.drawing(label: nil), side: 28, look: .light, mono: mono)
         #expect(bare.labelText == nil && bare.intrinsicContentSize == NSSize(width: 28, height: 28) && bare.accessibilityLabel() == "Busy")

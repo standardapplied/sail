@@ -5,7 +5,7 @@ import SailLook
 /// ink where it destroys something; at its end a quiet word, its keys in a cap, and an ink check
 /// while it is the value in force; a line under the title saying what it does, or why it does
 /// nothing, makes it two lines high. Under the pointer or the keys, the same thing in a menu, it
-/// sits on the neutral chosen fill, its tile in ink: the accent never marks a row. One that does
+/// sits on the neutral chosen fill, its tile in ink: no colour marks a row. One that does
 /// nothing now is dimmed but for that line; one that cannot be chosen takes no press either.
 @MainActor
 package final class MenuRow: NSView {

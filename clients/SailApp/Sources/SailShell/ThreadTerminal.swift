@@ -8,7 +8,6 @@ import SailSurface
 import SailTerminal
 import SailRenderer
 import SailTerminalView
-import SailWorkbench
 
 /// What a thread's Terminal and Files are made with: whoever is signed in now and the API as them, this Mac's host and the
 /// terminal's fonts, what Sign In does, and what the app gives every files stage (the workbench's, as it holds them at each ask).
@@ -127,7 +126,7 @@ final class ThreadTerminal: NSView {
     /// `title` and `body` in the pane's place, with Try Again when `again`.
     private func say(_ title: String, body: String, again: Bool) {
         unsay()
-        let action = again ? [SailButton(ChatWords.tryAgain, kind: .secondary, look: look, target: self, action: #selector(tryAgain))] : []
+        let action = again ? [SailButton(Said.tryAgain, kind: .secondary, look: look, target: self, action: #selector(tryAgain))] : []
         let made = EmptyState(icon: .terminal, title: title, body: body, actions: action, look: look, titleFont: titleFont)
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)

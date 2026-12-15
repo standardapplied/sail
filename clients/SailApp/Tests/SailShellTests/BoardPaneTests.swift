@@ -150,8 +150,8 @@ import Testing
         #expect(Self.said(bench) == [
             "Needs you 1: Ask Bob · In progress · Ada Lovelace", "Ready 1: Wire tests · Waits for 1 task", "In progress 1: Ship board · Ada Lovelace", "In review 0", "Done 0",
         ])
-        #expect(try Self.tile(bench, Self.wireTests).card.menu?.items.map(\.title) == ["Move to Done", "", "Drop", "Take Off the Board"], "blocked, not claimed")
-        #expect(try Self.tile(bench, Self.shipBoard).card.menu?.items.map(\.title) == ["Move to In Review", "Move to Done", "", "Take Over", "Send Back to Ready"], "waited for: kept")
+        #expect(try Self.tile(bench, Self.wireTests).card.menu?.items.map(\.title) == ["Move to Done", "", "Drop", "Take off the Board"], "blocked, not claimed")
+        #expect(try Self.tile(bench, Self.shipBoard).card.menu?.items.map(\.title) == ["Move to In review", "Move to Done", "", "Take over", "Send back to Ready"], "waited for: kept")
         #expect(try Self.tile(bench, "00000000-0000-7000-8000-000000000030").card.menu == nil, "Ada's task held by Ada offers Bob nothing")
         #expect(try Self.tile(bench, "00000000-0000-7000-8000-000000000030").card.facts.state == .needsYou)
     }
@@ -169,7 +169,7 @@ import Testing
         #expect(try !Self.tile(bench, Self.wireTests).card.isEnabled && Self.tile(bench, Self.wireTests).card.menu == nil)
         asked.answer(try Self.thread("task-claimed", Self.wireTests, "Wire tests", task: Self.task("in_progress", claimant: Self.bob), seq: 6))
         await bench.until { Self.said(bench) == ["Ready 0", "In progress 1: Wire tests · Bob", "In review 0", "Done 0"] }
-        #expect(try Self.tile(bench, Self.wireTests).card.isEnabled && Self.tile(bench, Self.wireTests).card.menu?.items.map(\.title) == ["Move to In Review", "Move to Done", "", "Release"])
+        #expect(try Self.tile(bench, Self.wireTests).card.isEnabled && Self.tile(bench, Self.wireTests).card.menu?.items.map(\.title) == ["Move to In review", "Move to Done", "", "Release"])
     }
 
     /// A refusal is said under the card in the server's words, Discard letting it go; a write whose answer never came is not
@@ -230,7 +230,7 @@ import Testing
         try await Self.onTheBoard(bench, [try Self.card(Self.wireTests, "Wire tests", "ready")], next: "MjU")
         let page = "GET /v1/channels/\(Wire.channel)/board?before=MjU&limit=50"
         bench.view.layoutSubtreeIfNeeded()
-        #expect(Self.said(bench) == ["Ready: Wire tests · Unclaimed; Show More", "In progress: Not loaded yet", "In review: Not loaded yet", "Done: Not loaded yet"])
+        #expect(Self.said(bench) == ["Ready: Wire tests · Unclaimed; Show more", "In progress: Not loaded yet", "In review: Not loaded yet", "Done: Not loaded yet"])
         #expect(bench.desk.asked.count == 0, "nothing asks for the next page by itself")
         try #require(bench.view.board.board.columns.first).more.performClick(nil)
         try await bench.asked(page).reply(.failure(.unreachable("The server could not be reached.")))
@@ -249,7 +249,7 @@ import Testing
     @Test func aBoardShownAgainSaysOnlyItsOwnReads() async throws {
         let bench = try Bench()
         try await Self.onTheBoard(bench, [try Self.card(Self.wireTests, "Wire tests", "ready", needs: Self.bob)], next: "MjU")
-        #expect(Self.said(bench) == ["Needs you: Wire tests · Ready", "Ready: Show More", "In progress: Not loaded yet", "In review: Not loaded yet", "Done: Not loaded yet"])
+        #expect(Self.said(bench) == ["Needs you: Wire tests · Ready", "Ready: Show more", "In progress: Not loaded yet", "In review: Not loaded yet", "Done: Not loaded yet"])
         #expect(bench.view.board.board.columns.first?.head?.glyph == .waitsOnYou, "Needs you's head leads with a wait on the person")
         #expect(bench.view.board.board.tile(Self.wireTests)?.card.glyph.status == Status(.needsYou, said: "Needs you"), "its card carries its agent's needs you")
         try #require(bench.view.board.board.columns.dropFirst().first).more.performClick(nil)
@@ -260,8 +260,8 @@ import Testing
         _ = try await bench.asked(Self.board)
     }
 
-    /// A card clicked opens its thread in the threads, the board let go, where Board goes back to it; the thread's header says its
-    /// task, its glyph the task's stage.
+    /// A card clicked opens its thread in the threads, the board let go, where Board goes back to it; the thread's header line says
+    /// its task, its glyph the task's stage, and the band's ⋯ offers what its task allows.
     @Test func aCardOpensItsThreadInTheThreads() async throws {
         let bench = try Bench()
         try await Self.onTheBoard(bench, [try Self.card(Wire.thread, "Launch checklist", "ready")])
@@ -269,8 +269,8 @@ import Testing
         #expect(bench.view.part == .threads && bench.store.board == nil && bench.view.header?.parts?.chosen == .threads && bench.store.openThread == Wire.thread)
         try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 7) { $0["task"] = Self.task("ready") })
         try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 7))
-        await bench.until { bench.view.pane.header?.task != nil }
-        #expect(bench.view.pane.header?.task == ThreadTask(said: "Ready", offers: [.claim]) && bench.view.pane.header?.words.stringValue == "Ready")
+        await bench.until { bench.view.pane.actions.task != nil }
+        #expect(bench.view.pane.actions.task == ThreadTask(said: "Ready", offers: [.claim]) && bench.view.pane.header?.words.stringValue == "Ready")
         #expect(bench.view.pane.header?.status == Status(.ready, said: "Ready"))
         #expect(bench.view.pick(.board))
         _ = try await bench.asked(Self.board)
@@ -295,29 +295,31 @@ import Testing
         #expect(view.part == .threads && window.firstResponder === view.threads.list)
     }
 
-    /// Off the board, the thread's ⋯ offers Add to Board, which puts it there as ready and accountable to the person; its header then
-    /// says it in words and its glyph, a write of it in flight on ⋯, and a refusal said under the header in the server's words.
+    /// Off the board, the band's ⋯ offers Add to Board, which puts it there as ready and accountable to the person; the thread's
+    /// header line then says it in words and its glyph, a write of it in flight on ⋯ and said on the line, and a refusal said under
+    /// the line in the server's words.
     @Test func theThreadsMenuPutsItOnTheBoardAndSaysItsWrites() async throws {
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, as: Self.bob)
         try await ThreadPaneTests.open(bench)
-        let header = try #require(bench.view.pane.header)
-        #expect(header.task == ThreadTask(said: nil, offers: [.addToBoard]) && header.words.isHidden && header.status == nil)
-        let add = try #require(header.more.menu)
+        let header = try #require(bench.view.pane.header), actions = bench.view.pane.actions, more = actions.more
+        #expect(actions.task == ThreadTask(said: nil, offers: [.addToBoard]) && header.said.isEmpty && header.status == nil)
+        let add = try #require(more.menu)
         #expect(add.items.map(\.title) == ["Add to Board"])
         add.performActionForItem(at: 0)
         let put = try await bench.asked("PUT /v1/threads/\(Wire.thread)/task")
         #expect((try JSONSerialization.jsonObject(with: put.request.body ?? Data()) as? [String: Any])?.isEmpty == true)
-        await bench.until { header.task?.busy == TaskOffer.addToBoard.busy }
-        #expect(header.more.busyWord == TaskOffer.addToBoard.busy && header.more.menu == nil)
+        await bench.until { actions.task?.busy == TaskOffer.addToBoard.busy }
+        #expect(more.busyWord == TaskOffer.addToBoard.busy && more.menu == nil && header.said == TaskOffer.addToBoard.busy)
         put.answer(try Self.thread("task-put", Wire.thread, "Launch checklist", task: Self.task("ready", accountable: Self.bob, waitsFor: [Self.shipBoard]), seq: 8))
-        await bench.until { header.task?.said == "Ready" }
-        #expect(header.task == ThreadTask(said: "Ready", offers: [.claim, .moveToDone, .drop, .takeOff]), "what its own fields allow: whether what it waits for is done, the server says")
+        await bench.until { actions.task?.said == "Ready" }
+        #expect(actions.task == ThreadTask(said: "Ready", offers: [.claim, .moveToDone, .drop, .takeOff]), "what its own fields allow: whether what it waits for is done, the server says")
+        #expect(header.said == "Ready")
         #expect(header.status == Status(.ready, said: "Ready"))
-        let menu = try #require(header.more.menu)
+        let menu = try #require(more.menu)
         menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Move to Done" }))
-        await bench.until { header.task?.busy != nil }
-        #expect(header.more.menu == nil, "a write under way offers nothing more")
+        await bench.until { actions.task?.busy != nil }
+        #expect(more.menu == nil, "a write under way offers nothing more")
         try await bench.asked("PUT /v1/threads/\(Wire.thread)/task").answer(try Wire.answer("refusal-read-only-credential", in: "http", seq: 9) { body in
             body["error"] = ["code": "read_only_credential", "field_errors": [], "message": "This credential is read-only."]
         })

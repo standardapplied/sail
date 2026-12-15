@@ -3,7 +3,6 @@ import SailAPI
 import SailControls
 import SailLook
 import SailTerminalView
-import SailWorkbench
 
 /// The Account view (`first-impressions-mockup.html`, section 2): a header (the initial's 52 pt
 /// disc, the name in Newsreader, the email under it, Sign Out at its trailing edge, where the
@@ -13,14 +12,15 @@ import SailWorkbench
 /// under three days left, the end in the warning ink and Sign In Again. Your
 /// passkeys and your keys, each a list of the server's rows asked at once and drawn as its own
 /// answer lands, the drawing mark in the frame until its first answer, the last answer dimmed while
-/// the call that drew it fails, each refusal said where it happened. How you work (4l), after the
-/// keys as in 4l: one row with Chat, Terminal and Both as segments, the server's choice chosen,
-/// what failed said under it as under the other groups. No button here is primary. Signed out it shows nothing: the welcome is on Workspaces. Laid out whole by
+/// the call that drew it fails, each refusal said where it happened. No button here is primary. Signed out it shows nothing: the
+/// welcome is a page of its own. Laid out whole by
 /// arithmetic in a centred column (``column(width:)``), scrolling, mirrored right to left.
 @MainActor
 public final class AccountPane: NSView {
     static let groupGap = Look.Space.xxl, headGap = Look.Space.s, disc = 52.0, row = Look.Size.rowTwoLine, widest = 720.0
     static let refusalPadding = Look.Space.s, bannerFoot = Look.Space.m
+    /// The page's room round the column, and between a head's words and its button.
+    static let padding = (top: Look.Space.xxl, sides: Look.Space.x3l, bottom: Look.Space.xxl, head: Look.Space.l)
 
     /// The harnesses the server lists and the person's logins: what the Keys group is drawn from.
     package struct KeyLists: Equatable, Sendable {
@@ -45,7 +45,6 @@ public final class AccountPane: NSView {
     /// What a group drew from its call.
     package private(set) var passkeys = AccountPage.Answered<[OwnPasskey]>()
     package private(set) var keys = AccountPage.Answered<KeyLists>()
-    package private(set) var howYouWork = AccountPage.HowYouWork()
     /// Why a removal of a row was refused, by the row's id, said under it.
     package private(set) var refusals: [String: [String]] = [:]
     /// The groups' last load and a person's last action: what a test awaits.
@@ -53,17 +52,10 @@ public final class AccountPane: NSView {
     package private(set) var acting: Task<Void, Never>?
     /// Told each time a group draws an answer: what a test awaits of one group alone.
     var onDrawn: @MainActor () -> Void = {}
-    /// Told How you work as the server kept it after the person chose it here.
-    var onPreference: @MainActor (FormPreference) -> Void = { _ in }
-    /// Told who signed out with Sign Out here, gone for good rather than their sign-in ending.
-    var onSignedOut: @MainActor (SignedIn) -> Void = { _ in }
     /// What runs before its Sign Out signs out, given the sign-out to go on with: the app's asks about unsaved text.
     var beforeSignOut: @MainActor (_ signOut: @escaping @MainActor () -> Void) -> Void = { $0() }
     /// The rows whose removal is under way, by id: each takes no second Remove meanwhile.
     package private(set) var removing: Set<String> = []
-    /// Makes a key just stored the one new sessions take where the server did not, and New Session
-    /// start with it: whether it is. The shell's is the New Session panel's own; none, nothing is.
-    var useStored: (@MainActor (StoreLogin, SailClient) async -> Bool)?
     /// The question asked now, or the Store a Key sheet up.
     package private(set) var question: Sheet?
     package private(set) var loginSheet: LoginSheet?
@@ -102,10 +94,6 @@ public final class AccountPane: NSView {
     private(set) var planeRow: AccountRowView
     let signInAgain: SailButton
     private(set) var banner: Banner?
-    let workFrame = ListFrame(look: .light)
-    private(set) var workRow: AccountRowView
-    package let workChoice: Segments<FormPreference>
-    package let workSaid = Words.wrapping()
     let passkeyFrame: ListFrame
     package let passkeyList: SailList
     let passkeyMark: BrandMark
@@ -123,8 +111,8 @@ public final class AccountPane: NSView {
         self.labels = labels
         scroll = QuietScrollView(look: look)
         disc = Initial("", side: Self.disc, font: title.font(.title) as NSFont, mark: \.headerAvatar, look: look)
-        signInAgain = SailButton("Sign In Again", kind: .secondary, size: .small, look: look, target: nil, action: nil)
-        signOut = SailButton("Sign Out", kind: .secondary, icon: .out, look: look, target: nil, action: nil)
+        signInAgain = SailButton(Said.signInAgain, kind: .secondary, size: .small, look: look, target: nil, action: nil)
+        signOut = SailButton(UserMenuContent.Item.signOut.rawValue, kind: .secondary, icon: .out, look: look, target: nil, action: nil)
         passkeyList = SailList(rowStyle: .list, look: look, mono: labels)
         keyList = SailList(rowStyle: .list, look: look, mono: labels)
         passkeyFrame = ListFrame(scrolling: passkeyList, look: look)
@@ -133,8 +121,6 @@ public final class AccountPane: NSView {
         keyMark = BrandMark(.drawing(label: nil), side: TilePaint.large, look: look, mono: labels)
         planeRow = AccountRowView(.icon(.cloud), title: "", mono: true, direction: .leftToRight, look: look, labels: labels)
         planeHead = Self.head(AccountPage.controlPlane, look: look, labels: labels)
-        workRow = AccountRowView(.icon(.layers), title: AccountPage.howYouWork, direction: .leftToRight, look: look, labels: labels)
-        workChoice = Segments(FormPreference.allCases, chosen: nil, height: ButtonSize.small.height, look: look, said: AccountPage.form)
         super.init(frame: .zero)
         compose()
         show()
@@ -168,7 +154,6 @@ public final class AccountPane: NSView {
         loading?.cancel()
         refusals = [:]
         storedLine = nil
-        howYouWork.forgetRefusal()
     }
 
     // MARK: What it says
@@ -210,7 +195,6 @@ public final class AccountPane: NSView {
         lines += passkeys.failure ?? []
         lines += keyRows.flatMap { row in ["\(row.display) · \(rowDetail(row.id, row.detail))"] + (refusals[row.id] ?? []) }
         lines += (keys.failure ?? []) + [storedLine].compactMap { $0 }
-        lines += [howYouWork.chosen.map { "\(AccountPage.howYouWork) · \(AccountPage.form($0))" } ?? AccountPage.howYouWork] + howYouWork.said
         return (lines + signOutLines).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -239,14 +223,12 @@ public final class AccountPane: NSView {
         if !keepingSaid {
             refusals = [:]
             storedLine = nil
-            howYouWork.forgetRefusal()
         }
-        let load = (number: loads, era: era), saves = howYouWork.saves
+        let load = (number: loads, era: era)
         loading = Task { [weak self] in
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { [weak self] in await self?.takePasskeys(from: client, in: load) }
                 group.addTask { [weak self] in await self?.takeKeys(from: client, in: load) }
-                group.addTask { [weak self] in await self?.takeWork(from: client, in: load, asked: saves) }
             }
         }
     }
@@ -263,15 +245,6 @@ public final class AccountPane: NSView {
     private func takeKeys(from client: SailClient, in load: (number: Int, era: Int)) async {
         await take(\.keys, in: load) { () async throws(SailError) in
             KeyLists(agents: try await client.send(.knownAgents).agents, logins: try await client.send(.logins).logins)
-        }
-    }
-
-    /// How you work's answer, dropped when a save was asked since the load began (`asked` saves then);
-    /// taken, the way it names is how the app works from now on, as a choice here is.
-    private func takeWork(from client: SailClient, in load: (number: Int, era: Int), asked: Int) async {
-        await takeAnswer(in: load) { () async throws(SailError) in try await client.send(.preferences) } then: { answer in
-            guard howYouWork.loaded(answer, asked: asked, at: place), case let .known(form)? = try? answer.get().sessionForm else { return }
-            onPreference(form)
         }
     }
 
@@ -313,8 +286,7 @@ public final class AccountPane: NSView {
     /// forget the session, none otherwise.
     @discardableResult
     func signOutRefusal() -> [String] {
-        let leaving = flow.standing, refused = flow.signOut()
-        if let leaving, flow.standing == nil { onSignedOut(leaving) }
+        let refused = flow.signOut()
         signOutLines = refused?.lines(on: .mac) ?? []
         whose = flow.standing.map(Self.whose)
         show()
@@ -399,25 +371,10 @@ public final class AccountPane: NSView {
         storedLine = stored.stored
         let era = self.era
         acting = Task { [weak self] in
-            let inUse = await self?.useStored?(stored, client)
+            let inUse = await Self.inUse(stored, client)
             guard let self, era == self.era else { return }
             load()
             storedLine = inUse == false ? stored.notUsed : stored.stored
-            show()
-        }
-    }
-
-    /// The person chose `form` in How you work: kept by the server, the row drawn from its answer,
-    /// the server's choice put back when it fails.
-    private func choose(_ form: FormPreference) {
-        guard let client = flow.client(), let kept = howYouWork.choose(form) else { return show() }
-        let era = self.era
-        show()
-        acting = Task { [weak self] in
-            let answer = await Self.result { () async throws(SailError) in try await client.send(try .setPreferences(kept)) }
-            guard let self, era == self.era else { return }
-            howYouWork.saved(answer, at: place)
-            if case let .known(form)? = try? answer.get().sessionForm { onPreference(form) }
             show()
         }
     }
@@ -436,7 +393,6 @@ public final class AccountPane: NSView {
             era += 1
             passkeys = .init()
             keys = .init()
-            howYouWork = .init()
             refusals = [:]
             removing = []
             signInLines = []
@@ -449,7 +405,6 @@ public final class AccountPane: NSView {
         disc.name = content.name
         email.attributedStringValue = words((try? standing?.whoami.get())?.email ?? "", .interface(.small), look.textTertiary, cut: true)
         showPlane(content.plane)
-        showWork()
         relist()
         showGroup(passkeys, frame: passkeyFrame, list: passkeyList, mark: passkeyMark, said: passkeySaid, extra: nil)
         showGroup(keys, frame: keyFrame, list: keyList, mark: keyMark, said: keySaid, extra: storedLine)
@@ -473,7 +428,7 @@ public final class AccountPane: NSView {
             bannerLines = lines
             banner?.removeFromSuperview()
             banner = lines.first.map { first in
-                let again = lines == AccountPage.unreachable(at: place, on: .mac) ? SailButton("Try Again", kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain(_:))) : nil
+                let again = lines == AccountPage.unreachable(at: place, on: .mac) ? SailButton(Said.tryAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain(_:))) : nil
                 let rest = lines.dropFirst().joined(separator: " ")
                 let made = Banner(.error, title: first, line: rest.isEmpty ? nil : rest, action: again, look: look)
                 planeFrame.addSubview(made)
@@ -486,22 +441,6 @@ public final class AccountPane: NSView {
         signInAgain.isHidden = ending?.soon != true
         signInAgain.isEnabled = !flow.isActing
         planeRow.controls = planeControls.map(\.intrinsicContentSize)
-    }
-
-    /// How you work's row: its segments the server's choice, or the one being saved, taking no click
-    /// until a choice can be made; its frame dimmed as a group's is, and why a load or a save failed
-    /// said under it.
-    private func showWork() {
-        workRow.removeFromSuperview()
-        workRow = AccountRowView(.icon(.layers), title: AccountPage.howYouWork, direction: userInterfaceLayoutDirection, look: look, labels: labels)
-        workFrame.addSubview(workRow, positioned: .below, relativeTo: nil)
-        workFrame.alphaValue = howYouWork.answered.dimmed ? Look.dim : 1
-        workSaid.attributedStringValue = refusalWords(howYouWork.said, look: look)
-        workSaid.isHidden = howYouWork.said.isEmpty
-        workChoice.chosen = howYouWork.chosen
-        workChoice.isEnabled = howYouWork.choosable
-        workChoice.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-        workRow.controls = [workChoice.fittingSize]
     }
 
     /// The control plane row's controls: Sign In Again, while shown.
@@ -536,7 +475,7 @@ public final class AccountPane: NSView {
 
     private var keyEntries: [SailList.Entry] {
         [.head(AccountPage.keysHead, count: keys.value.map { _ in keyRows.count })] + keyRows.flatMap { row -> [SailList.Entry] in
-            let store = row.stores ? SailList.Action(row.login == nil ? "Add Key" : "Replace", run: { [weak self] in self?.storeKey(row) }) : nil
+            let store = row.stores ? SailList.Action(row.login == nil ? "Add key" : "Replace", run: { [weak self] in self?.storeKey(row) }) : nil
             var actions = [store].compactMap(\.self)
             if let asked = row.removing, let login = row.login {
                 actions.append(removal(of: row.id) { [weak self] in
@@ -568,10 +507,12 @@ public final class AccountPane: NSView {
     }
 
     /// The room a list keeps for its rows' own buttons, so its rows' words wrap at one width: the
-    /// widest row's (`titles`, then ⋯), as Workspaces measures its own.
+    /// widest row's (`titles`, then ⋯), side by side a cluster's gap apart, and 8 pt between the row's words and them.
     private func actionsColumn(_ titles: [String]) -> Double {
         let more = SailButton(icon: .more, label: "More", size: .small, look: look, target: nil, action: nil)
-        return WorkspaceLine.actionsColumn(titles.map { SailButton($0, kind: .secondary, size: .small, look: look, target: nil, action: nil) } + [more])
+        let buttons = titles.map { SailButton($0, kind: .secondary, size: .small, look: look, target: nil, action: nil) } + [more]
+        let boxes = buttons.map { Double($0.alignmentRect(forFrame: NSRect(origin: .zero, size: $0.fittingSize)).width) }
+        return (boxes.reduce(0, +) + Double(max(buttons.count - 1, 0)) * RowStyle.actionGap + Look.Space.s).rounded(.up)
     }
 
     /// The refusal of row `id`'s removal, as words under its words, wrapped to the row, that the
@@ -636,8 +577,7 @@ public final class AccountPane: NSView {
         planeFrame.replaceSubview(planeHead, with: head)
         planeHead = head
         for button in [signInAgain, signOut] { button.look = look }
-        for frame in [planeFrame, workFrame, passkeyFrame, keyFrame] { frame.look = look }
-        workChoice.look = look
+        for frame in [planeFrame, passkeyFrame, keyFrame] { frame.look = look }
         for list in [passkeyList, keyList] { list.look = look }
         for mark in [passkeyMark, keyMark] { mark.look = look }
         question?.look = look
@@ -651,9 +591,6 @@ public final class AccountPane: NSView {
         scroll.documentView = page
         addSubview(scroll)
         planeFrame.height = nil
-        workFrame.height = nil
-        workFrame.addSubview(workChoice)
-        workChoice.onChoose = { [weak self] form in self?.choose(form) }
         planeRule.wantsLayer = true
         for view in [planeHead, planeRule, signInAgain] as [NSView] { planeFrame.addSubview(view) }
         passkeyFrame.addSubview(passkeyMark)
@@ -668,7 +605,7 @@ public final class AccountPane: NSView {
             label.maximumNumberOfLines = 1
             label.lineBreakMode = .byTruncatingTail
         }
-        let views: [NSView] = [disc, heading, email, signOut, outSaid, planeFrame, passkeyFrame, passkeySaid, keyFrame, keySaid, workFrame, workSaid]
+        let views: [NSView] = [disc, heading, email, signOut, outSaid, planeFrame, passkeyFrame, passkeySaid, keyFrame, keySaid]
         views.forEach(page.addSubview)
         signInAgain.target = self
         signInAgain.action = #selector(signInAgainNow(_:))
@@ -697,9 +634,9 @@ public final class AccountPane: NSView {
     }
 
     /// The column of a page `width` wide: at most ``widest``, centred, the page's padding beside it
-    /// at least. Account alone is a centred column; the Workspaces pages take their width.
+    /// at least. Account is a centred column.
     package static func column(width: Double) -> (x: Double, width: Double) {
-        let column = min(widest, max(width - 2 * PageColumn.padding.sides, 1))
+        let column = min(widest, max(width - 2 * Self.padding.sides, 1))
         return ((width - column) / 2, column)
     }
 
@@ -707,7 +644,7 @@ public final class AccountPane: NSView {
     /// right to left; the column's height.
     private func lay() -> Double {
         let (x, width) = Self.column(width: Double(scroll.contentSize.width))
-        var y = PageColumn.padding.top
+        var y = Self.padding.top
         let pageWidth = Double(page.bounds.width)
         func put(_ view: NSView, _ rect: NSRect) {
             let frame = mirrored(rect, inWidth: pageWidth)
@@ -721,7 +658,7 @@ public final class AccountPane: NSView {
         put(signOut, signOut.frame(forAlignmentRect: NSRect(
             x: x + width - Double(button.width), y: y + (Self.disc - Double(button.height)) / 2, width: Double(button.width), height: Double(button.height)
         )))
-        let text = x + Self.disc + Look.Space.l, textWidth = max(width - Self.disc - Look.Space.l - Double(button.width) - PageColumn.headGap, 1)
+        let text = x + Self.disc + Look.Space.l, textWidth = max(width - Self.disc - Look.Space.l - Double(button.width) - Self.padding.head, 1)
         let headingHeight = line(heading, width: textWidth)
         let (sub, subHeight) = email.stringValue.isEmpty ? (0.0, 0.0) : (5.0, line(email, width: textWidth))
         let top = y + (Self.disc - headingHeight - sub - subHeight) / 2
@@ -733,10 +670,8 @@ public final class AccountPane: NSView {
         y = group(passkeyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(passkeyList, in: passkeyFrame, mark: passkeyMark, width: inner) }
         y = said(passkeySaid, y: y, x: x, width: width, put: put, line: line) + Self.groupGap
         y = group(keyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(keyList, in: keyFrame, mark: keyMark, width: inner) }
-        y = said(keySaid, y: y, x: x, width: width, put: put, line: line) + Self.groupGap
-        y = group(workFrame, y: y, x: x, width: width, put: put) { inner in self.lay(self.workRow, controls: [self.workChoice], width: inner, y: 1) }
-        y = said(workSaid, y: y, x: x, width: width, put: put, line: line)
-        return y + PageColumn.padding.bottom
+        y = said(keySaid, y: y, x: x, width: width, put: put, line: line)
+        return y + Self.padding.bottom
     }
 
     /// A group's frame holding what `inner` lays out at its width; where it ends.
@@ -877,7 +812,7 @@ final class AccountRowView: NSView {
         title.lineBreakMode = .byTruncatingTail
         let style = NSMutableParagraphStyle()
         style.alignment = direction == .rightToLeft ? .right : .left
-        let ink = warns ? Tint(look.warning) : look.textTertiary
+        let ink = warns ? look.text : look.textTertiary
         detail.attributedStringValue = NSAttributedString(string: said, attributes: [.font: NSFont.interface(.small), .foregroundColor: NSColor(ink), .paragraphStyle: style])
         [title, detail].forEach(addSubview)
         setAccessibilityElement(false)
@@ -987,3 +922,12 @@ extension NSView {
 }
 
 
+
+extension AccountPane {
+    /// Whether the key just stored is the one a harness takes: the server made it the default as it stored it, or made it so when
+    /// asked now.
+    static func inUse(_ stored: StoreLogin, _ client: SailClient) async -> Bool {
+        guard let use = stored.use else { return true }
+        return (try? await client.send(use)) != nil
+    }
+}

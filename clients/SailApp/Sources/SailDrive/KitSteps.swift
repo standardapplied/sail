@@ -398,8 +398,8 @@ final class Kit {
 
     private func buttons() {
         let kinds: [(ButtonKind, String, String)] = [
-            (.primary, "primary", "Open"), (.secondary, "secondary", "Start and Open"), (.quiet, "quiet", "Cancel"),
-            (.destructive, "destructive", "Delete Workspace"), (.destructiveQuiet, "destructive-quiet", "Stop"),
+            (.primary, "primary", "Open"), (.secondary, "secondary", "Start and open"), (.quiet, "quiet", "Cancel"),
+            (.destructive, "destructive", "Delete workspace"), (.destructiveQuiet, "destructive-quiet", "Stop"),
         ]
         for (kind, name, title) in kinds {
             row("\(name.replacingOccurrences(of: "-", with: ", ")) · rest, hover, pressed, focused, disabled", ["rest", "hover", "pressed", "focused", "disabled"].map { state in
@@ -408,22 +408,22 @@ final class Kit {
                 return specimen
             })
         }
-        var opening = held("button-inflight-opening", button("Open", .primary)), starting = held("button-inflight-starting", button("Start and Open", .secondary))
+        var opening = held("button-inflight-opening", button("Open", .primary)), starting = held("button-inflight-starting", button("Start and open", .secondary))
         var creating = held("button-inflight-creating", button("Create", .primary, size: .small))
         opening.busy = "Opening"
         starting.busy = "Starting"
         creating.busy = "Creating"
         row("In flight", [opening, starting, creating])
-        let open = button("Open", .primary, size: .small), check = button("Check Again", .secondary)
+        let open = button("Open", .primary, size: .small), check = button("Check again", .secondary)
         open.shortcut("\r", mono: mono)
         check.shortcut("r", modifiers: .command, mono: mono)
         let create = button("Create", .primary, size: .small)
         create.hint("\r", through: ground, mono: mono)
         row("Sizes, symbols and hints", [
-            held("button-small-create", button("Create", .primary, size: .small)), held("button-symbol-build-template", button("Build Template", .primary, icon: .hammer)),
-            held("button-large-sign-in", button("Sign In with Passkey", .primary, size: .large)),
-            held("button-symbol-new-workspace", button("New Workspace", .secondary, icon: .plus)),
-            held("button-icon-list-again", SailButton(icon: .refresh, label: "List Again", look: look, target: presses, action: #selector(KitPresses.press(_:)))),
+            held("button-small-create", button("Create", .primary, size: .small)), held("button-symbol-build-template", button("Build template", .primary, icon: .hammer)),
+            held("button-large-sign-in", button("Sign in with passkey", .primary, size: .large)),
+            held("button-symbol-new-workspace", button("New workspace", .secondary, icon: .plus)),
+            held("button-icon-list-again", SailButton(icon: .refresh, label: "List again", look: look, target: presses, action: #selector(KitPresses.press(_:)))),
             held("button-icon-more", SailButton(icon: .more, label: "More", size: .small, look: look, target: presses, action: #selector(KitPresses.press(_:)))),
             held("button-hint-open", open), held("button-hint-check-again", check), held("button-hint-create", create),
             held("button-link-show-dock", LinkButton("Show dock", look: look, target: presses, action: #selector(KitPresses.press(_:)))),
@@ -508,7 +508,7 @@ final class Kit {
         NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: StateMarkPaint.side), square.heightAnchor.constraint(equalToConstant: StateMarkPaint.side)])
         let words = state.words(.small, look: look).map(NSTextField.init(labelWithAttributedString:))
         let stated = NSStackView(views: [square] + [words].compactMap { $0 })
-        stated.spacing = SidebarRowCell.squareGap
+        stated.spacing = Look.Space.xs
         stated.alignment = .centerY
         return stated
     }
@@ -537,9 +537,9 @@ final class Kit {
     /// The library's sheet as Stop, Delete and Delete Anyway ask it, each at its own size.
     private func sheets() {
         let asked: [(String, String, String, String, ButtonKind)] = [
-            ("stop", "Stop dock?", "Your 2 terminals in it end. Its files stay, and Start and Open brings it back.", "Stop", .destructiveQuiet),
-            ("delete", "Delete exp-ui?", "Its files on the runner go with it, and any terminal open in it ends. Commits you pushed are kept by the repo host.", "Delete Workspace", .destructive),
-            ("anyway", "Delete dock anyway?", "Workspace dock of harbor, uday's, holds work: app holds uncommitted changes.", "Delete Anyway", .destructive),
+            ("stop", "Stop dock?", "Your 2 terminals in it end. Its files stay, and Start and open brings it back.", "Stop", .destructiveQuiet),
+            ("delete", "Delete exp-ui?", "Its files on the runner go with it, and any terminal open in it ends. Commits you pushed are kept by the repo host.", "Delete workspace", .destructive),
+            ("anyway", "Delete dock anyway?", "Workspace dock of harbor, uday's, holds work: app holds uncommitted changes.", "Delete anyway", .destructive),
         ]
         row("Sheet · stop, delete, delete anyway", asked.map { name, title, body, confirm, kind in
             let sheet = Sheet(title: title, body: body, confirm: confirm, kind: kind, look: look, titleFont: self.title)
@@ -573,8 +573,8 @@ final class Kit {
     private func listRows() {
         let workspace = { (id: String, name: String, state: RunState) in
             SailList.Item(id: id, name: name, voice: "\(name), \(state.label)", content: MinilistLine(name, state: state, look: self.look, mono: self.mono), actions: [
-                SailList.Action(state == .running ? "Open" : "Start and Open") { self.presses.press(nil) },
-                SailList.Action("Copy Name", key: "c", modifiers: .command, onRow: false) {},
+                SailList.Action(state == .running ? "Open" : "Start and open") { self.presses.press(nil) },
+                SailList.Action("Copy name", key: "c", modifiers: .command, onRow: false) {},
             ])
         }
         let (rest, restHeld) = listed([.head("Yours", count: 2), .item(workspace("pier", "pier", .stopped)), .item(workspace("pier-hovered", "pier", .stopped))], .list, width: 440)
@@ -586,26 +586,24 @@ final class Kit {
         row("Chosen, the keys here or elsewhere", [listRow("row-chosen", quiet, quietHeld, row: 0, id: "dock", state: ["chosen"])], showing: [quietHeld])
     }
 
-    /// The left panel's project rows, 235 wide (its 236 less the hairline), and the design's tiles.
+    /// The side panel's rows, as wide as it stands less its hairline: a channel at rest, under the pointer, chosen, unread and with
+    /// its agents paused; the Inbox counting its open items; and the design's tiles.
     private func sidebarRows() {
-        let project = { (name: String, template: RunState?) in
-            SailList.Item(id: name, name: name, voice: name, content: SidebarRowCell(name, template: template, look: self.look, mono: self.mono))
-        }
-        let projects: [(String, RunState?)] = [("atlas", nil), ("keel", nil), ("harbor", nil), ("demo", .noTemplate), ("quarry", .building), ("beacon", .buildFailed)]
-        let (states, statesHeld) = listed(projects.map { .item(project($0.0, $0.1)) }, .sidebar, width: 235)
-        row("Rest · hover · chosen, the keys here or elsewhere · readiness", [
-            listRow("sidebar-rest", states, statesHeld, row: 0, id: "atlas"), listRow("sidebar-hover", states, statesHeld, row: 1, id: "keel", state: ["hover"]),
-            listRow("sidebar-chosen", states, statesHeld, row: 2, id: "harbor", state: ["chosen"]),
-            listRow("sidebar-no-template", states, statesHeld, row: 3, id: "demo"), listRow("sidebar-building", states, statesHeld, row: 4, id: "quarry"),
-            listRow("sidebar-build-failed", states, statesHeld, row: 5, id: "beacon"),
-        ], showing: [statesHeld])
-        let stale = { (name: String) -> SailList.Entry in
-            let cell = SidebarRowCell(name, template: nil, look: self.look, mono: self.mono)
-            cell.stale = true
-            return .item(SailList.Item(id: name, name: name, voice: name, content: cell))
-        }
-        let (dimmed, dimmedHeld) = listed(["harbor", "demo"].map { stale($0) }, .sidebar, width: 235)
-        row("A refresh that failed: the names in the secondary ink", [listRow("sidebar-stale", dimmed, dimmedHeld, row: 0, id: "harbor")], showing: [dimmedHeld])
+        let channels = [
+            ChannelRow(name: "website"), ChannelRow(name: "client-intake"), ChannelRow(name: "litigation"), ChannelRow(name: "sail", unread: true),
+            ChannelRow(name: "infra", agentsPaused: true),
+        ]
+        let inbox = SidebarRowCell.place(
+            id: "inbox", ChannelRow(name: InboxWords.inbox, unread: true), icon: InboxWords.icon, count: 3, counted: InboxWords.open, look: look, mono: mono
+        )
+        let entries = [SailList.Entry.item(inbox)] + channels.map { SailList.Entry.item(SidebarRowCell.item(id: $0.name, $0, look: self.look, mono: self.mono)) }
+        let (rows, rowsHeld) = listed(entries, .sidebar, width: ShellMeasure.sidePanel - Look.hairline)
+        row("Inbox · rest · hover · chosen, the keys here or elsewhere · unread · agents paused", [
+            listRow("sidebar-inbox", rows, rowsHeld, row: 0, id: "inbox"), listRow("sidebar-rest", rows, rowsHeld, row: 1, id: "website"),
+            listRow("sidebar-hover", rows, rowsHeld, row: 2, id: "client-intake", state: ["hover"]),
+            listRow("sidebar-chosen", rows, rowsHeld, row: 3, id: "litigation", state: ["chosen"]), listRow("sidebar-unread", rows, rowsHeld, row: 4, id: "sail"),
+            listRow("sidebar-paused", rows, rowsHeld, row: 5, id: "infra"),
+        ], showing: [rowsHeld])
         let names = ["harbor", "demo", "lighthouse", "marina", "atlas", "keel", "quarry", "beacon", "tidewater", "cove", "7seas"]
         row("Tiles", names.map { held("tile-\($0)", Tile($0, look: look, mono: mono)) })
     }
@@ -613,7 +611,7 @@ final class Kit {
     /// The tooltip chips, each 4 pt from its own control: below an icon-only button, and
     /// beside a rail item (to its left right to left). Each cut is the chip's.
     private func tooltips() {
-        let below: [(String, String?, LineIcon)] = [("New Session in dock", "⌘T", .plus), ("List Again", "⌘R", .refresh), ("More", nil, .more)]
+        let below: [(String, String?, LineIcon)] = [("New session in dock", "⌘T", .plus), ("List again", "⌘R", .refresh), ("More", nil, .more)]
         var chips: [Specimen] = [], views: [NSView] = []
         for (words, hint, icon) in below {
             let chip = held("tooltip-\(Self.slug(words))", TooltipChip(words, hint: hint, look: look, mono: mono))
@@ -637,9 +635,9 @@ final class Kit {
 
     private func banners() {
         let tones: [(BannerTone, String, String, String)] = [
-            (.info, "harbor’s template is older than its definition", "New workspaces are created from the older one until it is built again.", "Build Template"),
-            (.warning, "This runner is creating another workspace", "That takes about a minute.", "Try Again"),
-            (.error, "Couldn’t list harbor’s workspaces", "The connection to main.acme.dev was lost.", "Try Again"),
+            (.info, "harbor’s template is older than its definition", "New workspaces are created from the older one until it is built again.", "Build template"),
+            (.warning, "This runner is creating another workspace", "That takes about a minute.", "Try again"),
+            (.error, "Couldn’t list harbor’s workspaces", "The connection to main.acme.dev was lost.", "Try again"),
         ]
         for (tone, title, line, action) in tones {
             let banner = Banner(tone, title: title, line: line, action: button(action, .secondary, size: .small), look: look)
@@ -656,11 +654,11 @@ final class Kit {
         }
         row("card over a terminal · waiting, its spinner in the mark's place", [
             card("connecting", "Connecting to harbor · agy on the runner", working: true),
-            card("reconnecting", "Reconnecting to harbor · agy…", working: true, button: "Reconnect Now"),
+            card("reconnecting", "Reconnecting to harbor · agy…", working: true, button: "Reconnect now"),
         ])
         row("card · warning · two actions", [
-            card("restarted", "The runner restarted, which ends every session it held.", .warning, button: "Open Again"),
-            card("ended", "This terminal ended: Workspace dock of harbor was stopped by ana.", .warning, button: "Open a New One", second: "Close"),
+            card("restarted", "The runner restarted, which ends every session it held.", .warning, button: "Open again"),
+            card("ended", "This terminal ended: Workspace dock of harbor was stopped by ana.", .warning, button: "Open a new one", second: "Close"),
         ])
     }
 
@@ -683,11 +681,11 @@ final class Kit {
         }
         let working = Toast.Says(.working(0.34), words: "Downloading 3 of 12 from harbor", detail: "41 MB of 120 MB", action: "Stop")
         let downloaded = Toast.Says(.done, words: "Downloaded my-pic.png", detail: "to Downloads", action: "Show in Finder")
-        let failed = Toast.Says(.failed, words: "Lost harbor for 2 minutes.", detail: "1 of 3 downloaded.", action: "Try Again")
+        let failed = Toast.Says(.failed, words: "Lost harbor for 2 minutes.", detail: "1 of 3 downloaded.", action: "Try again")
         row("toast · under way · done with its action", [floated("working", working), floated("done", downloaded)], spacing: 0)
         row("done · failed", [floated("deleted", Toast.Says(.done, words: "Deleted 12 items", detail: "from docs")), floated("failed", failed)], spacing: 0)
-        let long = Toast.Says(.failed, words: "The workspace’s disk has no room for this drop.", detail: "Nothing was uploaded.", action: "Try Again")
-        let longest = Toast.Says(.failed, words: "notes.txt is in iCloud but not on this Mac yet, so nothing was added; download it, then drop again.", action: "Try Again")
+        let long = Toast.Says(.failed, words: "The workspace’s disk has no room for this drop.", detail: "Nothing was uploaded.", action: "Try again")
+        let longest = Toast.Says(.failed, words: "notes.txt is in iCloud but not on this Mac yet, so nothing was added; download it, then drop again.", action: "Try again")
         row("a sentence on two rows · the longest said today, whole", [floated("long", long), floated("longest", longest)], spacing: 0)
         let stack = ToastStack(look: look)
         stack.show([downloaded, failed, long, Toast.Says(.working(0.38), words: "Copying 2 of 5 to docs", detail: "8 MB of 22 MB", action: "Stop"), working].enumerated().map { ToastStack.Item(id: $0.offset, says: $0.element) })
@@ -698,9 +696,9 @@ final class Kit {
     private func empties() {
         let anatomy = EmptyState(
             icon: .box, title: "No workspaces in harbor yet", body: "A workspace is your own copy of harbor on the runner.",
-            actions: [button("New Workspace", .primary, size: .small)], look: look, titleFont: title
+            actions: [button("New workspace", .primary, size: .small)], look: look, titleFont: title
         )
-        let check = button("Check Again", .secondary)
+        let check = button("Check again", .secondary)
         check.shortcut("r", modifiers: .command, mono: mono)
         let missing = EmptyState(
             icon: .layers, title: "demo isn’t ready yet", body: "demo has no template yet. An admin builds demo’s template on the runner first; then you can create workspaces here.",
@@ -785,7 +783,7 @@ final class Kit {
         sheet.layoutSubtreeIfNeeded()
         let size = stack.fittingSize
         let window = KitWindow(contentRect: NSRect(x: 60, y: 60, width: max(size.width, 200), height: max(size.height, 100)), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: look.palette.isDark ? .darkAqua : .aqua)
+        window.appearance = NSAppearance(named: look.isDark ? .darkAqua : .aqua)
         window.backgroundColor = NSColor(Tint(look.canvas))
         window.autorecalculatesKeyViewLoop = true
         window.contentView = sheet

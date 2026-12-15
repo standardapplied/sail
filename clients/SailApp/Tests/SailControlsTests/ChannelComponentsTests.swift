@@ -56,7 +56,7 @@ import Testing
         #expect(Self.drawn(unread).weight == .semibold && Self.drawn(unread).ink == NSColor(Look.light.text), "unread")
     }
 
-    /// A channel is led by its `#` and This Mac by its laptop, each a bare tile at the row's own
+    /// A channel is led by its `#`, a bare tile at the row's own
     /// start (a place keeps no disclosure slot), the name a row's gap after it; a channel's paused
     /// agents are its quiet paused glyph at the row's end, "Agents paused" its word on hover, to
     /// VoiceOver as its value and with the row's name as the row's, and nothing is said of one whose
@@ -75,16 +75,17 @@ import Testing
         #expect(quiet.note == nil && quiet.glyph == nil)
         let (_, _, _, unconfirmed) = try Self.listed(ChannelRow(name: "design", pending: true, unconfirmed: true))
         #expect(unconfirmed.note?.stringValue == "Not confirmed" && unconfirmed.glyph == nil)
-        let (_, _, _, mac) = try Self.listed(.thisMac())
-        #expect(mac.tile?.bare == true && mac.tile?.icon == .laptop && mac.label.stringValue == "This Mac")
     }
 
-    /// The Inbox is led by its icon as This Mac is by its laptop; with open items its name is strong in full ink and their count is
-    /// said at its end, and VoiceOver hears it; with none, it is quiet as a read channel and says no count.
+    /// The Inbox's navigation row is led by its icon, a bare tile, a nav row tall; with open items its name is strong in full ink
+    /// and their count is said at its end, and VoiceOver hears it; with none, it is quiet as a read channel and says no count.
     @Test func theInboxCountsItsOpenItemsAndSaysNoneAtNone() throws {
         func listed(_ open: Int) throws -> (SailList, SidebarRowCell) {
             let list = SailList(rowStyle: .sidebar, look: .light, mono: try ControlsTests.mono())
-            list.entries = [.item(SidebarRowCell.inbox(id: "inbox", open: open, look: .light, mono: try ControlsTests.mono()))]
+            let row = ChannelRow(name: InboxWords.inbox, unread: open > 0)
+            let item = SidebarRowCell.place(id: "inbox", row, icon: InboxWords.icon, count: open, counted: InboxWords.open, look: .light, mono: try ControlsTests.mono())
+            #expect(item.height == ShellMeasure.navRow)
+            list.entries = [.item(item)]
             list.frame = NSRect(x: 0, y: 0, width: 236, height: Double(list.rect(ofRow: 0).maxY))
             let view = try #require(list.rowView(atRow: 0, makeIfNecessary: true))
             view.layoutSubtreeIfNeeded()
@@ -161,7 +162,7 @@ import Testing
         let members = MembersButton(Self.members, look: .light, mono: try ControlsTests.mono())
         #expect(!members.adds && MembersButton.items(Self.members, adds: false) == MembersButton.items(Self.members))
         let items = MembersButton.items(Self.members, adds: true)
-        #expect(items.map(\.row.title) == ["Ada", "Grace", "Claude, for Ada", "Add People"] && items.map(\.divided) == [false, false, false, true])
+        #expect(items.map(\.row.title) == ["Ada", "Grace", "Claude, for Ada", "Add people"] && items.map(\.divided) == [false, false, false, true])
         #expect(items.last?.row.lead == .icon(.plus) && items.last?.head == nil && items.last == MembersButton.addPeople)
     }
 
@@ -177,7 +178,7 @@ import Testing
         #expect(told == 0)
         members.chose(3)
         #expect(told == 1)
-        let joined = ChannelMembers(people: [.init(name: "Ada", you: true), .init(name: "Grace"), .init(name: "Add People")], agents: ["Claude, for Ada"])
+        let joined = ChannelMembers(people: [.init(name: "Ada", you: true), .init(name: "Grace"), .init(name: "Add people")], agents: ["Claude, for Ada"])
         members.picker.list.relist(MembersButton.items(joined, adds: true))
         members.chose(3)
         members.chose(2)
@@ -217,7 +218,7 @@ import Testing
         let long = String(repeating: "Channel members must not exceed 1000 active members. ", count: 4)
         let facts = [
             AddPeopleFacts(people: people), AddPeopleFacts(people: people, filter: "zz"), AddPeopleFacts(people: .read([])),
-            AddPeopleFacts(people: .failed("Sail could not reach the control plane: gone", again: "Try Again")),
+            AddPeopleFacts(people: .failed("Sail could not reach the control plane: gone", again: "Try again")),
             AddPeopleFacts(people: people, chosen: "p1", stage: .refused(long)), AddPeopleFacts(people: people, chosen: "p1", stage: .unconfirmed),
         ]
         for fact in facts {
@@ -278,8 +279,8 @@ import Testing
         #expect(sheet.note == nil && sheet.field?.error == "Channel name 'app' is already taken." && sheet.said == Sheet.Said(error: "Channel name 'app' is already taken."))
     }
 
-    static func header(_ name: String = "app", width: Double = 640, connection: ChannelConnection = .live, direction: NSUserInterfaceLayoutDirection = .leftToRight, made: @escaping @MainActor () -> Void = {}) throws -> ChannelHeader {
-        let header = ChannelHeader(name: name, members: members, connection: connection, look: .light, mono: try ControlsTests.mono(), onNewThread: made)
+    static func header(_ name: String = "app", width: Double = 640, connection: ChannelConnection = .live, direction: NSUserInterfaceLayoutDirection = .leftToRight) throws -> ChannelHeader {
+        let header = ChannelHeader(name: name, members: members, connection: connection, look: .light, mono: try ControlsTests.mono())
         header.userInterfaceLayoutDirection = direction
         header.frame = NSRect(x: 0, y: 0, width: width, height: ChannelHeaderMeasure.height)
         header.layoutSubtreeIfNeeded()
@@ -310,8 +311,8 @@ import Testing
         #expect(header.arrangement.room.width == ChannelHeader.connectionRoom && ChannelHeader.connectionRoom > 0)
     }
 
-    /// At its end New Thread, the trailing inset from the edge, the members button a gap before it;
-    /// narrow, the name is cut and said whole on hover while the count and New Thread stay whole;
+    /// At its end the members button, the trailing inset from the edge (New Thread is the side panel's);
+    /// narrow, the name is cut and said whole on hover while the count stays whole;
     /// right to left, all of it mirrored.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func aNarrowHeaderCutsTheNameAndKeepsItsControls(_ direction: NSUserInterfaceLayoutDirection) throws {
@@ -321,37 +322,36 @@ import Testing
         }
         let wide = try Self.header(width: 640, direction: direction)
         #expect(wide.title.stringValue == "app" && near(wide.title.frame.width, wide.title.cell?.cellSize.width.rounded(.up) ?? 0), "\(direction): \(wide.title.frame)")
-        let made = box(wide.newThread), counted = box(wide.members.button)
-        #expect(near(rightToLeft ? made.minX : made.maxX, rightToLeft ? ChannelHeaderMeasure.trailing : 640 - ChannelHeaderMeasure.trailing), "\(direction): New Thread at \(made)")
-        #expect(near(rightToLeft ? counted.minX - made.maxX : made.minX - counted.maxX, ChannelHeaderMeasure.gap), "\(direction): members at \(counted)")
-        #expect(near(made.height, ChannelHeaderMeasure.control.height) && near(made.midY, ChannelHeaderMeasure.height / 2))
+        let counted = box(wide.members.button)
+        #expect(near(rightToLeft ? counted.minX : counted.maxX, rightToLeft ? ChannelHeaderMeasure.trailing : 640 - ChannelHeaderMeasure.trailing), "\(direction): members at \(counted)")
+        #expect(near(counted.height, ChannelHeaderMeasure.control.height) && near(counted.midY, ChannelHeaderMeasure.height / 2))
         #expect(near(rightToLeft ? wide.sign.frame.maxX : wide.sign.frame.minX, rightToLeft ? 640 - ChannelHeaderMeasure.leading : ChannelHeaderMeasure.leading), "\(direction): the sign at \(wide.sign.frame)")
         let long = String(repeating: "billing-and-invoicing-", count: 6)
-        let narrow = try Self.header(long, width: 360, direction: direction)
+        let narrowest = try stride(from: 640.0, through: 260, by: -1).first { try Self.header(long, width: $0, direction: direction).arrangement.room.width == 0 }
+        let width = try #require(narrowest, "\(direction): the connection's room is kept down to 260 pt")
+        let narrow = try Self.header(long, width: width, direction: direction)
         let room = narrow.arrangement.room
         #expect(narrow.title.tip == long && Double(narrow.title.frame.width) < Double(narrow.title.cell?.cellSize.width ?? 0), "\(direction): the name is whole in \(narrow.title.frame)")
         let members = box(narrow.members.button)
-        #expect(narrow.arrangement.fit == .kept && room.width == 0, "\(direction): live at 360 pt, the name takes the room")
+        #expect(narrow.arrangement.fit == .kept && room.width == 0, "\(direction): live at \(width) pt, the name takes the room")
         #expect(rightToLeft ? narrow.title.frame.minX >= members.maxX + ChannelHeaderMeasure.gap - 0.5 : narrow.title.frame.maxX <= members.minX - ChannelHeaderMeasure.gap + 0.5, "\(direction): the name runs into the members")
-        for button in [narrow.members.button, narrow.newThread] {
-            #expect(near(box(button).width, button.intrinsicContentSize.width), "\(direction): \(button.title) is cut")
-        }
+        #expect(near(members.width, narrow.members.button.intrinsicContentSize.width), "\(direction): the members button is cut")
     }
 
     /// From the threads column's least width up, in both directions and whatever the connection
-    /// says, nothing in the bar overlaps or leaves it, the name keeps its least, and the members and
-    /// New Thread stand where they stand live; where the room for the widest word is kept, the name
+    /// says, nothing in the bar overlaps or leaves it, the name keeps its least, and the members
+    /// stand where they stand live; where the room for the widest word is kept, the name
     /// does too.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func nothingInANarrowHeaderOverlaps(_ direction: NSUserInterfaceLayoutDirection) throws {
         let long = String(repeating: "billing-and-invoicing-", count: 6)
         for width in stride(from: 260.0, through: 700, by: 4) {
             let header = try Self.header(long, width: width, direction: direction)
-            let live = (header.title.frame, header.members.button.frame, header.newThread.frame), kept = header.arrangement.room.width == ChannelHeader.connectionRoom
+            let live = (header.title.frame, header.members.button.frame), kept = header.arrangement.room.width == ChannelHeader.connectionRoom
             for connection in ChannelConnection.allCases {
                 header.connection = connection
                 header.layoutSubtreeIfNeeded()
-                let parts: [(String, NSView)] = [("sign", header.sign), ("name", header.title), ("word", header.word), ("mark", header.spinner), ("members", header.members.button), ("New Thread", header.newThread)]
+                let parts: [(String, NSView)] = [("sign", header.sign), ("name", header.title), ("word", header.word), ("mark", header.spinner), ("members", header.members.button)]
                 let shown = parts.filter { !$0.1.isHidden }
                 for (index, (name, view)) in shown.enumerated() {
                     #expect(header.bounds.contains(view.frame), "\(width) pt \(direction) \(connection): \(name) \(view.frame) leaves the bar")
@@ -360,7 +360,7 @@ import Testing
                     }
                 }
                 #expect(Double(header.title.frame.width) >= ChannelHeaderMeasure.nameLeast - 0.5, "\(width) pt \(direction) \(connection): the name is \(header.title.frame.width) pt")
-                #expect(header.members.button.frame == live.1 && header.newThread.frame == live.2, "\(width) pt \(direction) \(connection): the controls moved")
+                #expect(header.members.button.frame == live.1, "\(width) pt \(direction) \(connection): the controls moved")
                 if kept { #expect(header.title.frame == live.0, "\(width) pt \(direction) \(connection): the name moved in the kept room") }
             }
         }
@@ -368,7 +368,7 @@ import Testing
 
     /// Narrow, the connection is said in what is left beside the name's least: Signed out in words,
     /// Reconnecting by its mark alone with its word on hover, and with no room at all, on hover
-    /// over the name. At the threads column's least width every word is said on hover.
+    /// over the name, where every word is said on hover.
     @Test func aNarrowHeaderSaysTheConnectionInWhatIsLeft() throws {
         let fits = { (width: Double, connection: ChannelConnection) throws -> ChannelHeader in
             let header = try Self.header("app", width: width, connection: connection)
@@ -381,22 +381,11 @@ import Testing
         #expect(!signedOut.word.isHidden && signedOut.title.tip == "app" && signedOut.title.tooltip?.onlyWhenCut == true)
         #expect(reconnecting.word.isHidden && !reconnecting.spinner.isHidden && reconnecting.spinner.tip == "Reconnecting")
         for connection in [ChannelConnection.reconnecting, .signedOut, .needsUpdate] {
-            let least = try fits(260, connection)
-            #expect(least.arrangement.fit == .onHover && least.word.isHidden && least.spinner.isHidden, "\(connection) at 260 pt")
+            let none = try stride(from: 640.0, through: 120, by: -1).first { try fits($0, connection).arrangement.fit == .onHover }
+            let least = try fits(try #require(none, "\(connection) is never said on hover"), connection)
+            #expect(least.arrangement.fit == .onHover && least.word.isHidden && least.spinner.isHidden, "\(connection) at \(least.frame.width) pt")
             #expect(least.title.tip == "app · " + (connection.said ?? "") && least.title.tooltip?.onlyWhenCut == false)
         }
         #expect(try fits(640, .reconnecting).arrangement.fit == .kept && fits(640, .reconnecting).spinner.tip == nil)
-    }
-
-    /// New Thread's press is the header's; disabled, it is pressed no more.
-    @Test func newThreadsPressIsTheHeaders() throws {
-        var made = 0
-        let header = try Self.header { made += 1 }
-        #expect(header.newThread.title == "New Thread" && header.newThread.kind == .primary && header.newThread.size == .small)
-        header.newThread.performClick(nil)
-        #expect(made == 1)
-        header.newThread.isEnabled = false
-        header.newThread.performClick(nil)
-        #expect(made == 1, "a disabled New Thread made a thread")
     }
 }

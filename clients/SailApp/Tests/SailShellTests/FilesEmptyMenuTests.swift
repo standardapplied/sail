@@ -6,8 +6,7 @@ import SailLook
 import Testing
 
 /// A right-click in the files tree where no row stands, below the last one too, offers what the
-/// root's own row would: New File and New Folder made at the root, Reveal in Terminal, and Show in
-/// Finder for a workspace on this Mac.
+/// root's own row would: New File and New Folder made at the root, and Reveal in Terminal.
 @MainActor @Suite struct FilesEmptyMenuTests {
     init() {
         ExitWatch.install()
@@ -29,28 +28,12 @@ import Testing
         try #require(panel.list.bounds.contains(below) && panel.list.row(at: below) == -1, "the list ends at its last row: \(panel.list.bounds)")
         let menu = try #require(try Self.menu(at: below, in: panel), "a right-click below the rows offered nothing")
         let titles = menu.items.filter { !$0.isSeparatorItem }.map(\.title)
-        #expect(titles == ["New File", "New Folder", "Reveal in Terminal"] && !titles.contains(FilesPanel.showInFinder), "a workspace on the runner: \(titles)")
+        #expect(titles == ["New file", "New folder", "Reveal in terminal"] && !titles.contains(FilesPanel.showInFinder), "a workspace on the runner: \(titles)")
         for (index, kind) in [(0, Naming.Kind.file), (1, .folder)] {
             menu.performActionForItem(at: index)
             #expect(panel.naming?.kind == kind && panel.naming?.folder == panel.tree.root, "\(menu.items[index].title) makes in \(String(describing: panel.naming))")
             panel.endNaming()
         }
-    }
-
-    @Test func aRightClickWhereNoRowStandsInAFolderOfThisMacsOffersShowInFinder() throws {
-        let local = LocalWorkspace(path: "/tmp/ws", name: "ws", shownPath: "~/ws", isHome: false, presence: .found)
-        let panel = FilesPanel(
-            local: local, home: "/tmp", look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts)
-        )
-        panel.frame = NSRect(x: 0, y: 0, width: FilesPanel.width.standard, height: 600)
-        panel.layoutSubtreeIfNeeded()
-        var shown: [String] = []
-        panel.onShowInFinder = { shown = $0 }
-        let menu = try #require(try Self.menu(at: NSPoint(x: 20, y: 100), in: panel), "a right-click in the empty tree offered nothing")
-        let titles = menu.items.filter { !$0.isSeparatorItem }.map { $0.title }
-        #expect(titles == ["New File", "New Folder", "Reveal in Terminal", "Show in Finder"], "\(titles)")
-        menu.performActionForItem(at: menu.items.count - 1)
-        #expect(shown == [panel.tree.root.shown], "Show in Finder showed \(shown)")
     }
 
     /// A right-click on a row is the row's: the list offers nothing of its own there, and the row

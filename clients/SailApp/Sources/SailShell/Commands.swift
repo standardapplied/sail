@@ -1,7 +1,5 @@
 import AppKit
 import SailControls
-import SailTerminalView
-import SailWorkbench
 
 /// A command of the menu bar that a context menu offers too, defined once (P1): both places make
 /// their item from it, with the same action and target, so both are validated alike. A context
@@ -14,46 +12,33 @@ struct Command {
     let key: String
     var modifiers: NSEvent.ModifierFlags = .command
 
+    /// The menu bar's item, keyed and in its title case; else a context menu's, with no key and in sentence case, as every
+    /// word inside the window is.
     func item(target: AnyObject?, keyed: Bool = true) -> NSMenuItem {
-        SystemMenu.item(title, key: keyed ? key : "", modifiers: keyed ? modifiers : [], action: action, target: target)
+        SystemMenu.item(keyed ? title : title.prefix(1) + title.dropFirst().lowercased(), key: keyed ? key : "", modifiers: keyed ? modifiers : [], action: action, target: target)
     }
 
     static let copy = Command(title: "Copy", action: #selector(NSText.copy(_:)), key: "c")
     static let paste = Command(title: "Paste", action: #selector(NSText.paste(_:)), key: "v")
     static let selectAll = Command(title: "Select All", action: #selector(NSText.selectAll(_:)), key: "a")
-    static let newTab = Command(title: "New Tab", action: #selector(WorkbenchView.newTab(_:)), key: "t")
-    static let splitRight = Command(title: "Split Right", action: #selector(WorkbenchView.splitRight(_:)), key: "d")
-    static let splitDown = Command(title: "Split Down", action: #selector(WorkbenchView.splitDown(_:)), key: "D", modifiers: [.command, .shift])
-    static let zoomSplit = Command(title: "Zoom Split", action: #selector(WorkbenchView.zoomSplit(_:)), key: "\r", modifiers: [.command, .shift])
-    static let close = Command(title: "Close", action: #selector(WorkbenchView.closePane(_:)), key: "w")
-    static let closeTab = Command(title: "Close Tab", action: #selector(WorkbenchView.closeTab(_:)), key: "w", modifiers: [.command, .option])
-    static let closeOtherTabs = Command(title: "Close Other Tabs", action: #selector(WorkbenchView.closeOtherTabs(_:)), key: "")
-    static let renameTab = Command(title: "Rename Tab", action: #selector(WorkbenchView.renameTab(_:)), key: "")
+    static let newTerminal = Command(title: "New Terminal", action: #selector(ShellApp.newTerminal(_:)), key: "t")
+    static let closeTerminal = Command(title: "Close Terminal", action: #selector(ShellApp.closeTerminal(_:)), key: "w")
 }
 
-extension WorkbenchView {
-    /// A pane's context menu: the edit commands, then the pane's. A command the workbench would not
-    /// do now is left out, not dimmed; Copy and Paste stay, dimmed when they do not apply, the
-    /// exception Apple's guidelines make ("Hide unavailable menu items, don't dim them").
-    func paneMenu() -> NSMenu {
-        menu([
+extension TerminalsView {
+    /// A terminal's context menu: the edit commands, then Close for that terminal. Copy and Paste stay, dimmed when they do not
+    /// apply, the exception Apple's guidelines make ("Hide unavailable menu items, don't dim them").
+    func menu(for session: String) -> NSMenu {
+        let close = SystemMenu.item(TerminalsWords.close, action: #selector(closeFromMenu(_:)), target: self)
+        close.representedObject = session
+        return SystemMenu.menu(groups: [
             [Command.copy.item(target: nil, keyed: false), Command.paste.item(target: nil, keyed: false), Command.selectAll.item(target: nil, keyed: false)],
-            [Command.splitRight, Command.splitDown, Command.zoomSplit].map { $0.item(target: self, keyed: false) },
-            [Command.close.item(target: self, keyed: false)],
+            [close],
         ])
     }
 
-    /// A tab's context menu: each item the menu bar's command, acting on that tab without
-    /// selecting it (its id rides on the item), as Safari's and Finder's tab menus do.
-    func tabMenu(for tab: TabID) -> NSMenu {
-        let rename = Command.renameTab.item(target: self, keyed: false)
-        rename.title = "Rename"
-        let items = [[rename], [Command.closeTab, Command.closeOtherTabs].map { $0.item(target: self, keyed: false) }]
-        items.joined().forEach { $0.representedObject = tab }
-        return menu(items + [[Command.newTab.item(target: self, keyed: false)]])
-    }
-
-    private func menu(_ groups: [[NSMenuItem]]) -> NSMenu {
-        SystemMenu.menu(groups: groups.map { $0.filter { $0.target == nil || validateMenuItem($0) } })
+    @objc private func closeFromMenu(_ sender: NSMenuItem) {
+        guard let session = sender.representedObject as? String else { return }
+        close(session)
     }
 }

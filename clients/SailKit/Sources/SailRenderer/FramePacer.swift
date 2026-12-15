@@ -12,7 +12,7 @@ public protocol FrameClock: AnyObject {
 
 /// A view's display link, made by `make` for the target and selector it is given: on the Mac the
 /// view's own (`NSView.displayLink(target:selector:)`), which follows the display the view is on
-/// and calls nothing while the view is hidden; on iOS the screen's (`CADisplayLink`). It is made,
+/// and calls nothing while the view is hidden. It is made,
 /// paused, resumed and ended on the main thread only: Ghostty's app froze when a display link was
 /// changed from another thread during display sleep and hot-plug.
 @MainActor

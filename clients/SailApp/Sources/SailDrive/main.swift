@@ -67,15 +67,14 @@ let local = environment["SAIL_DRIVE_LOCAL"] == "on"
 let signed = environment["SAIL_SIGNING"] == "on"
 let gatesTiming = environment["SAIL_DRIVE_TIMING"] != "report"
 /// An unsigned build cannot keep a sign-in in the data-protection keychain
-/// (errSecMissingEntitlement), and a build Mac holds no signing identity; there the goldens run,
-/// whose control plane is the goldens, keeps its sign-in in memory for the launch, so the parts of
-/// the script after its sign-in run. The first and second runs keep the Keychain, whose refusal of
-/// an unsigned build they check.
+/// (errSecMissingEntitlement), and a build Mac holds no signing identity; there a run on the
+/// goldens, whose control plane is the goldens, keeps its sign-in in memory for the launch, so the
+/// parts of the script after its sign-in run, and a later launch signs in again.
 let vault: any TokenVault = local && goldens && !signed ? MemoryVault() : KeychainVault()
 ShellApp.run(passkeys: { _ in passkey }, connect: { plane in
     goldens ? GoldenDesk.shared as any Transport : URLSessionTransport(base: plane.url)
 }, longPoll: { plane in
-    goldens ? GoldenDesk.chats as any Transport : URLSessionTransport.longPoll(base: plane.url)
+    goldens ? GoldenDesk.shared as any Transport : URLSessionTransport.longPoll(base: plane.url)
 }, vault: vault) { shell in
     SailList.stopsOnMisuse = true
     Hover.driven = { _ in nil }

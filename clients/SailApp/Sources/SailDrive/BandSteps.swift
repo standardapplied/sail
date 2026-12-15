@@ -58,9 +58,9 @@ extension Driver {
             return (says, "the list stands at \(shell.jumpField.picker.popover.frame), the line at \(band.line.window.map { $0.convertToScreen(band.line.convert(band.line.bounds, to: nil)) } ?? .zero)")
         }
         if let name = step.railClick {
-            guard let item = Rail.Item(rawValue: name), let button = shell.rail.button(item) else { return (false, "no rail item \(name)") }
-            let clicked = await click(button)
-            return (clicked, "clicked the rail's \(name); the rail shows \(shell.rail.selected?.rawValue ?? "nothing")")
+            guard let item = Rail.Item(rawValue: name) else { return (false, "no rail item \(name)") }
+            let clicked = await click(shell.rail.button(item))
+            return (clicked, "clicked the rail's \(name); the window shows \(placeSaid)")
         }
         if let away = step.windowAway {
             switch away {
@@ -87,13 +87,7 @@ extension Driver {
             return (says, "Channels is \(channels.offScreen ? "off" : "on") screen, its times \(channels.ages == nil ? "stopped" : "said"), its board \(shell.sessions?.board == nil ? "let go" : "held")")
         }
         if let shown = step.sidebarShown {
-            let beside = { () -> Bool in
-                switch self.shell.section {
-                case .channels?: !self.shell.channels.tucked && !self.shell.channels.sidebar.isHidden
-                case .workspaces?: self.shell.workspaces.panelBeside
-                default: false
-                }
-            }
+            let beside = { self.shell.section == .work && !self.shell.channels.isHidden && !self.shell.channels.tucked && !self.shell.channels.sidebar.isHidden }
             let says = await waitUntil(step.seconds ?? 5) { beside() == shown }
             return (says, "the left panel \(beside() ? "shows" : "does not show") beside the content; the toggle says \(band.sidebar.title)")
         }

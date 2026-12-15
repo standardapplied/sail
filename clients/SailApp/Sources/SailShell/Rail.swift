@@ -1,153 +1,100 @@
 import AppKit
+import SailAPI
 import SailControls
 import SailLook
-import SailTerminalView
 
-/// The labelled rail, 72 pt wide on the window's chrome under the band: each place's icon on its
-/// tile with its word under it, Channels and the person's Inbox on top where the app shows them
-/// (``ShellApp/channelsKey``), Workspaces, Sessions under them, the account at the bottom. The
-/// chosen place's tile is the look's chosen fill at a control's corner, its icon and word in full
-/// ink, the word semibold; one under the pointer stands on the lighter hover fill. The Inbox says
-/// how many items are open in a small tile turned over to ink at its tile's top trailing corner. Its
-/// trailing edge is the sheet's leading hairline (``CardEdge``), drawn by the sheet.
+/// The Company Rail (DESIGN-SYSTEM.md section 4), 52 pt wide at the window's leading side under the band, on the panel's ground,
+/// a full-height hairline down its trailing edge. At its top the company's tile (``Company``): 30 pt at a control's corner in the
+/// primary ink, its monogram turned over to the ground, a 2 pt ink bar at the rail's leading edge beside it, the
+/// one company there is; none while no one is signed in. At its foot, icon-only, each saying what it is on hover: Configure (its
+/// foundations' menu), Theme (Light, Dark, System, the chosen one ticked) and the account's 28 pt avatar (the user menu). No
+/// labels, no places: the places are the side panel's. Laid by arithmetic, mirrored right to left.
 @MainActor
 public final class Rail: NSView {
-    public static let width = 72.0
-    /// A place's tile, its icon's side in it, and how far the tiles start under the band and the
-    /// account sits over the window's foot.
-    static let tile = Look.Size.controlLarge, top = Look.Space.s, bottom = Look.Space.m
-    /// A place's height: its tile, a gap, its word; and the room between two places.
-    static let item = tile + Look.Space.xs + TextStyle.micro.lineHeight, gap = Look.Space.s
-    /// The chosen place's tile, and the chrome it keeps from each side of the rail.
-    static let wash = tile, air = (width - tile) / 2
-    /// The inbox's count: its tile's height, and how far its middle stands in from its place's
-    /// tile's trailing edge.
-    static let badge = Look.Space.l, badgeIn = Look.Space.xs
+    public static let width = ShellMeasure.rail
+    /// How far the company's tile stands under the band, and the foot's buttons over the window's foot and apart.
+    static let top = Look.Space.s, bottom = Look.Space.m, gap = Look.Space.xs
 
-    public enum Item: String, CaseIterable, Sendable {
-        case channels, inbox, workspaces, sessions, account
-
-        /// The items the rail shows, top to bottom: Channels and the Inbox only where the app shows
-        /// them.
-        package static func shown(channels: Bool) -> [Self] {
-            allCases.filter { channels || ($0 != .channels && $0 != .inbox) }
-        }
+    /// What the rail offers, each a button.
+    package enum Item: String, CaseIterable, Sendable {
+        case company, configure, theme, account
 
         var title: String {
             switch self {
-            case .channels: "Channels"
-            case .inbox: InboxWords.inbox
-            case .workspaces: "Workspaces"
-            case .sessions: "Sessions"
+            case .company: "Company"
+            case .configure: "Configure"
+            case .theme: "Theme"
             case .account: "Account"
             }
         }
-
-        /// The section it shows: the Inbox is Channels', in place of a channel.
-        package var section: Self {
-            self == .inbox ? .channels : self
-        }
-
-        /// Its word under its tile; the account has none, its menu says who it is.
-        var labelled: Bool {
-            self != .account
-        }
-
-        /// Its SF Symbol; the Inbox and Sessions have none, their icons the design's own
-        /// (``LineIcon/inbox``, ``LineIcon/chatOverTerminal``).
-        var symbol: String? {
-            switch self {
-            case .channels: "number"
-            case .workspaces: "shippingbox"
-            case .inbox, .sessions: nil
-            case .account: "person.crop.circle"
-            }
-        }
-
-        /// The design's own icon where it has no symbol.
-        var drawn: LineIcon? {
-            switch self {
-            case .inbox: InboxWords.icon
-            case .sessions: .chatOverTerminal
-            default: nil
-            }
-        }
     }
 
-    /// A symbol's size, and the side of a drawn icon that reads as large and as heavy as the
-    /// symbols beside it.
-    static let points = 20.0, drawn = 22.0
+    /// The company's tile pressed: what it shows comes to the front.
+    var onCompany: @MainActor () -> Void = {}
+    /// Configure, Theme or the account pressed, with the button its menu hangs from.
+    var onConfigure: @MainActor (NSView) -> Void = { _ in }
+    var onTheme: @MainActor (NSView) -> Void = { _ in }
+    var onAccount: @MainActor (NSView) -> Void = { _ in }
 
-    public private(set) var selected: Item?
-    /// The items it shows, top to bottom.
-    public let items: [Item]
-    var onSelect: @MainActor (Item) -> Void = { _ in }
-
-    /// The look it is drawn in; a new one repaints it.
     var look: Look {
-        didSet { show(selected) }
+        didSet { relook() }
     }
 
-    /// How many items of the person's inbox are open, said on the Inbox, and to VoiceOver as its value; nil or none, nothing.
-    package var inboxOpen: Int? {
+    /// The company signed in to, its tile shown; nil, none.
+    package var company: Company? {
         didSet {
-            guard inboxOpen != oldValue else { return }
-            buttons[.inbox]?.badge = inboxOpen.flatMap { $0 > 0 ? String($0) : nil }
-            buttons[.inbox]?.setAccessibilityValue(inboxOpen.flatMap { $0 > 0 ? InboxWords.open($0) : nil })
+            guard company != oldValue else { return }
+            tile.monogram = company?.monogram ?? ""
+            tile.isHidden = company == nil
+            tile.tip = company?.name
+            tile.tooltip?.beside = true
+            tile.setAccessibilityLabel(company?.name)
+            configure.isHidden = company == nil
+            needsLayout = true
+            needsDisplay = true
         }
     }
 
-    private var buttons: [Item: RailButton] = [:]
-    /// The tile under each item, shown under the chosen one and the one under the pointer: a plain
-    /// view sized ``wash`` square by its constraints, so its size does not depend on how a button
-    /// draws its own frame.
-    private var washes: [Item: NSView] = [:]
+    /// Who the avatar is: their initial on a disc, or a person's outline while no one is signed in.
+    package var avatar: UserMenuContent.Disc? = .person {
+        didSet { if avatar != oldValue { account.disc = avatar } }
+    }
 
-    package init(look: Look, items: [Item] = Item.shown(channels: false)) {
+    /// The account's menu is open: its avatar drawn pressed.
+    package var menuOpen = false {
+        didSet { account.held = menuOpen }
+    }
+
+    package let tile: CompanyTile
+    package let configure: SailButton
+    package let theme: SailButton
+    package let account: AvatarButton
+
+    package init(look: Look) {
         self.look = look
-        self.items = items
+        tile = CompanyTile(look: look)
+        configure = SailButton(icon: .sliders, label: Item.configure.title, kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        theme = SailButton(icon: .theme, label: Item.theme.title, kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        account = AvatarButton(look: look)
         super.init(frame: .zero)
         wantsLayer = true
-        var above: RailButton?
-        for item in items {
-            let button = RailButton(word: item.labelled ? item.title : nil, look: look, target: self, action: #selector(pick(_:)))
-            button.image = Self.image(item, colour: look.textSecondary)
-            button.isBordered = false
-            button.onPointer = { [weak self] in self.map { $0.show($0.selected) } }
-            button.tip = item.title
-            button.tooltip?.beside = true
-            button.setAccessibilityLabel(item.title)
-            if item == .account {
-                button.setAccessibilityRole(.menuButton)
-                button.setAccessibilityHelp("Opens a menu of who is signed in, the control plane and Appearance.")
-            }
+        tile.isHidden = true
+        configure.isHidden = true
+        account.tip = Item.account.title
+        for (button, item) in [(tile, Item.company), (configure, .configure), (theme, .theme), (account, .account)] as [(NSButton, Item)] {
+            button.target = self
+            button.action = #selector(press(_:))
             button.identifier = NSUserInterfaceItemIdentifier(item.rawValue)
-            button.translatesAutoresizingMaskIntoConstraints = false
-            let wash = NSView()
-            wash.wantsLayer = true
-            wash.layer?.cornerRadius = Look.Corner.control
-            wash.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(wash, positioned: .below, relativeTo: nil)
-            washes[item] = wash
+            button.tooltip?.beside = true
             addSubview(button)
-            buttons[item] = button
-            let placed = if item == .account {
-                button.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.bottom)
-            } else {
-                button.topAnchor.constraint(equalTo: above?.bottomAnchor ?? topAnchor, constant: above == nil ? Self.top : Self.gap)
-            }
-            if item != .account { above = button }
-            let across = item.labelled
-                ? [button.leadingAnchor.constraint(equalTo: leadingAnchor), button.trailingAnchor.constraint(equalTo: trailingAnchor)]
-                : [button.centerXAnchor.constraint(equalTo: centerXAnchor), button.widthAnchor.constraint(equalToConstant: Self.tile)]
-            NSLayoutConstraint.activate(across + [
-                button.heightAnchor.constraint(equalToConstant: item.labelled ? Self.item : Self.tile), placed,
-                wash.centerXAnchor.constraint(equalTo: button.centerXAnchor), wash.topAnchor.constraint(equalTo: button.topAnchor),
-                wash.widthAnchor.constraint(equalToConstant: Self.wash), wash.heightAnchor.constraint(equalToConstant: Self.wash),
-            ])
         }
+        account.setAccessibilityLabel(Item.account.title)
+        account.setAccessibilityRole(.menuButton)
+        account.setAccessibilityHelp("Opens a menu of who is signed in, the control plane, Account, Change server and Sign out.")
+        configure.setAccessibilityRole(.menuButton)
+        theme.setAccessibilityRole(.menuButton)
         widthAnchor.constraint(equalToConstant: Self.width).isActive = true
-        show(nil)
+        relook()
     }
 
     @available(*, unavailable)
@@ -155,123 +102,158 @@ public final class Rail: NSView {
         nil
     }
 
-    /// Its buttons take its direction: the Inbox's count stands at its tile's top trailing corner.
+    override public var isFlipped: Bool {
+        true
+    }
+
     override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
-        didSet { buttons.values.forEach { $0.userInterfaceLayoutDirection = userInterfaceLayoutDirection } }
+        didSet { needsLayout = true }
     }
 
     /// Whether the press being acted on is the pointer's: a click, not the keys or VoiceOver.
     var pressedByPointer: Bool {
-        buttons.values.contains(where: \.clicked)
+        account.clicked
     }
 
-    /// The user button while its menu is open: outlined in the look's `railOpen`, its icon in ink.
-    package var menuOpen = false {
-        didSet { if menuOpen != oldValue { show(selected) } }
-    }
-
-    /// The square under `item`'s icon: the chosen tile when chosen, the hover fill under the
-    /// pointer, its outline while its menu is open.
-    func wash(_ item: Item) -> NSView? {
-        washes[item]
-    }
-
-    package func show(_ item: Item?) {
-        selected = item
-        layer?.backgroundColor = NSColor.clear.cgColor
-        for (each, button) in buttons {
-            let chosen = each == item, hover = chosen ? nil : button.wash(look)
-            washes[each]?.layer?.backgroundColor = (chosen ? look.fillChosen : hover).map { NSColor($0).cgColor } ?? NSColor.clear.cgColor
-            let open = menuOpen && each == .account
-            washes[each]?.layer?.borderWidth = open ? Look.hairline : 0
-            washes[each]?.layer?.borderColor = look.railOpen.edge.map { NSColor($0).cgColor }
-            let ink = chosen ? look.text : open ? look.railOpen.ink : hover != nil ? look.text : look.textSecondary
-            button.image = Self.image(each, colour: ink)
-            button.paint(ink: ink, chosen: chosen, look: look)
+    package func button(_ item: Item) -> NSButton {
+        switch item {
+        case .company: tile
+        case .configure: configure
+        case .theme: theme
+        case .account: account
         }
     }
 
-    public func button(_ item: Item) -> NSButton? {
-        buttons[item]
-    }
-
-    @objc private func pick(_ sender: NSButton) {
-        guard let item = sender.identifier.flatMap({ Item(rawValue: $0.rawValue) }) else { return }
-        onSelect(item)
-    }
-
-    /// The drawn icons in each colour they were drawn in, kept as a symbol's is: a look returned to
-    /// hands a button the image it had.
-    private static var drawnImages: [LineIcon: [Tint: NSImage]] = [:]
-
-    /// `item`'s icon in `colour`, made once: its symbol (``SymbolInk``), or its drawn one.
-    static func image(_ item: Item, colour: Tint) -> NSImage {
-        guard let icon = item.drawn else {
-            return SymbolInk.image(item.symbol ?? "", points: points, weight: .regular, colour: colour, accessibility: item.title)
+    @objc private func press(_ sender: NSButton) {
+        switch sender.identifier.flatMap({ Item(rawValue: $0.rawValue) }) {
+        case .company?: onCompany()
+        case .configure?: onConfigure(sender)
+        case .theme?: onTheme(sender)
+        case .account?: onAccount(sender)
+        case nil: break
         }
-        let image = drawnImages[icon]?[colour] ?? MarkImage.image(icon, side: drawn, ink: colour, scale: 2)
-        drawnImages[icon, default: [:]][colour] = image
-        return image
+    }
+
+    /// `rect`, measured from the leading edge, where it stands in the reading direction.
+    private func reading(_ rect: NSRect) -> NSRect {
+        guard userInterfaceLayoutDirection == .rightToLeft else { return rect }
+        return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
+    }
+
+    /// The company's tile centred across the rail at its top; the avatar centred over its foot, Theme and Configure over it; each on
+    /// a whole point, crisp at 1x, and a menu hung from it (a window, on whole points) lines up with it.
+    override public func layout() {
+        super.layout()
+        LayoutPasses.ran(in: self)
+        let width = Double(bounds.width) - Look.hairline, height = Double(bounds.height)
+        func centred(_ side: Double) -> Double {
+            ((width - side) / 2).rounded(.down)
+        }
+        let side = ShellMeasure.tile
+        tile.frame = reading(NSRect(x: centred(side), y: Self.top, width: side, height: side))
+        let avatar = ShellMeasure.avatar
+        let avatarTop = height - Self.bottom - avatar
+        account.frame = reading(NSRect(x: centred(avatar), y: avatarTop, width: avatar, height: avatar))
+        var y = avatarTop - Self.gap
+        for button in [theme, configure] where !button.isHidden {
+            let control = ButtonSize.small.height
+            y -= control
+            button.frame = button.frame(forAlignmentRect: reading(NSRect(x: centred(control), y: y, width: control, height: control)))
+            y -= Self.gap
+        }
+    }
+
+    /// The trailing hairline, and the bar beside the company's tile, the one company there is.
+    override public func draw(_: NSRect) {
+        NSColor(look.separator).setFill()
+        reading(NSRect(x: Double(bounds.width) - Look.hairline, y: 0, width: Look.hairline, height: Double(bounds.height))).fill()
+        guard company != nil else { return }
+        NSColor(look.text).setFill()
+        let bar = ShellMeasure.indicatorHeight
+        reading(NSRect(x: 0, y: Self.top + (ShellMeasure.tile - bar) / 2, width: ShellMeasure.indicator, height: bar)).fill()
+    }
+
+    private func relook() {
+        layer?.backgroundColor = NSColor(look.chrome).cgColor
+        tile.look = look
+        configure.look = look
+        theme.look = look
+        account.look = look
+        needsDisplay = true
     }
 }
 
-extension Rail {
-    /// The chosen item's tile: its square and its colour, for the tests.
-    var chosenWash: (size: NSSize, colour: CGColor?, button: NSRect)? {
-        guard let selected, let wash = washes[selected], let button = buttons[selected] else { return nil }
-        return (wash.bounds.size, wash.layer?.backgroundColor, button.frame)
-    }
-
-    /// The word under `item`'s icon; none for the account, or an item it does not show.
-    package func word(_ item: Item) -> String? {
-        buttons[item]?.word
-    }
-
-    /// The Inbox's count's tile in the rail, nil while none is drawn.
-    var badgeBox: NSRect? {
-        guard let button = buttons[.inbox], let box = button.badgeBox else { return nil }
-        return convert(box, from: button)
-    }
-
-    /// The Inbox's count as drawn, nil while none is.
-    package var inboxBadge: String? {
-        buttons[.inbox]?.badge
-    }
-}
-
-/// A rail item's button: a place's as wide as the rail, its icon centred on its tile at its top and
-/// its word under it in `micro`, medium and semibold while chosen, the whole of it taking the click;
-/// the account's its tile alone, so its menu hangs from that square. It knows
-/// while a click is acting on it: its action runs inside the click's tracking, so the user menu can
-/// tell the pointer from the keys and VoiceOver. Under the pointer or pressed its item takes a quiet
-/// button's fill on its wash, as Mast's rail item does.
+/// A company's tile on the rail: its monogram, two letters in the semibold label, on the primary ink at a control's corner.
 @MainActor
-final class RailButton: PointerButton {
-    private(set) var clicked = false
-    var onPointer: @MainActor () -> Void = {}
-    /// Its word under its tile; none for the account.
-    let word: String?
-    /// The count on its tile's top trailing corner; nil, none.
-    var badge: String? {
-        didSet { if badge != oldValue { needsDisplay = true } }
-    }
-
-    override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+package final class CompanyTile: PointerButton {
+    var look: Look {
         didSet { needsDisplay = true }
     }
 
-    private var ink: Tint
-    private var chosen = false
-    private var look: Look
+    package var monogram = "" {
+        didSet { needsDisplay = true }
+    }
 
-    init(word: String?, look: Look, target: AnyObject, action: Selector) {
-        self.word = word
+    init(look: Look) {
         self.look = look
-        ink = look.textSecondary
         super.init(frame: .zero)
-        self.target = target
-        self.action = action
         title = ""
+        isBordered = false
+    }
+
+    @available(*, unavailable)
+    package required init?(coder: NSCoder) {
+        nil
+    }
+
+    override package var isFlipped: Bool {
+        true
+    }
+
+    override package func draw(_: NSRect) {
+        Draw.box(bounds, radius: Look.Corner.control, fill: Tint(look.inverse), edge: nil)
+        let words = Draw.text(monogram, .interface(.label.weighted(.semibold)), Tint(look.onInverse)), size = words.size()
+        words.draw(at: NSPoint(x: Double(bounds.midX) - Double(size.width) / 2, y: Double(bounds.midY) - Double(size.height) / 2))
+    }
+
+    override package func pointerChanged() {
+        needsDisplay = true
+    }
+
+    override package func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.control, yRadius: Look.Corner.control).fill()
+    }
+
+    override package var focusRingMaskBounds: NSRect {
+        bounds
+    }
+}
+
+/// The account's avatar at the rail's foot: the person's initial on a disc in the primary ink, or a person's outline while no one
+/// is signed in; under the pointer, pressed or while its menu is open, ringed in the strong hairline. It knows while a click is
+/// acting on it, so the user menu tells the pointer from the keys and VoiceOver.
+@MainActor
+package final class AvatarButton: PointerButton {
+    private(set) var clicked = false
+
+    var look: Look {
+        didSet { needsDisplay = true }
+    }
+
+    var disc: UserMenuContent.Disc? = .person {
+        didSet { needsDisplay = true }
+    }
+
+    /// Its menu is open.
+    var held = false {
+        didSet { if held != oldValue { needsDisplay = true } }
+    }
+
+    init(look: Look) {
+        self.look = look
+        super.init(frame: .zero)
+        title = ""
+        isBordered = false
     }
 
     @available(*, unavailable)
@@ -279,87 +261,54 @@ final class RailButton: PointerButton {
         nil
     }
 
-    override var isFlipped: Bool {
+    override package var isFlipped: Bool {
         true
     }
 
-    /// Its icon's tile, at its top, centred across it.
-    var tileRect: NSRect {
-        NSRect(x: (Double(bounds.width) - Rail.tile) / 2, y: 0, width: Rail.tile, height: Rail.tile)
+    override package func draw(_: NSRect) {
+        let round = bounds.insetBy(dx: Look.hairline, dy: Look.hairline)
+        switch disc {
+        case let .initial(initial)?:
+            NSColor(look.inverse).setFill()
+            NSBezierPath(ovalIn: round).fill()
+            let letter = Draw.text(initial, .interface(.label.weighted(.semibold)), Tint(look.onInverse)), size = letter.size()
+            letter.draw(at: NSPoint(x: Double(round.midX) - Double(size.width) / 2, y: Double(round.midY) - Double(size.height) / 2))
+        case .person?, nil:
+            Draw.icon(.people, in: round.insetBy(dx: Look.Space.xs, dy: Look.Space.xs), ink: look.textSecondary)
+        }
+        guard hovered || isHighlighted || held else { return }
+        NSColor(look.separatorStrong).setStroke()
+        let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: Look.hairline / 2, dy: Look.hairline / 2))
+        ring.lineWidth = Look.hairline
+        ring.stroke()
     }
 
-    /// The count's tile: as wide as its digits and their room, at least square, its middle
-    /// ``Rail/badgeIn`` inside the tile's top trailing corner (its left right to left).
-    var badgeBox: NSRect? {
-        guard let badge else { return nil }
-        let size = Draw.text(badge, .digits(.micro.weighted(.semibold)), Tint(look.onInverse)).size(), tile = tileRect
-        let wide = max(Double(size.width) + Look.Space.s, Rail.badge)
-        let middle = userInterfaceLayoutDirection == .rightToLeft ? Double(tile.minX) + Rail.badgeIn : Double(tile.maxX) - Rail.badgeIn
-        return NSRect(x: middle - wide / 2, y: Double(tile.minY), width: wide, height: Rail.badge)
-    }
-
-    /// The word's and the badge's ink and weight now.
-    func paint(ink: Tint, chosen: Bool, look: Look) {
-        guard ink != self.ink || chosen != self.chosen || look != self.look else { return }
-        self.ink = ink
-        self.chosen = chosen
-        self.look = look
+    override package func pointerChanged() {
         needsDisplay = true
     }
 
-    /// The icon centred on its tile, the word under it, and the badge; nothing of the cell's own.
-    override func draw(_: NSRect) {
-        let tile = tileRect
-        if let image {
-            let size = image.size
-            image.draw(in: NSRect(x: Double(tile.midX) - Double(size.width) / 2, y: Double(tile.midY) - Double(size.height) / 2, width: Double(size.width), height: Double(size.height)),
-                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        }
-        if let word {
-            let said = Draw.text(word, .interface(.micro.weighted(chosen ? .semibold : .medium)), ink), size = said.size()
-            said.draw(at: NSPoint(x: (Double(bounds.width) - Double(size.width)) / 2, y: Double(tile.maxY) + Look.Space.xs))
-        }
-        if let badge, let box = badgeBox {
-            let said = Draw.text(badge, .digits(.micro.weighted(.semibold)), Tint(look.onInverse)), size = said.size()
-            Draw.box(box, radius: Look.Corner.control, fill: Tint(look.inverse), edge: nil)
-            said.draw(at: NSPoint(x: Double(box.midX) - Double(size.width) / 2, y: Double(box.midY) - Double(size.height) / 2))
-        }
-    }
-
-    /// Its frame is its place, tile and word: no inset AppKit keeps for a symbol image, which would
-    /// set the tile its wash stands under off the icon it draws.
-    override var alignmentRectInsets: NSEdgeInsets {
-        NSEdgeInsetsZero
-    }
-
-    /// Full Keyboard Access rings its tile, not the whole place.
-    override var focusRingMaskBounds: NSRect {
-        tileRect
-    }
-
-    override func drawFocusRingMask() {
-        NSBezierPath(roundedRect: tileRect, xRadius: Look.Corner.control, yRadius: Look.Corner.control).fill()
-    }
-
-    override func pointerChanged() {
-        onPointer()
-    }
-
-    override func mouseDown(with event: NSEvent) {
+    override package func mouseDown(with event: NSEvent) {
         clicked = true
         defer { clicked = false }
         super.mouseDown(with: event)
     }
 
-    /// VoiceOver's press, and its Show Menu on a menu button, act at once, as a press of the keys:
-    /// AppKit's own press of this menu-button-role button did not open the menu in the test.
-    override func accessibilityPerformPress() -> Bool {
+    override package func drawFocusRingMask() {
+        NSBezierPath(ovalIn: bounds).fill()
+    }
+
+    override package var focusRingMaskBounds: NSRect {
+        bounds
+    }
+
+    /// VoiceOver's press, and its Show Menu, act at once, as a press of the keys.
+    override package func accessibilityPerformPress() -> Bool {
         guard isEnabled else { return false }
         performClick(nil)
         return true
     }
 
-    override func accessibilityPerformShowMenu() -> Bool {
+    override package func accessibilityPerformShowMenu() -> Bool {
         accessibilityPerformPress()
     }
 }

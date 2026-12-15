@@ -13,10 +13,10 @@ import Testing
 
     /// The five kinds at rest, hovered and pressed, as the component sheet draws them.
     static func sheet(_ kind: ButtonKind, _ look: Look) -> [Wanted] {
-        let surface = Tint(look.surface)
+        let surface = look.field
         switch kind {
         case .primary:
-            return [look.accent, look.accentHover, look.accentPressed].map { Wanted(fill: Tint($0), edge: nil, label: Tint(look.onAccent)) }
+            return [look.inverse, look.inverseHover, look.inversePressed].map { Wanted(fill: Tint($0), edge: nil, label: Tint(look.onInverse)) }
         case .destructive:
             return [look.error, look.errorHover, look.errorPressed].map { Wanted(fill: Tint($0), edge: nil, label: Tint(look.onError)) }
         case .secondary:
@@ -66,12 +66,12 @@ import Testing
         }
     }
 
-    /// Focus on any button: a 1 pt canvas gap, then the 3 pt halo, the edge unchanged.
+    /// Focus on any button: a 1 pt canvas gap, then the 3 pt ring in the opaque focus, the edge unchanged.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func focusIsACanvasGapAndTheHalo(_ name: String, _ look: Look) {
         for kind in ButtonKind.allCases {
             let paint = ButtonPaint(kind, ButtonState(focused: true), look: look)
-            #expect(paint.halo == Halo(ring: look.focusHalo, gap: Tint(look.canvas)), "\(name) \(kind)")
+            #expect(paint.halo == Halo(ring: look.focusHalo, gap: Tint(look.canvas)) && look.focusHalo.alpha == 1, "\(name) \(kind)")
             #expect(paint.edge == ButtonPaint(kind, ButtonState(), look: look).edge)
             #expect(Halo.reach <= Look.controlRoom)
         }
@@ -79,49 +79,49 @@ import Testing
 
     @Test func aSpinnerOnAFillIsTheFillsLabelAndElsewhereInk() {
         let look = Look.dark
-        #expect(ButtonPaint(.primary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: Tint(look.onAccent, alpha: 0.35), arc: Tint(look.onAccent)))
+        #expect(ButtonPaint(.primary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: Tint(look.onInverse, alpha: 0.35), arc: Tint(look.onInverse)))
         #expect(ButtonPaint(.destructive, ButtonState(busy: true), look: look).spinner.arc == Tint(look.onError))
-        #expect(ButtonPaint(.secondary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: look.separatorStrong, arc: Tint(look.accent)))
-        #expect(SpinnerInk.working(look) == SpinnerInk(track: look.separatorStrong, arc: Tint(look.accent)), "a wait turns in the accent (the owner, 29 Nov)")
+        #expect(ButtonPaint(.secondary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: look.separatorStrong, arc: look.text))
+        #expect(SpinnerInk.working(look) == SpinnerInk(track: look.separatorStrong, arc: look.text), "a wait turns in the ink, as every state is")
     }
 
     @Test func sizesAreTheSheets() {
         let measures = [ButtonSize.small, .regular, .large].map { [$0.height, $0.padding, $0.radius] }
-        #expect(measures == [[28, 10, 6], [32, 14, 6], [36, 18, 6]])
+        #expect(measures == [[28, 10, 7], [32, 14, 7], [36, 18, 7]])
         #expect(ButtonSize.small.height == FieldSize.small.height && ButtonSize.row.height == FieldSize.row.height, "a small button and a small field stand on one line, as a row's do")
         #expect([ButtonSize.small, .regular, .large, .row].map(\.label) == [.small, .label, .body, .small])
-        #expect([ButtonSize.row, .small, .regular, .large, .touch].allSatisfy { $0.radius == Look.Corner.control }, "a row's ⋯ rounds as every button does")
+        #expect([ButtonSize.row, .small, .regular, .large].allSatisfy { $0.radius == Look.Corner.control }, "a row's ⋯ rounds as every button does")
         #expect(ButtonSize.regular.width(label: 40, mark: false, hint: nil) == 70)
         #expect(ButtonSize.regular.width(label: 40, mark: true, hint: nil) == 90)
         #expect(ButtonSize.small.width(label: 40, mark: false, hint: 7) == 77)
     }
 
-    /// A field holding the keys is the one with the accent's edge, in every size, while the chat
-    /// box's quiet edge stays a resting field's, so only the field typed into wears the accent.
+    /// A field holding the keys is the one with the focus's edge, in every size, while the chat
+    /// box's quiet edge stays a resting field's, so only the field typed into wears the focus.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func aFieldInFocusHasTheAccentsEdge(_ name: String, _ look: Look) {
+    func aFieldInFocusHasTheFocussEdge(_ name: String, _ look: Look) {
         for size in [FieldSize.regular, .small, .large, .row] {
             let paint = { (state: FieldState) in FieldPaint(size, state, look: look) }
-            #expect(paint(FieldState(editing: true)).edge == Tint(look.accent), "\(name) \(size.height): the focused edge is not the accent")
-            #expect(paint(FieldState()).edge != Tint(look.accent) && paint(FieldState(hovered: true)).edge != Tint(look.accent), "\(name) \(size.height): a field without the keys wears the accent")
+            #expect(paint(FieldState(editing: true)).edge == look.focusHalo, "\(name) \(size.height): the focused edge is not the focus")
+            #expect(paint(FieldState()).edge != look.focusHalo && paint(FieldState(hovered: true)).edge != look.focusHalo, "\(name) \(size.height): a field without the keys wears the focus")
+            #expect(paint(FieldState()).fill == look.field, "\(name) \(size.height): a field is not on the field's ground")
         }
-        #expect(FieldPaint.quiet(look: look) != Tint(look.accent), "\(name): the chat box's quiet edge is the accent")
+        #expect(FieldPaint.quiet(look: look) != look.focusHalo, "\(name): the chat box's quiet edge is the focus")
     }
 
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func eachFieldStateIsTheSheets(_ name: String, _ look: Look) {
         let rest = FieldPaint(.regular, FieldState(), look: look)
-        #expect(rest.fill == Tint(look.surface) && rest.edge == look.separatorStrong && rest.eyebrow == look.textTertiary)
+        #expect(rest.fill == look.field && rest.edge == look.separatorStrong && rest.eyebrow == look.textTertiary)
         #expect(FieldPaint(.regular, FieldState(hovered: true), look: look).edge == look.textTertiary)
         let editing = FieldPaint(.regular, FieldState(hovered: true, editing: true), look: look)
-        #expect(editing.edge == Tint(look.accent) && editing.eyebrow == look.text)
+        #expect(editing.edge == look.focusHalo && editing.eyebrow == look.text)
         let failed = FieldPaint(.regular, FieldState(failed: true), look: look)
         #expect(failed.edge == Tint(look.error) && failed.eyebrow == Tint(look.error))
         #expect(FieldPaint(.regular, FieldState(editing: true, failed: true), look: look).edge == Tint(look.error))
         #expect(FieldPaint.quiet(look: look) == rest.edge && FieldPaint.quiet(look: look) != editing.edge, "\(name): the chat box's quiet edge is not a resting field's")
         let disabled = FieldPaint(.regular, FieldState(enabled: false, hovered: true, editing: true), look: look)
         #expect(disabled.boxOpacity == 0.45 && disabled.edge == look.separatorStrong && disabled.eyebrow == look.textTertiary)
-        #expect(FieldPaint(.small, FieldState(), look: look).fill == Tint(look.canvas))
         #expect([FieldSize.regular.height, FieldSize.regular.inset] == [32, 10])
         #expect([FieldSize.small.height, FieldSize.small.inset] == [28, 8])
         #expect([FieldSize.large.height, FieldSize.large.inset] == [36, 10])
@@ -131,10 +131,10 @@ import Testing
 
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func eachRunStateIsTheSheets(_ name: String, _ look: Look) {
-        let working = Tint(look.accent)
+        let working = look.text
         let dots: [RunState: Tint] = [
             .running: look.textTertiary, .starting: working, .stopping: working, .deleting: working, .creating: working, .stopped: look.textTertiary,
-            .paused: Tint(look.warning), .incomplete: Tint(look.error), .noTemplate: Tint(look.warning), .building: working,
+            .paused: look.textSecondary, .incomplete: Tint(look.error), .noTemplate: look.textSecondary, .building: working,
             .buildFailed: Tint(look.error), .notCreated: look.textTertiary, .error: Tint(look.error), .unknown: look.textTertiary, .ended: look.textTertiary,
         ]
         for state in RunState.allCases {

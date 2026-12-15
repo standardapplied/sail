@@ -6,9 +6,9 @@ import SailKitTestSupport
 import SailLook
 import Testing
 
-/// A thread's header, its conversation's rows and an ask's questions, each laid out offscreen (no
-/// window ordered in) and put in its states through what it takes: its facts, its width, its
-/// direction, a choice made, a button's click.
+/// A thread's header line, its drawers' headers, its controls in the band, its conversation's rows and an ask's questions, each laid
+/// out offscreen (no window ordered in) and put in its states through what it takes: its facts, its width, its direction, a choice
+/// made, a button's click.
 @MainActor @Suite struct ThreadComponentsTests {
     init() {
         ExitWatch.install()
@@ -19,49 +19,47 @@ import Testing
     static let ada = ThreadTask(said: "In progress · Ada", offers: [.moveToReview, .moveToDone, .release])
 
     static func header(
-        _ facts: ThreadHeaderFacts = owner, status: Status? = nil, task: ThreadTask? = nil, width: Double = 640, direction: NSUserInterfaceLayoutDirection = .leftToRight
+        _ facts: ThreadHeaderFacts = owner, status: Status? = nil, said: String = "Working · In progress · Ada", width: Double = 640, direction: NSUserInterfaceLayoutDirection = .leftToRight
     ) throws -> ThreadHeader {
         let header = ThreadHeader(facts, status: status, look: .light, mono: try ControlsTests.mono())
-        header.task = task
+        header.said = said
         header.userInterfaceLayoutDirection = direction
         header.frame = NSRect(x: 0, y: 0, width: width, height: ThreadHeaderMeasure.height)
         header.layoutSubtreeIfNeeded()
         return header
     }
 
-    /// The owner gets Terminal and Files, quiet icon buttons saying on hover what they open and the key that does (⌥⌘T, ⌥⌘F), a
-    /// press of each the header's to pass on; anyone else gets neither. A restricted thread's lock says on hover who reads it, and
-    /// an open thread has none; a long title is cut and said whole on hover.
-    @Test func onlyTheOwnerGetsTerminalAndFilesAndARestrictedThreadIsLocked() throws {
-        var opened: [ThreadPart] = []
+    /// The header line is one quiet row of words, in the small style and the secondary ink, after the glyph's place; it holds no
+    /// button. A restricted thread's lock follows the words and says on hover who reads the thread; an open thread has none. Made for
+    /// a new thread it says its facts' title until it is told otherwise.
+    @Test func theHeaderLineSaysWhatTheThreadIsDoingAndHoldsNoButton() throws {
         let header = try Self.header()
-        header.onOpen = { opened.append($0) }
-        #expect(header.openers.map(\.part) == [.terminal, .files] && header.openers.allSatisfy { $0.button.superview === header })
-        let terminal = try #require(header.openers.first?.button), files = try #require(header.openers.last?.button)
-        #expect(terminal.icon == .terminal && files.icon == .folder && terminal.kind == .quiet && terminal.size == ButtonSize.small)
-        #expect(terminal.tip == "Terminal" && files.tip == "Files" && terminal.accessibilityLabel() == "Terminal" && files.accessibilityLabel() == "Files")
-        #expect(terminal.shortcutWords == "⌥⌘T" && files.shortcutWords == "⌥⌘F")
-        #expect(ThreadPart.terminal.keys?.key == "t" && ThreadPart.files.keys?.key == "f" && ThreadPart.terminal.keys?.modifiers == [.option, .command] && ThreadPart.conversation.keys == nil)
-        terminal.performClick(nil)
-        files.performClick(nil)
-        #expect(opened == [.terminal, .files])
-        #expect(header.lock?.tip == "Only its participants can read this thread" && header.lock?.icon == .lock)
+        #expect(header.words.stringValue == "Working · In progress · Ada" && header.subviews.allSatisfy { !($0 is NSButton) })
+        let ink = header.words.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        let font = header.words.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        #expect(ink == NSColor(Look.light.textSecondary) && font?.pointSize == CGFloat(TextStyle<TextFace.Sans>.small.size))
+        let lock = try #require(header.lock)
+        #expect(lock.tip == "Only its participants can read this thread" && lock.icon == .lock)
+        #expect(near(lock.frame.minX - header.words.frame.maxX, ThreadHeaderMeasure.lockGap), "the lock stands \(lock.frame) after the words \(header.words.frame)")
         let member = try Self.header(ThreadHeaderFacts(title: "Fix the flaky upload test"))
-        #expect(member.openers.isEmpty && member.lock == nil)
-        #expect(header.title.tip == Self.long && Double(header.title.frame.width) < Double(header.title.cell?.cellSize.width ?? 0), "a long title is cut and said on hover")
+        #expect(member.lock == nil)
+        let composing = ThreadHeader(ThreadHeaderFacts(title: "New thread"), look: .light, mono: try ControlsTests.mono())
+        #expect(composing.words.stringValue == "New thread" && composing.glyph.isHidden)
+        header.said = "Needs you"
+        #expect(header.words.stringValue == "Needs you")
     }
 
     /// The glyph leads, saying its state's word on hover and to VoiceOver as the value of an image named Status; with no state it
-    /// shows nothing, and its place is kept, so the title stands where it always does; a new state is said in place.
+    /// shows nothing, and its place is kept, so the words stand where they always do; a new state is said in place.
     @Test func theGlyphSaysTheStateAndKeepsItsPlace() throws {
-        let working = try Self.header(status: Status(.working, stage: .inProgress), task: Self.ada)
+        let working = try Self.header(status: Status(.working, stage: .inProgress))
         let glyph = working.glyph
         #expect(!glyph.isHidden && glyph.status?.glyph == .working && glyph.tip == "Working")
         #expect(glyph.accessibilityRole() == .image && glyph.accessibilityLabel() == "Status" && glyph.accessibilityValue() as? String == "Working")
         #expect(near(glyph.frame.minX, ThreadHeaderMeasure.leading) && near(glyph.frame.width, StatusGlyph.side) && near(glyph.frame.midY, ThreadHeaderMeasure.height / 2))
-        let off = try Self.header(task: ThreadTask(said: nil, offers: [.addToBoard]))
+        let off = try Self.header()
         #expect(off.glyph.isHidden && off.glyph.tip == nil && off.glyph.accessibilityValue() == nil)
-        #expect(near(off.title.frame.minX, working.title.frame.minX) && near(working.title.frame.minX, ThreadHeaderMeasure.leading + ThreadHeaderMeasure.glyph + ThreadHeaderMeasure.glyphGap))
+        #expect(near(off.words.frame.minX, working.words.frame.minX) && near(working.words.frame.minX, ThreadHeaderMeasure.leading + ThreadHeaderMeasure.glyph + ThreadHeaderMeasure.glyphGap))
         working.status = Status(.waiting(on: "Grace"), stage: .inReview)
         #expect(glyph.status?.glyph == .waiting && glyph.tip == "Waits on Grace" && glyph.accessibilityValue() as? String == "Waits on Grace")
         working.status = Status(.quiet, stage: .inReview)
@@ -72,137 +70,145 @@ import Testing
         #expect(glyph.isHidden)
     }
 
-    /// The task's words follow the title (and the lock) in the secondary ink while the thread is on the board; narrow, they give way
-    /// whole before the title is cut, and only then is the title cut, down to its least; off the board there are none.
+    /// At every width, in both directions, restricted or not: nothing leaves the row or overlaps; the words are cut at their end and
+    /// said whole on hover where the row is short, and the lock follows them inside the trailing edge.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func theTasksWordsGiveWayBeforeTheTitleIsCut(_ direction: NSUserInterfaceLayoutDirection) throws {
-        let facts = ThreadHeaderFacts(title: "Fix the flaky upload test", parts: ThreadPart.offered(owner: true))
-        let wide = try Self.header(facts, status: Status(.working, stage: .inProgress), task: Self.ada, direction: direction)
-        let rightToLeft = direction == .rightToLeft
-        #expect(!wide.words.isHidden && wide.words.stringValue == "In progress · Ada")
-        #expect(wide.words.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textSecondary))
-        let gap = rightToLeft ? wide.title.frame.minX - wide.words.frame.maxX : wide.words.frame.minX - wide.title.frame.maxX
-        #expect(near(gap, ThreadHeaderMeasure.gap), "the words stand \(gap) pt from the title")
-        let whole = Double(wide.title.cell?.cellSize.width ?? 0).rounded(.up)
-        var sawWordsGo = false, sawTitleCut = false
-        for width in stride(from: wide.least.rounded(.up), through: 640, by: 2) {
-            let header = try Self.header(facts, status: Status(.working, stage: .inProgress), task: Self.ada, width: width, direction: direction)
-            let cut = Double(header.title.frame.width) < whole - 0.5
-            if cut { #expect(header.words.isHidden, "\(width) pt: the title is cut while the words show") }
-            if header.words.isHidden { sawWordsGo = true }
-            if cut { sawTitleCut = true }
-            try Self.holdsTogether(header, said: "\(width) pt \(direction)")
+    func aShortRowCutsTheWordsAndKeepsTheLock(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let said = "Waiting on Maximiliana · " + Self.long
+        for facts in [Self.owner, ThreadHeaderFacts(title: "t")] {
+            for width in stride(from: 120.0, through: 900, by: 9) {
+                let header = try Self.header(facts, status: Status(.working, stage: .inProgress), said: said, width: width, direction: direction)
+                let shown = [("glyph", header.glyph), ("words", header.words), ("lock", header.lock)].compactMap { name, view in view.map { (name, $0.frame) } }
+                for (index, (name, frame)) in shown.enumerated() {
+                    #expect(header.bounds.contains(frame), "\(width) pt \(direction): \(name) \(frame) leaves the row")
+                    for (other, beside) in shown.dropFirst(index + 1) {
+                        #expect(frame.intersection(beside).width < 0.5, "\(width) pt: \(name) \(frame) overlaps \(other) \(beside)")
+                    }
+                }
+                let whole = Double(header.words.cell?.cellSize.width ?? 0).rounded(.up)
+                if Double(header.words.frame.width) < whole - 0.5 { #expect(header.words.tip == said, "\(width) pt: the cut words are not said on hover") }
+                let end = direction == .rightToLeft ? Double((header.lock?.frame ?? header.words.frame).minX) : width - Double((header.lock?.frame ?? header.words.frame).maxX)
+                #expect(end >= ThreadHeaderMeasure.trailing - 0.5, "\(width) pt: it ends \(end) pt from the edge")
+            }
         }
-        #expect(sawWordsGo && sawTitleCut)
-        let off = try Self.header(facts, task: ThreadTask(said: nil, offers: [.addToBoard]))
-        #expect(off.words.isHidden)
     }
 
-    /// While Sail does not ask the server, Terminal and Files are off, each saying why on hover and to VoiceOver; the one open is
-    /// held, on to VoiceOver, and stays pressable, to close it; the other open part's button lets go. A thread with no computer yet
-    /// is no reason: its buttons stay on.
-    @Test func notConnectedTurnsTheButtonsOffAndTheOpenOneIsHeld() throws {
-        let header = try Self.header()
-        let terminal = try #require(header.openers.first?.button), files = try #require(header.openers.last?.button)
+    static func actions() throws -> ThreadActions {
+        let made = ThreadActions(look: .light, mono: try ControlsTests.mono())
+        made.drawers = [.terminal, .files]
+        made.task = Self.ada
+        return made
+    }
+
+    /// The band's controls: the owner's Files and Terminal, quiet small icon buttons saying on hover what they open and the key that
+    /// does (⌥⌘F, ⌥⌘T), a press of each passed on; then ⋯; anyone else's thread ⋯ alone, a thread not read none.
+    @Test func theBandsControlsAreTheOwnersFilesAndTerminalThenMore() throws {
+        var opened: [ThreadPart] = []
+        let actions = try Self.actions()
+        actions.onOpen = { opened.append($0) }
+        #expect(actions.buttons.map(\.title) == ["Files", "Terminal", "More"])
+        let files = actions.files, terminal = actions.terminal
+        #expect(terminal.icon == .terminal && files.icon == .folder && actions.more.icon == .more && terminal.kind == .quiet && terminal.size == ButtonSize.small)
+        #expect(terminal.tip == "Terminal" && files.tip == "Files" && terminal.accessibilityLabel() == "Terminal" && actions.more.tip == "More")
+        #expect(terminal.shortcutWords == "⌥⌘T" && files.shortcutWords == "⌥⌘F")
+        #expect(ThreadPart.terminal.keys?.key == "t" && ThreadPart.files.keys?.key == "f" && ThreadPart.terminal.keys?.modifiers == [.option, .command] && ThreadPart.conversation.keys == nil)
+        terminal.performClick(nil)
+        files.performClick(nil)
+        #expect(opened == [.terminal, .files])
+        actions.drawers = []
+        #expect(actions.buttons == [actions.more] && files.isHidden && terminal.isHidden)
+        actions.task = nil
+        #expect(actions.buttons.isEmpty && actions.more.isHidden)
+    }
+
+    /// While Sail does not ask the server, Files and Terminal are off, each saying why on hover and to VoiceOver; one that shows is
+    /// held, on to VoiceOver, and stays pressable, to close it; both may show at once. A thread with no computer yet is no reason:
+    /// its buttons stay on.
+    @Test func notConnectedTurnsTheButtonsOffAndTheShownOnesAreHeld() throws {
+        let actions = try Self.actions(), terminal = actions.terminal, files = actions.files
         #expect(terminal.isEnabled && terminal.why == nil && !terminal.held && terminal.accessibilitySubrole() == .toggle && terminal.accessibilityValue() as? Int == 0)
-        header.off = .notConnected(nil)
+        actions.off = .notConnected(nil)
         #expect(!terminal.isEnabled && !files.isEnabled && terminal.why == "Terminal: not connected" && files.why == "Files: not connected")
         #expect(terminal.tip == "Terminal: not connected" && terminal.accessibilityHelp() == "Terminal: not connected")
-        header.open = .files
+        actions.shown = [.files]
         #expect(files.held && files.isEnabled && files.why == nil && files.accessibilityValue() as? Int == 1 && !terminal.isEnabled && !terminal.held)
-        header.off = .notConnected("Signed out")
+        actions.off = .notConnected("Signed out")
         #expect(!terminal.isEnabled && terminal.why == "Terminal: signed out" && files.isEnabled && files.held)
-        header.off = nil
-        header.open = .terminal
-        #expect(terminal.held && !files.held && files.isEnabled && terminal.accessibilityValue() as? Int == 1 && files.accessibilityValue() as? Int == 0)
-        header.open = nil
+        actions.off = nil
+        actions.shown = [.terminal, .files]
+        #expect(terminal.held && files.held && terminal.accessibilityValue() as? Int == 1 && files.accessibilityValue() as? Int == 1)
+        actions.shown = []
         #expect(!terminal.held && !files.held)
     }
 
-    /// ⋯ is what the person may do with the task, its menu in groups, those taking it away apart, each choice the header's to pass
-    /// on: Add to Board off the board; off where it offers nothing; in flight under the write's word with no menu while a write of
-    /// the task is under way; gone while the thread is not read (no task), as in a new thread's header.
+    /// ⋯ is what the person may do with the task, its menu in groups, those taking it away apart, each choice passed on: Add to Board
+    /// off the board; off where it offers nothing; in flight under the write's word with no menu while a write of the task is under
+    /// way; hung from its trailing corner, as it stands at the window's end.
     @Test func moreIsWhatThePersonMayDoWithTheTask() throws {
         var chose: [TaskOffer] = []
-        let header = try Self.header(ThreadHeaderFacts(title: "Fix the flaky upload test", parts: ThreadPart.offered(owner: true)), task: ThreadTask(said: nil, offers: [.addToBoard]))
-        header.onTask = { chose.append($0) }
-        let more = header.more
-        #expect(!more.isHidden && more.isEnabled && more.icon == .more && more.tip == "More" && more.menu?.items.map(\.title) == ["Add to Board"])
+        let actions = try Self.actions(), more = actions.more
+        actions.task = ThreadTask(said: nil, offers: [.addToBoard])
+        actions.onTask = { chose.append($0) }
+        #expect(!more.isHidden && more.isEnabled && more.menu?.items.map(\.title) == ["Add to Board"])
         more.menu?.performActionForItem(at: 0)
-        header.task = ThreadTask(said: "In progress · Grace", offers: [.moveToReview, .release, .drop])
+        actions.task = ThreadTask(said: "In progress · Grace", offers: [.moveToReview, .release, .drop])
         let menu = try #require(more.menu)
-        #expect(menu.items.map { $0.isSeparatorItem ? "|" : $0.title } == ["Move to In Review", "|", "Release", "|", "Drop"])
+        #expect(menu.items.map { $0.isSeparatorItem ? "|" : $0.title } == ["Move to In review", "|", "Release", "|", "Drop"])
         menu.performActionForItem(at: 2)
         #expect(chose == [.addToBoard, .release])
-        header.task = ThreadTask(said: "Done", offers: [])
+        actions.task = ThreadTask(said: "Done", offers: [])
         #expect(!more.isEnabled && more.menu == nil && !more.isHidden)
-        header.task = ThreadTask(said: "Ready", offers: [.claim], busy: TaskOffer.claim.busy)
-        header.layoutSubtreeIfNeeded()
+        actions.task = ThreadTask(said: "Ready", offers: [.claim], busy: TaskOffer.claim.busy)
         #expect(more.busyWord == "Claiming" && more.menu == nil && more.accessibilityLabel() == "Claiming, busy")
-        #expect(header.words.stringValue == "Claiming" && !header.words.isHidden, "the write under way is not said where it shows")
-        header.task = ThreadTask(said: nil, offers: [.addToBoard], busy: TaskOffer.addToBoard.busy)
-        header.layoutSubtreeIfNeeded()
-        #expect(header.words.stringValue == "Adding" && !header.words.isHidden, "off the board, the write under way is not said")
-        header.task = ThreadTask(said: "In progress · Ada", offers: [.release])
-        #expect(more.busyWord == nil && more.menu?.items.map(\.title) == ["Release"] && header.words.stringValue == "In progress · Ada")
-        #expect(more.target === header && more.action != #selector(MenuOpener.open(_:)), "⋯ hangs its menu from its leading corner")
-        header.task = nil
-        header.layoutSubtreeIfNeeded()
-        #expect(more.isHidden && header.words.isHidden)
-        let composing = try Self.header(ThreadHeaderFacts(title: "New Thread"))
-        #expect(composing.more.isHidden && composing.openers.isEmpty && composing.glyph.isHidden)
+        #expect(ThreadTask(said: "Ready", offers: [], busy: "Claiming").words == "Claiming" && ThreadTask(said: "Ready", offers: []).words == "Ready")
+        actions.task = ThreadTask(said: "In progress · Ada", offers: [.release])
+        #expect(more.busyWord == nil && more.menu?.items.map(\.title) == ["Release"])
+        #expect(more.target === actions && more.action != #selector(MenuOpener.open(_:)), "⋯ hangs its menu from its trailing corner")
     }
 
-    /// From its least width up, in both directions, owner's or not, in every state, with its task's words or none, nothing in the
-    /// bar overlaps or leaves it, the title keeps its least, the lock follows the title and the buttons stand at the trailing
-    /// inset, a cluster's gap apart. Its owner's least leaves the conversation's least room.
-    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func nothingInANarrowHeaderOverlaps(_ direction: NSUserInterfaceLayoutDirection) throws {
-        let states: [ThreadState] = [.quiet, .working, .needsYou, .waiting(on: "Maximiliana"), .paused, .done]
-        let tasks: [ThreadTask?] = [
-            nil, ThreadTask(said: nil, offers: [.addToBoard]), ThreadTask(said: "In progress · Maximiliana Featherstonehaugh-Okonkwo", offers: [.release]),
-            ThreadTask(said: "Ready", offers: [.claim], busy: TaskOffer.claim.busy),
-        ]
-        for facts in [Self.owner, ThreadHeaderFacts(title: Self.long, restricted: true)] {
-            let least = try Self.header(facts).least
-            for width in stride(from: least.rounded(.up), through: 700, by: 7) {
-                for state in states {
-                    for task in tasks {
-                        let header = try Self.header(facts, status: Status(state, stage: .inProgress), task: task, width: width, direction: direction)
-                        try Self.holdsTogether(header, said: "\(width) pt \(direction) \(state) \(facts.beside) \(task?.said ?? "no task")")
+    /// The owner's ⋯ holds the computer's items in a group of their own after the task's: Stop computer while it runs and Delete
+    /// computer, in the error's ink, while it is stopped, each passed on; alone off the board; while one is under way it alone, off,
+    /// saying so, and passing nothing on; nothing while the computer has none, starts or failed, or while Sail may not ask for it.
+    @Test func theOwnersMoreHoldsTheComputersItemsAfterTheTasks() throws {
+        var chose: [ComputerOffer] = []
+        let actions = try Self.actions()
+        actions.onComputer = { chose.append($0) }
+        actions.computer = [ComputerItem(.stop)]
+        let menu = try #require(actions.more.menu)
+        #expect(menu.items.map { $0.isSeparatorItem ? "|" : $0.title } == ["Move to In review", "Move to Done", "|", "Release", "|", "Stop computer"])
+        menu.performActionForItem(at: 5)
+        actions.computer = [ComputerItem(.delete)]
+        let deleting = try #require(actions.more.menu), delete = try #require(deleting.items.last)
+        #expect(delete.title == "Delete computer" && delete.attributedTitle != nil, "Delete is in the error's ink")
+        deleting.performActionForItem(at: deleting.items.count - 1)
+        #expect(chose == [.stop, .delete])
+        actions.task = ThreadTask(said: nil, offers: [])
+        #expect(actions.more.menu?.items.map(\.title) == ["Delete computer"] && actions.more.isEnabled, "off the board ⋯ holds the computer's alone")
+        actions.computer = [ComputerItem(.stop, enabled: false)]
+        let stopping = try #require(actions.more.menu)
+        #expect(stopping.items.map(\.title) == ["Stopping computer"] && (stopping.items[0].target as? any NSMenuItemValidation)?.validateMenuItem(stopping.items[0]) == false)
+        stopping.performActionForItem(at: 0)
+        #expect(chose == [.stop, .delete], "an item off passes nothing on")
+        actions.computer = []
+        #expect(actions.more.menu == nil && !actions.more.isEnabled)
+    }
+
+    /// What the owner is offered of the computer, for every state it may be in, every stop or delete under way and whether Sail may
+    /// ask for it.
+    @Test func theComputersItemsFollowItsStateWhatIsUnderWayAndWhetherSailMayAsk() {
+        for running in [false, true] {
+            for stopped in [false, true] where !(running && stopped) {
+                for ending in [ComputerOffer?.none, .stop, .delete] {
+                    for free in [false, true] {
+                        let offered = ComputerItem.offered(running: running, stopped: stopped, ending: ending, free: free)
+                        let wanted: [ComputerItem] = if let ending { [ComputerItem(ending, enabled: false)] } else if !free { [] } else if running { [ComputerItem(.stop)] } else if stopped { [ComputerItem(.delete)] } else { [] }
+                        #expect(offered == wanted, "running \(running) stopped \(stopped) ending \(String(describing: ending)) free \(free)")
                     }
                 }
             }
         }
-        let restricted = try Self.header(ThreadHeaderFacts(title: Self.long, restricted: true, parts: ThreadPart.offered(owner: true))).least
-        let open = try Self.header(ThreadHeaderFacts(title: Self.long, parts: ThreadPart.offered(owner: true))).least
-        #expect(restricted > open && restricted <= 360, "the owner's restricted header, its worst case, needs \(restricted) pt")
-    }
-
-    /// Nothing in `header` overlaps or leaves its bar, its title keeps its least, its lock follows the title and its buttons stand
-    /// at the trailing inset, a cluster's gap apart, each whole, ⋯'s place kept while it shows none.
-    static func holdsTogether(_ header: ThreadHeader, said: String) throws {
-        let rightToLeft = header.userInterfaceLayoutDirection == .rightToLeft, width = Double(header.bounds.width)
-        let buttons = header.openers.map(\.button) + [header.more], boxes = buttons.map { $0.alignmentRect(forFrame: $0.frame) }
-        let shown = [("glyph", header.glyph), ("title", header.title), ("lock", header.lock), ("words", header.words)].compactMap { name, view in
-            view.flatMap { $0.isHidden ? nil : (name, $0.frame) }
-        } + zip(buttons, boxes).filter { !$0.0.isHidden }.map { ($0.0.title, $0.1) }
-        for (index, (name, frame)) in shown.enumerated() {
-            #expect(header.bounds.contains(frame), "\(said): \(name) \(frame) leaves the bar")
-            for (other, beside) in shown.dropFirst(index + 1) {
-                #expect(frame.intersection(beside).width < 0.5, "\(said): \(name) \(frame) overlaps \(other) \(beside)")
-            }
-        }
-        #expect(Double(header.title.frame.width) >= min(ThreadHeaderMeasure.titleLeast, Double(header.title.cell?.cellSize.width ?? 0)) - 0.5, "\(said): the title is \(header.title.frame.width) pt")
-        if let lock = header.lock {
-            let gap = rightToLeft ? header.title.frame.minX - lock.frame.maxX : lock.frame.minX - header.title.frame.maxX
-            #expect(near(gap, ThreadHeaderMeasure.lockGap), "\(said): the lock stands \(gap) pt from the title")
-        }
-        let ordered = rightToLeft ? boxes.reversed() : boxes
-        #expect(near(rightToLeft ? Double(ordered.first?.minX ?? 0) : Double(ordered.last?.maxX ?? 0), rightToLeft ? ThreadHeaderMeasure.trailing : width - ThreadHeaderMeasure.trailing), "\(said): the buttons end at \(boxes)")
-        for (one, two) in zip(ordered, ordered.dropFirst()) {
-            #expect(near(Double(two.minX - one.maxX), ThreadHeaderMeasure.controlGap) && near(one.width, ThreadHeaderMeasure.control.height), "\(said): \(one) then \(two)")
-        }
+        #expect(ComputerOffer.allCases.map(\.title) == ["Stop computer", "Delete computer"] && ComputerOffer.allCases.map(\.busy) == ["Stopping computer", "Deleting computer"])
+        #expect(ComputerItem(.stop).title == "Stop computer" && ComputerItem(.delete, enabled: false).title == "Deleting computer")
     }
 
     /// The glyph is drawn in its inks at its 16 pt: needs-you's disc in the accent with its bar cut out, through which what it stands
@@ -214,9 +220,9 @@ import Testing
             view.frame = NSRect(x: 0, y: 0, width: StatusGlyph.side, height: StatusGlyph.side)
             return ControlsTests.colour(view, on: base, at: point, scale: 2)
         }
-        let white = [255.0, 255, 255], accent = ControlsTests.swatch(base, [NSColor(Tint(look.accent))], scale: 2), ink = ControlsTests.swatch(base, [NSColor(look.textSecondary)], scale: 2)
+        let white = [255.0, 255, 255], accent = ControlsTests.swatch(base, [NSColor(look.text)], scale: 2), ink = ControlsTests.swatch(base, [NSColor(look.textSecondary)], scale: 2)
         #expect(ControlsTests.tells(colour(.needsYou, at: NSPoint(x: middle, y: 5.8)), white, from: accent), "the bar is not cut out")
-        #expect(ControlsTests.tells(colour(.needsYou, at: NSPoint(x: middle - 3.5, y: middle)), accent, from: white), "the disc is not the accent")
+        #expect(ControlsTests.tells(colour(.needsYou, at: NSPoint(x: middle - 3.5, y: middle)), accent, from: white), "the disc is not the full ink")
         #expect(colour(.ready, at: NSPoint(x: middle, y: middle)).near(white), "a ring's middle is filled")
         #expect(ControlsTests.tells(colour(.inProgress, at: NSPoint(x: middle + 1.5, y: middle + 0.5)), ink, from: white), "in progress is not filled on its right")
         #expect(colour(.inProgress, at: NSPoint(x: middle - 1.5, y: middle + 0.5)).near(white), "in progress is filled on its left")
@@ -339,81 +345,153 @@ import Testing
             return ControlsTests.colour(view, on: base, at: point, scale: 2)
         }
         let white = [255.0, 255, 255], error = ControlsTests.swatch(base, [NSColor(Tint(look.error))], scale: 2)
-        let accent = ControlsTests.swatch(base, [NSColor(Tint(look.accent))], scale: 2), ink = ControlsTests.swatch(base, [NSColor(look.textSecondary)], scale: 2)
+        let accent = ControlsTests.swatch(base, [NSColor(look.text)], scale: 2), ink = ControlsTests.swatch(base, [NSColor(look.textSecondary)], scale: 2)
         #expect(ControlsTests.tells(colour(.failed, at: NSPoint(x: middle, y: middle)), error, from: white), "the cross is not the error's")
         #expect(ControlsTests.tells(colour(.failed, at: NSPoint(x: middle, y: 1.25)), error, from: white), "the ring is not the error's")
-        #expect(ControlsTests.tells(colour(.waitsOnYou, at: NSPoint(x: middle, y: middle)), accent, from: white), "the dot is not the accent")
+        #expect(ControlsTests.tells(colour(.waitsOnYou, at: NSPoint(x: middle, y: middle)), accent, from: white), "the dot is not the full ink")
         #expect(ControlsTests.tells(colour(.running, at: NSPoint(x: middle, y: middle)), ink, from: white), "running's dot")
         #expect(colour(.stopped, at: NSPoint(x: middle, y: middle - 3.5)).near(white) && ControlsTests.tells(colour(.stopped, at: NSPoint(x: middle, y: middle)), ink, from: white))
     }
 
-    /// The pane beside the conversation's header: Terminal | Files as tabs, the one it holds chosen, a tab chosen the header's to
-    /// pass on and chosen only once it is told the part; Close at its end while it stands beside the conversation, and Back leading, in Close's stead, while it stands in the
-    /// conversation's place, each closing it; laid a group's gap in from its edges, mirrored right to left.
-    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func thePaneBesidesHeaderHasItsTabsAndItsCloseOrBack(_ direction: NSUserInterfaceLayoutDirection) throws {
-        var chose: [ThreadPart] = [], closed = 0
-        let side = ThreadSideHeader([.terminal, .files], part: .terminal, look: .light)
-        side.onChoose = { chose.append($0) }
-        side.onClose = { closed += 1 }
-        side.userInterfaceLayoutDirection = direction
-        side.frame = NSRect(x: 0, y: 0, width: 360, height: ThreadHeaderMeasure.height)
-        side.layoutSubtreeIfNeeded()
-        let rightToLeft = direction == .rightToLeft, inset = ThreadHeaderMeasure.sideInset
-        #expect(side.tabs.choices == [.terminal, .files] && side.tabs.chosen == .terminal && !side.close.isHidden && side.back.isHidden)
-        #expect(side.close.tip == "Close" && side.close.icon == .close && side.back.tip == "Back to the conversation" && side.back.icon == .back)
-        #expect(near(rightToLeft ? side.tabs.frame.maxX : side.tabs.frame.minX, rightToLeft ? 360 - inset : inset), "the tabs at \(side.tabs.frame)")
-        let close = side.close.alignmentRect(forFrame: side.close.frame)
-        #expect(near(rightToLeft ? close.minX : close.maxX, rightToLeft ? inset : 360 - inset), "Close at \(close)")
-        side.tabs.step(1)
-        #expect(chose == [.files] && side.part == .terminal && side.tabs.chosen == .terminal, "a tab not taken stayed chosen")
-        side.part = .files
-        #expect(side.tabs.chosen == .files)
-        side.close.performClick(nil)
-        #expect(closed == 1)
-        side.inPlace = true
-        side.layoutSubtreeIfNeeded()
-        let back = side.back.alignmentRect(forFrame: side.back.frame)
-        #expect(side.close.isHidden && !side.back.isHidden && near(rightToLeft ? back.maxX : back.minX, rightToLeft ? 360 - inset : inset), "Back at \(back)")
-        #expect(rightToLeft ? side.tabs.frame.maxX <= back.minX : side.tabs.frame.minX >= back.maxX, "the tabs \(side.tabs.frame) run into Back \(back)")
-        side.back.performClick(nil)
-        #expect(closed == 2)
-        side.part = .terminal
-        #expect(side.tabs.chosen == .terminal && chose == [.files], "told its part, it passes nothing on")
+    static func drawer(_ part: ThreadPart, width: Double = 360, direction: NSUserInterfaceLayoutDirection = .leftToRight) -> DrawerHeader {
+        let header = DrawerHeader(part, look: .light)
+        header.userInterfaceLayoutDirection = direction
+        header.frame = NSRect(x: 0, y: 0, width: width, height: ThreadHeaderMeasure.height)
+        header.layoutSubtreeIfNeeded()
+        return header
     }
 
-    /// The pane beside the conversation's header says, a group's gap after its tabs in the task's quiet words, the template version
-    /// its thread's computer was made from while a newer one is current, what that means on hover; nothing on the current version
-    /// or with none known; and gives the words way whole where they do not fit before Close, mirrored right to left.
+    /// A drawer's header: its name leading, Close at its end while it stands beside the conversation, and Back leading, in Close's
+    /// stead, while it stands in the conversation's place, each closing it; Terminal's Expand before Close, saying Collapse and held
+    /// while it fills the canvas, its press passed on; laid a group's gap in from its edges, mirrored right to left.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func thePaneBesidesHeaderSaysAComputerMadeFromAnOlderVersion(_ direction: NSUserInterfaceLayoutDirection) throws {
-        let side = ThreadSideHeader([.terminal, .files], part: .files, look: .light)
-        side.userInterfaceLayoutDirection = direction
-        side.frame = NSRect(x: 0, y: 0, width: 360, height: ThreadHeaderMeasure.height)
-        side.layoutSubtreeIfNeeded()
-        let words = side.standingWords, rightToLeft = direction == .rightToLeft
-        #expect(words.isHidden && words.stringValue.isEmpty && words.tip == nil, "a header told nothing says \(words.stringValue)")
-        side.standing = .behind(own: "v4", current: "v5")
-        side.layoutSubtreeIfNeeded()
-        #expect(!words.isHidden && words.stringValue == "v4 · v5 is current" && words.tip == "This thread’s computer was made from v4. New threads start from v5.")
-        #expect(words.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textSecondary))
-        let gap = rightToLeft ? side.tabs.frame.minX - words.frame.maxX : words.frame.minX - side.tabs.frame.maxX
-        #expect(near(gap, ThreadHeaderMeasure.gap) && near(words.frame.midY, ThreadHeaderMeasure.height / 2), "the words at \(words.frame), the tabs at \(side.tabs.frame)")
-        let close = side.close.alignmentRect(forFrame: side.close.frame)
-        #expect(rightToLeft ? words.frame.minX >= close.maxX + ThreadHeaderMeasure.gap : words.frame.maxX <= close.minX - ThreadHeaderMeasure.gap, "the words \(words.frame) run into Close \(close)")
-        for standing: TemplateStanding? in [.current("v5"), nil] {
-            side.standing = standing
-            side.layoutSubtreeIfNeeded()
-            #expect(words.isHidden && words.tip == nil, "\(String(describing: standing)) says \(words.stringValue)")
+    func aDrawersHeaderHasItsNameItsCloseOrBackAndTerminalsExpand(_ direction: NSUserInterfaceLayoutDirection) throws {
+        var closed = 0, expanded = 0
+        let header = Self.drawer(.terminal, direction: direction), rightToLeft = direction == .rightToLeft, inset = ThreadHeaderMeasure.sideInset
+        header.onClose = { closed += 1 }
+        header.onExpand = { expanded += 1 }
+        let expand = try #require(header.expand)
+        #expect(header.name.stringValue == "Terminal" && !header.close.isHidden && header.back.isHidden && Self.drawer(.files).expand == nil && Self.drawer(.files).name.stringValue == "Files")
+        #expect(header.close.tip == "Close" && header.close.icon == .close && header.back.tip == "Back to the conversation" && header.back.icon == .back)
+        #expect(expand.tip == "Expand terminal" && expand.icon == .expand && !expand.held && expand.accessibilitySubrole() == .toggle && expand.accessibilityValue() as? Int == 0)
+        #expect(near(rightToLeft ? header.name.frame.maxX : header.name.frame.minX, rightToLeft ? 360 - inset : inset), "the name at \(header.name.frame)")
+        let close = header.close.alignmentRect(forFrame: header.close.frame), expandBox = expand.alignmentRect(forFrame: expand.frame)
+        #expect(near(rightToLeft ? close.minX : close.maxX, rightToLeft ? inset : 360 - inset), "Close at \(close)")
+        #expect(near(rightToLeft ? expandBox.minX - close.maxX : close.minX - expandBox.maxX, ThreadHeaderMeasure.controlGap), "Expand at \(expandBox), Close at \(close)")
+        expand.performClick(nil)
+        header.close.performClick(nil)
+        #expect(expanded == 1 && closed == 1)
+        header.expanded = true
+        #expect(expand.title == "Collapse terminal" && expand.tip == "Collapse terminal" && expand.icon == .collapse && expand.held && expand.accessibilityValue() as? Int == 1)
+        header.expanded = false
+        #expect(expand.title == "Expand terminal" && expand.icon == .expand && !expand.held)
+        header.inPlace = true
+        header.layoutSubtreeIfNeeded()
+        let back = header.back.alignmentRect(forFrame: header.back.frame), inPlaceExpand = expand.alignmentRect(forFrame: expand.frame)
+        #expect(header.close.isHidden && !header.back.isHidden && near(rightToLeft ? back.maxX : back.minX, rightToLeft ? 360 - inset : inset), "Back at \(back)")
+        #expect(near(rightToLeft ? inPlaceExpand.minX : inPlaceExpand.maxX, rightToLeft ? inset : 360 - inset), "Expand ends the row in place: \(inPlaceExpand)")
+        #expect(rightToLeft ? header.name.frame.maxX <= back.minX : header.name.frame.minX >= back.maxX, "the name \(header.name.frame) runs into Back \(back)")
+        header.back.performClick(nil)
+        #expect(closed == 2)
+    }
+
+    /// A drawer's header says, a group's gap after its name in quiet words, the template version its thread's computer was made from
+    /// while a newer one is current, what that means on hover; nothing on the current version or with none known; and gives the words
+    /// way whole where they do not fit before its buttons, mirrored right to left.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func aDrawersHeaderSaysAComputerMadeFromAnOlderVersion(_ direction: NSUserInterfaceLayoutDirection) throws {
+        for part in [ThreadPart.files, .terminal] {
+            let header = Self.drawer(part, direction: direction)
+            let words = header.standingWords, rightToLeft = direction == .rightToLeft
+            #expect(words.isHidden && words.stringValue.isEmpty && words.tip == nil, "a header told nothing says \(words.stringValue)")
+            header.standing = .behind(own: "v4", current: "v5")
+            header.layoutSubtreeIfNeeded()
+            #expect(!words.isHidden && words.stringValue == "v4 · v5 is current" && words.tip == "This thread’s computer was made from v4. New threads start from v5.")
+            #expect(words.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textSecondary))
+            let gap = rightToLeft ? header.name.frame.minX - words.frame.maxX : words.frame.minX - header.name.frame.maxX
+            #expect(near(gap, ThreadHeaderMeasure.gap) && near(words.frame.midY, ThreadHeaderMeasure.height / 2), "the words at \(words.frame), the name at \(header.name.frame)")
+            let first = (header.expand ?? header.close).alignmentRect(forFrame: (header.expand ?? header.close).frame)
+            #expect(rightToLeft ? words.frame.minX >= first.maxX + ThreadHeaderMeasure.gap - 0.5 : words.frame.maxX <= first.minX - ThreadHeaderMeasure.gap + 0.5, "the words \(words.frame) run into \(first)")
+            for standing: TemplateStanding? in [.current("v5"), nil] {
+                header.standing = standing
+                header.layoutSubtreeIfNeeded()
+                #expect(words.isHidden && words.tip == nil, "\(String(describing: standing)) says \(words.stringValue)")
+            }
+            header.standing = .behind(own: "v4", current: "v5")
+            header.setFrameSize(NSSize(width: 360 - (rightToLeft ? Double(words.frame.minX) - Double(first.maxX) : Double(first.minX) - Double(words.frame.maxX)) + ThreadHeaderMeasure.gap - 1, height: ThreadHeaderMeasure.height))
+            header.layoutSubtreeIfNeeded()
+            #expect(words.isHidden, "\(part): the words stand at \(words.frame) where they do not fit before the buttons")
         }
-        side.standing = .behind(own: "v4", current: "v5")
-        side.inPlace = true
-        side.layoutSubtreeIfNeeded()
-        #expect(!words.isHidden, "in the conversation's place, with no Close, the words gave way")
-        side.inPlace = false
-        side.setFrameSize(NSSize(width: Double(side.arrangement.tabs.maxX) + ThreadHeaderMeasure.gap + Double(words.frame.width) + ThreadHeaderMeasure.gap + ThreadHeaderMeasure.control.height + ThreadHeaderMeasure.sideInset - 1, height: ThreadHeaderMeasure.height))
-        side.layoutSubtreeIfNeeded()
-        #expect(words.isHidden, "the words stand at \(words.frame) where they do not fit before Close")
+    }
+
+    static func divider(edge: PaneWidth.Edge = .leading) throws -> (divider: PaneDivider, defaults: UserDefaults, suite: String) {
+        let suite = "ThreadComponentsTests.\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite))
+        let divider = PaneDivider(RememberedWidth(key: "pane.width", span: PaneWidth(least: 280, standard: 360, most: 720), defaults: defaults), edge: edge, label: "Files width", look: .light)
+        return (divider, defaults, suite)
+    }
+
+    /// The divider is a splitter to VoiceOver, named, its value the pane's width; its increment and decrement nudge the pane a step,
+    /// clamped, keeping the width for this person; a double-click's reset forgets it and hands back the standard. Its line is 1 pt in
+    /// the separator ink down the middle of its 6 pt strip, or none where the pane draws its own; a new look paints it.
+    @Test func theDividerIsASplitterThatNudgesAndResets() throws {
+        let (divider, defaults, suite) = try Self.divider()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var width = 400.0, told: [Double] = []
+        divider.width = { width }
+        divider.onResize = {
+            told.append($0)
+            width = $0
+        }
+        #expect(divider.accessibilityRole() == .splitter && divider.accessibilityLabel() == "Files width" && divider.accessibilityValue() as? NSNumber == 400)
+        #expect(divider.accessibilityPerformIncrement() && told == [416] && defaults.double(forKey: "pane.width") == 416)
+        width = 715
+        #expect(divider.accessibilityPerformIncrement() && told.last == 720 && defaults.double(forKey: "pane.width") == 720)
+        width = 290
+        #expect(divider.accessibilityPerformDecrement() && told.last == 280)
+        divider.reset()
+        #expect(told.last == 360 && defaults.object(forKey: "pane.width") == nil)
+        divider.frame = PaneDivider.strip(at: 100.5, height: 300)
+        divider.layoutSubtreeIfNeeded()
+        let line = try #require(divider.subviews.first)
+        #expect(divider.frame == NSRect(x: 97.5, y: 0, width: 6, height: 300) && line.frame == NSRect(x: 2.5, y: 0, width: 1, height: 300) && !line.isHidden)
+        #expect(line.layer?.backgroundColor == NSColor(Look.light.separator).cgColor)
+        divider.look = .dark
+        #expect(line.layer?.backgroundColor == NSColor(Look.dark.separator).cgColor)
+        let strip = PaneDivider(RememberedWidth(key: "x", span: PaneWidth(least: 1, standard: 2, most: 3), defaults: defaults), edge: .trailing, lined: false, label: "Sidebar width", look: .light)
+        #expect(strip.subviews.first?.isHidden == true && !strip.acceptsFirstResponder && !strip.mouseDownCanMoveWindow)
+    }
+
+    /// Delete computer's sheet: destructive, Cancel the default, Delete computer off until Sail looked whatever it found, the look's
+    /// word what it confirms; its list says that Sail looks, why it could not with Look again, or what it found line by line in each
+    /// line's style; a new look paints it.
+    @Test func theDeleteSheetConfirmsOnlyOnceSailLookedAndSaysWhatItFound() throws {
+        let asked = DeleteComputerSheet(look: .light, titleFont: try TitleFont(directory: ControlsTests.fonts), mono: try ControlsTests.mono())
+        var again = 0
+        asked.onLookAgain = { again += 1 }
+        #expect(asked.sheet.title.stringValue == "Delete this thread’s computer?" && asked.sheet.confirm.title == "Delete computer")
+        #expect(asked.sheet.cancel.isDefault && !asked.sheet.confirm.isDefault && asked.sheet.confirm.kind == .destructive)
+        #expect(!asked.sheet.confirm.isEnabled && asked.confirms == nil && asked.list.words.stringValue == "Looking at what it holds" && asked.list.again.isHidden)
+        let computer = ChannelThread.Computer(kind: .known(.workspace), state: .known(.stopped))
+        let holdings = ComputerHoldings(
+            threadID: "t", computer: computer, shared: true,
+            repositories: [.init(path: "workspace/app", uncommitted: .init(shown: ["src/a.ts"], count: 3)), .init(path: "workspace/docs", missing: true)], unread: nil, confirm: "word"
+        )
+        asked.show(.looked(holdings))
+        #expect(asked.sheet.confirm.isEnabled && asked.confirms == "word" && asked.list.again.isHidden)
+        #expect(asked.list.words.stringValue == [
+            ComputerWords.shared, "", "Deleting it loses this work:", "", "workspace/app", "3 uncommitted changes", "src/a.ts", "and 2 more", "", "workspace/docs is not in it.", "",
+            ComputerWords.notSeen,
+        ].joined(separator: "\n"))
+        let said = asked.list.said(.looked(holdings)), path = (said.string as NSString).range(of: "workspace/app"), name = (said.string as NSString).range(of: "src/a.ts")
+        #expect((said.attribute(.font, at: path.location, effectiveRange: nil) as? NSFont) == NSFont.interface(.labelStrong))
+        #expect((said.attribute(.foregroundColor, at: name.location, effectiveRange: nil) as? NSColor) == NSColor(Look.light.textSecondary))
+        asked.show(.failed("This thread's computer is busy: look again in a moment."))
+        #expect(!asked.sheet.confirm.isEnabled && asked.confirms == nil && !asked.list.again.isHidden && asked.list.again.title == "Look again")
+        #expect(asked.list.words.stringValue == "Sail could not look at what it holds. This thread's computer is busy: look again in a moment.")
+        asked.list.again.performClick(nil)
+        #expect(again == 1)
+        asked.look = .dark
+        #expect(asked.list.scroll.look == .dark && asked.sheet.look == .dark && asked.list.again.look == .dark)
     }
 
     static func row(_ facts: MessageFacts, width: Double = 520, direction: NSUserInterfaceLayoutDirection = .leftToRight) throws -> MessageRow {
@@ -437,6 +515,16 @@ import Testing
         #expect(near(first.frame.height - next.frame.height, MessageRowMeasure.author.lineHeight + MessageRowMeasure.under))
         let agent = try Self.row(.said(by: Self.claude, at: "10:44", text: "The **test** failed.", grouped: false))
         #expect(agent.words is BlockStack)
+    }
+
+    /// The person's own message stands under their name and its time as anyone's does, a cluster's gap down; one that follows
+    /// one of theirs has no line, its words at its top.
+    @Test func theirOwnMessageStandsUnderTheirNameAsAnyonesDoes() throws {
+        let first = try Self.row(.mine(by: "Ada", at: "10:45", text: "On it.", sending: .sent, grouped: false))
+        let next = try Self.row(.mine(by: "Ada", at: "10:45", text: "Again.", sending: .sent, grouped: true))
+        let card = try #require(first.mine), more = try #require(next.mine)
+        #expect(near(card.frame.minY, MessageRowMeasure.author.lineHeight + MessageRowMeasure.under) && near(more.frame.minY, 0))
+        #expect(near(first.frame.height - next.frame.height, MessageRowMeasure.author.lineHeight + MessageRowMeasure.under))
     }
 
     /// An agent speaking says so in the time's place, its working state after its name.
@@ -463,24 +551,24 @@ import Testing
         #expect(near(speaking.frame.height, landed.frame.height) && near(words.frame, said.frame), "the row is \(speaking.frame.height) pt speaking and \(landed.frame.height) pt once its message lands")
     }
 
-    /// The person's own message is the chat's card at the trailing side, dimmed until the server
-    /// has it; refused, its reason and Try Again stand under it, at the trailing side too, and Try
-    /// Again is the row's to pass on; right to left, all of it at the left.
+    /// The person's own message is plain text across the column, dimmed until the server has it;
+    /// refused, its reason and Try Again stand under it, at the trailing side, and Try Again is the
+    /// row's to pass on; right to left, all of it at the left.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func theirOwnMessageIsDimmedUntilSentAndOffersTryAgain(_ direction: NSUserInterfaceLayoutDirection) throws {
         let rightToLeft = direction == .rightToLeft
-        let sent = try Self.row(.mine(text: "On it.", sending: .sent), direction: direction), card = try #require(sent.mine)
+        let sent = try Self.row(.mine(by: "Ada", at: "10:45", text: "On it.", sending: .sent, grouped: false), direction: direction), card = try #require(sent.mine)
         #expect(card.box.alphaValue == 1 && sent.again == nil && near(rightToLeft ? card.box.frame.minX : card.box.frame.maxX, rightToLeft ? 0 : 520))
-        let pending = try #require(Self.row(.mine(text: "On it.", sending: .pending)).mine)
+        let pending = try #require(Self.row(.mine(by: "Ada", at: "10:45", text: "On it.", sending: .pending, grouped: false)).mine)
         #expect(abs(Double(pending.box.alphaValue) - Look.dim) < 0.001)
-        let failed = try Self.row(.mine(text: "On it.", sending: .failed("Not sent: the connection dropped.")), direction: direction)
+        let failed = try Self.row(.mine(by: "Ada", at: "10:45", text: "On it.", sending: .failed("Not sent: the connection dropped."), grouped: false), direction: direction)
         let again = try #require(failed.again), reason = try #require(failed.reason), mine = try #require(failed.mine), box = again.alignmentRect(forFrame: again.frame)
-        #expect(abs(Double(mine.box.alphaValue) - Look.dim) < 0.001 && reason.string == "Not sent: the connection dropped." && again.title == "Try Again")
+        #expect(abs(Double(mine.box.alphaValue) - Look.dim) < 0.001 && reason.string == "Not sent: the connection dropped." && again.title == "Try again")
         #expect(near(rightToLeft ? box.minX : box.maxX, rightToLeft ? 0 : 520) && box.minY >= mine.frame.maxY + MessageRowMeasure.failedGap - 0.5)
         let between = rightToLeft ? reason.frame.minX - box.maxX : box.minX - reason.frame.maxX
         #expect(near(between, MessageRowMeasure.againGap), "the reason stands \(between) pt from Try Again")
-        let unconfirmed = try Self.row(.mine(text: "On it.", sending: .unconfirmed), direction: direction)
-        #expect(unconfirmed.reason?.string == "Not known whether it was sent." && unconfirmed.again?.title == "Try Again")
+        let unconfirmed = try Self.row(.mine(by: "Ada", at: "10:45", text: "On it.", sending: .unconfirmed, grouped: false), direction: direction)
+        #expect(unconfirmed.reason?.string == "Not known whether it was sent." && unconfirmed.again?.title == "Try again")
         #expect(abs(Double(try #require(unconfirmed.mine).box.alphaValue) - Look.dim) < 0.001)
         var tried = 0
         failed.onTryAgain = { tried += 1 }

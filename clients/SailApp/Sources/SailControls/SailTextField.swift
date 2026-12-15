@@ -4,7 +4,7 @@ import SailLook
 /// A text field with an optional eyebrow label above it and one line under it, help or an error
 /// with its mark (`FieldPaint`), the error's remedy under that, from the box's edge, in the
 /// secondary ink. The field is a plain `NSTextField` (or `NSSecureTextField`) with its own box,
-/// bezel and ring off, inside a box this view draws, with no halo: focus is the accent's 1 pt edge
+/// bezel and ring off, inside a box this view draws, with no halo: focus is the focus's 1 pt edge
 /// inside the box. The frame keeps `Look.controlRoom` on every side (the alignment rect is the content), as
 /// a button's does. Its editor draws no ground of its own (``GroundlessField``). The caret and the
 /// selection are the look's.
@@ -125,7 +125,7 @@ public final class SailTextField: NSView {
         NSEdgeInsets(top: Look.controlRoom, left: Look.controlRoom, bottom: Look.controlRoom, right: Look.controlRoom)
     }
 
-    /// The eyebrow's line, 10 pt as Mast sets it (line height 1), the gap under it, then the box.
+    /// The eyebrow's line, as tall as its size (line height 1), the gap under it, then the box.
     package var box: NSRect {
         let top = Look.controlRoom + (label == nil ? 0 : TextStyle.eyebrow.size + FieldSize.gap)
         let room = max(Double(bounds.width) - 2 * Look.controlRoom, 0), width = min(boxWidth ?? room, room)
@@ -260,7 +260,7 @@ public final class SailTextField: NSView {
         ])
         if let editor = field.currentEditor() as? NSTextView {
             editor.paintSelection(look)
-            editor.insertionPointColor = NSColor(Tint(look.accent))
+            editor.insertionPointColor = NSColor(look.text)
         }
         needsDisplay = true
     }
@@ -300,10 +300,8 @@ private final class GroundlessField: NSTextField {
 }
 
 extension SailTextField: Marked {
-    /// Its caret while it holds the keys, the one accent there; its error edge and sentence when
-    /// refused.
+    /// Its focus edge while it holds the keys; its error edge and sentence when refused.
     package var drawnMarks: [Mark] {
-        let paint = paint, caret = state.editing && state.enabled ? look.marks(line: Tint(look.accent)) : []
-        return look.marks(line: paint.edge) + caret + (error == nil ? [] : [.errorInk])
+        look.marks(line: paint.edge) + (error == nil ? [] : [.errorInk])
     }
 }

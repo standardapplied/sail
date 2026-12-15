@@ -1,7 +1,7 @@
 import AppKit
 import SailLook
 
-/// A sheet asking to confirm an action, the action in the accent. Neither button answers Return:
+/// A sheet asking to confirm an action, the action turned over to ink. Neither button answers Return:
 /// the action would run what the sheet warns of, and a default Cancel is drawn in the system
 /// accent. Escape cancels, watched for while the sheet is up.
 @MainActor
@@ -15,9 +15,9 @@ public enum Confirmation {
         let confirm = alert.addButton(withTitle: action)
         _ = alert.addButton(withTitle: "Cancel")
         let look: Look = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? .light : .dark
-        confirm.bezelColor = NSColor(look.accent)
+        confirm.bezelColor = NSColor(Tint(look.inverse))
         confirm.attributedTitle = NSAttributedString(
-            string: action, attributes: [.foregroundColor: NSColor(look.onAccent), .font: NSFont.interface(.labelStrong)]
+            string: action, attributes: [.foregroundColor: NSColor(Tint(look.onInverse)), .font: NSFont.interface(.labelStrong)]
         )
         alert.beginSheetModal(for: window) { response in
             MainActor.assumeIsolated {

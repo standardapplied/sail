@@ -3,16 +3,17 @@ import Foundation
 /// The words the window's band says, each once: its buttons' tooltips, the place line's and the jump
 /// field's.
 public enum ShellWords {
-    /// The sidebar toggle's tooltip, as it will act.
-    public static let showSidebar = "Show Sidebar", hideSidebar = "Hide Sidebar"
+    /// The sidebar toggle's tooltip, as it will act; and View ▸ ⌘\'s title, in the menu bar's title case.
+    public static let showSidebar = "Show sidebar", hideSidebar = "Hide sidebar"
+    public static let showSidebarItem = "Show Sidebar", hideSidebarItem = "Hide Sidebar"
     /// Back and Forward through the places the window showed; their menu's name.
     public static let back = "Back", forward = "Forward", go = "Go"
-    /// The menu item and the tooltip of the place line, which ⌘K turns into the jump field.
-    public static let jump = "Jump to Place"
+    /// The tooltip of the place line, which ⌘K turns into the jump field; and its menu item, in the menu bar's title case.
+    public static let jump = "Jump to place", jumpItem = "Jump to Place"
     /// Between the parts of a place: "# app › Fix the flaky upload test".
     public static let between = "›"
     /// The jump field's placeholder: what it finds.
-    public static let jumpPlaceholder = "Jump to a channel, thread, workspace or tab"
+    public static let jumpPlaceholder = "Jump to a channel or thread"
     /// The jump field's one row when nothing matches, and the line under it: it finds only what Sail holds now, as no search of the
     /// server exists yet.
     public static let nothingMatches = "Nothing Sail holds matches", searchLater = "Searching all of Sail comes later."
@@ -21,7 +22,23 @@ public enum ShellWords {
         ("\(title) is no longer here", "It was closed, or you can no longer see it.")
     }
     /// The eyebrows over the jump field's groups.
-    public static let recent = "Recent", channels = "Channels", threads = "Threads", workspaces = "Workspaces", tabs = "Tabs"
+    public static let recent = "Recent", channels = "Channels", threads = "Threads", terminals = "Terminals"
     /// What the place line is called to VoiceOver.
     public static let placeLine = "Where you are"
+}
+
+/// The window's frame, each measure declared once (DESIGN-SYSTEM.md section 4): the Company Rail at the leading side, its company's
+/// tile and the indicator beside the one shown, the account's avatar at its foot, the side panel's width and its navigation rows.
+public enum ShellMeasure {
+    /// The Company Rail's width, and its tiles': a company's, and each icon button's at its foot.
+    public static let rail = 52.0, tile = 30.0
+    /// The account's avatar at the rail's foot.
+    public static let avatar = 28.0
+    /// The bar at the rail's leading edge beside the company shown: its width, and its height, the tile's less a control's corner
+    /// at each end.
+    public static let indicator = 2.0, indicatorHeight = tile - 2 * Look.Corner.control
+    /// The side panel's width until the person drags it.
+    public static let sidePanel = 232.0
+    /// A navigation row of the side panel (Inbox, Terminals), and a terminal's row there: its title and, under it, where it is.
+    public static let navRow = 30.0, terminalRow = 44.0
 }

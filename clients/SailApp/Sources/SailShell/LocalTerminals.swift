@@ -1,0 +1,167 @@
+import Foundation
+import SailAPI
+import SailTerminal
+
+/// This Mac's terminals as the Terminals place lists them: each a session of this Mac's terminal host the app opened (a `mac-`
+/// name), in the order they were opened, and the one chosen. A value: the place's view holds one and draws it. What is kept of it
+/// between launches is ``Kept``: its order, where each opened and what its program last called it, and the one chosen; a relaunch
+/// lists the host and brings back each kept terminal the host still runs, in its place, then every other `mac-` session it runs.
+package struct LocalTerminals: Equatable, Sendable {
+    /// One terminal: its session, the folder it opened in, what its program last called it (OSC 0 or 2, "" for nothing) and the
+    /// folder its shell last reported (OSC 7, as sent, "" for none), and how its session ended where it did.
+    package struct Terminal: Equatable, Codable, Sendable {
+        package let session: String
+        package let folder: String
+        package var title = ""
+        package var reported = ""
+        package var ended: String?
+
+        package init(session: String, folder: String, title: String = "", reported: String = "", ended: String? = nil) {
+            self.session = session
+            self.folder = folder
+            self.title = title
+            self.reported = reported
+            self.ended = ended
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case session, folder, title, reported
+        }
+    }
+
+    /// What is kept between launches: the terminals in their order, how each ended left out, and the one chosen.
+    package struct Kept: Equatable, Codable, Sendable {
+        package let terminals: [Terminal]
+        package let chosen: String?
+    }
+
+    /// A row of the side panel's list: its session, its title (numbered where another row has the same), and under it where it
+    /// is and, once its session ended, how.
+    package struct Row: Equatable, Sendable {
+        package let session: String
+        package let title: String
+        package let detail: String
+
+        package init(session: String, title: String, detail: String) {
+            self.session = session
+            self.title = title
+            self.detail = detail
+        }
+    }
+
+    package private(set) var terminals: [Terminal] = []
+    package private(set) var chosen: String?
+
+    package init() {}
+
+    /// What a listing of the host that names `live` sessions brings back of `kept`: each kept terminal it still runs, in its kept
+    /// order, then each other `mac-` session it runs, opened in `home`; the kept choice where it came back, else the first.
+    package static func restored(_ kept: Kept?, live: [String], home: String) -> LocalTerminals {
+        var made = LocalTerminals()
+        let running = Set(live)
+        made.terminals = (kept?.terminals ?? []).filter { running.contains($0.session) }
+        let held = Set(made.terminals.map(\.session))
+        made.terminals += live.filter { $0.hasPrefix(Place.thisMacSessions) && !held.contains($0) }.map { Terminal(session: $0, folder: home) }
+        made.chosen = kept?.chosen.flatMap { chosen in held.contains(chosen) ? chosen : nil } ?? made.terminals.first?.session
+        return made
+    }
+
+    /// What is kept of it between launches.
+    package var kept: Kept {
+        Kept(terminals: terminals, chosen: chosen)
+    }
+
+    /// The terminal chosen.
+    package var shown: Terminal? {
+        chosen.flatMap(terminal(_:))
+    }
+
+    package func terminal(_ session: String) -> Terminal? {
+        terminals.first { $0.session == session }
+    }
+
+    /// A new terminal of session `session`, opened in `folder`, last in the list, and chosen.
+    package mutating func open(_ session: String, in folder: String) {
+        terminals.append(Terminal(session: session, folder: folder))
+        chosen = session
+    }
+
+    /// Terminal `session` chosen, where it is listed.
+    package mutating func choose(_ session: String) {
+        guard terminal(session) != nil else { return }
+        chosen = session
+    }
+
+    /// The terminal `step` rows from the one chosen, wrapping round: Show Next and Show Previous Terminal.
+    package mutating func step(_ step: Int) {
+        guard !terminals.isEmpty else { return }
+        let at = terminals.firstIndex { $0.session == chosen } ?? 0
+        chosen = terminals[((at + step) % terminals.count + terminals.count) % terminals.count].session
+    }
+
+    /// Terminal `session` taken out of the list; while it was chosen, the one after it is, else the one before.
+    package mutating func close(_ session: String) {
+        guard let at = terminals.firstIndex(where: { $0.session == session }) else { return }
+        terminals.remove(at: at)
+        guard chosen == session else { return }
+        chosen = terminals.isEmpty ? nil : terminals[min(at, terminals.count - 1)].session
+    }
+
+    /// Its program called terminal `session` `title`.
+    package mutating func title(_ title: String, of session: String) {
+        change(session) { $0.title = title }
+    }
+
+    /// Its shell reported its folder as `reported`.
+    package mutating func report(_ reported: String, of session: String) {
+        change(session) { $0.reported = reported }
+    }
+
+    /// Its session ended, said so ("Ended 11:02 · exit 3"); nil, it runs again (a host of another version made to serve, and the
+    /// session opened again).
+    package mutating func ended(_ said: String?, of session: String) {
+        change(session) { $0.ended = said }
+    }
+
+    private mutating func change(_ session: String, _ change: (inout Terminal) -> Void) {
+        guard let at = terminals.firstIndex(where: { $0.session == session }) else { return }
+        change(&terminals[at])
+    }
+
+    /// The folder `terminal` is in on this Mac: the one its shell last reported where that is a folder here (`isFolder`), else the
+    /// one it opened in.
+    package static func folder(of terminal: Terminal, hostNames: Set<String>, isFolder: (String) -> Bool) -> String {
+        ReportedFolder.path(terminal.reported, hostNames: hostNames).flatMap { isFolder($0) ? $0 : nil } ?? terminal.folder
+    }
+
+    /// Where a new terminal opens: in the chosen one's folder, else `home`.
+    package func folderForNew(home: String, hostNames: Set<String>, isFolder: (String) -> Bool) -> String {
+        shown.map { Self.folder(of: $0, hostNames: hostNames, isFolder: isFolder) } ?? home
+    }
+
+    /// The rows the side panel lists, in order: each titled by its program, else by its folder's name ("Home" for the person's
+    /// home), numbered after the first of the same title ("Home 2"); under it its folder, in words where it is the home, the home
+    /// written `~` at its start otherwise, and how it ended where it did.
+    package func rows(home: String, hostNames: Set<String>, isFolder: (String) -> Bool) -> [Row] {
+        var seen: [String: Int] = [:]
+        return terminals.map { terminal in
+            let folder = Self.folder(of: terminal, hostNames: hostNames, isFolder: isFolder)
+            let named = terminal.title.isEmpty ? Self.name(of: folder, home: home) : terminal.title
+            let count = (seen[named] ?? 0) + 1
+            seen[named] = count
+            let detail = [Self.said(folder, home: home), terminal.ended].compactMap(\.self).joined(separator: " · ")
+            return Row(session: terminal.session, title: count > 1 ? "\(named) \(count)" : named, detail: detail)
+        }
+    }
+
+    /// A folder's name as a terminal's title: the home's "Home", else its last part.
+    static func name(of folder: String, home: String) -> String {
+        folder == home ? LocalWords.home : URL(filePath: folder).lastPathComponent
+    }
+
+    /// A folder in words: "Your home folder", else its path with the home written `~` at its start.
+    package static func said(_ folder: String, home: String) -> String {
+        if folder == home { return LocalWords.homeFolder }
+        return folder.hasPrefix(home + "/") ? "~" + folder.dropFirst(home.count) : folder
+    }
+}

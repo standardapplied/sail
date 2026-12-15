@@ -117,7 +117,7 @@ import Testing
         menu.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
         let button = NSView(frame: NSRect(x: 8, y: 8, width: 28, height: 28))
         view.addSubview(button)
-        menu.open(from: button, saying: UserMenuTests.uday, appearance: .auto, withKeys: false)
+        menu.open(from: button, saying: UserMenuTests.uday, withKeys: false)
         try #require(menu.isOpen && KeyHolder.isFirst(menu.picker.keys), "the user menu did not open over \(view.bounds) and take the keys")
         return menu
     }
@@ -250,7 +250,7 @@ import Testing
         window.orderFront(nil)
         defer { window.orderOut(nil) }
         panel.list.choose(Self.root + "/README.md")
-        let opens: [(String, () -> Void)] = [("New File", { panel.newFile(nil) }), ("New Folder", { panel.newFolder(nil) }), ("Rename", { panel.renameFile(nil) })]
+        let opens: [(String, () -> Void)] = [("New file", { panel.newFile(nil) }), ("New folder", { panel.newFolder(nil) }), ("Rename", { panel.renameFile(nil) })]
         for (name, open) in opens {
             for dragged in [width, width == 640 ? 600 : width + 37.5] {
                 open()
@@ -319,7 +319,7 @@ import Testing
         panel.list.selectRowIndexes(IndexSet([1, 2, 3]), byExtendingSelection: false)
         let menu = RowMenu(panel.rowActions(b), look: .light)
         menu.menuWillOpen(menu)
-        let entry = try #require(menu.items.first { $0.title == "Download 3 Items" }, "the menu says \(menu.items.map(\.title))")
+        let entry = try #require(menu.items.first { $0.title == "Download 3 items" }, "the menu says \(menu.items.map(\.title))")
         #expect(entry.keyEquivalent == "s" && entry.keyEquivalentModifierMask == [.shift, .command])
         let item = NSMenuItem(title: "Download", action: #selector(FilesPanel.downloadFiles(_:)), keyEquivalent: "S")
         try #require(panel.window?.makeFirstResponder(panel.list) == true)
@@ -346,13 +346,13 @@ import Testing
         #expect(sheet.confirm.kind == .destructive && sheet.confirm.title == "Delete" && sheet.cancel.isDefault && !sheet.confirm.isDefault, "Return would delete")
         #expect(played.changes.isEmpty, "deleted before the answer")
         sheet.cancel.performClick(nil)
-        #expect(await RunnerTabTests.until(5) { panel.question == nil } && played.changes.isEmpty, "Cancel deleted")
+        #expect(await Support.until(5) { panel.question == nil } && played.changes.isEmpty, "Cancel deleted")
         panel.list.selectRowIndexes(IndexSet([1, 2]), byExtendingSelection: false)
         panel.deleteFiles(nil)
         let several = try #require(panel.question)
         #expect(several.title.stringValue == "Delete 2 items?")
         several.confirm.performClick(nil)
-        try #require(await RunnerTabTests.until(5) { played.changes.count == 2 })
+        try #require(await Support.until(5) { played.changes.count == 2 })
         let first = played.changes[0].id, second = played.changes[1].id
         #expect(played.changes.map(\.frame) == [.filesRemove(id: first, path: FileName(Self.root + "/a.ts")), .filesRemove(id: second, path: FileName(Self.root + "/b.ts"))])
         panel.heard(.frame(.filesRefused(id: first, kind: .known(.partlyRemoved), message: "Some of a.ts could not be deleted.")))
@@ -379,13 +379,13 @@ import Testing
         let panel = played.panel
         var pasted: [String] = []
         panel.list.choose(Self.root + "/my notes.md")
-        let reveal = NSMenuItem(title: "Reveal in Terminal", action: #selector(FilesPanel.revealInTerminal(_:)), keyEquivalent: "")
-        let action = try #require(panel.rowActions(FileName(Self.root + "/my notes.md")).first { $0.title == "Reveal in Terminal" })
+        let reveal = NSMenuItem(title: "Reveal in terminal", action: #selector(FilesPanel.revealInTerminal(_:)), keyEquivalent: "")
+        let action = try #require(panel.rowActions(FileName(Self.root + "/my notes.md")).first { $0.title == "Reveal in terminal" })
         let offered = { panel.list.rowView(atRow: 0, makeIfNecessary: true)?.accessibilityCustomActions()?.map(\.name) ?? [] }
         #expect(!panel.validateMenuItem(reveal) && !action.enabled(), "Reveal is on with no terminal in the tab")
-        #expect(offered() == ["New File", "New Folder", "Rename", "Download", "Delete"], "VoiceOver offers Reveal with no terminal in the tab: \(offered())")
+        #expect(offered() == ["New file", "New folder", "Rename", "Download", "Delete"], "VoiceOver offers Reveal with no terminal in the tab: \(offered())")
         panel.pasteInTerminal = { { pasted.append($0) } }
-        #expect(panel.validateMenuItem(reveal) && action.enabled() && offered().contains("Reveal in Terminal"))
+        #expect(panel.validateMenuItem(reveal) && action.enabled() && offered().contains("Reveal in terminal"))
         panel.revealInTerminal(nil)
         #expect(pasted == ["'/home/dev/workspace/my notes.md'"], "pasted \(pasted)")
         panel.list.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
@@ -422,7 +422,7 @@ import Testing
         let sheet = try #require(panel.question)
         #expect(sheet.title.stringValue == "Delete src and everything in it?")
         sheet.confirm.performClick(nil)
-        try #require(await RunnerTabTests.until(5) { !played.changes.isEmpty })
+        try #require(await Support.until(5) { !played.changes.isEmpty })
         #expect(played.changes.map(\.frame) == [.filesRemove(id: played.changes[0].id, path: FileName(src))], "\(played.changes.map(\.frame))")
     }
 
@@ -490,7 +490,7 @@ import Testing
         _ = try #require(panel.question)
         panel.close()
         #expect(panel.question == nil && played.changes.isEmpty, "the question outlived its panel, or deleted")
-        #expect(await RunnerTabTests.until(5) { panel.window?.attachedSheet == nil }, "the sheet stayed on the window")
+        #expect(await Support.until(5) { panel.window?.attachedSheet == nil }, "the sheet stayed on the window")
     }
 
     /// The delete question and the name field take a new look while open, as the rows do.
@@ -650,7 +650,7 @@ import Testing
     /// read at the new name, its text kept and still unsaved, its dot on the new row.
     @Test func aRenamedOpenFileKeepsItsUnsavedText() async throws {
         let (door, _, _, panel, pane) = try await FilePaneTests.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("mine", replacementRange: NSRange(location: 4, length: 0))
         #expect(pane.unsaved)
         panel.list.choose(FilePaneTests.path)
@@ -658,25 +658,25 @@ import Testing
         panel.nameRow?.field.field.stringValue = "tides.ts"
         panel.nameRow?.onCommit()
         let moved = FileName(Self.root + "/tides.ts")
-        #expect(await RunnerTabTests.until(10) { pane.path == moved && panel.list.chosen == moved.key }, "the pane or the choice did not follow: \(pane.path)")
-        #expect(await RunnerTabTests.until(10) { door.filesReceived.contains { if case let .filesRead(_, path, _, _) = $0 { path == moved } else { false } } }, "never read at the new name")
+        #expect(await Support.until(10) { pane.path == moved && panel.list.chosen == moved.key }, "the pane or the choice did not follow: \(pane.path)")
+        #expect(await Support.until(10) { door.filesReceived.contains { if case let .filesRead(_, path, _, _) = $0 { path == moved } else { false } } }, "never read at the new name")
         #expect(pane.unsaved && pane.editor.string == "one\nmine" && panel.unsaved == moved && pane.noteWords == nil, "the rename dropped the text, marked it saved, or said it changed")
         door.setFolder(Self.root, [Self.file("tides.ts"), Self.folder("locked")])
         door.refuseFolder(Self.root + "/locked", .notPermitted, saying: "The workspace's user may not open locked.")
-        #expect(await RunnerTabTests.until(10) { panel.tree.rows.count == 2 })
+        #expect(await Support.until(10) { panel.tree.rows.count == 2 })
         panel.toggle(FileName(Self.root + "/locked"))
-        #expect(await RunnerTabTests.until(10) { panel.tree.refusals[FileName(Self.root + "/locked")] != nil }, "with a file open, a folder's refusal never reached the tree")
+        #expect(await Support.until(10) { panel.tree.refusals[FileName(Self.root + "/locked")] != nil }, "with a file open, a folder's refusal never reached the tree")
     }
 
     /// M59 through a folder: renaming the folder holding the open file takes the pane with it.
     @Test func aRenamedFolderTakesItsOpenFileWithIt() async throws {
         let (_, _, _, panel, pane) = try await FilePaneTests.opened(Array("one\n".utf8), in: "src")
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         panel.list.choose(Self.root + "/src")
         panel.renameFile(nil)
         panel.nameRow?.field.field.stringValue = "lib"
         panel.nameRow?.onCommit()
-        #expect(await RunnerTabTests.until(10) { pane.path == FileName(Self.root + "/lib/tide.ts") }, "the pane did not follow its folder: \(pane.path)")
+        #expect(await Support.until(10) { pane.path == FileName(Self.root + "/lib/tide.ts") }, "the pane did not follow its folder: \(pane.path)")
     }
 
     /// The name field of New File, New Folder and Rename is drawn whole (owner, 1 Dec: "creating a
@@ -685,7 +685,7 @@ import Testing
     /// keys, the same on every side; outside the box nothing is drawn (no halo): the ground half a
     /// point out on every side, in the row's own margin, and 1.5 pt under it. Inside the box its
     /// editor draws no ground of its own (a list gives a row's editor the system's text background:
-    /// a lighter rectangle in the dark look): the fill past the text, with the keys, after a key
+    /// a lighter rectangle in the dark look): the fill, as it shows on the panel, past the text, with the keys, after a key
     /// typed, and after the window lost and regained key. At 1x and 2x, both looks, both directions,
     /// in the first row, the last and one between, at the panel's least width.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
@@ -713,16 +713,17 @@ import Testing
                 let drawn = try Self.drawn(panel, scale: scale), ground = try Self.colour(drawn, Double(panel.bounds.midX), Double(panel.bounds.maxY) - 4, scale)
                 let inside = [("top", box.midX, box.minY + 0.25), ("bottom", box.midX, box.maxY - 0.25), ("leading", box.minX + 0.25, box.midY), ("trailing", box.maxX - 0.25, box.midY)]
                 let edges = try inside.map { try Self.colour(drawn, Double($0.1), Double($0.2), scale) }
-                let accent = [look.accent.red, look.accent.green, look.accent.blue].map { Double($0) / 255 }
+                let focus = [look.focusHalo.rgb.red, look.focusHalo.rgb.green, look.focusHalo.rgb.blue].map { Double($0) / 255 }
                 for (side, edge) in zip(inside.map(\.0), edges) {
-                    #expect(Self.apart(edge, accent) < 0.035 && Self.apart(edge, edges[0]) < 0.035, "\(label): the edge's \(side) is \(edge), the top \(edges[0]): not the accent \(accent) whole on every side")
+                    #expect(Self.apart(edge, focus) < 0.035 && Self.apart(edge, edges[0]) < 0.035, "\(label): the edge's \(side) is \(edge), the top \(edges[0]): not the focus \(focus) whole on every side")
                 }
                 let outside = [("over", box.midX, box.minY - 0.5), ("under", box.midX, box.maxY + 0.5), ("leading", box.minX - 0.5, box.midY), ("trailing", box.maxX + 0.5, box.midY), ("1.5 pt under", box.midX, box.maxY + 1.5)]
                 for (side, x, y) in outside {
                     let found = try Self.colour(drawn, Double(x), Double(y), scale)
                     #expect(Self.apart(found, ground) < 0.035, "\(label): \(side) the box is \(found), not the ground \(ground): drawn outside the box")
                 }
-                let text = field.convert(field.field.frame, to: panel), fill = field.paint.fill.rgb, window = try #require(panel.window as? KeyWindow)
+                let text = field.convert(field.field.frame, to: panel), fill = field.paint.fill, window = try #require(panel.window as? KeyWindow)
+                let filled = zip(ground, [fill.rgb.red, fill.rgb.green, fill.rgb.blue].map { Double($0) / 255 }).map { $0 + ($1 - $0) * fill.alpha }
                 let past = (x: Double(text.maxX) - 2, y: Double(text.midY))
                 let changes: [(String, @MainActor () -> Void)] = [
                     ("with the keys", {}),
@@ -733,7 +734,7 @@ import Testing
                 for (when, change) in changes {
                     change()
                     let found = try Self.colour(try Self.drawn(panel, scale: scale), past.x, past.y, scale)
-                    #expect(Self.apart(found, [fill.red, fill.green, fill.blue].map { Double($0) / 255 }) < 0.035, "\(label) \(when): inside the editor is \(found), not the fill \(fill): the editor draws a ground of its own")
+                    #expect(Self.apart(found, filled) < 0.035, "\(label) \(when): inside the editor is \(found), not the fill \(filled) on the panel: the editor draws a ground of its own")
                 }
             }
         }

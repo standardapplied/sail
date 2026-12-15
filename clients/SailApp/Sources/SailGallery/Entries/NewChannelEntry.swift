@@ -7,7 +7,7 @@ import SailLook
 /// refusal cut to its room, a long name, right to left.
 @MainActor
 extension GalleryEntry {
-    static let newChannel = GalleryEntry(name: "new-channel", title: "New Channel", columns: 2, specimens: newChannels)
+    static let newChannel = GalleryEntry(name: "new-channel", title: "New channel", columns: 2, specimens: newChannels)
     static let longRefusal = "Channel name 'app' is already taken by a channel you cannot see; ask whoever made it to add you to it, or choose another name for yours, which no other channel on this server holds yet."
 
     static func newChannels(look: Look, mono: LabelFont) -> [Specimen] {

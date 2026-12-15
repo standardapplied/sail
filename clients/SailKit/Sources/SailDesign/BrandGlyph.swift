@@ -1,5 +1,5 @@
 /// Sail's mark as numbers, the one shape every client draws: in a 100-unit box the sigma, stroked
-/// at 15 with round caps and joins, and the short line over it, stroked at 7 in the accent. Still,
+/// at 15 with round caps and joins, and the short line over it, stroked at 7 in the sigma's ink. Still,
 /// that box stands 25 units in on its 150-unit tile (34-unit corners) turned over to ink.
 public enum BrandGlyph {
     public static let box = 100.0, sigmaStroke = 15.0, lineStroke = 7.0, tileBox = 150.0, tileRadius = 34.0

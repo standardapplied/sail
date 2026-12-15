@@ -4,27 +4,24 @@ import SailKitTestSupport
 import SailLook
 @testable import SailShell
 import SailTerminalView
-import SailWorkbench
 import Testing
 
-/// The calm look, counted by token so it cannot erode: terracotta fills only the one primary action
-/// in view and marks where a person acts, never what is chosen; no row, tab or rail item is tinted
-/// with it; and, paper and ink, no area is filled grey at rest but the one tile under a list's chosen row.
+/// The calm look, counted by token so it cannot erode: what is turned over to ink is the one primary
+/// action in view, never what is chosen; the focus marks only what holds the keys; and, paper and
+/// ink, no area is filled grey at rest but the one tile under a list's chosen row.
 @MainActor @Suite struct CalmTests {
     init() {
         ExitWatch.install()
     }
 
     struct Count: Equatable, CustomStringConvertible {
-        var fill = 0, line = 0, tint = 0, error = 0, inverse = 0, chosen = 0
+        var focus = 0, error = 0, inverse = 0, chosen = 0
         var neutral = 0.0
 
         init(_ marks: [Mark]) {
             for mark in marks {
                 switch mark {
-                case .accentFill: fill += 1
-                case .accentLine: line += 1
-                case .accentTint: tint += 1
+                case .focusLine: focus += 1
                 case .errorFill, .errorInk: error += 1
                 case .inverseFill: inverse += 1
                 case let .neutralFill(area): neutral += area
@@ -33,33 +30,29 @@ import Testing
             }
         }
 
-        var accent: Int {
-            fill + line + tint
-        }
-
         var description: String {
-            "\(fill) accent fills, \(line) accent lines, \(tint) accent tints, \(error) error marks, \(inverse) turned over to ink, \(chosen) chosen tiles, \(neutral) pt² of neutral fill"
+            "\(focus) focus lines, \(error) error marks, \(inverse) turned over to ink, \(chosen) chosen tiles, \(neutral) pt² of neutral fill"
         }
     }
 
     /// The welcome and the Account pane, in either look: every button is the library's (a system
     /// button's dark bezel is a grey slab the count cannot see), no grey is filled, and the one
-    /// accent fill is the welcome's primary, refused too; signed in, Sign Out is outlined and none is,
+    /// fill turned over to ink is the welcome's primary, refused too; signed in, Sign Out is outlined and none is,
     /// and the one grey is the header's disc, filled as the page draws it.
     @Test(arguments: [Look.light, .dark])
     func theWelcomeAndTheAccountPaneAreCalm(_ look: Look) async throws {
         let (welcome, window) = try WelcomeViewTests.shown(RecordedServer([]), look: look)
         defer { window.orderOut(nil) }
-        let system = WorkspacesViewTests.found(NSButton.self, in: welcome).filter { !($0 is SailButton) && !($0 is LinkButton) }.map(\.title)
+        let system = Support.found(NSButton.self, in: welcome).filter { !($0 is SailButton) && !($0 is LinkButton) }.map(\.title)
         #expect(system.isEmpty, "the welcome holds system buttons: \(system)")
         let out = Count(marks(in: welcome))
-        #expect(out.neutral == 0 && out.fill == 1 && out.tint == 0, "signed out: \(out)")
+        #expect(out.neutral == 0 && out.inverse == 1, "signed out: \(out)")
         welcome.addressField.field.stringValue = "sail.example.com"
         welcome.reach(nil)
         await welcome.flow.underWay?.value
         welcome.layoutSubtreeIfNeeded()
         let refused = Count(marks(in: welcome))
-        #expect(!welcome.welcome.said.isEmpty && refused.neutral == 0 && refused.fill == 1 && refused.tint == 0, "refused, a row is tinted or filled: \(refused)")
+        #expect(!welcome.welcome.said.isEmpty && refused.neutral == 0 && refused.inverse == 1, "refused, a row is tinted or filled: \(refused)")
         let pane = try AccountPaneTests.pane(remembering: "uday", Held(RecordedServer([try Exchange("whoami")]), holding: "nothing is held"))
         let paneWindow = AccountPaneTests.shown(pane, look: look)
         defer { paneWindow.orderOut(nil) }
@@ -67,123 +60,49 @@ import Testing
         pane.layoutSubtreeIfNeeded()
         #expect(pane.flow.standing != nil && !pane.signOut.isHiddenOrHasHiddenAncestor && pane.signOut.kind == .secondary, "not signed in, or Sign Out is not the outlined secondary")
         let signedIn = Count(marks(in: pane))
-        #expect(signedIn.neutral == AccountPane.disc * AccountPane.disc && signedIn.fill == 0 && signedIn.tint == 0, "signed in: \(signedIn)")
+        #expect(signedIn.neutral == AccountPane.disc * AccountPane.disc && signedIn.inverse == 0, "signed in: \(signedIn)")
     }
 
-    /// Every page the project's view can draw, in both looks, wide and narrow: never a tint of the
-    /// accent, never two accent fills; a refusal is said in the error ink, never as a tinted row.
+    /// A5: this Mac's Terminals, three terminals attached through a host, the chosen one holding the keys: every cursor is ink, the
+    /// one with the keys too, so the place draws no mark, and nothing it draws (its header, a card) adds a mark or grey. A6: once
+    /// that terminal has ended, its card's Open a New One is the one fill turned over to ink.
     @Test(arguments: [Look.light, .dark])
-    func everyWorkspacesPageIsCalm(_ look: Look) throws {
-        for width in [900.0, WorkspacesViewTests.narrowestCard] {
-            let (project, window) = try WorkspacesViewTests.project(width: width)
-            defer { window.orderOut(nil) }
-            project.look = look
-            for (name, show) in WorkspacesViewTests.scenes(project) {
-                show()
-                project.layoutSubtreeIfNeeded()
-                project.list.layoutSubtreeIfNeeded()
-                let count = Count(marks(in: window))
-                #expect(count.tint == 0 && count.fill <= 1, "\(name) at \(width) pt: \(count)")
-                if name == "refused" { #expect(count.error > 0, "refused at \(width) pt says nothing in the error ink: \(count)") }
-            }
-        }
-    }
-
-    /// A1: harbor and dock chosen, the keys in the workspaces list or in the panel: Open is the
-    /// page's one mark in the accent; each list's chosen row stands on its one chosen tile, the
-    /// page's only grey, whichever list holds the keys; no bar, no tint.
-    @Test(arguments: [Look.light, .dark])
-    func thePlainWorkspacesPageMarksOnlyOpen(_ look: Look) async throws {
-        let (view, window, _) = try await WorkspacesViewTests.listed()
-        defer { window.orderOut(nil) }
-        view.look = look
-        view.project.list.choose("dock")
-        #expect(await RunnerTabTests.until { view.project.list.chosen == "dock" })
-        view.layoutSubtreeIfNeeded()
-        view.project.list.layoutSubtreeIfNeeded()
-        let dock = try #require(view.project.list.row("dock")), harbor = try #require(view.panel.list.row("harbor"))
-        for listKeys in [true, false] {
-            dock.view.isEmphasized = listKeys
-            harbor.view.isEmphasized = !listKeys
-            let section = Count(marks(in: window))
-            #expect(section == Count([.accentFill, .chosenTile, .chosenTile]), "keys in the \(listKeys ? "list" : "panel"): the section draws \(section)")
-        }
-        #expect(dock.paint.chosen && dock.paint.strong, "dock, chosen, is not on its tile or has no weight")
-        let line = try #require(Self.found(WorkspaceLine.self, in: dock.view).first)
-        #expect(Self.weight(line.title) == .semibold, "dock's name is not at full weight")
-        let project = try #require(Self.found(SidebarRowCell.self, in: harbor.view).first)
-        #expect(harbor.paint.chosen && Self.weight(project.label) == .semibold && project.tile?.chosen == true, "harbor, chosen, has no tile, no weight or no ink well")
-        dock.view.isEmphasized = true
-        harbor.view.isEmphasized = false
-        #expect(window.makeFirstResponder(view.project.list))
-        let open = try #require(Self.found(SailButton.self, in: dock.view).first { $0.title == "Open" })
-        #expect(open.keyEquivalent == "\r", "the list holding the keys is not said by Open's ⏎")
-    }
-
-    /// A5: the real workbench, three tabs and a split attached through a host: the cursor of the
-    /// pane with the keys is its one accent mark (the chosen tab and the rail's item are ink on
-    /// their own grounds); every other pane's cursor
-    /// is ink, and nothing it draws (cards, scrim, the card's edge) adds a mark or grey. A6: once
-    /// that pane's terminal has ended, its cursor is ink too, and its card's Open a New One is the
-    /// only accent fill.
-    @Test(arguments: [Look.light, .dark])
-    func aTerminalPageWithASplitHasThreeMarks(_ look: Look) async throws {
+    func theTerminalsPageHasNoMarks(_ look: Look) async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
-        let bench = try await ThisMacEndingTests.workbench(at: door, tabs: 3)
-        bench.look = look
+        let (terminals, plain) = try await TerminalsAtADoor.opened(3, at: door, look: look)
+        plain.contentView = nil
         let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = bench
+        window.contentView = terminals
         window.orderFront(nil)
         defer { window.orderOut(nil) }
-        bench.layoutSubtreeIfNeeded()
-        bench.splitRight(nil)
-        let split = await RunnerTabTests.until(10) { bench.panes.count == 4 && bench.panes.values.allSatisfy { $0.attachedOnce && $0.status.says == nil } }
-        #expect(split, "the split did not attach")
-        bench.strip.showsTabs = true
-        bench.apply()
-        let focused = try #require(bench.model.focusedPane.flatMap { bench.panes[$0.id] })
-        #expect(window.makeFirstResponder(focused.terminal) && focused.terminal.holdsTheKeys, "the focused pane holds no keys")
-        let page = Count(marks(in: window)) + Count(marks(in: bench.strip))
-        #expect(page == Count([.accentLine]), "the terminal page draws \(page)")
-        let chosen = try #require(bench.strip.tabs.first { $0.isSelected && !$0.shape.isHidden })
-        #expect(chosen.label.font == NSFont.interface(.labelStrong), "the chosen tab has no weight")
-        focused.terminal.inert = true
+        terminals.layoutSubtreeIfNeeded()
+        let chosen = try #require(terminals.chosen)
+        #expect(window.makeFirstResponder(chosen.terminal) && chosen.terminal.holdsTheKeys, "the chosen terminal holds no keys")
+        let page = Count(marks(in: window))
+        #expect(page == Count([]), "the terminals page draws \(page)")
+        chosen.terminal.inert = true
         let card = Card(look: look)
         card.frame = NSRect(x: 0, y: 0, width: Card.width, height: 80)
-        card.show("This terminal ended while you were away.", tone: .warning, button: "Open a New One", second: "Close")
+        card.show("This terminal ended while you were away.", tone: .warning, button: "Open a new one", second: "Close")
         let ended = Count(marks(in: window)) + Count(marks(in: card))
-        #expect(ended == Count([.accentFill]), "an ended terminal and its card draw \(ended)")
+        #expect(ended == Count([.inverseFill]), "an ended terminal and its card draw \(ended)")
     }
 
-    /// M2: the sheet's edge in both looks: three small views along its leading and top edges, two
-    /// 1 pt lines and its top leading corner at the sheet's radius, none of them the sheet's size,
-    /// none drawing a bitmap, none taking a click.
+    /// Minor 1: the count reads tokens, not exemptions: the chrome itself is the tone of a ground
+    /// the page has (a banner's well in light, the inverse's ink in dark), so it is no mark, and one
+    /// step off it is grey; ink at any strength under full is grey; a fill in any of the inverse's tokens is turned
+    /// over to ink and a line of them no mark; the focus's line is a mark; a field's ground is none;
+    /// the error's tones are error marks.
     @Test(arguments: [Look.light, .dark])
-    func theSheetsEdgeIsSmallViewsInBothLooks(_ look: Look) throws {
-        let shell = try WorkbenchLookTests.shell(look)
-        shell.window.contentView?.layoutSubtreeIfNeeded()
-        let edge = shell.cardEdge
-        #expect(!edge.isHidden && look.cardEdge != nil, "the sheet's edge is hidden in \(look.palette.isDark ? "dark" : "light")")
-        #expect(edge.parts.count == 3 && edge.parts.allSatisfy { !$0.isHidden }, "the edge's parts disagree on being shown")
-        for part in edge.parts {
-            let side = (Double(part.frame.width), Double(part.frame.height))
-            #expect(min(side.0, side.1) <= 1 || max(side.0, side.1) <= ShellApp.sheetCorner, "a part of the edge is \(part.frame), a large view over the sheet")
-            #expect(part.hitTest(NSPoint(x: part.frame.midX, y: part.frame.midY)) == nil && part.layer?.contents == nil, "a part of the outline takes a click or draws a bitmap")
-        }
-    }
-
-    /// Minor 1: the count reads tokens, not exemptions: the chrome's colours inside the card are
-    /// grey; ink at any strength is grey (no turned-over mark is built); a bar, a fill or a line in
-    /// any of the accent's tokens is a mark; the error's tones are error marks.
-    @Test(arguments: [Look.light, .dark])
-    func theCountReadsEveryTokenOfTheAccentAndNoneOfTheChromeAsGround(_ look: Look) {
-        #expect(look.marks(fill: Tint(look.chrome), area: 100) == [.neutralFill(100)] && look.marks(fill: Tint(look.chromeWash), area: 100) == [.neutralFill(100)])
-        #expect(look.marks(fill: Tint(look.ink), area: 100) == [.inverseFill] && look.marks(fill: Tint(look.ink, alpha: 0.05), area: 100) == [.neutralFill(100)])
+    func theCountReadsEveryTokenOfTheInverseAndTheFocusAndNoneOfTheChromeAsGround(_ look: Look) {
+        #expect(look.marks(fill: Tint(look.chrome), area: 100).isEmpty && look.marks(fill: Tint(look.chromeWash), area: 100) == [.neutralFill(100)])
+        #expect(look.marks(fill: Tint(look.ink, alpha: 0.05), area: 100) == [.neutralFill(100)] && look.marks(fill: look.fillWell, area: 100) == [.neutralFill(100)])
         #expect(look.marks(fill: look.fillChosen, area: 100) == [.chosenTile] && look.marks(fill: look.fillHover, area: 100) == [.neutralFill(100)])
-        for accent in [look.accent, look.accentHover, look.accentPressed] {
-            #expect(look.marks(line: Tint(accent)) == [.accentLine] && look.marks(fill: Tint(accent), area: 100) == [.accentFill])
+        for inverse in [look.inverse, look.inverseHover, look.inversePressed] {
+            #expect(look.marks(line: Tint(inverse)).isEmpty && look.marks(fill: Tint(inverse), area: 100) == [.inverseFill])
         }
+        #expect(look.marks(line: look.focusHalo) == [.focusLine] && look.marks(fill: look.field, area: 100).isEmpty)
         for error in [look.error, look.errorHover, look.errorPressed] {
             #expect(look.marks(line: Tint(error)) == [.errorInk] && look.marks(fill: Tint(error), area: 100) == [.errorFill])
         }
@@ -193,42 +112,30 @@ import Testing
 
 extension CalmTests {
     /// The terminal's cards (#486): information quiet on the paper, its fill the surface; a warning
-    /// or an error in its tone, never grey; one primary at most, and the error ink only on an error.
+    /// or an error on the neutral well, which is no grey a page adds; one primary at most, and the error ink only on an error.
     @Test(arguments: [Look.light, .dark])
     func everyCardIsQuietOrInItsTone(_ look: Look) {
         let said: [(String, BannerTone, String?)] = [
-            ("Connecting to dock on the runner", .info, nil), ("No one holds the keyboard.", .info, "Take Keyboard"),
-            ("Reconnecting to dock on the runner…", .info, "Reconnect Now"), ("This terminal ended: Workspace dock of harbor was stopped by ana.", .warning, "Open a New One"),
-            ("The runner restarted, which ends every session it held.", .warning, "Open Again"), ("The terminal screen could not be made.", .error, "Try Again"),
+            ("Connecting to dock on the runner", .info, nil), ("No one holds the keyboard.", .info, "Take keyboard"),
+            ("Reconnecting to dock on the runner…", .info, "Reconnect now"), ("This terminal ended: Workspace dock of harbor was stopped by ana.", .warning, "Open a new one"),
+            ("The runner restarted, which ends every session it held.", .warning, "Open again"), ("The terminal screen could not be made.", .error, "Try again"),
         ]
         for (words, tone, button) in said {
             let card = Card(look: look)
             card.frame = NSRect(x: 0, y: 0, width: Card.width, height: 80)
             card.show(words, tone: tone, button: button)
             let count = Count(marks(in: card))
-            #expect(count.neutral == 0 && count.tint == 0 && count.fill == (button == nil ? 0 : 1), "\(words): \(count)")
+            #expect(count.neutral == 0 && count.inverse == (button == nil ? 0 : 1), "\(words): \(count)")
             #expect(count.error == (tone == .error ? 1 : 0), "\(words): \(count)")
             if tone == .info { #expect(card.bannerPaint.fill == look.surface && card.bannerPaint.edge == look.separator, "\(words) is not quiet on the paper") }
         }
-    }
-
-    static func found<View: NSView>(_: View.Type, in view: NSView) -> [View] {
-        ((view as? View).map { [$0] } ?? []) + view.subviews.flatMap { found(View.self, in: $0) }
-    }
-
-    static func weight(_ label: NSTextField) -> NSFont.Weight? {
-        guard let font = label.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont ?? label.font else { return nil }
-        let traits = font.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any]
-        return (traits?[.weight] as? Double).map { NSFont.Weight(rawValue: $0) }
     }
 }
 
 extension CalmTests.Count {
     static func + (one: Self, other: Self) -> Self {
         var sum = one
-        sum.fill += other.fill
-        sum.line += other.line
-        sum.tint += other.tint
+        sum.focus += other.focus
         sum.error += other.error
         sum.inverse += other.inverse
         sum.neutral += other.neutral

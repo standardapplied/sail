@@ -1,9 +1,9 @@
 import AppKit
 import SailLook
 
-/// A link among words, as the refused frame's "Show dock" is drawn (`f-refused`): the words in ink
-/// at weight 500 with a 1 pt accent underline 3 pt below their baseline, no box, the pointing hand
-/// over them; pressed, the words in the secondary ink. Where its line is short its words are cut at
+/// A link among words, as the refused frame's "Show dock" is drawn (`f-refused`): the words in the
+/// link's ink at weight 500 with a 1 pt underline of it 3 pt below their baseline, no box, the
+/// pointing hand over them; pressed, the words in the secondary ink. Where its line is short its words are cut at
 /// their end first, so the words after it keep their room.
 @MainActor
 public final class LinkButton: NSButton {
@@ -57,14 +57,14 @@ public final class LinkButton: NSButton {
         let cut = NSMutableParagraphStyle()
         cut.lineBreakMode = .byTruncatingTail
         cut.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
-        attributedTitle = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(look.text), .paragraphStyle: cut])
+        attributedTitle = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(Tint(look.link)), .paragraphStyle: cut])
         attributedAlternateTitle = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(look.textSecondary), .paragraphStyle: cut])
         needsDisplay = true
     }
 
-    /// The underline's ink: the accent marks where a person acts; the words stay ink.
+    /// The underline's ink: the link's, at a link's underline's strength.
     var underlineInk: Tint {
-        Tint(look.accent)
+        ConversationPaint.linkUnderline(look)
     }
 
     /// The underline's rect: under the words drawn, 3 pt below their baseline, 1 pt thick.
@@ -91,11 +91,5 @@ public final class LinkButton: NSButton {
     /// In a panel floating over the window, which never takes the keys, the first click acts.
     override public func acceptsFirstMouse(for _: NSEvent?) -> Bool {
         window is NSPanel
-    }
-}
-
-extension LinkButton: Marked {
-    package var drawnMarks: [Mark] {
-        look.marks(line: underlineInk)
     }
 }

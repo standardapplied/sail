@@ -4,8 +4,8 @@ import SailAPI
 /// The words of a channel's template where it is built and edited: its card's actions and banners, its edit session and its sheets,
 /// each once.
 package enum TemplateWords {
-    package static let build = "Build", edit = "Edit", continueEditing = "Continue Editing", takeOver = "Take Over"
-    package static let building = "Building", opening = "Opening", takingOver = "Taking Over"
+    package static let build = "Build", buildAgain = "Build again", edit = "Edit", continueEditing = "Continue editing", takeOver = "Take over"
+    package static let building = "Building", opening = "Opening", takingOver = "Taking over"
     package static let didNotStart = "The template did not start"
 
     // MARK: The card
@@ -77,7 +77,7 @@ package enum TemplateWords {
     package static let stoppedLeftAlone = "The template stopped after 2 hours with no terminal open.", stopped = "The template is not running."
     package static let startToGoOn = "Your changes are kept. Start it to go on editing.", startKept = "The changes in it are kept. Start it to go on editing."
     package static let openingTitle = "Opening the template"
-    package static let running = "The template is running", openTerminal = "Open Terminal"
+    package static let running = "The template is running", openTerminal = "Open terminal"
     package static let terminalEndsWith = "Its terminal ended with it; it opens again if the edit stays open."
     package static let noLongerYours = "You can no longer edit this template"
     package static let endedElsewhere = "This edit has ended"
@@ -106,10 +106,10 @@ package enum TemplateWords {
 
     // MARK: The sheets
 
-    package static let saveTitle = "Save Template", note = "Note", notePlaceholder = "What changed"
+    package static let saveTitle = "Save template", note = "Note", notePlaceholder = "What changed"
     package static let noteRule = "1 to 200 characters, with at least one letter or digit."
-    package static let discardTitle = "Discard Your Changes?", discardChanges = "Discard Changes"
-    package static let takeOverTitle = "Take Over the Template?"
+    package static let discardTitle = "Discard your changes?", discardChanges = "Discard changes"
+    package static let takeOverTitle = "Take over the template?"
 
     package static func saves(keeping version: String?) -> String {
         "Saves your changes as a new version. New threads start from it; threads that have a computer keep " + (version ?? "the version they started from") + "."

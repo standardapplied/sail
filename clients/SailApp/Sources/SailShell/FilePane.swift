@@ -126,8 +126,8 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         editor = PaneTextView(usingTextLayoutManager: true)
         header = FileHeader(look: look, behind: behind)
         compare = SailButton("Compare", kind: .quiet, size: .small, look: look, target: nil, action: nil)
-        discard = SailButton("Discard Mine", kind: .quiet, size: .small, look: look, target: nil, action: nil)
-        copyPath = SailButton("Copy Path", kind: .secondary, size: .small, look: look, target: nil, action: nil)
+        discard = SailButton("Discard mine", kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        copyPath = SailButton("Copy path", kind: .secondary, size: .small, look: look, target: nil, action: nil)
         scroll = QuietScrollView(look: look)
         numbers = LineNumbers(scrollView: scroll, orientation: .verticalRuler)
         image = ImageView(look: look)
@@ -1102,11 +1102,11 @@ package final class FileHeader: NSView {
     }
 
     /// What the button of a covering pane says in a workspace's tab, bringing its terminals forward.
-    package static let showTerminal = "Show Terminal"
+    package static let showTerminal = "Show terminal"
 
     package init(look: Look, behind: String = FileHeader.showTerminal) {
         self.look = look
-        close = SailButton(icon: .close, label: "Close", size: .small, look: look, target: nil, action: nil)
+        close = SailButton(icon: .close, label: ThreadWords.close, size: .small, look: look, target: nil, action: nil)
         showBehind = SailButton(behind, kind: .quiet, size: .small, look: look, target: nil, action: nil)
         mode = Segments(MarkdownMode.allCases, chosen: .preview, height: ButtonSize.small.height, voice: "View", look: look, said: \.said)
         super.init(frame: .zero)
@@ -1308,7 +1308,7 @@ final class LineNumbers: NSRulerView {
                 NSRect(x: 0, y: row.y, width: Double(ruleThickness), height: row.height).fill(using: .sourceOver)
             }
             if row.barred {
-                NSColor(look.info).setFill()
+                NSColor(look.textSecondary).setFill()
                 NSRect(x: Double(ruleThickness) - RowStyle.gutter.bar, y: row.y, width: RowStyle.gutter.bar, height: row.height).fill()
             }
             let label = "\(row.number)" as NSString, size = label.size(withAttributes: attributes)

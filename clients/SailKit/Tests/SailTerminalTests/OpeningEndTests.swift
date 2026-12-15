@@ -102,8 +102,8 @@ import Testing
         #expect(EndOutcome.mayStillRun(["harbor · dock"], ["The runner did not answer within 10 s."])
             == "harbor · dock may still be running on the runner. The runner did not answer within 10 s. If it is, it keeps running there, and keeps"
             + " its workspace running, until someone ends it or stops the workspace.")
-        #expect(EndOutcome.mayStillRun(["This terminal"], ["This Mac's terminal host did not answer within 10 s."], onThisMac: true)
-            == "This terminal may still be running on this Mac. This Mac's terminal host did not answer within 10 s. If it is, it keeps running"
+        #expect(EndOutcome.mayStillRun(["This terminal"], ["This Mac's terminal service did not answer within 10 s."], onThisMac: true)
+            == "This terminal may still be running on this Mac. This Mac's terminal service did not answer within 10 s. If it is, it keeps running"
             + " until someone ends it, and Sail opens it as a tab of its own at its next launch.")
     }
 
@@ -111,14 +111,14 @@ import Testing
     /// and the other sessions counted, as what is true of them all: in the plural for more than one
     /// session, whatever their titles; each reason once.
     @Test func severalThatMayStillRunAreSaidInOneSentence() {
-        let why = ["This Mac's terminal host did not answer within 10 s."]
+        let why = ["This Mac's terminal service did not answer within 10 s."]
         #expect(EndOutcome.mayStillRun(["sail", "sail 2"], why, onThisMac: true)
-            == "sail and sail 2 may still be running on this Mac. This Mac's terminal host did not answer within 10 s. If they are, they keep"
+            == "sail and sail 2 may still be running on this Mac. This Mac's terminal service did not answer within 10 s. If they are, they keep"
             + " running until someone ends them, and Sail opens each as a tab of its own at its next launch.")
         #expect(EndOutcome.mayStillRun(["a", "b", "c"], why, onThisMac: true).hasPrefix("a, b and c may still be running on this Mac. "))
         #expect(EndOutcome.mayStillRun(["a", "b", "c", "d", "e"], why, onThisMac: true).hasPrefix("a, b, c and 2 more may still be running on this Mac. "))
         #expect(EndOutcome.mayStillRun(["sail", "sail"], why + why, onThisMac: true)
-            == "sail may still be running on this Mac. This Mac's terminal host did not answer within 10 s. If they are, they keep"
+            == "sail may still be running on this Mac. This Mac's terminal service did not answer within 10 s. If they are, they keep"
             + " running until someone ends them, and Sail opens each as a tab of its own at its next launch.")
         #expect(EndOutcome.mayStillRun(["a", "b", "a", "c", "d", "d"], why, onThisMac: true).hasPrefix("a, b, c and 2 more may still be running on this Mac. "))
         #expect(EndOutcome.mayStillRun(["harbor · dock", "harbor · dock 2"], ["The runner did not answer within 10 s."])

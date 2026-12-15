@@ -2,7 +2,6 @@ import AppKit
 import SailAPI
 import SailControls
 import SailLook
-import SailWorkbench
 
 /// Store a Key (`login-store-mockup.html`): a sheet on the window, over the New Session panel,
 /// 420 pt or, on a narrow page, the window less 12 pt each side. Its title; the kind's label over

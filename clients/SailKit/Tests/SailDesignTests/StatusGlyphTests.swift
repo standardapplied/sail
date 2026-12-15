@@ -3,7 +3,7 @@ import SailAPI
 import SailDesign
 import Testing
 
-/// The status glyphs: each its own shape inside its 24-unit box, its bars crisp at its 16 pt, the accent, the error's ink and the
+/// The status glyphs: each its own shape inside its 24-unit box, its bars crisp at its 16 pt, the full ink, the danger's and the
 /// turn each where the set says alone; and the rules by which a thread, a stage and an inbox item choose one.
 @Suite struct StatusGlyphTests {
     static let middle = LineIcon.Point(StatusGlyph.box / 2, StatusGlyph.box / 2)
@@ -49,11 +49,11 @@ import Testing
         #expect(StatusGlyph.allCases.count == 17)
     }
 
-    /// The accent is where the person is needed alone: needs you, and a wait on them; the error's ink failed's alone; the faint
+    /// The full ink is where the person is needed alone: needs you, and a wait on them; the error's ink failed's alone; the faint
     /// track is under the turn alone, which only working does; what is cut out is cut from a disc drawn before it, inside that
     /// disc's edge.
     @Test func theAccentTheErrorTheTurnAndTheCutsBelongWhereTheySay() {
-        #expect(StatusGlyph.allCases.filter { $0.parts.contains { $0.ink == .accent } } == [.needsYou, .waitsOnYou])
+        #expect(StatusGlyph.allCases.filter { $0.parts.contains { $0.ink == .strong } } == [.needsYou, .waitsOnYou])
         #expect(StatusGlyph.allCases.filter { $0.parts.contains { $0.ink == .error } } == [.failed])
         #expect(StatusGlyph.failed.parts.allSatisfy { $0.ink == .error }, "failed is in the error's ink whole")
         #expect(StatusGlyph.allCases.filter { $0.parts.contains { $0.ink == .track } } == [.working])
@@ -126,7 +126,7 @@ import Testing
     }
 
     /// Failed is a ring crossed by two diagonals that meet at the middle and stay inside it; running a ring round a dot, waits on
-    /// you the waiting ring round the accent's dot; a question a hook, its stem and a point under it in a ring; approval an arrow to
+    /// you the waiting ring round the full ink's dot; a question a hook, its stem and a point under it in a ring; approval an arrow to
     /// the right in a ring; review an eye, its two lids meeting at the ring's reach either side, round a pupil; mention an at sign,
     /// its outer arc on the ring's reach, no ring round it.
     @Test func theRestOfTheSetAreTheRoundsDrawings() throws {
@@ -141,7 +141,7 @@ import Testing
             #expect(abs((one.x + two.x) / 2 - middle.x) < 1e-9 && abs((one.y + two.y) / 2 - middle.y) < 1e-9 && one.x != two.x && one.y != two.y)
         }
         #expect(StatusGlyph.running.parts == [ring, StatusGlyph.Part(.dot(middle, reach: StatusGlyph.dot), .line)])
-        #expect(StatusGlyph.waitsOnYou.parts == [StatusGlyph.Part(.ring(reach: StatusGlyph.reach, dashes: StatusGlyph.dashes), .line), StatusGlyph.Part(.dot(middle, reach: StatusGlyph.dot), .accent)])
+        #expect(StatusGlyph.waitsOnYou.parts == [StatusGlyph.Part(.ring(reach: StatusGlyph.reach, dashes: StatusGlyph.dashes), .line), StatusGlyph.Part(.dot(middle, reach: StatusGlyph.dot), .strong)])
         let question = StatusGlyph.question.parts
         #expect(question.first == ring && question.count == 3)
         let hook = try #require(question.dropFirst().first)

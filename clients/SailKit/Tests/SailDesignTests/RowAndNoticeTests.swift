@@ -13,7 +13,7 @@ import Testing
     /// trailing end (its ⋯ under the bar's).
     @Test func theTreeRowIsTheFilesMockups() {
         let tree = RowStyle.tree
-        #expect([tree.height, tree.head, tree.margin, tree.leading, tree.trailing, tree.radius] == [24, 24, 6, 4, 10, 6] && !tree.hairline)
+        #expect([tree.height, tree.head, tree.margin, tree.leading, tree.trailing, tree.radius] == [24, 24, 6, 4, 10, 7] && !tree.hairline)
         #expect(RowStyle.indent == 12)
     }
 
@@ -45,8 +45,9 @@ import Testing
     }
 
     /// A row's fill made solid on the surface is the colour the row shows there, opaque: the hover
-    /// fill's 4 % and the chosen tile's 7 % of ink laid on the surface; at rest, the surface.
-    @Test(arguments: [("light", Look.light, RGB(0xF3F6F6), RGB(0xECEEEF)), ("dark", Look.dark, RGB(0x1B2023), RGB(0x222629))])
+    /// fill's 4.5 % and the chosen tile's 7.5 % of ink laid on the surface in light, 5 % and 9 % in
+    /// dark; at rest, the surface.
+    @Test(arguments: [("light", Look.light, RGB(0xF5F5F5), RGB(0xEEEEEE)), ("dark", Look.dark, RGB(0x292929), RGB(0x323232))])
     func aRowsFillMadeSolidIsWhatItShowsOnItsGround(_ name: String, _ look: Look, _ hover: RGB, _ chosen: RGB) {
         #expect(RowPaint(RowState(hovered: true)).solid(look, on: look.surface) == hover, "\(name): hover")
         #expect(RowPaint(RowState(chosen: true, hovered: true)).solid(look, on: look.surface) == chosen, "\(name): chosen")
@@ -55,7 +56,7 @@ import Testing
 
     @Test func theTwoRowStylesAreTheSheets() {
         let sidebar = RowStyle.sidebar, list = RowStyle.list
-        #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius] == [28, 6, 6, 6])
+        #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius] == [28, 6, 6, 7])
         #expect(list.head == 34 && sidebar.head == 28)
         #expect(sidebar.trailing == 6 && RowStyle.disclosure == 12 && RowStyle.gap == 8 && RowStyle.actionGap == 4)
         #expect([list.height, list.margin, list.leading, list.trailing, list.radius] == [52, 0, 20, 12, 0])
@@ -69,26 +70,28 @@ import Testing
         let tile = TilePaint(look: look), chosen = TilePaint(look: look, chosen: true)
         #expect(tile.fill == nil && tile.ring == look.separatorStrong && tile.ink == look.textSecondary, "\(name)")
         #expect(chosen.fill == nil && chosen.ring == look.text && chosen.ink == look.text, "\(name): the chosen well")
-        #expect([TilePaint.side, TilePaint.large, TilePaint.radius] == [20, 28, 6] && TilePaint.letter == TextStyle.code.weighted(.semibold))
+        #expect([TilePaint.side, TilePaint.large, TilePaint.radius] == [20, 28, 7] && TilePaint.letter == TextStyle.code.weighted(.semibold))
     }
 
-    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func eachBannerToneIsTheSheets(_ name: String, _ look: Look) {
-        let inks: [BannerTone: RGB] = [.info: look.info, .warning: look.warning, .error: look.error]
+    /// Every banner is the neutral well under the line, never a tint (F6F6F6 in light, 272727 in
+    /// dark): information and a warning say themselves by their glyph and words in ink; an error by
+    /// its glyph and title in the danger colour, and nothing else of it.
+    @Test(arguments: [("light", Look.light, RGB(0xF6F6F6)), ("dark", Look.dark, RGB(0x272727))])
+    func eachBannerToneIsTheSheets(_ name: String, _ look: Look, _ well: RGB) {
         for tone in BannerTone.allCases {
-            let paint = BannerPaint(tone, look: look)
-            let ink = inks[tone] ?? look.text.rgb
-            #expect(paint.fill == look.surface.blended(toward: ink, by: 0.08) && paint.edge == Tint(ink, alpha: 0.35) && paint.mark == Tint(ink), "\(name) \(tone)")
+            let paint = BannerPaint(tone, look: look), error = tone == .error
+            #expect(paint.fill == well && paint.edge == look.separator, "\(name) \(tone)")
+            #expect(paint.mark == (error ? Tint(look.error) : look.textSecondary) && paint.title == (error ? Tint(look.error) : look.text), "\(name) \(tone)")
         }
         #expect(BannerTone.allCases.map(\.icon) == [.info, .warning, .error])
         let quiet = BannerPaint(quiet: look)
-        #expect(quiet.fill == look.surface && quiet.edge == look.separator && quiet.mark == look.textSecondary, "\(name): information is drawn quietly")
+        #expect(quiet.fill == look.surface && quiet.edge == look.separator && quiet.mark == look.textSecondary && quiet.title == look.text, "\(name): information is drawn quietly")
     }
 
     @Test func anEmptyTileIsDashedOnlyWhenSomethingIsMissing() {
         let look = Look.dark
         let empty = EmptyTilePaint(missing: false, look: look), missing = EmptyTilePaint(missing: true, look: look)
-        #expect(!empty.dashed && empty.edge == look.separator && missing.dashed && missing.edge == look.separatorStrong)
+        #expect(!empty.dashed && empty.edge == look.separator && missing.dashed && missing.edge == look.separatorDashed)
         #expect(empty.grid == look.gridLine && empty.fill == Tint(look.surface) && EmptyTilePaint.size == 56 && EmptyTilePaint.grid == 8)
     }
 
@@ -127,15 +130,16 @@ import Testing
         #expect(place.side == .above && place.frame == CGRect(x: 0, y: 100, width: 900, height: 700))
     }
 
-    /// The tooltip's look, value for value: the card on each look's own pop surface, its hairline,
-    /// words and key in that look's inks; its shadow and its timing are the scales' (`TokenTests`).
+    /// The tooltip's look, value for value: the card turned over to ink in each look, its edge the
+    /// same ink, its words in the inverse's ink and its key in that ink at the dark look's secondary
+    /// strength; its shadow and its timing are the scales' (`TokenTests`).
     @Test func theTooltipIsItsStyle() {
-        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap] == [6, 8, 11, 4])
+        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap] == [7, 8, 11, 4])
         #expect(TooltipStyle.words == .label && TooltipStyle.key == .key && TooltipStyle.hintGap == 10)
         #expect(TooltipStyle.rise == 2)
         for look in [Look.light, .dark] {
-            #expect(TooltipStyle.ground(look) == Tint(look.surfacePop) && TooltipStyle.edge(look) == look.separator)
-            #expect(TooltipStyle.ink(look) == look.text && TooltipStyle.keyInk(look) == look.textTertiary)
+            #expect(TooltipStyle.ground(look) == Tint(look.inverse))
+            #expect(TooltipStyle.ink(look) == Tint(look.onInverse) && TooltipStyle.keyInk(look) == Tint(look.onInverse, alpha: 0.72))
         }
     }
 
@@ -176,24 +180,24 @@ import Testing
         #expect(TooltipPlacement.windowInset == 10)
     }
 
-    /// The conversation's own paints: needing the person and failing are the error's ink at a
-    /// strength each, a card's foot the faintest wash of ink, a harness's chip and a link's
-    /// underline the accent's text ink.
+    /// The conversation's own paints are the tokens, never a tint: a card that needs the person
+    /// on the strong line with no ring round it, a failed card the well under the line, a card's
+    /// foot and a harness's chip the well, a link's underline the link's ink at a third.
     @Test(arguments: [Look.light, .dark])
-    func theConversationsPaintsAreTheirTonesAtOneStrengthEach(_ look: Look) {
-        #expect([ConversationPaint.needsEdge(look), ConversationPaint.needsRing(look), ConversationPaint.failedEdge(look)] == [0.45, 0.1, 0.35].map { Tint(look.error, alpha: $0) })
-        #expect(ConversationPaint.failedFill(look) == Tint(look.surface.blended(toward: look.error, by: 0.05)) && ConversationPaint.foot(look) == Tint(look.surface.blended(toward: look.text.rgb, by: 0.02)))
-        #expect([ConversationPaint.chipFill(look), ConversationPaint.chipEdge(look), ConversationPaint.linkUnderline(look)] == [0.13, 0.26, 0.35].map { Tint(look.accentText, alpha: $0) })
+    func theConversationsPaintsAreTheTokens(_ look: Look) {
+        #expect(ConversationPaint.needsEdge(look) == look.separatorStrong && ConversationPaint.needsRing(look).alpha == 0)
+        #expect(ConversationPaint.failedFill(look) == look.fillWell && ConversationPaint.failedEdge(look) == look.separator && ConversationPaint.foot(look) == look.fillWell)
+        #expect(ConversationPaint.chipFill(look) == look.fillWell && ConversationPaint.chipEdge(look) == look.separator && ConversationPaint.linkUnderline(look) == Tint(look.link, alpha: 0.35))
     }
 
     /// The one state mark's table (clients/DESIGN.md, Marks): 8 pt, 2 pt corners, a hairline when
-    /// hollow; needs you is the accent in a 3 pt ring of the selection's tint, new is `info` hollow.
+    /// hollow; needs you is the ink in a 3 pt ring of the selection's tint, new is the ink hollow.
     @Test(arguments: [Look.light, .dark])
     func theStateMarkIsOneShape(_ look: Look) {
         #expect([StateMarkPaint.side, StateMarkPaint.radius, StateMarkPaint.line, StateMarkPaint.ringReach] == [8, 2, 1, 3])
         let needs = StateMarkPaint.needsYou(look), new = StateMarkPaint.new(look)
-        #expect(needs == StateMarkPaint(ink: Tint(look.accent), ring: look.textSelection) && !needs.hollow && needs.room == 14)
-        #expect(new == StateMarkPaint(ink: Tint(look.info), hollow: true) && new.ring == nil && new.room == 8)
+        #expect(needs == StateMarkPaint(ink: look.text, ring: look.textSelection) && !needs.hollow && needs.room == 14)
+        #expect(new == StateMarkPaint(ink: look.text, hollow: true) && new.ring == nil && new.room == 8)
         #expect(StateMarkPaint.failed(look).ink == Tint(look.error) && StateMarkPaint.ended(look).ink == look.separatorStrong && StateMarkPaint.unsaved(look).ink == look.text)
         #expect([StateMarkPaint.failed(look), .ended(look), .unsaved(look)].allSatisfy { !$0.hollow && $0.ring == nil })
         for state in RunState.allCases {

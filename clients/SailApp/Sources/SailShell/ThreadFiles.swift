@@ -65,7 +65,7 @@ final class ThreadFiles: NSView {
         addSubview(toasts)
         toasts.onAction = { [weak self] id in
             guard let self else { return }
-            WorkbenchView.act(id, in: stage?.drops, showInFinder: machine.files().showInFinder)
+            DropToast.act(id, in: stage?.drops, showInFinder: machine.files().showInFinder)
         }
         toasts.onClose = { [weak self] in self?.stage?.drops?.close($0) }
         toasts.onLeft = { [weak self] in self?.stage?.drops?.close($0) }
@@ -133,7 +133,7 @@ final class ThreadFiles: NSView {
     /// `title` and `body` in the stage's place, with Try Again when `again`.
     private func say(_ title: String, body: String, again: Bool) {
         unsay()
-        let action = again ? [SailButton(ChatWords.tryAgain, kind: .secondary, look: look, target: self, action: #selector(tryAgain))] : []
+        let action = again ? [SailButton(Said.tryAgain, kind: .secondary, look: look, target: self, action: #selector(tryAgain))] : []
         let made = EmptyState(icon: .folder, title: title, body: body, actions: action, look: look, titleFont: titleFont)
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)
@@ -210,7 +210,7 @@ final class ThreadFiles: NSView {
     /// The toasts say the stage's drops and downloads as they are now.
     func showDrops() {
         toasts.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-        toasts.show((stage?.drops?.jobs ?? []).map { ToastStack.Item(id: $0.id, says: WorkbenchView.says($0.said)) })
+        toasts.show((stage?.drops?.jobs ?? []).map { ToastStack.Item(id: $0.id, says: DropToast.says($0.said)) })
     }
 
     /// The open file's unsaved text, if any.
@@ -328,15 +328,17 @@ struct KeptFiles: Equatable {
     }
 }
 
-/// A thread's Files, held by its pane: made the first time they show on a running computer, told the computer as the store holds
-/// it, hidden where they do not show (the keys they held going to the composer), and ended when the thread, the store or the
-/// computer goes.
+/// A thread's Files, held by its pane: made the first time their drawer shows on a running computer, told the computer as the store
+/// holds it, hidden where they do not show (the keys they held given back), and ended when the thread, the store or the computer
+/// goes.
 extension ThreadPane {
-    /// The Files of the thread shown, as its computer and the part open leave them: made and asked the first time they show while
-    /// the computer runs and Sail asks the server; kept while it starts, stops or failed, and while Sail does not ask, hidden behind
-    /// what is said in their place, so a file's unsaved text outlives a stop; ended once the computer is none (gone, its workspace
-    /// with it), and when made for another thread. Coming into sight they take only keys no view holds (``ThreadFiles/arrived()``).
-    func showFiles() {
+    /// The Files of the thread shown, as its computer and its drawers leave them: made and asked the first time their drawer shows
+    /// while the computer runs and Sail asks the server; kept while it starts, stops or failed, while Sail does not ask, and while their
+    /// drawer is closed or set aside, hidden, behind what is said in their place where it shows, so a file's unsaved text outlives a
+    /// stop; ended once the computer is none (gone, its workspace with it), and when made for another thread. Coming into sight they
+    /// take only keys no view holds (``ThreadFiles/arrived()``); going from sight, the keys they held are given back. Not `making`
+    /// (inside a layout pass), Files neither made nor followed again from where they were kept: only shown or hidden.
+    func showFiles(making: Bool = true) {
         guard let screen, let store, let machine, let held = screen.computer, held.state != .none else {
             return letGoFiles(gone: screen?.computer?.state == ThreadComputerFacts.State.none)
         }
@@ -345,6 +347,7 @@ extension ThreadPane {
             if kept != nil { return }
         }
         if let held = kept, files?.thread == screen.id {
+            guard making else { return }
             guard held.returns, keptShows, store.thread?.computer.since == held.since, held.since != nil else {
                 if held.returns { kept?.why = .changed }
                 files?.keep(kept?.words ?? ThreadWords.keptGone)
@@ -352,10 +355,10 @@ extension ThreadPane {
             }
             kept = nil
             files?.reattach()
-            if part != .files { return choose(.files) }
+            if !shows(.files) { return openDrawer(.files) }
         }
         let told = store.thread.flatMap { $0.id == screen.id ? $0.computer : nil }
-        if files == nil, part == .files, store.asks, held.state == .running {
+        if making, files == nil, shows(.files), store.asks, held.state == .running {
             let id = screen.id
             let made = ThreadFiles(
                 thread: id, machine: machine, host: self, current: { [weak self] in self?.store?.holdsCurrent(thread: id) == true }, look: look, mono: mono,
@@ -363,15 +366,15 @@ extension ThreadPane {
             )
             made.onArrived = { [weak made] in made?.arrived() }
             made.onRefused = { [weak self] in self?.settleKeys() }
-            place(made)
+            place(made, in: .files)
             files = made
             made.told(told)
             made.start()
         }
         guard let files else { return }
         files.told(told)
-        let hidden = files.isHidden, hides = part != .files || partIsSaid
-        if hides, !hidden, files.holdsKeys, !focusComposer() { window?.makeFirstResponder(nil) }
+        let hidden = files.isHidden, hides = !shows(.files) || isSaid(.files)
+        if hides, !hidden, files.holdsKeys { giveKeysBack(leaving: .files) }
         files.isHidden = hides
         if hidden, !hides { files.arrived() }
     }
@@ -390,28 +393,28 @@ extension ThreadPane {
     }
 
     /// Before the thread's Files are let go (another thread or channel chosen or made, a new thread, a sign-out, a quit): an unsaved
-    /// file is brought into sight in the Files part, even while the header's buttons are off or the computer is said in its place
-    /// (``revealing``), and asks Save, Discard, Cancel, or Discard or Cancel where it cannot be saved now (``cannotSave``), the part
-    /// put back on Cancel; a kept file asks Discard or Cancel where it stands, shown only to its owner, the part of the thread shown
-    /// left alone. `leave` runs once it is saved or discarded, at once with nothing unsaved, and `otherwise` on Cancel or a save that
-    /// did not land. Closing the pane beside the conversation, or switching it to Terminal, leaves the Files as they are, their file
-    /// and its text kept, so it asks nothing.
+    /// file is brought into sight in the Files' drawer, even while the band's buttons are off or the computer is said in its place
+    /// (``revealing``), Terminal giving back the canvas it filled, and asks Save, Discard, Cancel, or Discard or Cancel where it cannot
+    /// be saved now (``cannotSave``), the drawers put back as they were on Cancel; a kept file asks Discard or Cancel where it stands,
+    /// shown only to its owner, the drawers of the thread shown left alone. `leave` runs once it is saved or discarded, at once with
+    /// nothing unsaved, and `otherwise` on Cancel or a save that did not land. Closing the Files' drawer, or setting it aside, leaves
+    /// the Files as they are, their file and its text kept, so it asks nothing.
     func askToLeave(then leave: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void = {}) {
         guard let files, files.unsavedFile != nil else { return leave() }
         if kept != nil {
             if keptShows { files.stage?.focusPane() }
             return files.askToLeave(then: leave, otherwise: otherwise)
         }
-        let was = part
+        let was = drawers
         reveal(true)
-        if part != .files { choose(.files) }
+        if !shows(.files) { openDrawer(.files) }
         if !files.isHiddenOrHasHiddenAncestor { files.stage?.focusPane() }
         files.askToLeave(cannotSave: cannotSave, then: { [weak self] in
             self?.reveal(false)
             leave()
         }, otherwise: { [weak self] in
             if let self {
-                if part != was { choose(was, pressed: false) }
+                if drawers != was { show(drawers: was) }
                 reveal(false)
             }
             otherwise()
@@ -435,9 +438,9 @@ extension ThreadWords {
     static let startFromItsThread = "Start it from its thread."
 }
 
-/// The thread's stage stands in its Files beside the conversation (or in its place), the thread's pane its host: what the app gives
-/// every stage is the workbench's (``ThreadMachine/files``), Start starts the thread's computer, Paste in Terminal pastes into the
-/// thread's terminal and shows it, and its drops are said by the Files' own toasts.
+/// The thread's stage stands in its Files' drawer, the thread's pane its host: what the app gives every stage is the workbench's
+/// (``ThreadMachine/files``), Start starts the thread's computer, Paste in Terminal pastes into the thread's terminal and shows its
+/// drawer, and its drops are said by the Files' own toasts.
 extension ThreadPane: FilesStageHost {
     private var supply: FilesSupply {
         machine?.files() ?? .standard
@@ -467,7 +470,7 @@ extension ThreadPane: FilesStageHost {
     /// as Start Computer starts it; its connection then waits for the computer to run.
     var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? {
         { [weak self] _, _ in
-            self?.startComputer()
+            self?.startComputer(for: .files)
             return nil
         }
     }
@@ -481,13 +484,13 @@ extension ThreadPane: FilesStageHost {
         true
     }
 
-    /// The thread's terminal, while it has a connection to paste over: pasted into, then shown with the keys.
+    /// The thread's terminal, while it has a connection to paste over: pasted into, then its drawer shown, the terminal with the keys.
     func pasteTarget(beside _: FilesStage) -> (@MainActor (String) -> Void)? {
         guard let terminal = computer?.terminal?.pane?.terminal, terminal.link != nil else { return nil }
         return { [weak self, weak terminal] text in
             guard let self, let terminal else { return }
             terminal.paste(text: text)
-            choose(.terminal)
+            openDrawer(.terminal)
             if !terminal.isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(terminal) }
         }
     }
@@ -520,9 +523,9 @@ extension ThreadPane: FilesStageHost {
         if list.isHiddenOrHasHiddenAncestor || window?.makeFirstResponder(list) != true { _ = focusComposer() }
     }
 
-    /// Escape in the tree closes the pane beside the conversation, the keys going to the composer.
+    /// Escape in the tree closes the Files' drawer, the keys going to the composer.
     func filesDismissed(in _: FilesStage) {
-        choose(.conversation)
+        close(.files)
     }
 
     func dropsChanged(in _: FilesStage) {

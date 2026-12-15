@@ -83,17 +83,17 @@ public enum ThreadState: Equatable, Sendable {
     }
 
     /// Its mark where the conversation still says it beside its word (an agent speaking, ``ThreadStateLabel``; its rows, cards
-    /// and header say it as a glyph): the working ink while a turn is open, which pulses as every wait; the accent with its ring
-    /// where it needs the person; a hollow tertiary square while it waits on someone else; `warning` paused; `success` done; none
-    /// while quiet.
+    /// and header say it as a glyph), in ink, its word saying the rest: the working ink while a turn is open, which pulses as
+    /// every wait; the ink with its ring where it needs the person; a hollow tertiary square while it waits on someone else; a
+    /// secondary square paused; a tertiary one done; none while quiet.
     public func mark(_ look: Look) -> StateMarkPaint? {
         switch self {
         case .quiet: nil
         case .working: StateMarkPaint(ink: SpinnerInk.working(look).arc)
         case .needsYou: .needsYou(look)
         case .waiting: StateMarkPaint(ink: look.textTertiary, hollow: true)
-        case .paused: StateMarkPaint(ink: Tint(look.warning))
-        case .done: StateMarkPaint(ink: Tint(look.success))
+        case .paused: StateMarkPaint(ink: look.textSecondary)
+        case .done: StateMarkPaint(ink: look.textTertiary)
         }
     }
 
@@ -101,8 +101,7 @@ public enum ThreadState: Equatable, Sendable {
         self == .working
     }
 
-    /// Its word's ink beside its mark: the words that call the person to act in ink, the accent being the mark's; every other
-    /// state in the tertiary ink.
+    /// Its word's ink beside its mark: the words that call the person to act in ink; every other state in the tertiary ink.
     public func ink(_ look: Look) -> Tint {
         self == .needsYou ? look.text : look.textTertiary
     }
@@ -250,9 +249,9 @@ public enum Snooze: CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .hour: "Snooze for an Hour"
-        case .tomorrow: "Snooze Until Tomorrow"
-        case .nextReply: "Snooze Until the Next Reply"
+        case .hour: "Snooze for an hour"
+        case .tomorrow: "Snooze until tomorrow"
+        case .nextReply: "Snooze until the next reply"
         }
     }
 }
@@ -298,7 +297,7 @@ public struct BoardCardState: Equatable, Sendable {
     }
 }
 
-/// How a card on a board is drawn: a box in a panel's corners on paper, edged as something you act
+/// How a card on a board is drawn: a box in a box's corners on paper, edged as something you act
 /// on, filled as a row is: the hover fill under the pointer, the chosen tile, the pressed fill
 /// while pressed, never at rest; its title at full weight chosen or under the pointer. While its
 /// move is pending it is dimmed and answers neither the pointer nor a press.
@@ -321,7 +320,7 @@ public struct BoardCardPaint: Equatable, Sendable {
 /// `titleLines` lines over its foot, a row's inner gap between them; its agent's glyph at its
 /// trailing top, a row's inner gap after its title's lines; its claim at the foot's start.
 public enum BoardCardMeasure {
-    public static let padding = Look.Space.m, between = Look.Space.s, radius = Look.Corner.panel, glyphGap = RowStyle.gap
+    public static let padding = Look.Space.m, between = Look.Space.s, radius = Look.Corner.box, glyphGap = RowStyle.gap
     public static let title = TextStyle<TextFace.Sans>.label, foot = TextStyle<TextFace.Sans>.small
     /// A title longer than two lines is cut at its end: a board shows many cards, and the thread
     /// says the rest.
@@ -385,15 +384,15 @@ public enum AskState: Equatable, Sendable {
     }
 }
 
-/// How an ask's card is drawn: the conversation's card shape on paper; while it waits for the
-/// person, the accent's 1 pt edge, as a card that needs them; once closed, the strong hairline, its
-/// eyebrow quiet.
+/// How an ask's card is drawn: the conversation's card shape on the well; while it waits for the
+/// person, the strong line, the design's approval card, its eyebrow in ink; once closed, the line,
+/// its eyebrow quiet.
 public struct AskCardPaint: Equatable, Sendable {
     public let edge: Tint
     public let eyebrow: Tint
 
     public init(_ state: AskState, look: Look) {
-        edge = state.open ? Tint(look.accent) : look.separatorStrong
+        edge = state.open ? look.separatorStrong : look.separator
         eyebrow = state.open ? look.text : look.textTertiary
     }
 }
@@ -404,7 +403,7 @@ public struct AskCardPaint: Equatable, Sendable {
 /// gap under their question and a cluster's gap apart; its sentence once closed in the small style;
 /// its buttons a row of controls apart, under a group's gap, wrapping where the card is too narrow.
 public enum AskCardMeasure {
-    public static let padding = Look.Space.l, radius = Look.Corner.panel, head = ConversationMeasure.cardHead
+    public static let padding = Look.Space.l, radius = Look.Corner.box, head = ConversationMeasure.cardHead
     public static let question = TextStyle<TextFace.Sans>.body.weighted(.semibold), said = TextStyle<TextFace.Sans>.small
     public static let header = TextStyle<TextFace.Sans>.small.weighted(.semibold)
     public static let footGap = Look.Space.m, buttonGap = Look.Space.s

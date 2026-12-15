@@ -1,8 +1,8 @@
 import SailAPI
 import SailVT
 
-/// The focus halo around a button's box: a 3 pt ring in `ring`, after a 1 pt gap in `gap` (the
-/// canvas, so the ring never touches a filled button's fill), following its corners.
+/// The focus ring around a button's box: a 3 pt ring in `ring`, the look's focus, after a 1 pt gap
+/// in `gap` (the canvas, so the ring never touches a filled button's fill), following its corners.
 public struct Halo: Equatable, Sendable {
     public static let width = 3.0
     public static let gapWidth = 1.0
@@ -29,11 +29,11 @@ public struct SpinnerInk: Equatable, Sendable {
     }
 
     /// Every wait in progress, turning, pulsing or still (a spinner, a chat's working glyph and
-    /// dots, a state's square, a reconnecting square): the accent on the strong hairline (the owner,
-    /// 29 Nov). `info` is for information, never a wait. A filled button's own spinner is in its
-    /// label's ink instead, so it reads on the fill.
+    /// dots, a state's square, a reconnecting square): the ink on the strong hairline, as every
+    /// state is ink. A filled button's own spinner is in its label's ink instead, so it reads on the
+    /// fill.
     public static func working(_ look: Look) -> SpinnerInk {
-        SpinnerInk(track: look.separatorStrong, arc: Tint(look.accent))
+        SpinnerInk(track: look.separatorStrong, arc: look.text)
     }
 }
 
@@ -54,8 +54,6 @@ public struct ButtonSize: Equatable, Sendable {
     public static let small = ButtonSize(height: Look.Size.controlSmall, padding: 10, label: .small)
     public static let regular = ButtonSize(height: Look.Size.controlRegular, padding: 14, label: .label)
     public static let large = ButtonSize(height: Look.Size.controlLarge, padding: 18, label: .body)
-    /// A button under a finger: as tall as the least a finger needs.
-    public static let touch = ButtonSize(height: Look.touchTarget, padding: 18, label: .body)
     /// A tree row's ⋯: 20 pt inside its 24 pt row, as the mockup's `.act`.
     public static let row = ButtonSize(height: Look.Size.controlRow, padding: Look.Space.xs, label: .small)
 
@@ -99,10 +97,11 @@ public struct ButtonState: Equatable, Sendable {
     }
 }
 
-/// How a button of `kind` is drawn in `state`: no hover or press while disabled or in flight;
-/// hover on a bordered kind turns its edge to ink (Mast), or to the error colour on a
-/// destructive-quiet one, which takes no pressed fill; a quiet one takes the hover fill, Mast's
-/// icon button's, and every quiet control drawn by hand takes its fill from here.
+/// How a button of `kind` is drawn in `state`: the primary turned over to ink, its hover and press
+/// steps of that ink and never a colour; a secondary on the field's ground; no hover or press while
+/// disabled or in flight; hover on a bordered kind turns its edge to ink, or to the danger colour
+/// on a destructive-quiet one, which takes no pressed fill; a quiet one takes the hover fill, and
+/// every quiet control drawn by hand takes its fill from here.
 public struct ButtonPaint: Equatable, Sendable {
     public let fill: Tint?
     public let edge: Tint?
@@ -120,19 +119,19 @@ public struct ButtonPaint: Equatable, Sendable {
         }
         switch kind {
         case .primary:
-            (fill, edge, label, strong) = (by(look.accent, look.accentHover, look.accentPressed), nil, Tint(look.onAccent), true)
-            spinner = SpinnerInk(track: Tint(look.onAccent, alpha: 0.35), arc: Tint(look.onAccent))
+            (fill, edge, label, strong) = (by(look.inverse, look.inverseHover, look.inversePressed), nil, Tint(look.onInverse), true)
+            spinner = SpinnerInk(track: Tint(look.onInverse, alpha: 0.35), arc: Tint(look.onInverse))
         case .destructive:
             (fill, edge, label, strong) = (by(look.error, look.errorHover, look.errorPressed), nil, Tint(look.onError), true)
             spinner = SpinnerInk(track: Tint(look.onError, alpha: 0.35), arc: Tint(look.onError))
         case .secondary:
-            (fill, edge, label, strong) = (pressed ? look.fillPressed : Tint(look.surface), hovered ? look.text : look.separatorStrong, look.text, false)
+            (fill, edge, label, strong) = (pressed ? look.fillPressed : look.field, hovered ? look.text : look.separatorStrong, look.text, false)
             spinner = .working(look)
         case .quiet:
             (fill, edge, label, strong) = (pressed ? look.fillPressed : hovered ? look.fillHover : nil, nil, hovered ? look.text : look.textSecondary, false)
             spinner = .working(look)
         case .destructiveQuiet:
-            (fill, edge, label, strong) = (Tint(look.surface), hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), false)
+            (fill, edge, label, strong) = (look.field, hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), false)
             spinner = .working(look)
         }
         opacity = state.enabled ? 1 : Look.dim
@@ -140,7 +139,7 @@ public struct ButtonPaint: Equatable, Sendable {
     }
 }
 
-/// A text field's sizes: the small one is the sidebar's search, on the canvas. The inset is the
+/// A text field's sizes: the small one is the sidebar's search. The inset is the
 /// component's own and no step of the layout scale: 10 pt where the field stands in a form, and
 /// 6 pt in a row, where the name it holds must start where the row's name did.
 public struct FieldSize: Equatable, Sendable {
@@ -152,8 +151,6 @@ public struct FieldSize: Equatable, Sendable {
     public static let small = FieldSize(height: Look.Size.controlSmall, inset: Look.Space.s, text: .small)
     /// The welcome's one field, as tall as a large button.
     public static let large = FieldSize(height: Look.Size.controlLarge, inset: 10, text: .body)
-    /// A field under a finger: as tall as the least a finger needs.
-    public static let touch = FieldSize(height: Look.touchTarget, inset: Look.Space.m, text: .body)
     /// A tree row's name field, in the row's own place: a row's control in its row, the name's own style.
     public static let row = FieldSize(height: Look.Size.controlRow, inset: 6, text: .label)
 
@@ -184,11 +181,10 @@ public struct FieldState: Equatable, Sendable {
     }
 }
 
-/// How a text field is drawn, every field the app has: at rest the neutral hairline the chat box
-/// has, under the pointer the tertiary ink, while it holds the keys the accent's 1 pt edge inside
-/// the box and no halo, as the caret: the accent marks where the keys go; a refusal keeps the
-/// error colour, edited or not. Disabled, only the box dims; the eyebrow and the line under it
-/// stay readable.
+/// How a text field is drawn, every field the app has: on the field's ground, at rest the neutral
+/// hairline the chat box has, under the pointer the tertiary ink, while it holds the keys the
+/// focus's 1 pt edge inside the box and no halo; a refusal keeps the danger colour, edited or not.
+/// Disabled, only the box dims; the eyebrow and the line under it stay readable.
 public struct FieldPaint: Equatable, Sendable {
     public let fill: Tint
     public let edge: Tint
@@ -196,9 +192,9 @@ public struct FieldPaint: Equatable, Sendable {
     public let boxOpacity: Double
 
     public init(_ size: FieldSize, _ state: FieldState, look: Look) {
-        fill = Tint(size == .small ? look.canvas : look.surface)
+        fill = look.field
         let editing = state.enabled && state.editing
-        edge = state.failed ? Tint(look.error) : editing ? Tint(look.accent) : state.enabled && state.hovered ? look.textTertiary : look.separatorStrong
+        edge = state.failed ? Tint(look.error) : editing ? look.focusHalo : state.enabled && state.hovered ? look.textTertiary : look.separatorStrong
         eyebrow = state.failed ? Tint(look.error) : editing ? look.text : look.textTertiary
         boxOpacity = state.enabled ? 1 : Look.dim
     }
@@ -248,7 +244,7 @@ public enum RunState: CaseIterable, Sendable {
         [.starting, .stopping, .deleting, .creating, .building].contains(self)
     }
 
-    /// Something failed: its square and its words in crimson.
+    /// Something failed: its square and its words in the danger colour.
     public var failed: Bool {
         [.incomplete, .buildFailed, .error].contains(self)
     }
@@ -259,31 +255,10 @@ public enum RunState: CaseIterable, Sendable {
     }
 }
 
-public extension RunState {
-    /// The state a workspace in `state` shows, with `busy` under way on it: what its row says,
-    /// and its square where a client draws one.
-    static func of(_ state: Open<WorkspaceState>, busy: WorkspacesModel.Action?) -> RunState {
-        switch busy {
-        case .start?: return .starting
-        case .stop?: return .stopping
-        case .delete?: return .deleting
-        case nil: break
-        }
-        return switch state {
-        case .known(.running): .running
-        case .known(.stopped): .stopped
-        case .known(.frozen): .paused
-        case .known(.notCreated): .notCreated
-        case .known(.incomplete): .incomplete
-        case .known(.error): .error
-        case .unknown: .unknown
-        }
-    }
-}
-
 /// How a state is drawn: its words' ink, and its square: an outline while running, the ordinary
-/// state, else filled: grey once stopped or ended, crimson when failed, the working ink of one under
-/// way, which pulses, as every wait.
+/// state, else filled: the tertiary ink once stopped or ended, the secondary while paused or
+/// without a template, danger when failed, the working ink of one under way, which pulses, as
+/// every wait.
 public struct RunPaint: Equatable, Sendable {
     public let text: Tint
     public let square: Tint
@@ -294,7 +269,7 @@ public struct RunPaint: Equatable, Sendable {
         hollow = state == .running
         square = switch state {
         case .starting, .stopping, .deleting, .creating, .building: SpinnerInk.working(look).arc
-        case .paused, .noTemplate: Tint(look.warning)
+        case .paused, .noTemplate: look.textSecondary
         case .incomplete, .buildFailed, .error: Tint(look.error)
         case .running, .stopped, .notCreated, .unknown, .ended: look.textTertiary
         }

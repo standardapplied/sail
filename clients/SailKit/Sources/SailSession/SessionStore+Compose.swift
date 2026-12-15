@@ -1,19 +1,21 @@
 import SailAPI
 
 extension SessionStore {
-    /// Posts `text` in the open thread, to reach its agent's open turn `when` said: it shows at once, and is replaced by the server's
-    /// message when it is answered or heard. Nothing is posted, and nil is returned, while the thread is not ``writable``.
+    /// Posts `text` in the open thread, to reach its agent's open turn `when` said, naming `mentions` (an agent the person may add
+    /// joins the thread by it): it shows at once, and is replaced by the server's message when it is answered or heard. Nothing is
+    /// posted, and nil is returned, while the thread is not ``writable``.
     @discardableResult
-    public func post(_ text: String, when: Delivery = .now) -> ClientID? {
+    public func post(_ text: String, when: Delivery = .now, mentions: [String] = []) -> ClientID? {
         guard writable, let id = openThread else { return nil }
-        return send(Outgoing(clientID: ClientID(), text: text, into: .thread(id, when: when)))
+        return send(Outgoing(clientID: ClientID(), text: text, into: .thread(id, when: when), mentions: mentions, sent: uptime()))
     }
 
-    /// Starts a thread in `channel`: it shows at once at the top of the channel's list, and is replaced by the server's thread when it
-    /// is answered or heard; the screen opens it by its client id once the channel holds it. Nil, none started, unless it ``asks``.
+    /// Starts a thread in `channel` naming `mentions` as a post does: it shows at once at the top of the channel's list, and is
+    /// replaced by the server's thread when it is answered or heard; the screen opens it by its client id once the channel holds it.
+    /// Nil, none started, unless it ``asks``.
     @discardableResult
-    public func startThread(in channel: String, text: String, title: String? = nil) -> ClientID? {
-        asks ? send(Outgoing(clientID: ClientID(), text: text, into: .channel(channel, title: title))) : nil
+    public func startThread(in channel: String, text: String, title: String? = nil, mentions: [String] = []) -> ClientID? {
+        asks ? send(Outgoing(clientID: ClientID(), text: text, into: .channel(channel, title: title), mentions: mentions, sent: uptime())) : nil
     }
 
     /// Sends again, under the same client id, a post, a new thread or a new channel the server did not take; an added person, as
@@ -89,10 +91,11 @@ extension SessionStore {
             do throws(SailError) {
                 switch outgoing.into {
                 case let .thread(id, when):
-                    let (answer, at) = try await answered(try .postMessage(outgoing.text, thread: id, clientID: outgoing.clientID, when: when))
+                    let (answer, at) = try await answered(try .postMessage(outgoing.text, thread: id, clientID: outgoing.clientID, when: when, mentions: outgoing.mentions))
                     placed(answer, at: at)
                 case let .channel(id, title):
-                    let (thread, at) = try await answered(try .startThread(channel: id, clientID: outgoing.clientID, title: title, text: outgoing.text))
+                    let start = try Endpoint<ChannelThread>.startThread(channel: id, clientID: outgoing.clientID, title: title, text: outgoing.text, mentions: outgoing.mentions)
+                    let (thread, at) = try await answered(start)
                     place(thread, at: at, adds: true, answer: true)
                 case .channels:
                     let (channel, at) = try await answered(try .createChannel(outgoing.text, clientID: outgoing.clientID))

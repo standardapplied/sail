@@ -34,8 +34,8 @@ import Testing
         #expect(states.map(\.said) == [nil, "Working", "Needs you", "Waits on Grace", "Paused", "Done"])
         #expect(states.map { Status($0, stage: nil)?.glyph } == [nil, .working, .needsYou, .waiting, .paused, nil], "a card's glyph is its agent's alone")
         #expect(states.map { $0.mark(look) } == [
-            nil, StateMarkPaint(ink: Tint(look.accent)), .needsYou(look), StateMarkPaint(ink: look.textTertiary, hollow: true), StateMarkPaint(ink: Tint(look.warning)),
-            StateMarkPaint(ink: Tint(look.success)),
+            nil, StateMarkPaint(ink: look.text), .needsYou(look), StateMarkPaint(ink: look.textTertiary, hollow: true), StateMarkPaint(ink: look.textSecondary),
+            StateMarkPaint(ink: look.textTertiary),
         ], "\(name)")
         #expect(states.map(\.pulses) == [false, true, false, false, false, false])
         #expect(states.map { $0.ink(look) } == [look.textTertiary, look.textTertiary, look.text, look.textTertiary, look.textTertiary, look.textTertiary], "\(name)")
@@ -78,7 +78,7 @@ import Testing
         let unknown = InboxLine(kind: nil, text: "Hi", channel: "app", snoozed: nil, time: "1 d")
         #expect(unknown.status == nil && unknown.said == "Hi · # app")
         #expect(InboxLine.Snoozed.nextReply.said == "Snoozed until the next reply" && InboxLine.Snoozed.until("9:00").said == "Snoozed until 9:00")
-        #expect(Snooze.allCases.map(\.title) == ["Snooze for an Hour", "Snooze Until Tomorrow", "Snooze Until the Next Reply"])
+        #expect(Snooze.allCases.map(\.title) == ["Snooze for an hour", "Snooze until tomorrow", "Snooze until the next reply"])
         #expect(TaskStage.allCases.map(\.said) == ["Ready", "In progress", "In review", "Done", "Dropped"])
         #expect(TaskStage.allCases.map(\.rawValue) == ["ready", "in_progress", "in_review", "done", "dropped"])
     }
@@ -108,20 +108,20 @@ import Testing
         #expect(paint(.init(chosen: true, pending: true)).fill == look.fillChosen && paint(.init(chosen: true, pending: true)).strong)
         #expect(Set([BoardCardState(), .init(hovered: true), .init(chosen: true), .init(pending: true)].map { paint($0).edge }) == [look.separatorStrong])
         #expect(BoardCardFacts(title: "t", claimant: nil, state: .quiet).claim == "Unclaimed" && BoardCardFacts(title: "t", claimant: "Grace", state: .quiet).claim == "Grace")
-        #expect(BoardCardMeasure.padding == Look.Space.m && BoardCardMeasure.radius == Look.Corner.panel && BoardCardMeasure.titleLines == 2)
+        #expect(BoardCardMeasure.padding == Look.Space.m && BoardCardMeasure.radius == Look.Corner.box && BoardCardMeasure.titleLines == 2)
     }
 
-    /// An ask's card is edged in the accent while it waits for the person, sent or not; once
-    /// answered or withdrawn, in the strong hairline, its eyebrow quiet.
+    /// An ask's card is edged in the strong line while it waits for the person, sent or not, the
+    /// design's approval card; once answered or withdrawn, in the line, its eyebrow quiet.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func anOpenAsksCardIsEdgedInTheAccent(_ name: String, _ look: Look) {
+    func anOpenAsksCardIsEdgedInTheStrongLine(_ name: String, _ look: Look) {
         for state in [AskState.open, .sending(.allow)] {
-            #expect(state.open && AskCardPaint(state, look: look) == AskCardPaint(.open, look: look) && AskCardPaint(state, look: look).edge == Tint(look.accent), "\(name)")
+            #expect(state.open && AskCardPaint(state, look: look) == AskCardPaint(.open, look: look) && AskCardPaint(state, look: look).edge == look.separatorStrong, "\(name)")
             #expect(AskCardPaint(state, look: look).eyebrow == look.text)
         }
         for state in [AskState.answered("Ada allowed it."), .withdrawn("Claude stopped.")] {
-            #expect(!state.open && AskCardPaint(state, look: look).edge == look.separatorStrong && AskCardPaint(state, look: look).eyebrow == look.textTertiary, "\(name)")
+            #expect(!state.open && AskCardPaint(state, look: look).edge == look.separator && AskCardPaint(state, look: look).eyebrow == look.textTertiary, "\(name)")
         }
-        #expect(AskCardMeasure.radius == Look.Corner.panel && AskCardMeasure.padding == Look.Space.l && AskCardMeasure.question == TextStyle.body.weighted(.semibold))
+        #expect(AskCardMeasure.radius == Look.Corner.box && AskCardMeasure.padding == Look.Space.l && AskCardMeasure.question == TextStyle.body.weighted(.semibold))
     }
 }

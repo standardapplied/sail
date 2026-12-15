@@ -9,28 +9,28 @@ import SailKitTestSupport
 import Synchronization
 import Testing
 
-/// Chats read on the long-poll transport never take a connection another call waits for: eight
-/// reads held open by a real loopback server, which counts the connections it holds, and the
-/// project listing on the app's other transport still answers while all eight hold. A reader
-/// dropped mid-hold ends its request.
+/// Reads on the long-poll transport never take a connection another call waits for: eight reads
+/// held open by a real loopback server, which counts the connections it holds, and the check of who
+/// is signed in on the app's other transport still answers while all eight hold. A reader dropped
+/// mid-hold ends its request.
 @Suite(.timeLimit(.minutes(1))) struct LongPollTests {
-    @Test func eightHeldReadsNeverDelayAProjectListing() async throws {
+    @Test func eightHeldReadsNeverDelayACallOnTheOtherTransport() async throws {
         let server = try HoldingServer()
         let base = try #require(URL(string: "http://127.0.0.1:\(server.port)"))
         let polls = SailClient(transport: URLSessionTransport.longPoll(base: base), token: "tok")
         let calls = SailClient(transport: URLSessionTransport(base: base), token: "tok")
-        let reads = (1 ... 8).map { chat in Task { try await polls.send(.chat("chat-\(chat)", after: 0)) } }
+        let reads = (1 ... 8).map { thread in Task { try await polls.send(.messages(thread: "thread-\(thread)")) } }
         defer { reads.forEach { $0.cancel() } }
         await server.holding(8)
-        let listed = try await calls.send(.projects)
-        #expect(listed.projects.isEmpty && server.held == 8)
+        let whoami = try await calls.send(.whoami)
+        #expect(whoami.fde == "uday" && server.held == 8)
         server.release()
         for read in reads {
-            #expect(try await read.awaited.items.isEmpty)
+            #expect(try await read.awaited.messages.isEmpty)
         }
     }
 
-    /// A reader dropped mid-hold, as a closed chat tab drops it, ends its request at once rather
+    /// A reader dropped mid-hold, as a closed tab drops it, ends its request at once rather
     /// than holding a connection until the server answers. The session waits twice the long-polls'
     /// timeout, past the suite's time limit, so a request left running fails by that limit.
     @Test func aDroppedReaderEndsItsRequestWhileTheServerStillHoldsIt() async throws {
@@ -39,7 +39,7 @@ import Testing
         let patient = URLSessionTransport.longPolls
         patient.timeoutIntervalForRequest *= 2
         let polls = SailClient(transport: URLSessionTransport(base: base, configuration: patient), token: "tok")
-        let read = Task { try await polls.send(.chat("chat-1", after: 0)) }
+        let read = Task { try await polls.send(.messages(thread: "thread-1")) }
         await server.holding(1)
         read.cancel()
         await #expect(throws: SailError.self) { try await read.awaited }
@@ -51,8 +51,9 @@ import Testing
     }
 }
 
-/// A loopback HTTP server that holds every chat read until ``release()``, then answers each with no
-/// items, and answers any other request at once with no projects; each on a thread of its own.
+/// A loopback HTTP server that holds every read of a thread's messages until ``release()``, then
+/// answers each with none, and answers any other request at once as the server answered who is
+/// signed in; each on a thread of its own.
 final class HoldingServer: Sendable {
     let port: UInt16
     private let listener: HeldListener
@@ -129,7 +130,7 @@ final class HoldingServer: Sendable {
 
     func release() {
         for client in holds.take() {
-            Self.answer(client, #"{"ended":false,"items":[],"schema_version":1}"#)
+            Self.answer(client, #"{"last_read_seq":0,"messages":[],"schema_version":1}"#)
         }
     }
 
@@ -142,10 +143,10 @@ final class HoldingServer: Sendable {
             received += buffer.prefix(count)
         }
         let line = String(decoding: received, as: UTF8.self).split(separator: "\r\n").first ?? ""
-        if line.contains("/chat?") {
+        if line.contains("/messages") {
             holds.hold(client)
         } else {
-            answer(client, #"{"projects":[],"schema_version":1,"total":0}"#)
+            answer(client, (try? String(decoding: Exchange("whoami").body, as: UTF8.self)) ?? "")
         }
     }
 

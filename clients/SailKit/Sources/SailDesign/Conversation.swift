@@ -16,7 +16,7 @@ public struct ChatColumn: Equatable, Sendable {
 }
 
 /// The conversation's own measures, from the approved chat (4a), the same on every device: how far
-/// its blocks and rows stand apart, and the shape of a person's message. Its lines are as tall as
+/// its blocks and rows stand apart. Its lines are as tall as
 /// their `TextStyle` says.
 public enum ConversationMeasure {
     /// Between the blocks of what the agent says, between a list's items, and how far they stand in.
@@ -52,12 +52,11 @@ public enum ConversationMeasure {
     /// chosen one's dot 4.5 pt inside it; a folded line's words start 14 pt in, after its 10 pt
     /// chevron and a cluster's gap.
     public static let cardHead = (top: 10.0, gap: 6.0), choice = (drop: 2.5, dot: 4.5, lead: 1.0), fold = (chevron: 10.0, indent: 14.0)
-    /// The chat box, from the approved chat: 3 pt of room round its box, where its shadow starts;
-    /// a closed chat's line 14 pt over the pane's foot; queued messages 6 pt apart, each 10 pt
-    /// inside its chip; Send and Stop 6 pt apart, nearer than two controls stand.
-    public static let composer = (room: 3.0, foot: 14.0, chipGap: 6.0, chipPad: 10.0, buttonGap: 6.0)
+    /// The composer, from the approved chat: 3 pt of room round its box, where its shadow starts; 14 pt under it over the pane's
+    /// foot; Send and Stop 6 pt apart, nearer than two controls stand.
+    public static let composer = (room: 3.0, foot: 14.0, buttonGap: 6.0)
     /// An empty chat: the harness's chip 14 pt over the title, its letters 3 pt inside it.
     public static let harness = (gap: 14.0, pad: 3.0)
-    /// A person's message: the room round its words, and its share of the column at most.
-    public static let saidPadding = (x: 12.0, y: 9.0), saidShare = 0.8
+    /// The room round a code block's words.
+    public static let codePadding = (x: 12.0, y: 9.0)
 }

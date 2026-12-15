@@ -28,9 +28,9 @@ extension GalleryEntry {
         }
         let error = SailError.unreachable("the server")
         return [
-            board("whole: Needs you, then a column a stage; the open thread's card chosen; Done not all read, Show More", .columns(fullBoard, failed: nil)),
+            board("whole: Needs you, then a column a stage; the open thread's card chosen; Done not all read, Show more", .columns(fullBoard, failed: nil)),
             board("first read", .reading(TaskStage.board.map(Status.init))),
-            board("a first page that ends in Ready: Show More, Not loaded yet", .columns(firstPage, failed: nil)),
+            board("a first page that ends in Ready: Show more, Not loaded yet", .columns(firstPage, failed: nil)),
             board("empty", .empty),
             board("its read failed", .failed(error)),
             board("a later read failed", .columns(fullBoard, failed: error)),

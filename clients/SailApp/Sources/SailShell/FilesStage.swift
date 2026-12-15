@@ -57,22 +57,21 @@ protocol FilesStageHost: AnyObject {
     func drop(_ request: DropRequest, landedAs names: [FileName], in stage: FilesStage)
 }
 
-/// What the app gives every files stage's host alike, a workspace tab's and a thread's: how a
-/// connection waits between its attempts after a drop, how drops wait before a toast says one runs,
-/// where downloads land, whether a person sees a window, how Finder shows files of this Mac, where
-/// the Markdown mode is kept and the person's home. The workbench holds the app's (``standard``
-/// until a test or the drive sets its own) and hands them to a thread as they stand at each ask.
-struct FilesSupply {
-    var reconnectWait: @Sendable (Duration) async throws -> Void
-    var dropWait: @Sendable (Duration) async throws -> Void
-    var downloadsFolder: String
-    var windowSeen: @MainActor (NSWindow?) -> Bool
-    var showInFinder: @MainActor ([String]) -> Void
-    var defaults: UserDefaults
-    var home: String
+/// What the app gives every thread's files stage alike: how a connection waits between its attempts after a drop, how drops
+/// wait before a toast says one runs, where downloads land, whether a person sees a window, how Finder shows files of this Mac,
+/// where the Markdown mode is kept and the person's home. The shell holds the app's (``standard`` until a test or the drive sets
+/// its own) and hands them to a thread as they stand at each ask.
+package struct FilesSupply {
+    package var reconnectWait: @Sendable (Duration) async throws -> Void
+    package var dropWait: @Sendable (Duration) async throws -> Void
+    package var downloadsFolder: String
+    package var windowSeen: @MainActor (NSWindow?) -> Bool
+    package var showInFinder: @MainActor ([String]) -> Void
+    package var defaults: UserDefaults
+    package var home: String
 
     /// The app's own: the wall clock, this Mac's Downloads folder, the window's occlusion, Finder, the standard defaults and home.
-    @MainActor static var standard: FilesSupply {
+    @MainActor package static var standard: FilesSupply {
         FilesSupply(
             reconnectWait: { try await Task.sleep(for: $0) }, dropWait: { try await Task.sleep(for: $0) },
             downloadsFolder: FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory() + "/Downloads",
@@ -175,8 +174,6 @@ final class FilesStage {
                 project: project, workspace: name, root: host?.filesRoots[place.key], tickets: host?.filesTickets, look: look, mono: mono, titleFont: titles,
                 reconnectWait: host?.reconnectWait ?? WallClock.sleep
             )
-        case let .local(workspace):
-            panel = FilesPanel(local: workspace, root: host?.filesRoots[place.key], home: home, look: look, mono: mono, titleFont: titles)
         }
         panel.onRoot = { [weak self] root in
             guard let self else { return }
@@ -202,7 +199,6 @@ final class FilesStage {
             guard let self, let host, case let .runner(project, name) = place else { return }
             dropsMade().download(DownloadRequest(project: project, workspace: name, paths: paths, folder: host.downloadsFolder))
         }
-        panel.onShowInFinder = { [weak self] in self?.host?.showInFinder($0) }
         panel.onOpenFile = { [weak self] path, entry in self?.openFile(path, entry) }
         panel.isHidden = true
         panel.edge.isHidden = true
@@ -283,10 +279,10 @@ final class FilesStage {
         pane.onMode = { [defaults] mode in mode.store(in: defaults) }
         pane.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         pane.send = { [weak panel] frames in panel?.send(frames) }
-        pane.downloadTitle = panel.place.isLocal ? FilesPanel.showInFinder : FilesPanel.download
+        pane.downloadTitle = FilesPanel.download
         pane.onDownload = { [weak panel, weak pane] in
             guard let panel, let pane else { return }
-            if panel.place.isLocal { panel.onShowInFinder([pane.path.shown]) } else { panel.onDownload([pane.path]) }
+            panel.onDownload([pane.path])
         }
         pane.onWatched = { [weak panel] watched in panel?.watchFile(watched) }
         pane.onUnsaved = { [weak panel, weak pane] unsaved in panel?.unsaved = unsaved ? pane?.path : nil }
@@ -444,30 +440,14 @@ extension FilesStage {
     }
 }
 
-/// Where a stage's files are: a workspace's on the runner, or a workspace of this Mac's folder.
+/// Where a stage's files are: a workspace on the runner, a thread's computer.
 enum FilesPlace: Equatable {
     case runner(project: String, name: String)
-    case local(LocalWorkspace)
 
-    var isLocal: Bool {
-        if case .local = self { true } else { false }
-    }
-
-    /// What it is remembered by on this Mac: the project and the workspace's name, or the folder,
-    /// which starts with "/" as no project's name does.
+    /// What it is remembered by on this Mac: the project and the workspace's name.
     var key: String {
         switch self {
         case let .runner(project, name): "\(project)/\(name)"
-        case let .local(workspace): workspace.path
-        }
-    }
-
-    /// Whether a panel made for this place shows `other` as it is: the same workspace by the same
-    /// name, whether or not its folder is there now.
-    func shows(_ other: FilesPlace) -> Bool {
-        switch (self, other) {
-        case let (.local(made), .local(now)): made.path == now.path && made.name == now.name
-        default: self == other
         }
     }
 }
@@ -587,5 +567,30 @@ final class DividerLine: NSView {
 
     override func mouseUp(with _: NSEvent) {
         last = nil
+    }
+}
+
+/// What a toast says of a drop or a download (``Drops``), and what its action does: a thread's Files' toasts say them so.
+@MainActor
+enum DropToast {
+    static func says(_ said: DropSaid) -> Toast.Says {
+        switch said.kind {
+        case let .copying(fraction): Toast.Says(.working(fraction), words: said.words, detail: said.detail, action: "Stop")
+        case .copied: Toast.Says(.done, words: said.words, detail: said.detail)
+        case .downloaded: Toast.Says(.done, words: said.words, detail: said.detail, action: FilesPanel.showInFinder)
+        case let .failed(again): Toast.Says(.failed, words: said.words, detail: said.detail, action: again ? Said.tryAgain : nil)
+        }
+    }
+
+    /// The action of job `id`'s toast among `drops`: Stop while it runs, Show in Finder (by `showInFinder`) once a download is
+    /// here, Try Again once it failed.
+    static func act(_ id: Int, in drops: Drops?, showInFinder: @MainActor ([String]) -> Void) {
+        guard let drops, let job = drops.jobs.first(where: { $0.id == id }) else { return }
+        switch job.said.kind {
+        case .copying: drops.stop(id)
+        case let .downloaded(paths): showInFinder(paths)
+        case .failed: drops.tryAgain(id)
+        case .copied: break
+        }
     }
 }

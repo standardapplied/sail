@@ -189,10 +189,11 @@ public enum Delivery: String, CaseIterable, Sendable, Codable {
 private struct NewMessage: Encodable {
     let clientID: ClientID
     let text: String
+    let mentions: [String]?
     let when: Delivery
 
     private enum CodingKeys: String, CodingKey {
-        case text, when
+        case text, mentions, when
         case clientID = "client_id"
     }
 }
@@ -240,12 +241,14 @@ extension Endpoint where Response == PostAnswer {
         Self(.post, Route.messages(thread: id) + [message], action: "answer", body: try SailJSON.encode(AskAnswer(clientID: clientID, answer: answer)))
     }
 
-    /// A reply in `thread`. Send it again after a failure with the same `clientID` and text, and
-    /// it is stored once: the server answers the message it already made.
+    /// A reply in `thread`, naming `mentions` (member ids and at most one agent, in that order; none sends no key). Send it again
+    /// after a failure with the same `clientID`, text and mentions, and it is stored once: the server answers the message it already
+    /// made.
     public static func postMessage(
-        _ text: String, thread id: String, clientID: ClientID, when: Delivery
+        _ text: String, thread id: String, clientID: ClientID, when: Delivery, mentions: [String] = []
     ) throws(SailError) -> Self {
-        Self(.post, Route.messages(thread: id), body: try SailJSON.encode(NewMessage(clientID: clientID, text: text, when: when)))
+        let message = NewMessage(clientID: clientID, text: text, mentions: mentions.isEmpty ? nil : mentions, when: when)
+        return Self(.post, Route.messages(thread: id), body: try SailJSON.encode(message))
     }
 }
 

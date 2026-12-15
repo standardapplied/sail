@@ -433,7 +433,7 @@ package final class TemplateEdit: NSObject, NSTextFieldDelegate {
     }
 
     private func clock(_ date: Date) -> String {
-        WorkspacesModel.BuildCard.clock(date, pane.timeZone)
+        TemplateBuild.clock(date, pane.timeZone)
     }
 
     // MARK: The session and its terminal

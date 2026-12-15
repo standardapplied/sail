@@ -200,7 +200,7 @@ package final class Framed: NSView {
 
     /// The list's frame in `bounds`.
     static func frame(_ bounds: NSRect, look: Look) {
-        Draw.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius: Look.Corner.panel - 0.5, fill: Tint(look.surface), edge: look.separator)
+        Draw.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius: Look.Corner.box - 0.5, fill: Tint(look.surface), edge: look.separator)
     }
 }
 

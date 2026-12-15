@@ -9,9 +9,11 @@ import SailLook
 ///
 /// At its leading end, ``gap`` after the window buttons, the sidebar toggle; over the section's
 /// content (past its left panel), Back and Forward, then the place line in the content's middle
-/// (``PlaceLine``), which a click or ⌘K turns into the jump field. Narrow, the place line gives way
-/// first, down to its least, then moves along so it never meets the toggle; right to left all of it
-/// mirrors. There is no Help: the app has no help to open.
+/// (``PlaceLine``), which a click or ⌘K turns into the jump field; at its trailing end, ``gap`` in
+/// from the window's edge, the section's own controls (``trailing``: an open thread's Files,
+/// Terminal and ⋯; Terminals' New terminal), small and a cluster's gap apart. Narrow, the place line gives way first, down to
+/// its least, then moves along so it never meets the toggle nor the controls at its end; right to
+/// left all of it mirrors. There is no Help: the app has no help to open.
 ///
 /// Its empty part takes no mouse event (it hit-tests to nil), so in the title bar the title bar's
 /// own view gets it: a drag there moves the window and a double-click does what System Settings
@@ -21,8 +23,8 @@ package final class WindowBand: NSView {
     /// The room its first control keeps from the window buttons, and from the window's edge where
     /// no buttons show; and from its far end.
     package static let gap = Look.Space.m
-    /// Back to Forward, and Forward to the place line.
-    static let navGap = Look.Space.xs, lineGap = Look.Space.s
+    /// Back to Forward, and Forward to the place line; the place line to the section's controls, and one of them to the next.
+    static let navGap = Look.Space.xs, lineGap = Look.Space.s, controlsGap = Look.Space.xs
 
     package let sidebar: SailButton
     package let back: SailButton
@@ -41,6 +43,23 @@ package final class WindowBand: NSView {
     /// least ``gap``.
     package var leading = gap {
         didSet { if leading != oldValue { needsLayout = true } }
+    }
+
+    /// The section's own controls at the band's trailing end, in order: an open thread's (``ThreadActions``), Terminals' New
+    /// terminal; none elsewhere. The
+    /// band holds them while they are set, and lays the ones that show.
+    package var trailing: [SailButton] = [] {
+        didSet {
+            guard trailing.map(ObjectIdentifier.init) != oldValue.map(ObjectIdentifier.init) else { return }
+            for button in oldValue where !trailing.contains(where: { $0 === button }) && button.superview === self {
+                button.removeFromSuperview()
+            }
+            for button in trailing where button.superview !== self {
+                button.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+                addSubview(button)
+            }
+            needsLayout = true
+        }
     }
 
     /// Where the section's content stands across the window, in window x, past its left panel: the
@@ -77,7 +96,7 @@ package final class WindowBand: NSView {
     override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             guard userInterfaceLayoutDirection != oldValue else { return }
-            for view in [sidebar, back, forward, line] as [NSView] {
+            for view in [sidebar, back, forward, line] as [NSView] + trailing {
                 view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             }
             needsLayout = true
@@ -113,7 +132,8 @@ package final class WindowBand: NSView {
         let span = over().map { span in
             rightToLeft ? (start + width - span.upperBound) ... (start + width - span.lowerBound) : (span.lowerBound - start) ... (span.upperBound - start)
         }
-        let side = Look.Size.controlSmall, laid = Self.laid(width: width, leading: leading, over: span, button: side)
+        let shown = trailing.filter { !$0.isHidden }
+        let side = Look.Size.controlSmall, laid = Self.laid(width: width, leading: leading, over: span, button: side, trailing: shown.count)
         let middle = Double(bounds.height) / 2
         func place(_ view: NSView, at x: Double, width: Double, height: Double) {
             let box = NSRect(x: rightToLeft ? Double(bounds.width) - x - width : x, y: middle - height / 2, width: width, height: height)
@@ -123,16 +143,25 @@ package final class WindowBand: NSView {
         place(back, at: laid.back, width: side, height: side)
         place(forward, at: laid.forward, width: side, height: side)
         place(line, at: laid.line.lowerBound, width: laid.line.upperBound - laid.line.lowerBound, height: PlaceLine.height)
+        for (button, x) in zip(shown, laid.trailing) {
+            place(button, at: x, width: side, height: side)
+        }
     }
 
     /// Where its controls stand in a band `width` wide, from its leading edge: the toggle `leading`
-    /// in; the place line as wide as reads well (`Look.readableWidth`) but a page's margins inside
+    /// in; the `trailing` section's controls ending ``gap`` from the band's end, ``controlsGap``
+    /// apart; the place line as wide as reads well (`Look.readableWidth`) but a page's margins inside
     /// the content `over` (the band, without one), centred over it, Back and Forward just before it;
     /// narrower, the line gives way to its least, then the three move along so Back stands ``gap``
-    /// after the toggle, and the line ends no nearer than ``gap`` to the band's end.
-    package static func laid(width: Double, leading: Double, over: ClosedRange<Double>?, button: Double) -> (sidebar: Double, back: Double, forward: Double, line: ClosedRange<Double>) {
+    /// after the toggle, and the line ends no nearer than ``gap`` to the band's end, or ``lineGap``
+    /// to the first of the section's controls.
+    package static func laid(
+        width: Double, leading: Double, over: ClosedRange<Double>?, button: Double, trailing: Int = 0
+    ) -> (sidebar: Double, back: Double, forward: Double, line: ClosedRange<Double>, trailing: [Double]) {
         let span = over ?? 0 ... width, nav = 2 * button + navGap + lineGap
-        let first = leading + button + gap, last = width - gap
+        let controls = Double(trailing) * button + Double(max(trailing - 1, 0)) * controlsGap
+        let firstControl = width - gap - controls
+        let first = leading + button + gap, last = trailing > 0 ? firstControl - lineGap : width - gap
         let room = max(0, last - first - nav)
         let wanted = min(Look.readableWidth, max(PlaceLine.least, span.upperBound - span.lowerBound - 2 * Look.Space.x3l))
         let lineWidth = min(wanted, max(room, 0))
@@ -140,7 +169,8 @@ package final class WindowBand: NSView {
         var lineStart = middle - lineWidth / 2
         lineStart = min(max(lineStart, first + nav), last - lineWidth)
         let backAt = lineStart - nav
-        return (leading, backAt, backAt + button + navGap, lineStart ... lineStart + lineWidth)
+        let ends = (0 ..< trailing).map { firstControl + Double($0) * (button + controlsGap) }
+        return (leading, backAt, backAt + button + navGap, lineStart ... lineStart + lineWidth, ends)
     }
 }
 
@@ -306,39 +336,5 @@ package final class PlaceLine: NSView {
     override package func accessibilityPerformPress() -> Bool {
         onPress()
         return true
-    }
-}
-
-/// What a double-click on a title bar does, as System Settings ▸ Desktop & Dock says
-/// (`AppleActionOnDoubleClick`; before it, `AppleMiniaturizeOnDoubleClick`): for the parts of the
-/// window that stand for its title bar where AppKit does not do it itself (Sessions' tab row).
-@MainActor
-package enum TitleBarClick {
-    package enum Action: Equatable {
-        case zoom, minimize, nothing
-    }
-
-    /// What `defaults` (the global domain's, through the app's) say a double-click does: zoom
-    /// unless they say to minimize or to do nothing.
-    package static func action(_ defaults: UserDefaults = .standard) -> Action {
-        action(said: defaults.string(forKey: "AppleActionOnDoubleClick"), minimizes: defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick"))
-    }
-
-    /// What the setting `said` (none, the older switch `minimizes`) makes a double-click do.
-    package static func action(said: String?, minimizes: Bool) -> Action {
-        switch said {
-        case "Minimize": .minimize
-        case "None": .nothing
-        case nil: minimizes ? .minimize : .zoom
-        default: .zoom
-        }
-    }
-
-    package static func act(on window: NSWindow, _ defaults: UserDefaults = .standard) {
-        switch action(defaults) {
-        case .zoom: window.performZoom(nil)
-        case .minimize: window.performMiniaturize(nil)
-        case .nothing: break
-        }
     }
 }

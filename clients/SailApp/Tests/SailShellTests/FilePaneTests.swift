@@ -9,21 +9,20 @@ import SailTerminal
 import SailTerminalView
 import SailTerminalWire
 import SailVT
-import SailWorkbench
 import Testing
 
-/// A workspace's file pane, beside its terminals: typed in once whole, following the file while
-/// clean, saying so while unsaved and never replacing typed text by itself, writing nothing without
-/// a save; ⌘W closes the file, never a terminal; the keys move to it as between panes.
+/// A workspace's file pane over its tree, as a thread's Files show it: typed in once whole, following the file while clean,
+/// saying so while unsaved and never replacing typed text by itself, writing nothing without a save.
 @MainActor @Suite(.serialized) struct FilePaneTests {
     static let path = FilesPanelTests.root + "/tide.ts"
-    /// The windows the tests' workbenches are in, kept while the suite runs.
+    /// The windows the tests' files stand in, kept while the suite runs.
     static var windows: [NSWindow] = []
 
-    /// A shell with the files panel shown over a door holding `name` (`tide.ts`) as `text`, at the
-    /// root or in `folder` (opened in the tree), the file opened; the workbench in a window of its
-    /// own, so the keys have somewhere to be.
-    static func opened(_ text: [UInt8], named name: String = "tide.ts", in folder: String? = nil, width: Double = 1180) async throws -> (FakeRunnerDoor, ShellApp, WorkbenchView, FilesPanel, FilePane) {
+    /// Files shown over a door holding `name` (`tide.ts`) as `text`, at the root or in `folder` (opened in the tree), the file
+    /// opened over the tree; the files in a window of their own `width` wide, never ordered in, so the keys have somewhere to be.
+    static func opened(
+        _ text: [UInt8], named name: String = "tide.ts", in folder: String? = nil, width: Double = 1180
+    ) async throws -> (FakeRunnerDoor, NSWindow, FilesBench, FilesPanel, FilePane) {
         let door = try FakeRunnerDoor(person: "uday")
         let tide = FileEntry(name: FileName(name), kind: .known(.file), target: .known(.none), size: Int64(text.count), mtimeNanos: 0, mode: 0o100644)
         let holder = folder.map { FilesPanelTests.root + "/" + $0 }, file = (holder ?? FilesPanelTests.root) + "/" + name
@@ -34,91 +33,67 @@ import Testing
             door.setFolder(FilesPanelTests.root, [tide])
         }
         door.setFile(file, text)
-        let (shell, bench) = try FilesPanelTests.shell(door, width: width)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
-        bench.removeFromSuperview()
-        window.contentView = bench
-        windows.append(window)
-        bench.setFrameSize(NSSize(width: width, height: 600))
+        let bench = try FilesPanelTests.bench(door, width: width)
+        let window = try #require(bench.window)
         bench.toggleFiles(nil)
         let panel = try #require(FilesPanelTests.panel(bench))
-        #expect(await RunnerTabTests.until(10) { panel.list.numberOfRows == 1 }, "the tree never listed its root")
+        #expect(await Support.until(10) { panel.list.numberOfRows == 1 }, "the tree never listed its root")
         if let holder {
             panel.toggle(FileName(holder))
-            #expect(await RunnerTabTests.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed \(holder)")
+            #expect(await Support.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed \(holder)")
         }
         #expect(panel.openFile(FileName(file)))
-        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane })
-        return (door, shell, bench, panel, pane)
+        let pane = try #require(bench.pane)
+        return (door, window, bench, panel, pane)
     }
 
-    @Test func aFileOpensBesideTheTerminalsTypedInOnlyOnceWhole() async throws {
-        let (_, _, bench, _, pane) = try await Self.opened(Array("one\ntwo\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.string == "one\ntwo\n" && pane.editor.isEditable }, "shown: \(pane.editor.string)")
+    /// A file opens over the tree, typed in only once, whole.
+    @Test func aFileOpensOverTheTreeTypedInOnlyOnceWhole() async throws {
+        let (_, _, bench, panel, pane) = try await Self.opened(Array("one\ntwo\n".utf8))
+        #expect(await Support.until(10) { pane.editor.string == "one\ntwo\n" && pane.editor.isEditable }, "shown: \(pane.editor.string)")
         bench.layoutSubtreeIfNeeded()
-        let terminal = try #require(bench.focused)
-        #expect(pane.frame.minX >= terminal.frame.maxX && pane.frame.width >= WorkbenchView.filePaneLeast, "the pane at \(pane.frame) is not beside the terminal at \(terminal.frame)")
+        #expect(pane.frame == bench.bounds && pane.covering && !pane.isHidden && panel.isHidden, "the pane at \(pane.frame) does not stand over the tree in \(bench.bounds)")
         #expect(!pane.unsaved)
     }
 
-    /// The file pane lays out in the workbench's direction from when it is made and turns when the
-    /// workbench does, with no layout pass between, as the bar and the panels do; its code stays
-    /// left to right.
-    @Test func theFilePaneTakesTheWorkbenchsDirection() async throws {
+    /// The file pane lays out in its files' direction from when it is made and turns when they do, with no layout pass between, as
+    /// the panel does; its code stays left to right.
+    @Test func theFilePaneTakesItsFilesDirection() async throws {
         let (_, _, bench, panel, pane) = try await Self.opened(Array("one\n".utf8))
         #expect(pane.userInterfaceLayoutDirection == .leftToRight && pane.editor.userInterfaceLayoutDirection == .leftToRight)
         bench.userInterfaceLayoutDirection = .rightToLeft
-        #expect(pane.userInterfaceLayoutDirection == .rightToLeft, "the open file did not turn with the workbench")
+        #expect(pane.userInterfaceLayoutDirection == .rightToLeft, "the open file did not turn with its files")
         pane.onClose(false)
         #expect(panel.openFile(FileName(Self.path)))
-        let again = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane })
+        let again = try #require(bench.pane)
         #expect(again !== pane && again.userInterfaceLayoutDirection == .rightToLeft, "a file opened right to left was made left to right")
         #expect(again.editor.userInterfaceLayoutDirection == .leftToRight, "the code turned right to left with the pane")
-    }
-
-    /// A tree row's ⋯ and the bar's over it stand on one vertical line, both directions: two of
-    /// the same glyph over each other that miss by a few points read as a mistake.
-    @Test func theTreesMoreStandsUnderTheBarsMore() async throws {
-        let (_, _, bench, panel, _) = try await Self.opened(Array("one\n".utf8))
-        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
-            bench.userInterfaceLayoutDirection = direction
-            bench.setFrameSize(bench.frame.size)
-            panel.list.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
-            bench.layoutSubtreeIfNeeded()
-            panel.list.layoutSubtreeIfNeeded()
-            func mores(_ view: NSView) -> [SailButton] {
-                view.subviews.flatMap { ($0 as? SailButton).map { [$0] } ?? mores($0) }.filter { $0.accessibilityLabel() == "More" && !$0.isHiddenOrHasHiddenAncestor }
-            }
-            let row = try #require(mores(panel.list).first, "\(direction): the chosen row shows no ⋯")
-            let centre = { (button: NSView) in Double(button.convert(button.alignmentRect(forFrame: button.bounds), to: bench).midX) }
-            #expect(abs(centre(row) - centre(bench.bar.more)) <= 0.5, "\(direction): the row's ⋯ is centred at \(centre(row)), the bar's at \(centre(bench.bar.more))")
-        }
     }
 
     /// F14: clean, the workspace's change is shown; typed in, the dot is on the title and the row,
     /// a change underneath only says so, and Discard Mine takes the workspace's text.
     @Test func aCleanPaneFollowsAndAnUnsavedOneSaysSo() async throws {
         let (door, _, _, panel, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         door.setFile(Self.path, Array("two\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.string == "two\n" }, "a clean pane did not follow: \(pane.editor.string)")
+        #expect(await Support.until(10) { pane.editor.string == "two\n" }, "a clean pane did not follow: \(pane.editor.string)")
         pane.editor.setSelectedRange(NSRange(location: 4, length: 0))
         pane.editor.insertText("mine", replacementRange: NSRange(location: 4, length: 0))
         #expect(pane.unsaved && panel.unsaved == FileName(Self.path), "typing did not mark the pane and its row unsaved")
         door.setFile(Self.path, Array("theirs\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "Changed on the workspace while you typed." }, "the change underneath was not said")
+        #expect(await Support.until(10) { pane.noteWords == "Changed on the workspace while you typed." }, "the change underneath was not said")
         #expect(pane.editor.string == "two\nmine", "an unsaved pane was replaced: \(pane.editor.string)")
         pane.layoutSubtreeIfNeeded()
         let line = try #require(pane.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Changed on the workspace while you typed." })
         #expect(line.frame.width >= line.attributedStringValue.size().width, "the line's words are cut: \(line.frame.width) pt for \(line.attributedStringValue.size().width)")
         pane.discardPressed()
-        #expect(await RunnerTabTests.until(10) { pane.editor.string == "theirs\n" && !pane.unsaved && panel.unsaved == nil })
+        #expect(await Support.until(10) { pane.editor.string == "theirs\n" && !pane.unsaved && panel.unsaved == nil })
     }
 
     /// A newline typed near the top renumbers every line below it.
     @Test func aTypedNewlineRenumbersTheLinesBelow() async throws {
         let (_, _, bench, _, pane) = try await Self.opened(Array("one\ntwo\nthree\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         bench.layoutSubtreeIfNeeded()
         #expect(pane.lineNumbers.rows.map(\.number).prefix(3) == [1, 2, 3])
         pane.editor.insertText("\n", replacementRange: NSRange(location: 0, length: 0))
@@ -130,10 +105,10 @@ import Testing
     /// A changed line that wraps is barred along every row it takes, its number on its first.
     @Test func aWrappedChangedLineIsBarredAlongEveryRow() async throws {
         let (door, _, bench, _, pane) = try await Self.opened(Array("short\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         let long = "short\n" + String(repeating: "a long line that wraps ", count: 30) + "\nend\n"
         door.setFile(Self.path, Array(long.utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.string == long })
+        #expect(await Support.until(10) { pane.editor.string == long })
         bench.layoutSubtreeIfNeeded()
         let rows = pane.lineNumbers.rows
         let first = try #require(rows.first { $0.number == 1 }), wrapped = try #require(rows.first { $0.number == 2 })
@@ -198,19 +173,20 @@ import Testing
         return found + view.subviews.flatMap { colours(in: $0) }
     }
 
-    /// A change of look reaches every surface the workbench shows (the terminals, the tree, the file
-    /// pane and its divider, the conflict sheet over them): after light to dark, no view paints a
-    /// colour only light has, so a new surface that forgets the look fails here on its own.
+    /// A change of look reaches every surface the files show (the tree and the file pane over it), and the conflict sheet over
+    /// them given the look reaches all of its own: after light to dark, no view paints a colour only light has, so a new surface
+    /// that forgets the look fails here on its own.
     @Test func aChangeOfLookReachesEverySurface() async throws {
-        let (door, shell, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        let (door, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("mine", replacementRange: NSRange(location: 0, length: 0))
         door.setFile(Self.path, Array("theirs\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
+        #expect(await Support.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
         #expect(bench.compareFile())
         let window = try #require(bench.window)
-        #expect(await RunnerTabTests.until(5) { window.attachedSheet != nil }, "the sheet did not come up")
-        shell.apply(.dark)
+        #expect(await Support.until(5) { window.attachedSheet != nil }, "the sheet did not come up")
+        bench.look = .dark
+        (window.attachedSheet as? ConflictSheet)?.look = .dark
         bench.layoutSubtreeIfNeeded()
         let lightOnly = Self.tokens(.light).subtracting(Self.tokens(.dark))
         let painted = Self.colours(in: bench) + (window.attachedSheet?.contentView.map(Self.colours) ?? [])
@@ -238,20 +214,22 @@ import Testing
         #expect(scroller.look == .dark, "the scroller stayed in the light look")
     }
 
-    /// Right to left the pane's title and line mirror and read from the right; back left to right,
-    /// they read from the left again.
+    /// Right to left the pane's title, wherever its host stands it, mirrors and reads from the right; back left to right, it reads
+    /// from the left again.
     @Test func thePanesTitleMirrorsRightToLeftAndBack() async throws {
         let (_, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
-        let header = pane.header
+        #expect(await Support.until(10) { pane.editor.isEditable })
+        let header = pane.header, row = NSView(frame: NSRect(x: 0, y: 0, width: Double(bench.bounds.width), height: FilePane.lineHeight))
+        row.addSubview(header)
+        header.frame = row.bounds
         bench.userInterfaceLayoutDirection = .rightToLeft
-        bench.apply()
         bench.layoutSubtreeIfNeeded()
+        header.layoutSubtreeIfNeeded()
         #expect(header.name.frame.minX > header.bounds.midX && header.name.alignment == .right, "right to left, the name at \(header.name.frame) reads from the left")
         #expect(header.close.frame.maxX < header.name.frame.minX, "right to left, Close at \(header.close.frame) is not before the name")
         bench.userInterfaceLayoutDirection = .leftToRight
-        bench.apply()
         bench.layoutSubtreeIfNeeded()
+        header.layoutSubtreeIfNeeded()
         #expect(header.name.frame.maxX < header.bounds.midX && header.name.alignment == .left, "back left to right, the name at \(header.name.frame) stayed mirrored")
     }
 
@@ -264,291 +242,82 @@ import Testing
         return ["\(type(of: view)) \(frame)\(alignment)"] + view.subviews.flatMap { layout(of: $0, in: root) }
     }
 
-    /// A change of direction and back leaves every surface the workbench shows (the tree, the
-    /// terminals, the file pane and its divider) as it was, frame for frame and aligned the same;
-    /// right to left, the pane's title and line stand mirrored. No surface can keep the other
-    /// direction's layout.
+    /// A change of direction and back leaves every surface the files show (the tree and the file pane over it) as it was, frame
+    /// for frame and aligned the same; right to left, the pane's line stands mirrored. No surface can keep the other direction's
+    /// layout.
     @Test func aChangeOfDirectionAndBackLeavesEverySurfaceAsItWas() async throws {
         let (_, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         bench.layoutSubtreeIfNeeded()
         let before = Self.layout(of: bench, in: bench)
-        let chrome = { (pane.subviews + pane.header.subviews).filter { !$0.isHidden && ($0 is NSTextField || $0 is SailButton) && $0.frame.minY < FilePane.lineHeight } }
-        let mirror = { (view: NSView) in view.superview === pane.header ? pane.header : pane }
+        let chrome = { pane.subviews.filter { !$0.isHidden && ($0 is NSTextField || $0 is SailButton) && $0.frame.minY < FilePane.lineHeight } }
+        let mirror = { (_: NSView) in pane }
         let leftToRight = chrome().map { ($0, $0.convert($0.bounds, to: mirror($0))) }
         bench.userInterfaceLayoutDirection = .rightToLeft
-        bench.apply()
         bench.layoutSubtreeIfNeeded()
         for (view, frame) in leftToRight {
             let within = mirror(view), mirrored = view.convert(view.bounds, to: within)
             #expect(abs(Double(mirrored.minX) - (Double(within.bounds.width) - Double(frame.maxX))) < 1, "right to left, \(type(of: view)) at \(mirrored) does not mirror \(frame)")
         }
         bench.userInterfaceLayoutDirection = .leftToRight
-        bench.apply()
         bench.layoutSubtreeIfNeeded()
         let after = Self.layout(of: bench, in: bench)
         let moved = zip(before, after).filter { $0 != $1 }.map { "\($0.0) became \($0.1)" }
         #expect(moved.isEmpty && before.count == after.count, "back left to right, surfaces kept the other direction's layout: \(moved.prefix(8))")
     }
 
-    /// The open file's header stands in the bar's one row, over the file pane's column and level
-    /// with the files panel's head, the pane's divider running up through the bar; the pane's text
-    /// starts directly under the bar, nothing of a second header in it; Close there closes the file
-    /// and takes the header out of the bar.
-    @Test func theFilesHeaderStandsInTheBarsRowOverItsPane() async throws {
-        let (_, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
-        bench.layoutSubtreeIfNeeded()
-        let bar = bench.bar, header = pane.header
-        try #require(header.superview === bar && bar.fileHeader === header, "the header is not in the bar")
-        let inWindow = { (view: NSView) in view.convert(view.bounds, to: nil) }
-        let row = inWindow(bar), head = inWindow(header), column = inWindow(pane), root = inWindow(bar.root)
-        #expect(abs(Double(head.maxY - row.maxY)) < 0.5 && abs(Double(head.height) - (WorkbenchBar.height - Look.hairline)) < 0.5, "the header at \(head) is not the bar's row \(row)")
-        #expect(Double(head.minX) >= Double(column.minX) + 11.5 && Double(head.maxX) <= Double(column.maxX) - 11.5, "the header at \(head) is not in the pane's column \(column)")
-        #expect(abs(Double(inWindow(header.name).midY - root.midY)) < 1, "the file's name at \(inWindow(header.name)) is not level with the files head's \(root)")
-        #expect(abs(Double(column.maxY - row.minY)) < 0.5, "the pane starts at \(column.maxY), not under the bar at \(row.minY)")
-        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] }), line = try #require(bar.fileColumn?.line, "no divider line in the bar")
-        let divider = inWindow(view.stage.divider), drawn = Double(bar.convert(NSPoint(x: line, y: 0), to: nil).x)
-        #expect(drawn > Double(divider.minX) && drawn + 1 < Double(divider.maxX), "the bar's line at \(drawn) is not the divider's \(divider)")
-        let inPane = Self.descendants(of: pane)
-        #expect(!inPane.contains { ($0 as? NSTextField)?.stringValue == "tide.ts" } && !inPane.contains { ($0 as? SailButton)?.title == "Close" || $0 === header.close }, "a second header stands in the pane")
-        #expect(Double(pane.scroll.frame.minY) == 0, "the text starts \(pane.scroll.frame.minY) pt into the pane")
-        #expect(NSApp.sendAction(try #require(header.close.action), to: header.close.target, from: header.close), "Close reached nothing")
-        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } == nil && header.superview == nil && bar.fileHeader == nil, "Close left the file or its header")
-    }
-
-    /// A double-click on the divider between the terminals and the file, which a drag moved, gives the file its own width again.
-    @Test func aDoubleClickOnTheDividerGivesTheFileItsWidthAgain() async throws {
-        let (_, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
-        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
-        #expect(await RunnerTabTests.until { view.stage.slide == nil }, "the file never ended its slide")
-        bench.layoutSubtreeIfNeeded()
-        let own = Double(pane.frame.width)
-        view.stage.divider.onDrag(-120)
-        bench.layoutSubtreeIfNeeded()
-        try #require(abs(Double(pane.frame.width) - own - 120) < 1, "the drag left the file \(pane.frame.width) wide, from \(own)")
-        view.stage.divider.onReset()
-        bench.layoutSubtreeIfNeeded()
-        #expect(abs(Double(pane.frame.width) - own) < 0.5, "the double-click left the file \(pane.frame.width) wide, not \(own)")
-    }
-
-    /// The bar's row narrowed: the session's line is cut first, at its end, whole on hover; then
-    /// the file's folder, at its head; the file's name last; Close is whole at every width.
-    @Test func aNarrowRowCutsTheLineThenTheFoldersThenTheName() throws {
-        let bar = WorkbenchBar(ink: ChatInk(look: .light, mono: try LabelFont(directory: LookTests.fonts)))
-        let header = FileHeader(look: .light)
-        header.title(folder: "clients/SailApp/Sources/SailShell/", file: "WorkbenchFilePane.swift", path: "/home/dev/workspace/clients/SailApp/Sources/SailShell/WorkbenchFilePane.swift")
-        bar.show(BarWords(place: "Claude Code · a-workspace-with-a-long-name · a-project-with-a-long-name · started 1:19 PM"))
-        bar.fileHeader = header
-        func laid(width: Double, column: Double) -> (place: Bool, folder: Bool, name: Bool) {
-            bar.frame = NSRect(x: 0, y: 0, width: width, height: WorkbenchBar.height)
-            let start = bar.userInterfaceLayoutDirection == .rightToLeft ? 0 : width - column
-            bar.fileColumn = WorkbenchBar.FileColumn(minX: start, maxX: start + column, line: start == 0 ? column + 2.5 : start - 3.5)
-            bar.layoutSubtreeIfNeeded()
-            header.layoutSubtreeIfNeeded()
-            let close = header.close.alignmentRect(forFrame: header.close.frame)
-            #expect(!header.close.isHidden && close.minX >= 0 && close.maxX <= header.bounds.width + 0.5 && close.width >= header.close.intrinsicContentSize.width - 0.5, "at \(width) with \(column) for the file, Close at \(close) in \(header.bounds)")
-            func cut(_ label: NSTextField) -> Bool { label.isHidden || Double(label.frame.width) < Double(FilePane.measured(label).width) - 0.5 }
-            return (cut(bar.place), cut(header.folder), cut(header.name))
-        }
-        let wide = laid(width: 1600, column: 700)
-        #expect(!wide.place && !wide.folder && !wide.name, "wide, something is cut: \(wide)")
-        let line = laid(width: 1000, column: 600)
-        #expect(line.place && !line.folder && !line.name, "the line is not cut first: \(line)")
-        #expect(bar.place.tip == "Claude Code · a-workspace-with-a-long-name · a-project-with-a-long-name · started 1:19 PM" && bar.place.tooltip?.shows == true, "the cut line does not say itself whole")
-        let folder = laid(width: 800, column: 400)
-        #expect(folder.place && folder.folder && !folder.name, "the folder is not cut before the name: \(folder)")
-        #expect(header.folder.tooltip?.shows == true && header.folder.tip == "/home/dev/workspace/clients/SailApp/Sources/SailShell/WorkbenchFilePane.swift" && header.name.tooltip?.shows != true, "the cut folder does not say the path whole")
-        let name = laid(width: 500, column: 160)
-        #expect(name.folder && name.name, "the name is whole in no room: \(name)")
-        bar.userInterfaceLayoutDirection = .rightToLeft
-        let mirrored = laid(width: 800, column: 400)
-        #expect(mirrored == folder && header.frame.maxX < bar.place.frame.minX, "right to left, the header at \(header.frame) is not before the line \(bar.place.frame): \(mirrored)")
-    }
-
-    /// A file slides in from the files panel's side over the terminals, its header fading in the
-    /// bar, the keys in its text as before; the terminal beside it is laid out once, as the slide
-    /// ends (its completion), so its grid takes one resize. Closed, it slides out, the terminal
-    /// laid out once more as it ends and given the keys at once.
-    @Test func aFileSlidesInAndOutAndTheTerminalIsLaidOutOnceAtTheEnd() async throws {
-        let reduced = Motion.shared.reduced
-        defer { Motion.shared.reduced = reduced }
-        let (bench, panel, view, file) = try await Self.slideReady(motion: true)
-        let terminal = try #require(bench.focused)
-        let resized = Self.frameChanges(of: terminal.terminal)
-        defer { NotificationCenter.default.removeObserver(resized.observer) }
-        let before = terminal.frame
-        #expect(panel.openFile(FileName(file)))
-        let pane = try #require(view.stage.pane), slide = try #require(view.stage.slide, "no slide as the file opened")
-        bench.layoutSubtreeIfNeeded()
-        #expect(slide.opening && slide.moving && pane.header.layer?.animation(forKey: "slide") != nil && pane.layer?.mask != nil, "the pane does not slide in")
-        #expect(terminal.frame == before && resized.count() == 0 && view.stage.divider.isHidden, "the terminal moved during the slide: \(terminal.frame), \(resized.count()) changes")
-        #expect(Double(pane.frame.maxX) <= view.stage.panel.map { Double($0.frame.minX) } ?? .infinity && pane.frame.minX > before.minX && bench.window?.firstResponder === pane.editor, "the pane at \(pane.frame) is not at its place with the keys")
-        slide.finish()
-        bench.layoutSubtreeIfNeeded()
-        #expect(view.stage.slide == nil && pane.layer?.animation(forKey: "slide") == nil && pane.layer?.mask == nil && !view.stage.divider.isHidden, "the slide did not end")
-        #expect(resized.count() == 1 && terminal.frame.maxX <= pane.frame.minX, "the terminal was laid out \(resized.count()) times, at \(terminal.frame)")
-        #expect(bench.filePaneShown?.sliding == false && bench.bar.fileHeader === pane.header && bench.window?.firstResponder === pane.editor, "the slide's end moved the keys")
-        pane.closePressed()
-        let out = try #require(view.stage.slide, "no slide as the file closed")
-        #expect(!out.opening && out.moving && view.stage.pane === pane && bench.window?.firstResponder === terminal.terminal && resized.count() == 1 && view.stage.divider.isHidden, "the close did not slide with the keys in the terminal and its divider gone")
-        out.finish()
-        bench.layoutSubtreeIfNeeded()
-        #expect(view.stage.pane == nil && pane.superview == nil && bench.bar.fileHeader == nil && resized.count() == 2 && terminal.frame.width == before.width, "the close ended at \(terminal.frame) after \(resized.count()) layouts")
-    }
-
-    /// A second open, or a close, during a slide puts it at its end at once and lands cleanly: one
-    /// pane, the last file asked, standing with no slide of its own, its header the bar's; closing
-    /// it mid-slide and opening it again leaves no half-open pane.
+    /// A second open, or a close, during a slide puts it at its end at once and lands cleanly: one pane, the last file asked,
+    /// standing with no slide of its own; closing it mid-slide and opening it again leaves no half-open pane.
     @Test func anOpenOrACloseDuringASlideLandsCleanly() async throws {
         let reduced = Motion.shared.reduced
         defer { Motion.shared.reduced = reduced }
-        let (bench, panel, view, file) = try await Self.slideReady(motion: true)
+        let (bench, panel, file) = try await Self.slideReady(motion: true)
         let other = FilesPanelTests.root + "/b.ts"
         #expect(panel.openFile(FileName(file)))
-        let first = try #require(view.stage.pane), opening = try #require(view.stage.slide)
+        let first = try #require(bench.stage.pane), opening = try #require(bench.stage.slide)
         #expect(panel.openFile(FileName(other)))
-        let second = try #require(view.stage.pane)
-        #expect(second !== first && first.superview == nil && !opening.moving && view.stage.slide == nil, "the second open did not land")
-        #expect(view.subviews.filter { $0 is FilePane } == [second] && bench.bar.fileHeader === second.header && first.layer?.animation(forKey: "slide") == nil, "a half-open pane stayed")
+        let second = try #require(bench.stage.pane)
+        #expect(second !== first && first.superview == nil && !opening.moving && bench.stage.slide == nil, "the second open did not land")
+        #expect(bench.subviews.filter { $0 is FilePane } == [second] && first.layer?.animation(forKey: "slide") == nil, "a half-open pane stayed")
         second.closePressed()
-        #expect(view.stage.slide?.opening == false && view.stage.pane === second, "the close during the slide did not slide out")
+        #expect(bench.stage.slide?.opening == false && bench.stage.pane === second, "the close during the slide did not slide out")
         #expect(panel.openFile(FileName(other)))
-        let third = try #require(view.stage.pane)
-        view.stage.slide?.finish()
+        let third = try #require(bench.stage.pane)
+        bench.stage.slide?.finish()
         bench.layoutSubtreeIfNeeded()
-        #expect(third !== second && second.superview == nil && view.subviews.filter { $0 is FilePane } == [third] && !third.isHidden && view.stage.slide == nil, "opening during the close left \(view.subviews.filter { $0 is FilePane })")
-        #expect(third.layer?.animation(forKey: "slide") == nil && third.layer?.mask == nil && bench.bar.fileHeader === third.header && bench.window?.firstResponder === third.editor)
+        #expect(third !== second && second.superview == nil && bench.subviews.filter { $0 is FilePane } == [third] && !third.isHidden && bench.stage.slide == nil, "opening during the close left \(bench.subviews.filter { $0 is FilePane })")
+        #expect(third.layer?.animation(forKey: "slide") == nil && third.layer?.mask == nil && bench.window?.firstResponder === third.editor)
     }
 
-    /// Another file opened over an open one takes its place in the same turn: no slide out or in,
-    /// and the terminal beside them is never laid out, so its grid takes no resize; the keys are in
-    /// the new text.
-    @Test func anotherFileTakesAnOpenFilesPlaceWithNoSlideAndNoLayoutOfTheTerminal() async throws {
-        let reduced = Motion.shared.reduced
-        defer { Motion.shared.reduced = reduced }
-        let (bench, panel, view, file) = try await Self.slideReady(motion: true)
-        let terminal = try #require(bench.focused)
-        #expect(panel.openFile(FileName(file)))
-        view.stage.slide?.finish()
-        bench.layoutSubtreeIfNeeded()
-        let first = try #require(view.stage.pane), before = terminal.frame, place = first.frame
-        let resized = Self.frameChanges(of: terminal.terminal), paneResized = Self.frameChanges(of: terminal)
-        defer {
-            NotificationCenter.default.removeObserver(resized.observer)
-            NotificationCenter.default.removeObserver(paneResized.observer)
-        }
-        #expect(panel.openFile(FileName(FilesPanelTests.root + "/b.ts")))
-        let second = try #require(view.stage.pane)
-        #expect(second !== first && first.superview == nil && view.stage.slide == nil && second.layer?.animation(forKey: "slide") == nil && second.layer?.mask == nil, "the file that took the place slid")
-        bench.layoutSubtreeIfNeeded()
-        #expect(resized.count() == 0 && paneResized.count() == 0 && terminal.frame == before, "the terminal was laid out \(resized.count()) and \(paneResized.count()) times, from \(before) to \(terminal.frame)")
-        #expect(second.frame == place && !view.stage.divider.isHidden && bench.bar.fileHeader === second.header && bench.window?.firstResponder === second.editor, "the new file at \(second.frame) is not where the old stood at \(place), with the keys")
-    }
-
-    /// The window resized while a file slides in: the terminal keeps the whole room, at its new
-    /// width, and the pane stands at its new place over it; the slide's end lays them side by side.
-    @Test func aResizeDuringASlideKeepsTheTerminalTheRoomAndThePaneItsPlace() async throws {
-        let reduced = Motion.shared.reduced
-        defer { Motion.shared.reduced = reduced }
-        let (bench, panel, view, file) = try await Self.slideReady(motion: true)
-        let terminal = try #require(bench.focused), before = terminal.frame
-        #expect(panel.openFile(FileName(file)))
-        let pane = try #require(view.stage.pane), slide = try #require(view.stage.slide)
-        bench.setFrameSize(NSSize(width: 1300, height: 600))
-        bench.layoutSubtreeIfNeeded()
-        let tree = try #require(view.stage.panel).frame
-        #expect(view.stage.slide === slide && slide.moving && terminal.frame.width > before.width && pane.frame.minX < terminal.frame.maxX && pane.frame.maxX <= tree.minX && view.stage.divider.isHidden, "resized mid-slide the terminal is at \(terminal.frame), the pane at \(pane.frame), the tree at \(tree)")
-        slide.finish()
-        bench.layoutSubtreeIfNeeded()
-        #expect(view.stage.slide == nil && terminal.frame.maxX <= pane.frame.minX && pane.frame.maxX <= tree.minX && !view.stage.divider.isHidden, "the slide ended with the terminal at \(terminal.frame), the pane at \(pane.frame)")
-    }
-
-    /// A tab that goes while its file slides in takes the slide with it: its end finds no tab and
-    /// lays nothing out.
-    @Test func aTabClosedDuringASlideEndsIt() async throws {
-        let reduced = Motion.shared.reduced
-        defer { Motion.shared.reduced = reduced }
-        let (bench, panel, view, file) = try await Self.slideReady(motion: true)
-        let terminal = try #require(bench.focused)
-        #expect(panel.openFile(FileName(file)))
-        let pane = try #require(view.stage.pane), slide = try #require(view.stage.slide)
-        bench.change { _ = $0.close(terminal.id) }
-        #expect(view.superview == nil && bench.model.tabs.isEmpty, "the tab stayed")
-        let layouts = bench.tabLayouts
-        slide.finish()
-        #expect(view.stage.slide == nil && !slide.moving && pane.layer?.animation(forKey: "slide") == nil && pane.layer?.mask == nil && bench.tabLayouts == layouts, "the slide outlived its tab")
-    }
-
-    /// Beside a chat, a file closed gives the chat's field the keys at once, as a terminal has
-    /// them: nothing typed while the pane slides out lands in the closed file.
-    @Test func aFileClosedBesideAChatGivesTheChatTheKeysAtOnce() async throws {
-        let reduced = Motion.shared.reduced
-        defer { Motion.shared.reduced = reduced }
-        let desk = try ChatDesk()
-        let (bench, window, local, runner) = try await WorkbenchChatTests.bench(desk)
-        defer { window.orderOut(nil); local.stop(); runner.stop() }
-        Self.twoFiles(runner)
-        window.setContentSize(NSSize(width: 1276, height: 760))
-        bench.windowSeen = { _ in true }
-        Motion.shared.reduced = false
-        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
-        let chat = try #require(WorkbenchChatTests.chat(bench))
-        bench.pressFiles()
-        let panel = try #require(FilesPanelTests.panel(bench))
-        try #require(await RunnerTabTests.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed its root")
-        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
-        #expect(panel.openFile(FileName(FilesPanelTests.root + "/a.ts")))
-        let pane = try #require(view.stage.pane)
-        view.stage.slide?.finish()
-        #expect(window.firstResponder === pane.editor && !chat.holdsKeys, "the open file does not hold the keys")
-        pane.closePressed()
-        #expect(view.stage.slide?.opening == false && view.stage.pane === pane, "the close did not slide")
-        #expect(chat.holdsKeys && bench.filePaneHoldingKeys == nil, "the keys stayed in the closing file: \(String(describing: window.firstResponder))")
-    }
-
-    /// Under Reduce Motion a file opens and closes at once: no slide, the terminal laid out once
-    /// for each; so too where no one sees the window.
+    /// Under Reduce Motion a file opens and closes at once, with no slide; so too where no one sees the window.
     @Test func underReduceMotionAFileOpensAndClosesWithoutMotion() async throws {
         let reduced = Motion.shared.reduced
         defer { Motion.shared.reduced = reduced }
-        let (bench, panel, view, file) = try await Self.slideReady(motion: false)
-        let terminal = try #require(bench.focused)
-        let resized = Self.frameChanges(of: terminal.terminal)
-        defer { NotificationCenter.default.removeObserver(resized.observer) }
+        let (bench, panel, file) = try await Self.slideReady(motion: false)
         #expect(panel.openFile(FileName(file)))
-        let pane = try #require(view.stage.pane)
+        let pane = try #require(bench.stage.pane)
         bench.layoutSubtreeIfNeeded()
-        #expect(view.stage.slide == nil && pane.layer?.animation(forKey: "slide") == nil && !view.stage.divider.isHidden && resized.count() == 1, "the file slid in under Reduce Motion")
+        #expect(bench.stage.slide == nil && pane.layer?.animation(forKey: "slide") == nil, "the file slid in under Reduce Motion")
         pane.closePressed()
         bench.layoutSubtreeIfNeeded()
-        #expect(view.stage.slide == nil && view.stage.pane == nil && resized.count() == 2, "the file slid out under Reduce Motion")
+        #expect(bench.stage.slide == nil && bench.stage.pane == nil, "the file slid out under Reduce Motion")
         Motion.shared.reduced = false
         bench.windowSeen = { _ in false }
         #expect(panel.openFile(FileName(file)))
-        #expect(view.stage.slide == nil && view.stage.pane != nil, "the file slid in a window no one sees")
+        #expect(bench.stage.slide == nil && bench.stage.pane != nil, "the file slid in a window no one sees")
     }
 
-    /// A workbench with two files to open, its window taken as seen and motion as `motion` says:
-    /// the caller puts ``Motion`` back.
-    static func slideReady(motion: Bool) async throws -> (WorkbenchView, FilesPanel, TabView, String) {
+    /// Files holding two files to open, their window taken as seen and motion as `motion` says: the caller puts ``Motion`` back.
+    static func slideReady(motion: Bool) async throws -> (FilesBench, FilesPanel, String) {
         let door = try FakeRunnerDoor(person: "uday")
         twoFiles(door)
-        let (shell, bench) = try FilesPanelTests.shell(door, width: 1180)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
-        bench.removeFromSuperview()
-        window.contentView = bench
-        windows.append(window)
-        bench.setFrameSize(NSSize(width: 1180, height: 600))
+        let bench = try FilesPanelTests.bench(door, width: 1180)
         bench.windowSeen = { _ in true }
         Motion.shared.reduced = !motion
-        _ = (shell, door)
         bench.toggleFiles(nil)
         let panel = try #require(FilesPanelTests.panel(bench))
-        try #require(await RunnerTabTests.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed its root")
-        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
-        return (bench, panel, view, FilesPanelTests.root + "/a.ts")
+        try #require(await Support.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed its root")
+        return (bench, panel, FilesPanelTests.root + "/a.ts")
     }
 
     /// `door`'s workspace root holding a.ts and b.ts.
@@ -556,20 +325,6 @@ import Testing
         let entry = { (name: String) in FileEntry(name: FileName(name), kind: .known(.file), target: .known(.none), size: 4, mtimeNanos: 0, mode: 0o100644) }
         door.setFolder(FilesPanelTests.root, [entry("a.ts"), entry("b.ts")])
         for name in ["a.ts", "b.ts"] { door.setFile(FilesPanelTests.root + "/" + name, Array("one\n".utf8)) }
-    }
-
-    /// How many times `view`'s frame changed from now on: each a layout its terminal grid follows.
-    static func frameChanges(of view: NSView) -> (observer: NSObjectProtocol, count: @MainActor () -> Int) {
-        let counted = Counted()
-        view.postsFrameChangedNotifications = true
-        let observer = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: nil) { _ in
-            MainActor.assumeIsolated { counted.value += 1 }
-        }
-        return (observer, { counted.value })
-    }
-
-    @MainActor final class Counted {
-        var value = 0
     }
 
     /// Every view under `view`, deepest last.
@@ -595,10 +350,10 @@ import Testing
     /// and the row, and the pane follows again.
     @Test func aSaveWritesTheTextAndTheDotGoes() async throws {
         let (door, _, _, panel, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("saved ", replacementRange: NSRange(location: 0, length: 0))
         pane.saveDocument(nil)
-        #expect(await RunnerTabTests.until(10) { door.file(Self.path) == Array("saved one\n".utf8) && !pane.unsaved && panel.unsaved == nil },
+        #expect(await Support.until(10) { door.file(Self.path) == Array("saved one\n".utf8) && !pane.unsaved && panel.unsaved == nil },
                 "the door holds \(door.file(Self.path).map { String(decoding: $0, as: UTF8.self) } ?? "nothing"), the pane \(!pane.unsaved ? "clean" : "unsaved")")
     }
 
@@ -606,37 +361,37 @@ import Testing
     /// pane's text against the version the sheet showed.
     @Test func aSaveOverANewerFileShowsTheSheetAndKeepMineWrites() async throws {
         let (door, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("mine ", replacementRange: NSRange(location: 0, length: 0))
         door.setFile(Self.path, Array("theirs\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
+        #expect(await Support.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
         pane.saveDocument(nil)
-        #expect(await RunnerTabTests.until(10) { bench.sheetOffers == ["Cancel", "Keep Theirs", "Keep Mine"] }, "no sheet after a save over a newer file")
+        #expect(await Support.until(10) { bench.sheetOffers == ["Cancel", "Keep theirs", "Keep mine"] }, "no sheet after a save over a newer file")
         #expect(door.file(Self.path) == Array("theirs\n".utf8), "the save wrote over the newer file")
-        #expect(bench.pressSheet("Keep Mine"))
-        #expect(await RunnerTabTests.until(10) { door.file(Self.path) == Array("mine one\n".utf8) && !pane.unsaved }, "Keep Mine did not write the pane's text")
+        #expect(bench.pressSheet("Keep mine"))
+        #expect(await Support.until(10) { door.file(Self.path) == Array("mine one\n".utf8) && !pane.unsaved }, "Keep Mine did not write the pane's text")
     }
 
     /// A file deleted on the workspace with nothing typed says so over its last words, dimmed.
     @Test func aFileDeletedOnTheWorkspaceIsDimmed() async throws {
         let (door, _, _, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable } && pane.scroll.alphaValue == 1)
+        #expect(await Support.until(10) { pane.editor.isEditable } && pane.scroll.alphaValue == 1)
         door.removeFile(Self.path)
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "tide.ts was deleted on the workspace." }, "said: \(pane.noteWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.noteWords == "tide.ts was deleted on the workspace." }, "said: \(pane.noteWords ?? "nothing")")
         #expect(abs(Double(pane.scroll.alphaValue) - Look.dim) < 0.001, "a deleted file's words are drawn at \(pane.scroll.alphaValue)")
     }
 
     /// M29: a save refused for a full disk says so in the host's words; the dot stays.
     @Test func aSaveRefusedIsSaidAndTheDotStays() async throws {
         let (door, _, _, panel, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
         door.refuseNextSave(.noSpace, saying: "dock's disk is full (12 KB free). Nothing was changed.")
         pane.saveDocument(nil)
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "dock's disk is full (12 KB free). Nothing was changed." }, "said: \(pane.noteWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.noteWords == "dock's disk is full (12 KB free). Nothing was changed." }, "said: \(pane.noteWords ?? "nothing")")
         #expect(pane.unsaved && panel.unsaved == FileName(Self.path) && door.file(Self.path) == Array("one\n".utf8))
         door.removeFile(Self.path)
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "tide.ts was deleted on the workspace while you typed." }, "a refusal's words hid a newer word on the file: \(pane.noteWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.noteWords == "tide.ts was deleted on the workspace while you typed." }, "a refusal's words hid a newer word on the file: \(pane.noteWords ?? "nothing")")
     }
 
     /// A save the connection lost before it reached the workspace says so, and names ⌘S to save
@@ -694,13 +449,13 @@ import Testing
     /// replaces the note, as a newer note replaces a refusal.
     @Test func aSavesRefusalAfterTheFilesNoteReplacesIt() async throws {
         let (door, _, _, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
         door.setFile(Self.path, Array("theirs\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
+        #expect(await Support.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
         door.refuseNextSave(.noSpace, saying: "dock's disk is full (12 KB free). Nothing was changed.")
         pane.saveDocument(nil)
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "dock's disk is full (12 KB free). Nothing was changed." }, "the refusal did not replace the note: \(pane.noteWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.noteWords == "dock's disk is full (12 KB free). Nothing was changed." }, "the refusal did not replace the note: \(pane.noteWords ?? "nothing")")
     }
 
     /// Every frame the pane sends from now on, as it sends it.
@@ -726,11 +481,11 @@ import Testing
     @Test func aSaveWhileTheFileLoadsRefusesAndWritesNothing() async throws {
         let (door, _, _, _, pane) = try await Self.opened(Self.large)
         let sent = Self.watchSends(pane)
-        #expect(await RunnerTabTests.until(20) { !pane.editor.string.isEmpty && !pane.editor.isEditable }, "the file was never seen loading")
+        #expect(await Support.until(20) { !pane.editor.string.isEmpty && !pane.editor.isEditable }, "the file was never seen loading")
         let shown = pane.editor.textStorage?.length ?? 0
         pane.saveDocument(nil)
         #expect(Self.writes(sent()).isEmpty && pane.noteWords == "tide.ts is still loading. Nothing was saved.", "⌘S with \(shown) units in the view: \(pane.noteWords ?? "nothing said")")
-        #expect(await RunnerTabTests.until(30) { pane.editor.isEditable }, "the file was never whole")
+        #expect(await Support.until(30) { pane.editor.isEditable }, "the file was never whole")
         #expect(door.file(Self.path) == Self.large && pane.editor.string.utf8.count == Self.large.count && !pane.unsaved)
     }
 
@@ -738,9 +493,9 @@ import Testing
     /// all: the view never shows the old text over the new base.
     @Test func aChangeWhileTheFileLoadsIsReadOnceTheViewHoldsIt() async throws {
         let (door, _, _, _, pane) = try await Self.opened(Self.large)
-        #expect(await RunnerTabTests.until(20) { !pane.editor.string.isEmpty && !pane.editor.isEditable }, "the file was never seen loading")
+        #expect(await Support.until(20) { !pane.editor.string.isEmpty && !pane.editor.isEditable }, "the file was never seen loading")
         door.setFile(Self.path, Array("short\n".utf8))
-        #expect(await RunnerTabTests.until(30) { pane.editor.string == "short\n" && pane.editor.isEditable && !pane.unsaved },
+        #expect(await Support.until(30) { pane.editor.string == "short\n" && pane.editor.isEditable && !pane.unsaved },
                 "the view holds \(pane.editor.textStorage?.length ?? 0) units, the file 6 bytes; clean \(!pane.unsaved)")
     }
 
@@ -752,7 +507,7 @@ import Testing
         pane.losesSlice = 2
         let sent = Self.watchSends(pane)
         let words = OpenFile.notShownWhole("tide.ts")
-        #expect(await RunnerTabTests.until(20) { pane.noteWords == words }, "said: \(pane.noteWords ?? "nothing")")
+        #expect(await Support.until(20) { pane.noteWords == words }, "said: \(pane.noteWords ?? "nothing")")
         #expect(!pane.editor.isEditable)
         pane.saveDocument(nil)
         #expect(Self.writes(sent()).isEmpty && pane.noteWords == words && door.file(Self.path) == text)
@@ -762,14 +517,14 @@ import Testing
     /// text then held is saved against the new base, and nothing is said as changed on the workspace.
     @Test func aSecondSaveIsSavedOnceTheFirstIsAnswered() async throws {
         let (door, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         let sent = Self.watchSends(pane)
         pane.editor.insertText("x", replacementRange: NSRange(location: 4, length: 0))
         pane.saveDocument(nil)
         pane.editor.insertText("y", replacementRange: NSRange(location: 5, length: 0))
         pane.saveDocument(nil)
         #expect(Self.writes(sent()).count == 1, "a second upload began while the first was under way")
-        #expect(await RunnerTabTests.until(10) { door.file(Self.path) == Array("one\nxy".utf8) && !pane.unsaved }, "the door holds \(door.file(Self.path).map { String(decoding: $0, as: UTF8.self) } ?? "nothing")")
+        #expect(await Support.until(10) { door.file(Self.path) == Array("one\nxy".utf8) && !pane.unsaved }, "the door holds \(door.file(Self.path).map { String(decoding: $0, as: UTF8.self) } ?? "nothing")")
         #expect(Self.writes(sent()).count == 2 && pane.noteWords == nil && bench.sheetOffers.isEmpty)
     }
 
@@ -777,7 +532,7 @@ import Testing
     /// a close, and by Keep Mine replacing a save under way.
     @Test func anUploadGivenUpIsCancelledOnTheWire() async throws {
         let (_, _, _, _, closing) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { closing.editor.isEditable })
+        #expect(await Support.until(10) { closing.editor.isEditable })
         let closed = Self.watchSends(closing)
         closing.editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
         closing.saveDocument(nil)
@@ -785,29 +540,29 @@ import Testing
         closing.finishClosing()
         #expect(closed().contains(.putCancel(id: id)), "the close sent \(closed().suffix(3))")
         let (door, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("mine ", replacementRange: NSRange(location: 0, length: 0))
         door.setFile(Self.path, Array("theirs\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.theirs != nil })
+        #expect(await Support.until(10) { pane.theirs != nil })
         let sent = Self.watchSends(pane)
         pane.saveDocument(nil)
         let first = try #require(Self.writes(sent()).first)
         pane.keepMine(against: try #require(pane.theirs))
         let cancel = try #require(sent().firstIndex(of: .putCancel(id: first)), "Keep Mine did not cancel the save under way")
         #expect(Self.writes(Array(sent()[cancel...])).count == 1)
-        #expect(await RunnerTabTests.until(10) { door.file(Self.path) == Array("mine one\n".utf8) && !pane.unsaved } && bench.sheetOffers.isEmpty)
+        #expect(await Support.until(10) { door.file(Self.path) == Array("mine one\n".utf8) && !pane.unsaved } && bench.sheetOffers.isEmpty)
     }
 
     /// M2: a file that grows past 20 MB while open keeps the person's text, says it can no longer
     /// be shown or saved here, and ⌘S says the same and writes nothing.
     @Test func aFileGrownPastTheLimitKeepsTypedTextAndSaysSo() async throws {
         let (door, _, _, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("mine ", replacementRange: NSRange(location: 0, length: 0))
         let sent = Self.watchSends(pane)
         door.setFile(Self.path, [UInt8](repeating: 0x61, count: Int(OpenFile.limit) + 10))
         let words = OpenFile.tooLargeNow("tide.ts")
-        #expect(await RunnerTabTests.until(30) { pane.noteWords == words }, "said: \(pane.noteWords ?? "nothing")")
+        #expect(await Support.until(30) { pane.noteWords == words }, "said: \(pane.noteWords ?? "nothing")")
         #expect(pane.editor.string == "mine one\n" && pane.unsaved)
         pane.saveDocument(nil)
         #expect(Self.writes(sent()).isEmpty && pane.noteWords == words)
@@ -818,29 +573,29 @@ import Testing
         case cancel, discard, saved, conflict, refused, notConnected
     }
 
-    /// M3: quitting with unsaved text answers AppKit's deferred terminate on every path: no on
-    /// Cancel and on a save that does not land; no then a terminate asked again on Discard and once
-    /// saved.
+    /// M3: quitting with the open thread's file unsaved answers AppKit's deferred terminate on every path: no on Cancel and on a
+    /// save that does not land; no then a terminate asked again on Discard and once saved.
     @Test(arguments: QuitEnd.allCases)
     func aQuitQuestionAnswersTheDeferredTerminate(_ end: QuitEnd) async throws {
-        let (door, shell, _, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        let (shell, _, _) = try ChannelsViewTests.shell()
+        shell.flow.show(AccountPaneTests.someone)
+        shell.showWork()
+        let (bench, door, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         var replies: [Bool] = [], again = 0
         shell.answerTerminate = { replies.append($0) }
         shell.terminateAgain = { again += 1 }
-        pane.editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
         switch end {
         case .conflict:
-            door.setFile(Self.path, Array("theirs\n".utf8))
-            #expect(await RunnerTabTests.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
-        case .refused: door.refuseNextSave(.noSpace, saying: "dock's disk is full. Nothing was changed.")
+            door.setFile(ThreadFilesTests.readme, Array("theirs\n".utf8))
+            #expect(await Support.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
+        case .refused: door.refuseNextSave(.noSpace, saying: "try's disk is full. Nothing was changed.")
         case .notConnected:
             pane.disconnected()
         default: break
         }
         #expect(shell.applicationShouldTerminate(NSApp) == .terminateLater)
-        let window = try #require(pane.window)
-        #expect(await RunnerTabTests.until(5) { window.attachedSheet != nil }, "no question was asked")
+        let window = bench.window
+        #expect(await Support.until(5) { window.attachedSheet != nil }, "no question was asked")
         let sheet = try #require(window.attachedSheet)
         let answer: NSApplication.ModalResponse = switch end {
         case .cancel: .alertThirdButtonReturn
@@ -849,7 +604,7 @@ import Testing
         }
         window.endSheet(sheet, returnCode: answer)
         let leaves = end == .discard || end == .saved
-        #expect(await RunnerTabTests.until(10) { replies == [false] && again == (leaves ? 1 : 0) }, "\(end): replied \(replies), asked again \(again) times")
+        #expect(await Support.until(10) { replies == [false] && again == (leaves ? 1 : 0) }, "\(end): replied \(replies), asked again \(again) times")
         window.attachedSheet.map { window.endSheet($0) }
     }
 
@@ -857,51 +612,51 @@ import Testing
     /// were decided by length alone.
     @Test func theDotGoesWhenASavesAnswerIsTheTextShown() async throws {
         let (door, _, _, panel, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("x", replacementRange: NSRange(location: 4, length: 0))
         pane.saveDocument(nil)
         pane.editor.insertText("y", replacementRange: NSRange(location: 5, length: 0))
         pane.editor.setSelectedRange(NSRange(location: 6, length: 0))
         pane.editor.deleteBackward(nil)
-        #expect(await RunnerTabTests.until(10) { door.file(Self.path) == Array("one\nx".utf8) && !pane.unsaved && panel.unsaved == nil }, "the dot stayed over the text saved")
+        #expect(await Support.until(10) { door.file(Self.path) == Array("one\nx".utf8) && !pane.unsaved && panel.unsaved == nil }, "the dot stayed over the text saved")
     }
 
     /// "Updated just now" is not said beside unsaved text, and goes after its three seconds.
     @Test func updatedJustNowIsSaidOnlyOfACleanPaneAndOnlyForThreeSeconds() async throws {
         let (door, _, _, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         door.setFile(Self.path, Array("two\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.string == "two\n" && pane.statusWords == "Updated just now" })
+        #expect(await Support.until(10) { pane.editor.string == "two\n" && pane.statusWords == "Updated just now" })
         pane.editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
         #expect(pane.statusWords.isEmpty, "\"Updated just now\" stood beside unsaved text")
         pane.editor.undoManager?.undo()
-        #expect(await RunnerTabTests.until(5) { !pane.unsaved && pane.statusWords.isEmpty }, "the status stayed past its three seconds: \(pane.statusWords)")
+        #expect(await Support.until(5) { !pane.unsaved && pane.statusWords.isEmpty }, "the status stayed past its three seconds: \(pane.statusWords)")
     }
 
     /// Keep Theirs and Discard Mine are the person's choice: ⌘Z brings their text back, unsaved.
     @Test func discardMineCanBeUndone() async throws {
         let (door, _, _, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("mine ", replacementRange: NSRange(location: 0, length: 0))
         door.setFile(Self.path, Array("theirs\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
+        #expect(await Support.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
         pane.discardPressed()
         #expect(pane.editor.string == "theirs\n" && !pane.unsaved)
         pane.editor.undoManager?.undo()
-        #expect(await RunnerTabTests.until(5) { pane.editor.string == "mine one\n" && pane.unsaved }, "⌘Z after Discard Mine: \(pane.editor.string.debugDescription), \(!pane.unsaved ? "clean" : "unsaved")")
+        #expect(await Support.until(5) { pane.editor.string == "mine one\n" && pane.unsaved }, "⌘Z after Discard Mine: \(pane.editor.string.debugDescription), \(!pane.unsaved ? "clean" : "unsaved")")
         pane.editor.undoManager?.redo()
-        #expect(await RunnerTabTests.until(5) { pane.editor.string == "theirs\n" && !pane.unsaved }, "⌘⇧Z: \(pane.editor.string.debugDescription)")
+        #expect(await Support.until(5) { pane.editor.string == "theirs\n" && !pane.unsaved }, "⌘⇧Z: \(pane.editor.string.debugDescription)")
     }
 
     /// The text view's own undo reaches the model as a key does: typing undone is clean again, the
     /// dot gone.
     @Test func anUndoneKeyIsCleanAgain() async throws {
         let (_, _, _, panel, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
         #expect(pane.unsaved && panel.unsaved != nil)
         pane.editor.undoManager?.undo()
-        #expect(await RunnerTabTests.until(5) { pane.editor.string == "one\n" && !pane.unsaved && panel.unsaved == nil }, "after ⌘Z: \(pane.editor.string.debugDescription), \(!pane.unsaved ? "clean" : "unsaved")")
+        #expect(await Support.until(5) { pane.editor.string == "one\n" && !pane.unsaved && panel.unsaved == nil }, "after ⌘Z: \(pane.editor.string.debugDescription), \(!pane.unsaved ? "clean" : "unsaved")")
     }
 
     /// N1: an undo or redo the text view tells no delegate of is decided before any answer enters:
@@ -909,11 +664,11 @@ import Testing
     /// the file changed, never replaced.
     @Test func aRedoMetByAnAnswerInTheSameTurnIsNeverReplaced() async throws {
         let (_, _, _, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         let sent = Self.watchSends(pane)
         pane.editor.insertText("mine ", replacementRange: NSRange(location: 0, length: 0))
         pane.editor.undoManager?.undo()
-        #expect(await RunnerTabTests.until(5) { pane.editor.string == "one\n" && !pane.unsaved })
+        #expect(await Support.until(5) { pane.editor.string == "one\n" && !pane.unsaved })
         _ = pane.takes(.filesChanged(paths: [FileName(Self.path)]))
         let id = try #require(sent().compactMap { if case let .filesRead(id, _, _, _) = $0 { id } else { nil } }.last, "no follow read was asked")
         pane.editor.undoManager?.redo()
@@ -924,20 +679,22 @@ import Testing
         #expect(pane.editor.string == "mine one\n" && pane.unsaved && pane.noteWords == "Changed on the workspace while you typed.", "the redone typing became \(pane.editor.string.debugDescription), \(!pane.unsaved ? "clean" : "unsaved")")
     }
 
-    /// Closing the tab reads the pane's text as unsaved through its one door: a redo the text view
-    /// told no delegate of, then the tab closed in the same turn, asks first.
-    @Test func closingATabAfterAnUnreportedRedoAsks() async throws {
-        let (_, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+    /// Leaving the thread reads its file's text as unsaved through its one door: a redo the text view told no delegate of, then
+    /// another thread chosen in the same turn, asks first.
+    @Test func leavingTheThreadAfterAnUnreportedRedoAsks() async throws {
+        let (bench, _, _, files) = try await ThreadFilesTests.opened()
+        let panel = try #require(files.stage?.panel)
+        #expect(panel.openFile(FileName(ThreadFilesTests.readme)))
+        let pane = try #require(files.stage?.pane)
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("mine ", replacementRange: NSRange(location: 0, length: 0))
         pane.editor.undoManager?.undo()
-        #expect(await RunnerTabTests.until(5) { pane.editor.string == "one\n" && !pane.unsaved })
-        let window = try #require(pane.window)
+        #expect(await Support.until(5) { pane.editor.string == "# Tide\n" && !pane.unsaved })
         pane.editor.undoManager?.redo()
-        bench.closeTab(nil)
-        #expect(window.attachedSheet != nil, "the tab closed over redone, unsaved text without asking")
-        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } === pane)
-        window.attachedSheet.map { window.endSheet($0, returnCode: .alertThirdButtonReturn) }
+        bench.view.threads.list.choose(ThreadPaneTests.turn)
+        #expect(bench.window.attachedSheet != nil, "the thread was left over redone, unsaved text without asking")
+        #expect(files.stage?.pane === pane)
+        try ThreadFilesTests.answer("Cancel", in: bench)
     }
 
     /// What the drive reads of the pane while it times a load costs nothing in the file's size:
@@ -945,145 +702,33 @@ import Testing
     /// pass over the text would take each.
     @Test func theDrivesViewOfThePaneCostsNothingInTheFilesSize() async throws {
         let (_, _, bench, _, pane) = try await Self.opened(Self.large)
-        #expect(await RunnerTabTests.until(30) { pane.editor.isEditable })
+        #expect(await Support.until(30) { pane.editor.isEditable })
         pane.editor.setSelectedRange(NSRange(location: (pane.editor.string as NSString).length, length: 0))
         let clock = ContinuousClock(), began = clock.now
         for _ in 0 ..< 2000 {
-            _ = try #require(bench.filePaneShown)
+            _ = try #require(bench.stage.paneShown)
         }
         let took = clock.now - began
         #expect(took < .milliseconds(200), "2,000 reads took \(took): something in them walks the file")
     }
 
-    /// The line gone to is on one band of the chosen tile, as wide as the text and on in the gutter,
-    /// drawn the same in both: off the plain surface the lines around it are on, neutral, with no
-    /// accent pixel where the gutter's old bar was.
-    static func theBandSaysTheLine(_ pane: FilePane) throws {
-        let numbers = pane.lineNumbers, editor = pane.editor
-        let shown = numbers.rows.first(where: \.at), drawn = numbers.band
-        let row = try #require(shown)
-        let band = try #require(drawn)
-        #expect(abs(Double(band.width) - Double(editor.bounds.width)) < 0.5 && abs(Double(band.height) - row.height) < 0.5, "the band is \(band), the line's row \(row)")
-        let scale = 2.0, text = try FilesChangeTests.drawn(editor, scale: scale), gutter = try FilesChangeTests.drawn(numbers, scale: scale)
-        let x = Double(editor.bounds.width) - 6
-        let on = try FilesChangeTests.colour(text, x, Double(band.midY), scale), off = try FilesChangeTests.colour(text, x, Double(band.midY) - row.height, scale)
-        let edge = try FilesChangeTests.colour(gutter, 1, row.y + row.height / 2, scale)
-        let neutral = { (colour: [Double]) in (colour.max() ?? 0) - (colour.min() ?? 0) < 0.04 }
-        #expect(FilesChangeTests.apart(on, off) > 0.05 && neutral(on), "the line's band at its end is \(on), the line above \(off)")
-        #expect(FilesChangeTests.apart(edge, on) < 0.03 && neutral(edge), "the gutter's edge on the line is \(edge), the band \(on)")
-    }
-
-    /// M17, M18: a ⌘-click on a compiler's line in the workspace's terminal is looked for on the
-    /// workspace and opened in the tab's file pane at its line, the caret there and the line on a
-    /// band of the chosen tile across the gutter and the text, no accent pixel in the gutter, the
-    /// files panel never shown; a path that is not there, or a folder, is said
-    /// in the terminal's own card, and nothing opens; a find from before the person opened a file
-    /// never closes or questions it.
-    @Test func aCommandClickOnATerminalPathOpensTheFileAtItsLine() async throws {
-        let door = try FakeRunnerDoor(person: "uday")
-        door.hold("uday-dock-1")
-        door.setFolder(FilesPanelTests.root, [FileEntry(name: "src", kind: .known(.folder), target: .known(.none), size: 0, mtimeNanos: 0, mode: 0o040755)])
-        door.setFolder(FilesPanelTests.root + "/src", [])
-        let text = (1 ... 60).map { "let line\($0) = \($0)" }.joined(separator: "\n") + "\n"
-        door.setFile(FilesPanelTests.root + "/src/App.java", Array(text.utf8))
-        let (_, bench) = try FilesPanelTests.shell(door)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
-        bench.removeFromSuperview()
-        window.contentView = bench
-        Self.windows.append(window)
-        let terminal = try #require(bench.focused)
-        #expect(await RunnerTabTests.until(10) { terminal.status.says == nil }, "the terminal never attached: \(terminal.status.says ?? "")")
-        bench.openTerminalPath(in: "src/App.java:42: error: ';' expected", at: 3, from: terminal)
-        let pane = { bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } }
-        #expect(await RunnerTabTests.until(10) { pane()?.editor.isEditable == true }, "the file never opened")
-        var opened = try #require(pane())
-        bench.layoutSubtreeIfNeeded()
-        let line42 = (text as NSString).range(of: "let line42 =").location
-        #expect(opened.editor.selectedRange().location == line42, "the caret is at \(opened.editor.selectedRange().location), line 42 at \(line42)")
-        #expect(opened.lineNumbers.rows.contains { $0.number == 42 && $0.at }, "line 42 is not on the band: \(opened.lineNumbers.rows.filter(\.at))")
-        try Self.theBandSaysTheLine(opened)
-        #expect(opened.caretLine == 42 && opened.atLine == 42)
-        opened.editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
-        #expect(opened.caretLine == 61, "the caret at the end is on line \(opened.caretLine)")
-        opened.editor.setSelectedRange(NSRange(location: 0, length: 0))
-        #expect(opened.caretLine == 1)
-        #expect(!bench.filesPanelShown, "the files panel was shown")
-        let panel = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.panel })
-        func entry(_ name: String) -> FileEntry {
-            FileEntry(name: FileName(Array(name.utf8)), kind: .known(.file), target: .known(.none), size: 0, mtimeNanos: 0, mode: 0o100644)
-        }
-        let app = FileName(FilesPanelTests.root + "/src/App.java"), mine = FileName(FilesPanelTests.root + "/src/Mine.java")
-        door.setFile(FilesPanelTests.root + "/src/B.java", Array("b\n".utf8))
-        door.setFile(mine.shown, Array("mine\n".utf8))
-        bench.openTerminalPath(in: "src/B.java:1: error: class B is public", at: 3, from: terminal)
-        panel.onOpenFile(mine, entry("Mine.java"))
-        #expect(pane()?.path == mine, "the file opened from the tree is not in the pane")
-        #expect(await RunnerTabTests.until(10) { pane()?.editor.string == "mine\n" }, "Mine.java was never read")
-        #expect(pane()?.path == mine, "a find from before the person opened a file closed it")
-        bench.openTerminalPath(in: "src/Gone.java:3: error: cannot find symbol", at: 3, from: terminal)
-        #expect(await RunnerTabTests.until(10) { terminal.status.says == "No file at src/Gone.java in dock." }, "a click as the connection came back was never said: \(terminal.status.says ?? "nothing")")
-        #expect(pane()?.path == mine)
-        panel.onOpenFile(app, entry("App.java"))
-        #expect(await RunnerTabTests.until(10) { pane()?.path == app && pane()?.editor.isEditable == true }, "App.java did not open again from the tree")
-        opened = try #require(pane())
-        opened.editor.insertText("// mine\n", replacementRange: NSRange(location: 0, length: 0))
-        #expect(opened.unsaved)
-        bench.openTerminalPath(in: "  ./src/App.java:3:1  error  'x' is never used", at: 4, from: terminal)
-        #expect(await RunnerTabTests.until(10) { opened.caretLine == 3 }, "the open file's caret did not move: line \(opened.caretLine)")
-        #expect(pane() === opened && window.attachedSheet == nil && opened.unsaved && opened.editor.string.hasPrefix("// mine\n"), "the open file, named with ./, was taken for another")
-        bench.openTerminalPath(in: "ls ./src", at: 5, from: terminal)
-        #expect(await RunnerTabTests.until(10) { terminal.status.says == "./src is a folder." }, "said: \(terminal.status.says ?? "nothing")")
-        #expect(pane() === opened && window.attachedSheet == nil && opened.unsaved, "a folder found was opened in the pane")
-        bench.openTerminalPath(in: "src/Gone.java:3: error: cannot find symbol", at: 3, from: terminal)
-        #expect(await RunnerTabTests.until(10) { terminal.status.says == "No file at src/Gone.java in dock." }, "said: \(terminal.status.says ?? "nothing")")
-        #expect(pane()?.path == FileName(FilesPanelTests.root + "/src/App.java"))
-        bench.openTerminalPath(in: "src/Mine.java:1: error: class Mine is public", at: 3, from: terminal)
-        #expect(await RunnerTabTests.until(5) { window.attachedSheet != nil }, "a find over unsaved text asked nothing")
-        bench.openTerminalPath(in: "src/Lost.java:3: error: cannot find symbol", at: 3, from: terminal)
-        window.attachedSheet.map { window.endSheet($0, returnCode: .alertSecondButtonReturn) }
-        #expect(await RunnerTabTests.until(10) { pane()?.path == mine }, "Discard did not open the file the question was for")
-        #expect(await RunnerTabTests.until(10) { terminal.status.says == "No file at src/Lost.java in dock." },
-                "the click made while the question was up was given up by its answer: \(terminal.status.says ?? "nothing")")
-    }
-
-    /// The terminal's card hides a told sentence by its telling, not by its words: the same
-    /// sentence told again keeps its own ten seconds.
+    /// The terminal's card hides a told sentence by its telling, not by its words: the same sentence told again keeps its own ten
+    /// seconds. A thread's terminal.
     @Test func aToldSentenceKeepsItsOwnTime() async throws {
-        let door = try FakeRunnerDoor(person: "uday")
-        door.hold("uday-dock-1")
-        let (_, bench) = try FilesPanelTests.shell(door)
-        let terminal = try #require(bench.focused)
-        #expect(await RunnerTabTests.until(10) { terminal.status.says == nil }, "the terminal never attached: \(terminal.status.says ?? "")")
+        let (bench, door, _) = try await ThreadComputerTests.opened(width: ThreadComputerTests.wide)
+        let terminal = try #require(try await ThreadComputerTests.attached(bench, door).pane)
+        #expect(await Support.until(10) { terminal.status.says == nil }, "the terminal never attached: \(terminal.status.says ?? "")")
         let turnstile = Turnstile()
         terminal.toldWait = { _ in await turnstile.wait() }
         #expect(terminal.tell("No file at a.ts in dock."))
-        #expect(await RunnerTabTests.until(5) { turnstile.waiting == 1 })
+        #expect(await Support.until(5) { turnstile.waiting == 1 })
         #expect(terminal.tell("No file at a.ts in dock."))
-        #expect(await RunnerTabTests.until(5) { turnstile.waiting == 2 })
+        #expect(await Support.until(5) { turnstile.waiting == 2 })
         turnstile.letOne()
         await turnstile.passed(1)
         #expect(terminal.status.says == "No file at a.ts in dock.", "the first telling's time hid the second")
         turnstile.letOne()
-        #expect(await RunnerTabTests.until(5) { terminal.status.says == nil }, "the second telling's time did not hide it")
-    }
-
-    /// A shell that reports a folder on another host than it first did (the person went to another
-    /// machine from the workspace) is that machine's: its folder is unreported and no path in its
-    /// output is a link.
-    @Test func aTerminalOnAnotherMachineOffersNoPathLinks() async throws {
-        let door = try FakeRunnerDoor(person: "uday")
-        door.hold("uday-dock-1")
-        let (_, bench) = try FilesPanelTests.shell(door)
-        let terminal = try #require(bench.focused)
-        #expect(await RunnerTabTests.until(10) { terminal.status.says == nil }, "the terminal never attached: \(terminal.status.says ?? "")")
-        let session = try #require(bench.model.panes[terminal.id]?.session)
-        let line = "src/App.java:3: error"
-        door.print(session, "\u{1B}]7;file://dock/home/dev/workspace/api\u{07}")
-        #expect(await RunnerTabTests.until(10) { bench.model.panes[terminal.id]?.reportedFolder == "file://dock/home/dev/workspace/api" })
-        #expect(terminal.terminal.linkIn(line, 3) == 0 ..< 14, "the workspace's own output offers no link")
-        door.print(session, "\u{1B}]7;file://build-box/srv/app\u{07}")
-        #expect(await RunnerTabTests.until(10) { bench.model.panes[terminal.id]?.reportedFolder == "file://build-box/srv/app" })
-        #expect(terminal.terminal.linkIn(line, 3) == nil, "another machine's output offered a link")
+        #expect(await Support.until(5) { terminal.status.says == nil }, "the second telling's time did not hide it")
     }
 
     static let megabyte: [UInt8] = {
@@ -1097,24 +742,25 @@ import Testing
     /// gating below 32 ms.
     @Test func aKeyNeverReadsTheWholeText() async throws {
         let (_, _, _, _, pane) = try await Self.opened(Self.megabyte)
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         let before = pane.wholeTextReads
         for index in 0 ..< 20 {
             pane.editor.insertText("x\(index)", replacementRange: NSRange(location: 0, length: 0))
         }
-        #expect(await RunnerTabTests.until(5) { pane.unsaved })
+        #expect(await Support.until(5) { pane.unsaved })
         #expect(pane.wholeTextReads == before, "\(pane.wholeTextReads - before) whole-text reads for 20 keys")
     }
 
     /// A 1 MB file loads with TextKit laying out a few screenfuls, whatever the file's size: the
     /// text-layout fragments made (through the layout manager's delegate) are at most four
     /// screenfuls of lines and one a slice, and the viewport is laid out at most once a slice placed
-    /// and the pane's few on opening. A slice that lays out the document, or the viewport again,
+    /// and the pane's few as the files it stands in are resized while it loads. A slice that lays out the document, or the viewport again,
     /// fails it. The cost the drive's load figure stops gating below 32 ms.
     @Test func aSliceIsLaidOutOnce() async throws {
         let (_, _, bench, _, pane) = try await Self.opened(Self.megabyte)
         let counter = TextKitCounter(pane.editor)
-        #expect(await RunnerTabTests.until(10) {
+        bench.setFrameSize(NSSize(width: Double(bench.frame.width) - 100, height: Double(bench.frame.height)))
+        #expect(await Support.until(10) {
             bench.layoutSubtreeIfNeeded()
             return pane.editor.isEditable
         })
@@ -1132,7 +778,7 @@ import Testing
         #expect(FilePane.loneSurrogateLine(NSString(characters: [0x61, 0xD83D, 0xDE00, 0x0A, 0xDE00], length: 5)) == 2)
         #expect(FilePane.loneSurrogateLine(NSString(characters: [0x61, 0xD83D, 0xDE00], length: 3)) == nil)
         let (door, _, _, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         let sent = Self.watchSends(pane)
         let storage = try #require(pane.editor.textStorage)
         CFStringInsert(storage.mutableString as CFMutableString, 0, NSString(characters: [0xD83D], length: 1) as CFString)
@@ -1165,7 +811,7 @@ import Testing
         let bytes = try Self.image(300, 100)
         let (_, _, bench, _, pane) = try await Self.opened(bytes)
         let line = "PNG · 300 × 100 · \(OpenFile.amount(Int64(bytes.count)))"
-        #expect(await RunnerTabTests.until(10) { pane.factsWords == line }, "the line says \(pane.factsWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.factsWords == line }, "the line says \(pane.factsWords ?? "nothing")")
         #expect(pane.image.isDrawn && !pane.image.isHidden && pane.scroll.isHidden && pane.sentenceWords == nil && !pane.editor.isEditable && !pane.unsaved)
         #expect(pane.keyView === pane.image)
         let sent = Self.watchSends(pane)
@@ -1192,23 +838,23 @@ import Testing
     /// deleted image says so and stays, dimmed.
     @Test func anOpenImageFollowsItsFile() async throws {
         let (door, _, _, _, pane) = try await Self.opened(try Self.image(300, 100))
-        #expect(await RunnerTabTests.until(10) { pane.factsWords?.hasPrefix("PNG · 300 × 100") == true })
+        #expect(await Support.until(10) { pane.factsWords?.hasPrefix("PNG · 300 × 100") == true })
         func replace(_ bytes: [UInt8]) {
             door.setFile(Self.path, bytes)
         }
         let photo = try Self.image(64, 48, as: .jpeg)
         replace(photo)
-        #expect(await RunnerTabTests.until(10) { pane.factsWords == "JPEG · 64 × 48 · \(OpenFile.amount(Int64(photo.count)))" }, "the line says \(pane.factsWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.factsWords == "JPEG · 64 × 48 · \(OpenFile.amount(Int64(photo.count)))" }, "the line says \(pane.factsWords ?? "nothing")")
         replace(Array(photo.prefix(photo.count / 2)))
-        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts isn't text: a JPEG image, \(OpenFile.amount(Int64(photo.count / 2))). Sail could not draw it." }, "the pane says \(pane.sentenceWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.sentenceWords == "tide.ts isn't text: a JPEG image, \(OpenFile.amount(Int64(photo.count / 2))). Sail could not draw it." }, "the pane says \(pane.sentenceWords ?? "nothing")")
         #expect(pane.image.isHidden && !pane.image.isDrawn && pane.factsWords == nil && pane.keyView === pane.editor)
         replace(photo)
-        #expect(await RunnerTabTests.until(10) { pane.factsWords?.hasPrefix("JPEG · 64 × 48") == true && pane.sentenceWords == nil && pane.image.isDrawn })
+        #expect(await Support.until(10) { pane.factsWords?.hasPrefix("JPEG · 64 × 48") == true && pane.sentenceWords == nil && pane.image.isDrawn })
         door.removeFile(Self.path)
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "tide.ts was deleted on the workspace." })
+        #expect(await Support.until(10) { pane.noteWords == "tide.ts was deleted on the workspace." })
         #expect(pane.image.isDrawn && Double(pane.image.alphaValue) == Look.dim)
         replace(Array("now text\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.string == "now text\n" && pane.editor.isEditable && pane.image.isHidden && pane.factsWords == nil })
+        #expect(await Support.until(10) { pane.editor.string == "now text\n" && pane.editor.isEditable && pane.image.isHidden && pane.factsWords == nil })
     }
 
     /// An image over one read's 20 MiB is read on by offset through the real door. A read that
@@ -1225,7 +871,7 @@ import Testing
             held = frames.first { if case let .filesRead(_, _, offset, _) = $0 { offset > 0 } else { false } } ?? held
             send(frames.filter { if case let .filesRead(_, _, offset, _) = $0 { offset == 0 } else { true } })
         }
-        #expect(await RunnerTabTests.until(20) { held != nil }, "no second read was asked")
+        #expect(await Support.until(20) { held != nil }, "no second read was asked")
         guard case let .filesRead(_, path, offset, length) = held else { return }
         #expect(path == FileName(Self.path) && offset == OpenFile.limit && length == OpenFile.limit + 1)
         #expect(pane.factsWords == nil && pane.sentenceWords == nil && !pane.image.isDrawn, "a read that took no time said \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
@@ -1237,7 +883,7 @@ import Testing
         #expect(pane.factsWords == "Reading tide.ts · 20 MB of \(OpenFile.amount(Int64(bytes.count)))", "past 300 ms the line says \(pane.factsWords ?? "nothing")")
         send(held.map { [$0] } ?? [])
         let line = "BMP · 2800 × 2600 · \(OpenFile.amount(Int64(bytes.count)))"
-        #expect(await RunnerTabTests.until(20) { pane.factsWords == line && pane.image.isDrawn }, "the line says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
+        #expect(await Support.until(20) { pane.factsWords == line && pane.image.isDrawn }, "the line says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
     }
 
     /// An image's read that ends short of the file's end and of one read's limit (a host that
@@ -1245,17 +891,17 @@ import Testing
     @Test func anImageReadThatEndsShortIsTheSentence() async throws {
         let whole = try Self.image(300, 100)
         let (door, _, _, _, pane) = try await Self.opened(whole)
-        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn })
+        #expect(await Support.until(10) { pane.image.isDrawn })
         let send = pane.send
         pane.send = { frames in
             send(frames.map { if case let .filesRead(id, path, offset, _) = $0 { .filesRead(id: id, path: path, offset: offset, length: 64) } else { $0 } })
         }
         door.setFile(Self.path, try Self.image(200, 100))
-        #expect(await RunnerTabTests.until(10) { pane.sentenceWords?.hasPrefix("tide.ts isn't text: a PNG image, ") == true }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.sentenceWords?.hasPrefix("tide.ts isn't text: a PNG image, ") == true }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
         #expect(pane.sentenceWords?.hasSuffix(". Sail could not draw it.") == true && pane.image.isHidden && !pane.image.isDrawn)
         pane.send = send
         door.setFile(Self.path, whole)
-        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.sentenceWords == nil }, "the whole file again was not drawn")
+        #expect(await Support.until(10) { pane.image.isDrawn && pane.sentenceWords == nil }, "the whole file again was not drawn")
     }
 
     /// Past 64 MB an image is one sentence that says "images", and nothing more of it is read.
@@ -1263,7 +909,7 @@ import Testing
         let bytes = try Self.image(8, 8) + [UInt8](repeating: 0, count: Int(ImageKind.mostBytes))
         let (_, _, _, _, pane) = try await Self.opened(bytes)
         let sent = Self.watchSends(pane)
-        #expect(await RunnerTabTests.until(20) { pane.sentenceWords == "tide.ts is 64 MB. Sail shows images up to 64 MB." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
+        #expect(await Support.until(20) { pane.sentenceWords == "tide.ts is 64 MB. Sail shows images up to 64 MB." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
         #expect(pane.image.isHidden && pane.factsWords == nil && !sent().contains { if case .filesRead = $0 { true } else { false } }, "an image over the ceiling was read on")
     }
 
@@ -1283,24 +929,24 @@ import Testing
     @Test func anImageThatIsCutOrCannotBeDrawnIsTheSentence() async throws {
         let whole = try Self.image(300, 100)
         let (door, _, bench, _, pane) = try await Self.opened(whole)
-        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.factsWords != nil })
+        #expect(await Support.until(10) { pane.image.isDrawn && pane.factsWords != nil })
         let window = try #require(pane.window)
         window.makeFirstResponder(pane.keyView)
         try #require(window.firstResponder === pane.image && bench.filePaneHoldingKeys === pane)
         let cut = Array(whole.dropLast(6))
         try #require(NSBitmapImageRep(data: Data(cut)) != nil, "the system draws nothing of this cut PNG: the fixture proves nothing")
         door.setFile(Self.path, cut)
-        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts isn't text: a PNG image, \(OpenFile.amount(Int64(cut.count))). Sail could not draw it." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.sentenceWords == "tide.ts isn't text: a PNG image, \(OpenFile.amount(Int64(cut.count))). Sail could not draw it." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
         #expect(pane.image.isHidden && !pane.image.isDrawn && pane.factsWords == nil && window.firstResponder !== pane.image, "the keys were left on a hidden image")
         #expect(bench.filePaneHoldingKeys === pane, "the keys the image held are no longer the file pane's: ⌘W would close a terminal")
         door.setFile(Self.path, whole)
-        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.sentenceWords == nil && window.firstResponder === pane.image }, "the whole file again did not take the keys back")
+        #expect(await Support.until(10) { pane.image.isDrawn && pane.sentenceWords == nil && window.firstResponder === pane.image }, "the whole file again did not take the keys back")
         let unknown = Array("RIFF".utf8) + [0x10, 0, 0, 0] + Array("WEBPVP8L".utf8) + [4, 0, 0, 0, 1, 2, 3, 4]
         door.setFile(Self.path, unknown)
-        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts isn't text: a WebP image, 24 bytes. Sail could not draw it." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.sentenceWords == "tide.ts isn't text: a WebP image, 24 bytes. Sail could not draw it." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
         #expect(pane.image.isHidden)
         door.setFile(Self.path, try Self.pastThePixelCeiling())
-        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts is 11600 × 11400 pixels. Sail shows images up to 128 megapixels." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
+        #expect(await Support.until(10) { pane.sentenceWords == "tide.ts is 11600 × 11400 pixels. Sail shows images up to 128 megapixels." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
         #expect(pane.image.isHidden && pane.image.source == nil)
     }
 
@@ -1309,15 +955,15 @@ import Testing
         for (kind, name, size) in [("public.avif", "AVIF", "16 × 12"), ("public.heic", "HEIF", "16 × 12"), ("org.webmproject.webp", "WebP", "1 × 1")] {
             let bytes = Array(try #require(ImageViewTests.fixtures[kind]))
             let (_, _, _, _, pane) = try await Self.opened(bytes)
-            #expect(await RunnerTabTests.until(10) { pane.factsWords == "\(name) · \(size) · \(OpenFile.amount(Int64(bytes.count)))" && pane.image.isDrawn }, "\(kind): the pane says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
+            #expect(await Support.until(10) { pane.factsWords == "\(name) · \(size) · \(OpenFile.amount(Int64(bytes.count)))" && pane.image.isDrawn }, "\(kind): the pane says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
         }
     }
 
-    /// At the least window an image wider than the pane is fitted inside it with the scale's room
+    /// At a thread's least width an image wider than the pane is fitted inside it with the scale's room
     /// around it, its line inside the pane and cut with an ellipsis sooner than clipped.
     @Test func atTheLeastWindowTheImageFitsAndItsLineStaysInside() async throws {
-        let (_, _, bench, _, pane) = try await Self.opened(try Self.image(2000, 500, as: .jpeg), width: Double(ShellApp.leastFrame.width))
-        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.factsWords != nil })
+        let (_, _, bench, _, pane) = try await Self.opened(try Self.image(2000, 500, as: .jpeg), width: ThreadPane.least)
+        #expect(await Support.until(10) { pane.image.isDrawn && pane.factsWords != nil })
         bench.layoutSubtreeIfNeeded()
         let shown = pane.image.shown, room = pane.image.bounds.insetBy(dx: Look.Space.l - 0.5, dy: Look.Space.l - 0.5)
         #expect(room.contains(shown) && abs(Double(shown.width) - (Double(pane.image.bounds.width) - 2 * Look.Space.l)) < 1, "shown at \(shown) in \(pane.image.bounds)")
@@ -1330,8 +976,9 @@ import Testing
     /// view never keeps them. The choice is the person's for the next Markdown file, on this Mac
     /// across launches; View's Show Raw and Show Preview, ⇧⌘P, switch as the title's switch does.
     @Test func aMarkdownFileOpensInTheModeLastChosenWithTheKeysInIt() async throws {
-        let (_, shell, bench, panel, pane) = try await Self.opened(Array("# Tide\n\nWords.\n".utf8), named: "README.md")
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        let (_, _, bench, panel, pane) = try await Self.opened(Array("# Tide\n\nWords.\n".utf8), named: "README.md")
+        let shell = try Support.shell(.light)
+        #expect(await Support.until(10) { pane.editor.isEditable })
         let window = try #require(pane.window)
         #expect(pane.mode == .preview && !pane.preview.isHidden && window.firstResponder === pane.preview, "the keys are in \(String(describing: window.firstResponder))")
         pane.header.mode.step(1)
@@ -1345,16 +992,16 @@ import Testing
         pane.header.mode.step(1)
         pane.onClose(false)
         #expect(panel.openFile(FileName(FilesPanelTests.root + "/README.md")))
-        let again = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane })
+        let again = try #require(bench.pane)
         #expect(again !== pane && again.mode == .raw && again.header.mode.chosen == .raw, "the next Markdown file did not open in Raw")
     }
 
-    /// ⌘+ ⌘− ⌘0 are the View menu's own three items, sent down the responder chain: the image
-    /// answers them while it holds the keys and the terminal's text stays as it was; the terminal
-    /// answers them while it does, and the image stays as it was.
-    @Test func theViewMenusSizeKeysGoToWhoeverHoldsTheKeys() async throws {
-        let (_, shell, bench, _, pane) = try await Self.opened(try Self.image(300, 100))
-        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.factsWords != nil })
+    /// ⌘+ ⌘− ⌘0 are the View menu's own three items, sent down the responder chain: the image answers them while it holds the
+    /// keys.
+    @Test func theViewMenusSizeKeysGoToTheImageHoldingTheKeys() async throws {
+        let (_, _, bench, _, pane) = try await Self.opened(try Self.image(300, 100))
+        let shell = try Support.shell(.light)
+        #expect(await Support.until(10) { pane.image.isDrawn && pane.factsWords != nil })
         bench.layoutSubtreeIfNeeded()
         try #require(pane.image.zoom == 1 && pane.image.percent == nil, "a 300 × 100 image is not at its own pixels in this pane: zoom \(pane.image.zoom)")
         let view = try #require(shell.menu().items.compactMap(\.submenu).first { $0.title == "View" })
@@ -1367,78 +1014,49 @@ import Testing
         func pick(_ item: NSMenuItem, from responder: NSResponder?) -> Bool {
             item.action.flatMap { responder?.tryToPerform($0, with: item) } ?? false
         }
-        let window = try #require(pane.window), terminal = try #require(Self.terminal(in: bench))
-        let points = terminal.fontPoints
+        let window = try #require(pane.window)
         window.makeFirstResponder(pane.keyView)
-        #expect(pick(bigger, from: window.firstResponder) && pane.image.percent == 200 && terminal.fontPoints == points, "⌘+ on the image: \(pane.image.percent ?? 0)%, terminal \(terminal.fontPoints) pt")
+        #expect(pick(bigger, from: window.firstResponder) && pane.image.percent == 200, "⌘+ on the image: \(pane.image.percent ?? 0)%")
         #expect(pick(smaller, from: window.firstResponder) && pane.image.percent == nil)
-        #expect(pick(bigger, from: window.firstResponder) && pick(actual, from: window.firstResponder) && pane.image.percent == nil && terminal.fontPoints == points)
-        window.makeFirstResponder(terminal)
-        #expect(pick(bigger, from: window.firstResponder) && terminal.fontPoints > points && pane.image.percent == nil, "⌘+ on the terminal: \(terminal.fontPoints) pt, image \(pane.image.percent ?? 0)%")
-        #expect(pick(actual, from: window.firstResponder) && terminal.fontPoints == points)
+        #expect(pick(bigger, from: window.firstResponder) && pick(actual, from: window.firstResponder) && pane.image.percent == nil)
     }
 
-    static func terminal(in view: NSView) -> TerminalView? {
-        (view as? TerminalView) ?? view.subviews.lazy.compactMap { terminal(in: $0) }.first
-    }
-
-    /// The tab's file closed, the decoded picture is gone from memory: nothing holds its bitmap.
+    /// The file closed, the decoded picture is gone from memory: nothing holds its bitmap.
     @Test func aClosedImageLeavesNoBitmapBehind() async throws {
         weak var bitmap: AnyObject?
-        let bench: WorkbenchView
+        let bench: FilesBench
         do {
             let (_, _, opened, _, pane) = try await Self.opened(try Self.image(300, 100))
-            #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.factsWords != nil })
+            #expect(await Support.until(10) { pane.image.isDrawn && pane.factsWords != nil })
             bench = opened
             bitmap = try #require(pane.image.bitmap)
         }
         try #require(bitmap != nil)
-        #expect(bench.closeFile())
-        #expect(await RunnerTabTests.until(10) { bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } == nil && bitmap == nil }, "the decoded image outlived its closed tab")
-    }
-
-    /// A workspace on this Mac opens an image as a runner's does.
-    @Test func anImageOfThisMacsIsDrawn() async throws {
-        let door = try FakeRunnerDoor(thisMac: true)
-        defer { door.stop() }
-        let shell = try await LocalWorkspacesViewTests.shell(door, folders: ["sail"])
-        let bench = shell.thisMac, sail = bench.locals.home + "/sail", file = sail + "/chart.png", bytes = try Self.image(300, 100)
-        try Data(bytes).write(to: URL(filePath: file))
-        shell.select(.sessions)
-        bench.openShell(in: sail)
-        try #require(await RunnerTabTests.until(10) { LocalWorkspacesViewTests.titles(bench).last == "sail" })
-        bench.toggleFiles(nil)
-        let panel = try #require(FilesPanelTests.panel(bench))
-        try #require(await RunnerTabTests.until(10) { panel.tree.folders[panel.tree.root]?.entries.contains { $0.name == "chart.png" } == true }, "the folder was not listed")
-        #expect(panel.openFile(FileName(file)))
-        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane })
-        #expect(await RunnerTabTests.until(10) { pane.factsWords == "PNG · 300 × 100 · \(OpenFile.amount(Int64(bytes.count)))" && pane.image.isDrawn }, "the pane says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
-        let wide = try Self.image(64, 48, as: .jpeg)
-        try Data(wide).write(to: URL(filePath: file), options: .atomic)
-        #expect(await RunnerTabTests.until(10) { pane.factsWords == "JPEG · 64 × 48 · \(OpenFile.amount(Int64(wide.count)))" }, "replaced on disk, the pane says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
+        #expect(bench.stage.closeFile())
+        #expect(await Support.until(10) { bench.pane == nil && bitmap == nil }, "the decoded image outlived its closed file")
     }
 
     /// M14a: a file that is not text is one sentence and Copy Path.
     @Test func aFileThatIsNotTextIsASentence() async throws {
         let (_, _, _, _, pane) = try await Self.opened([0x50, 0x4B, 0x03, 0x04, 0, 1, 2, 3])
-        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts isn't text: a zip archive, 8 bytes." })
+        #expect(await Support.until(10) { pane.sentenceWords == "tide.ts isn't text: a zip archive, 8 bytes." })
         #expect(pane.scroll.isHidden)
     }
 
-    /// F13: opening, typing, undoing, discarding, hiding the panel and showing it again, and
+    /// F13: opening, typing, undoing, discarding, hiding the files and showing them again, and
     /// following changes write nothing: the door hears only listings, reads, watches and cancels.
     @Test func nothingIsWrittenWithoutASave() async throws {
         let (door, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        #expect(await Support.until(10) { pane.editor.isEditable })
         pane.editor.insertText("typed", replacementRange: NSRange(location: 0, length: 0))
         pane.editor.undoManager?.undo()
         pane.editor.insertText("again", replacementRange: NSRange(location: 0, length: 0))
         door.setFile(Self.path, Array("theirs\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
+        #expect(await Support.until(10) { pane.noteWords == "Changed on the workspace while you typed." })
         pane.discardPressed()
         bench.toggleFiles(nil)
         bench.toggleFiles(nil)
-        #expect(await RunnerTabTests.until(10) { pane.editor.string == "theirs\n" })
+        #expect(await Support.until(10) { pane.editor.string == "theirs\n" })
         let written = door.filesReceived.filter { frame in
             switch frame {
             case .filesList, .filesRead, .filesWatch, .filesCancel, .filesStat: false
@@ -1446,95 +1064,6 @@ import Testing
             }
         }
         #expect(written.isEmpty, "frames other than reads reached the door: \(written)")
-    }
-
-    /// ⌘W with the keys in the file pane closes the file, never a terminal.
-    @Test func commandWInTheFileClosesTheFileNotATerminal() async throws {
-        let (_, _, bench, panel, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
-        let terminals = bench.model.panes.count
-        bench.window?.makeFirstResponder(pane.editor)
-        bench.closePane(nil)
-        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } == nil && panel.filePane == nil, "the file did not close")
-        #expect(bench.model.panes.count == terminals, "a terminal closed")
-    }
-
-    /// With nothing in the window holding the keys, ⌘W closes the file if the keys were last in it,
-    /// never a terminal; once a terminal took the keys, the file no longer counts as holding them.
-    @Test func withNothingHoldingTheKeysCommandWClosesTheFileTheyWereLastIn() async throws {
-        let (_, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
-        let window = try #require(bench.window), terminal = try #require(bench.focused)
-        window.makeFirstResponder(terminal.terminal)
-        window.makeFirstResponder(pane.editor)
-        window.makeFirstResponder(nil)
-        #expect(await RunnerTabTests.until(2) { bench.filePaneHoldingKeys === pane }, "the file the keys were last in does not count as holding them")
-        window.makeFirstResponder(terminal.terminal)
-        window.makeFirstResponder(nil)
-        #expect(await RunnerTabTests.until(2) { bench.filePaneHoldingKeys == nil }, "the file still counts after a terminal took the keys")
-        window.makeFirstResponder(pane.editor)
-        window.makeFirstResponder(nil)
-        let terminals = bench.model.panes.count
-        #expect(await RunnerTabTests.until(2) { bench.filePaneHoldingKeys === pane })
-        bench.closePane(nil)
-        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.stage.pane } == nil && bench.model.panes.count == terminals, "⌘W with the keys last in the file closed a terminal or left the file")
-    }
-
-    /// Hiding the files panel leaves the file open, connected; a zoomed terminal hides the pane
-    /// until the zoom ends.
-    @Test func hidingTheTreeKeepsTheFileAndAZoomHidesIt() async throws {
-        let (door, _, bench, panel, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
-        bench.toggleFiles(nil)
-        bench.layoutSubtreeIfNeeded()
-        #expect(panel.isHidden && !pane.isHidden && pane.superview != nil, "hiding the tree closed the file")
-        #expect(await RunnerTabTests.until(10) { door.filesConnections == 1 }, "the file's connection ended with the tree")
-        bench.splitRight(nil)
-        #expect(bench.model.selectedTab?.layout.leaves.count == 2, "the terminal did not split")
-        bench.zoomSplit(nil)
-        bench.layoutSubtreeIfNeeded()
-        #expect(bench.model.selectedTab?.zoomed != nil && pane.isHidden, "a zoomed terminal left the pane shown")
-        bench.zoomSplit(nil)
-        bench.layoutSubtreeIfNeeded()
-        #expect(!pane.isHidden)
-    }
-
-    /// The keys move from the terminal to the file pane and on to the tree by Select Next Split,
-    /// and back by Select Previous Split, as between panes.
-    @Test func theKeysMoveToTheFileAsBetweenPanes() async throws {
-        let (_, _, bench, panel, pane) = try await Self.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
-        let terminal = try #require(bench.focused)
-        bench.window?.makeFirstResponder(terminal.terminal)
-        bench.selectNextSplit(nil)
-        #expect(bench.window?.firstResponder === pane.editor, "the keys did not move to the file")
-        bench.selectNextSplit(nil)
-        #expect((bench.window?.firstResponder as? NSView)?.isDescendant(of: panel) == true, "the keys did not move on to the tree")
-        bench.selectPreviousSplit(nil)
-        #expect(bench.window?.firstResponder === pane.editor, "the keys did not move back to the file")
-        bench.selectPreviousSplit(nil)
-        #expect(bench.window?.firstResponder === terminal.terminal, "the keys did not move back to the terminal")
-    }
-
-    /// At the least frame the pane takes the terminals' place, and moving the keys to the terminal
-    /// puts it behind, its text kept.
-    @Test func atTheLeastFrameThePaneTakesTheTerminalsPlaceAndGivesItBack() async throws {
-        let (_, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8), width: 700)
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
-        bench.layoutSubtreeIfNeeded()
-        #expect(!pane.isHidden, "the pane did not come forward")
-        let terminal = try #require(bench.focused)
-        bench.window?.makeFirstResponder(pane.editor)
-        bench.selectPreviousSplit(nil)
-        bench.layoutSubtreeIfNeeded()
-        #expect(pane.isHidden && bench.window?.firstResponder === terminal.terminal && pane.editor.string == "one\n", "the terminal was not given back its place")
-        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
-        view.stage.focusPane()
-        bench.layoutSubtreeIfNeeded()
-        #expect(!pane.isHidden && pane.covering, "Show Terminal is not offered where the pane covers the terminals")
-        pane.onShowBehind()
-        bench.layoutSubtreeIfNeeded()
-        #expect(pane.isHidden && bench.window?.firstResponder === terminal.terminal, "Show Terminal did not bring the terminal forward")
     }
 }
 

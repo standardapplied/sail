@@ -14,7 +14,7 @@ extension GalleryEntry {
         let more = SailButton(icon: .more, label: "More", size: .row, look: look, target: nil, action: nil)
         let segments = Segments(["Day", "Week", "Month"], chosen: "Week", height: ButtonSize.small.height, look: look) { $0 }
         let said = SaidCard(ink: ink)
-        said.say("Move the staging bucket to eu-west-1, beside production.")
+        said.say("Move the staging bucket to eu-west-1, beside production.", alignment: .left)
         let check = ChoiceRow(label: "Integration tests", about: nil, multiple: true, ink: ink)
         check.show(chosen: true, words: "")
         return [

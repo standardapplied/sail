@@ -3,60 +3,162 @@ import SailAPI
 import SailKitTestSupport
 import Testing
 
-/// The call this client makes for each recorded exchange, by the golden's name.
-let calls = routeCalls.merging(chatCalls) { route, _ in route }
+/// The exchanges the server still records whose routes this client no longer calls: the workspaces, projects-as-pages,
+/// project templates, sessions and session chat the app had before channels were its one shell, and the rooms, specs,
+/// messages, attention and change feed only the iPhone app read. Their goldens stay, recorded by the server's own tests,
+/// until the server's routes go.
+let exchangesOfRoutesGone: Set<String> = [
+    "attention",
+    "board-rooms",
+    "board-specs",
+    "changes",
+    "chat-ended",
+    "chat-items",
+    "chat-items-after",
+    "chat-items-answered",
+    "chat-items-attached",
+    "chat-items-ended",
+    "chat-items-listed-ended",
+    "chat-items-listed-error",
+    "chat-items-listed-needs-you",
+    "chat-items-listed-working",
+    "chat-items-listed-your-turn",
+    "chat-items-model",
+    "chat-items-self-started",
+    "chat-items-sent-again",
+    "chat-message-again",
+    "chat-message-attached",
+    "chat-message-queued",
+    "chat-message-sent",
+    "chat-message-sent-again",
+    "chat-message-sent-as",
+    "chat-mode-kept",
+    "chat-mode-set",
+    "chat-model-set",
+    "chat-not-stopping",
+    "chat-opened",
+    "chat-opened-on-model",
+    "chat-plan-approved",
+    "chat-question-answered",
+    "chat-request-allowed",
+    "chat-request-allowed-always",
+    "chat-request-denied",
+    "chat-stopping",
+    "message-posted",
+    "message-reply",
+    "messages",
+    "preferences",
+    "preferences-set",
+    "project-created",
+    "project-definition",
+    "projects",
+    "projects-none",
+    "refusal-bad-request",
+    "refusal-chat-after-invalid",
+    "refusal-chat-always-not-offered",
+    "refusal-chat-always-not-offered-redirect",
+    "refusal-chat-answer-ended",
+    "refusal-chat-answer-invalid",
+    "refusal-chat-answer-not-a-choice",
+    "refusal-chat-answer-not-taken",
+    "refusal-chat-attachment-not-uploaded",
+    "refusal-chat-client-id-invalid",
+    "refusal-chat-client-id-taken",
+    "refusal-chat-end-not-found",
+    "refusal-chat-ended",
+    "refusal-chat-inside-invalid",
+    "refusal-chat-interrupt-not-yours",
+    "refusal-chat-invalid-id",
+    "refusal-chat-launch-failed",
+    "refusal-chat-login-not-stored",
+    "refusal-chat-message-not-found",
+    "refusal-chat-mode-not-a-chat-mode",
+    "refusal-chat-mode-not-offered",
+    "refusal-chat-mode-not-yours",
+    "refusal-chat-mode-turn-open",
+    "refusal-chat-model-not-listed",
+    "refusal-chat-not-found",
+    "refusal-chat-not-your-workspace",
+    "refusal-chat-request-answered",
+    "refusal-chat-request-not-found",
+    "refusal-chat-request-not-yours",
+    "refusal-chat-request-withdrawn",
+    "refusal-conflict-thread-computer-start",
+    "refusal-conflict-workspace-exists",
+    "refusal-forbidden-not-assignee",
+    "refusal-forbidden-not-assignee-agents",
+    "refusal-invalid-request-preferences-field",
+    "refusal-invalid-request-preferences-value",
+    "refusal-project-name-invalid",
+    "refusal-project-name-taken",
+    "refusal-project-repos-same-path",
+    "refusal-project-section-repos-same-path",
+    "refusal-read-only-credential",
+    "refusal-read-only-credential-workspace",
+    "refusal-resync-required",
+    "refusal-room-not-found",
+    "refusal-spec-not-found",
+    "refusal-template-2d-login-not-stored",
+    "refusal-template-2d-no-resources",
+    "refusal-template-2d-runner-not-ready",
+    "refusal-template-admin-only",
+    "refusal-template-node",
+    "refusal-template-read-only",
+    "refusal-workspace-holds-work",
+    "room",
+    "room-bare",
+    "rooms",
+    "spec",
+    "spec-bare",
+    "specs",
+    "template-2c-missing",
+    "template-2d-missing",
+    "template-2e-building",
+    "template-2f-building",
+    "template-2f-joined",
+    "template-2g-built",
+    "template-2g-current",
+    "template-2h-cut-pending",
+    "template-2h-failed",
+    "template-2h-interrupted",
+    "workspace-agents",
+    "workspace-agents-dock",
+    "workspace-agents-dock-antigravity",
+    "workspace-agents-dock-no-login",
+    "workspace-agents-dock-no-terminal-door",
+    "workspace-agents-dock-not-installed",
+    "workspace-agents-dock-quick",
+    "workspace-agents-dock-signed-in",
+    "workspace-agents-dock-signed-out",
+    "workspace-agents-dock-unanswered",
+    "workspace-agents-not-yours",
+    "workspace-agents-owner-gone",
+    "workspace-agents-pier",
+    "workspace-agents-pier-owner-gone",
+    "workspace-agents-quay",
+    "workspace-agents-stopped-no-login",
+    "workspace-create",
+    "workspace-delete",
+    "workspace-start",
+    "workspace-stop",
+    "workspaces",
+    "workspaces-made",
+    "workspaces-none",
+    "workspaces-thread",
+    "workspaces-thread-other",
+    "workspaces-three",
+]
 
-let routeCalls: [String: @Sendable (SailClient) async throws -> Void] = [
+/// The call this client makes for each recorded exchange, by the golden's name.
+let calls: [String: @Sendable (SailClient) async throws -> Void] = [
     "whoami": { _ = try await $0.send(.whoami) },
-    "projects": { _ = try await $0.send(.projects) },
-    "projects-none": { _ = try await $0.send(.projects) },
-    "project-created": { _ = try await $0.send(.createProject(marina)) },
-    "project-definition": { _ = try await $0.send(.projectDefinition("marina")) },
-    "template-2f-joined": { _ = try await $0.send(.buildTemplate(project: "lighthouse")) },
-    "template-2g-current": { _ = try await $0.send(.buildTemplate(project: "lighthouse")) },
-    "template-2c-missing": { _ = try await $0.send(.template(project: "lighthouse")) },
-    "template-2d-missing": { _ = try await $0.send(.template(project: "lighthouse")) },
-    "template-2e-building": { _ = try await $0.send(.template(project: "lighthouse")) },
-    "template-2f-building": { _ = try await $0.send(.template(project: "lighthouse")) },
-    "template-2g-built": { _ = try await $0.send(.template(project: "harbor")) },
-    "template-2h-failed": { _ = try await $0.send(.template(project: "lighthouse")) },
-    "template-2h-interrupted": { _ = try await $0.send(.template(project: "lighthouse")) },
-    "template-2h-cut-pending": { _ = try await $0.send(.template(project: "lighthouse")) },
-    "rooms": { _ = try await $0.send(.rooms(project: "harbor")) },
-    "room": { _ = try await $0.send(.room("harbor-design")) },
-    "room-bare": { _ = try await $0.send(.room("harbor-quay")) },
-    "messages": { _ = try await $0.send(.messages(room: "harbor-design", limit: 50)) },
-    "message-posted": { _ = try await $0.send(.post(question, room: "harbor-design")) },
-    "message-reply": { _ = try await $0.send(.post(reply, room: "harbor-design")) },
-    "specs": { _ = try await $0.send(.specs(SpecFilter(project: "harbor"))) },
-    "spec": { _ = try await $0.send(.spec("harbor-docks")) },
-    "spec-bare": { _ = try await $0.send(.spec("harbor-buoys")) },
-    "refusal-read-only-credential": { _ = try await $0.send(.post(MessagePost(body: "hello"), room: "harbor-design")) },
-    "refusal-room-not-found": { _ = try await $0.send(.room("nowhere")) },
-    "refusal-spec-not-found": { _ = try await $0.send(.spec("nothing")) },
     "refusal-missing-bearer-token": { _ = try await $0.send(.whoami) },
     "refusal-invalid-bearer-token": { _ = try await $0.send(.whoami) },
-    "refusal-bad-request": { _ = try await $0.send(.post(MessagePost(body: ""), room: "harbor-design")) },
     "refusal-not-found": { _ = try await $0.send(Endpoint<Whoami>(.get, ["v1", "nowhere"])) },
     "terminal-ticket": { _ = try await $0.send(.terminalTicket(open: "harbor")) },
     "terminal-ticket-workspace": { _ = try await $0.send(.terminalTicket(open: "harbor", workspace: "dock")) },
     "terminal-ticket-files": { _ = try await $0.send(.terminalTicket(files: "harbor", workspace: "dock")) },
     "refusal-workspace-stopped": { _ = try await $0.send(.terminalTicket(files: "harbor", workspace: "idle")) },
-    "workspace-create": { _ = try await $0.send(.createWorkspace("new", project: "harbor")) },
-    "workspace-start": { _ = try await $0.send(.startWorkspace("dock", project: "harbor")) },
-    "workspace-stop": { _ = try await $0.send(.stopWorkspace("dock", project: "harbor")) },
-    "workspace-delete": { _ = try await $0.send(.deleteWorkspace("dock", project: "harbor", force: true)) },
-    "refusal-workspace-holds-work": { _ = try await $0.send(.deleteWorkspace("dock", project: "harbor")) },
-    "workspaces": { _ = try await $0.send(.workspaces(project: "harbor")) },
-    "workspaces-three": { _ = try await $0.send(.workspaces(project: "harbor")) },
-    "workspaces-none": { _ = try await $0.send(.workspaces(project: "harbor")) },
-    "workspaces-made": { _ = try await $0.send(.workspaces(project: "harbor")) },
-    "workspaces-thread": { _ = try await $0.send(.workspaces(project: "harbor")) },
-    "workspaces-thread-other": { _ = try await $0.send(.workspaces(project: "harbor")) },
-    "refusal-read-only-credential-workspace": { _ = try await $0.send(.createWorkspace("new", project: "harbor")) },
-    "refusal-conflict-workspace-exists": { _ = try await $0.send(.createWorkspace("dock", project: "harbor")) },
-    "refusal-forbidden-not-assignee": { _ = try await $0.send(.startWorkspace("dock", project: "harbor")) },
-    "refusal-conflict-thread-computer-start": { _ = try await $0.send(.startWorkspace("t-00000009", project: "harbor")) },
     "workspace-sessions": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
     "refusal-not-found-session": { _ = try await $0.send(.terminalTicket(attach: "app-gone")) },
     "workspace-sessions-not-theirs": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
@@ -64,23 +166,6 @@ let routeCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "workspace-sessions-no-terminal-door": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
     "refusal-not-found-workspace": { _ = try await $0.send(.sessions(workspace: "gone", project: "harbor")) },
     "refusal-project-not-in-catalog-sessions": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
-    "workspace-agents": { _ = try await $0.send(.agents(workspace: "berth", project: "harbor", signIns: true)) },
-    "workspace-agents-stopped-no-login": { _ = try await $0.send(.agents(workspace: "quay", project: "harbor")) },
-    "workspace-agents-not-yours": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
-    "workspace-agents-owner-gone": { _ = try await $0.send(.agents(workspace: "wreck", project: "harbor")) },
-    "workspace-agents-dock": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
-    "workspace-agents-dock-quick": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
-    "workspace-agents-dock-signed-in": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
-    "workspace-agents-dock-signed-out": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
-    "workspace-agents-dock-unanswered": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
-    "workspace-agents-pier": { _ = try await $0.send(.agents(workspace: "pier", project: "harbor")) },
-    "workspace-agents-quay": { _ = try await $0.send(.agents(workspace: "quay", project: "harbor")) },
-    "workspace-agents-dock-no-login": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
-    "workspace-agents-dock-not-installed": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
-    "workspace-agents-dock-antigravity": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
-    "workspace-agents-pier-owner-gone": { _ = try await $0.send(.agents(workspace: "pier", project: "harbor")) },
-    "workspace-agents-dock-no-terminal-door": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
-    "refusal-forbidden-not-assignee-agents": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
     "logins": { _ = try await $0.send(.logins) },
     "logins-no-default": { _ = try await $0.send(.logins) },
     "logins-with-a-default": { _ = try await $0.send(.logins) },
@@ -102,172 +187,11 @@ let routeCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "refusal-conflict-passkey-last": { _ = try await $0.send(.removePasskey("Z29sZGVuIGNyZWRlbnRpYWxfaWQgNg")) },
     "refusal-forbidden-passkey-no-passkey-session": { _ = try await $0.send(.removePasskey("Z29sZGVuIGNyZWRlbnRpYWxfaWQgNg")) },
     "refusal-not-found-passkey-not-yours": { _ = try await $0.send(.removePasskey("Z29sZGVuIGNyZWRlbnRpYWxfaWQgMTU")) },
-    "attention": { _ = try await $0.send(.attention(conversation: "harbor-docks")) },
-    "changes": { _ = try await $0.send(.changes(since: "golden.0.0")) },
-    "board-specs": { _ = try await $0.send(.specs(SpecFilter(project: "harbor"))) },
-    "board-rooms": { _ = try await $0.send(.rooms(project: "harbor")) },
-    "refusal-resync-required": { _ = try await $0.send(.changes(since: "999999999")) },
 ]
-
-/// The chat sessions and requests the server's chat goldens name.
-let (fifthChat, sixthChat) = ("00000000-0000-7000-8000-000000000005", "00000000-0000-7000-8000-000000000006")
-
-/// The chat opened on a model, and the model the server's golden of that choice names: a model's
-/// name is the harness's, read from what was recorded and written nowhere here.
-let modelChat = "00000000-0000-7000-8000-000000000025"
-
-func recordedModel() throws -> String {
-    let asked = try Goldens.object("http/chat-model-set.json")["request"] as? [String: Any]
-    return try #require((asked?["body"] as? [String: Any])?["model"] as? String)
-}
-
-/// The chat whose message was sent twice under one client id, and whose agent then began a turn itself.
-let sentTwiceChat = "00000000-0000-7000-8000-000000000022"
-
-/// The chat whose message carried two files, its drops folder in the workspace, and their stored paths.
-let attachedChat = "00000000-0000-7000-8000-000000000024"
-let attachedFolder = "/home/dev/.sail/drops/\(attachedChat)"
-let attached = ["\(attachedFolder)/1-shot.png", "\(attachedFolder)/2-report.pdf"]
-
-func chatRequest(_ number: Int) -> String {
-    "00000000-0000-7000-8000-0000000000\(number < 10 ? "0" : "")\(number)"
-}
-
-let claudeChat = ChatAgent(harness: "claude-code", mode: "default", inside: false)
-
-/// A request no call of this client sends, as the server's golden recorded it, `json` its body.
-func asRecorded<Response>(_ method: HTTPMethod, _ segments: [String], query: [(String, String?)] = [], json: String? = nil) -> Endpoint<Response> {
-    Endpoint(method, segments, query: query, body: json.map { Data($0.utf8) })
-}
-
-/// The chat routes' exchanges, and the preferences', by the golden's name.
-let chatCalls: [String: @Sendable (SailClient) async throws -> Void] = [
-    "chat-opened": { _ = try await $0.send(.openChat(claudeChat, workspace: "berth", project: "harbor")) },
-    "chat-message-sent": { _ = try await $0.send(.send("hi", chat: fifthChat)) },
-    "chat-message-again": { _ = try await $0.send(.send("again", chat: fifthChat)) },
-    "chat-message-queued": { _ = try await $0.send(.send("and this", chat: fifthChat)) },
-    "chat-message-attached": { _ = try await $0.send(.send("look", attachments: attached, chat: attachedChat)) },
-    "chat-items-attached": { _ = try await $0.send(.chat(attachedChat, after: 0)) },
-    "chat-items": { _ = try await $0.send(.chat(fifthChat, after: 0)) },
-    "chat-items-after": { _ = try await $0.send(.chat(fifthChat, after: 5)) },
-    "chat-items-ended": { _ = try await $0.send(.chat(fifthChat, after: 10)) },
-    "chat-items-answered": { _ = try await $0.send(.chat(sixthChat, after: 0)) },
-    "chat-items-sent-again": { _ = try await $0.send(.chat(sentTwiceChat, after: 0)) },
-    "chat-items-self-started": { _ = try await $0.send(.chat(sentTwiceChat, after: 1)) },
-    "chat-items-listed-ended": { _ = try await $0.send(.chat(chatRequest(16), after: 0)) },
-    "chat-items-listed-error": { _ = try await $0.send(.chat(chatRequest(17), after: 0)) },
-    "chat-items-listed-your-turn": { _ = try await $0.send(.chat(chatRequest(18), after: 0)) },
-    "chat-items-listed-needs-you": { _ = try await $0.send(.chat(chatRequest(19), after: 0)) },
-    "chat-items-listed-working": { _ = try await $0.send(.chat(chatRequest(20), after: 0)) },
-    "chat-ended": { _ = try await $0.send(.endChat(fifthChat)) },
-    "chat-mode-kept": { _ = try await $0.send(.setMode("acceptEdits", chat: sixthChat)) },
-    "chat-mode-set": { _ = try await $0.send(.setMode("plan", chat: sixthChat)) },
-    "chat-opened-on-model": { _ = try await $0.send(.openChat(ChatAgent(harness: "claude-code", mode: "default", model: try recordedModel(), inside: false), workspace: "berth", project: "harbor")) },
-    "chat-model-set": { _ = try await $0.send(.setModel(try recordedModel(), chat: modelChat)) },
-    "chat-items-model": { _ = try await $0.send(.chat(modelChat, after: 0)) },
-    "refusal-chat-model-not-listed": { _ = try await $0.send(.setModel("not-listed", chat: modelChat)) },
-    "chat-request-denied": { _ = try await $0.send(.answer(chatRequest(7), chat: sixthChat, with: .deny("use the existing spinner instead"))) },
-    "chat-request-allowed-always": { _ = try await $0.send(.answer(chatRequest(9), chat: sixthChat, with: .allowAlways)) },
-    "chat-request-allowed": { _ = try await $0.send(.answer(chatRequest(10), chat: sixthChat, with: .allow)) },
-    "chat-question-answered": { _ = try await $0.send(.answer(chatRequest(12), chat: sixthChat, with: .answer(colorsAndSize(["Red", "Blue"])))) },
-    "chat-plan-approved": { _ = try await $0.send(.answer(chatRequest(13), chat: sixthChat, with: .allow)) },
-    "chat-stopping": { _ = try await $0.send(.interrupt(chat: sixthChat)) },
-    "chat-not-stopping": { _ = try await $0.send(.interrupt(chat: sixthChat)) },
-    "preferences": { _ = try await $0.send(.preferences) },
-    "preferences-set": { _ = try await $0.send(.setPreferences(Preferences(sessionForm: .known(.both)))) },
-    "refusal-invalid-request-preferences-value": { _ = try await $0.send(.setPreferences(Preferences(sessionForm: .unknown("tab")))) },
-    "refusal-invalid-request-preferences-field": {
-        _ = try await $0.send(asRecorded(.put, ["v1", "me", "preferences"], json: #"{"session_form":"chat","theme":"dark"}"#) as Endpoint<Preferences>)
-    },
-    "refusal-chat-after-invalid": { _ = try await $0.send(asRecorded(.get, Route.chat(fifthChat), query: [("after", "last")]) as Endpoint<ChatPage>) },
-    "refusal-chat-invalid-id": { _ = try await $0.send(asRecorded(.get, Route.chat("nobody")) as Endpoint<ChatPage>) },
-    "refusal-chat-not-found": { _ = try await $0.send(asRecorded(.get, Route.chat(fifthChat)) as Endpoint<ChatPage>) },
-    "refusal-chat-always-not-offered": { _ = try await $0.send(.answer(chatRequest(10), chat: sixthChat, with: .allowAlways)) },
-    "refusal-chat-always-not-offered-redirect": { _ = try await $0.send(.answer(chatRequest(11), chat: sixthChat, with: .allowAlways)) },
-    "refusal-chat-answer-ended": { _ = try await $0.send(.answer(chatRequest(7), chat: sixthChat, with: .allow)) },
-    "refusal-chat-answer-invalid": {
-        _ = try await $0.send(asRecorded(.post, Route.chat(sixthChat) + ["requests", chatRequest(7)], json: #"{"decision":"allow_always","rules":["Bash(*)"]}"#) as Endpoint<ChatLogged>)
-    },
-    "refusal-chat-answer-not-a-choice": { _ = try await $0.send(.answer(chatRequest(12), chat: sixthChat, with: .answer(colorsAndSize(["Teal"])))) },
-    "refusal-chat-answer-not-taken": {
-        _ = try await $0.send(asRecorded(.post, Route.chat(sixthChat) + ["requests", chatRequest(7)], json: #"{"answers":{"Which color?":{"own":"teal"}},"decision":"answer"}"#) as Endpoint<ChatLogged>)
-    },
-    "refusal-chat-request-answered": { _ = try await $0.send(.answer(chatRequest(7), chat: sixthChat, with: .allow)) },
-    "refusal-chat-request-not-found": { _ = try await $0.send(.answer(chatRequest(8), chat: sixthChat, with: .allow)) },
-    "refusal-chat-request-not-yours": { _ = try await $0.send(.answer(chatRequest(7), chat: sixthChat, with: .allow)) },
-    "refusal-chat-request-withdrawn": { _ = try await $0.send(.answer(chatRequest(14), chat: sixthChat, with: .allow)) },
-    "refusal-chat-end-not-found": { _ = try await $0.send(.endChat(fifthChat)) },
-    "refusal-chat-attachment-not-uploaded": { _ = try await $0.send(.send("and this", attachments: ["\(attachedFolder)/../1-shot.png"], chat: attachedChat)) },
-    "refusal-chat-ended": { _ = try await $0.send(.send("more", chat: fifthChat)) },
-    "refusal-chat-launch-failed": { _ = try await $0.send(.send("hi", chat: fifthChat)) },
-    "refusal-chat-message-not-found": { _ = try await $0.send(.send("mine now", chat: fifthChat)) },
-    "refusal-chat-interrupt-not-yours": { _ = try await $0.send(.interrupt(chat: sixthChat)) },
-    "refusal-chat-mode-not-a-chat-mode": { _ = try await $0.send(.setMode("bypassPermissions", chat: sixthChat)) },
-    "refusal-chat-mode-not-yours": { _ = try await $0.send(.setMode("plan", chat: sixthChat)) },
-    "refusal-chat-mode-turn-open": { _ = try await $0.send(.setMode("plan", chat: sixthChat)) },
-    "refusal-chat-login-not-stored": { _ = try await $0.send(.openChat(claudeChat, workspace: "quay", project: "harbor")) },
-    "refusal-chat-not-your-workspace": { _ = try await $0.send(.openChat(claudeChat, workspace: "dock", project: "harbor")) },
-    "refusal-chat-inside-invalid": {
-        _ = try await $0.send(asRecorded(.post, Route.workspace("berth", project: "harbor") + ["chats"], json: #"{"harness":"claude-code","inside":"yes","mode":"default"}"#) as Endpoint<ChatOpened>)
-    },
-    "refusal-chat-mode-not-offered": {
-        _ = try await $0.send(asRecorded(.post, Route.workspace("berth", project: "harbor") + ["chats"], json: #"{"harness":"claude-code","mode":"bypassPermissions"}"#) as Endpoint<ChatOpened>)
-    },
-]
-
-/// The answer to the two questions of the server's golden chat: `colors` chosen, the size in the
-/// person's own words.
-func colorsAndSize(_ colors: [String]) -> [String: ChatAnswer.Given] {
-    ["Which colors?": ChatAnswer.Given.chosen(colors), "Which size?": ChatAnswer.Given.own("teal, but only on weekends")]
-}
-
-/// The project the server's golden `project-created` creates, whole.
-/// The code each chat refusal is answered with. A chat refusal is named for the chat route it
-/// refuses and why, not for its code (many share `invalid_request` or `not_found`), so its code is
-/// held here instead of by its name.
-let chatRefusals: [String: ErrorCode] = [
-    "refusal-chat-after-invalid": .invalidRequest,
-    "refusal-chat-always-not-offered": .invalidRequest,
-    "refusal-chat-always-not-offered-redirect": .invalidRequest,
-    "refusal-chat-answer-ended": .conflict,
-    "refusal-chat-answer-invalid": .invalidRequest,
-    "refusal-chat-answer-not-a-choice": .invalidRequest,
-    "refusal-chat-answer-not-taken": .invalidRequest,
-    "refusal-chat-attachment-not-uploaded": .invalidRequest,
-    "refusal-chat-client-id-invalid": .invalidRequest,
-    "refusal-chat-client-id-taken": .conflict,
-    "refusal-chat-end-not-found": .notFound,
-    "refusal-chat-ended": .conflict,
-    "refusal-chat-inside-invalid": .invalidRequest,
-    "refusal-chat-interrupt-not-yours": .notFound,
-    "refusal-chat-invalid-id": .invalidRequest,
-    "refusal-chat-launch-failed": .agentLaunchFailed,
-    "refusal-chat-login-not-stored": .loginNotStored,
-    "refusal-chat-message-not-found": .notFound,
-    "refusal-chat-mode-not-a-chat-mode": .invalidRequest,
-    "refusal-chat-model-not-listed": .invalidRequest,
-    "refusal-chat-mode-not-offered": .invalidRequest,
-    "refusal-chat-mode-not-yours": .notFound,
-    "refusal-chat-mode-turn-open": .turnOpen,
-    "refusal-chat-not-found": .notFound,
-    "refusal-chat-not-your-workspace": .notYourWorkspace,
-    "refusal-chat-request-answered": .requestAnswered,
-    "refusal-chat-request-not-found": .notFound,
-    "refusal-chat-request-not-yours": .notFound,
-    "refusal-chat-request-withdrawn": .requestWithdrawn,
-]
-
-let marina = ProjectDefinition(
-    name: "marina",
-    repos: [ProjectDefinition.Repo(url: "https://github.com/harbor/app.git", path: "app"), ProjectDefinition.Repo(url: "https://github.com/harbor/docs.git", path: "docs")],
-    agent: ProjectDefinition.Agent(install: ["claude-code", "codex"]), resources: ProjectDefinition.Resources(cpu: 4, memory: "8GB", disk: "50GB")
-)
 
 /// The obvious fake the server's goldens store as a login's value.
 let goldenKey = "sk-ant-api03-golden-fake-key"
 
-let question = MessagePost(body: "Which berth takes the ferry — north or south? ⚓", asksQuestion: true)
-let reply = MessagePost(body: "South: it has the deeper draft. 🚢", replyTo: "00000000-0000-7000-8000-000000000001")
 
 /// What `call` answers when the server is the one that recorded `name`, and the request it sent.
 func answer<Response>(
@@ -285,9 +209,8 @@ func answer<Response>(
 
 @Suite struct GoldenRoutesTests {
     @Test func everyRecordedExchangeIsOneThisClientMakes() throws {
-        #expect(Set(calls.keys).union(refusalsOfRoutesNotYetCalled).union(answersOfRoutesNotYetCalled).union(passkeyExchanges).union(reachExchanges)
+        #expect(Set(calls.keys).union(exchangesOfRoutesGone).union(refusalsOfRoutesNotYetCalled).union(answersOfRoutesNotYetCalled).union(passkeyExchanges).union(reachExchanges)
             == Set(try Goldens.names(in: "http")))
-        #expect(Set(chatRefusals.keys) == Set(try Goldens.names(in: "http").filter { $0.hasPrefix("refusal-chat-") }))
     }
 
     @Test(arguments: calls.keys.sorted())
@@ -306,12 +229,8 @@ func answer<Response>(
             #expect(["refusal-missing-bearer-token", "refusal-invalid-bearer-token"].contains(name), "\(name) ended the session")
         case let .failure(.refused(refusal)):
             #expect(exchange.status >= 400)
-            if let code = chatRefusals[name] {
-                #expect(refusal.code == .known(code), "\(name) refuses with \(refusal.code.rawValue), not \(code.rawValue)")
-            } else {
-                let named = "refusal-" + refusal.code.rawValue.replacingOccurrences(of: "_", with: "-")
-                #expect(name == named || name.hasPrefix(named + "-"), "\(name) is named for another code than \(named)")
-            }
+            let named = "refusal-" + refusal.code.rawValue.replacingOccurrences(of: "_", with: "-")
+            #expect(name == named || name.hasPrefix(named + "-"), "\(name) is named for another code than \(named)")
         case let .failure(error):
             Issue.record("\(name): \(error)")
         }
@@ -357,34 +276,6 @@ func answer<Response>(
         #expect(refusal.code == .known(.workspaceStopped))
         #expect(refusal.message == "Workspace idle of harbor is stopped, and reading its files does not start it.")
         #expect(refusal.remedy.contains(.command(run: .known(.sail), verb: "project workspace start", args: ["harbor", "idle"])))
-    }
-
-    /// The project's workspaces as the server lists them: its own container as `main`, with no
-    /// owner, and each workspace its owner's while that person is active.
-    @Test func theWorkspacesOfAProjectAreReadAsListed() throws {
-        let listed = try Endpoint.workspaces(project: "harbor").decode(response(try Exchange("workspaces")))
-        #expect(listed == WorkspaceList(project: "harbor", workspaces: [
-            WorkspaceRow(name: "main", instance: "harbor", state: .known(.notCreated), owner: nil),
-            WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.running), owner: "uday"),
-        ]))
-    }
-
-    /// Ruling 15: a thread's computer is listed with its thread's title, which a person reads in
-    /// place of its name; the project's container and an ordinary workspace carry none, and a row
-    /// of an older server, which omits it, reads as none (``theWorkspacesOfAProjectAreReadAsListed``).
-    @Test func aThreadsComputerIsListedWithItsThreadsTitle() throws {
-        let listed = try Endpoint.workspaces(project: "harbor").decode(response(try Exchange("workspaces-thread")))
-        #expect(listed.workspaces.map(\.name) == ["main", "dock", "t-00000009"])
-        #expect(listed.workspaces.map(\.title) == [nil, nil, "Build check"])
-        #expect(listed.workspaces.map { $0.title(for: "uday") } == [nil, nil, "Build check"])
-        #expect(listed.workspaces.map { $0.title(for: "dana") } == [nil, nil, nil], "a title was read by someone not its owner")
-    }
-
-    /// Ruling 15: the same thread's computer listed for someone else carries no title.
-    @Test func someoneElsesThreadsComputerIsListedWithNoTitle() throws {
-        let listed = try Endpoint.workspaces(project: "harbor").decode(response(try Exchange("workspaces-thread-other")))
-        #expect(listed.workspaces.map(\.name) == ["main", "dock", "t-00000009"])
-        #expect(listed.workspaces.map(\.title) == [nil, nil, nil] && listed.workspaces.last?.owner == "uday")
     }
 
     /// A workspace's terminal sessions as the runner's host lists them for the caller, newest first:
@@ -461,292 +352,16 @@ func answer<Response>(
         #expect(newer.chats[1].state == .unknown("compacting"))
     }
 
-    /// What can start in a workspace, each case as the server answers it: its owner signed in, with
-    /// a harness the project does not install refused; no login stored, then none the default, each
-    /// with the remedy as data and a start inside still offered; another person's, and one whose
-    /// person is gone, refused whole with nothing offered.
-    @Test func whatCanStartInAWorkspaceIsReadAsAnswered() throws {
-        func agents(_ name: String, _ workspace: String) throws -> WorkspaceAgents {
-            try Endpoint.agents(workspace: workspace, project: "harbor").decode(response(try Exchange(name)))
-        }
-        let owned = try agents("workspace-agents", "berth")
-        #expect(owned.owner == "dana" && owned.running && owned.refusal == nil)
-        let claude = try #require(owned.offered.first)
-        #expect(claude.login?.name == "work" && claude.login?.kind == "api-key")
-        #expect(claude.modeDefault == claude.modes.first?.mode)
-        #expect(claude.modes.count == 7 && claude.refusal == nil && claude.inside)
-        #expect(claude.signIn?.name == "Your Claude account" && claude.signIn?.signedIn == false && claude.signIn?.said == "Sign in with Claude when it starts." && claude.signIn?.more == nil)
-        #expect(claude.kinds.map(\.label) == ["API key"], "its one key")
-        let codex = owned.offered[1]
-        #expect(codex.refusal?.code == .known(.harnessNotInstalled) && !codex.inside && codex.login == nil)
-        #expect(codex.modes.map(\.about) == ["Runs everything without asking."])
-
-        let stopped = try agents("workspace-agents-stopped-no-login", "quay")
-        #expect(!stopped.running && stopped.refusal == nil)
-        let none = try #require(stopped.offered.first)
-        #expect(none.login == nil && none.inside && none.signIn?.signedIn == nil, "a stopped workspace is not read for its sign-in")
-
-        let theirs = try agents("workspace-agents-not-yours", "dock")
-        #expect(theirs.refusal?.code == .known(.notYourWorkspace) && theirs.offered.isEmpty && theirs.owner == "uday")
-        let gone = try agents("workspace-agents-owner-gone", "wreck")
-        #expect(gone.refusal?.code == .known(.ownerGone) && gone.offered.isEmpty && gone.owner == nil)
-    }
-
-    /// A chat's sign-in says the sheet's line and the hosts its harness's sign-in link is on, and
-    /// opens a link only where it is `https` on one of them exactly: a host that only looks like
-    /// it, another case, a trailing dot, a port or a name before the host is refused.
-    @Test func aChatsSignInOpensALinkOnlyOnItsHarnesssOwnHost() throws {
-        let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(response(try Exchange("workspace-agents-dock-signed-out")))
-        let signIn = try #require(agents.offered.first?.chat?.signIn)
-        #expect(signIn.lineSaid == "Sign in in your browser, then paste the code here." && signIn.hosts == ["claude.com", "platform.claude.com"])
-        let link = "https://claude.com/cai/oauth/authorize?code=true&state=s"
-        #expect(signIn.opens(link) == URL(string: link))
-        for refused in [
-            "https://claude.com.evil.example/cai", "https://evilclaude.com/", "https://claude.com@evil.example/", "https://me@claude.com/",
-            "https://me:pw@claude.com/", "https://CLAUDE.COM/cai", "https://Claude.com/cai", "https://claude.com./cai",
-            "https://claude.com:443/cai", "https://claude.com:8443/cai", "http://claude.com/cai", "HTTPS://claude.com/cai",
-            "https://evil.example/?https://claude.com/", "javascript:alert(1)", "https://claude.com\\@evil.example/", "",
-        ] {
-            #expect(signIn.opens(refused) == nil, "\(refused) was opened")
-        }
-    }
-
-    /// On a box with no terminal door the server offers each harness for a chat alone, and the app
-    /// reads that offer as it reads it beside a door but for its forms and its chat's sign-in, which
-    /// are the server's: it holds no rule of doors.
-    @Test func whatCanStartOnABoxWithNoTerminalDoorIsReadAsAnswered() throws {
-        let agents = Endpoint.agents(workspace: "dock", project: "harbor")
-        let doorless = try agents.decode(response(try Exchange("workspace-agents-dock-no-terminal-door")))
-        let withDoor = try agents.decode(response(try Exchange("workspace-agents-dock")))
-        #expect(doorless.refusal == nil && doorless.offered.map(\.harness) == ["claude-code", "codex", "antigravity"] && doorless.offered.allSatisfy { $0.forms == [.known(.chat)] })
-        #expect(withDoor.offered.map(\.harness) == ["claude-code", "codex", "antigravity"])
-        let (alone, beside) = (try #require(doorless.offered.first), try #require(withDoor.offered.first))
-        #expect(alone.forms == [.known(.chat)] && beside.forms == [.known(.terminal), .known(.chat)])
-        #expect(alone.chat?.modes == beside.chat?.modes && alone.chat?.inside == beside.chat?.inside)
-        #expect(alone.chat?.signIn == nil && beside.chat?.signIn?.word == "/login", "no door runs the harness's own sign-in")
-        #expect(alone.modes == beside.modes && alone.declaration == beside.declaration && alone.login == beside.login)
-        #expect(!doorless.terminal && withDoor.terminal)
-        let refused = try agents.decode(response(try Exchange("workspace-agents-not-yours")))
-        #expect(refused.terminal, "a refused answer says it too")
-        let older = try SailJSON.decode(
-            WorkspaceAgents.self,
-            from: Data(#"{"project":"harbor","workspace":"dock","running":true,"offered":[]}"#.utf8),
-            route: "agents"
-        )
-        #expect(older.terminal && older.owner == nil && older.refusal == nil, "an older server that does not say opened a terminal")
-    }
-
-    /// A running workspace, a stopped one and another person's, as the server lists them and as
-    /// the pane orders them for their owner: theirs first, running first; a project with none of
-    /// its own lists only its container.
-    @Test func threeWorkspacesAndNoneAreReadAsListed() throws {
-        let three = try Endpoint.workspaces(project: "harbor").decode(response(try Exchange("workspaces-three")))
-        let rows = three.rows(for: "uday")
-        #expect(rows.map(\.name) == ["dock", "pier", "quay"] && rows.map(\.owner) == ["uday", "uday", "ana"])
-        #expect(rows.map(\.state) == [.known(.running), .known(.stopped), .known(.running)])
-        let none = try Endpoint.workspaces(project: "harbor").decode(response(try Exchange("workspaces-none")))
-        #expect(none.workspaces.map(\.name) == ["main"] && none.rows(for: "uday").isEmpty)
-    }
-
-    /// A forced delete's fix is a command, typed, never an HTTP call.
-    @Test func aDeleteThatHoldsWorkNamesTheForcedDeleteAsACommand() async throws {
-        let (result, _) = try await answer("refusal-workspace-holds-work") { client in
-            try await client.send(.deleteWorkspace("dock", project: "harbor"))
-        }
-        guard case let .failure(.refused(refusal)) = result else { Issue.record("not refused: \(result)"); return }
-        #expect(refusal.remedy.contains(.command(run: .known(.sail), verb: "project workspace delete", args: ["harbor", "dock", "--force"])))
-        #expect(!(refusal.action ?? "").contains("/v1/"))
-    }
-
-    @Test func aWorkspaceDoorReadsWhatItMadeOrChanged() throws {
-        let created = try Endpoint.createWorkspace("new", project: "harbor")
-            .decode(response(try Exchange("workspace-create")))
-        #expect(created == WorkspaceCreated(
-            project: "harbor", workspace: "new", instance: "harbor-new", owner: "dana", template: "v1", stale: false,
-            timings: WorkspaceTimings(
-                cloneMs: 0, startMs: 0, readyMs: 0, totalMs: 0, readySteps: ["files": 0, "machinery": 0, "mark": 0]
-            )
-        ))
-        let started = try Endpoint.startWorkspace("dock", project: "harbor")
-            .decode(response(try Exchange("workspace-start")))
-        #expect(started == WorkspaceChanged(
-            project: "harbor", workspace: "dock", instance: "harbor-dock", change: .known(.alreadyRunning), timings: nil
-        ))
-        let stopped = try Endpoint.stopWorkspace("dock", project: "harbor")
-            .decode(response(try Exchange("workspace-stop")))
-        #expect(stopped.change == .known(.stopped))
-        let deleted = try Endpoint.deleteWorkspace("dock", project: "harbor", force: true)
-            .decode(response(try Exchange("workspace-delete")))
-        #expect(deleted.change == .known(.deleted))
-    }
-
-    @Test func aHeartbeatReadsTheConversationTheServersMinuteAndWhetherItWasNew() throws {
-        let minute = try Endpoint<AttentionMinute>.attention(conversation: "harbor-docks")
-            .decode(response(try Exchange("attention")))
-        #expect(minute.conversation == "harbor-docks")
-        #expect(minute.recorded)
-        #expect(Int64(minute.minute.timeIntervalSince1970 * 1000) == Goldens.pinnedMilliseconds / 60_000 * 60_000)
-    }
-
-    @Test func projectsReadEachProjectAndItsContainer() throws {
-        let list = try Endpoint.projects.decode(response(try Exchange("projects")))
-        #expect(list.total == 1)
-        #expect(list.projects.map(\.name) == ["harbor"])
-        #expect(list.projects.map(\.containerStatus) == [.known(.notCreated)])
-        #expect(list.projects.map(\.id) == ["harbor"])
-    }
-
-    @Test func aRoomReadsEveryFieldTheServerSends() throws {
-        let room = try Endpoint.room("harbor-design").decode(response(try Exchange("room")))
-        let listed = try Endpoint.rooms().decode(response(try Exchange("rooms")))
-        #expect(listed.count == 3)
-        #expect(listed.rooms.map(\.id) == ["harbor-buoys", "harbor-design", "harbor-quay"])
-        #expect(listed.rooms[1] == room)
-        #expect(room.id == "harbor-design")
-        #expect(room.project == "harbor")
-        #expect(room.title == "Docks")
-        #expect(room.assignee == "uday")
-        #expect(room.wake == .known(.mention))
-        #expect(room.effectiveWake == .known(.mention))
-        #expect(room.members.count == 1)
-        expectSeated(room.members.first)
-        #expect(room.specIDs == ["harbor-docks"])
-        #expect(room.createdBy == "uday")
-        #expect(room.createdAt.milliseconds == Goldens.pinnedMilliseconds)
-        #expect(room.updatedAt.milliseconds == Goldens.pinnedMilliseconds)
-        #expect(room.updatedBy == "sail")
-        #expect(room.lastActivityAt?.milliseconds == Goldens.pinnedMilliseconds)
-        #expect(room.needsReply)
-        #expect(room.questionMessageID == "00000000-0000-7000-8000-000000000003")
-    }
-
-    @Test func aRoomWithNothingOptionalReadsAsNothingSeatedFiledOrAsked() throws {
-        let room = try Endpoint.room("harbor-quay").decode(response(try Exchange("room-bare")))
-        #expect(room.id == "harbor-quay")
-        #expect(room.assignee == "uday")
-        #expect(room.wake == nil)
-        #expect(room.effectiveWake == .known(.on))
-        #expect(room.members.isEmpty)
-        #expect(room.specIDs.isEmpty)
-        #expect(room.lastActivityAt == nil)
-        #expect(!room.needsReply)
-        #expect(room.questionMessageID == nil)
-    }
-
-    @Test func messagesReadEveryFieldWithAReplyAndAQuestion() throws {
-        let list = try Endpoint.messages(room: "harbor-design").decode(response(try Exchange("messages")))
-        #expect(list.specID == "harbor-design")
-        #expect(list.total == 4)
-        let (asked, answered, failed, agent) = (list.messages[0], list.messages[1], list.messages[2], list.messages[3])
-        #expect(asked.id == "00000000-0000-7000-8000-000000000001")
-        #expect(asked.specID == "harbor-design")
-        #expect(asked.author == "uday")
-        #expect(asked.body == question.body)
-        #expect(asked.replyTo == nil)
-        #expect(asked.createdAt.milliseconds == Goldens.pinnedMilliseconds)
-        #expect(asked.isQuestion)
-        #expect(!asked.isError)
-        #expect(answered.body == reply.body)
-        #expect(answered.replyTo == asked.id)
-        #expect(!answered.isQuestion)
-        #expect(failed.author == "claude/run-1")
-        #expect(failed.body == "The harness exited before it answered.")
-        #expect(failed.isError)
-        #expect(!failed.isQuestion)
-        #expect(agent.author == "claude/run-1")
-        #expect(agent.isQuestion)
-        #expect(!agent.isError)
-        let posted = try Endpoint.post(question, room: "harbor-design").decode(response(try Exchange("message-posted")))
-        #expect(posted.message == asked)
-        let replied = try Endpoint.post(reply, room: "harbor-design").decode(response(try Exchange("message-reply")))
-        #expect(replied.message == answered)
-    }
-
-    @Test func aSpecReadsEveryFieldTheServerSends() throws {
-        let detail = try Endpoint.spec("harbor-docks").decode(response(try Exchange("spec")))
-        let list = try Endpoint.specs().decode(response(try Exchange("specs")))
-        #expect(list.total == 2)
-        #expect(list.specs.map(\.id) == ["harbor-docks", "harbor-buoys"])
-        let listed = try #require(list.specs.first)
-        #expect(detail.body == "The south berth takes the ferry.")
-        #expect(detail.plan == "")
-        #expect(detail.openFindings == 1)
-        let run = try #require(detail.latestRun)
-        #expect(run.id == "run-1")
-        #expect(run.node == "uday")
-        #expect(run.status == .known(.running))
-        #expect(run.exitCode == nil)
-        #expect(run.principal == "claude/run-1")
-        #expect(run.owner == "uday")
-        #expect(run.sessionID == nil)
-        #expect(run.sessionSource == nil)
-        #expect(run.lastActivityAt?.milliseconds == Goldens.pinnedMilliseconds)
-        #expect(run.presence == .known(.working))
-        let spec = detail.spec
-        #expect(spec.id == "harbor-docks")
-        #expect(spec.project == "harbor")
-        #expect(spec.title == "Docks take the ferry")
-        #expect(spec.status == .known(.pending))
-        #expect(spec.assignee == "uday")
-        #expect(spec.agent == "claude-code")
-        #expect(spec.model == "opus")
-        #expect(spec.reasoningEffort == "high")
-        #expect(spec.branch == "agent/harbor-docks")
-        #expect(spec.priority == 2)
-        #expect(spec.dependsOn == ["harbor-berths"])
-        #expect(spec.repos == ["harbor-api"])
-        #expect(spec.wake == .known(.mention))
-        expectSeated(spec.engagement)
-        #expect(spec.createdBy == "uday")
-        #expect(spec.createdAt.milliseconds == Goldens.pinnedMilliseconds)
-        #expect(spec.updatedAt.milliseconds == Goldens.pinnedMilliseconds)
-        #expect(spec.updatedBy == "uday")
-        #expect(spec.roomID == "harbor-design")
-        #expect(spec.lastActivityAt == nil)
-        #expect(listed.lastActivityAt?.milliseconds == Goldens.pinnedMilliseconds)
-        #expect(spec.needsReply)
-        #expect(spec.questionMessageID == "00000000-0000-7000-8000-000000000003")
-    }
-
-    @Test func aSpecWithNothingOptionalReadsAsUnassignedUnfiledAndUnasked() throws {
-        let detail = try Endpoint.spec("harbor-buoys").decode(response(try Exchange("spec-bare")))
-        #expect(detail.body == "")
-        #expect(detail.openFindings == 0)
-        #expect(detail.latestRun == nil)
-        let spec = detail.spec
-        #expect(spec.id == "harbor-buoys")
-        #expect(spec.status == .known(.pending))
-        #expect(spec.assignee == nil)
-        #expect(spec.agent == nil)
-        #expect(spec.model == nil)
-        #expect(spec.reasoningEffort == nil)
-        #expect(spec.branch == nil)
-        #expect(spec.priority == 0)
-        #expect(spec.dependsOn.isEmpty)
-        #expect(spec.repos.isEmpty)
-        #expect(spec.wake == nil)
-        #expect(spec.engagement == nil)
-        #expect(spec.roomID == "harbor-buoys")
-        #expect(spec.updatedAt.milliseconds == Goldens.pinnedMilliseconds + 1)
-        #expect(spec.lastActivityAt == nil)
-        #expect(!spec.needsReply)
-        #expect(spec.questionMessageID == nil)
-    }
-
     @Test func aFieldTheClientDoesNotKnowIsIgnored() throws {
-        let exchange = try Exchange("room")
+        let exchange = try Exchange("passkeys")
         let grown = try exchange.altered(at: ["ferry_schedule"], to: ["hourly", "nightly"])
-        let member = try exchange.altered(at: ["members", 0, "berth"], to: 4)
-        let room = try Endpoint.room("harbor-design").decode(response(exchange))
-        #expect(try Endpoint.room("harbor-design").decode(response(grown)) == room)
-        #expect(try Endpoint.room("harbor-design").decode(response(member)) == room)
+        let member = try exchange.altered(at: ["passkeys", 0, "berth"], to: 4)
+        let passkeys = try Endpoint.passkeys.decode(response(exchange))
+        #expect(try Endpoint.passkeys.decode(response(grown)) == passkeys)
+        #expect(try Endpoint.passkeys.decode(response(member)) == passkeys)
     }
 
     @Test func aWordAClientDoesNotKnowIsKeptAsUnknown() throws {
-        let room = try Exchange("room").altered(at: ["members", 0, "mode"], to: "pilot")
-        #expect(try Endpoint.room("harbor-design").decode(response(room)).members.first?.mode == .unknown("pilot"))
-        let spec = try Exchange("spec").altered(at: ["spec", "status"], to: "drydock")
-        #expect(try Endpoint.spec("harbor-docks").decode(response(spec)).spec.status == .unknown("drydock"))
         let whoami = try Exchange("whoami").altered(at: ["capabilities", 1], to: "steer")
         #expect(try Endpoint.whoami.decode(response(whoami)).capabilities[1] == .unknown("steer"))
         let role = try Exchange("whoami").altered(at: ["role"], to: "harbormaster")
@@ -754,30 +369,26 @@ func answer<Response>(
     }
 
     @Test func aMissingRequiredFieldNamesTheRouteAndTheField() throws {
-        let rooms = try Exchange("rooms").altered(at: ["rooms", 0, "effective_wake"], to: nil)
+        let passkeys = try Exchange("passkeys").altered(at: ["passkeys", 0, "id"], to: nil)
         #expect(throws: SailError.undecodable(Undecodable(
-            route: "GET /v1/rooms?project=harbor", field: "rooms[0].effective_wake", reason: "it is missing"
-        ))) { try Endpoint.rooms(project: "harbor").decode(response(rooms)) }
-        let spec = try Exchange("spec").altered(at: ["spec", "engagement", "engaged_at"], to: nil)
-        #expect(throws: SailError.undecodable(Undecodable(
-            route: "GET /v1/specs/harbor-docks", field: "spec.engagement.engaged_at", reason: "it is missing"
-        ))) { try Endpoint.spec("harbor-docks").decode(response(spec)) }
+            route: "GET /v1/passkeys", field: "passkeys[0].id", reason: "it is missing"
+        ))) { try Endpoint.passkeys.decode(response(passkeys)) }
     }
 
     @Test func aFieldOfTheWrongShapeNamesTheRouteAndTheField() throws {
-        let messages = try Exchange("messages").altered(at: ["messages", 1, "created_at"], to: "yesterday")
+        let passkeys = try Exchange("passkeys").altered(at: ["passkeys", 1, "created_at"], to: "yesterday")
         #expect(throws: SailError.undecodable(Undecodable(
-            route: "GET /v1/rooms/harbor-design/messages", field: "messages[1].created_at",
+            route: "GET /v1/passkeys", field: "passkeys[1].created_at",
             reason: "'yesterday' is not an ISO-8601 instant"
-        ))) { try Endpoint.messages(room: "harbor-design").decode(response(messages)) }
+        ))) { try Endpoint.passkeys.decode(response(passkeys)) }
         let whoami = try Exchange("whoami").altered(at: ["capabilities"], to: "all")
         expectUndecodable(route: "GET /v1/whoami", field: "capabilities") {
             try Endpoint.whoami.decode(response(whoami))
         }
-        let page = try Exchange("messages").altered(at: ["total"], to: NSNull())
+        let nulled = try Exchange("passkeys").altered(at: ["passkeys", 0, "label"], to: NSNull())
         #expect(throws: SailError.undecodable(Undecodable(
-            route: "GET /v1/rooms/harbor-design/messages", field: "total", reason: "it is null"
-        ))) { try Endpoint.messages(room: "harbor-design").decode(response(page)) }
+            route: "GET /v1/passkeys", field: "passkeys[0].label", reason: "it is null"
+        ))) { try Endpoint.passkeys.decode(response(nulled)) }
     }
 
     @Test func anAnswerThatIsNotJSONIsUndecodableAsAWhole() {
@@ -798,20 +409,20 @@ func answer<Response>(
     }
 
     @Test func aRefusalThatNamesNoFieldErrorsKeepsItsWords() throws {
-        let bare = try Exchange("refusal-room-not-found").altered(at: ["error", "field_errors"], to: nil)
-        #expect(throws: SailError.refused(Refusal(code: .known(.roomNotFound), message: "Room 'nowhere' was not found."))) {
-            try Endpoint.room("nowhere").decode(response(bare))
+        let bare = try Exchange("refusal-not-found-login").altered(at: ["error", "field_errors"], to: nil)
+        #expect(throws: SailError.refused(Refusal(code: .known(.notFound), message: "No Claude Code login named 'work' is stored."))) {
+            try Endpoint.useLogin(harness: "claude-code", name: "work").decode(response(bare))
         }
     }
 
     @Test func aRefusalKeepsItsCodeMessageAndFix() async throws {
-        let (result, _) = try await answer("refusal-read-only-credential") { client in
-            try await client.send(.post(MessagePost(body: "hello"), room: "harbor-design"))
+        let (result, _) = try await answer("refusal-conflict-passkey-last") { client in
+            try await client.send(.removePasskey("Z29sZGVuIGNyZWRlbnRpYWxfaWQgNg"))
         }
         #expect(throws: SailError.refused(Refusal(
-            code: .known(.readOnlyCredential),
-            message: "Your credential is read-only and cannot post in rooms.",
-            action: "Ask an admin for a member or admin credential.",
+            code: .known(.conflict),
+            message: "This is your only passkey, so removing it would leave you no way to sign in.",
+            action: "Enroll another passkey with a ticket from your admin, then remove this one.",
             remedy: []
         ))) { try result.get() }
     }
@@ -859,8 +470,8 @@ func answer<Response>(
     }
 
     @Test func aTransportThatCannotReachTheServerSaysSo() async throws {
-        let (result, _) = try await answer("whoami") { client in try await client.send(.room("harbor-design")) }
-        #expect(throws: SailError.unreachable("no golden answers GET /v1/rooms/harbor-design")) { try result.get() }
+        let (result, _) = try await answer("whoami") { client in try await client.send(.passkeys) }
+        #expect(throws: SailError.unreachable("no golden answers GET /v1/passkeys")) { try result.get() }
     }
 
     @Test func aFailedAnswerWithNoRefusalKeepsItsStatus() throws {
@@ -873,28 +484,12 @@ func answer<Response>(
 /// Refusals the server writes for routes this client does not call yet; each still decodes.
 let refusalsOfRoutesNotYetCalled: Set<String> = [
     "refusal-out-of-scope", "refusal-project-not-created", "refusal-run-on-other-node",
-    "refusal-template-admin-only", "refusal-template-read-only", "refusal-template-node",
-    "refusal-template-2d-login-not-stored", "refusal-template-2d-no-resources",
-    "refusal-template-2d-runner-not-ready", "refusal-project-name-taken",
-    "refusal-project-name-invalid", "refusal-project-repos-same-path",
-    "refusal-project-section-repos-same-path",
-    "refusal-chat-client-id-invalid", "refusal-chat-client-id-taken",
 ]
 
 /// The answers of routes this client does not call yet, recorded for the apps that will.
 let answersOfRoutesNotYetCalled: Set<String> = [
     "spec-measures", "specs-measures",
-    "chat-message-sent-as", "chat-message-sent-again",
 ]
-
-/// The member the golden writer seats in the room.
-func expectSeated(_ member: RoomMember?, sourceLocation: SourceLocation = #_sourceLocation) {
-    #expect(member?.agent == "claude-code", sourceLocation: sourceLocation)
-    #expect(member?.agentName == "Claude Code", sourceLocation: sourceLocation)
-    #expect(member?.mode == .known(.readOnly), sourceLocation: sourceLocation)
-    #expect(member?.model == "opus", sourceLocation: sourceLocation)
-    #expect(member?.engagedAt.milliseconds == Goldens.pinnedMilliseconds, sourceLocation: sourceLocation)
-}
 
 /// That `decode` fails naming `route` and `field`, in whatever words the platform's decoder gives.
 func expectUndecodable(

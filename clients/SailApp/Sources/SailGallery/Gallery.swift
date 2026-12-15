@@ -56,7 +56,7 @@ struct Gallery {
         specimen.view.frame = NSRect(x: room, y: room, width: Double(size.width), height: Double(size.height))
         ground.addSubview(specimen.view)
         let window = GalleryWindow(contentRect: ground.frame, styleMask: [.borderless], backing: .buffered, defer: true)
-        window.appearance = NSAppearance(named: look.palette.isDark ? .darkAqua : .aqua)
+        window.appearance = NSAppearance(named: look.isDark ? .darkAqua : .aqua)
         window.contentView = ground
         ground.layoutSubtreeIfNeeded()
         if specimen.rightToLeft {

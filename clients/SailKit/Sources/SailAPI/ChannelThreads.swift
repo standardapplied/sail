@@ -295,9 +295,10 @@ private struct NewThread: Encodable {
     let title: String?
     let text: String
     let visibility: ChannelThread.Visibility?
+    let mentions: [String]?
 
     private enum CodingKeys: String, CodingKey {
-        case title, text, visibility
+        case title, text, visibility, mentions
         case clientID = "client_id"
     }
 }
@@ -319,15 +320,14 @@ extension Endpoint where Response == ChannelThread {
         Self(.get, Route.thread(id))
     }
 
-    /// A thread in `channel` that begins with `text`. Sent again with the same `clientID` and
-    /// body it answers the thread it made.
+    /// A thread in `channel` that begins with `text`, naming `mentions` as a post does (an agent the person may add joins it).
+    /// Sent again with the same `clientID` and body it answers the thread it made.
     public static func startThread(
-        channel id: String, clientID: ClientID, title: String? = nil, text: String, visibility: ChannelThread.Visibility? = nil
+        channel id: String, clientID: ClientID, title: String? = nil, text: String, visibility: ChannelThread.Visibility? = nil,
+        mentions: [String] = []
     ) throws(SailError) -> Self {
-        Self(
-            .post, Route.threads(channel: id),
-            body: try SailJSON.encode(NewThread(clientID: clientID, title: title, text: text, visibility: visibility))
-        )
+        let thread = NewThread(clientID: clientID, title: title, text: text, visibility: visibility, mentions: mentions.isEmpty ? nil : mentions)
+        return Self(.post, Route.threads(channel: id), body: try SailJSON.encode(thread))
     }
 
     /// The caller has read the thread up to message `seq`; the mark never moves back. Answers the

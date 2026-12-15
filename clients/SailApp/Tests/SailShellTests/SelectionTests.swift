@@ -111,7 +111,7 @@ import Testing
     static func check(_ name: String, _ look: Look, _ view: NSView, text: NSTextView, take: (NSWindow) -> Void) throws {
         let ground = Ground(look, holding: view)
         let window = Front(contentRect: ground.bounds, styleMask: [.titled], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: look.palette.isDark ? .darkAqua : .aqua)
+        window.appearance = NSAppearance(named: look.isDark ? .darkAqua : .aqua)
         window.contentView = ground
         window.orderFront(nil)
         defer { window.orderOut(nil) }
@@ -133,7 +133,7 @@ import Testing
                 let wanted = over(tint, try #require(bare[index].first))
                 let pixels = try selected(text, in: ground, scale: scale)
                 let off = pixels.filter { !$0.near(wanted) }
-                #expect(!pixels.isEmpty && off.isEmpty, "\(name) \(look.palette.isDark ? "dark" : "light") \(state) at \(scale)x: \(off.count) of \(pixels.count) pixels are not \(wanted): \(Array(Set(off).prefix(3)))")
+                #expect(!pixels.isEmpty && off.isEmpty, "\(name) \(look.isDark ? "dark" : "light") \(state) at \(scale)x: \(off.count) of \(pixels.count) pixels are not \(wanted): \(Array(Set(off).prefix(3)))")
             }
         }
     }
@@ -180,7 +180,7 @@ import Testing
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let passkey = SoftwarePasskey(file: folder.appending(path: "passkey.json"))
-        let shell = try ShellApp(fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in passkey }, defaults: ReattachTests.defaults())
+        let shell = try ShellApp(fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in passkey }, defaults: Support.defaults())
         shell.window.orderFront(nil)
         defer { shell.window.orderOut(nil) }
         let field = NSTextField(string: Self.words)

@@ -125,8 +125,7 @@ public final class TerminalRenderer {
 
     /// Draws `frame` into the drawable `next` gives (a layer's next one) and presents it, asking
     /// for it only once a buffer is free; `presented` is told the frame's number and when it
-    /// reached the display (zero when it was dropped; never on the iOS simulator, whose drawables
-    /// tell no one when they were presented), `completed` the number and whether its commands
+    /// reached the display (zero when it was dropped), `completed` the number and whether its commands
     /// completed without error.
     public func draw(
         _ frame: ScreenFrame, overlay: Overlay, from next: () -> (any CAMetalDrawable)?,
@@ -145,9 +144,7 @@ public final class TerminalRenderer {
             ledger.complete(number)
             completed(number, buffer.status == .completed)
         }
-        #if !targetEnvironment(simulator)
         drawable.addPresentedHandler { drawable in presented(number, drawable.presentedTime) }
-        #endif
         commandBuffer.present(drawable)
         commandBuffer.commit()
         return .drawn(number)

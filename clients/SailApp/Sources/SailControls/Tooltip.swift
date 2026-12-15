@@ -122,7 +122,6 @@ public final class TooltipChip: NSView {
         let box = bounds.insetBy(dx: Self.room, dy: Self.room), shape = NSBezierPath(roundedRect: box, xRadius: TooltipStyle.radius, yRadius: TooltipStyle.radius)
         NSColor(TooltipStyle.ground(look)).setFill()
         Look.Shadow.raised.fill(shape, look: look)
-        Draw.box(box, radius: TooltipStyle.radius, fill: nil, edge: TooltipStyle.edge(look))
         let words = words, said = wrapped, start = Double(box.minX) + TooltipStyle.horizontal
         let width = said.map { ceil(Double($0.width)) } ?? Double(words.size().width)
         if said == nil {

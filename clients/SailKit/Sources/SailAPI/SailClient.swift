@@ -50,3 +50,10 @@ public struct SailClient: Sendable {
         return request
     }
 }
+
+extension HTTPResponse {
+    /// The position the answer was read at, which every list and detail of a fed row carries.
+    public var position: String? {
+        headers.first { $0.key.lowercased() == "seq" }.map(\.value).flatMap { $0.isEmpty ? nil : $0 }
+    }
+}

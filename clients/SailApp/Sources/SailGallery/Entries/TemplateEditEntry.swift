@@ -10,7 +10,7 @@ import SailShell
 /// refused; Discard's question; and Take Over's.
 @MainActor
 extension GalleryEntry {
-    static let templateEdit = GalleryEntry(name: "template-edit", title: "Edit Template", columns: 2, specimens: templateEdits)
+    static let templateEdit = GalleryEntry(name: "template-edit", title: "Edit template", columns: 2, specimens: templateEdits)
 
     static let sessionWide = 944.0, sessionTall = 300.0
 
@@ -69,7 +69,7 @@ extension GalleryEntry {
                 Shows(since: "", save: .off, discard: .off, said: .init(TemplateWords.noLongerYours, body: TemplateWords.onlyAdmins, action: TemplateWords.showEnvironment)), terminal: false
             ),
             session("right to left", Shows(since: since), rightToLeft: true),
-            sheet("Save Template: empty, Save off", save()),
+            sheet("Save template: empty, Save off", save()),
             sheet("a note typed", save(), typed: note),
             sheet("over 200 characters: Save off", save(), typed: String(repeating: "Postgres 16 and the seed data, ", count: 7)),
             sheet("no letter or digit: Save off", save(), typed: "— · —"),
@@ -77,7 +77,7 @@ extension GalleryEntry {
             sheet("refused: the server’s sentence", save(), typed: note) { TemplateEdit.refuse($0, notEditor) },
             sheet("Discard: what is lost", discard(), keys: false),
             sheet("Discard: in flight", discard(), keys: false) { TemplateEdit.fly($0, TemplateWords.discarding) },
-            sheet("Take Over, for another admin", TemplateEdit.takeOver(from: "Grace", since: "14:02", look: look, titleFont: titleFont), keys: false),
+            sheet("Take over, for another admin", TemplateEdit.takeOver(from: "Grace", since: "14:02", look: look, titleFont: titleFont), keys: false),
             sheet("right to left, a note that breaks the rule", save(), typed: "— · —", rightToLeft: true),
         ]
     }

@@ -2,7 +2,8 @@ import AppKit
 import SailLook
 
 /// One thing the app is doing for the person, floating over the page in the floating box's drawing
-/// (``PopBox``): what is happening and, under it, how far, each whole on as many as
+/// turned over to ink (``PopBox``), its words and controls in the look turned over
+/// (``Look/turnedOver``): what is happening and, under it, how far, each whole on as many as
 /// `ToastMeasure.rows` rows, which the toast grows to hold, and only past them cut, at a word; at its
 /// trailing end at most one small action and, where it stays until it is closed, a close button;
 /// while the work is under way the progress line along its foot, inside its hairline, at the share
@@ -49,9 +50,9 @@ public final class Toast: NSView {
         didSet {
             guard look != oldValue else { return }
             box.look = look
-            action.look = look
-            close.look = look
-            progress?.look = look
+            action.look = look.turnedOver
+            close.look = look.turnedOver
+            progress?.look = look.turnedOver
             lines.said = said
         }
     }
@@ -81,9 +82,9 @@ public final class Toast: NSView {
     public init(_ says: Says, look: Look) {
         self.says = says
         self.look = look
-        box = PopBox(look: look)
-        action = SailButton("", kind: .secondary, size: .small, look: look, target: nil, action: nil)
-        close = SailButton(icon: .close, label: "Close", size: .row, look: look, target: nil, action: nil)
+        box = PopBox(look: look, inverse: true)
+        action = SailButton("", kind: .secondary, size: .small, look: look.turnedOver, target: nil, action: nil)
+        close = SailButton(icon: .close, label: "Close", size: .row, look: look.turnedOver, target: nil, action: nil)
         super.init(frame: .zero)
         wantsLayer = true
         action.target = self
@@ -129,7 +130,7 @@ public final class Toast: NSView {
     /// The progress line, while the work is under way.
     private func renewProgress() {
         progress?.removeFromSuperview()
-        progress = says.working ? ProgressLine(look: look) : nil
+        progress = says.working ? ProgressLine(look: look.turnedOver) : nil
         guard let progress else { return }
         progress.fraction = says.share
         progress.userInterfaceLayoutDirection = userInterfaceLayoutDirection
@@ -154,9 +155,10 @@ public final class Toast: NSView {
     /// aligned to the side reading starts from and keeps its own writing direction, so words of
     /// a left to right language read as written in a right to left layout.
     var said: [NSAttributedString] {
-        var set = [(says.words, TextSetting.interface(ToastMeasure.words), says.state == .failed ? Tint(look.error) : look.text)]
+        let ink = look.turnedOver
+        var set = [(says.words, TextSetting.interface(ToastMeasure.words), says.state == .failed ? Tint(ink.error) : ink.text)]
         for quiet in [says.detail, counted].compactMap(\.self) {
-            set.append((quiet, .interface(ToastMeasure.detail), look.textTertiary))
+            set.append((quiet, .interface(ToastMeasure.detail), ink.textTertiary))
         }
         return set.map { words, setting, ink in
             NSAttributedString(string: words, attributes: setting.attributes(ink, alignment: rightToLeft ? .right : .left))

@@ -31,12 +31,7 @@ package enum Route {
     package static let whoami = ["v1", "whoami"]
     package static let health = ["v1", "health"]
     package static let projects = ["v1", "projects"]
-    package static let rooms = ["v1", "rooms"]
-    package static let specs = ["v1", "specs"]
-    package static let eventStream = ["v1", "events", "stream"]
-    package static let changes = ["v1", "changes"]
     package static let terminalTickets = ["v1", "terminal", "tickets"]
-    package static let attention = ["v1", "attention"]
     package static let logins = ["v1", "logins"]
     package static let passkeys = ["v1", "passkeys"]
     package static let agents = ["v1", "agents"]
@@ -45,18 +40,6 @@ package enum Route {
     package static let loginStart = ["v1", "auth", "login", "start"]
     package static let loginFinish = ["v1", "auth", "login", "finish"]
     package static let ticketHeader = "X-Enrollment-Ticket"
-
-    package static func room(_ id: String) -> [String] {
-        rooms + [id]
-    }
-
-    package static func messages(room id: String) -> [String] {
-        room(id) + ["messages"]
-    }
-
-    package static func spec(_ id: String) -> [String] {
-        specs + [id]
-    }
 
     package static func workspaces(project: String) -> [String] {
         projects + [project, "workspaces"]

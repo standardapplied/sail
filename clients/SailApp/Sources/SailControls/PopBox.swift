@@ -2,8 +2,9 @@ import AppKit
 import SailLook
 
 /// The floating box's drawing, one for everything that floats over the page (a popover, a toast):
-/// the pop surface in the strong hairline and a panel's corners, what it holds (``inside``) cut to
-/// them, over the look's floating shadow, which reaches past its frame.
+/// the pop surface in the strong hairline, or turned over to ink (`inverse`, a toast's) with no
+/// line of its own, in a panel's corners, what it holds (``inside``) cut to them, over the look's
+/// floating shadow, which reaches past its frame.
 @MainActor
 package final class PopBox: NSView {
     /// What it holds, cut to its corners.
@@ -18,8 +19,12 @@ package final class PopBox: NSView {
         }
     }
 
-    package init(look: Look) {
+    /// Turned over to ink.
+    private let inverse: Bool
+
+    package init(look: Look, inverse: Bool = false) {
         self.look = look
+        self.inverse = inverse
         shade = ShadowView(.floating, look: look)
         shade.radius = Look.Corner.panel
         super.init(frame: .zero)
@@ -41,8 +46,8 @@ package final class PopBox: NSView {
     }
 
     private func paint() {
-        inside.layer?.borderColor = NSColor(look.separatorStrong).cgColor
-        inside.layer?.backgroundColor = NSColor(Tint(look.surfacePop)).cgColor
+        inside.layer?.borderColor = NSColor(inverse ? Tint(look.inverse) : look.separatorStrong).cgColor
+        inside.layer?.backgroundColor = NSColor(Tint(inverse ? look.inverse : look.surfacePop)).cgColor
     }
 
     /// Its ground, edge and corner, as painted.

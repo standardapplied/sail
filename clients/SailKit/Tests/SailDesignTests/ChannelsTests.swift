@@ -20,8 +20,7 @@ import Testing
         #expect(read.note == nil && unread.note == nil && ChannelRow(name: "new", pending: true, unconfirmed: true).note == "Not confirmed")
         #expect(read.status == nil && read.said == "app")
         #expect(unread.status == Status(.paused, said: "Agents paused") && unread.said == "acme, Agents paused", "its agents paused are its glyph, said on hover")
-        #expect(read.icon == nil && ChannelRow.sign == "#")
-        #expect(ChannelRow.thisMac(unread: true) == ChannelRow(name: "This Mac", place: .thisMac, unread: true) && ChannelRow.thisMac().icon == .laptop)
+        #expect(ChannelRow.sign == "#")
     }
 
     /// The members: the person first and said to be them, then the others by name; those who left
@@ -48,7 +47,7 @@ import Testing
     @Test func theConnectionSaysAWordOnlyWhileNotLive() {
         #expect(ChannelConnection.allCases.map(\.said) == [nil, "Reconnecting", "Signed out", "Update Sail"])
         #expect(ChannelConnection.allCases.map(\.working) == [false, true, false, false])
-        #expect(ChannelWords.newThread == "New Thread")
+        #expect(ChannelWords.newThread == "New thread")
     }
 
     /// The header's measures are the system's: the header bar's height, the threads' rows' insets,
@@ -92,7 +91,7 @@ import Testing
         #expect(AddPeopleFacts(people: people, filter: "bob").listed == [twin, bob] && AddPeopleFacts(people: people, filter: "q").listed.isEmpty)
         #expect(AddPeopleFacts(people: people, filter: "q").place == .said("No one matches.") && AddPeopleFacts(people: .read([])).place == .said("Everyone is already here."))
         #expect(AddPeopleFacts(people: .reading).place == .reading && AddPeopleFacts(people: .reading).listed.isEmpty && !AddPeopleFacts(people: .reading, chosen: "1").adds)
-        #expect(AddPeopleFacts(people: .failed("gone", again: "Try Again")).place == .failed("gone", again: "Try Again"))
+        #expect(AddPeopleFacts(people: .failed("gone", again: "Try again")).place == .failed("gone", again: "Try again"))
         let none = AddPeopleFacts(people: people), chosen = AddPeopleFacts(people: people, chosen: "1")
         #expect(!none.adds && none.editable && none.error == nil && none.remedy == nil && none.help == nil)
         #expect(chosen.adds && chosen.editable && !AddPeopleFacts(people: people, filter: "zo", chosen: "1").adds, "one the filter hides is not added")
@@ -108,6 +107,6 @@ import Testing
         #expect(AddPeopleFacts(people: .read([]), stage: .unconfirmed).adds, "asked again though the person is listed no more")
         let closed = AddPeopleFacts(people: people, chosen: "1", stage: .unconfirmed, closed: "Signed out")
         #expect(!closed.adds && !closed.editable && closed.help == "Signed out")
-        #expect(ChannelWords.addPeople == "Add People" && ChannelWords.add == "Add" && ChannelWords.adding == "Adding" && ChannelWords.filter == "Filter")
+        #expect(ChannelWords.addPeople == "Add people" && ChannelWords.add == "Add" && ChannelWords.adding == "Adding" && ChannelWords.filter == "Filter")
     }
 }

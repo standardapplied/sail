@@ -47,7 +47,7 @@ extension Driver {
         }
         if let banner = sheet.refusal {
             facts.append("\(banner.tone == .warning ? "warning" : "refused") \(banner.said.string.components(separatedBy: "\n").first ?? "")")
-            if banner.action?.title == "Start Over" { facts.append("Start Over offered") }
+            if banner.action?.title == EnvironmentWords.startOver { facts.append("\(EnvironmentWords.startOver) offered") }
         }
         if let busy = sheet.save.busyWord { facts.append(busy) }
         return facts
@@ -126,6 +126,41 @@ extension Driver {
         if let refused = sheet.said.error { facts.append("refused \(refused)") }
         if let help = sheet.said.help { facts.append("help \(help)") }
         return facts
+    }
+    /// The field of REPOSITORIES or SIZE a step names: "url N" or "path N" (from 1), "cores", "memory" or "disk".
+    static func field(_ named: String, in rows: RepositoryRows) -> SailTextField? {
+        let parts = named.split(separator: " "), row = parts.count == 2 ? Int(parts[1]).map { $0 - 1 } : nil
+        switch (parts.first, row) {
+        case let ("url"?, row?): return rows.urls.indices.contains(row) ? rows.urls[row] : nil
+        case let ("path"?, row?): return rows.paths.indices.contains(row) ? rows.paths[row] : nil
+        default: return rows.custom.first { "\($0.part)" == named }?.field
+        }
+    }
+
+    /// What a click titled `title` lands on in a sheet's `content` holding `rows`: a button or link by its title, or a size by its
+    /// name; and the point in it.
+    static func target(_ title: String, in content: NSView, rows: RepositoryRows) -> (view: NSView, point: NSPoint)? {
+        if let button = views(in: content).compactMap({ $0 as? NSButton }).first(where: { $0.title == title && !$0.isHiddenOrHasHiddenAncestor }) {
+            return (view: button, point: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
+        }
+        guard let size = RepositoriesAndSize.Size(rawValue: title), let index = RepositoriesAndSize.Size.allCases.firstIndex(of: size) else { return nil }
+        let rect = rows.sizes.rects[index]
+        return (view: rows.sizes, point: NSPoint(x: rect.midX, y: rect.midY))
+    }
+
+    /// `text` typed into `field` of `sheet`, named `named`, as a person types it: the field clicked, what it held chosen, a key at a
+    /// time; whether it holds `text` within `seconds`.
+    func typeIn(_ text: String, into field: SailTextField, named: String, of sheet: NSWindow, seconds: Double) async -> (Bool, String) {
+        guard await click(field.field) else { return (false, "\(named) could not be clicked") }
+        let editing = await waitUntil(seconds) { (sheet.firstResponder as? NSTextView)?.delegate === field.field }
+        guard editing, let editor = sheet.firstResponder as? NSTextView else { return (false, "a click on \(named) gave it no keys") }
+        editor.selectAll(nil)
+        for character in text {
+            key(character)
+            await Task.yield()
+        }
+        let typed = await waitUntil(seconds) { field.field.stringValue == text }
+        return (typed, "\(named) holds '\(field.field.stringValue)'")
     }
 }
 

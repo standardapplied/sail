@@ -1,0 +1,20 @@
+{"opening": "o-landed-on-the-inbox", "steps": [
+  {"name": "h-another-copy-with-a-client-is-not-ended-and-what-holds-it-is-said", "otherHost": "kept"},
+  {"name": "h-the-other-copys-client-quits", "kill": "/other-build/sail session attach held"},
+  {"name": "h-its-host-has-seen-the-client-leave", "otherHost": "free"},
+  {"name": "h-the-host-holds-nothing-live", "otherHost": "ended"},
+  {"name": "o-the-inbox", "wireAnswers": {"route": "GET /v1/inbox?limit=50", "name": "inbox"}},
+  {"name": "o-address", "address": "http://127.0.0.1:7979"},
+  {"name": "o-continue", "clickButton": "Continue"},
+  {"name": "o-enroll", "exactly": ["Enroll this Mac", "127.0.0.1:7979"]},
+  {"name": "o-a-passkey", "passkey": "credential"},
+  {"name": "o-a-ticket", "typeTicket": "enr_golden0123456789abcdef"},
+  {"name": "o-create-passkey", "clickButton": "Create passkey"},
+  {"name": "o-signed-in", "pane": "Uday"},
+  {"name": "o-landed-on-the-inbox", "place": ["Inbox"]},
+  {"name": "h-a-terminal-asked-for-lists-this-macs-host-again", "press": "t", "modifiers": ["command"]},
+  {"name": "h-with-nothing-live-it-is-ended-without-a-word-and-this-builds-host-alone-serves", "otherHost": "replaced"},
+  {"name": "h-attached", "attached": true, "seconds": 30},
+  {"name": "h-it-works", "type": "echo p6-$((3+3))\r"},
+  {"name": "h-echoed", "line": "p6-6", "seconds": 20}
+]}

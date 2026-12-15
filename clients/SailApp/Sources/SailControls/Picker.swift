@@ -138,6 +138,12 @@ package final class Picker: NSObject {
         list.move(by)
     }
 
+    /// The row at `index` highlighted and in sight, as the keys of a field it lists for leave them; nil, none.
+    package func highlight(_ index: Int?) {
+        list.highlight(index)
+        list.reveal()
+    }
+
     /// Chooses the highlighted row; none highlighted, nothing.
     package func chooseHighlighted() {
         if let highlighted = list.highlighted { choose(highlighted) }
@@ -436,7 +442,7 @@ package final class PickerList: NSView {
         return y + Double(control.view.fittingSize.height) + Self.inset
     }
 
-    private func highlight(_ index: Int?) {
+    fileprivate func highlight(_ index: Int?) {
         highlighted = index
         for (at, row) in rows.enumerated() {
             row.highlighted = at == index

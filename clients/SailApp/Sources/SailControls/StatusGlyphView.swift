@@ -2,7 +2,7 @@ import AppKit
 import SailLook
 
 /// A state's glyph (``StatusGlyph``) at its 16 pt in the middle of its bounds, in the look's inks: the secondary for its lines, the
-/// separator for a turn's track, the accent where it needs the person, the error's where it failed, and its cut-outs letting what it
+/// separator for a turn's track, the full ink where it needs the person, the danger's where it failed, and its cut-outs letting what it
 /// stands on show through. Nothing while it is given no state. Drawn into whatever layer holds it, as a row's words are: a list's
 /// row is one layer, and a still glyph adds none.
 ///
@@ -181,7 +181,7 @@ extension Draw {
         switch ink {
         case .line: look.textSecondary
         case .track: look.separator
-        case .accent: Tint(look.accent)
+        case .strong: look.text
         case .error: Tint(look.error)
         case .cut: Tint(look.surface, alpha: 0)
         }

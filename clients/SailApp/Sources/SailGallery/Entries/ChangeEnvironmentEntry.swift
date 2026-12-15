@@ -56,7 +56,7 @@ extension GalleryEntry {
             sheet("saving: in flight, nothing in it acts", saving),
             sheet("refused: the Environment changed since it was read", stale),
             sheet("refused otherwise: the server’s words over the foot", other),
-            sheet("Set Up, for a channel not set up", setUp),
+            sheet("Set up, for a channel not set up", setUp),
             sheet("narrow: each folder under its address", ChangeEnvironment(read), width: 440),
             sheet("right to left, changed since it was read", stale, rightToLeft: true),
         ].compactMap(\.self)

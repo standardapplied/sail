@@ -255,7 +255,7 @@ public final class BoardView: NSView {
         case let .failed(error)?: (.cloudOff, BoardWords.failed, error.description, error.mayTryAgain)
         }
         state = words.map { said in
-            let again = said.again ? [SailButton("Try Again", kind: .secondary, look: look, target: self, action: #selector(tryAgain(_:)))] : []
+            let again = said.again ? [SailButton(SailAPI.Said.tryAgain, kind: .secondary, look: look, target: self, action: #selector(tryAgain(_:)))] : []
             let made = EmptyState(icon: said.icon, title: said.title, body: said.body, actions: again, look: look, titleFont: titleFont)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made)
@@ -271,7 +271,7 @@ public final class BoardView: NSView {
         warned = error
         banner?.removeFromSuperview()
         banner = error.map { error in
-            let again = error.mayTryAgain ? SailButton("Try Again", kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain(_:))) : nil
+            let again = error.mayTryAgain ? SailButton(SailAPI.Said.tryAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain(_:))) : nil
             let made = Banner(.error, title: BoardWords.readFailed, line: error.description, action: again, look: look)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made)

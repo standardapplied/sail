@@ -4,7 +4,7 @@ import SailChat
 import SailLook
 
 /// An agent's ask in its thread (`AskFacts`, drawn as `AskCardPaint` and `AskCardMeasure` say): the
-/// conversation's card shape on paper, its eyebrow saying who asks for whom and what for, on one
+/// conversation's card shape on the neutral well, its eyebrow saying who asks for whom and what for, on one
 /// line cut at its end and said whole on hover while it is; then what it asks: a permission's or a
 /// plan's words, which wrap whole and can be copied, or a question's questions, each its header
 /// and its words over its choices (``ChoiceRow``): one, several, or the person's own words, alone
@@ -327,7 +327,7 @@ public final class AskCard: NSView {
 
     override public func draw(_: NSRect) {
         let paint = AskCardPaint(facts.state, look: look)
-        Draw.box(bounds, radius: AskCardMeasure.radius, fill: Tint(look.surface), edge: paint.edge)
+        Draw.box(bounds, radius: AskCardMeasure.radius, fill: look.fillWell, edge: paint.edge)
         let eyebrow = fittedEyebrow, pad = AskCardMeasure.padding + Look.hairline, points = TextStyle.eyebrow.size
         let top = AskCardMeasure.head.top + (TextStyle.eyebrow.lineHeight - points) / 2
         let x = Double(reading(NSRect(x: pad, y: 0, width: Double(eyebrow.size().width), height: 0)).minX)

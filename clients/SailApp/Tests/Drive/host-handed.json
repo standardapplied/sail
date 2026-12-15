@@ -1,0 +1,20 @@
+{"opening": "o-landed-on-the-inbox", "steps": [
+  {"name": "d-another-copy-that-hands-over-is-not-asked-while-a-client-holds-it-and-what-holds-it-is-said", "otherHost": "kept"},
+  {"name": "d-the-other-copys-client-quits", "kill": "/other-build/sail session attach kept"},
+  {"name": "d-its-host-has-seen-the-client-leave", "otherHost": "free"},
+  {"name": "o-the-inbox", "wireAnswers": {"route": "GET /v1/inbox?limit=50", "name": "inbox"}},
+  {"name": "o-address", "address": "http://127.0.0.1:7979"},
+  {"name": "o-continue", "clickButton": "Continue"},
+  {"name": "o-enroll", "exactly": ["Enroll this Mac", "127.0.0.1:7979"]},
+  {"name": "o-a-passkey", "passkey": "credential"},
+  {"name": "o-a-ticket", "typeTicket": "enr_golden0123456789abcdef"},
+  {"name": "o-create-passkey", "clickButton": "Create passkey"},
+  {"name": "o-signed-in", "pane": "Uday"},
+  {"name": "o-landed-on-the-inbox", "place": ["Inbox"]},
+  {"name": "d-a-terminal-asked-for-lists-this-macs-host-again", "press": "t", "modifiers": ["command"]},
+  {"name": "d-with-no-client-it-is-handed-over-without-a-word-and-this-builds-copy-alone-serves", "otherHost": "handed"},
+  {"name": "d-its-live-session-crossed-with-it-and-its-bytes-replay", "otherHost": "carried"},
+  {"name": "d-attached", "attached": true, "seconds": 30},
+  {"name": "d-it-works", "type": "echo p8-$((4+4))\r"},
+  {"name": "d-echoed", "line": "p8-8", "seconds": 20}
+]}

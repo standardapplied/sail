@@ -288,7 +288,7 @@ extension ControlsTests {
         for (appearance, dark) in [(NSAppearance.Name.darkAqua, true), (.aqua, false)] {
             stage.window.appearance = NSAppearance(named: appearance)
             try stage.shown(clock)
-            #expect(stage.tooltip.chip.look.palette.isDark == dark, "\(appearance.rawValue): it drew in \(stage.tooltip.chip.look.palette)")
+            #expect(stage.tooltip.chip.look.isDark == dark, "\(appearance.rawValue): it drew in \(stage.tooltip.chip.look.palette)")
             try stage.leave()
             clock.now += Look.Timing.tooltipWarm
         }
@@ -427,21 +427,21 @@ extension ControlsTests {
         #expect(!stage.tooltip.isShown, "after a press the next tooltip showed at once")
     }
 
-    /// The card on the look's pop surface inside its hairline, nothing past its shadow, at 1x and
-    /// 2x in both looks; the room around it is its shadow's.
+    /// The card turned over to ink to its very edge, no line of its own, nothing past its shadow, at
+    /// 1x and 2x in both looks; the room around it is its shadow's.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
     func theCardIsItsStyle(_ name: (String, Look), _ scale: Double) throws {
         let look = name.1, canvas = NSColor(Tint(look.canvas))
         let chip = TooltipChip("Up One Level", hint: "⌘↑", look: look, mono: try ControlsTests.mono())
         let room = TooltipChip.room, card = chip.chip, middle = room + Double(card.height) / 2
         let ground = ControlsTests.swatch(canvas, [NSColor(TooltipStyle.ground(look))], scale: scale)
-        let edged = ControlsTests.swatch(canvas, [NSColor(TooltipStyle.ground(look)), NSColor(TooltipStyle.edge(look))], scale: scale)
+        let bare = ControlsTests.swatch(canvas, [], scale: scale)
         let inside = ControlsTests.colour(chip, on: canvas, at: NSPoint(x: room + 4, y: middle), scale: scale)
         let edge = ControlsTests.colour(chip, on: canvas, at: NSPoint(x: room + 0.25, y: middle), scale: scale)
         let past = ControlsTests.colour(chip, on: canvas, at: NSPoint(x: 0.5, y: 0.5), scale: scale)
-        #expect(ControlsTests.tells(inside, ground, from: edged), "\(name.0) \(scale)x: the card is \(inside)")
-        #expect(ControlsTests.tells(edge, edged, from: ground), "\(name.0) \(scale)x: the edge is \(edge)")
-        #expect(past.near(ControlsTests.swatch(canvas, [], scale: scale)), "\(name.0) \(scale)x: \(past) past the shadow's room")
+        #expect(ControlsTests.tells(inside, ground, from: bare), "\(name.0) \(scale)x: the card is \(inside)")
+        #expect(ControlsTests.tells(edge, ground, from: bare), "\(name.0) \(scale)x: the card's edge is \(edge), not its ground: a line of its own")
+        #expect(past.near(bare), "\(name.0) \(scale)x: \(past) past the shadow's room")
     }
 
     /// The card's lower edge casts a shadow that shows on the look's canvas, the dark look's too,

@@ -21,7 +21,7 @@ extension GalleryEntry {
             _ label: String, name: String = "app", connection: ChannelConnection = .live, chosen: ChannelPart = .environment, width: Double = headerThreeWide,
             rightToLeft: Bool = false, put: @escaping @MainActor (ChannelHeader) -> Void = { _ in }
         ) -> Specimen {
-            let header = ChannelHeader(name: name, members: everyone, connection: connection, parts: ChannelPart.allCases, chosen: chosen, look: look, mono: mono) {}
+            let header = ChannelHeader(name: name, members: everyone, connection: connection, parts: ChannelPart.allCases, chosen: chosen, look: look, mono: mono)
             let size = NSSize(width: width, height: ChannelHeaderMeasure.height)
             header.frame = NSRect(origin: .zero, size: size)
             return Specimen(label: label, view: header, size: size, rightToLeft: rightToLeft) { _ in
@@ -40,7 +40,7 @@ extension GalleryEntry {
             bar("least (\(Int(least)) pt): a long name", name: longChannel, width: least),
             bar("least (\(Int(least)) pt): a long name, reconnecting", name: longChannel, connection: .reconnecting, width: least),
             bar("never laid this narrow (460 pt), to show what breaks: the name is gone and the members run into the switch", name: longChannel, width: 460),
-            bar("never laid this narrow (400 pt): New Thread lies over the switch", name: longChannel, width: 400),
+            bar("never laid this narrow (400 pt): New thread lies over the switch", name: longChannel, width: 400),
             bar("right to left, standard", name: longChannel, width: standard, rightToLeft: true),
             bar("right to left, least", name: longChannel, width: least, rightToLeft: true),
         ]

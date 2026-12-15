@@ -73,7 +73,7 @@ extension GalleryEntry {
         return [
             card("ready, for an admin: Edit", .ready),
             card("ready, for a member who may not edit", .ready, builds: false),
-            card("not read yet, a moment after Set Up", .unread),
+            card("not read yet, a moment after Set up", .unread),
             card("Edit asked: in flight", .ready, said: .init(asking: .edit)),
             card("opening: the server starts the template", .opening),
             card("Edit refused: the server’s words", .editing, said: .init(refused: TemplateRefused(.edit, someoneElse))),
@@ -85,14 +85,14 @@ extension GalleryEntry {
             card("missing, for a member who may not build", .missing, builds: false),
             card("building: the build card inside", .building),
             card("built: the build card says so until the page is left", .built),
-            card("build failed, for an admin: Build Again", .failed),
+            card("build failed, for an admin: Build again", .failed),
             card("build failed, for a member who may not build", .failed, builds: false),
             card("build failed with v5 still current", .failedCurrent),
             card("a build that could not begin", .unstarted),
-            card("editing, by you: Continue Editing", .editingByYou),
-            card("editing, by someone else, for an admin: Take Over", .editing),
+            card("editing, by you: Continue editing", .editingByYou),
+            card("editing, by someone else, for an admin: Take over", .editing),
             card("editing, by someone else, for a member", .editing, builds: false),
-            card("Take Over asked: in flight", .editing, said: .init(asking: .takeOver(from: EnvironmentSample.grace))),
+            card("Take over asked: in flight", .editing, said: .init(asking: .takeOver(from: EnvironmentSample.grace))),
             card("taking over: the server ends Grace’s session", .takingOver),
             card("left alone 2 hours, by you", .stoppedByYou),
             card("left alone 2 hours, by someone else, for an admin", .stopped),
@@ -122,19 +122,17 @@ extension GalleryEntry {
             let height = view.height(width: width - 2 * Look.hairline) + 2 * Look.hairline
             return Specimen(label: label, view: holder, size: NSSize(width: width, height: height), rightToLeft: rightToLeft)
         }
-        let project = TodayBuild(look: look), sample = EnvironmentSample()
+        let sample = EnvironmentSample()
         func template(_ state: EnvironmentSample.State, builds: Bool = true, said: EnvironmentSample.Said = .init()) -> BuildCardShows? {
             sample.template(state, builds: builds, said: said).build
         }
         let cards: [Specimen?] = [
-            card("a new project’s, building: Project saved, five groups", project.card(failed: false)),
             card("a channel’s template, building: the server’s seven groups, who, when, step n of 18", template(.building)),
-            card("a new project’s, failed at a step", project.card(failed: true)),
-            card("a channel’s template, failed at a step, for an admin: the server’s words, Build Again", template(.failed)),
+            card("a channel’s template, failed at a step, for an admin: the server’s words, Build again", template(.failed)),
             card("done: every group checked", template(.built)),
             card("failed, for a member who may not build", template(.failed, builds: false)),
-            card("Build Again in flight", template(.failed, said: .init(asking: .build))),
-            card("Build Again refused: the server’s words", template(.failed, said: .init(refused: TemplateRefused(.build, .refused(Refusal(code: .known(.conflict), message: "This channel's template is being edited: it is built once the edit is saved or discarded.")))))),
+            card("Build again in flight", template(.failed, said: .init(asking: .build))),
+            card("Build again refused: the server’s words", template(.failed, said: .init(refused: TemplateRefused(.build, .refused(Refusal(code: .known(.conflict), message: "This channel's template is being edited: it is built once the edit is saved or discarded.")))))),
             card("a build that could not begin", template(.unstarted)),
             card("building, at the least column", template(.building), width: headerThreeLeast - 2 * EnvironmentParts.sides),
             card("failed, right to left", template(.failed), rightToLeft: true),
@@ -265,28 +263,5 @@ struct EnvironmentSample {
     ) -> EnvironmentShows {
         let environment = environment(state, repositories: repositories, computer: computer, changes: changes, builds: builds)
         return .shown(EnvironmentFacts(environment, built: told(state).built, changes: changes, saying: saying(environment)))
-    }
-}
-
-/// Today's card, as a new project's page draws it from the server's template answer: the kit's own groups.
-@MainActor
-struct TodayBuild {
-    let look: Look
-
-    func card(failed: Bool) -> BuildCardShows? {
-        let started = Date().addingTimeInterval(failed ? -190 : -258), stamp = ISO8601DateFormatter()
-        let build = failed
-            ? #""by":"dana","started_at":"\#(stamp.string(from: started))","ended_at":"\#(stamp.string(from: Date()))","step":11,"steps":18,"joined":false,"kept":0,"outcome":"failed","reason":"github.com did not give app’s repo billing to the token stored for it: the token may not read the repo, or the repo may not exist.","remedy":[{"text":"Store a token for github.com that reads it, then try again: "},{"run":"sail","verb":"git login","args":["github.com"]},{"text":"."}]"#
-            : #""by":"dana","started_at":"\#(stamp.string(from: started))","step":11,"steps":18,"joined":false,"kept":0"#
-        let names = EnvironmentSample.steps.map { "\"\($0)\"" }.joined(separator: ",")
-        let body = #"{"schema_version":1,"project":"app","state":"\#(failed ? "failed" : "building")","stale":false,"steps":18,"step_names":[\#(names)],"build":{\#(build)}}"#
-        let person = WorkspacesModel.Person(handle: "dana", admin: true, confirmed: true, controlPlane: "127.0.0.1", creates: true, builds: true)
-        guard let status = try? Endpoint.template(project: "app").decode(HTTPResponse(status: 200, body: Data(body.utf8))) else { return nil }
-        var model = WorkspacesModel(person: person, on: .mac)
-        _ = model.projectsListed(.success(ProjectList(projects: [ProjectSummary(name: "app", containerStatus: .known(.notCreated), template: status.state)], total: 1)))
-        model.listed(.success(WorkspaceList(project: "app", workspaces: [])), request: model.choose("app"), at: Date(timeIntervalSince1970: 0))
-        _ = model.templateRead("app", .success(status))
-        guard case let .shown(_, .project(page)) = model.screen, case let .build(card) = page.body else { return nil }
-        return BuildCardShows(card)
     }
 }

@@ -4,13 +4,12 @@ import SailDesign
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
-import SailWorkbench
 import Testing
 
 /// The window's band in a window never shown: where its controls stand at widths and right to left,
 /// what the place line says, the places the shell visits and Back and Forward walk through the
 /// paths a click takes, the sidebar toggle in each section, the Go menu and its keys, and what the
-/// jump field lists.
+/// jump field lists. Terminals are opened on a ``FakeRunnerDoor`` playing this Mac's host.
 @MainActor @Suite struct WindowBandTests {
     init() {
         ExitWatch.install()
@@ -19,12 +18,26 @@ import Testing
     static let side = Look.Size.controlSmall
 
     /// DESIGN.md's window: the band the title row, its first control 12 pt after the buttons, the
-    /// place line no narrower than 160 pt; the rail 72 pt with 36 pt tiles and a 16 pt count; the
-    /// sheet's corner a box's.
+    /// place line no narrower than 160 pt; the Company Rail 52 pt with its company's 30 pt tile, the 28 pt avatar and a 2 pt bar
+    /// beside the company shown; the side panel's navigation rows 30 pt.
     @Test func theWindowsMeasuresAreDesignsOwn() {
         #expect(ShellApp.titleRow == NSWindow.titleRow && WindowBand.gap == Look.Space.m && PlaceLine.least == 160 && PlaceLine.height == Look.Size.controlSmall)
-        #expect(Rail.width == 72 && Rail.tile == Look.Size.controlLarge && Rail.badge == Look.Space.l && Rail.points == 20)
-        #expect(ShellApp.sheetCorner == Look.Corner.panel && ShellApp.tabsIn - TabButton.foot == ShellApp.sheetCorner)
+        #expect(Rail.width == 52 && ShellMeasure.tile == 30 && ShellMeasure.avatar == 28 && ShellMeasure.indicator == 2 && ShellMeasure.navRow == 30)
+    }
+
+    /// The shell signed in on a host the door plays, its terminals listed and `count` opened by File ▸ New Terminal, each
+    /// attached: their sessions, in the order they are listed.
+    static func terminals(_ count: Int, at door: FakeRunnerDoor) async throws -> (ShellApp, [String]) {
+        let (shell, _, _) = try ChannelsViewTests.shell(host: TerminalsAtADoor.host(at: door))
+        shell.flow.show(AccountPaneTests.someone)
+        let terminals = shell.terminals
+        terminals.restore()
+        try #require(await Support.until(10) { terminals.listing == .listed }, "the host was never listed: \(terminals.listing)")
+        for _ in 0 ..< count {
+            shell.newTerminal(nil)
+        }
+        try #require(await Support.until(10) { terminals.panes.count == count && terminals.panes.values.allSatisfy(\.attachedOnce) }, "the terminals did not attach")
+        return (shell, terminals.model.terminals.map(\.session))
     }
 
     /// At the usual window the place line is as wide as reads well, centred over the content, Back
@@ -68,6 +81,59 @@ import Testing
         #expect(band.sidebar.tip != nil && band.back.tip != nil && band.forward.tip != nil && band.line.tip != nil, "an icon button has no tooltip")
     }
 
+    /// The section's controls stand at the band's trailing end, `gap` in from it and a cluster's gap apart, at every width and with
+    /// none to three of them; the place line ends a group's gap before the first, giving way to them before they give way to it, and
+    /// never meets Back.
+    @Test func theSectionsControlsStandAtTheEndAndThePlaceLineGivesWay() {
+        for count in 0 ... 3 {
+            for width in stride(from: 300.0, through: 1600, by: 25) {
+                let over = (width / 4) ... width
+                let laid = WindowBand.laid(width: width, leading: WindowBand.gap, over: over, button: Self.side, trailing: count), plain = WindowBand.laid(width: width, leading: WindowBand.gap, over: over, button: Self.side)
+                #expect(laid.trailing.count == count, "\(width) \(count)")
+                for (index, x) in laid.trailing.enumerated() {
+                    #expect(abs(x - (width - WindowBand.gap - Double(count - index) * Self.side - Double(count - 1 - index) * WindowBand.controlsGap)) < 0.01, "\(width) \(count): \(laid.trailing)")
+                }
+                if let first = laid.trailing.first {
+                    #expect(laid.line.upperBound <= first - WindowBand.lineGap + 0.01, "\(width) \(count): the line \(laid.line) meets the controls at \(first)")
+                } else {
+                    #expect(laid.line == plain.line && laid.back == plain.back, "\(width): with none it lays as before")
+                }
+                #expect(laid.back >= laid.sidebar + Self.side + WindowBand.gap - 0.01 || laid.line.upperBound - laid.line.lowerBound <= 0.01, "\(width) \(count): Back at \(laid.back) meets the toggle")
+                #expect(laid.line.upperBound - laid.line.lowerBound <= plain.line.upperBound - plain.line.lowerBound + 0.01, "\(width) \(count): the line grew")
+            }
+        }
+        let laid = WindowBand.laid(width: 1200, leading: WindowBand.gap, over: 300 ... 1200, button: Self.side, trailing: 3)
+        #expect(laid.trailing == [1096.0, 1128, 1160] && WindowBand.controlsGap == Look.Space.xs)
+    }
+
+    /// The controls a section sets are the band's, laid where ``WindowBand/laid`` says, those hidden left out, mirrored right to
+    /// left; set again, those no longer set leave it.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func theBandLaysTheSectionsControls(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let mono = try LabelFont(directory: LookTests.fonts)
+        let band = WindowBand(look: .light, mono: mono), actions = ThreadActions(look: .light, mono: mono)
+        actions.drawers = [.terminal, .files]
+        actions.task = ThreadTask(said: nil, offers: [.addToBoard])
+        band.userInterfaceLayoutDirection = direction
+        band.frame = NSRect(x: 0, y: 0, width: 900, height: ShellApp.titleRow)
+        band.trailing = actions.buttons
+        band.layoutSubtreeIfNeeded()
+        let laid = WindowBand.laid(width: 900, leading: WindowBand.gap, over: nil, button: Self.side, trailing: 3), rightToLeft = direction == .rightToLeft
+        for (button, x) in zip(actions.buttons, laid.trailing) {
+            let box = button.alignmentRect(forFrame: button.frame)
+            #expect(button.superview === band && abs((rightToLeft ? 900 - Double(box.maxX) : Double(box.minX)) - x) < 0.5 && abs(Double(box.midY) - ShellApp.titleRow / 2) < 0.5, "\(button.title) at \(box)")
+            #expect(button.userInterfaceLayoutDirection == direction && band.hitTest(NSPoint(x: box.midX, y: box.midY)) === button)
+        }
+        let line = band.line.frame
+        #expect(rightToLeft ? Double(line.minX) >= 900 - laid.trailing[0] + WindowBand.lineGap - 0.5 : Double(line.maxX) <= laid.trailing[0] - WindowBand.lineGap + 0.5, "the line \(line)")
+        let more = actions.more
+        actions.drawers = []
+        band.trailing = actions.buttons
+        #expect(actions.files.superview == nil && actions.terminal.superview == nil && more.superview === band)
+        band.trailing = []
+        #expect(more.superview == nil && band.subviews.allSatisfy { !($0 === more) })
+    }
+
     /// The place line says the place's parts, the last in full ink, a chevron between.
     @Test func thePlaceLineSaysThePartsTheLastStrong() throws {
         let line = PlaceLine(look: .light, mono: try LabelFont(directory: LookTests.fonts))
@@ -88,80 +154,79 @@ import Testing
         #expect(line.isAccessibilityElement() && line.tip == ShellWords.jump && line.accessibilityHelp() == ShellWords.jump)
     }
 
-    /// The rail's Inbox says its open items to VoiceOver as the sidebar's row does, and nothing while none is open.
-    @Test func theRailsInboxSaysItsCountToVoiceOver() throws {
-        let rail = Rail(look: .light, items: Rail.Item.shown(channels: true))
-        let inbox = try #require(rail.button(.inbox))
-        rail.inboxOpen = 3
-        #expect(inbox.accessibilityValue() as? String == InboxWords.open(3))
-        rail.inboxOpen = 0
-        #expect(inbox.accessibilityValue() as? String == nil)
+    /// The side panel's Inbox says its open items to VoiceOver, and nothing more while none is open.
+    @Test func theInboxRowSaysItsCountToVoiceOver() throws {
+        let sidebar = ChannelsSidebar(look: .light, mono: try LabelFont(directory: LookTests.fonts), defaults: Support.defaults())
+        func voice() -> String? {
+            sidebar.list.entries.lazy.compactMap { if case let .item(item) = $0, item.id == ChannelsSidebar.inbox { item.voice } else { nil } }.first
+        }
+        sidebar.show(.channels([]), inbox: 3, chosen: nil)
+        #expect(voice() == "\(InboxWords.inbox), \(InboxWords.open(3))")
+        sidebar.show(.channels([]), inbox: 0, chosen: nil)
+        #expect(voice() == InboxWords.inbox)
     }
 
-    /// Sections visited as the rail chooses them, settled, are the history; Back and Forward walk
-    /// them through the rail and the tab's own selection, the tab gone is passed; neither is offered
-    /// at its end; a sheet stops both.
-    @Test func backAndForwardWalkTheSectionsAndTheTabs() async throws {
-        let shell = try WorkbenchLookTests.shell(.light)
-        shell.flow.show(AccountPaneTests.someone)
-        let bench = shell.thisMac
-        let first = bench.model.newTab(session: "mac-api", place: .thisMac(folder: "/"))
-        let second = bench.model.newTab(session: "mac-notes", place: .thisMac(folder: "/"))
-        bench.apply()
-        let tabs = bench.model.tabs.map(\.id)
-        try #require(tabs.count == 2 && bench.model.selected == tabs[1], "\(first) \(second)")
-        shell.select(.sessions)
+    /// Places visited, settled, are the history: Terminals with each terminal chosen, then the Account; Back and Forward walk them
+    /// through the side panel and the terminal's own choice, a terminal closed is passed; neither is offered at its end.
+    @Test func backAndForwardWalkThePlacesAndTheTerminals() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let (shell, sessions) = try await Self.terminals(2, at: door)
+        shell.show(.terminals(sessions[1]))
         shell.settle()
-        bench.strip.onSelect(tabs[0])
+        shell.channels.sidebar.onTerminal(sessions[0], false)
         shell.settle()
-        shell.select(.account)
+        shell.show(.account)
         shell.settle()
-        #expect(shell.history.entries.suffix(3) == [.sessions(tabs[1]), .sessions(tabs[0]), .account], "\(shell.history.entries)")
+        #expect(shell.history.entries.suffix(3) == [.terminals(sessions[1]), .terminals(sessions[0]), .account], "\(shell.history.entries)")
         #expect(shell.band.back.isEnabled && !shell.band.forward.isEnabled)
         #expect(shell.band.line.parts == [Rail.Item.account.title])
         shell.goBack(nil)
         shell.settle()
-        #expect(shell.section == .sessions && bench.model.selected == tabs[0] && shell.band.line.parts == [Rail.Item.sessions.title, bench.model.title(of: tabs[0])])
+        let first = try #require(shell.terminals.rows.first { $0.session == sessions[0] }).title
+        #expect(shell.section == .work && shell.terminals.model.chosen == sessions[0] && shell.band.line.parts == [TerminalsWords.terminals, first])
         shell.goBack(nil)
         shell.settle()
-        #expect(bench.model.selected == tabs[1] && shell.band.forward.isEnabled)
-        #expect(shell.history.entries.suffix(3) == [.sessions(tabs[1]), .sessions(tabs[0]), .account], "walking pushed: \(shell.history.entries)")
-        _ = bench.model.closeTab(tabs[0])
-        bench.apply()
+        #expect(shell.terminals.model.chosen == sessions[1] && shell.band.forward.isEnabled)
+        #expect(shell.history.entries.suffix(3) == [.terminals(sessions[1]), .terminals(sessions[0]), .account], "walking pushed: \(shell.history.entries)")
+        TerminalsAtADoor.close(sessions[0], in: shell.terminals, window: shell.window)
+        try #require(await Support.until(10) { shell.terminals.model.terminals.map(\.session) == [sessions[1]] }, "the terminal never closed")
         shell.goForward(nil)
         shell.settle()
-        #expect(shell.section == .account, "Forward did not pass the tab closed: \(String(describing: shell.currentPlace))")
+        #expect(shell.section == .account, "Forward did not pass the terminal closed: \(String(describing: shell.currentPlace))")
         #expect(!shell.band.forward.isEnabled)
     }
 
-    /// A section visited with nothing chosen, then with something chosen there, is passed by Back:
-    /// showing it would show what is chosen, so Back would go nowhere.
-    @Test func aSectionWithNothingChosenIsPassedOnceSomethingIs() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
-        let bench = shell.thisMac
+    /// Terminals visited with none open, then with one open there, is passed by Back: showing it would show the one open, so Back
+    /// would go nowhere.
+    @Test func terminalsWithNoneOpenIsPassedOnceOneIs() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let (shell, _, _) = try ChannelsViewTests.shell(host: TerminalsAtADoor.host(at: door))
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.account)
+        shell.terminals.restore()
+        try #require(await Support.until(10) { shell.terminals.listing == .listed })
+        shell.show(.account)
         shell.settle()
-        shell.select(.sessions)
+        shell.showTerminals(nil)
         shell.settle()
-        #expect(shell.history.current == .sessions(nil))
-        _ = bench.model.newTab(session: "mac-api", place: .thisMac(folder: "/"))
-        bench.apply()
+        #expect(shell.history.current == .terminals(nil))
+        shell.newTerminal(nil)
+        let session = try #require(shell.terminals.model.chosen)
         shell.settle()
-        let tab = try #require(bench.model.tabs.first?.id)
-        #expect(shell.history.current == .sessions(tab) && shell.restorable(.sessions(nil)) == nil)
+        #expect(shell.history.current == .terminals(session) && shell.restorable(.terminals(nil)) == nil)
         shell.goBack(nil)
         shell.settle()
-        #expect(shell.section == .account, "Back stopped on Sessions with nothing chosen: \(String(describing: shell.currentPlace))")
+        #expect(shell.section == .account, "Back stopped on Terminals with none open: \(String(describing: shell.currentPlace))")
     }
 
     /// A check that finds the same person again keeps the places; signing out forgets them.
     @Test func theHistoryIsThePersonsAcrossChecks() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
+        let shell = try Support.shell(.light)
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.account)
+        shell.show(.account)
         shell.settle()
-        shell.select(.sessions)
+        shell.showTerminals(nil)
         shell.settle()
         let kept = shell.history.entries
         shell.flow.show(AccountPaneTests.someone)
@@ -171,58 +236,10 @@ import Testing
         #expect(!shell.history.entries.contains(.account), "signing out kept the places: \(shell.history.entries)")
     }
 
-    /// A double-click on what stands for the title bar does what System Settings says: zoom unless
-    /// it says to minimize or to do nothing, the older switch too.
-    @Test func aDoubleClickDoesWhatSystemSettingsSays() {
-        #expect(TitleBarClick.action(said: nil, minimizes: false) == .zoom && TitleBarClick.action(said: nil, minimizes: true) == .minimize)
-        for (said, wanted) in [("Maximize", TitleBarClick.Action.zoom), ("Fill", .zoom), ("Minimize", .minimize), ("None", .nothing)] {
-            #expect(TitleBarClick.action(said: said, minimizes: true) == wanted, "\(said)")
-        }
-    }
-
-    /// ⌘[ reaches what shows: Go ▸ Back by its key in Sessions selects the previous split, as Window's
-    /// item does; outside Sessions Window's Select Previous and Next Split are off and let their keys go
-    /// to Go ▸ Back and Forward, and select nothing, go nowhere. The band's Back in Sessions still goes
-    /// back.
-    @Test func theSquareBracketsReachWhatShowsWhicheverItemTookThem() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
-        shell.flow.show(AccountPaneTests.someone)
-        shell.byAKey = { true }
-        let bench = shell.thisMac
-        shell.select(.account)
-        shell.settle()
-        _ = bench.model.newTab(session: "mac-api", place: .thisMac(folder: "/"))
-        bench.setFrameSize(NSSize(width: 1000, height: 600))
-        bench.apply()
-        let split = bench.model.split(.sideBySide, session: "mac-2", place: .thisMac(folder: "/"), in: bench.room, minimum: CGSize(width: 100, height: 100), scale: 2)
-        let second = try #require(split)
-        bench.apply()
-        shell.select(.sessions)
-        shell.settle()
-        #expect(bench.model.focusedPane?.id == second)
-        shell.goBack(NSMenuItem())
-        #expect(bench.model.focusedPane?.id != second && shell.section == .sessions, "Back's key in Sessions left the splits alone or went back")
-        shell.goBack(shell.band.back)
-        shell.settle()
-        #expect(shell.section == .account, "the band's Back in Sessions did not go back")
-        shell.goForward(shell.band.forward)
-        shell.settle()
-        shell.select(.account)
-        shell.settle()
-        let previous = NSMenuItem(title: "", action: #selector(WorkbenchView.selectPreviousSplit(_:)), keyEquivalent: "[")
-        let next = NSMenuItem(title: "", action: #selector(WorkbenchView.selectNextSplit(_:)), keyEquivalent: "]")
-        #expect(!bench.validateMenuItem(previous) && previous.keyEquivalent.isEmpty && !bench.validateMenuItem(next) && next.keyEquivalent.isEmpty, "Window's splits keep ⌘[ or ⌘] outside Sessions")
-        bench.selectPreviousSplit(previous)
-        shell.settle()
-        #expect(shell.section == .account, "Window's Select Previous Split outside Sessions went back")
-        shell.select(.sessions)
-        #expect(bench.validateMenuItem(previous) && previous.keyEquivalent == "[" && bench.validateMenuItem(next) && next.keyEquivalent == "]", "in Sessions the splits lost their keys")
-    }
-
     /// The band moving into full screen, or out, while the jump field is open leaves the field
     /// first, the keys given back; a field the window will not give the keys to stays shut.
     @Test func theBandMovingLeavesTheJumpField() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
+        let shell = try Support.shell(.light)
         shell.placeTheBand()
         shell.jump(nil)
         try #require(shell.jumpField.isOpen && shell.band.line.editing, "⌘K opened no field in the band")
@@ -236,39 +253,40 @@ import Testing
     /// With nothing visited the jump field opens with no list, and still watches what leaves it, while it is open and only then:
     /// the window giving up the keys, and a press outside the line; ended, it holds the keys from no terminal.
     @Test func theJumpFieldWithNoListStillLeaves() async throws {
-        let shell = try WorkbenchLookTests.shell(.light)
+        let shell = try Support.shell(.light)
         shell.placeTheBand()
         let left = Notification.Name("jump-\(UUID().uuidString)")
         shell.jumpField.keysLeft = left
         shell.jump(nil)
         try #require(shell.jumpField.isOpen && !shell.jumpField.picker.isOpen, "⌘K opened no field, or a list with nothing visited")
-        #expect(shell.jumpField.watching && shell.thisMac.keysElsewhere())
+        #expect(shell.jumpField.watching && shell.terminals.keysElsewhere())
         NotificationCenter.default.post(name: left, object: shell.window)
-        #expect(await RunnerTabTests.until { !shell.jumpField.isOpen }, "the window gave up the keys and the field stayed open")
-        #expect(!shell.jumpField.watching && !shell.band.line.editing && !shell.thisMac.keysElsewhere())
+        #expect(await Support.until { !shell.jumpField.isOpen }, "the window gave up the keys and the field stayed open")
+        #expect(!shell.jumpField.watching && !shell.band.line.editing && !shell.terminals.keysElsewhere())
         shell.jump(nil)
         let outside = try #require(NSEvent.mouseEvent(
             with: .leftMouseDown, location: NSPoint(x: 5, y: 5), modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, eventNumber: 0,
             clickCount: 1, pressure: 1
         ))
         shell.jumpField.clickedAnywhere(outside)
-        #expect(await RunnerTabTests.until { !shell.jumpField.isOpen }, "a press outside the line left the field open")
-        #expect(!shell.jumpField.watching && !shell.thisMac.keysElsewhere())
+        #expect(await Support.until { !shell.jumpField.isOpen }, "a press outside the line left the field open")
+        #expect(!shell.jumpField.watching && !shell.terminals.keysElsewhere())
     }
 
     /// The window moving on while the jump field is open shuts it, so nothing is left editing and the terminals take the keys
-    /// again: another section from the rail, Account (⌘,), View ▸ Show Inbox (⇧⌘I), View ▸ Show Board (⌥⌘2), the sidebar toggle
-    /// (⌃⌘S), and signing out, from Channels or from Sessions, which signing out leaves shown.
-    @Test(arguments: ["sessions", "account", "inbox", "board", "sidebar", "signOut", "signOutInSessions"])
+    /// again: View ▸ Show Terminals (⇧⌘T), Account (⌘,), View ▸ Show Inbox (⇧⌘I) from Terminals, View ▸ Show Board (⌥⌘2), the
+    /// sidebar toggle (⌘\), Window ▸ Show Previous and Show Next Terminal, and signing out, from a channel's place or from
+    /// Terminals.
+    @Test(arguments: ["terminals", "account", "inbox", "board", "sidebar", "previous", "next", "signOut", "signOutInTerminals"])
     func theWindowMovingOnShutsTheJumpField(_ move: String) throws {
-        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(move == "signOutInSessions" ? .sessions : .channels)
+        if ["inbox", "signOutInTerminals"].contains(move) { shell.showTerminals(nil) } else { shell.showWork() }
         shell.placeTheBand()
         shell.jump(nil)
-        try #require(shell.jumpField.isOpen && shell.thisMac.keysElsewhere())
+        try #require(shell.jumpField.isOpen && shell.terminals.keysElsewhere())
         switch move {
-        case "sessions": shell.rail.onSelect(.sessions)
+        case "terminals": shell.showTerminals(nil)
         case "account": shell.showAccount(nil)
         case "inbox": shell.showInbox(nil)
         case "board":
@@ -276,15 +294,17 @@ import Testing
             board.tag = try #require(ChannelPart.allCases.firstIndex(of: .board))
             shell.showChannelPart(board)
         case "sidebar": shell.toggleSidebar(nil)
+        case "previous": shell.showPreviousTerminal(nil)
+        case "next": shell.showNextTerminal(nil)
         default: shell.flow.show(nil)
         }
-        #expect(!shell.jumpField.isOpen && !shell.band.line.editing && !shell.thisMac.keysElsewhere(), "\(move) left the jump field open")
+        #expect(!shell.jumpField.isOpen && !shell.band.line.editing && !shell.terminals.keysElsewhere(), "\(move) left the jump field open")
     }
 
     /// Into full screen and out twice: each time back, the band's controls stand where its place
     /// beside the window buttons puts them, laid again from where it now stands in the window.
     @Test func theBandsControlsFollowItInAndOutOfFullScreenTwice() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
+        let shell = try Support.shell(.light)
         let band = shell.band
         shell.placeTheBand()
         for round in 1 ... 2 {
@@ -303,52 +323,42 @@ import Testing
 
     /// Tab and Shift-Tab in the jump field move along its list, never the keys out of it.
     @Test func tabMovesAlongTheList() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
+        let shell = try Support.shell(.light)
         for command in [#selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:))] {
             #expect(shell.jumpField.control(shell.band.line.field, textView: NSTextView(), doCommandBy: command), "\(command) left the field")
         }
     }
 
-    /// The Inbox's count stands at its tile's top trailing corner, on the left right to left.
-    @Test func theInboxsCountMirrors() throws {
-        let rail = Rail(look: .light, items: Rail.Item.shown(channels: true))
-        rail.inboxOpen = 2
-        rail.frame = NSRect(x: 0, y: 0, width: Rail.width, height: 400)
-        rail.layoutSubtreeIfNeeded()
-        let ltr = try #require(rail.badgeBox)
-        rail.userInterfaceLayoutDirection = .rightToLeft
-        let rtl = try #require(rail.badgeBox)
-        #expect(ltr.midX > Rail.width / 2 && rtl.midX < Rail.width / 2 && abs((ltr.midX + rtl.midX) - Rail.width) < 0.5, "the count at \(ltr) and right to left \(rtl)")
-    }
-
-    /// Go ▸ Back and Forward hold ⌘[ and ⌘] but in Sessions, whose splits keep the keys, and are on
-    /// only where they lead somewhere; Jump to Place holds ⌘K.
-    @Test func theGoMenuHoldsItsKeysButInSessions() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
+    /// Go ▸ Back and Forward hold ⌘[ and ⌘] wherever the window is, on only where they lead somewhere; Jump to Place holds ⌘K,
+    /// and Go comes before Window.
+    @Test func theGoMenuHoldsItsKeys() throws {
+        let (shell, _, _) = try ChannelsViewTests.shell()
+        shell.flow.show(AccountPaneTests.someone)
         shell.shown = { _ in true }
         let menu = shell.menu()
         let go = try #require(menu.items.first { $0.title == ShellWords.go }?.submenu)
         let back = try #require(go.items.first { $0.title == ShellWords.back }), forward = try #require(go.items.first { $0.title == ShellWords.forward })
-        let jump = try #require(go.items.first { $0.title == ShellWords.jump })
+        let jump = try #require(go.items.first { $0.title == ShellWords.jumpItem })
         #expect(jump.keyEquivalent == "k" && jump.keyEquivalentModifierMask == .command && shell.validateMenuItem(jump))
         let titles = menu.items.map(\.title)
-        #expect(titles.firstIndex(of: ShellWords.go).map { $0 < (titles.firstIndex(of: "Window") ?? 0) } == true, "Go does not come before Window, whose splits share ⌘[")
-        shell.select(.workspaces)
+        #expect(titles.firstIndex(of: ShellWords.go).map { $0 < (titles.firstIndex(of: "Window") ?? 0) } == true, "Go does not come before Window")
+        shell.show(.account)
         shell.settle()
         #expect(!shell.validateMenuItem(back) && back.keyEquivalent == "[" && !shell.validateMenuItem(forward) && forward.keyEquivalent == "]")
-        shell.select(.sessions)
+        shell.showTerminals(nil)
         shell.settle()
-        let offForward = shell.validateMenuItem(forward)
-        #expect(shell.validateMenuItem(back) && back.keyEquivalent.isEmpty && !offForward && forward.keyEquivalent.isEmpty, "in Sessions Back keeps ⌘[")
-        #expect(shell.band.back.tooltip?.showsHint == false || shell.band.back.namesKey == false, "Back names ⌘[ in Sessions")
+        #expect(shell.validateMenuItem(back) && back.keyEquivalent == "[" && !shell.validateMenuItem(forward) && forward.keyEquivalent == "]", "in Terminals Back lost ⌘[")
+        shell.goBack(back)
+        shell.settle()
+        #expect(shell.section == .account && !shell.validateMenuItem(back) && shell.validateMenuItem(forward))
     }
 
-    /// The band's sidebar toggle is ⌃⌘S's: Channels hides its sidebar and shows it again, the threads
+    /// The band's sidebar toggle is ⌘\'s: Channels hides its sidebar and shows it again, the threads
     /// taking its room, the toggle saying what it will do; in the account it is off with why.
     @Test func theSidebarToggleHidesChannelsSidebarAndSaysWhatItWillDo() throws {
-        let (shell, _, _) = try ChannelsViewTests.shell(channels: true)
+        let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
-        shell.select(.channels)
+        shell.showWork()
         shell.settle()
         let view = shell.channels
         view.frame = NSRect(x: 0, y: 0, width: ChannelsViewTests.card, height: 600)
@@ -361,52 +371,48 @@ import Testing
         shell.toggleSidebar(nil)
         view.layoutSubtreeIfNeeded()
         #expect(!view.tucked && !view.sidebar.isHidden && view.threads.frame.minX == view.sidebar.frame.maxX)
-        shell.select(.account)
+        shell.show(.account)
         shell.settle()
         #expect(!shell.band.sidebar.isEnabled && shell.band.sidebar.why != nil, "the account's toggle is on, or mute")
     }
 
-    /// The jump field lists the tabs and channels the app holds, grouped by kind under their
-    /// eyebrows, each leading with its kind's icon; before anything is typed, the places visited
-    /// newest first; typed words matching nothing say so, and that searching all of Sail comes later.
-    @Test func theJumpFieldListsWhatTheAppHolds() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
-        let bench = shell.thisMac
-        _ = bench.model.newTab(session: "mac-api", place: .thisMac(folder: "/"))
-        bench.apply()
-        let tab = try #require(bench.model.tabs.first?.id)
-        let title = bench.model.title(of: tab)
+    /// The jump field lists the terminals and channels the app holds, grouped by kind under their eyebrows, each leading with its
+    /// kind's icon; before anything is typed, the places visited newest first; typed words matching nothing say so, and that
+    /// searching all of Sail comes later.
+    @Test func theJumpFieldListsWhatTheAppHolds() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let (shell, sessions) = try await Self.terminals(1, at: door)
+        let title = try #require(shell.terminals.rows.first).title
         let targets = shell.jumpTargets()
-        #expect(targets.contains(JumpTarget(.tab, title, place: .sessions(tab))), "the open tab is not listed: \(targets)")
+        #expect(targets.contains(JumpTarget(.terminal, title, context: TerminalsWords.terminals, place: .terminals(sessions[0]))), "the open terminal is not listed: \(targets)")
         let ranked = Jump.rank(targets, String(title.prefix(3)), age: { _ in nil })
         let items = JumpField.items(ranked, recent: false)
-        #expect(items.first?.head == ShellWords.tabs && items.first?.row.title == title && items.first?.row.lead == .icon(.terminal))
-        shell.select(.sessions)
+        #expect(items.first?.head == ShellWords.terminals && items.first?.row.title == title && items.first?.row.lead == .icon(.terminal))
         shell.settle()
-        shell.select(.workspaces)
+        shell.show(.account)
         shell.settle()
-        #expect(shell.recentTargets().map(\.place) == [.sessions(tab)], "\(shell.recentTargets())")
+        #expect(shell.recentTargets().map(\.place) == [.terminals(sessions[0])], "\(shell.recentTargets())")
         #expect(JumpField.items(shell.recentTargets(), recent: true).first?.head == ShellWords.recent)
         #expect(JumpField.nothing.title == ShellWords.nothingMatches && JumpField.nothing.about == ShellWords.searchLater && JumpField.nothing.dimmed)
     }
 
-    /// A jump through the field shows the place by its click's path and settles there as a visit.
-    @Test func aJumpShowsThePlaceAndIsAVisit() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
-        let bench = shell.thisMac
-        _ = bench.model.newTab(session: "mac-api", place: .thisMac(folder: "/"))
-        _ = bench.model.newTab(session: "mac-notes", place: .thisMac(folder: "/"))
-        bench.apply()
-        let tabs = bench.model.tabs.map(\.id)
-        shell.select(.workspaces)
+    /// A jump through the field shows the place by its click's path and settles there as a visit; a terminal closed since it was
+    /// listed is said gone.
+    @Test func aJumpShowsThePlaceAndIsAVisit() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let (shell, sessions) = try await Self.terminals(2, at: door)
+        let titles = shell.terminals.rows.map(\.title)
+        shell.show(.account)
         shell.settle()
-        shell.jumpField.onGo(JumpTarget(.tab, bench.model.title(of: tabs[0]), place: .sessions(tabs[0])))
+        shell.jumpField.onGo(JumpTarget(.terminal, titles[0], context: TerminalsWords.terminals, place: .terminals(sessions[0])))
         shell.settle()
-        #expect(shell.section == .sessions && bench.model.selected == tabs[0] && shell.history.current == .sessions(tabs[0]))
-        let closed = JumpTarget(.tab, bench.model.title(of: tabs[1]), place: .sessions(tabs[1]))
-        _ = bench.model.closeTab(tabs[1])
-        bench.apply()
-        #expect(!shell.shows(closed), "a tab closed since it was listed would be jumped to")
+        #expect(shell.section == .work && shell.channels.terminalsChosen && shell.terminals.model.chosen == sessions[0] && shell.history.current == .terminals(sessions[0]))
+        let closed = JumpTarget(.terminal, titles[1], context: TerminalsWords.terminals, place: .terminals(sessions[1]))
+        TerminalsAtADoor.close(sessions[1], in: shell.terminals, window: shell.window)
+        try #require(await Support.until(10) { shell.terminals.model.terminals.map(\.session) == [sessions[0]] }, "the terminal never closed")
+        #expect(!shell.shows(closed), "a terminal closed since it was listed would be jumped to")
         let gone = JumpField.gone(closed.title)
         #expect(gone.title == ShellWords.gone(closed.title).title && gone.about == ShellWords.gone(closed.title).about && gone.dimmed, "the field says nothing of a place gone")
     }

@@ -1,6 +1,6 @@
 size 20x2
 cursor 6,0 block visible blinking
-colors fg #f6f1e9 bg #0a0e11 cursor #fc4926
+colors fg #f5f7ff bg #141416 cursor #f5f7ff
 row 0 |titled|
 event title("a title")
 event workingDirectory("file://host/tmp/work")

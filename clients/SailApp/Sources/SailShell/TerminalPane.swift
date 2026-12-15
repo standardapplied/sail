@@ -9,10 +9,10 @@ import SailTerminal
 import SailTerminalView
 import SailTerminalWire
 import SailVT
-import SailWorkbench
 
-/// One pane: one terminal view drawing one session, made and attached once (W2), on this Mac's host
-/// or in a workspace on the runner; only where the session goes and what the banner says differ.
+/// One pane: one terminal view drawing one session, made and attached once, on this Mac's host (a terminal of the Terminals
+/// place) or in a workspace on the runner (a thread's computer, a template's build); only where the session goes and what the
+/// banner says differ.
 /// The terminal takes the look's palette as the look changes, while it runs.
 @MainActor
 public final class TerminalPane: NSView {
@@ -29,33 +29,30 @@ public final class TerminalPane: NSView {
     /// Ghostty's close does; one slower says the pane is ending.
     public static let endingSaidAfter = Duration.seconds(Look.Timing.endingSaid)
 
-    public let id: PaneID
     public let name: String
     public let terminal: TerminalView
     public let host: LocalHost
     public let place: Place
-    /// The harness the pane's session runs, nil for a shell.
-    public let agent: AgentStart?
     public let opened = ContinuousClock.now
     public private(set) var session: TerminalSession?
     var onEvent: @MainActor (TerminalPane, SessionEvent) -> Void = { _, _ in }
     /// Asked to sign in again, its Sign In pressed where its sign-in lapsed.
     var onSignIn: @MainActor () -> Void = {}
-    /// Asked to close the pane, its session already over: Close on an ended or gone runner tab.
+    /// Asked to close the pane, its session already over: Close on an ended or gone runner terminal.
     var onClose: @MainActor (TerminalPane) -> Void = { _ in }
     /// Asked to open the ended session again, as Open Again says: by default a new session in the same place; a pane whose place may
     /// have changed under it asks its owner.
     var onOpenAgain: @MainActor (TerminalPane) -> Void = { $0.openAgain() }
-    /// Files dropped or pasted here are to be uploaded into its session: the tab's drops take them.
+    /// Files dropped or pasted here are to be uploaded into its session: its owner's drops take them.
     var onDrop: @MainActor (DropRequest) -> Void = { _ in }
-    /// A drop or a paste of files that is not sent, in words: the tab's strip says it.
+    /// A drop or a paste of files that is not sent, in words: its owner says it.
     var onRefused: @MainActor (String) -> Void = { _ in }
     /// How many items its session's drops folder was sent, so the next ones are numbered on.
     var taken = 0
     let dropEdge = DropEdge()
     /// How many times the session attached: more than once, it lost its connection and got it back.
     public private(set) var attaches = 0
-    /// Whether the session was ever attached: a tab refused before then holds none.
+    /// Whether the session was ever attached: a pane refused before then holds none.
     public var attachedOnce: Bool {
         attaches > 0
     }
@@ -68,10 +65,6 @@ public final class TerminalPane: NSView {
 
     var look: Look {
         didSet { paint() }
-    }
-
-    public internal(set) var isDimmed = false {
-        didSet { scrim.isHidden = !isDimmed }
     }
 
     private var start: Start
@@ -87,16 +80,6 @@ public final class TerminalPane: NSView {
     private var refusedSaid = false
     /// Says a refused key: the system's alert sound, as a Mac says a key that goes nowhere.
     package var beep: @MainActor () -> Void = { NSSound.beep() }
-    /// Whether the keyboard is with another client, so closing this tab only detaches it.
-    package var keyboardElsewhere: Bool {
-        keyboard.elsewhere != nil
-    }
-
-    /// Where the session of this tab, named `tab`, goes on while the keyboard is elsewhere: nil while
-    /// it is here or no one holds it.
-    package func stillRunning(_ tab: String) -> String? {
-        keyboard.stillRunning(tab)
-    }
     private let banner: Card
     /// The sentence ``tell(_:)`` last showed.
     private var told: String?
@@ -104,7 +87,6 @@ public final class TerminalPane: NSView {
     private var tellings = 0
     /// How a told sentence waits out its ten seconds: a test's to hold.
     var toldWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
-    private let scrim = Scrim()
     private let latency = NSTextField(labelWithString: "")
     private var latencyTimer: Timer?
 
@@ -113,10 +95,8 @@ public final class TerminalPane: NSView {
         mono: LabelFont? = nil, look: Look, reconnectWait: @escaping @Sendable (Duration) async throws -> Void = Door.wallClock
     ) throws(ShellError) {
         self.reconnectWait = reconnectWait
-        id = pane.id
         name = pane.session
         place = pane.place
-        agent = pane.agent
         self.start = start
         self.host = host
         self.person = person
@@ -160,18 +140,14 @@ public final class TerminalPane: NSView {
         let size = TerminalSize(columns: Int32(grid.columns), rows: Int32(grid.rows))
         let next = switch start {
         case .open:
-            TerminalSession(open: place.sessionCreate(session: name, size: size, agent: agent), door: door, screen: screen, wait: reconnectWait)
+            TerminalSession(open: place.sessionCreate(session: name, size: size), door: door, screen: screen, wait: reconnectWait)
         case .attach:
             TerminalSession(attach: name, write: true, door: door, screen: screen, wait: reconnectWait)
         case .resume:
             TerminalSession(attach: name, write: true, takes: false, door: door, screen: screen, wait: reconnectWait)
         }
         session = next
-        if let agent, start == .open, let label = place.label(titled: nil) {
-            banner.show(NewSessionWords.starting(agent, in: label), working: true)
-        } else {
-            banner.show(place.label(titled: nil).map(RunnerLine.connecting) ?? "Connecting to this Mac's terminal host", working: true)
-        }
+        banner.show(place.label(titled: nil).map(RunnerLine.connecting) ?? "Connecting to this Mac's terminals", working: true)
         terminal.onEvent = { [weak self] event in self?.handle(event) }
         terminal.recolour(look.palette)
         terminal.attach(next)
@@ -221,18 +197,18 @@ public final class TerminalPane: NSView {
         }
     }
 
-    /// The host did not confirm the end, said why: the tab stays, offering to end it again, or to
+    /// The host did not confirm the end, said why: the pane stays, offering to end it again, or to
     /// close it anyway, which leaves the session to run on.
     func showUnended(_ why: [String], endAgain: @escaping @MainActor () -> Void, closeAnyway: @escaping @MainActor () -> Void) {
         banner.show(
-            EndOutcome.mayStillRun(["This terminal"], why, onThisMac: !place.onRunner) + " Close Anyway leaves it there.", tone: .warning,
-            button: "End Again", handler: { MainActor.assumeIsolated { endAgain() } }, second: "Close Anyway",
+            EndOutcome.mayStillRun(["This terminal"], why, onThisMac: !place.onRunner) + " \(TerminalsWords.closeAnyway) leaves it there.", tone: .warning,
+            button: TerminalsWords.endAgain, handler: { MainActor.assumeIsolated { endAgain() } }, second: TerminalsWords.closeAnyway,
             secondHandler: { MainActor.assumeIsolated { closeAnyway() } }
         )
     }
 
     /// A new session in the same workspace, on a new ticket, the ended one's screen let go: Open
-    /// Again on a runner tab, and Open a New One on one that came back ended.
+    /// Again on a runner terminal, and Open a New One on one that came back ended.
     func openAgain() {
         session?.close()
         session = nil
@@ -297,16 +273,6 @@ public final class TerminalPane: NSView {
         (banner.shown, banner.offers)
     }
 
-    /// Whether the banner says something under way, its spinner in its mark's place.
-    package var statusWorking: Bool {
-        banner.working
-    }
-
-    /// Whether the banner's first button answers Return now.
-    package var statusReturns: Bool {
-        banner.returns
-    }
-
     /// Presses the banner's button titled `title`, as a click does; false when none is so titled.
     public func press(_ title: String) -> Bool {
         banner.press(title)
@@ -320,15 +286,15 @@ public final class TerminalPane: NSView {
         latency.isHidden ? nil : latency.stringValue
     }
 
-    /// Try Again on a parked pane, and at once on one that this Mac's host of another version
+    /// Try again on a parked pane, and at once on one that this Mac's host of another version
     /// refused: the host made to serve, saying what that did (another copy's terminals closing),
-    /// then the session reconnected, or opened again where it ended; what stops it is said, as this
-    /// Mac's workspace pages say it, with Try Again again.
+    /// then the session reconnected, or opened again where it ended; what stops it is said, with
+    /// Try again again.
     private func tryAgain() async {
         do {
             try await host.ensureServing { [weak self] sentence in await self?.say(sentence) }
         } catch {
-            return banner.show(Said.sentence("\(error)"), command: error.command, tone: .error, button: "Try Again") { [weak self] in
+            return banner.show(Said.sentence("\(error)"), command: error.command, tone: .error, button: Said.tryAgain) { [weak self] in
                 Task { await self?.tryAgain() }
             }
         }
@@ -371,11 +337,11 @@ public final class TerminalPane: NSView {
                 MainActor.assumeIsolated { self?.reconnect() }
             }
         case .phase(.reconnecting):
-            banner.show("Reconnecting to this Mac's terminal host", working: true)
+            banner.show("Reconnecting to this Mac's terminals", working: true)
         case let .phase(.parked(reason)) where place.onRunner:
             banner.show(Said.sentence(reason), tone: .warning, button: RunnerLine.reconnectNow) { [weak self] in MainActor.assumeIsolated { self?.reconnect() } }
         case let .phase(.parked(reason)):
-            banner.show(host.endedBy ?? Said.sentence("this Mac's terminal host does not answer: \(reason)"), tone: .warning, button: "Try Again") { [weak self] in
+            banner.show(host.endedBy ?? Said.sentence("this Mac's terminals do not answer: \(reason)"), tone: .warning, button: Said.tryAgain) { [weak self] in
                 Task { await self?.tryAgain() }
             }
         case let .phase(.ended(end)) where place.onRunner:
@@ -390,37 +356,25 @@ public final class TerminalPane: NSView {
         onEvent(self, event)
     }
 
-    /// How a runner tab's session ended, in the server's words, offering what can help: Open Again
+    /// How a runner terminal's session ended, in the server's words, offering what can help: Open Again
     /// only where a new ticket can succeed (it ended, the runner restarted, or it ended while Sail
     /// was away from the runner), Sign In where the sign-in lapsed, and nothing else.
     private func showEnded(_ end: SessionEnd) {
-        if agent?.signIn == true { return showSignInEnded(end) }
         let again: () -> Void = { [weak self] in MainActor.assumeIsolated { self.map { $0.onOpenAgain($0) } } }
         let signIn: () -> Void = { [weak self] in MainActor.assumeIsolated { self?.onSignIn() } }
         switch end {
         case .closed:
             return
         case .hostRestarted:
-            banner.show(RunnerLine.restarted, tone: .warning, button: "Open Again", handler: again)
+            banner.show(RunnerLine.restarted, tone: .warning, button: RunnerLine.openAgain, handler: again)
         case let .ended(reason):
-            banner.show(Said.sentence(reason), tone: .warning, button: "Open Again", handler: again)
+            banner.show(Said.sentence(reason), tone: .warning, button: RunnerLine.openAgain, handler: again)
         case let .ticketRefused(refusal) where refusal.code == .known(.notFound) && (start != .open || attachedOnce):
             Task { await showReturn(refused: end) }
-        case let .refused(refusal) where agent != nil:
-            banner.show(NewSessionWords.refused(refusal), tone: .warning, button: "Close", handler: { [weak self] in MainActor.assumeIsolated { self.map { $0.onClose($0) } } })
         case .signIn:
-            banner.show(end.said.joined(separator: " "), tone: .warning, button: "Sign In", handler: signIn)
+            banner.show(end.said.joined(separator: " "), tone: .warning, button: UserMenuContent.Item.signIn.rawValue, handler: signIn)
         default:
             banner.show(end.said.joined(separator: " "), tone: .warning)
-        }
-    }
-
-    /// How a harness's own sign-in ended, its sheet offering Try Again: an exit leaves the harness's
-    /// own words in the terminal; any other end is said, offering nothing more.
-    private func showSignInEnded(_ end: SessionEnd) {
-        switch end {
-        case .closed, .ended: return
-        default: banner.show(end.said.joined(separator: " "), tone: .warning)
         }
     }
 
@@ -439,15 +393,15 @@ public final class TerminalPane: NSView {
         }
         let close: () -> Void = { [weak self] in MainActor.assumeIsolated { self.map { $0.onClose($0) } } }
         guard let said = RunnerReturn.of(name, listing) else {
-            return banner.show(end.said.joined(separator: " "), tone: .warning, button: "Close", handler: close)
+            return banner.show(end.said.joined(separator: " "), tone: .warning, button: TerminalsWords.close, handler: close)
         }
         switch said.offer {
         case .openANewOne:
-            banner.show(said.said, tone: .warning, button: "Open a New One", handler: { [weak self] in MainActor.assumeIsolated { self.map { $0.onOpenAgain($0) } } }, second: "Close", secondHandler: close)
+            banner.show(said.said, tone: .warning, button: RunnerLine.openANewOne, handler: { [weak self] in MainActor.assumeIsolated { self.map { $0.onOpenAgain($0) } } }, second: TerminalsWords.close, secondHandler: close)
         case .tryAgain:
-            banner.show(said.said, tone: .warning, button: "Try Again", handler: { [weak self] in MainActor.assumeIsolated { self?.attachAgain() } }, second: "Close", secondHandler: close)
+            banner.show(said.said, tone: .warning, button: Said.tryAgain, handler: { [weak self] in MainActor.assumeIsolated { self?.attachAgain() } }, second: TerminalsWords.close, secondHandler: close)
         case .close:
-            banner.show(said.said, tone: .warning, button: "Close", handler: close)
+            banner.show(said.said, tone: .warning, button: TerminalsWords.close, handler: close)
         }
     }
 
@@ -504,17 +458,12 @@ public final class TerminalPane: NSView {
         terminal.frame = bounds
         terminal.autoresizingMask = [.width, .height]
         addSubview(terminal)
-        scrim.frame = bounds
-        scrim.autoresizingMask = [.width, .height]
-        scrim.wantsLayer = true
-        scrim.isHidden = true
-        addSubview(scrim)
         dropEdge.frame = bounds
         dropEdge.autoresizingMask = [.width, .height]
         dropEdge.isHidden = true
         addSubview(dropEdge)
         takeFiles()
-        banner.stand(in: self, .above, scrim, held: [
+        banner.stand(in: self, .below, dropEdge, held: [
             banner.centerXAnchor.constraint(equalTo: centerXAnchor),
             banner.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Look.Space.x3l),
             banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
@@ -536,10 +485,9 @@ public final class TerminalPane: NSView {
 
     private func paint() {
         layer?.backgroundColor = NSColor(look.palette.background).cgColor
-        scrim.layer?.backgroundColor = NSColor(Look.unfocused(look.palette.background)).cgColor
         terminal.recolour(look.palette)
         banner.look = look
-        dropEdge.accent = look.accent
+        dropEdge.ink = look.text
         if !latency.isHidden { inkLatency() }
     }
 
@@ -565,10 +513,19 @@ public final class TerminalPane: NSView {
     }
 }
 
-/// The terminal background at 30% over an unfocused pane; the pointer goes through it to the
-/// terminal, whose first click focuses it.
-final class Scrim: NSView {
-    override func hitTest(_: NSPoint) -> NSView? {
-        nil
+/// What a pane is given to show: its session's name and where it lives.
+public struct Pane: Equatable, Sendable {
+    public let session: String
+    public let place: Place
+
+    /// A terminal of session `session` in workspace `place`: a thread's one terminal, a template's build.
+    public static func alone(session: String, in place: Place) -> Pane {
+        precondition(place.onRunner, "a thread's or a template's terminal is in a workspace")
+        return Pane(session: session, place: place)
+    }
+
+    /// A terminal of this Mac's, of session `session`, opened in `folder`: a terminal of the Terminals place.
+    public static func local(session: String, in folder: String) -> Pane {
+        Pane(session: session, place: .thisMac(folder: folder))
     }
 }

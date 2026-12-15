@@ -39,7 +39,7 @@ extension GalleryEntry {
         func rows(_ label: String, _ facts: [MessageFacts], pose: Pose = Pose(), put: @escaping @MainActor ([MessageRow]) -> Void = { _ in }) -> Specimen {
             conversation(label, facts, look: look, mono: mono, pose: pose, put: put)
         }
-        let failed = MessageFacts.mine(text: "Can you rerun it on the staging box?", sending: .failed("Not sent: the connection dropped."))
+        let failed = MessageFacts.mine(by: "Ada", at: "10:45", text: "Can you rerun it on the staging box?", sending: .failed("Not sent: the connection dropped."), grouped: false)
         let narrow = Pose(width: columnNarrow), mirrored = Pose(rightToLeft: true)
         return [
             rows("a person's message", [.said(by: grace, at: "10:42", text: "The upload test failed again on main. Can someone look?", grouped: false)]),
@@ -49,11 +49,11 @@ extension GalleryEntry {
                 .said(by: grace, at: "10:42", text: "Third time this week.", grouped: true),
                 .said(by: claude, at: "10:44", text: "Looking at it now.", grouped: false),
             ]),
-            rows("mine, sent", [.mine(text: "Can you rerun it on the staging box?", sending: .sent)]),
-            rows("mine, pending", [.mine(text: "Can you rerun it on the staging box?", sending: .pending)]),
-            rows("mine, not confirmed", [.mine(text: "Can you rerun it on the staging box?", sending: .unconfirmed)]),
+            rows("mine, sent", [.mine(by: "Ada", at: "10:45", text: "Can you rerun it on the staging box?", sending: .sent, grouped: false)]),
+            rows("mine, pending", [.mine(by: "Ada", at: "10:45", text: "Can you rerun it on the staging box?", sending: .pending, grouped: false)]),
+            rows("mine, not confirmed", [.mine(by: "Ada", at: "10:45", text: "Can you rerun it on the staging box?", sending: .unconfirmed, grouped: false)]),
             rows("mine, refused", [failed]),
-            rows("mine, refused, Try Again under the pointer", [failed]) { $0.first?.again.map { Hover.put(over: $0, true) } },
+            rows("mine, refused, Try again under the pointer", [failed]) { $0.first?.again.map { Hover.put(over: $0, true) } },
             rows("a note", [.line("The turn was cut: Sail restarted.")]),
             rows("an answer", [.line("Ada allowed it.")]),
             rows("where the unread begins", [.said(by: grace, at: "10:42", text: "Read already.", grouped: false), .new, .said(by: claude, at: "10:44", text: "Not read yet.", grouped: false)]),
@@ -68,7 +68,7 @@ extension GalleryEntry {
             rows("its work, open", [.steps(steps)]),
             rows("a conversation", [
                 .said(by: grace, at: "10:42", text: "The upload test failed again on main.", grouped: false),
-                .mine(text: "@Claude can you look?", sending: .sent), .new,
+                .mine(by: "Ada", at: "10:45", text: "@Claude can you look?", sending: .sent, grouped: false), .new,
                 .steps(MessageFacts.Steps(count: 14, worked: 372)), .said(by: claude, at: "10:49", text: answer, grouped: false), .line("Ada allowed it."),
             ]),
             rows("overflow: unbroken words", [.said(by: MessageFacts.Author(names["maxi"] ?? ""), at: "10:42", text: "https://ci.example.com/standardapplied/sail/actions/runs/13371337/job/424242424242?check_suite_focus=true&logs=upload", grouped: false)]),
@@ -77,7 +77,7 @@ extension GalleryEntry {
             rows("narrow, refused", [failed], pose: narrow),
             rows("narrow, its work open", [.steps(steps)], pose: narrow),
             rows("narrow, where the unread begins", [.new], pose: narrow),
-            rows("right to left", [.said(by: grace, at: "10:42", text: "The upload test failed again on main.", grouped: false), .mine(text: "On it.", sending: .sent)], pose: mirrored),
+            rows("right to left", [.said(by: grace, at: "10:42", text: "The upload test failed again on main.", grouped: false), .mine(by: "Ada", at: "10:45", text: "On it.", sending: .sent, grouped: false)], pose: mirrored),
             rows("right to left, refused", [failed], pose: mirrored),
             rows("right to left, its work open", [.steps(steps)], pose: mirrored),
             rows("right to left, speaking and unread (an agent's Markdown stays left to right: a known gap)", [.new, .speaking(by: "Claude, for Ada", text: "Looking at it now.", grouped: false)], pose: mirrored),

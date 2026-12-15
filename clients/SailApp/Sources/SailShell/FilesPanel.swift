@@ -134,8 +134,6 @@ final class FilesPanel: NSView {
     var onDrop: @MainActor (DropRequest) -> Void = { _ in }
     /// Files of the workspace asked onto this Mac: the tab's drops download them.
     var onDownload: @MainActor ([FileName]) -> Void = { _ in }
-    /// Entries of a workspace on this Mac, by their paths here, asked to be shown in Finder.
-    var onShowInFinder: @MainActor ([String]) -> Void = { _ in }
     /// The pasteboard ⌘V reads.
     var pasteboard: @MainActor () -> NSPasteboard = { .general }
     /// Files asked into a folder whose listing is not here yet: taken once it is heard.
@@ -155,19 +153,6 @@ final class FilesPanel: NSView {
             project: project, workspace: workspace, place: .runner(project: project, name: workspace),
             source: { FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned()), sleep: reconnectWait) },
             tree: { FileTree(root: $0 ?? root, openedAt: $1) }, look: look, mono: mono, titleFont: titleFont, clock: clock
-        )
-    }
-
-    /// The files of `local`, a workspace of this Mac's, read and changed on this Mac's disk with
-    /// `home` the person's by its real path, by the same frames and rules as a runner's: from
-    /// `root` when one was opened as the root inside its folder, else from the folder, and never
-    /// above it: its source reads nothing outside the folder.
-    convenience init(local: LocalWorkspace, root: FileName? = nil, home: String, look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double = FilesPanel.monotonic) {
-        let folder = FileName(local.path)
-        self.init(
-            project: "", workspace: local.name, place: .local(local),
-            source: { LocalFiles(folder: local.path, named: local.name, home: home) },
-            tree: { FileTree(folder: folder, root: $0 ?? root, home: home, openedAt: $1) }, look: look, mono: mono, titleFont: titleFont, clock: clock
         )
     }
 
@@ -1038,7 +1023,7 @@ final class FilesLineView: NSView {
     init(look: Look) {
         self.look = look
         spinner = Spinner(look: look)
-        button = SailButton("Try Again", kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        button = SailButton(Said.tryAgain, kind: .quiet, size: .small, look: look, target: nil, action: nil)
         super.init(frame: .zero)
         button.target = self
         button.action = #selector(pressed(_:))
@@ -1065,7 +1050,7 @@ final class FilesLineView: NSView {
         spinner.isHidden = line?.mark != .working
         spinner.look = look
         let title = switch line?.action {
-        case .tryAgain: "Try Again"
+        case .tryAgain: Said.tryAgain
         case .start: starting ? "Starting" : "Start"
         case .openSettings: LocalWords.openSettings
         case nil: ""
@@ -1174,7 +1159,7 @@ extension FilesPanel {
     /// Row `path`'s actions, Open as Root first on a `folder`: told, not looked up, as every row
     /// drawn asks, and a lookup each would cost the rows of a 5,000-entry folder squared.
     private func rowActions(_ path: FileName, folder: Bool) -> [SailList.Action] {
-        let root = folder ? [SailList.Action("Open as Root", onRow: false) { [weak self] in self?.reroot(path) }] : []
+        let root = folder ? [SailList.Action("Open as root", onRow: false) { [weak self] in self?.reroot(path) }] : []
         return root + newActions(at: path, startsGroup: !root.isEmpty) + [
             SailList.Action("Rename", key: Self.renameKey, onRow: false, startsGroup: true) { [weak self] in self?.beginRename(path) },
             revealAction(from: path),
@@ -1189,31 +1174,27 @@ extension FilesPanel {
     /// Folder at the root, Reveal in Terminal, and Show in Finder for a workspace on this Mac.
     private func rootActions() -> [SailList.Action] {
         let root = tree.root
-        return newActions(at: nil, startsGroup: false) + [revealAction(from: root, startsGroup: true)] + (place.isLocal ? [download(from: root)] : [])
+        return newActions(at: nil, startsGroup: false) + [revealAction(from: root, startsGroup: true)]
     }
 
     /// New File and New Folder, made in row `path`'s folder, or at the root for none.
     private func newActions(at path: FileName?, startsGroup: Bool) -> [SailList.Action] {
         [
-            SailList.Action("New File", key: "n", modifiers: [.option, .command], onRow: false, startsGroup: startsGroup) { [weak self] in self?.beginNew(folder: false, at: path) },
-            SailList.Action("New Folder", key: "n", modifiers: [.shift, .command], onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },
+            SailList.Action("New file", key: "n", modifiers: [.option, .command], onRow: false, startsGroup: startsGroup) { [weak self] in self?.beginNew(folder: false, at: path) },
+            SailList.Action("New folder", key: "n", modifiers: [.shift, .command], onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },
         ]
     }
 
     /// Reveal in Terminal, on while the tab has a terminal to paste into.
     private func revealAction(from path: FileName, startsGroup: Bool = false) -> SailList.Action {
-        SailList.Action("Reveal in Terminal", onRow: false, startsGroup: startsGroup, enabled: { [weak self] in self?.pasteInTerminal() != nil }) { [weak self] in
+        SailList.Action("Reveal in terminal", onRow: false, startsGroup: startsGroup, enabled: { [weak self] in self?.pasteInTerminal() != nil }) { [weak self] in
             self?.reveal(from: path)
         }
     }
 
-    /// Download, a workspace's files brought to this Mac; for a workspace on this Mac, whose files
-    /// are here already, Show in Finder.
+    /// Download, a workspace's files brought to this Mac.
     private func download(from path: FileName) -> SailList.Action {
-        if case .local = place {
-            return SailList.Action(Self.showInFinder, onRow: false) { [weak self] in self?.bring(from: path) }
-        }
-        return SailList.Action(
+        SailList.Action(
             Self.download, key: "s", modifiers: [.shift, .command], onRow: false, named: { [weak self] in self?.downloadTitle(from: path) ?? Self.download },
             enabled: { [weak self] in self?.downloads(from: path) == true }
         ) { [weak self] in self?.bring(from: path) }
@@ -1221,11 +1202,11 @@ extension FilesPanel {
 
     static let download = "Download", showInFinder = "Show in Finder"
 
-    /// What bringing row `path` to this Mac is called now: with several entries acted on, how many.
-    func downloadTitle(from path: FileName) -> String {
-        if case .local = place { return Self.showInFinder }
+    /// What bringing row `path` to this Mac is called now: with several entries acted on, how many; `titled` in the menu bar's
+    /// title case.
+    func downloadTitle(from path: FileName, titled: Bool = false) -> String {
         let count = targets(from: path).count
-        return count > 1 ? "Download \(count.formatted()) Items" : Self.download
+        return count > 1 ? "Download \(count.formatted()) \(titled ? "Items" : "items")" : Self.download
     }
 
     /// Whether what row `path` acts on can be downloaded: files, every one.
@@ -1237,7 +1218,7 @@ extension FilesPanel {
     func bring(from path: FileName) {
         acts()
         refresh()
-        if case .local = place { onShowInFinder(targets(from: path).map(\.shown)) } else { onDownload(targets(from: path)) }
+        onDownload(targets(from: path))
     }
 
     /// The entries chosen now, by path, in the tree's order.
@@ -1572,8 +1553,8 @@ extension FilesPanel {
             return onDrop(request)
         }
         guard let window else { return }
-        let body = clashes.count == 1 ? "Keep Both adds it under a new name." : "Keep Both adds them under new names."
-        let sheet = Sheet(title: request.question(clashes), body: body, confirm: "Keep Both", cancel: "Stop", kind: .primary, look: look, titleFont: titleFont)
+        let body = clashes.count == 1 ? "Keep both adds it under a new name." : "Keep both adds them under new names."
+        let sheet = Sheet(title: request.question(clashes), body: body, confirm: "Keep both", cancel: "Stop", kind: .primary, look: look, titleFont: titleFont)
         question = sheet
         sheet.ask(on: window) { [weak self] keepBoth in
             self?.question = nil
@@ -1680,8 +1661,8 @@ extension FilesPanel: NSMenuItemValidation {
         case #selector(paste(_:)): return chosenPath != nil && takesFiles && !pasteboard().filePaths.isEmpty
         case #selector(downloadFiles(_:)):
             guard let chosenPath else { return false }
-            item.title = downloadTitle(from: chosenPath)
-            return place.isLocal || downloads(from: chosenPath)
+            item.title = downloadTitle(from: chosenPath, titled: true)
+            return downloads(from: chosenPath)
         default: return chosenPath != nil
         }
     }

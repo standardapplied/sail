@@ -173,25 +173,25 @@ final class Silent: Transport, Sendable {
         #expect(welcome.screen == .ticket && welcome.showsMark && welcome.title == "Enroll this Mac" && welcome.host == "sail.example.com")
         #expect(welcome.lede == "Your admin gives you a one-time ticket. Paste it here and Sail creates your passkey, kept in iCloud Keychain, then signs you in.")
         #expect(welcome.field == Welcome.Field(label: "Enrollment ticket", placeholder: "Paste the ticket", help: "A ticket lasts 15 minutes and enrolls one passkey.", secure: true))
-        #expect(welcome.primary == "Create Passkey" && welcome.other == Welcome.Other(before: "Already enrolled?", link: "Sign In with Passkey", after: nil))
+        #expect(welcome.primary == "Create passkey" && welcome.other == Welcome.Other(before: "Already enrolled?", link: "Sign in with passkey", after: nil))
     }
 
     @Test func creatingThenSigningInSayEachSheet() {
         var welcome = Welcome(plane: plane, person: nil, on: .mac)
         welcome.began(.creating)
-        #expect(welcome.busyWord == "Creating Passkey" && welcome.note == Welcome.Note(created: false, words: "Confirm with Touch ID to create your passkey."))
+        #expect(welcome.busyWord == "Creating passkey" && welcome.note == Welcome.Note(created: false, words: "Confirm with Touch ID to create your passkey."))
         welcome.began(.signingAfterEnrolling(handle: "mara"))
-        #expect(welcome.busyWord == "Signing In" && welcome.note == Welcome.Note(created: true, words: "Passkey created for @mara. Confirm once more to sign in."))
+        #expect(welcome.busyWord == "Signing in" && welcome.note == Welcome.Note(created: true, words: "Passkey created for @mara. Confirm once more to sign in."))
     }
 
     @Test func welcomeBackHasOnePrimaryAndNoMark() {
         let welcome = Welcome(plane: plane, person: RememberedSignIn(handle: "mara", name: "Mara Quill"), on: .mac)
         #expect(welcome.screen == .back && !welcome.showsMark && welcome.title == "Welcome back, Mara" && welcome.field == nil)
-        #expect(welcome.lede == "Sign in to sail.example.com with your passkey." && welcome.primary == "Sign In with Passkey")
-        #expect(welcome.other == Welcome.Other(before: "New on this Mac?", link: "Enroll with a Ticket", after: nil))
+        #expect(welcome.lede == "Sign in to sail.example.com with your passkey." && welcome.primary == "Sign in with passkey")
+        #expect(welcome.other == Welcome.Other(before: "New on this Mac?", link: "Enroll with a ticket", after: nil))
         var signing = welcome
         signing.began(.signingIn)
-        #expect(signing.busyWord == "Signing In" && signing.note == Welcome.Note(created: false, words: "Confirm with Touch ID."))
+        #expect(signing.busyWord == "Signing in" && signing.note == Welcome.Note(created: false, words: "Confirm with Touch ID."))
     }
 
     @Test func eachScreenLeadsToTheOtherSoAWrongGuessCostsOneClick() {

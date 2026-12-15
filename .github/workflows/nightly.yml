@@ -4,11 +4,6 @@ on:
   schedule:
     - cron: '0 8 * * *'
   workflow_dispatch:
-    inputs:
-      include-ios:
-        description: Also run the parked iOS lanes (SailKit on iOS and SailPhone on iOS)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -31,5 +26,4 @@ jobs:
     uses: ./.github/workflows/clients.yml
     with:
       full-drive: true
-      include-ios: ${{ inputs.include-ios || false }}
     secrets: inherit

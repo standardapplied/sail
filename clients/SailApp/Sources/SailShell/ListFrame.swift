@@ -20,12 +20,12 @@ final class ListFrame: NSView {
         }
     }
 
-    /// Below the column's foot (`WorkspacesView.yields`): the frame shrinks before the column runs
+    /// Below the column's foot (`defaultLow`): the frame shrinks before the column runs
     /// past the card.
-    static let givesWay = NSLayoutConstraint.Priority(WorkspacesView.yields.rawValue - 10)
+    static let givesWay = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.defaultLow.rawValue - 10)
 
     /// The corner of what the frame holds: the frame's, less its hairline.
-    static let inside = Look.Corner.panel - Look.hairline
+    static let inside = Look.Corner.box - Look.hairline
 
     let scroll: QuietScrollView?
     private var tallest: NSLayoutConstraint?
@@ -107,7 +107,7 @@ final class ListFrame: NSView {
     }
 
     override func draw(_: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.Corner.panel - 0.5, yRadius: Look.Corner.panel - 0.5)
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.Corner.box - 0.5, yRadius: Look.Corner.box - 0.5)
         NSColor(Tint(look.surface)).setFill()
         shape.fill()
         NSColor(look.separator).setStroke()

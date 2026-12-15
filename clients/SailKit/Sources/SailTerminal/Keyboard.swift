@@ -58,7 +58,7 @@ public struct Keyboard: Equatable, Sendable {
     }
 
     /// What the pane offers while it says the keyboard is elsewhere.
-    public static let take = "Take Keyboard"
+    public static let take = "Take keyboard"
     /// What Take Keyboard says with no connection to ask over.
     public static let notConnected = "This terminal is not connected, so the keyboard cannot be taken yet; it reconnects on its own."
 

@@ -12,6 +12,10 @@ import SailSession
 /// while older lines come in above it. What the agent says as it speaks changes only its own line (``speak(_:)``).
 @MainActor
 package final class ThreadConversation: NSView {
+    /// The room over its first line and under its last.
+    static let top = Look.Space.xl, bottom = Look.Space.s
+    /// How near its end the conversation counts as at it: a layout's rounding.
+    static let nearEnd = 2.0
     /// How many times its lines were drawn whole, its speaking line alone, and line views made.
     package struct Draws: Equatable {
         package var lines = 0, speaking = 0, made = 0
@@ -166,11 +170,11 @@ package final class ThreadConversation: NSView {
 
     /// Its top is in sight: scrolled there, or every line fits.
     private var atTop: Bool {
-        !lines.isEmpty && Double(scroll.contentView.bounds.minY) <= ConversationView.nearEnd
+        !lines.isEmpty && Double(scroll.contentView.bounds.minY) <= Self.nearEnd
     }
 
     private var atBottom: Bool {
-        Double(scroll.contentView.bounds.maxY) >= Double(document.frame.height) - ConversationView.nearEnd
+        Double(scroll.contentView.bounds.maxY) >= Double(document.frame.height) - Self.nearEnd
     }
 
     /// Whether the newest line is in sight, whole or in part.
@@ -208,12 +212,12 @@ package final class ThreadConversation: NSView {
             tops[line.key] = y
             y += height
         }
-        let content = ConversationView.top + y + ConversationView.bottom, viewport = Double(scroll.contentSize.height)
+        let content = Self.top + y + Self.bottom, viewport = Double(scroll.contentSize.height)
         lift = max(0, viewport - content)
         document.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: max(content, viewport))
         for line in lines {
             guard let view = views[line.key], let top = tops[line.key], let height = heights[line.key] else { continue }
-            view.frame = NSRect(x: column.start, y: lift + ConversationView.top + top, width: column.width, height: height)
+            view.frame = NSRect(x: column.start, y: lift + Self.top + top, width: column.width, height: height)
         }
         if pinned {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, Double(document.frame.height) - viewport)))

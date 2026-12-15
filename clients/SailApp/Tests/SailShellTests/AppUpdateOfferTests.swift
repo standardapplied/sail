@@ -7,11 +7,10 @@ import SailLook
 @testable import SailShell
 import Testing
 
-/// A release of Sail staged for the control plane's version is said by one toast over every tab,
-/// and over Workspaces and Account, which floats and stays until closed; its Restart quits as any
-/// quit does, and the quit puts the release in the app's place, opening it again only when Restart
-/// asked for the quit. The release is checked at launch, every six hours, when a runner's terminal
-/// attaches again, and when the person asks (Sail ▸ Check for Updates, beside About Sail).
+/// A release of Sail staged for the control plane's version is said by one toast over every place, the shell's news, which floats
+/// and stays until closed; its Restart quits as any quit does, and the quit puts the release in the app's place, opening it again
+/// only when Restart asked for the quit. The release is checked at launch, every six hours, and when the person asks (Sail ▸ Check
+/// for Updates, beside About Sail).
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(2))) struct AppUpdateOfferTests {
     static let said = "Sail 0.81.0 is ready · It opens next time Sail starts."
@@ -85,7 +84,7 @@ import Testing
     /// The words of the alert `shell` showed over its window, once it shows, and the sheet ended;
     /// nil with none.
     static func sheetSays(_ shell: ShellApp) async -> [String]? {
-        let shown = await RunnerTabTests.until { shell.window.attachedSheet != nil }
+        let shown = await Support.until { shell.window.attachedSheet != nil }
         guard shown, let alert = shell.told, let sheet = shell.window.attachedSheet, sheet === alert.window else { return nil }
         shell.window.endSheet(sheet)
         return [alert.messageText, alert.informativeText]
@@ -97,44 +96,75 @@ import Testing
             .flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any] }?[AppUpdate.releaseKey] as? String
     }
 
-    /// The toast floats over the selected tab's corner and moves nothing: the content stands where
-    /// it stood and only the stack's own views are laid out as it comes and goes. Its time never
-    /// runs out; a tab chosen again shows it still; Restart asks for the quit, and × closes it.
-    @Test func aReleaseStagedIsSaidOverTheTabsFloatsAndStaysUntilClosed() async throws {
-        let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
-        let (shell, bench, _) = try await FilesDropTests.bench(door, waits)
+    /// The kinds laid out since `before`.
+    static func laidOut(since before: [ObjectIdentifier: (kind: NSView.Type, passes: Int)]) -> Set<String> {
+        Set(LayoutPasses.ran.filter { $0.value.passes > (before[$0.key]?.passes ?? 0) }.map { "\($0.value.kind)" })
+    }
+
+    /// The stack's own views: all that is laid out as a toast comes, changes and goes.
+    static let toastsOwn: Set<String> = ["ToastStack", "Toast", "ShadowView", "ProgressLine", "SailButton"]
+
+    /// Where the place's content stands: the channels section and each of its views. What a toast never moves.
+    static func stands(_ shell: ShellApp) -> [NSRect] {
+        shell.window.contentView?.layoutSubtreeIfNeeded()
+        return [shell.channels.frame] + shell.channels.subviews.map(\.frame)
+    }
+
+    /// The toast floats over the place's bottom trailing corner, 16 pt in from both edges, and moves nothing: the content stands
+    /// where it stood and only the stack's own views are laid out as it comes and as it goes (what the sign-in before it lays out
+    /// meanwhile, its store answering and the band settling, is the sign-in's). Its time never runs out; Restart asks for
+    /// the quit, and × closes it.
+    @Test func aReleaseStagedIsSaidOverThePlaceFloatsAndStaysUntilClosed() async throws {
+        let shell = try Support.shell(.light), waits = HeldWaits()
+        shell.flow.show(AccountPaneTests.someone)
+        shell.news.clock = .waiting { await waits.sleep($0) }
         var restarts = 0
-        bench.onRestart = { restarts += 1 }
-        let stood = bench.contentStands, passes = LayoutPasses.ran
-        bench.updateReady = "0.81.0"
-        bench.window?.layoutIfNeeded()
-        #expect(bench.toastsSaid == [Self.said] && bench.contentStands == stood, "said \(bench.toastsSaid), the content at \(bench.contentStands), not \(stood)")
-        let tab = try #require(bench.model.selectedTab), view = try #require(bench.tabViews[tab.id])
-        #expect(FilesDropTests.inTheCorner(try FilesDropTests.corner(bench), of: view.frame))
-        let left = bench.toasts.onLeft
+        shell.terminateAgain = { restarts += 1 }
+        shell.window.layoutIfNeeded()
+        let stood = Self.stands(shell), passes = LayoutPasses.ran
+        shell.updateReady = "0.81.0"
+        shell.window.layoutIfNeeded()
+        let came = Self.laidOut(since: passes)
+        #expect(came.isSubset(of: Self.toastsOwn), "the toast coming laid out \(came.subtracting(Self.toastsOwn).sorted())")
+        #expect(Self.seen(shell) == [Self.said] && Self.stands(shell) == stood, "said \(Self.seen(shell)), the content at \(Self.stands(shell)), not \(stood)")
+        let toast = shell.channels.convert(try #require(shell.news.toasts.last).frame, from: shell.news), room = shell.channels.bounds
+        #expect(abs(Double(room.maxX - toast.maxX) - 16) < 0.01 && abs(Double(room.maxY - toast.maxY) - 16) < 0.01 && abs(Double(toast.width) - 340) < 0.01, "the toast at \(toast) in \(room)")
+        let left = shell.news.onLeft
         var timeUp: [Int] = []
-        bench.toasts.onLeft = { timeUp.append($0); left($0) }
+        shell.news.onLeft = { timeUp.append($0); left($0) }
         await waits.end(.seconds(Look.Timing.toastStays))
-        #expect(await RunnerTabTests.until { timeUp == [WorkbenchView.updateToast] }, "its time never ran out")
-        #expect(bench.toastsSaid == [Self.said], "the toast went when its time was up")
-        bench.showDrops()
-        #expect(bench.toastsSaid == [Self.said])
-        try FilesDropTests.press("Restart", in: bench)
-        #expect(restarts == 1 && bench.updateReady == "0.81.0")
-        try FilesDropTests.press("Close", in: bench)
-        bench.toasts.settle()
-        bench.window?.layoutIfNeeded()
-        #expect(bench.updateReady == nil && bench.toasts.items.isEmpty && bench.contentStands == stood && restarts == 1)
-        let laid = FilesDropTests.laidOut(since: passes)
-        #expect(laid.isSubset(of: FilesDropTests.toastsOwn), "the toast laid out \(laid.subtracting(FilesDropTests.toastsOwn).sorted())")
-        _ = shell
+        #expect(await Support.until { timeUp == [UpdateNews.toast] }, "its time never ran out")
+        #expect(Self.seen(shell) == [Self.said], "the toast went when its time was up")
+        try Self.press("Restart", on: shell)
+        #expect(restarts == 1 && shell.restarting && shell.updateReady == "0.81.0")
+        shell.window.layoutIfNeeded()
+        let closing = LayoutPasses.ran
+        try Self.press("Close", on: shell)
+        shell.news.settle()
+        shell.window.layoutIfNeeded()
+        let laid = Self.laidOut(since: closing)
+        #expect(shell.updateReady == nil && shell.news.items.isEmpty && Self.stands(shell) == stood && restarts == 1)
+        #expect(laid.isSubset(of: Self.toastsOwn), "the toast laid out \(laid.subtracting(Self.toastsOwn).sorted())")
+    }
+
+    /// That the app runs from a copy macOS made is said over whichever place shows, beside a release staged, until it is closed or
+    /// its time is up, never in the Terminals place where no one may be looking.
+    @Test func runningFromACopyIsSaidOverThePlace() throws {
+        let shell = try Support.shell(.light)
+        shell.translocated = true
+        shell.updateReady = "0.81.0"
+        #expect(shell.news.items.map(\.id) == [UpdateNews.copyToast, UpdateNews.toast] && shell.news.items.first?.says == UpdateNews.translocated)
+        #expect(UpdateNews.translocated.words == "Sail is running from a copy macOS made" && shell.terminals.bannerSays == nil)
+        shell.news.onLeft(UpdateNews.toast)
+        shell.news.onClose(UpdateNews.copyToast)
+        #expect(!shell.translocated && shell.updateReady == "0.81.0" && shell.news.items.map(\.id) == [UpdateNews.toast])
     }
 
     /// A check that reached the control plane stages its release and says it; one that did not
     /// reach it asks nothing. Any quit then puts the release in the app's place; only a quit that
     /// Restart asked for opens the app again.
     @Test(arguments: [false, true]) func theQuitPutsTheReleaseInPlaceAndOnlyRestartOpensItAgain(_ restart: Bool) async throws {
-        let shell = try WorkbenchLookTests.shell(.light), (installed, seams) = try Self.release()
+        let shell = try Support.shell(.light), (installed, seams) = try Self.release()
         var quits = 0, opened: [URL] = []
         shell.terminateAgain = { quits += 1 }
         shell.relaunch = { opened.append($0) }
@@ -144,9 +174,9 @@ import Testing
         #expect(updates.checking == nil, "a check that did not reach the control plane fetched")
         shell.flow.show(try Self.signedIn("0.81.0"))
         await updates.checking?.value
-        #expect(shell.thisMac.updateReady == "0.81.0" && updates.staged?.version == "0.81.0")
+        #expect(shell.updateReady == "0.81.0" && updates.staged?.version == "0.81.0")
         if restart {
-            try FilesDropTests.press("Restart", in: shell.thisMac)
+            try Self.press("Restart", on: shell)
             #expect(shell.restarting && quits == 1)
         }
         shell.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
@@ -156,22 +186,23 @@ import Testing
 
     /// Restart asks what any quit asks: Cancel on unsaved text keeps the app open and forgets the
     /// restart, so a later quit does not open it again; Discard quits, opening it again.
-    @Test(arguments: [FilePaneTests.QuitEnd.cancel, .discard]) func aRestartCancelledAtTheQuitQuestionIsForgotten(_ end: FilePaneTests.QuitEnd) async throws {
-        let (_, shell, _, _, pane) = try await FilePaneTests.opened(Array("one\n".utf8))
-        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+    @Test(arguments: [false, true]) func aRestartCancelledAtTheQuitQuestionIsForgotten(_ discard: Bool) async throws {
+        let (shell, _, _) = try ChannelsViewTests.shell()
+        shell.flow.show(AccountPaneTests.someone)
+        shell.showWork()
+        let (bench, _, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         var replies: [Bool] = [], again = 0
         shell.answerTerminate = { replies.append($0) }
         shell.terminateAgain = { again += 1 }
-        pane.editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
         shell.follow(nil)
-        shell.thisMac.onRestart()
+        try #require(pane.unsaved)
+        shell.restart()
         #expect(shell.restarting && again == 1)
         #expect(shell.applicationShouldTerminate(NSApp) == .terminateLater)
-        let window = try #require(pane.window)
-        #expect(await RunnerTabTests.until(5) { window.attachedSheet != nil }, "no question was asked")
-        window.endSheet(try #require(window.attachedSheet), returnCode: end == .cancel ? .alertThirdButtonReturn : .alertSecondButtonReturn)
-        #expect(await RunnerTabTests.until(5) { !replies.isEmpty })
-        #expect(shell.restarting == (end == .discard) && replies == [false] && again == (end == .discard ? 2 : 1))
+        #expect(await Support.until(5) { bench.window.attachedSheet != nil }, "no question was asked")
+        try ThreadFilesTests.answer(discard ? "Discard" : "Cancel", in: bench)
+        #expect(await Support.until(5) { !replies.isEmpty })
+        #expect(shell.restarting == discard && replies == [false] && again == (discard ? 2 : 1))
     }
 
     /// The Mac's own checks: the Security framework takes a bundle only as the requirement asks
@@ -194,27 +225,26 @@ import Testing
         await #expect(throws: (any Error).self) { try await AppUpdate.Seams.unpack(root.appending(path: "made/Sail.app/Contents/which"), into: root.appending(path: "into")) }
     }
 
-    /// Every launch opens on Workspaces, where the launch's check stages the release: the toast says
-    /// it there and on Account as over the tabs, one toast wherever the person is, and its Restart
-    /// and × work from there. (A relaunch said it only over the tabs, out of sight behind Workspaces.)
-    @Test func aReleaseTheLaunchStagesIsSaidOnWorkspacesWhereEveryLaunchOpens() async throws {
+    /// Every launch opens on the side panel's place, where the launch's check stages the release: the toast says it there, in
+    /// Terminals and on Account, one toast wherever the person is, and its Restart and × work from there.
+    @Test func aReleaseTheLaunchStagesIsSaidWhereEveryLaunchOpens() async throws {
         let (shell, updates, _) = try await Self.launched(at: "0.81.0")
         defer { shell.window.orderOut(nil) }
         var quits = 0
         shell.terminateAgain = { quits += 1 }
-        #expect(updates.staged?.version == "0.81.0" && shell.rail.selected == .workspaces)
-        #expect(Self.seen(shell) == [Self.said], "on Workspaces the person sees \(Self.seen(shell))")
-        shell.select(.sessions)
-        #expect(Self.seen(shell) == [Self.said] && shell.news.items.isEmpty, "in Sessions the person sees \(Self.seen(shell))")
-        shell.select(.account)
+        #expect(updates.staged?.version == "0.81.0" && shell.section == .work && shell.welcome.isHidden)
+        #expect(Self.seen(shell) == [Self.said], "where the launch landed the person sees \(Self.seen(shell))")
+        shell.show(.terminals(nil))
+        #expect(Self.seen(shell) == [Self.said] && shell.channels.terminalsChosen, "in Terminals the person sees \(Self.seen(shell))")
+        shell.show(.account)
         #expect(Self.seen(shell) == [Self.said], "on Account the person sees \(Self.seen(shell))")
         try Self.press("Restart", on: shell)
         #expect(shell.restarting && quits == 1)
         try Self.press("Close", on: shell)
         shell.news.settle()
-        #expect(Self.seen(shell).isEmpty && shell.thisMac.updateReady == nil)
-        shell.select(.sessions)
-        #expect(Self.seen(shell).isEmpty, "a toast closed on Account came back over the tabs")
+        #expect(Self.seen(shell).isEmpty && shell.updateReady == nil)
+        shell.show(.terminals(nil))
+        #expect(Self.seen(shell).isEmpty, "a toast closed on Account came back in Terminals")
     }
 
     /// While the app runs it checks again every six hours, a wait the test holds and ends: a
@@ -230,7 +260,7 @@ import Testing
         for round in 2 ... 3 {
             let before = shell.checking
             await waits.end(ShellApp.updateEvery)
-            try #require(await RunnerTabTests.until { shell.checking != before }, "nothing was asked \(round - 1) times six hours on")
+            try #require(await Support.until { shell.checking != before }, "nothing was asked \(round - 1) times six hours on")
             await shell.checking?.value
             await updates.checking?.value
             let asked = await desk.asked.filter { $0 == "GET /v1/whoami" }.count
@@ -238,46 +268,11 @@ import Testing
         }
     }
 
-    /// A runner's terminal that attaches again after its connection dropped, as when its server
-    /// restarted for an upgrade, tells the shell once; its first attach tells nothing. Told, the
-    /// shell asks who is signed in, and the release that answer names is staged and said.
-    @Test func aTerminalAttachedAgainAfterADropHasTheReleaseChecked() async throws {
-        let door = try FakeRunnerDoor(person: "uday")
-        door.hold("uday-dock-1")
-        let shell = try WorkbenchLookTests.shell(.light), bench = shell.thisMac, tickets = DoorTickets(door)
-        bench.signedIn = { ("uday", tickets) }
-        bench.terminalReconnectWait = { _ in }
-        bench.isHidden = false
-        var told = 0
-        bench.onReconnected = { told += 1 }
-        let id = bench.model.newTab(session: "uday-dock-1", place: .workspace(project: "harbor", name: "dock"))
-        bench.makeView(try #require(bench.model.panes[id]), start: .attach, points: 15)
-        bench.setFrameSize(NSSize(width: 1180, height: 600))
-        bench.apply()
-        let pane = try #require(bench.model.selectedTab.flatMap { bench.panes[$0.focused] })
-        try #require(await RunnerTabTests.until(10) { pane.attaches == 1 }, "the terminal never attached")
-        #expect(told == 0, "a first attach was taken for a reconnect")
-        door.cut("uday-dock-1")
-        try #require(await RunnerTabTests.until(10) { pane.attaches == 2 }, "the terminal never attached again: \(pane.status.says ?? "nothing said")")
-        #expect(told == 1)
-        pane.detach()
-
-        let (launched, updates, desk) = try await Self.launched(at: "0.80.0")
-        defer { launched.window.orderOut(nil) }
-        await desk.answer(try Self.whoami("0.81.0"))
-        let before = launched.checking
-        launched.thisMac.onReconnected()
-        #expect(launched.checking != before)
-        await launched.checking?.value
-        await updates.checking?.value
-        #expect(updates.staged?.version == "0.81.0" && Self.seen(launched) == [Self.said])
-    }
-
     /// Sail ▸ About Sail, then Check for Updates, first in the app's menu as on every Mac, with no
     /// "…": About is always on; Check for Updates is off, saying why, for a build that is no release
     /// (it never updates itself) and while no one is signed in (the app follows its control plane).
     @Test func aboutAndCheckForUpdatesLeadTheSailMenuAndCheckIsOffWhereNothingCanBeChecked() throws {
-        let shell = try WorkbenchLookTests.shell(.light)
+        let shell = try Support.shell(.light)
         let app = try #require(shell.menu().items.first?.submenu)
         let about = app.items[0], check = app.items[1]
         #expect(about.title == "About Sail" && about.action == #selector(ShellApp.showAbout(_:)) && about.target === shell)
@@ -338,7 +333,7 @@ import Testing
         let main = ShellApp.aboutVersion(["CFBundleShortVersionString": "0.82.2", "CFBundleVersion": "360", "SailRelease": ""])
         #expect(main?.version == "0.82.2" && main?.build == "360, not a release")
         #expect(ShellApp.aboutVersion([:]) == nil, "a build with no version took AppKit's place")
-        let shell = try WorkbenchLookTests.shell(.light)
+        let shell = try Support.shell(.light)
         let info: [String: Any] = ["CFBundleShortVersionString": "0.80.0", "CFBundleVersion": "350", "SailRelease": "0.80.0"]
         let signedOut = shell.aboutOptions(info)
         #expect(signedOut[.applicationVersion] as? String == "0.80.0" && signedOut[.version] as? String == "350" && signedOut[.credits] == nil)

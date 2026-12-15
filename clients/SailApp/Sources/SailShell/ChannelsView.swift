@@ -3,9 +3,11 @@ import SailAPI
 import SailControls
 import SailLook
 import SailSession
+import SystemConfiguration
 
-/// The Channels section, live from the app's ``SessionStore``: the sidebar of the person's inbox, their channels
-/// and This Mac (``ChannelsSidebar``), and beside it the chosen channel's header (``ChannelHeader``),
+/// The window's content beside the Company Rail, live from the app's ``SessionStore``: the side panel (``ChannelsSidebar``), its
+/// title the company's, its rows the Inbox, Terminals and the person's channels or this Mac's terminals, and beside it the place
+/// chosen there. A channel: its header (``ChannelHeader``),
 /// whose room is kept whatever it shows so nothing under it moves, over the channel's view its switch
 /// chose: its threads (``ThreadsPane``) and beside them the thread chosen (``ThreadPane``), which says
 /// to choose one while none is; its board (``BoardPane``), across both; or its Environment (``EnvironmentPane``), across both too.
@@ -24,23 +26,33 @@ import SailSession
 /// for its own changes (``ThreadPane/changed(_:)``), the board, while it shows, for its own and
 /// for the names and states its cards say, and the inbox, while it shows, for its own and for the
 /// channels its rows name; an agent's words draw its speaking line alone.
-/// New Thread writes a new thread in the thread's place, the threads shown, and opens it once the channel holds it; the row of one not started yet
+/// Terminals: this Mac's terminals (``TerminalsView``), the chosen one filling the canvas, listed in the side panel in the
+/// channels' place; they stay attached while another place shows. They need no sign-in: signed out (``signedOut``), the side
+/// panel offers Terminals alone, under Sail's name, and the canvas shows the welcome (``welcome``) while Terminals is not chosen. With no channel of the person's, one empty state across the
+/// canvas offers Create a channel. The side panel's New Thread writes a new thread in the thread's place, the threads shown, and opens it once the channel holds it; the row of one not started yet
 /// writes it there again, and offers Ask Again while it may be started, or Discard once it was not;
 /// New Channel, at the sidebar's head, asks for a channel's name (``NewChannelSheet``), and opens the
 /// channel the server made once the person's channels hold it. Add People, at the end of the header's
 /// members, asks who to add to the channel shown (``AddPeopleSheet``), which ends when another channel
 /// is chosen or its channel is no longer the person's.
 /// The rows' times, the threads' and the inbox's, are said again every ``Look/Timing/ages`` while the section is shown and in its
-/// window, its window on screen. Its three columns are laid by arithmetic (``columns(_:sidebar:beside:)``), so the threads and
-/// the thread keep their least widths at the window's least size.
+/// window, its window on screen. Its three columns are laid by arithmetic (``columns(_:sidebar:threads:wants:)``), so the threads and
+/// the thread keep their least widths at the window's least size; the sidebar and the threads are each resized by the divider on
+/// their trailing edge (``PaneDivider``), to widths this person keeps on this Mac. While the thread's Terminal fills the canvas
+/// (``ThreadPane/expanded``) the thread stands over all of it right of the sidebar, the channel's header and the threads hidden
+/// under it, until it gives the canvas back or the thread is left.
 @MainActor
 public final class ChannelsView: NSView {
-    /// The threads column: never under 260 pt; 400 pt where there is room, so its header keeps the
-    /// connection's room beside a short name whole.
-    package static let threadsWidth = (least: 260.0, standard: 400.0)
+    /// The threads column: never under 260 pt; 400 pt until the person drags it, so its header keeps the connection's room beside a
+    /// short name whole; never over 600 pt.
+    package static let threadsWidth = PaneWidth(least: 260, standard: 400, most: 600)
+    /// The defaults key the threads' width is remembered under.
+    static let threadsRemembered = "channels.threads.width"
     /// The least the section is laid in: the sidebar's, the threads' and the thread's leasts, so the channels stay in reach.
     package static let least = SidePanel.width.least + threadsWidth.least + ThreadPane.least
     static let chooseAThread = "Choose a thread"
+    /// The widest an empty state stands in a place: a card's width.
+    package static let cardWidth = 440.0
 
     /// How many times each part was drawn: what a test holds a change's reach to.
     package struct Draws: Equatable {
@@ -90,8 +102,6 @@ public final class ChannelsView: NSView {
     /// it lets it go a moment), until the person chooses a channel themself.
     private var made: String?
 
-    /// This Mac chosen in the sidebar.
-    var onThisMac: @MainActor () -> Void = {}
     /// What it shows may have changed (``place``), or the count its Inbox says: told after every change of the store and every
     /// choice, once it has settled.
     var onPlace: @MainActor () -> Void = {}
@@ -118,8 +128,55 @@ public final class ChannelsView: NSView {
     package let board: BoardPane
     package let environment: EnvironmentPane
     package let inbox: InboxPane
+    /// The dividers on the sidebar's trailing edge and the threads'.
+    package let sidebarDivider: PaneDivider
+    package let threadsDivider: PaneDivider
+    /// The threads' width as the person dragged it.
+    package private(set) var threadsChosen: Double
+    package let terminals: TerminalsView
     /// The Inbox is chosen in the sidebar, and shows in place of the channel while the section does.
     package private(set) var inboxChosen = false
+    /// Terminals is chosen in the sidebar, and shows in place of the channel, its terminals listed in the side panel.
+    package private(set) var terminalsChosen = false
+    /// The one empty state across the canvas while the person has no channel and a channel's place shows.
+    package private(set) var noChannels: EmptyState?
+
+    /// The signed-out welcome, which the canvas shows while no one is signed in and Terminals is not chosen.
+    package var welcome: NSView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            guard let welcome else { return }
+            welcome.isHidden = !welcomes
+            addSubview(welcome, positioned: .below, relativeTo: sidebarDivider)
+            needsLayout = true
+        }
+    }
+
+    /// No one is signed in, and no held session is being checked: the side panel offers Terminals alone, and the canvas shows the
+    /// welcome until Terminals is chosen. Signing out leaves Terminals for the welcome; the terminals stay attached.
+    package var signedOut = false {
+        didSet {
+            guard signedOut != oldValue else { return }
+            if signedOut {
+                made = nil
+                inboxChosen = false
+                terminalsChosen = false
+            }
+            showThePart()
+            drawSidebar()
+            onPlace()
+        }
+    }
+
+    /// Whether the welcome shows in the canvas.
+    package var welcomes: Bool {
+        signedOut && !terminalsChosen
+    }
+
+    /// Whether the Inbox, Terminals or the welcome shows in the channel's place.
+    private var elsewhere: Bool {
+        inboxChosen || terminalsChosen || welcomes
+    }
     package private(set) var draws = Draws()
     /// The view chosen last this launch for each channel that was not shown its threads.
     package private(set) var parts: [String: ChannelPart] = [:]
@@ -132,23 +189,43 @@ public final class ChannelsView: NSView {
         didSet { oldValue?.invalidate() }
     }
 
-    init(look: Look, mono: LabelFont, titleFont: TitleFont) {
+    init(look: Look, mono: LabelFont, titleFont: TitleFont, terminals: TerminalsView, defaults: UserDefaults) {
         self.look = look
         self.mono = mono
         self.titleFont = titleFont
-        sidebar = ChannelsSidebar(look: look, mono: mono)
+        sidebar = ChannelsSidebar(look: look, mono: mono, defaults: defaults)
         threads = ThreadsPane(look: look, mono: mono, titleFont: titleFont)
-        pane = ThreadPane(look: look, mono: mono, titleFont: titleFont)
+        pane = ThreadPane(look: look, mono: mono, titleFont: titleFont, defaults: defaults)
+        let threadsRemembered = RememberedWidth(key: Self.threadsRemembered, span: Self.threadsWidth, defaults: defaults)
+        threadsChosen = threadsRemembered.width
+        threadsDivider = PaneDivider(threadsRemembered, edge: .trailing, lined: false, label: ThreadWords.width(of: ThreadWords.threads), look: look)
+        sidebarDivider = PaneDivider(
+            RememberedWidth(key: sidebar.remembered, span: SidePanel.span, defaults: defaults), edge: .trailing, lined: false, label: ThreadWords.width(of: ThreadWords.sidebar), look: look
+        )
         board = BoardPane(look: look, titleFont: titleFont)
         environment = EnvironmentPane(look: look, mono: mono, titleFont: titleFont)
         inbox = InboxPane(look: look, mono: mono, titleFont: titleFont)
+        self.terminals = terminals
         super.init(frame: .zero)
         pane.clipsToBounds = true
         board.isHidden = true
         environment.isHidden = true
         inbox.isHidden = true
-        for view in [sidebar, threads, pane, board, environment, inbox] as [NSView] {
+        terminals.isHidden = true
+        for view in [sidebar, threads, pane, board, environment, inbox, terminals, sidebarDivider, threadsDivider] as [NSView] {
             addSubview(view)
+        }
+        sidebarDivider.width = { [weak self] in self.map { Double($0.sidebar.frame.width) } ?? 0 }
+        sidebarDivider.onResize = { [weak self] width in self?.sidebar.resize(to: width) }
+        threadsDivider.width = { [weak self] in self.map { Double($0.threads.frame.width) } ?? 0 }
+        threadsDivider.onResize = { [weak self] width in
+            self?.threadsChosen = width
+            self?.needsLayout = true
+        }
+        pane.onActions = { [weak self] in self?.onPlace() }
+        pane.onExpanded = { [weak self] in
+            self?.showExpansion()
+            self?.needsLayout = true
         }
         board.onOpen = { [weak self] id in
             guard let self else { return }
@@ -166,8 +243,20 @@ public final class ChannelsView: NSView {
                 self?.choose(id)
             }, otherwise: { [weak self] in self?.drawSidebar() })
         }
-        sidebar.onThisMac = { [weak self] in self?.onThisMac() }
+        sidebar.onTerminals = { [weak self] byKeys in self?.showTerminals(givingKeys: !byKeys) }
+        sidebar.onTerminal = { [weak self] session, byKeys in
+            self?.showTerminals(givingKeys: !byKeys)
+            self?.terminals.choose(session, givingKeys: !byKeys)
+        }
+        sidebar.onCloseTerminal = { [weak self] session in self?.terminals.close(session) }
+        sidebar.onNewTerminal = { [weak self] in self?.newTerminal() }
+        sidebar.onCompose = { [weak self] in self?.newThread() }
         sidebar.onNewChannel = { [weak self] in self?.askNewChannel() }
+        terminals.onChange = { [weak self] in
+            guard let self else { return }
+            if terminalsChosen { drawSidebar() }
+            onPlace()
+        }
         threads.onChoose = { [weak self] key in
             guard let self else { return }
             let stays = if case let .thread(id) = key { id == store?.openThread && pane.starting == nil } else { false }
@@ -273,12 +362,12 @@ public final class ChannelsView: NSView {
 
     /// Whether the board shows: chosen, in a section shown, its window on screen.
     private var boardShows: Bool {
-        !inboxChosen && part == .board && !isHiddenOrHasHiddenAncestor && !offScreen
+        !elsewhere && part == .board && !isHiddenOrHasHiddenAncestor && !offScreen
     }
 
     /// Whether the Environment shows: chosen, in a section shown, its window on screen.
     private var environmentShows: Bool {
-        !inboxChosen && part == .environment && !isHiddenOrHasHiddenAncestor && !offScreen
+        !elsewhere && part == .environment && !isHiddenOrHasHiddenAncestor && !offScreen
     }
 
     /// Whether the inbox shows: chosen, in a section shown, its window on screen.
@@ -305,6 +394,7 @@ public final class ChannelsView: NSView {
             newChannel?.show()
         }
         if changed.contains(.me) { openTheMade() }
+        if !changed.isDisjoint(with: [.me, .connection]) { sayNoChannels() }
         if changed.contains(.me) || changed.contains(.connection) && sidebar.rows.contains(where: { $0.row.pending }) || changed.contains(.inbox) && sidebar.inboxOpen != store?.me?.inboxOpen {
             drawSidebar()
         }
@@ -367,9 +457,9 @@ public final class ChannelsView: NSView {
     /// once with none. A kept file shown to no one is asked about where it stands.
     func askToLeave(then go: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
         askingToLeave = true
-        let before = (inbox: inboxChosen, part: part), held = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
-        let reveals = pane.unsavedFile != nil && (pane.kept == nil || pane.keptShows) && (before.inbox || before.part != .threads)
-        environment.keptBehind = reveals && !before.inbox && before.part == .environment
+        let before = (inbox: inboxChosen, terminals: terminalsChosen, part: part), held = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
+        let reveals = pane.unsavedFile != nil && (pane.kept == nil || pane.keptShows) && (before.inbox || before.terminals || before.part != .threads)
+        environment.keptBehind = reveals && !before.inbox && !before.terminals && before.part == .environment
         if reveals { show(inbox: false, part: .threads) }
         pane.askToLeave(then: { [weak self] in
             guard let self else { return go() }
@@ -383,7 +473,7 @@ public final class ChannelsView: NSView {
             guard let self else { return otherwise() }
             askingToLeave = false
             if reveals {
-                show(inbox: before.inbox, part: before.part)
+                if before.terminals { showTerminals() } else { show(inbox: before.inbox, part: before.part) }
                 environment.keptBehind = false
                 if let held, held.window === window, !held.isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(held) } else { giveKeys() }
             }
@@ -402,6 +492,7 @@ public final class ChannelsView: NSView {
     private func show(inbox: Bool, part: ChannelPart) {
         guard let chosen else { return }
         inboxChosen = inbox
+        terminalsChosen = false
         parts[chosen] = part == .threads ? nil : part
         header?.parts?.chosen = part
         showThePart()
@@ -432,24 +523,29 @@ public final class ChannelsView: NSView {
         chosen.flatMap { parts[$0] } ?? .threads
     }
 
-    /// Where the section is: the inbox, or the chosen channel, its view and, in its threads, the thread open; nil while no channel
-    /// is chosen.
+    /// Where the section is: Terminals and its terminal chosen, the inbox, or the chosen channel, its view and, in its threads, the
+    /// thread open; nil while no channel is chosen or the welcome shows.
     package var place: WindowPlace? {
+        if terminalsChosen { return .terminals(terminals.model.chosen) }
+        if welcomes { return nil }
         if inboxChosen { return .inbox }
         return chosen.map { WindowPlace.channel($0, part: part, open: store?.openThread) }
     }
 
     /// The inbox while it is chosen, else the chosen channel's header and view shown: the board, the Environment and the inbox each
     /// held open in the store while it shows (chosen, in a section shown, its window on screen), and let go otherwise; the Environment
-    /// also while its edit session stands off screen (``away(_:)``).
+    /// also while its edit session stands off screen (``away(_:)``). The inbox is opened only once the store has read the person: its
+    /// first read of them reads the open inbox again, so one opened before it, as a sign-in lands on the Inbox, would be read twice.
     private func showThePart() {
-        let onBoard = !inboxChosen && part == .board, onEnvironment = !inboxChosen && part == .environment
-        header?.isHidden = inboxChosen
-        threads.isHidden = onBoard || onEnvironment || inboxChosen
-        pane.isHidden = onBoard || onEnvironment || inboxChosen
+        let onBoard = !elsewhere && part == .board, onEnvironment = !elsewhere && part == .environment
+        pane.isHidden = onBoard || onEnvironment || elsewhere
+        showExpansion()
         board.isHidden = !onBoard
         environment.isHidden = !onEnvironment
         inbox.isHidden = !inboxChosen
+        terminals.isHidden = !terminalsChosen
+        welcome?.isHidden = !welcomes
+        sayNoChannels()
         board.channel = onBoard ? chosen : nil
         if !environment.keptBehind { environment.channel = onEnvironment ? chosen : nil }
         guard let store else { return }
@@ -464,7 +560,7 @@ public final class ChannelsView: NSView {
         } else if !(onEnvironment && (shows || environment.edit.session != nil)), !environment.keptBehind, store.environment != nil {
             store.closeEnvironment()
         }
-        if inboxChosen, shows, store.inbox == nil {
+        if inboxChosen, shows, store.inbox == nil, store.me != nil {
             store.openInbox()
         } else if !(inboxChosen && shows), store.inbox != nil {
             store.closeInbox()
@@ -474,38 +570,42 @@ public final class ChannelsView: NSView {
         if inboxChosen { inbox.show() }
     }
 
+    /// The thread's Terminal fills the canvas (``ThreadPane/expanded``) while the threads show: the channel's header and the threads
+    /// hidden under it, as they are while the inbox, the board or the Environment shows.
+    private var expanded: Bool {
+        pane.expanded && !elsewhere && part == .threads
+    }
+
+    /// The channel's header, the threads and their divider shown as the part chosen and the thread's Terminal leave them.
+    private func showExpansion() {
+        let onBoard = !elsewhere && part == .board, onEnvironment = !elsewhere && part == .environment
+        header?.isHidden = elsewhere || expanded
+        threads.isHidden = onBoard || onEnvironment || elsewhere || expanded
+        threadsDivider.isHidden = threads.isHidden
+    }
+
+    /// The controls the band shows at its trailing end: Terminals' New terminal (``TerminalsView/adds``) while it shows; the thread's
+    /// while the threads show a thread (``ThreadPane/bandButtons``).
+    package var bandButtons: [SailButton] {
+        guard !isHiddenOrHasHiddenAncestor, !welcomes else { return [] }
+        if terminalsChosen { return [terminals.adds] }
+        return !elsewhere && part == .threads ? pane.bandButtons : []
+    }
+
     /// The Inbox chosen, as View ▸ Show Inbox chooses it, or, not `movingKeys`, its row in the sidebar: shown in place of the
     /// channel, the keys going to it where they were held in what it hides. A row of the sidebar chosen leaves the keys where its
     /// click puts them, with the sidebar, whatever held them as the row was chosen. A channel just made no longer pulls the person
     /// out of the inbox.
     package func showInbox(movingKeys: Bool = true) {
-        guard !inboxChosen else { return }
+        guard !inboxChosen, !signedOut else { return }
         let moves = movingKeys && keysInThePlace
         made = nil
         inboxChosen = true
+        terminalsChosen = false
         showThePart()
         drawSidebar()
         if moves { giveKeys() }
         onPlace()
-    }
-
-    /// The chosen channel shown in place of the inbox, as its row in the sidebar shows it, the keys going to it where they were
-    /// held in the inbox: what the rail's Channels does while the inbox shows; with no channel chosen, what shows in a channel's
-    /// place then.
-    package func showChannel() {
-        guard inboxChosen else { return }
-        let moves = keysInThePlace
-        made = nil
-        if let chosen {
-            choose(chosen)
-        } else {
-            inboxChosen = false
-            showThePart()
-            drawSidebar()
-            drawThreads()
-            onPlace()
-        }
-        if moves { giveKeys() }
     }
 
     /// The view `part` chosen on the header's switch for the channel shown.
@@ -530,12 +630,14 @@ public final class ChannelsView: NSView {
     private var keysInThePlace: Bool {
         guard let window else { return false }
         guard let holder = KeyHolder.of(window.firstResponder) as? NSView else { return true }
-        return [threads, pane, board, environment, inbox].contains { !$0.isHidden && holder.isDescendant(of: $0) }
+        return [threads, pane, board, environment, inbox, terminals].contains { !$0.isHidden && holder.isDescendant(of: $0) }
     }
 
     /// The keys given to what shows in the channel's place now: the inbox's list, or the threads' list; no view while the board or
     /// the Environment shows, which take none.
     private func giveKeys() {
+        if terminalsChosen { return terminals.shown() }
+        if welcomes { return }
         window?.makeFirstResponder(inboxChosen ? inbox.inbox.list : part == .threads ? threads.list : nil)
     }
 
@@ -563,6 +665,7 @@ public final class ChannelsView: NSView {
     private func openFromTheInbox(channel: String, thread: String) {
         made = nil
         inboxChosen = false
+        terminalsChosen = false
         if store?.openThread != thread {
             pane.clear()
             store?.open(thread: thread)
@@ -582,8 +685,9 @@ public final class ChannelsView: NSView {
     /// gives them to (``showInbox(movingKeys:)``); the thread shown is let go when another channel is chosen, its read answered or
     /// not.
     private func choose(_ id: String) {
-        let before = chosen, wasInbox = inboxChosen
+        let before = chosen, wasInbox = elsewhere
         inboxChosen = false
+        terminalsChosen = false
         chosen = id
         if case let .composing(channel, _) = pane.showing, channel != id { pane.clear() }
         if let store, store.openThread != nil, id != before || store.thread.map({ $0.channelID != id }) == true {
@@ -635,7 +739,10 @@ public final class ChannelsView: NSView {
 
     private func drawSidebar() {
         draws.sidebar += 1
-        sidebar.show(store?.sidebar() ?? [.thisMac], inbox: store?.me?.inboxOpen, chosen: inboxChosen ? ChannelsSidebar.inbox : chosen)
+        let section: ChannelsSidebar.Section = terminalsChosen ? .terminals(TerminalsWords.mac, terminals.rows) : .channels(store?.sidebar() ?? [])
+        let shown = terminalsChosen ? terminals.model.chosen ?? ChannelsSidebar.terminals : inboxChosen ? ChannelsSidebar.inbox : chosen
+        sidebar.show(section, inbox: store?.me?.inboxOpen, chosen: shown, signedIn: !signedOut)
+        showCompose()
     }
 
     /// The row chosen in the threads: the new thread written, else the thread open.
@@ -674,12 +781,12 @@ public final class ChannelsView: NSView {
             header = head.map { head in
                 let made = ChannelHeader(
                     name: head.name, members: head.members, connection: head.connection, parts: ChannelPart.allCases, chosen: head.part, look: look, mono: mono,
-                    onPart: { [weak self] part in self?.choose(part: part) }, onNewThread: { [weak self] in self?.newThread() }
+                    onPart: { [weak self] part in self?.choose(part: part) }
                 )
                 made.members.onAddPeople = { [weak self] in self?.askAddPeople() }
                 made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-                made.isHidden = inboxChosen
-                addSubview(made)
+                made.isHidden = elsewhere || expanded
+                addSubview(made, positioned: .below, relativeTo: sidebarDivider)
                 return made
             }
         } else if let head {
@@ -688,10 +795,71 @@ public final class ChannelsView: NSView {
             header?.parts?.chosen = head.part
             header?.needsLayout = true
         }
-        header?.newThread.isEnabled = head?.starts == true
         header?.members.adds = head?.adds == true
+        showCompose()
         self.head = head
         needsLayout = true
+    }
+
+    /// Terminals chosen in the side panel, or by View ▸ Show Terminals: shown in place of the channel, its terminals listed, the
+    /// chosen one taking the keys unless not `givingKeys` (its row reached by the arrow keys, which stay with the list); the thread
+    /// kept behind as the inbox keeps it.
+    package func showTerminals(givingKeys: Bool = true) {
+        if !terminalsChosen {
+            made = nil
+            inboxChosen = false
+            terminalsChosen = true
+            showThePart()
+            onPlace()
+        }
+        drawSidebar()
+        if givingKeys { terminals.shown() }
+    }
+
+    /// Signed out, the welcome shown in place of Terminals: the user menu's Sign In.
+    package func showWelcome() {
+        guard signedOut, terminalsChosen else { return }
+        terminalsChosen = false
+        showThePart()
+        drawSidebar()
+        onPlace()
+    }
+
+    /// New terminal, from the side panel's `+` or the File menu: Terminals shown, a terminal opened in it.
+    package func newTerminal() {
+        showTerminals()
+        terminals.newTerminal()
+    }
+
+    /// The side panel's New Thread: on while a channel shows that a thread can be written in, else off, saying why.
+    private func showCompose() {
+        sidebar.compose.isHidden = signedOut
+        let why: String? = if store?.asks != true { "Sail is not reaching your control plane." } else if chosen == nil { "Choose a channel first." } else { nil }
+        sidebar.compose.isEnabled = why == nil
+        sidebar.compose.why = why
+        sidebar.compose.tip = why ?? ChannelWords.newThread
+    }
+
+    /// The one empty state across the canvas while the person, read, has no channel and a channel's place shows; none otherwise.
+    private func sayNoChannels() {
+        let none = store?.me.map(\.channels.isEmpty) == true && !elsewhere
+        threads.isHidden = threads.isHidden || none
+        pane.isHidden = pane.isHidden || none
+        threadsDivider.isHidden = threads.isHidden
+        guard none != (noChannels != nil) else { return }
+        noChannels?.removeFromSuperview()
+        noChannels = nil
+        guard none else { return needsLayout = true }
+        let create = SailButton(ChannelWords.createAChannel, kind: .primary, look: look, target: self, action: #selector(createAChannel(_:)))
+        let state = EmptyState(icon: .channel, title: ChannelWords.noChannels, body: ChannelWords.noChannelsBody, actions: [create], look: look, titleFont: titleFont)
+        state.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        addSubview(state, positioned: .below, relativeTo: sidebarDivider)
+        noChannels = state
+        needsLayout = true
+    }
+
+    @objc private func createAChannel(_: Any?) {
+        askNewChannel()
     }
 
     /// New Thread: a new thread written in the thread's place, the threads shown.
@@ -702,7 +870,7 @@ public final class ChannelsView: NSView {
     /// A new thread written in the thread's place, the threads shown.
     private func writeNewThread() {
         guard let chosen else { return }
-        choose(part: .threads)
+        if elsewhere { show(inbox: false, part: .threads) } else { choose(part: .threads) }
         pane.compose(in: chosen)
         store?.closeThread()
         threads.choose(chosenRow)
@@ -725,34 +893,44 @@ public final class ChannelsView: NSView {
         addPeople?.sheet.look = look
         addPeople?.people.look = look
         sidebar.look = look
+        sidebarDivider.look = look
+        threadsDivider.look = look
         header?.look = look
         threads.look = look
         pane.look = look
         board.look = look
         environment.look = look
         inbox.look = look
+        terminals.look = look
+        noChannels?.look = look
         needsDisplay = true
     }
 
-    /// The three columns' widths in a card `width` wide: the sidebar as chosen, the threads their
-    /// standard width, the thread the rest; narrower, the sidebar gives way first, down to its least
-    /// at the section's least (``least``, which the window's own least keeps the card at), then the
-    /// threads down to theirs, so the threads and the thread keep their least widths. While the thread
-    /// holds a part `beside` its conversation, the threads give way down to their least before the thread
-    /// is too narrow for the two (``ThreadPane/besideLeast``), and take their width back where even that
-    /// leaves too little, the part then standing in the conversation's place. Whether it stands beside
-    /// follows from these widths alone: the thread asks nothing of the columns but whether a part is open.
-    package static func columns(_ width: Double, sidebar chosen: Double, beside: Bool = false) -> (sidebar: Double, threads: Double, rest: Double) {
+    /// The three columns' widths in a card `width` wide: the sidebar as chosen, the threads as the person dragged them (`threads`),
+    /// the thread the rest; narrower, the sidebar gives way first, down to its least at the section's least (``least``, which the
+    /// window's own least keeps the card at), then the threads down to theirs, so the threads and the thread keep their least widths.
+    /// While the thread has drawers open, the threads give way down to their least for the first room the thread `wants` for them to
+    /// stand beside its conversation that their giving way makes (``ThreadDrawers/wants(_:)``: all of them, then the one opened last),
+    /// and keep their width where even that leaves too little, the drawer then standing in the conversation's place. Where the
+    /// drawers stand follows from these widths alone (``ThreadDrawers/laid(width:open:chosen:)``): the thread asks nothing of the
+    /// columns but which drawers are open.
+    package static func columns(_ width: Double, sidebar chosen: Double, threads wanted: Double = threadsWidth.standard, wants: [Double] = []) -> (sidebar: Double, threads: Double, rest: Double) {
         let sidebar = min(chosen, max(width - threadsWidth.least - ThreadPane.least, 0))
         let room = width - sidebar
-        var threads = min(room, max(threadsWidth.least, min(threadsWidth.standard, room - ThreadPane.least)))
-        if beside, room - threadsWidth.least >= ThreadPane.besideLeast { threads = min(threads, max(threadsWidth.least, room - ThreadPane.besideLeast)) }
+        var threads = min(room, max(threadsWidth.least, min(threadsWidth.clamped(wanted), room - ThreadPane.least)))
+        for want in wants {
+            if room - threads >= want { break }
+            if room - threadsWidth.least >= want {
+                threads = max(threadsWidth.least, room - want)
+                break
+            }
+        }
         return (sidebar, threads, room - threads)
     }
 
     /// `state` centred in `place`, as wide as a card and no wider than the place less its sides.
-    static func centre(_ state: EmptyState, in place: NSRect) {
-        state.centre(in: place, widest: WorkspacesView.cardWidth)
+    package static func centre(_ state: EmptyState, in place: NSRect) {
+        state.centre(in: place, widest: cardWidth)
     }
 
     /// The sidebar put away by ⌃⌘S or the band's toggle, kept while the app runs; the threads and
@@ -763,7 +941,7 @@ public final class ChannelsView: NSView {
     func toggleSidebar() {
         tucked.toggle()
         sidebar.isHidden = tucked
-        if tucked, let window, let holder = KeyHolder.of(window.firstResponder) as? NSView, holder.isDescendant(of: sidebar) { window.makeFirstResponder(inboxChosen ? inbox.inbox.list : threads.list) }
+        if tucked, let window, let holder = KeyHolder.of(window.firstResponder) as? NSView, holder.isDescendant(of: sidebar) { giveKeys() }
         needsLayout = true
         onPlace()
     }
@@ -792,7 +970,7 @@ public final class ChannelsView: NSView {
     }
 
     private func goNow(to id: String, part: ChannelPart, thread: String?) {
-        if inboxChosen || chosen != id {
+        if elsewhere || chosen != id {
             made = nil
             choose(id)
         }
@@ -807,18 +985,28 @@ public final class ChannelsView: NSView {
         onPlace()
     }
 
+    /// The columns as ``columns(_:sidebar:threads:wants:)`` lays them, the header over the threads and the thread; the thread over all of
+    /// the canvas right of the sidebar while its Terminal fills it; each divider centred on the hairline its column draws down its
+    /// trailing edge, the sidebar's none while it is put away.
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let height = Double(bounds.height), widths = Self.columns(Double(bounds.width), sidebar: tucked ? 0 : sidebar.chosenWidth, beside: pane.part != .conversation)
-        let top = ChannelHeaderMeasure.height, under = max(height - top, 0)
+        let height = Double(bounds.height)
+        let widths = Self.columns(Double(bounds.width), sidebar: tucked ? 0 : sidebar.chosenWidth, threads: threadsChosen, wants: ThreadDrawers.wants(pane.drawers))
+        let top = ChannelHeaderMeasure.height, under = max(height - top, 0), canvas = widths.threads + widths.rest
         sidebar.frame = reading(NSRect(x: 0, y: 0, width: widths.sidebar, height: height))
-        header?.frame = reading(NSRect(x: widths.sidebar, y: 0, width: widths.threads + widths.rest, height: top))
+        header?.frame = reading(NSRect(x: widths.sidebar, y: 0, width: canvas, height: top))
         threads.frame = reading(NSRect(x: widths.sidebar, y: top, width: widths.threads, height: under))
-        pane.frame = reading(NSRect(x: widths.sidebar + widths.threads, y: top, width: widths.rest, height: under))
-        board.frame = reading(NSRect(x: widths.sidebar, y: top, width: widths.threads + widths.rest, height: under))
+        pane.frame = reading(expanded ? NSRect(x: widths.sidebar, y: 0, width: canvas, height: height) : NSRect(x: widths.sidebar + widths.threads, y: top, width: widths.rest, height: under))
+        board.frame = reading(NSRect(x: widths.sidebar, y: top, width: canvas, height: under))
         environment.frame = board.frame
-        inbox.frame = reading(NSRect(x: widths.sidebar, y: 0, width: widths.threads + widths.rest, height: height))
+        inbox.frame = reading(NSRect(x: widths.sidebar, y: 0, width: canvas, height: height))
+        terminals.frame = inbox.frame
+        welcome?.frame = inbox.frame
+        if let noChannels { ChannelsView.centre(noChannels, in: inbox.frame) }
+        sidebarDivider.isHidden = tucked || sidebar.isHidden
+        sidebarDivider.frame = reading(PaneDivider.strip(at: widths.sidebar - Look.hairline / 2, height: height))
+        threadsDivider.frame = reading(PaneDivider.strip(at: widths.sidebar + widths.threads - Look.hairline / 2, height: under).offsetBy(dx: 0, dy: top))
     }
 
     /// `rect`, measured from the leading edge, where it stands in the reading direction.
@@ -833,55 +1021,92 @@ public final class ChannelsView: NSView {
     }
 }
 
-/// The Channels section's sidebar (``SidePanel``): Channels in its header, then, once the person is
-/// read, their Inbox, in full ink while it holds open items, their count at its end; then a row a
-/// place (``ChannelRow``): each of the person's channels as the server lists them, in full ink while
-/// something in it is unread, then This Mac. Choosing the Inbox or a channel shows it; This Mac opens
-/// the This Mac workbench as the rail's Sessions does, and what was shown stays chosen.
+/// The side panel (``SidePanel``, DESIGN-SYSTEM.md section 4): the company's name in its title row and, at its end, a quiet
+/// compose button that writes a new thread in the chosen channel, off saying why with no channel or while the store does not ask.
+/// Under it the navigation rows, 30 pt, each its ink icon and name: the Inbox, its count of open items at its end in tabular
+/// figures once the person is read, then Terminals. Then the section of the place shown: while a channel or the Inbox shows, a
+/// Channels head with `+` (New Channel) and a row a channel (``ChannelRow``), as the server lists them, in full ink while something
+/// in it is unread; while Terminals shows, a head that is this Mac's name with `+` (New terminal) and a two-line row a terminal,
+/// its title and, under it, where it is and how it ended, its Close on hover and in its menu. The row of what shows is chosen.
 @MainActor
 package final class ChannelsSidebar: SidePanel {
     static let remembered = "channels.sidebar.width"
-    /// This Mac's row and the Inbox's, which no channel's id is.
-    package static let thisMac = "\u{0}thisMac", inbox = "\u{0}inbox"
+    /// The navigation rows' ids, which no channel's or terminal's is.
+    package static let inbox = "\u{0}inbox", terminals = "\u{0}terminals"
+
+    /// What its section lists: the person's channels, or this Mac's terminals under its name.
+    package enum Section: Equatable {
+        case channels([SidebarEntry])
+        case terminals(String, [LocalTerminals.Row])
+    }
 
     var onChoose: @MainActor (String) -> Void = { _ in }
     var onInbox: @MainActor () -> Void = {}
-    var onThisMac: @MainActor () -> Void = {}
+    var onTerminals: @MainActor (_ byKeys: Bool) -> Void = { _ in }
+    /// A terminal's row chosen, and whether by the arrow keys, which leave the keys with the list.
+    var onTerminal: @MainActor (String, _ byKeys: Bool) -> Void = { _, _ in }
+    /// Whether the choice being acted on came from the keys: a test's own says.
+    var byKeys: @MainActor () -> Bool = { NSApp.currentEvent?.type == .keyDown }
+    var onCloseTerminal: @MainActor (String) -> Void = { _ in }
     var onNewChannel: @MainActor () -> Void = {}
+    var onNewTerminal: @MainActor () -> Void = {}
+    var onCompose: @MainActor () -> Void = {}
     override var look: Look {
         didSet { relook() }
     }
 
-    /// New Channel, at the head's end.
+    /// The company's name, its title; Sail's while no one is signed in.
+    package var company: String? {
+        didSet {
+            guard company != oldValue else { return }
+            heading.stringValue = company ?? ShellApp.title
+        }
+    }
+
+    /// New Channel and New terminal, at their sections' heads; New Thread, at the title's end.
     package let newChannel: SailButton
+    package let newTerminal: SailButton
+    package let compose: SailButton
     package let list: SailList
     package let scroll: QuietScrollView
-    /// Each place's row as drawn, in order, under the Inbox's.
+    /// Each channel's row as drawn, in order, while the channels show.
     package private(set) var rows: [(id: String, row: ChannelRow)] = []
     /// The count of open items the Inbox's row says; nil while it shows none, the person not read.
     package private(set) var inboxOpen: Int?
-    private var chosen: String?
+    package private(set) var section = Section.channels([])
+    /// Whether someone is signed in, as its rows were drawn.
+    package private(set) var signedIn = true
     private var drawing = false
     private let mono: LabelFont
 
-    package init(look: Look, mono: LabelFont) {
+    package init(look: Look, mono: LabelFont, defaults: UserDefaults) {
         self.mono = mono
         list = SailList(rowStyle: .sidebar, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
         newChannel = SailButton(icon: .plus, label: ChannelWords.newChannel, kind: .quiet, size: .row, look: look, target: nil, action: nil)
-        super.init(title: "Channels", remembered: Self.remembered, look: look)
+        newTerminal = SailButton(icon: .plus, label: TerminalsWords.newTerminal, kind: .quiet, size: .row, look: look, target: nil, action: nil)
+        compose = SailButton(icon: .compose, label: ChannelWords.newThread, kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        super.init(title: ShellApp.title, remembered: Self.remembered, look: look, defaults: defaults)
         scroll.documentView = list
         scroll.scrollerInsets.right = Self.edge
+        list.actionsOver = \.chrome
+        list.returnKeyShown = false
         newChannel.target = self
         newChannel.action = #selector(askNewChannel(_:))
+        newTerminal.target = self
+        newTerminal.action = #selector(askNewTerminal(_:))
+        compose.target = self
+        compose.action = #selector(pressCompose(_:))
         addSubview(scroll)
-        addSubview(newChannel)
+        addSubview(compose)
         list.onChoose = { [weak self] id in
             guard let self, !drawing, let id else { return }
-            if id == Self.inbox { return onInbox() }
-            guard id == Self.thisMac else { return onChoose(id) }
-            onThisMac()
-            choose(chosen)
+            switch id {
+            case Self.inbox: onInbox()
+            case Self.terminals: onTerminals(byKeys())
+            default:
+                if case .terminals = section { onTerminal(id, byKeys()) } else { onChoose(id) }
+            }
         }
     }
 
@@ -890,34 +1115,58 @@ package final class ChannelsSidebar: SidePanel {
         nil
     }
 
-    /// `entries` as rows under the Inbox's, which counts `open` items (nil: none), `chosen` the row chosen: only rows that changed
-    /// are made again.
-    func show(_ entries: [SidebarEntry], inbox open: Int?, chosen: String?) {
-        let shown: [(id: String, row: ChannelRow)] = entries.map { entry in
-            switch entry {
-            case let .channel(channel): (channel.id, ChannelRow(name: channel.name, unread: channel.unread, agentsPaused: channel.agentsPaused))
-            case let .creating(clientID, name, unconfirmed): (clientID.rawValue, ChannelRow(name: name, pending: true, unconfirmed: unconfirmed))
-            case .thisMac: (Self.thisMac, ChannelRow.thisMac())
+    /// Its rows: the Inbox counting `open` items (nil: none, the person not read), Terminals, then `section`, the row `chosen`
+    /// chosen: only rows that changed are made again. Not `signedIn`, Terminals and its terminals alone: the Inbox and the
+    /// channels are a person's.
+    package func show(_ section: Section, inbox open: Int?, chosen: String?, signedIn: Bool = true) {
+        let channels: [(id: String, row: ChannelRow)] = if case let .channels(entries) = section {
+            entries.map { entry in
+                switch entry {
+                case let .channel(channel): (channel.id, ChannelRow(name: channel.name, unread: channel.unread, agentsPaused: channel.agentsPaused))
+                case let .creating(clientID, name, unconfirmed): (clientID.rawValue, ChannelRow(name: name, pending: true, unconfirmed: unconfirmed))
+                }
             }
-        }
-        self.chosen = chosen
-        if open != inboxOpen || shown.map(\.id) != rows.map(\.id) || shown.map(\.row) != rows.map(\.row) {
+        } else { [] }
+        let open = signedIn ? open : nil
+        if signedIn != self.signedIn || open != inboxOpen || section != self.section || channels.map(\.id) != rows.map(\.id) || channels.map(\.row) != rows.map(\.row) {
             let before = Dictionary(rows.map { ($0.id, $0.row) }, uniquingKeysWith: { first, _ in first })
-            let recounted = open != nil && inboxOpen != nil && open != inboxOpen ? [Self.inbox] : []
-            let changed = Set(shown.filter { row in before[row.id].map { $0 != row.row } ?? false }.map(\.id) + recounted)
+            let recounted = open != inboxOpen ? [Self.inbox] : []
+            var changed = Set(channels.filter { row in before[row.id].map { $0 != row.row } ?? false }.map(\.id) + recounted)
+            if case let .terminals(_, was) = self.section, case let .terminals(_, now) = section {
+                let old = Dictionary(was.map { ($0.session, $0) }, uniquingKeysWith: { first, _ in first })
+                changed.formUnion(now.filter { row in old[row.session].map { $0 != row } ?? false }.map(\.session))
+            }
+            self.signedIn = signedIn
             drawing = true
-            list.apply(items(shown, inbox: open), changed: changed)
+            list.apply(items(section, channels: channels, inbox: open), changed: changed)
             drawing = false
-            rows = shown
+            rows = channels
             inboxOpen = open
+            self.section = section
             needsLayout = true
         }
         choose(chosen)
     }
 
-    private func items(_ shown: [(id: String, row: ChannelRow)], inbox open: Int?) -> [SailList.Entry] {
-        let inbox = open.map { [SailList.Entry.item(SidebarRowCell.inbox(id: Self.inbox, open: $0, look: look, mono: mono))] } ?? []
-        return inbox + shown.map { .item(SidebarRowCell.item(id: $0.id, $0.row, look: look, mono: mono)) }
+    private func items(_ section: Section, channels: [(id: String, row: ChannelRow)], inbox open: Int?) -> [SailList.Entry] {
+        let inboxRow = SidebarRowCell.place(
+            id: Self.inbox, ChannelRow(name: InboxWords.inbox, unread: (open ?? 0) > 0), icon: InboxWords.icon, count: open, counted: InboxWords.open, look: look, mono: mono
+        )
+        let terminalsRow = SidebarRowCell.place(id: Self.terminals, ChannelRow(name: TerminalsWords.terminals), icon: .terminal, look: look, mono: mono)
+        let nav = (signedIn ? [inboxRow, terminalsRow] : [terminalsRow]).map(SailList.Entry.item)
+        switch section {
+        case .channels:
+            guard signedIn else { return nav }
+            return nav + [.head(ShellWords.channels, count: nil, action: newChannel)] + channels.map { .item(SidebarRowCell.item(id: $0.id, $0.row, look: look, mono: mono)) }
+        case let .terminals(mac, terminals):
+            return nav + [.head(mac, count: nil, action: newTerminal, cut: .byTruncatingTail)] + terminals.map { row in
+                let close = SailList.Action(TerminalsWords.close, icon: .close) { [weak self] in self?.onCloseTerminal(row.session) }
+                return .item(SailList.Item(
+                    id: row.session, name: row.title, voice: "\(row.title), \(row.detail)", content: TwoLineRowCell(TwoLineRow(title: row.title, time: "", detail: row.detail), look: self.look),
+                    actions: [close], height: ShellMeasure.terminalRow
+                ))
+            }
+        }
     }
 
     private func choose(_ id: String?) {
@@ -931,10 +1180,20 @@ package final class ChannelsSidebar: SidePanel {
         onNewChannel()
     }
 
+    @objc private func askNewTerminal(_: Any?) {
+        onNewTerminal()
+    }
+
+    @objc private func pressCompose(_: Any?) {
+        onCompose()
+    }
+
     private func relook() {
         scroll.look = look
         newChannel.look = look
-        list.recolour(items(rows, inbox: inboxOpen), look: look)
+        newTerminal.look = look
+        compose.look = look
+        list.recolour(items(section, channels: rows, inbox: inboxOpen), look: look)
     }
 
     override func widthChanged() {
@@ -949,8 +1208,22 @@ package final class ChannelsSidebar: SidePanel {
         let leading = userInterfaceLayoutDirection == .rightToLeft ? Look.hairline : 0
         scroll.frame = NSRect(x: leading, y: top, width: max(Double(bounds.width) - Look.hairline, 0), height: max(Double(bounds.height) - top, 0))
         list.frame = NSRect(x: 0, y: 0, width: Double(scroll.contentSize.width), height: tall)
-        let size = newChannel.intrinsicContentSize, end = Double(bounds.width) - Look.hairline - RowStyle.sidebarHead
+        let size = compose.intrinsicContentSize, end = Double(bounds.width) - Look.hairline - RowStyle.sidebarHead
         let box = NSRect(x: end - Double(size.width), y: (Self.header - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height))
-        newChannel.frame = newChannel.frame(forAlignmentRect: leading > 0 ? NSRect(x: Double(bounds.width) - Double(box.maxX), y: Double(box.minY), width: Double(box.width), height: Double(box.height)) : box)
+        compose.frame = compose.frame(forAlignmentRect: leading > 0 ? NSRect(x: Double(bounds.width) - Double(box.maxX), y: Double(box.minY), width: Double(box.width), height: Double(box.height)) : box)
+    }
+}
+
+/// What the Terminals place and its rows say, each once.
+package enum TerminalsWords {
+    package static let terminals = "Terminals", newTerminal = "New terminal", close = ThreadWords.close
+    /// The place with no terminal, and one whose listing failed, with what it offers.
+    package static let none = "No terminals on this Mac", unreached = "Sail can’t reach this Mac’s terminals"
+    /// A terminal whose end the host did not confirm offers these.
+    package static let endAgain = "End again", closeAnyway = "Close anyway"
+    /// The head of this Mac's terminals: this Mac as its person knows it, its name in System Settings read as it is now, never
+    /// asked of the network, else its host name.
+    package static var mac: String {
+        LocalWords.macName(computer: SCDynamicStoreCopyComputerName(nil, nil) as String?, host: TerminalsView.hostName)
     }
 }

@@ -45,8 +45,6 @@ Mac CI never blocks a feature branch or PR:
 - **Nightly (`.github/workflows/nightly.yml`) and `workflow_dispatch`:** runs `macos-units.yml`
   (macOS Java unit tests) and full `clients.yml` (`workspaces` with `f-budgets`/`p-figures`,
   `kit`/`kit-rtl`, and `shipped` notarization).
-- **iOS (`sailkit-ios`, `sailphone-ios`):** parked during the desktop model pivot; opt-in via
-  `include-ios: true` on `workflow_dispatch` or `nightly.yml`.
 - **Releases (`.github/workflows/release.yml`):** wait for `ci.yml` on `main`, run `macos-units.yml`,
   build/cosign both native binaries, and call `clients.yml` with `release: true` (SailApp suites +
   Developer ID signing, Apple notarization, and Gatekeeper checks).

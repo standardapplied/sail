@@ -110,8 +110,8 @@ import Testing
                     let edged = fills + [paint.edge].compactMap { $0 }.map { NSColor($0) }
                     let inside = Self.colour(button, on: canvas, at: NSPoint(x: box.minX + 1.5, y: box.midY), scale: scale)
                     let edge = Self.colour(button, on: canvas, at: NSPoint(x: box.minX + 0.5, y: box.midY), scale: scale)
-                    let inked = Self.swatch(canvas, fills + [NSColor(look.text)], opacity: paint.opacity, scale: scale)
-                    let unedged = paint.edge == nil ? fills + [NSColor(look.separatorStrong)] : fills
+                    let inked = Self.swatch(canvas, fills + [NSColor(paint.label)], opacity: paint.opacity, scale: scale)
+                    let unedged = paint.edge == nil ? fills + [NSColor(paint.label)] : fills
                     #expect(Self.tells(inside, Self.swatch(canvas, fills, opacity: paint.opacity, scale: scale), from: inked), "\(name) \(kind) \(state) at \(scale)x: the fill is \(inside)")
                     #expect(Self.tells(edge, Self.swatch(canvas, edged, opacity: paint.opacity, scale: scale), from: Self.swatch(canvas, unedged, opacity: paint.opacity, scale: scale)),
                             "\(name) \(kind) \(state) at \(scale)x: the edge is \(edge)")
@@ -149,12 +149,12 @@ import Testing
         }
     }
 
-    /// Focus: on a surface (so the canvas gap differs from what is under it), the gap on the box's
+    /// Focus: on the chrome (so the canvas gap differs from what is under it), the gap on the box's
     /// first point out, the halo on the next three and nothing on the fifth; gone when the focus goes,
     /// and never in a window that is not key.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func aFocusedButtonHasTheGapAndTheHaloOutsideItsBox(_ name: String, _ look: Look) throws {
-        let surface = NSColor(Tint(look.surface))
+        let surface = NSColor(Tint(look.chrome))
         for kind in [ButtonKind.primary, .secondary, .quiet] {
             for scale in [1.0, 2.0] {
                 let button = Self.sized(SailButton("Open", kind: kind, look: look, target: nil, action: nil))
@@ -220,8 +220,8 @@ import Testing
         #expect(button.keyEquivalent.isEmpty)
         button.isDefault = true
         #expect(button.keyEquivalent == "\r")
-        let icon = SailButton(icon: .refresh, label: "List Again", look: .light, target: nil, action: nil)
-        #expect(icon.accessibilityLabel() == "List Again" && icon.intrinsicContentSize == NSSize(width: 32, height: 32) && icon.tooltip != nil && icon.toolTip == nil)
+        let icon = SailButton(icon: .refresh, label: "List again", look: .light, target: nil, action: nil)
+        #expect(icon.accessibilityLabel() == "List again" && icon.intrinsicContentSize == NSSize(width: 32, height: 32) && icon.tooltip != nil && icon.toolTip == nil)
         button.title = "Start and Open"
         #expect(button.accessibilityLabel() == "Start and Open", "VoiceOver reads the old title")
     }
@@ -662,21 +662,21 @@ import Testing
         #expect(button.washes.last == look.fillHover && button.wash(look) == look.fillHover, "dragged off, the press stayed: \(button.washes)")
     }
 
-    /// A spinner on its own turns in the working ink, the accent on the strong hairline, in each
-    /// look and when the look changes.
-    @Test func aSpinnerTurnsInTheAccent() {
+    /// A spinner on its own turns in the working ink, the ink on the strong hairline, in each look
+    /// and when the look changes.
+    @Test func aSpinnerTurnsInTheInk() {
         let spinner = Spinner(look: .light)
         for look in [Look.light, .dark] {
             spinner.look = look
-            #expect(spinner.ring.arc.strokeColor == NSColor(Tint(look.accent)).cgColor && spinner.ring.track.strokeColor == NSColor(look.separatorStrong).cgColor, "the spinner turns in \(String(describing: spinner.ring.arc.strokeColor))")
+            #expect(spinner.ring.arc.strokeColor == NSColor(look.text).cgColor && spinner.ring.track.strokeColor == NSColor(look.separatorStrong).cgColor, "the spinner turns in \(String(describing: spinner.ring.arc.strokeColor))")
         }
     }
 
-    /// The progress line along a creating row's foot is the wait's own ink, the accent, in each look.
+    /// The progress line along a creating row's foot is the wait's own ink in each look.
     @Test(arguments: [Look.light, .dark])
-    func theProgressLineIsTheAccent(_ look: Look) {
+    func theProgressLineIsTheInk(_ look: Look) {
         let line = ProgressLine(look: look)
-        #expect(line.ink == Tint(look.accent) && line.bar.backgroundColor == NSColor(Tint(look.accent)).cgColor, "the line is \(line.ink)")
+        #expect(line.ink == look.text && line.bar.backgroundColor == NSColor(look.text).cgColor, "the line is \(line.ink)")
     }
 
     /// A menu item keeps a plain title, its key held with ⌘ unless it says otherwise.
@@ -767,8 +767,8 @@ import Testing
                 let editing = window.makeFirstResponder(field.field)
                 #expect(editing)
                 let editor = try #require(field.field.currentEditor() as? NSTextView)
-                #expect(field.paint.edge == Tint(look.accent) && field.paint.eyebrow == look.text, "\(scene): \(field.paint)")
-                #expect(editor.insertionPointColor == NSColor(Tint(look.accent)))
+                #expect(field.paint.edge == look.focusHalo && field.paint.eyebrow == look.text, "\(scene): \(field.paint)")
+                #expect(editor.insertionPointColor == NSColor(look.text))
                 #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == NSColor(look.textSelection))
                 let box = field.box, fill = NSColor(field.paint.fill), side = direction == .rightToLeft ? box.minX : box.maxX
                 let outward = direction == .rightToLeft ? -1.0 : 1.0, away = side - outward * 0.5
@@ -776,7 +776,7 @@ import Testing
                     [backdrop.colour(at: NSPoint(x: away, y: box.midY), scale: scale), backdrop.colour(at: NSPoint(x: box.midX, y: box.minY + 0.5), scale: scale)]
                 }
                 for scale in [1.0, 2.0] {
-                    let focused = Self.swatch(canvas, [fill, NSColor(Tint(look.accent))], scale: scale), rest = Self.swatch(canvas, [fill, NSColor(look.separatorStrong)], scale: scale)
+                    let focused = Self.swatch(canvas, [fill, NSColor(look.focusHalo)], scale: scale), rest = Self.swatch(canvas, [fill, NSColor(look.separatorStrong)], scale: scale)
                     for edge in edges(scale) {
                         #expect(Self.tells(edge, focused, from: rest), "\(scene) at \(scale)x: the edge is \(edge), not \(focused)")
                     }
@@ -818,15 +818,15 @@ import Testing
 
     /// A control moved to another window watches that window's key changes and no longer the old
     /// one's: when the window it is in stops being key, it is told (counted) and its focus is gone
-    /// (read from its pixels: a button's halo, a field's accent edge); a key change of the window it
+    /// (read from its pixels: a button's halo, a field's focus edge); a key change of the window it
     /// left tells it nothing.
     @Test func aControlWatchesOnlyTheWindowItIsIn() throws {
         let look = Look.light, canvas = NSColor(Tint(look.canvas))
         let button = Self.sized(SailButton("Open", kind: .primary, look: look, target: nil, action: nil))
         let field = try Self.field(look)
         let halo = Self.swatch(canvas, [NSColor(look.focusHalo)], scale: 2), bare = Self.swatch(canvas, [], scale: 2)
-        let surface = NSColor(Tint(look.surface))
-        let strong = Self.swatch(canvas, [surface, NSColor(Tint(look.accent))], scale: 2), hairline = Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)
+        let surface = NSColor(look.field)
+        let strong = Self.swatch(canvas, [surface, NSColor(look.focusHalo)], scale: 2), hairline = Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)
         let cases: [(NSView, () -> Int, NSPoint, focused: [Double], rest: [Double])] = [
             (button, { button.keyChanges }, NSPoint(x: button.box.minX - 2.5, y: button.box.midY), halo, bare),
             (field, { field.keyChanges }, NSPoint(x: field.box.maxX - 0.5, y: field.box.midY), strong, hairline),
@@ -853,12 +853,12 @@ import Testing
         }
     }
 
-    /// The eyebrow's capitals stand on the design's baseline: 8 pt under its line's top, which is
-    /// 1 pt higher than Core Text's own ascent would put them.
+    /// The eyebrow's capitals stand on the design's baseline in a line as tall as its size, which
+    /// stands higher than Core Text's own ascent would put them.
     @Test func theEyebrowStandsOnTheDesignsBaseline() throws {
-        let field = try Self.field(.light)
-        let ink = try #require(Backdrop(NSColor(Tint(Look.light.canvas)), holding: field).ink(in: NSRect(x: 0, y: 0, width: 200, height: Look.controlRoom + 10), darkerThan: 400))
-        let baseline = TextLine.baseline(top: Look.controlRoom, points: 10, lineHeight: 10)
+        let field = try Self.field(.light), points = TextStyle.eyebrow.size
+        let ink = try #require(Backdrop(NSColor(Tint(Look.light.canvas)), holding: field).ink(in: NSRect(x: 0, y: 0, width: 200, height: Look.controlRoom + points), darkerThan: 400))
+        let baseline = TextLine.baseline(top: Look.controlRoom, points: points, lineHeight: points)
         #expect(abs(Double(ink.maxY) - baseline) <= 0.25, "the eyebrow's capitals end at \(ink.maxY), not on the baseline at \(baseline)")
     }
 
@@ -1004,7 +1004,7 @@ import Testing
         return said.pasteboard.string(forType: .string)
     }
 
-    static let ending = "This Mac's terminal host is not answering. End it in Terminal with kill 42284, then try again."
+    static let ending = "This Mac's terminal service is not answering. End it in Terminal with kill 42284, then try again."
 
     /// A banner's words, its line with them, and a card's are selected by a drag and copied with ⌘C
     /// as text; a sentence given no command offers no Copy.
@@ -1014,7 +1014,7 @@ import Testing
         #expect(try Self.copied(banner.said, in: banner, from: "could", to: "is stopped") == "could not reach dock.\nIt ")
         #expect(banner.said.command == nil && banner.said.copyControl.isHidden)
         let card = Card(look: .light)
-        card.show(Self.ending, command: "kill 42284", tone: .error, button: "Try Again")
+        card.show(Self.ending, command: "kill 42284", tone: .error, button: "Try again")
         card.frame = NSRect(x: 0, y: 0, width: Card.width, height: 120)
         #expect(try Self.copied(card.said, in: card, from: "with", to: "then") == "with kill 42284, " && card.shown == Self.ending)
     }
@@ -1024,7 +1024,7 @@ import Testing
     /// and shows it done. Words holding backticks they were not given as a command are drawn as
     /// written, with no copy icon.
     @Test func aCommandInABannerIsCodeAndCopiesWithOnePress() throws {
-        let banner = Banner(.error, title: Self.ending, command: "kill 42284", action: SailButton("Try Again", kind: .secondary, size: .small, look: .light, target: nil, action: nil), look: .light)
+        let banner = Banner(.error, title: Self.ending, command: "kill 42284", action: SailButton("Try again", kind: .secondary, size: .small, look: .light, target: nil, action: nil), look: .light)
         banner.frame = NSRect(x: 0, y: 0, width: 420, height: 120)
         banner.layoutSubtreeIfNeeded()
         let said = banner.said, pasteboard = NSPasteboard(name: NSPasteboard.Name("said-command-\(UUID())"))
@@ -1124,8 +1124,8 @@ import Testing
 
     /// The state square, 7 pt, at 1x and 2x: running is its outline alone in the tertiary ink, the
     /// canvas inside; stopped, ended, not created and unknown fill it grey in that ink; a failure
-    /// crimson; a state under way the working ink; paused and no template the warning tone. Nothing
-    /// is green.
+    /// the danger colour; a state under way the working ink; paused and no template the secondary
+    /// ink.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
     func eachSquareIsItsState(_ named: (String, Look), _ scale: Double) {
         let (name, look) = named
@@ -1133,7 +1133,7 @@ import Testing
         let grey = look.textTertiary, working = SpinnerInk.working(look).arc
         let filled: [RunState: Tint] = [
             .stopped: grey, .ended: grey, .notCreated: grey, .unknown: grey, .error: Tint(look.error), .incomplete: Tint(look.error), .buildFailed: Tint(look.error),
-            .starting: working, .stopping: working, .deleting: working, .creating: working, .building: working, .paused: Tint(look.warning), .noTemplate: Tint(look.warning),
+            .starting: working, .stopping: working, .deleting: working, .creating: working, .building: working, .paused: look.textSecondary, .noTemplate: look.textSecondary,
         ]
         for state in RunState.allCases {
             let square = StateMark()
@@ -1141,7 +1141,6 @@ import Testing
             square.paint(state, look: look)
             let middle = Self.colour(square, on: canvas, at: NSPoint(x: 3.5, y: 3.5), scale: scale)
             let edge = Self.colour(square, on: canvas, at: NSPoint(x: 0.25, y: 3.5), scale: scale)
-            let green = Self.swatch(canvas, [NSColor(Tint(look.success))], scale: scale)
             guard let ink = filled[state] else {
                 let ring = Self.swatch(canvas, [NSColor(grey)], scale: scale)
                 #expect(state == .running && Self.tells(middle, bare, from: ring) && Self.tells(edge, ring, from: bare), "\(name) \(scale)x running: inside \(middle), edge \(edge)")
@@ -1149,7 +1148,6 @@ import Testing
             }
             let fill = Self.swatch(canvas, [NSColor(ink)], scale: scale)
             #expect(Self.tells(middle, fill, from: bare) && Self.tells(edge, fill, from: bare), "\(name) \(scale)x \(state): inside \(middle), edge \(edge)")
-            #expect(Self.tells(middle, fill, from: green), "\(name) \(scale)x \(state) is green")
         }
     }
 
@@ -1157,14 +1155,14 @@ import Testing
     /// would stand under a body, and it is that much shorter.
     /// The one state mark, pixel by pixel at 1x and 2x in both looks: 8 pt, its corners cut, a
     /// hollow one a hairline 1 pt wide inside the box and bare within, a filled one its ink through,
-    /// needs you the accent with the selection's tint 3 pt round it.
+    /// needs you the ink with the selection's tint 3 pt round it, new the ink hollow.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
     func theStateMarkIsEightPointsWithCutCornersAndAHairline(_ named: (String, Look), _ scale: Double) {
         let (name, look) = named, canvas = NSColor(Tint(look.canvas)), bare = Self.swatch(canvas, [], scale: scale)
         func drawn(_ paint: StateMarkPaint, _ x: Double, _ y: Double) -> [Double] {
             Self.colour(StateMark(paint), on: canvas, at: NSPoint(x: x, y: y), scale: scale)
         }
-        let info = Self.swatch(canvas, [NSColor(Tint(look.info))], scale: scale), new = StateMarkPaint.new(look)
+        let info = Self.swatch(canvas, [NSColor(look.text)], scale: scale), new = StateMarkPaint.new(look)
         for (x, y) in [(0.25, 4.0), (0.75, 4), (7.75, 4), (4, 0.25), (4, 7.75)] {
             #expect(Self.tells(drawn(new, x, y), info, from: bare), "\(name) \(scale)x: the outline at \(x), \(y)")
         }
@@ -1176,7 +1174,7 @@ import Testing
         for (x, y) in [(0.25, 0.25), (7.75, 0.25), (0.25, 7.75), (7.75, 7.75)] {
             #expect(!drawn(failed, x, y).near(error) && !drawn(new, x, y).near(info), "\(name) \(scale)x: the corner at \(x), \(y) is square")
         }
-        let needs = StateMarkPaint.needsYou(look), accent = Self.swatch(canvas, [NSColor(Tint(look.accent))], scale: scale)
+        let needs = StateMarkPaint.needsYou(look), accent = Self.swatch(canvas, [NSColor(look.text)], scale: scale)
         let ring = Self.swatch(canvas, [NSColor(look.textSelection)], scale: scale)
         #expect(StateMark(needs).frame.size == NSSize(width: 14, height: 14) && StateMark(new).frame.size == NSSize(width: 8, height: 8))
         #expect(Self.tells(drawn(needs, 7, 7), accent, from: ring) && Self.tells(drawn(needs, 3.25, 7), accent, from: ring) && Self.tells(drawn(needs, 10.75, 7), accent, from: ring))

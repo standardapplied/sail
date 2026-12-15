@@ -3,7 +3,7 @@ import Foundation
 /// The words of a channel's Environment, its page and its Change sheet, each once.
 public enum EnvironmentWords {
     public static let repositories = "Repositories", computer = "Computer", template = "Template", agents = "Agents"
-    public static let change = "Change", setUp = "Set Up"
+    public static let change = "Change", setUp = "Set up"
     /// The page's first read failed.
     public static let failed = "Sail can’t read the Environment"
     /// A channel with no Environment, and what that means to who may set it up and to anyone else.
@@ -26,8 +26,8 @@ public enum EnvironmentWords {
     public static let building = "Building the template", built = "The template is built", buildFailed = "The template did not finish"
     public static let keepsGoing = "You can close this; the build keeps going on the server."
     /// The Change sheet: its titles, what saving does, its primary in flight, and the stale refusal.
-    public static let changeTitle = "Change Environment", setUpTitle = "Set Up Environment", saveChanges = "Save Changes", startOver = "Start Over"
-    public static let saving = "Saving", settingUp = "Setting Up"
+    public static let changeTitle = "Change Environment", setUpTitle = "Set up Environment", saveChanges = "Save changes", startOver = "Start over"
+    public static let saving = "Saving", settingUp = "Setting up"
     public static let changedSince = "The Environment changed since you read it."
 
     /// A workspace that kept its old size, with the server's reason.
@@ -65,7 +65,7 @@ public enum EnvironmentWords {
 
     /// What the stale refusal's line says: who changed it and when, where that is known, and what each choice does.
     public static func changedBy(_ name: String?, at clock: String?) -> String {
-        let choices = "Save Changes puts yours in place of theirs; Start Over shows theirs."
+        let choices = "Save changes puts yours in place of theirs; Start over shows theirs."
         guard let name, let clock else { return choices }
         return "\(name) changed it at \(clock). " + choices
     }
@@ -100,7 +100,7 @@ public enum EnvironmentWords {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         calendar.locale = Locale(identifier: "en_US_POSIX")
-        let clock = WorkspacesModel.BuildCard.clock(date, timeZone)
+        let clock = TemplateBuild.clock(date, timeZone)
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
         switch days {
         case 0: return "Today at \(clock)"

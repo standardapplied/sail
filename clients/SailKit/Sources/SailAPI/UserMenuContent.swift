@@ -18,7 +18,7 @@ public struct UserMenuContent: Equatable, Sendable {
 
     /// What the menu offers, in its order; Appearance is offered whoever is signed in.
     public enum Item: String, Equatable, Sendable, CaseIterable {
-        case account = "Account", changeServer = "Change Server", signOut = "Sign Out", signIn = "Sign In"
+        case account = "Account", changeServer = "Change server", signOut = "Sign out", signIn = "Sign in"
 
         /// The key that chooses it with ⌘ from anywhere.
         public var key: String? {
@@ -41,19 +41,20 @@ public struct UserMenuContent: Equatable, Sendable {
     public let disc: Disc?
     /// `@handle` and the role when someone is signed in.
     public let detail: String?
+    /// The control plane signed in to, as the person knows it.
+    public let server: String?
     public let plane: Plane?
     public let items: [Item]
 
     /// No one signed in.
-    public static let signedOut = Self(name: "Not signed in", disc: .person, detail: nil, plane: nil, items: [.signIn])
+    public static let signedOut = Self(name: "Not signed in", disc: .person, detail: nil, server: nil, plane: nil, items: [.signIn])
 
     /// Who is signed in not yet known: the app is asking, and the ways out are offered meanwhile.
-    public static let checking = Self(name: "Checking", disc: nil, detail: nil, plane: nil, items: [.changeServer, .signOut])
+    public static let checking = Self(name: "Checking", disc: nil, detail: nil, server: nil, plane: nil, items: [.changeServer, .signOut])
 
-    /// Signed in as `handle`; `whoami` as it last answered, `unreachable` when the control plane
-    /// last did not answer, `refreshing` while it is asked again. Change Server is offered while
-    /// the control plane does not answer.
-    public static func signedIn(handle: String, whoami: Whoami?, unreachable: Bool, refreshing: Bool) -> Self {
+    /// Signed in as `handle` to control plane `server`; `whoami` as it last answered, `unreachable` when the control plane last did
+    /// not answer, `refreshing` while it is asked again.
+    public static func signedIn(handle: String, whoami: Whoami?, server: String, unreachable: Bool, refreshing: Bool) -> Self {
         let name = [whoami?.displayName, whoami?.name].compactMap { $0 }.first { !$0.isEmpty } ?? handle
         let role = whoami.flatMap { whoami -> String? in
             guard case let .known(role) = whoami.role else { return nil }
@@ -62,12 +63,12 @@ public struct UserMenuContent: Equatable, Sendable {
         let plane = Plane(unreachable: unreachable, refreshing: refreshing)
         return Self(
             name: name, disc: name.first.map { .initial(String($0).uppercased()) },
-            detail: "@\(handle)" + (role.map { " · \($0)" } ?? ""), plane: plane, items: plane == .connected ? [.account, .signOut] : [.account, .changeServer, .signOut]
+            detail: "@\(handle)" + (role.map { " · \($0)" } ?? ""), server: server, plane: plane, items: [.account, .changeServer, .signOut]
         )
     }
 }
 
-/// How the app looks on this Mac: light, dark, or the Mac's own (Auto), kept in this Mac's
+/// How the app looks on this Mac: light, dark, or the Mac's own (System), kept in this Mac's
 /// defaults and never sent anywhere.
 public enum Appearance: String, CaseIterable, Sendable {
     case light, dark, auto
@@ -75,7 +76,7 @@ public enum Appearance: String, CaseIterable, Sendable {
     public static let key = "appearance"
 
     public var said: String {
-        rawValue.prefix(1).uppercased() + rawValue.dropFirst()
+        self == .auto ? "System" : rawValue.prefix(1).uppercased() + rawValue.dropFirst()
     }
 
     /// The choice kept in `defaults`; Auto until one is made, or for a value it does not know.

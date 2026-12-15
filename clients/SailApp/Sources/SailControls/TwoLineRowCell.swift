@@ -73,7 +73,7 @@ public final class TwoLineRowCell: NSView {
     }
 
     private var timeWords: NSAttributedString {
-        Draw.text(row.time, .interface(TwoLineRowMeasure.time), look.textTertiary)
+        Draw.text(row.time, .digits(TwoLineRowMeasure.time), look.textTertiary)
     }
 
     /// How far in from its trailing edge its row's actions cover it while they show (``CoveredRow``):

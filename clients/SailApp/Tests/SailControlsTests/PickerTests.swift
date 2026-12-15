@@ -508,7 +508,7 @@ extension ControlsTests {
         }
         stage.picker.width = 260
         stage.picker.list.control = PickerList.Control(segments, head: "Appearance", before: 2)
-        let items = ["Account", "Keys", "Sign Out"].map { Picker.Item(MenuRow.Content($0), divided: $0 == "Sign Out") }
+        let items = ["Account", "Keys", "Sign out"].map { Picker.Item(MenuRow.Content($0), divided: $0 == "Sign out") }
         stage.picker.open(items, from: stage.anchor, withKeys: false) { _ in }
         let list = stage.picker.list
         list.layoutSubtreeIfNeeded()

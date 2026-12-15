@@ -80,7 +80,7 @@ import Testing
         #expect(!keyboard.takenByAsking)
         keyboard.writerChanged(to: "ana", yours: true, me: "ana")
         #expect(!keyboard.takenByAsking)
-        #expect(Keyboard.take == "Take Keyboard" && Keyboard.notConnected.hasPrefix("This terminal is not connected"))
+        #expect(Keyboard.take == "Take keyboard" && Keyboard.notConnected.hasPrefix("This terminal is not connected"))
     }
 
     /// A keyboard no one holds is said only to someone other than the session's opener (an admin

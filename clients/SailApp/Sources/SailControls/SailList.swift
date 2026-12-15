@@ -1094,10 +1094,10 @@ final class SailRowView: NSTableRowView {
 
     override func drawSelection(in _: NSRect) {}
 
-    /// The row a drag drops into, where what is dragged goes: the accent's 1 pt edge inside its tile.
+    /// The row a drag drops into, where what is dragged goes: the ink's 1 pt edge inside its tile.
     override func drawDraggingDestinationFeedback(in _: NSRect) {
         let box = NSRect(x: rowStyle.margin, y: top, width: Double(bounds.width) - 2 * rowStyle.margin, height: Double(bounds.height) - top)
-        DropEdge.stroke(box, radius: rowStyle.radius, accent: look.accent)
+        DropEdge.stroke(box, radius: rowStyle.radius, ink: look.text)
     }
 
     override func menu(for _: NSEvent) -> NSMenu? {
@@ -1687,7 +1687,7 @@ extension NSResponder {
     }
 }
 
-/// A 2 pt accent line along a row's foot growing to 94 % of it over 3 s, again and again, eased as
+/// A 2 pt line in the working ink along a row's foot growing to 94 % of it over 3 s, again and again, eased as
 /// the design's `prog` is (cubic-bezier .2 .6 .3 1): a create under way, the server's median long.
 /// Held at 94 % while motion is reduced. Work whose share done is known (``fraction``) stands at
 /// that share instead, still.

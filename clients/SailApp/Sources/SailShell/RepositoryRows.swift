@@ -48,7 +48,7 @@ package final class RepositoryRows: NSObject, NSTextFieldDelegate {
         self.direction = direction
         self.look = look
         self.mono = mono
-        addRepo = LinkButton("Add Repository", look: look, target: nil, action: nil)
+        addRepo = LinkButton("Add repository", look: look, target: nil, action: nil)
         sizes = Segments(RepositoriesAndSize.Size.allCases, chosen: .medium, height: Self.sizesHeight, look: look, said: \.rawValue)
         custom = [(RepositoriesAndSize.Part.cores, "Cores"), (.memory, "Memory (GB)"), (.disk, "Disk (GB)")].map { part, label in
             (part: part, field: SailTextField(label: label, placeholder: "", look: look, mono: mono))
@@ -97,7 +97,7 @@ package final class RepositoryRows: NSObject, NSTextFieldDelegate {
             let url = SailTextField(label: nil, placeholder: "github.com/acme/app", look: look, mono: mono)
             let path = SailTextField(label: nil, placeholder: "", look: look, mono: mono)
             path.prefix = RepositoriesAndSize.folder
-            let remove = SailButton(icon: .close, label: "Remove Repository", kind: .quiet, size: .small, look: look, target: self, action: #selector(removeRepository(_:)))
+            let remove = SailButton(icon: .close, label: "Remove repository", kind: .quiet, size: .small, look: look, target: self, action: #selector(removeRepository(_:)))
             for field in [url, path] {
                 field.userInterfaceLayoutDirection = .leftToRight
                 field.field.font = mono.font(.code) as NSFont

@@ -15,7 +15,7 @@ import SailSession
 /// and Escape cancels; while a save is under way nothing in the sheet acts. Built whole by ``show()``; mirrored right to left.
 @MainActor
 package final class ChangeEnvironmentSheet: NSPanel, NSTextFieldDelegate {
-    package static let width = CreateProjectSheet.width, inset = CreateProjectSheet.inset
+    package static let width = 600.0, inset = Look.Space.m
 
     /// Sends the change over the tag, as the host's store sends it.
     var onSave: @MainActor (EnvironmentChange, String) -> Void = { _, _ in }
@@ -240,5 +240,13 @@ package final class ChangeEnvironmentSheet: NSPanel, NSTextFieldDelegate {
 
     private var layout: SheetLayout {
         SheetLayout(width: sheetWidth, direction: direction, look: look, titleFont: titleFont)
+    }
+}
+
+/// The fields the sheet scrolls, top to bottom.
+@MainActor
+final class SheetBody: NSView {
+    override var isFlipped: Bool {
+        true
     }
 }

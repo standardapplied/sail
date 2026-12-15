@@ -511,7 +511,7 @@ struct SessionLiveTests {
         let a = world.a
         let reused = ClientID()
         _ = try await world.aDevice.post("the first body", in: thread, clientID: reused)
-        a.store.pending.append(SessionStore.Outgoing(clientID: reused, text: "another body", into: .thread(thread, when: .now), failed: .unreachable("staged by the test")))
+        a.store.pending.append(SessionStore.Outgoing(clientID: reused, text: "another body", into: .thread(thread, when: .now), sent: .zero, failed: .unreachable("staged by the test")))
         a.store.retry(reused)
         try await a.until("hear the reused client id answered") { a.store.pending.first { $0.clientID == reused }.map { $0.failed != nil } ?? true }
         let refusal = try #require(a.store.pending.first { $0.clientID == reused }?.failed)

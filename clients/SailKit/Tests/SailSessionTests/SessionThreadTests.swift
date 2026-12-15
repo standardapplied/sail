@@ -184,7 +184,7 @@ import Testing
         #expect(screen.lines == [
             ThreadLine(key: .message("\(threadID).1"), facts: .message(.said(by: ada, at: ago, text: "Ready to ship.", grouped: false))), ThreadLine(key: .new, facts: .message(.new)),
             ThreadLine(key: .message("\(threadID).2"), facts: .message(.said(by: ada, at: ago, text: "Tests are green.", grouped: false))),
-            ThreadLine(key: .mine(try #require(bench.store.pending.first?.clientID)), facts: .message(.mine(text: "Ready.", sending: .pending))),
+            ThreadLine(key: .mine(try #require(bench.store.pending.first?.clientID)), facts: .message(.mine(by: "Bob", at: "just now", text: "Ready.", sending: .pending, grouped: false))),
         ])
         #expect(screen.composer == ThreadComposer(canPost: true, sendOrQueue: false, canInterrupt: false, refused: nil, commentsOnly: false) && !screen.older)
     }

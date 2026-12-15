@@ -141,7 +141,7 @@ private let listed = "00000000-0000-7000-8000-000000000004"
         )
         await bench.until { bench.store.cursor == Cursor(31) && bench.store.running == 1 }
         #expect(bench.store.threads[channelID] == nil && bench.desk.asked.count == 0)
-        #expect(bench.store.sidebar() == [.channel(SidebarChannel(id: channelID, name: "app", unread: true, agentsPaused: false)), .thisMac])
+        #expect(bench.store.sidebar() == [.channel(SidebarChannel(id: channelID, name: "app", unread: true, agentsPaused: false))])
     }
 }
 
