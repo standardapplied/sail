@@ -17,6 +17,24 @@ import Testing
         #expect(MessageFacts.Steps(count: 14, worked: 372).said == "Worked for 6 min, 14 steps")
     }
 
+    /// A session in a thread's computer is said by the harness it runs, by the kit's name for it (an unknown one by its id), or as
+    /// a shell, and how long ago it was opened, as a list's row says an age; never by its name.
+    @Test func aSessionIsSaidByItsHarnessOrAsAShellAndItsAge() {
+        let opened = Date(timeIntervalSince1970: 1_796_626_088.014)
+        func session(_ harness: String?) -> ThreadSession {
+            ThreadSession(
+                name: "app-90ee3572", opener: "udaychandra", attached: 0, createdAt: opened, command: ["claude", "--permission-mode", "bypassPermissions"],
+                agent: harness.map { RunnerAgent(harness: $0, display: "Claude Code", mode: "bypassPermissions", login: "inside") }
+            )
+        }
+        #expect(ThreadWords.session(session("claude-code"), now: opened.addingTimeInterval(3 * 3600 + 59)) == "Claude Code · 3 h")
+        #expect(ThreadWords.session(session("antigravity"), now: opened.addingTimeInterval(125)) == "Antigravity · 2 min")
+        #expect(ThreadWords.session(session("aider"), now: opened.addingTimeInterval(2 * 86_400)) == "aider · 2 d")
+        #expect(ThreadWords.session(session(nil), now: opened.addingTimeInterval(0.5)) == "Shell · now")
+        #expect(ThreadWords.session(session(nil), now: opened.addingTimeInterval(-30)) == "Shell · now")
+        #expect(ThreadWords.session(session("claude-code")) == "Claude Code" && ThreadWords.session(session(nil)) == "Shell")
+    }
+
     /// How an ask was answered, in one sentence of who and what: the chat card's words, a plan's its
     /// own, a denial's words after it, a question's answers by their questions in order.
     @Test func anAnsweredAskIsOneSentence() {

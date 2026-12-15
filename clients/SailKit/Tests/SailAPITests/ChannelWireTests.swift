@@ -352,6 +352,41 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         }
     }
 
+    /// Its owner lists the thread's terminal sessions by the thread alone: each as the server writes it (ThreadComputers
+    /// `toThreadSessionMap`; no golden is recorded yet), an agent's with its harness, a shell's agent null; a computer that does not
+    /// run answers its state and none, and a state this app does not know is kept by its word.
+    @Test func theOwnerListsTheThreadsTerminalSessions() async throws {
+        let body: [String: Any] = [
+            "computer": ["state": "running"], "schema_version": 1,
+            "sessions": [
+                [
+                    "name": "app-90ee3572", "opener": "udaychandra", "attached": 0, "created_at": "2026-12-08T12:48:08.014Z",
+                    "command": ["claude", "--permission-mode", "bypassPermissions"],
+                    "agent": ["harness": "claude-code", "display": "Claude Code", "mode": "bypassPermissions", "login": "inside", "sign_in": false],
+                ],
+                ["name": "app-shell", "opener": "udaychandra", "attached": 1, "created_at": "2026-12-08T09:00:00.000Z", "command": ["bash", "-l"], "agent": NSNull()],
+            ],
+        ]
+        let path = "/v1/threads/\(turned)/terminal/sessions"
+        let (server, client) = served(Exchange(method: "GET", path: path, status: 200, body: try JSONSerialization.data(withJSONObject: body)))
+        let listed = try await client.send(.threadSessions(turned))
+        let opened = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-12-08T12:48:08.014Z")
+        #expect(listed.computer.state == .known(.running) && listed.sessions.map(\.name) == ["app-90ee3572", "app-shell"])
+        #expect(listed.sessions.first == ThreadSession(
+            name: "app-90ee3572", opener: "udaychandra", attached: 0, createdAt: opened, command: ["claude", "--permission-mode", "bypassPermissions"],
+            agent: RunnerAgent(harness: "claude-code", display: "Claude Code", mode: "bypassPermissions", login: "inside")
+        ))
+        #expect(listed.sessions.last?.agent == nil && listed.sessions.last?.attached == 1)
+        let request = try #require(await server.requests.first)
+        #expect(request.method == .get && request.path == path && request.body == nil)
+        for state in ["stopped", "gone"] {
+            let quiet: [String: Any] = ["computer": ["state": state], "sessions": [Any](), "schema_version": 1]
+            let (_, stoppedClient) = served(Exchange(method: "GET", path: path, status: 200, body: try JSONSerialization.data(withJSONObject: quiet)))
+            let none = try await stoppedClient.send(.threadSessions(turned))
+            #expect(none.computer.state.rawValue == state && none.sessions.isEmpty)
+        }
+    }
+
     /// Its owner asks the thread for a ticket to its files by the thread alone, with no body: the server says where its computer is;
     /// anyone else, a thread with no computer and a stopped one are refused in words, a stopped one as the host refuses a stopped
     /// workspace's files.

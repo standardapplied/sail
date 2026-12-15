@@ -609,6 +609,59 @@ extension Endpoint where Response == ThreadTerminalTicket {
     }
 }
 
+/// A thread's terminal sessions as its owner may reach them (`GET /v1/threads/{t}/terminal/sessions`): its computer's state, and
+/// every live session of the owner's there, an agent's among them and a harness's own sign-in left out, newest first; none while the
+/// computer does not run (`none`, `starting`, `stopped`, `failed`, or `gone`, a workspace no longer theirs), which is no refusal.
+public struct ThreadSessions: Codable, Equatable, Sendable {
+    public struct Computer: Codable, Equatable, Sendable {
+        public let state: Open<ChannelThread.Computer.State>
+
+        public init(state: Open<ChannelThread.Computer.State>) {
+            self.state = state
+        }
+    }
+
+    public let computer: Computer
+    public let sessions: [ThreadSession]
+
+    public init(computer: Computer, sessions: [ThreadSession]) {
+        self.computer = computer
+        self.sessions = sessions
+    }
+}
+
+/// One live session in a thread's computer: who opened it and when, how many clients it has, what it runs, and the harness it runs
+/// (nil for a shell).
+public struct ThreadSession: Codable, Equatable, Sendable {
+    public let name: String
+    public let opener: String
+    public let attached: Int
+    public let createdAt: Date
+    public let command: [String]
+    public let agent: RunnerAgent?
+
+    public init(name: String, opener: String, attached: Int, createdAt: Date, command: [String], agent: RunnerAgent? = nil) {
+        self.name = name
+        self.opener = opener
+        self.attached = attached
+        self.createdAt = createdAt
+        self.command = command
+        self.agent = agent
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, opener, attached, command, agent
+        case createdAt = "created_at"
+    }
+}
+
+extension Endpoint where Response == ThreadSessions {
+    /// Thread `id`'s terminal sessions: its owner's to ask; it starts nothing.
+    public static func threadSessions(_ id: String) -> Self {
+        Self(.get, Route.thread(id) + ["terminal", "sessions"])
+    }
+}
+
 extension Endpoint where Response == ThreadFilesTicket {
     /// A ticket to thread `id`'s files: its owner's to ask, by the thread alone, while its computer runs.
     public static func threadFilesTicket(_ id: String) -> Self {

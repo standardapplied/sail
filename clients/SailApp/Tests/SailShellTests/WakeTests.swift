@@ -86,7 +86,7 @@ final class WakingVault: TokenVault, Sendable {
         var machine = try #require(shell.channels.pane.machine)
         machine.reconnectWait = Support.unending
         return ThreadTerminal(
-            thread: thread, machine: machine, current: { false }, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts)
+            thread: thread, machine: machine, memory: SessionMemory(defaults: Support.defaults()), current: { false }, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts)
         )
     }
 
@@ -127,6 +127,8 @@ final class WakingVault: TokenVault, Sendable {
             "place": ["project": "acme", "workspace": "try"], "schema_version": 1,
         ]
         await desk.answer(Exchange(method: "POST", path: "/v1/threads/\(Self.thread)/terminal:ticket", status: 201, body: try JSONSerialization.data(withJSONObject: body)))
+        let listed: [String: Any] = ["computer": ["state": "running"], "sessions": [Any](), "schema_version": 1]
+        await desk.answer(Exchange(method: "GET", path: "/v1/threads/\(Self.thread)/terminal/sessions", status: 200, body: try JSONSerialization.data(withJSONObject: listed)))
         let terminal = try Self.threadTerminal(shell)
         try await Self.running(terminal.watch, on: desk)
         terminal.start()

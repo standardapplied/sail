@@ -395,6 +395,42 @@ import Testing
         #expect(closed == 2)
     }
 
+    /// Terminal's header shows the session it shows a group's gap after its name, as a quiet menu button VoiceOver reads as a terminal
+    /// session, its name on hover alone and never in its words; the standing's words after it; cut to the room before Expand where the drawer is narrow; none
+    /// with no session, and none on Files; its press passed on; mirrored right to left.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func terminalsHeaderShowsItsSessionAsAMenuButton(_ direction: NSUserInterfaceLayoutDirection) throws {
+        var pressed: [SailButton] = []
+        let header = Self.drawer(.terminal, direction: direction), rightToLeft = direction == .rightToLeft
+        header.onSessions = { pressed.append($0) }
+        let button = try #require(header.sessions)
+        #expect(button.isHidden && Self.drawer(.files).sessions == nil && button.accessibilityRole() == .menuButton)
+        header.session = ("Claude Code", "app-90ee3572")
+        header.standing = .behind(own: "v4", current: "v5")
+        header.layoutSubtreeIfNeeded()
+        let box = button.alignmentRect(forFrame: button.frame), name = header.name.frame, words = header.standingWords.frame
+        #expect(!button.isHidden && button.title == "Claude Code" && button.tip == "app-90ee3572" && button.accessibilityHelp() == nil)
+        #expect(button.accessibilityLabel() == "Terminal session" && button.accessibilityValue() as? String == "Claude Code")
+        #expect(near(rightToLeft ? name.minX - box.maxX : box.minX - name.maxX, ThreadHeaderMeasure.gap), "the session at \(box), the name at \(name)")
+        #expect(near(box.width, Double(button.intrinsicContentSize.width)), "the session \(box.width) wide")
+        #expect(header.standingWords.isHidden || (rightToLeft ? words.maxX <= box.minX : words.minX >= box.maxX), "the standing \(words) runs into the session \(box)")
+        button.performClick(nil)
+        #expect(pressed.count == 1 && pressed.first === button)
+        let narrow = Self.drawer(.terminal, width: 220, direction: direction), narrowButton = try #require(narrow.sessions)
+        narrow.session = ("Claude Code", "app-90ee3572")
+        narrow.layoutSubtreeIfNeeded()
+        let cut = narrowButton.alignmentRect(forFrame: narrowButton.frame), expand = try #require(narrow.expand).alignmentRect(forFrame: try #require(narrow.expand).frame)
+        #expect(!narrowButton.isHidden && narrowButton.isCut && !button.isCut, "cut, the session at \(cut)")
+        #expect(rightToLeft ? cut.minX >= expand.maxX + ThreadHeaderMeasure.gap - 0.5 : cut.maxX <= expand.minX - ThreadHeaderMeasure.gap + 0.5, "the session at \(cut), Expand at \(expand)")
+        let none = Self.drawer(.terminal, width: 160, direction: direction)
+        none.session = ("Claude Code", "app-90ee3572")
+        none.layoutSubtreeIfNeeded()
+        #expect(none.sessions?.isHidden == true, "no room, and the session still shows")
+        header.session = nil
+        header.layoutSubtreeIfNeeded()
+        #expect(button.isHidden)
+    }
+
     /// A drawer's header says, a group's gap after its name in quiet words, the template version its thread's computer was made from
     /// while a newer one is current, what that means on hover; nothing on the current version or with none known; and gives the words
     /// way whole where they do not fit before its buttons, mirrored right to left.

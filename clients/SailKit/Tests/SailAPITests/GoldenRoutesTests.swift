@@ -17,6 +17,7 @@ let exchangesReadByOtherTests: Set<String> = [
     "refusal-chat-answer-ended",
     "refusal-chat-request-answered",
     "refusal-chat-request-withdrawn",
+    "refusal-project-repos-same-path",
     "refusal-read-only-credential",
 ]
 

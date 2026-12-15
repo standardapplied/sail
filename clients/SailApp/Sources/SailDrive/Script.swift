@@ -357,6 +357,9 @@ struct Step: Decodable {
     var threadDraftHolds: String?
     /// The thread's terminal shows this, attached once in all.
     var threadTerminalShows: String?
+    /// The Terminal drawer header's session button clicked opens its session menu, whose rows say these, each by what it runs
+    /// without its age, "✓" after the one shown and its note after that ("Shell ✓", "New terminal"); the menu then closed.
+    var threadSessionsMenu: [String]?
     /// The chosen channel's view chosen on its header's switch: `threads`, `board` or `environment`.
     var channelPart: String?
     /// The Environment page says each of these lines (``EnvironmentView/said``), within `seconds`.

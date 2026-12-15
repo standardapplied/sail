@@ -101,7 +101,7 @@ import Testing
         try ThreadComputerTests.press(bench, .files)
         #expect(!files.isHidden && bench.window.firstResponder === panel.list)
         try ThreadComputerTests.tab(bench, .terminal)
-        _ = try await bench.asked(ThreadComputerTests.ticket)
+        _ = try await bench.asked(ThreadComputerTests.sessions)
         try ThreadComputerTests.tab(bench, .files)
         #expect(bench.view.pane.files === files && files.stage?.panel === panel && Self.tickets(bench) == 1 && door.filesConnections == 1)
     }
@@ -338,7 +338,7 @@ import Testing
     @Test func cancelOfflinePutsTheTerminalBack() async throws {
         let (bench, _, _, files, pane) = try await Self.unsaved()
         try ThreadComputerTests.tab(bench, .terminal)
-        _ = try await bench.asked(ThreadComputerTests.ticket)
+        _ = try await bench.asked(ThreadComputerTests.sessions)
         bench.store.stop()
         try #require(bench.view.pane.actions.off != nil && bench.view.pane.front == .terminal)
         bench.view.threads.list.choose(ThreadPaneTests.turn)
@@ -348,12 +348,12 @@ import Testing
         #expect(bench.view.pane.front == .terminal && bench.view.pane.drawers == [.files, .terminal] && files.isHidden && pane.unsaved, "Cancel left \(bench.view.pane.drawers) open")
     }
 
-    /// Asked about while Terminal is in front on a computer that stopped, Cancel puts Terminal back in front and starts nothing:
-    /// the drawers put back are no person's press.
+    /// Asked about while Terminal is in front on a computer that stopped (Terminal opened while it ran, which only listed its
+    /// sessions), Cancel puts Terminal back in front and starts nothing: the drawers put back are no person's press.
     @Test func cancelOnAStoppedComputerStartsNothing() async throws {
         let (bench, _, stream, _, pane) = try await Self.unsaved()
         try ThreadComputerTests.tab(bench, .terminal)
-        _ = try await bench.asked(ThreadComputerTests.ticket)
+        _ = try await bench.asked(ThreadComputerTests.sessions)
         stream.write(try ThreadComputerTests.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
         bench.view.threads.list.choose(ThreadPaneTests.turn)

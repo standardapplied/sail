@@ -2,6 +2,7 @@ import AppKit
 import SailAPI
 import SailChat
 import SailControls
+import SailDesign
 import SailLook
 import SailSession
 import SailSurface
@@ -20,15 +21,53 @@ struct ThreadMachine {
     var reconnectWait: @Sendable (Duration) async throws -> Void = Door.wallClock
 }
 
-/// A thread's one terminal, in its computer, asked of the thread alone: the server says which session it attaches to (the
-/// person's own newest shell there that no client holds, never an agent's) or opens, and where it runs. One request opens it,
-/// saying it connects meanwhile; one that fails opens nothing and says why with Try Again. A session that ends offers what a runner
-/// tab's does, and Close starts it again so. Ended, its pane is detached and its session lives on at the host, for the next one.
-/// Its reconnects wait for its computer to run (``ComputerWatch``), and its computer told newly running has a waiting one try at
-/// once. A person's press for it (Try Again, Open Again) keeps the keys for it; coming into sight it takes only keys no view holds
-/// (``arrived()``), so a store change takes none from where the person left them.
+/// The session a person last had open in a thread's Terminal on this Mac, by thread and person, which opening it attaches to again
+/// while it lives.
+struct SessionMemory {
+    let defaults: UserDefaults
+
+    static func key(thread: String, person: String) -> String {
+        "sail.thread.terminal.\(person).\(thread)"
+    }
+
+    func remembered(thread: String, person: String) -> String? {
+        defaults.string(forKey: Self.key(thread: thread, person: person))
+    }
+
+    func keep(_ session: String, thread: String, person: String) {
+        defaults.set(session, forKey: Self.key(thread: thread, person: person))
+    }
+
+    func forget(thread: String, person: String) {
+        defaults.removeObject(forKey: Self.key(thread: thread, person: person))
+    }
+}
+
+/// A thread's terminal, in its computer, one session shown at a time, every request of it the thread's alone. Opened on a running
+/// computer it lists the person's live sessions there (`GET …/terminal/sessions`), an agent's among them, and asks the thread's
+/// ticket to the one they last had open in this thread on this Mac (``SessionMemory``, forgotten once a listing finds it ended) where
+/// no other client holds it, else to the newest no other client holds; with every one held elsewhere it opens nothing and says so,
+/// offering New terminal and the session menu; only with none live does it ask the thread's ticket naming none, which attaches the
+/// person's own free shell or opens a new one. Opened on a computer stopped or starting, as the store or the listing says it, it asks
+/// that ticket alone, which starts it, as before. It says it connects meanwhile; what fails opens nothing and says
+/// why with Try again. Its sessions are listed again as its session menu opens (``openSessions(from:)``), as its pane's session
+/// ends, and as the store tells its computer newly running; the menu lists them newest first, the one shown checked, one another
+/// client holds noted, then New terminal, which asks the thread for a new shell. Choosing another detaches the one shown, its
+/// session left running, and attaches the chosen; one that ended meanwhile is said so in the pane's place, Try again opening as the
+/// drawer does. Every answer is taken only while the terminal lives, the person who asked is signed in, and nothing was asked after
+/// it: a slower earlier answer never replaces a later choice, and an answer for a person signed out since opens nothing. A session
+/// that ends offers what a runner tab's does: Close opens as the drawer does, Open again a new shell. Ended, its pane is detached
+/// and its session lives on at the host. Its reconnects wait for its computer to run (``ComputerWatch``), and its computer told
+/// newly running has a waiting one try at once. A person's press for it (Try again, Open again, a session chosen) keeps the keys
+/// for it; coming into sight it takes only keys no view holds (``arrived()``), so a store change takes none from where the person
+/// left them.
 @MainActor
 final class ThreadTerminal: NSView {
+    /// What the person asked the terminal for: what opening it does, a session of theirs they chose, or a new shell.
+    enum Want: Equatable {
+        case opening, session(String), new
+    }
+
     let thread: String
     private(set) var pane: TerminalPane?
     /// What it says in the pane's place: connecting, or why there is no terminal; and its title.
@@ -38,30 +77,59 @@ final class ThreadTerminal: NSView {
         didSet {
             pane?.look = look
             said?.look = look
+            picker.look = look
         }
     }
 
+    var now: @MainActor () -> Date = { Date() }
+    /// Told when its sessions, or the one it shows, change.
+    var onSessions: @MainActor () -> Void = {}
+
     private let machine: ThreadMachine
+    private let memory: SessionMemory
     private let mono: LabelFont
     private let titleFont: TitleFont
-    /// The ticket asked of the thread under way, or the last.
+    /// What it asks for a session under way, or the last; and how many it asked, the newest the only one whose answer it takes.
     private(set) var asking: Task<Void, Never>?
+    private var asks = 0
+    /// The person's live sessions in the computer, newest first, as last listed; the listing under way, or the last; and how many
+    /// were asked.
+    private(set) var sessions: [ThreadSession] = []
+    private(set) var listing: Task<Void, Never>?
+    private var listings = 0
+    /// The session the pane shows, as it was last listed; nil while it is not.
+    private(set) var current: ThreadSession?
+    /// Who the last ask was asked as, whose sessions it lists.
+    private var person: String?
+    /// It says every session of the person's is held elsewhere, and offers them in its menu with no pane shown.
+    private var choosing = false
+    /// The pane opened as a new shell, listed again once it attaches so the menu holds it.
+    private weak var unlisted: TerminalPane?
     private var ended = false
-    /// The person asked for it while its computer did not run and it had no session view: it asks its ticket once the store tells
-    /// the computer running.
+    /// The person asked for it while its computer did not run and it had no session view: it asks once the store tells the computer
+    /// running.
     private var opensOnceRunning = false
+    /// The computer as the store last told it.
+    private var toldComputer: ChannelThread.Computer?
     /// The thread's computer as the store told it, which its reconnects wait on.
     let watch: ComputerWatch
+    /// Its session menu, under the drawer header's session button.
+    let picker: Picker
 
     /// `current` says whether the store's stream is live now with no gap (``ComputerWatch``).
-    init(thread: String, machine: ThreadMachine, current: @escaping @MainActor () -> Bool, look: Look, mono: LabelFont, titleFont: TitleFont) {
+    init(
+        thread: String, machine: ThreadMachine, memory: SessionMemory, current: @escaping @MainActor () -> Bool, look: Look, mono: LabelFont, titleFont: TitleFont
+    ) {
         self.thread = thread
         self.machine = machine
+        self.memory = memory
         watch = ComputerWatch(current: current)
         self.look = look
         self.mono = mono
         self.titleFont = titleFont
+        picker = Picker(look: look, mono: mono)
         super.init(frame: .zero)
+        picker.side = .under
     }
 
     @available(*, unavailable)
@@ -69,53 +137,240 @@ final class ThreadTerminal: NSView {
         nil
     }
 
-    /// Asks the thread, as the person signed in now, for a ticket to its terminal, then opens or attaches as the answer says;
-    /// once until it ends, and nothing once it ended or another person signed in meanwhile. Opened, it takes only keys no view holds
-    /// (``arrived()``).
+    /// Opens it as the person signed in now, once until it ends: on a running computer, their remembered session there, else the
+    /// newest, else the thread's choice; else the thread's choice, which starts a stopped computer. Opened, it takes only keys no view
+    /// holds (``arrived()``).
     func start() {
         guard !ended, asking == nil, pane == nil else { return }
+        go(.opening)
+    }
+
+    /// `want` asked as the person signed in now, in place of anything asked before it: the pane shown let go, its session left
+    /// running, and connecting said meanwhile.
+    private func go(_ want: Want) {
+        guard !ended else { return }
         guard let reached = machine.signedIn() else { return say(ShellError.host("Sign in to open a terminal in a workspace.").description) }
+        letGoPane()
+        (person, choosing) = (reached.handle, false)
+        asks += 1
+        asking?.cancel()
         say(RunnerLine.connecting(to: "this thread’s computer"), body: "", again: false)
-        asking = Task { [weak self, thread] in
-            let answer: Result<ThreadTerminalTicket, SailError>
-            do throws(SailError) {
-                answer = .success(try await reached.client.send(try .threadTerminalTicket(thread)))
-            } catch {
-                answer = .failure(error)
-            }
-            guard let self, !ended else { return }
-            asking = nil
-            guard machine.signedIn()?.handle == reached.handle else {
-                return say("Sail can’t open this thread’s terminal", body: "Someone else signed in while it was asked.", again: true)
-            }
-            switch answer {
-            case let .success(ticket): open(ticket, as: reached.handle)
-            case let .failure(error): say("Sail can’t open this thread’s terminal", body: ChatWords.refusal(error) ?? error.description, again: true)
-            }
+        let ask = asks
+        asking = Task { [weak self] in await self?.reach(want, as: reached, ask: ask) }
+    }
+
+    /// What opens `want`, asked as `reached`, each answer taken only while ``still(_:_:)`` holds; the newest ask's outcome opened or
+    /// said.
+    private func reach(_ want: Want, as reached: (handle: String, client: SailClient), ask: Int) async {
+        let outcome: Result<Opening, SailError>
+        do throws(SailError) {
+            outcome = .success(try await opening(want, as: reached, ask: ask))
+        } catch {
+            outcome = .failure(error)
+        }
+        guard !ended, ask == asks else { return }
+        asking = nil
+        guard machine.signedIn()?.handle == reached.handle else {
+            return say("Sail can’t open this thread’s terminal", body: "Someone else signed in while it was asked.", again: true)
+        }
+        switch outcome {
+        case let .success(.ticket(ticket, row)): open(ticket, row: row, new: want == .new, as: reached.handle)
+        case .success(.heldElsewhere): sayHeldElsewhere()
+        case .failure(Self.endedMeanwhile): say(ThreadWords.sessionEnded, body: ThreadWords.sessionEndedBody, again: true)
+        case let .failure(error):
+            let named = if case .session = want { true } else { false }
+            say(named ? ThreadWords.sessionRefused : "Sail can’t open this thread’s terminal", body: ChatWords.refusal(error) ?? error.description, again: true)
         }
     }
 
-    private func open(_ answer: ThreadTerminalTicket, as handle: String) {
-        let place = Place.workspace(project: answer.place.project, name: answer.place.workspace)
+    /// What an ask came to: the thread's ticket, and the session it names as it was listed, where it was; or nothing to open, every
+    /// session of the person's being held elsewhere.
+    private enum Opening {
+        case ticket(ThreadTerminalTicket, ThreadSession?)
+        case heldElsewhere
+    }
+
+    /// Why an ask stops between its requests: the terminal ended, another was asked, or another person signed in.
+    private static let overtaken = SailError.unsendable("Another ask, or another person, took this one’s place.")
+    /// A listed session's ticket refused as no session there: it ended between its listing and its ticket.
+    private static let endedMeanwhile = SailError.refused(Refusal(code: .known(.notFound), message: ThreadWords.sessionEnded))
+
+    private func opening(_ want: Want, as reached: (handle: String, client: SailClient), ask: Int) async throws(SailError) -> Opening {
+        let plain = { [thread] () async throws(SailError) -> Opening in .ticket(try await reached.client.send(try .threadTerminalTicket(thread)), nil) }
+        switch want {
+        case .new:
+            return .ticket(try await reached.client.send(try .threadTerminalTicket(thread, open: true)), nil)
+        case let .session(name):
+            guard let row = sessions.first(where: { $0.name == name }) else { return try await opening(.opening, as: reached, ask: ask) }
+            return .ticket(try await attach(row, as: reached.client), row)
+        case .opening:
+            guard watch.running else { return try await plain() }
+            let listed = try await list(as: reached, ask: ask)
+            guard listed.computer.state == .known(.running) else { return try await plain() }
+            guard !listed.sessions.isEmpty else { return try await plain() }
+            let remembered = memory.remembered(thread: thread, person: reached.handle), free = listed.sessions.filter { $0.attached == 0 }
+            guard let row = free.first(where: { $0.name == remembered }) ?? free.first else { return .heldElsewhere }
+            return .ticket(try await attach(row, as: reached.client), row)
+        }
+    }
+
+    /// The thread's ticket to listed session `row`; refused as no session there, it ended meanwhile.
+    private func attach(_ row: ThreadSession, as client: SailClient) async throws(SailError) -> ThreadTerminalTicket {
+        do throws(SailError) {
+            return try await client.send(try .threadTerminalTicket(thread, session: row.name))
+        } catch let .refused(refusal) where refusal.code == .known(.notFound) {
+            throw Self.endedMeanwhile
+        }
+    }
+
+    /// Whether an answer to ask `ask`, asked as `handle`, is still wanted: the terminal lives, nothing was asked after it, and the
+    /// person who asked is signed in.
+    private func still(_ ask: Int, _ handle: String) -> Bool {
+        !ended && ask == asks && machine.signedIn()?.handle == handle
+    }
+
+    /// The person's live sessions in the computer, newest first, listed for ask `ask` and taken as the terminal's sessions.
+    private func list(as reached: (handle: String, client: SailClient), ask: Int) async throws(SailError) -> ThreadSessions {
+        listings += 1
+        let listing = listings
+        let listed = try await reached.client.send(.threadSessions(thread))
+        guard still(ask, reached.handle) else { throw Self.overtaken }
+        if listing == listings { take(listed, as: reached.handle) }
+        return listed
+    }
+
+    /// `listed`, asked as `handle`, as the person's sessions now: the one shown as listed, the menu said again while it is open, and the
+    /// session remembered forgotten where a running computer's listing finds it no longer live.
+    private func take(_ listed: ThreadSessions, as handle: String) {
+        if listed.computer.state == .known(.running), let remembered = memory.remembered(thread: thread, person: handle),
+           !listed.sessions.contains(where: { $0.name == remembered }) {
+            memory.forget(thread: thread, person: handle)
+        }
+        sessions = listed.sessions
+        if let pane, let row = sessions.first(where: { $0.name == pane.name }) { current = row }
+        onSessions()
+        if picker.isOpen { picker.relist(items) }
+    }
+
+    private func open(_ answer: ThreadTerminalTicket, row: ThreadSession?, new: Bool, as handle: String) {
         let tickets = ThreadTickets(thread: thread, handle: handle, first: answer.terminal, files: false, watch: watch, current: machine.signedIn)
         do throws(ShellError) {
             let pane = try TerminalPane(
-                Pane.alone(session: answer.session, in: place), start: answer.start == .open ? .open : .attach, host: machine.host,
-                runner: tickets, person: handle, fonts: machine.fonts, points: FontLadder.standard, mono: mono, look: look,
-                reconnectWait: machine.reconnectWait
+                Pane.alone(session: answer.session, in: .workspace(project: answer.place.project, name: answer.place.workspace)),
+                start: answer.start == .open ? .open : .attach, host: machine.host, runner: tickets, person: handle, fonts: machine.fonts,
+                points: FontLadder.standard, mono: mono, look: look, reconnectWait: machine.reconnectWait
             )
             pane.onSignIn = machine.onSignIn
-            pane.onClose = { [weak self] (_: TerminalPane) in self?.again() }
-            pane.onOpenAgain = { [weak self] (_: TerminalPane) in self?.again() }
+            pane.onClose = { [weak self] (_: TerminalPane) in self?.again(.opening) }
+            pane.onOpenAgain = { [weak self] (_: TerminalPane) in self?.again(.new) }
+            pane.onEvent = { [weak self] pane, event in self?.heard(event, from: pane) }
             pane.frame = bounds
             unsay()
             addSubview(pane)
             self.pane = pane
+            memory.keep(answer.session, thread: thread, person: handle)
+            current = row ?? sessions.first { $0.name == answer.session }
+            unlisted = new ? pane : nil
+            onSessions()
             pane.begin()
             arrived()
         } catch {
             say(error.description)
         }
+    }
+
+    /// The pane shown heard its session end, or its new shell attach: the sessions are listed again.
+    private func heard(_ event: SessionEvent, from shown: TerminalPane) {
+        guard shown === pane else { return }
+        switch event {
+        case .phase(.attached) where shown === unlisted:
+            unlisted = nil
+            relist()
+        case let .phase(.ended(end)) where end != .closed: relist()
+        default: break
+        }
+    }
+
+    /// The person's live sessions listed again, for the menu and the header, while it offers them (a pane shown, or every session
+    /// held elsewhere), as the person who last asked where they are signed in now: the newest listing's answer alone is taken, and
+    /// only while the terminal lives and they are signed in.
+    func relist() {
+        guard !ended, pane != nil || choosing, let reached = machine.signedIn(), reached.handle == person else { return }
+        listings += 1
+        let listed = listings
+        listing = Task { [weak self, thread] in
+            let live: ThreadSessions
+            do throws(SailError) {
+                live = try await reached.client.send(.threadSessions(thread))
+            } catch {
+                return
+            }
+            guard let self, !ended, listed == listings, machine.signedIn()?.handle == reached.handle else { return }
+            listing = nil
+            take(live, as: reached.handle)
+        }
+    }
+
+    /// The session menu, under `button`, its sessions listed again as it opens; pressed again while it is open, it closes.
+    func openSessions(from button: SailButton) {
+        guard !picker.isOpen else { return picker.close() }
+        relist()
+        picker.open(items, from: button, withKeys: NSApp.currentEvent?.type == .keyDown) { [weak self] index in self?.chose(index) }
+    }
+
+    /// What the drawer's header says of its session, and the session's name: what the one shown runs, as listed, or, the thread's
+    /// choice not listed yet, a shell, which is all the thread's ticket opens or attaches; with every session held elsewhere, that
+    /// one may be chosen; else nothing.
+    var shown: (said: String, name: String?)? {
+        guard let pane else { return choosing ? (ThreadWords.chooseSession, nil) : nil }
+        return (current.map(ThreadWords.session) ?? ThreadWords.shell, pane.name)
+    }
+
+    /// The menu's rows: each live session, newest first, the one shown checked, one another client holds noted; then New terminal,
+    /// apart.
+    var items: [Picker.Item] {
+        Self.items(sessions, showing: pane?.name, now: now())
+    }
+
+    static func items(_ sessions: [ThreadSession], showing: String?, now: Date) -> [Picker.Item] {
+        sessions.map { row in
+            let elsewhere = row.attached > 0 && row.name != showing
+            return Picker.Item(MenuRow.Content(ThreadWords.session(row, now: now), detail: elsewhere ? ThreadWords.openElsewhere : nil, current: row.name == showing))
+        } + [newTerminal]
+    }
+
+    /// New terminal, the menu's last row, apart under a divider.
+    static let newTerminal = Picker.Item(MenuRow.Content(ThreadWords.newTerminal, lead: .icon(.plus), current: false), divided: true)
+
+    /// The menu's row at `index`, among the rows it holds now, chosen: another session attached in place of the one shown, or a new
+    /// shell; the one shown, nothing. A person's press, which keeps the keys for the terminal.
+    func chose(_ index: Int) {
+        let shown = items
+        guard shown.indices.contains(index) else { return }
+        let want: Want = index < sessions.count ? .session(sessions[index].name) : .new
+        if case let .session(name) = want, name == pane?.name { return }
+        letGoPane()
+        focus()
+        go(want)
+    }
+
+    /// Every session of the person's held elsewhere: nothing opened, said in the pane's place with New terminal, the menu offering
+    /// them.
+    private func sayHeldElsewhere() {
+        unsay()
+        let new = SailButton(ThreadWords.newTerminal, kind: .secondary, look: look, target: self, action: #selector(newTerminal))
+        let made = EmptyState(icon: .terminal, title: ThreadWords.heldElsewhere, body: ThreadWords.heldElsewhereBody, actions: [new], look: look, titleFont: titleFont)
+        made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        addSubview(made)
+        (said, saidTitle, choosing) = (made, ThreadWords.heldElsewhere, true)
+        onSessions()
+        needsLayout = true
+    }
+
+    /// New terminal in the pane's place, a person's press, which keeps the keys for the terminal.
+    @objc private func newTerminal() {
+        focus()
+        go(.new)
     }
 
     /// Why there is no terminal, in its place.
@@ -141,7 +396,18 @@ final class ThreadTerminal: NSView {
         saidTitle = nil
     }
 
-    /// Try Again, a person's press for the terminal: the keys are kept for it as it is asked again, once its computer runs.
+    /// The pane shown let go, its session left running at the host.
+    private func letGoPane() {
+        guard let pane else { return }
+        pane.detach()
+        pane.removeFromSuperview()
+        self.pane = nil
+        current = nil
+        onSessions()
+    }
+
+    /// Try Again, a person's press for the terminal: the keys are kept for it as it is opened as the drawer opens, once its computer
+    /// runs; never a new shell again, which a failure after the host made one would leave twice.
     @objc private func tryAgain() {
         focus()
         openOnceRunning()
@@ -152,19 +418,23 @@ final class ThreadTerminal: NSView {
     /// it waits (``ComputerWatch``).
     func openOnceRunning() {
         guard !ended, pane == nil, asking == nil else { return }
-        guard !watch.running else { return start() }
+        guard !watch.running else { return go(.opening) }
         opensOnceRunning = true
         say(RunnerLine.connecting(to: "this thread’s computer"), body: "", again: false)
     }
 
     /// The store tells the thread's computer as it holds it now: a reconnect waiting for it to run asks once it does, at once, once;
-    /// a session in its wait between tries is rung to try now; and a terminal the person asked for with no session view asks its
-    /// ticket.
+    /// a session in its wait between tries is rung to try now; a computer newly running has the sessions listed again; and a terminal
+    /// the person asked for with no session view asks for one.
     func told(_ computer: ChannelThread.Computer?) {
+        let newly = computer?.state == .known(.running) && (toldComputer?.state != .known(.running) || toldComputer?.since != computer?.since)
+        toldComputer = computer
         if watch.tell(computer) { pane?.reconnect() }
+        if newly { relist() }
         guard opensOnceRunning, watch.running else { return }
         opensOnceRunning = false
-        start()
+        guard !ended, asking == nil, pane == nil else { return }
+        go(.opening)
     }
 
     /// The person asked for the terminal, while it is shown: it takes the keys now; with no view yet (its ticket still asked), the
@@ -197,20 +467,19 @@ final class ThreadTerminal: NSView {
         pane.signedInAgain()
     }
 
-    /// Close or Open Again on its ended session, a person's press for it: the pane let go, the keys kept for it, and the terminal
-    /// started again, as it was first.
-    private func again() {
-        pane?.detach()
-        pane?.removeFromSuperview()
-        pane = nil
+    /// Close or Open Again on its ended session, a person's press for it: the pane let go, the keys kept for it, and `want` asked.
+    private func again(_ want: Want) {
+        letGoPane()
         focus()
-        start()
+        go(want)
     }
 
-    /// The thread let go of it: the ticket asked is not used, and the pane is detached, its session left running.
+    /// The thread let go of it: nothing asked is used, its menu closes, and the pane is detached, its session left running.
     func end() {
         ended = true
         asking?.cancel()
+        listing?.cancel()
+        picker.close()
         pane?.detach()
     }
 

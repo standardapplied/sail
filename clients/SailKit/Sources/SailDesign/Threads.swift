@@ -53,6 +53,33 @@ public enum ThreadWords {
     public static let close = "Close", backToConversation = "Back to the conversation"
     /// The Terminal drawer's button that makes it take the whole canvas, and puts it back.
     public static let expandTerminal = "Expand terminal", collapseTerminal = "Collapse terminal"
+
+    /// A session of the person's in a thread's computer by what it runs, as the Terminal drawer's header says it: the harness, by the
+    /// name a person reads, or Shell.
+    public static func session(_ session: ThreadSession) -> String {
+        session.agent.map { EnvironmentWords.agent($0.harness) } ?? shell
+    }
+
+    /// A session as the Terminal drawer's session menu says it, read as it opens: what it runs and how long ago it was opened,
+    /// "Claude Code · 3 h".
+    public static func session(_ session: ThreadSession, now: Date) -> String {
+        "\(Self.session(session)) · \(Ago.short(now.timeIntervalSince(session.createdAt)))"
+    }
+
+    /// A session that runs no harness; the session menu's last row, which opens a new shell; and a session another client holds.
+    public static let shell = "Shell", newTerminal = "New terminal", openElsewhere = "Open elsewhere"
+    /// What VoiceOver calls the Terminal drawer's session button, whose value is the session shown; and what the button says while
+    /// none is shown and the menu offers the person's sessions.
+    public static let terminalSession = "Terminal session", chooseSession = "Choose a session"
+    /// A session chosen in the Terminal drawer that ended before it was opened, and what Try again then does.
+    public static let sessionEnded = "This session ended"
+    public static let sessionEndedBody = "Try again opens the terminal you last had open here, else your newest one not open elsewhere."
+    /// A session chosen in the Terminal drawer that could not be opened, over why.
+    public static let sessionRefused = "Sail can’t open this session"
+    /// Every terminal of the person's in a thread's computer held by another client, so the drawer opened none.
+    public static let heldElsewhere = "Your terminals here are open elsewhere"
+    public static let heldElsewhereBody = "Choose one from the session menu above to bring it here, or open a new terminal."
+
     /// The band's ⋯ while a thread is open: what the person may do with it.
     public static let more = "More"
 

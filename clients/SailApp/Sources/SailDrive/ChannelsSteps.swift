@@ -743,6 +743,21 @@ extension Driver {
             let says = await waitUntil(step.seconds ?? 10) { pane.composerLine == words }
             return (says, "the thread's composer says “\(pane.composerLine)”; “\(words)” wanted")
         }
+        if let wanted = step.threadSessionsMenu {
+            guard let button = pane.drawerHeaders[.terminal]?.sessions, !button.isHidden, await click(button) else {
+                return (false, "the Terminal drawer's header shows no session")
+            }
+            guard await waitUntil(step.seconds ?? 5, { pane.sessionMenu?.isOpen == true }), let menu = pane.sessionMenu else { return (false, "the session menu did not open") }
+            let rows = {
+                menu.list.items.map { item in
+                    [item.row.title.components(separatedBy: " · ").first ?? "", item.row.current == true ? "✓" : nil, item.row.detail].compactMap(\.self).joined(separator: " ")
+                }
+            }
+            let says = await waitUntil(step.seconds ?? 5) { rows() == wanted }
+            let said = rows()
+            menu.close()
+            return (says, "the session menu lists \(said); \(wanted) wanted")
+        }
         if let text = step.threadTerminalPrints {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
             let session = { pane.terminalShown?.session?.state.session }

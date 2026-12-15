@@ -3,7 +3,9 @@ import SailAPI
 import SailLook
 
 /// The quiet header row of one of a thread's drawers, as tall as the thread's header line so their hairlines meet: the drawer's
-/// name (Files, Terminal); after it, in quiet words, the template version its thread's computer was made from while a newer one is
+/// name (Files, Terminal); on Terminal after it, while it shows one, the session it shows as a quiet menu button (``session``), cut at
+/// its end to the room there, its name said on hover, read by VoiceOver as a terminal session button, whose press passes on (``onSessions``); after those, in
+/// quiet words, the template version its thread's computer was made from while a newer one is
 /// current (``standing``), what that means said on hover, giving way whole where it does not fit; at its end quiet small icon buttons,
 /// on Terminal Expand (Collapse while it fills the canvas, ``expanded``), and Close. Where the drawer stands in the conversation's
 /// place (``inPlace``) Back to the conversation leads before the name in Close's stead, its chevron pointing against the line. Close
@@ -45,14 +47,24 @@ public final class DrawerHeader: NSView {
         didSet { if standing != oldValue { showStanding() } }
     }
 
+    /// What Terminal's session button says (the session shown, as a person reads it, or that the person may choose one) and the
+    /// session's name, nil with none shown; nil, no button.
+    public var session: (said: String, name: String?)? {
+        didSet { if session?.said != oldValue?.said || session?.name != oldValue?.name { showSession() } }
+    }
+
     public var onClose: @MainActor () -> Void = {}
     public var onExpand: @MainActor () -> Void = {}
+    /// Terminal's session button pressed.
+    public var onSessions: @MainActor (SailButton) -> Void = { _ in }
 
     package let name = NSTextField(labelWithString: "")
     package let close: SailButton
     package let back: SailButton
     /// Terminal's Expand; none on Files.
     package let expand: SailButton?
+    /// Terminal's session button; none on Files.
+    package let sessions: SailButton?
     /// The words of ``standing``, after the name.
     package let standingWords = NSTextField(labelWithString: "")
 
@@ -63,6 +75,7 @@ public final class DrawerHeader: NSView {
         close = SailButton(icon: .close, label: ThreadWords.close, kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil)
         back = SailButton(icon: .back, label: ThreadWords.backToConversation, kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil)
         expand = part == .terminal ? SailButton(icon: .expand, label: ThreadWords.expandTerminal, kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil) : nil
+        sessions = part == .terminal ? SailButton("", kind: .quiet, size: ThreadHeaderMeasure.control, popUp: true, look: look, target: nil, action: nil) : nil
         super.init(frame: .zero)
         for button in [close, back] {
             button.target = self
@@ -72,13 +85,17 @@ public final class DrawerHeader: NSView {
         expand?.action = #selector(expanded(_:))
         expand?.setAccessibilitySubrole(.toggle)
         expand?.setAccessibilityValue(0)
+        sessions?.target = self
+        sessions?.action = #selector(sessionsPressed(_:))
+        sessions?.setAccessibilityRole(.menuButton)
+        sessions?.isHidden = true
         back.isHidden = !inPlace
         close.isHidden = inPlace
         name.maximumNumberOfLines = 1
         name.lineBreakMode = .byTruncatingTail
         standingWords.maximumNumberOfLines = 1
         standingWords.isHidden = true
-        for view: NSView in [back, name, standingWords, expand, close].compactMap(\.self) {
+        for view: NSView in [back, name, sessions, standingWords, expand, close].compactMap(\.self) {
             addSubview(view)
         }
         setAccessibilityElement(false)
@@ -105,7 +122,7 @@ public final class DrawerHeader: NSView {
 
     private func repaint() {
         name.attributedStringValue = Draw.text(part.said, .interface(ThreadHeaderMeasure.name), look.text)
-        for button in [close, back, expand].compactMap(\.self) {
+        for button in [close, back, expand, sessions].compactMap(\.self) {
             button.look = look
         }
         showStanding()
@@ -122,6 +139,23 @@ public final class DrawerHeader: NSView {
         if standingWords.stringValue != before { needsLayout = true }
     }
 
+    /// ``session`` on its button: its words, which VoiceOver reads as the value of a terminal session button, and its name on hover
+    /// alone, taken back from the help a tooltip gives VoiceOver; hidden with none.
+    private func showSession() {
+        guard let sessions else { return }
+        if session == nil { sessions.isHidden = true }
+        sessions.title = session?.said ?? ""
+        sessions.tip = session?.name
+        sessions.setAccessibilityHelp(nil)
+        sessions.setAccessibilityLabel(ThreadWords.terminalSession)
+        sessions.setAccessibilityValue(session?.said)
+        needsLayout = true
+    }
+
+    @objc private func sessionsPressed(_ sender: SailButton) {
+        onSessions(sender)
+    }
+
     @objc private func closed(_: Any?) {
         onClose()
     }
@@ -130,10 +164,12 @@ public final class DrawerHeader: NSView {
         onExpand()
     }
 
-    /// Where its parts stand from the leading edge, centred in the bar: Back while in place, the name after it, the standing's words a
-    /// group's gap after the name (zero where there are none, or where they do not fit whole before the buttons), and at the end
+    /// Where its parts stand from the leading edge, centred in the bar: Back while in place, the name after it, the session button a
+    /// group's gap after the name, as wide as its words cut to the room left before the buttons (``sessionRoom``; zero with no
+    /// session, or where even its chevron does not fit), the standing's
+    /// words a group's gap after those (zero where there are none, or where they do not fit whole before the buttons), and at the end
     /// Expand and Close (Close zero while in place), a cluster's gap apart; each button its box without the room round it.
-    package var arrangement: (back: NSRect, name: NSRect, standing: NSRect, expand: NSRect, close: NSRect) {
+    package var arrangement: (back: NSRect, name: NSRect, session: NSRect, standing: NSRect, expand: NSRect, close: NSRect, sessionRoom: Double) {
         let width = Double(bounds.width), height = Double(bounds.height), side = ThreadHeaderMeasure.control.height, inset = ThreadHeaderMeasure.sideInset
         func box(_ wide: Double, at x: Double, tall: Double = side) -> NSRect {
             NSRect(x: x, y: ((height - tall) / 2).rounded(.down), width: wide, height: tall)
@@ -146,13 +182,18 @@ public final class DrawerHeader: NSView {
         let start = inPlace ? inset + side + ThreadHeaderMeasure.controlGap : inset
         let named = name.cell?.cellSize ?? .zero
         let nameBox = box(min(Double(named.width).rounded(.up), max(0, end - start)), at: start, tall: Double(named.height).rounded(.up))
+        let afterName = Double(nameBox.maxX) + ThreadHeaderMeasure.gap
+        let session = sessions.flatMap { button -> NSRect? in
+            let wide = Double(button.intrinsicContentSize.width)
+            return self.session != nil && wide <= end - afterName ? box(wide, at: afterName) : nil
+        } ?? .zero
         let words = standingWords.stringValue.isEmpty ? nil : standingWords.cell?.cellSize
-        let after = Double(nameBox.maxX) + ThreadHeaderMeasure.gap
+        let after = session.isEmpty ? afterName : Double(session.maxX) + ThreadHeaderMeasure.gap
         let standing = words.map { size -> NSRect in
             let wide = Double(size.width).rounded(.up)
             return after + wide <= end ? box(wide, at: after, tall: Double(size.height).rounded(.up)) : .zero
         } ?? .zero
-        return (back, nameBox, standing, expand, close)
+        return (back, nameBox, session, standing, expand, close, end - afterName)
     }
 
     /// `rect`, measured from the leading edge, where it stands in the reading direction.
@@ -164,11 +205,16 @@ public final class DrawerHeader: NSView {
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
+        sessions?.widest = max(0, arrangement.sessionRoom)
         let laid = arrangement
         name.frame = reading(laid.name)
         standingWords.isHidden = laid.standing.isEmpty
         if !standingWords.isHidden { standingWords.frame = reading(laid.standing) }
         if let expand { expand.frame = expand.frame(forAlignmentRect: reading(laid.expand)) }
+        if let sessions {
+            sessions.isHidden = laid.session.isEmpty
+            if !sessions.isHidden { sessions.frame = sessions.frame(forAlignmentRect: reading(laid.session)) }
+        }
         if inPlace { back.frame = back.frame(forAlignmentRect: reading(laid.back)) } else { close.frame = close.frame(forAlignmentRect: reading(laid.close)) }
     }
 

@@ -193,9 +193,12 @@ package final class ThreadPane: NSView {
     private(set) var screen: ThreadScreen?
     let mono: LabelFont
     let titleFont: TitleFont
+    /// The session the person last had open in each thread's Terminal, which it opens on again.
+    let sessionMemory: SessionMemory
 
     init(look: Look, mono: LabelFont, titleFont: TitleFont, defaults: UserDefaults) {
         self.look = look
+        sessionMemory = SessionMemory(defaults: defaults)
         self.mono = mono
         self.titleFont = titleFont
         conversation = ThreadConversation(look: look, mono: mono)
@@ -224,6 +227,7 @@ package final class ThreadPane: NSView {
             divider.isHidden = true
             header.onClose = { [weak self] in self?.closeFromHeader(part) }
             header.onExpand = { [weak self] in self?.toggleExpanded() }
+            header.onSessions = { [weak self] button in self?.computer?.terminal?.openSessions(from: button) }
             divider.width = { [weak self] in self?.laid.span(of: part)?.width ?? 0 }
             divider.onResize = { [weak self] width in self?.resize(part, to: width) }
             addSubview(header)
@@ -985,8 +989,11 @@ package final class ThreadPane: NSView {
         if making, shows, self.computer?.terminal == nil, held.state == .running || held.state == .stopped && pressed {
             let id = screen.id
             let made = ThreadTerminal(
-                thread: id, machine: machine, current: { [weak self] in self?.store?.holdsCurrent(thread: id) == true }, look: look, mono: mono, titleFont: titleFont
+                thread: id, machine: machine, memory: sessionMemory, current: { [weak self] in self?.store?.holdsCurrent(thread: id) == true }, look: look, mono: mono,
+                titleFont: titleFont
             )
+            made.now = { [weak self] in self?.now() ?? Date() }
+            made.onSessions = { [weak self, weak made] in self?.drawerHeaders[.terminal]?.session = made?.shown }
             place(made, in: .terminal)
             self.computer?.terminal = made
             startsComputer = held.state == .stopped ? .byTicket : nil
@@ -1144,6 +1151,7 @@ package final class ThreadPane: NSView {
         computer = nil
         made.terminal?.end()
         made.terminal?.removeFromSuperview()
+        drawerHeaders[.terminal]?.session = nil
     }
 
     override package func viewDidMoveToWindow() {
@@ -1540,6 +1548,11 @@ package final class ThreadPane: NSView {
     /// What the drive reads of the thread's Terminal: its pane; and the button the pane's place offers.
     package var terminalShown: TerminalPane? {
         computer?.terminal?.pane
+    }
+
+    /// What the drive reads of the thread's Terminal's session menu.
+    package var sessionMenu: Picker? {
+        computer?.terminal?.picker
     }
 
     package var stateAction: NSButton? {

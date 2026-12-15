@@ -16,7 +16,8 @@ import Synchronization
 /// recorded examples of the wire (``wire``), a channel's first two pages of threads by its recorded two pages, each asked a page of
 /// 50, the person as the one the recorded threads are owned by and asked of; a step answers other routes with other recorded
 /// examples (``answerWire(_:)``); its one stream is the steps' to write recorded frames to and to end. A thread's terminal and files
-/// tickets, and a template's terminal's, carry a ticket of the drive's ``FakeRunnerDoor`` and its address. A step can put a
+/// tickets, and a template's terminal's, carry a ticket of the drive's ``FakeRunnerDoor`` and its address, and a thread's terminal sessions are those the door
+/// holds. A step can put a
 /// proxy's 502 in front of one route, or hold a route's answers. A command that names what it makes (`client_id`) is answered under
 /// that name, as the server answers it. No other answer is written here.
 actor GoldenDesk: Transport {
@@ -130,6 +131,9 @@ actor GoldenDesk: Transport {
         if request.method == .post, request.path.hasSuffix("/terminal:ticket"), let door = Self.door {
             return HTTPResponse(status: 201, headers: [:], body: Self.encoded(Self.threadTicket(request, at: door)))
         }
+        if request.method == .get, request.path.hasSuffix("/terminal/sessions"), let door = Self.door {
+            return HTTPResponse(status: 200, headers: [:], body: Self.encoded(Self.threadSessions(at: door)))
+        }
         if request.method == .post, request.path.hasSuffix("/files:ticket"), let door = Self.door {
             let ticket = door.issue(for: .files(project: Self.threadPlace.project, workspace: Self.threadPlace.workspace))
             return HTTPResponse(
@@ -162,6 +166,15 @@ actor GoldenDesk: Transport {
         return ThreadTerminalTicket(
             ticket: ticket.ticket, address: ticket.address, expiresAt: ticket.expiresAt, session: name, start: session == nil ? .open : .attach, place: place
         )
+    }
+
+    /// A thread's terminal sessions as the server lists them for its owner: the computer running, and every live session of theirs
+    /// the door holds, newest first, a harness's own sign-in left out.
+    static func threadSessions(at door: FakeRunnerDoor) -> ThreadSessions {
+        let live = door.listing.live(for: "uday").map {
+            ThreadSession(name: $0.name, opener: $0.opener, attached: $0.attached, createdAt: $0.createdAt, command: $0.command, agent: $0.agent)
+        }
+        return ThreadSessions(computer: .init(state: .known(.running)), sessions: live)
     }
 
     /// `listing` as the API writes it: snake-case keys and instants with milliseconds.
