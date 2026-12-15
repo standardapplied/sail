@@ -1504,14 +1504,16 @@ import Testing
         let pane = bench.view.pane
         pane.motion = Motion(reduced: false)
         try Self.press(bench, .files)
-        _ = try await bench.asked(ThreadFilesTests.ticket)
+        // Read before anything is awaited: a finished slide is taken off its layer, and a wait under load outlasts it.
         let slide = try #require(pane.drawerHeaders[.files]?.layer?.animation(forKey: Motion.slideKey) as? CABasicAnimation)
+        let slid = pane.files?.layer?.animation(forKey: Motion.slideKey) != nil && pane.conversation.layer?.animation(forKey: Motion.slideKey) == nil
+        _ = try await bench.asked(ThreadFilesTests.ticket)
         var start = [Float](repeating: 0, count: 2), end = [Float](repeating: 0, count: 2)
         slide.timingFunction?.getControlPoint(at: 1, values: &start)
         slide.timingFunction?.getControlPoint(at: 2, values: &end)
         #expect(slide.keyPath == "transform.translation.x" && slide.fromValue as? Double == (rightToLeft ? -16 : 16) && slide.toValue as? Double == 0 && slide.duration == Look.Timing.slide)
         #expect(start == [0.2, 0.8] && end == [0.2, 1], "the curve is \(start) \(end)")
-        #expect(pane.files?.layer?.animation(forKey: Motion.slideKey) != nil && pane.conversation.layer?.animation(forKey: Motion.slideKey) == nil)
+        #expect(slid)
         try Self.press(bench, .files)
         pane.motion = Motion(reduced: true)
         pane.drawerHeaders[.files]?.layer?.removeAllAnimations()
