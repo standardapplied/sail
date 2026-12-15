@@ -88,7 +88,7 @@ extension SessionStore {
         let named = { [self] (member: String) in
             thread.flatMap { name(of: member, in: $0.channelID) } ?? (member == me ? self.me?.person.name : nil) ?? Self.someone
         }
-        let head = thread.map { ThreadHeaderFacts(title: $0.title, restricted: $0.visibility == .known(.restricted), parts: ThreadPart.offered(owner: $0.owner == me)) }
+        let head = thread.map { ThreadHeaderFacts(title: ThreadWords.title($0.title), restricted: $0.visibility == .known(.restricted), parts: ThreadPart.offered(owner: $0.owner == me)) }
         let directs = thread.map { $0.owner == me || $0.agent?.directEffective == .known(.participants) } ?? false
         let working = directs && thread?.turn != nil && writable
         let commentsOnly = thread?.agent != nil && !directs

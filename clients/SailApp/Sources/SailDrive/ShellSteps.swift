@@ -21,6 +21,9 @@ extension Driver {
         if let id = step.axPress {
             return await press(id, within: step.seconds ?? 5)
         }
+        if let name = step.railTip {
+            return await railTip(name, within: step.seconds ?? 5)
+        }
         if let id = step.axFinds {
             let found = await waitUntil(step.seconds ?? 5) { self.element(id) != nil }
             return (found, "the window \(found ? "holds" : "holds no") \(id); it shows \(placeSaid)")
@@ -112,6 +115,23 @@ extension Driver {
             return (says, "\(whereKeysGo); \(holder) wanted")
         }
         return nil
+    }
+
+    /// The pointer put on destination `name`'s rail icon, its tooltip's anchor told it is over it as SwiftUI's hover tells it, until
+    /// its card is up saying the destination's name; "" takes the pointer off every anchor and puts the card away.
+    func railTip(_ name: String, within seconds: Double) async -> (Bool, String) {
+        let anchors = { self.shell.window.contentView.map { Self.views(in: $0).compactMap { $0 as? TipAnchor } } ?? [] }
+        guard !name.isEmpty else {
+            anchors().forEach { $0.tooltip?.hover?.put(false) }
+            Tooltip.putAway()
+            return (anchors().allSatisfy { $0.tooltip?.isShown != true }, "no tooltip is up")
+        }
+        guard let title = Destination(rawValue: name)?.title,
+              let tooltip = anchors().compactMap(\.tooltip).first(where: { $0.text == title })
+        else { return (false, "no rail icon says \(name) on hover: the tooltips say \(anchors().compactMap(\.tooltip?.text))") }
+        tooltip.hover?.put(true)
+        let shown = await waitUntil(seconds) { tooltip.isShown }
+        return (shown, "the tooltip saying \(title) is \(shown ? "up" : "not up"), beside its icon: \(tooltip.beside)")
     }
 
     /// The control whose accessibility identifier is `id` pressed as VoiceOver presses it, once the window's accessibility tree

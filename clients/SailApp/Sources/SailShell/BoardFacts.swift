@@ -68,7 +68,7 @@ enum BoardFacts {
             } else {
                 claimant
             }
-            let facts = BoardCardFacts(title: thread.title, claimant: claim, state: store.state(of: thread, named: named))
+            let facts = BoardCardFacts(title: ThreadWords.title(thread.title), claimant: claim, state: store.state(of: thread, named: named))
             let offers = TaskOffer.offered(task, me: me, blocked: !card.blockedBy.isEmpty, waitedOn: waitedOn.contains(thread.id))
             let outcome = store.outcome(ofTask: thread.id)
             let channel = channels.map { BoardTileFacts.Channel(id: thread.channelID, name: $0[thread.channelID] ?? InboxWords.someChannel) }

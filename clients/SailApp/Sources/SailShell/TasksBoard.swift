@@ -239,7 +239,7 @@ private struct CardFace: View {
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let status = tile.card.status {
-                    GlyphView(status.glyph, side: StatusGlyph.side).help(status.said)
+                    GlyphView(status.glyph, side: StatusGlyph.side).tip(status.said)
                 }
             }
             foot

@@ -34,9 +34,15 @@ package final class Hover: NSView {
     package static var driven: (@MainActor (NSWindow) -> NSPoint?)?
 
     /// Over `control`, or only over the part of it `area` says (a button's box inside its halo's
-    /// room), telling it of each change; `moves`, of every move over it too.
+    /// room), telling it of each change; `moves`, of every move over it too. Not `tracked`, AppKit's
+    /// enter, move and exit are not asked for: only one that knows where the pointer is moves it
+    /// (``put(_:)``), as SwiftUI's hover does a view hosted under a SwiftUI control, which a click
+    /// there never reaches.
     @discardableResult
-    package init(over control: NSView, area: (@MainActor () -> NSRect)? = nil, moves: Bool = false, pointer: (@MainActor () -> NSPoint?)? = nil, told: @escaping @MainActor () -> Void) {
+    package init(
+        over control: NSView, area: (@MainActor () -> NSRect)? = nil, moves: Bool = false, tracked: Bool = true, pointer: (@MainActor () -> NSPoint?)? = nil,
+        told: @escaping @MainActor () -> Void
+    ) {
         self.control = control
         self.area = area
         self.moves = moves
@@ -44,7 +50,9 @@ package final class Hover: NSView {
         self.told = told
         super.init(frame: .zero)
         control.addSubview(self)
-        control.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
+        if tracked {
+            control.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(appLeft), name: NSApplication.didResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appCame), name: NSApplication.didBecomeActiveNotification, object: nil)
     }

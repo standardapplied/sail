@@ -120,10 +120,11 @@ class CiRulesTest {
                   + " with SwiftUI's own."),
           Map.entry(
               "tooltips",
-              "An AppKit view says what it is on hover with the app's tooltip (view.tip,"
-                  + " clients/SailApp/Sources/SailControls/Tooltip.swift), never AppKit's toolTip; only a"
-                  + " menu item's (item.toolTip) is AppKit's, drawn by the system with its menu; a"
-                  + " SwiftUI view says it with .help."),
+              "A view says what it is on hover with the app's tooltip"
+                  + " (clients/SailApp/Sources/SailControls/Tooltip.swift: an AppKit view's view.tip, a"
+                  + " SwiftUI view's .tip), never the system's: no toolTip and no SwiftUI .help; only a"
+                  + " menu item's (item.toolTip) is AppKit's, drawn by the system with its menu; and a"
+                  + " SwiftUI Button or Menu whose label is an icon alone gives it a .tip."),
           Map.entry(
               "corners",
               "A corner is a step of the one family, written Look.Corner.*"
@@ -694,8 +695,24 @@ class CiRulesTest {
             view.addToolTip(rect, owner: self, userData: nil)
             let item = NSButton()
             item.toolTip = title
+            Text(name).help(name)
+            Button(action: go) {
+                Image(systemName: "house")
+            }
+            .buttonStyle(.plain)
+            Menu { Button(out) { leave() } } label: { LineIconView(.person, side: side) }
+            Button { go() } label: { RailSymbol(name: name, ink: ink) }.overlay { Text(count) }
             """,
-            List.of("1: toolTip", "2: toolTip", "3: toolTip", "4: addToolTip", "6: toolTip"),
+            List.of(
+                "1: toolTip",
+                "2: toolTip",
+                "3: toolTip",
+                "4: addToolTip",
+                "6: toolTip",
+                "7: help(",
+                "8: an icon-only Button with no .tip(",
+                "12: an icon-only Menu with no .tip(",
+                "13: an icon-only Button with no .tip("),
             """
             view.tip = "Up One Level"
             func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -704,6 +721,17 @@ class CiRulesTest {
             item.toolTip = title
             let said = "toolTip"
             /// AppKit's toolTip is never used.
+            Button(action: go) {
+                Image(systemName: "house")
+            }
+            .buttonStyle(.plain)
+            .tip(name, beside: true)
+            Button { go() } label: { Text(name) }
+            Button(TerminalsWords.rename) { rename() }
+            IconButton(.plus, label: name) { add() }
+            Menu { Button(out) { leave() } } label: { Avatar(disc: disc) }
+            Button { go() } label: { LineIconView(.plus, side: side) }.tip(name)
+            let help = ".help(name)"
             """),
         Arguments.of(
             "corners",

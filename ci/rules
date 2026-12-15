@@ -172,7 +172,7 @@ BEGIN {
   MENU_BUILDER = "^" CONTROLS "SystemMenu[.]swift$"
   FLOATERS = "^" CONTROLS "(Popover|Tooltip)[.]swift$"
   SAY["lists"] = "An AppKit list is a SailList and its rows are SailList's: a view outside " CONTROLS " neither makes nor subclasses an AppKit table, outline, collection, row or cell view; a SwiftUI view lists its rows with SwiftUI's own."
-  SAY["tooltips"] = "An AppKit view says what it is on hover with the app's tooltip (view.tip, " CONTROLS "Tooltip.swift), never AppKit's toolTip; only a menu item's (item.toolTip) is AppKit's, drawn by the system with its menu; a SwiftUI view says it with .help."
+  SAY["tooltips"] = "A view says what it is on hover with the app's tooltip (" CONTROLS "Tooltip.swift: an AppKit view's view.tip, a SwiftUI view's .tip), never the system's: no toolTip and no SwiftUI .help; only a menu item's (item.toolTip) is AppKit's, drawn by the system with its menu; and a SwiftUI Button or Menu whose label is an icon alone gives it a .tip."
   SAY["corners"] = "A corner is a step of the one family, written Look.Corner.* (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md): never a number, and no arithmetic on one but one offset added or taken: a named one or its half, or the half or whole of a 1 pt stroke."
   SAY["type"] = "Text is set by a style's name, TextStyle.* (clients/SailKit/Sources/SailDesign/TextStyle.swift, the contract in clients/DESIGN.md): never a system font, a font by name or from a descriptor, a Core Text font or a font resized, and never a size written as a number."
   SAY["spacing"] = "Layout spacing is a step of Look.Space (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md) and a component's own metrics are its size type's in clients/SailKit/Sources/SailDesign/: what a gap, a padding, an inset, a margin, a spacing, a top, a bottom, a leading, a trailing, a left, a right, sides, above, below, under, horizontal, vertical, an indent or air is given holds no number but one that halves or doubles; and in the controls and the screens (clients/SailApp/Sources/SailControls/, SailShell/) a frame is laid from no number added, taken or given as an x, a y, an inset or a constraint's constant, but 0, the half a hairline is centred by (0.5) and a stroke's 1."
@@ -230,9 +230,11 @@ function start(path) {
   wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0; named = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
+  tipping = 0
 }
 
 function finish() {
+  if (tipping) tipped()
   if (scope_sizes && on["file-lines"] && codelines > 800)
     finding("file-lines", 1, "the file is " codelines " code lines, over the cap of 800")
 }
@@ -482,6 +484,52 @@ function tooltips(code,    rest, at) {
     if (!menu_item || substr(rest, 1, RSTART) !~ /(^|[^A-Za-z0-9_])item[.]$/) finding("tooltips", FNR, at)
     rest = substr(rest, RSTART + RLENGTH)
   }
+  each(code, "[.]help[ \t]*[(]", "tooltips")
+  icon_buttons(code)
+}
+
+# A SwiftUI Button or Menu that takes its label from a closure (Button { } label: { }, Button(action:) { }, Menu { }), read
+# from its line to the end of its statement: the line, outside its brackets, that is not one of its modifiers.
+function icon_buttons(code) {
+  if (tipping && tip_depth == 0 && code ~ /[^ \t]/ && code !~ /^[ \t]*[.]/) tipped()
+  if (tipping) return tip_feed(code)
+  if (code !~ /Button|Menu/) return
+  if (match(code, /(^|[^A-Za-z0-9_.])(Button[ \t]*([{]|[(][ \t]*(action|role)[ \t]*:)|Menu[ \t]*[{])/)) {
+    tipping = 1; tip_line = FNR; tip_text = ""; tip_depth = 0
+    tip_feed(substr(code, RSTART))
+  }
+}
+
+# The statement's code, up to a bracket that closes one it did not open, which ends it.
+function tip_feed(code,    k, c) {
+  for (k = 1; k <= length(code); k++) {
+    c = substr(code, k, 1)
+    if (c ~ /[({[]/) tip_depth++
+    else if (c ~ /[)}\]]/ && --tip_depth < 0) { tip_depth = 0; return tipped() }
+    tip_text = tip_text c
+  }
+  tip_text = tip_text "\n"
+}
+
+# The statement ended: its label is the closure after label:, else its first closure; an icon alone there (Image, LineIconView,
+# RailSymbol, GlyphView, and no Text or Label) wants a .tip after it.
+function tipped(    k, c, depth, open, first, firstEnd, labelled, body, after) {
+  tipping = 0; depth = 0; first = ""; firstEnd = 0; labelled = 0; body = ""; after = 0
+  for (k = 1; k <= length(tip_text) && !after; k++) {
+    c = substr(tip_text, k, 1)
+    if (depth == 0 && c == "{") open = k
+    if (depth == 0 && substr(tip_text, k, 6) == "label:") labelled = 1
+    if (c ~ /[({[]/) depth++
+    else if (c ~ /[)}\]]/) depth--
+    if (depth == 0 && c == "}") {
+      if (labelled) { body = substr(tip_text, open, k - open + 1); after = k }
+      else if (!firstEnd) { first = substr(tip_text, open, k - open + 1); firstEnd = k }
+    }
+  }
+  if (!after && tip_text !~ /label:/) { body = first; after = firstEnd }
+  if (!after) return
+  if (body ~ /(^|[^A-Za-z0-9_.])(Image|LineIconView|RailSymbol|GlyphView)[ \t]*[(]/ && body !~ /(^|[^A-Za-z0-9_.])(Text|Label)[ \t]*[(]/ && substr(tip_text, after + 1) !~ /[.]tip[ \t]*[(]/)
+    finding("tooltips", tip_line, "an icon-only " (tip_text ~ /^[^A-Za-z]*Menu/ ? "Menu" : "Button") " with no .tip(")
 }
 
 # What a name at the start of rest is given, to the end of its argument.

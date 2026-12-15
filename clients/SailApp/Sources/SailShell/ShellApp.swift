@@ -185,6 +185,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             throw .resources("the app's fonts cannot be read: \(error)")
         }
         TooltipChip.serif = title
+        TooltipChip.mono = labels
         let local: LocalHost
         if let host {
             local = host

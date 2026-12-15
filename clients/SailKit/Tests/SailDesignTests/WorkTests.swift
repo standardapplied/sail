@@ -64,6 +64,24 @@ import Testing
         #expect(Ago.short(0.4) == "now" && Ago.short(-5) == "now" && Ago.short(30) == "30 s" && Ago.short(61) == "1 min" && Ago.short(2 * 86400) == "2 d")
     }
 
+    /// A thread started with no title (the server's `""`) is named "Untitled thread" by its row, never left a blank row with only
+    /// its glyph; one titled keeps its title.
+    @Test func anUntitledThreadsRowNamesItUntitled() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func row(_ title: String) -> TwoLineRow {
+            let thread = ChannelThread(
+                id: "t", channelID: "app", title: title, visibility: .known(.channel), owner: "ada", participants: ["ada"],
+                last: .init(seq: 4, author: "grace", text: "Pushed.", at: now), lastReadSeq: 4,
+                computer: .init(kind: .known(.none), state: .known(.none)), createdAt: now
+            )
+            return TwoLineRow.thread(thread, author: "Grace", state: .quiet, now: now)
+        }
+        #expect(row("").title == "Untitled thread" && row("").said == "Untitled thread")
+        #expect(row(" \n").title == "Untitled thread")
+        #expect(row("Ship it").title == "Ship it")
+        #expect(ThreadWords.title("") == ThreadWords.untitled && ThreadWords.title("Ship it") == "Ship it")
+    }
+
     /// An inbox item's row: its kind's glyph, its thread's title on one line with its own words under it (its words alone where the
     /// thread has no title), its channel and until when it is snoozed folded after them, its time; its words for VoiceOver its kind's
     /// word too, snoozed or not; a kind this client does not know shows no glyph.

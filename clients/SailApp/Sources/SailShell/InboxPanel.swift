@@ -134,7 +134,7 @@ private struct InboxRowView: View {
             Group {
                 if let status = facts.line.status {
                     GlyphView(status.glyph, side: StatusGlyph.side)
-                        .help(status.said)
+                        .tip(status.said)
                 } else {
                     Color.clear
                 }

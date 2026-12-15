@@ -161,8 +161,8 @@ import Testing
         #expect(named == ["mac-a:  sail "] && panel.renaming == nil && asked.isEmpty)
     }
 
-    /// A click acts on its first click at once: one of this Mac's chosen, a Cloud session's thread's Terminal asked for, and the
-    /// Cloud row chosen; a double-click then renames only the row its first click chose.
+    /// A click acts on its first click at once: one of this Mac's chosen, a Cloud session's thread's Terminal asked for; a
+    /// double-click then renames only the row its first click was on.
     @Test func theFirstClickActsAtOnceAndADoubleClickRenamesTheRowItChose() async throws {
         let panel = Self.panel(try Self.recorded("terminals"))
         await panel.refresh()?.value
@@ -180,9 +180,26 @@ import Testing
         panel.clicked(claude, count: 2)
         #expect(panel.renaming == nil)
         panel.clicked(claude, count: 1)
-        #expect(acted == ["chose mac-a", "opened app-claude"] && panel.cloudChosen == claude)
+        #expect(acted == ["chose mac-a", "opened app-claude"])
         panel.clicked(claude, count: 2)
         #expect(panel.renaming == claude)
+    }
+
+    /// Only the row whose terminal the main surface shows is chosen, one of this Mac's: a Cloud row opened, which opens in its
+    /// thread, is not, nor once Terminals shows again with this Mac's terminal in its main surface; with none there, no row is.
+    @Test func onlyTheRowTheMainSurfaceShowsIsChosen() async throws {
+        let panel = Self.panel(try Self.recorded("terminals"))
+        await panel.refresh()?.value
+        let mac = [LocalTerminals.Row(session: "mac-a", title: "Home", detail: ""), LocalTerminals.Row(session: "mac-b", title: "sail", detail: "")]
+        panel.show(mac: "Ada's Mac", mac, chosen: "mac-a")
+        let ids = mac.map(\.session) + ["app-claude", "app-shell", "app-held"].map(Self.id)
+        #expect(ids.filter(panel.isChosen) == ["mac-a"])
+        panel.clicked(Self.id("app-claude"), count: 1)
+        #expect(ids.filter(panel.isChosen) == ["mac-a"])
+        panel.show(mac: "Ada's Mac", mac, chosen: "mac-a")
+        #expect(ids.filter(panel.isChosen) == ["mac-a"])
+        panel.show(mac: "Ada's Mac", mac, chosen: nil)
+        #expect(ids.filter(panel.isChosen).isEmpty)
     }
 
     /// A Cloud session chosen leaves Terminals for its thread in its channel's threads and asks the thread's Terminal drawer for

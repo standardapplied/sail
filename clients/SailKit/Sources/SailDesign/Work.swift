@@ -135,7 +135,7 @@ public struct TwoLineRow: Equatable, Sendable {
     public static func thread(_ thread: ChannelThread, author: String, state: ThreadState, now: Date) -> Self {
         let stage: TaskStage? = if case let .known(stage)? = thread.task?.stage { stage } else { nil }
         return Self(
-            title: thread.title, time: Ago.short(now.timeIntervalSince(thread.last.at)), detail: "\(author): \(oneLine(thread.last.text))", new: thread.isUnread,
+            title: ThreadWords.title(thread.title), time: Ago.short(now.timeIntervalSince(thread.last.at)), detail: "\(author): \(oneLine(thread.last.text))", new: thread.isUnread,
             status: Status(state, stage: stage), keepsGlyphSlot: true
         )
     }

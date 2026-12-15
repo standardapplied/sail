@@ -61,9 +61,8 @@ package final class TerminalsPanelModel {
 
     package private(set) var mac = ""
     package private(set) var rows: [LocalTerminals.Row] = []
+    /// This Mac's terminal the main surface shows, by its session.
     package private(set) var chosen: String?
-    /// The Cloud row opened last from here, by its ``CloudRow/id``, chosen while it is listed.
-    package private(set) var cloudChosen: String?
     /// How many times the list was given the keys (``takeKeys()``): each time its list takes them.
     package private(set) var keysAsked = 0
     package private(set) var cloud = Cloud.signedOut
@@ -93,6 +92,8 @@ package final class TerminalsPanelModel {
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var renames: [String: Int] = [:]
+    /// The row a run of clicks began on, which its second click renames.
+    @ObservationIgnored private var pressed: String?
 
     /// Terminals entered by the person with no terminal to take them: its list takes the keys.
     package func takeKeys() {
@@ -158,7 +159,7 @@ package final class TerminalsPanelModel {
     private func draw() {
         guard let listed else { return }
         cloud = .listed(listed.computers.filter { !$0.sessions.isEmpty }.map { computer in
-            return CloudGroup(id: computer.threadID, title: computer.title, channel: channelName(computer.channelID), rows: computer.sessions.map { session in
+            return CloudGroup(id: computer.threadID, title: ThreadWords.title(computer.title), channel: channelName(computer.channelID), rows: computer.sessions.map { session in
                 let id = "\(computer.threadID)/\(session.name)"
                 let given = sent.keys.contains(id) ? sent[id] ?? nil : answered[id].map(\.title) ?? session.title
                 return CloudRow(
@@ -169,6 +170,12 @@ package final class TerminalsPanelModel {
         })
     }
 
+    /// Whether row `id` is drawn chosen: only the row whose terminal the main surface shows, one of this Mac's. A Cloud session opens
+    /// in its thread's Terminal, never in Terminals' main surface, so no Cloud row is ever chosen.
+    package func isChosen(_ id: String) -> Bool {
+        id == chosen
+    }
+
     /// The Cloud row `id`, as listed now.
     package func cloudRow(_ id: String) -> CloudRow? {
         guard case let .listed(groups) = cloud else { return nil }
@@ -176,17 +183,17 @@ package final class TerminalsPanelModel {
     }
 
     /// Row `id` clicked, the `count`th click of a run: the first acts at once, as every single click does (one of this Mac's
-    /// chosen, a Cloud session's thread's Terminal opened on it, the row chosen); a double-click renames the row only where it is
-    /// the chosen one, which its first click made it.
+    /// chosen, a Cloud session's thread's Terminal opened on it); a double-click renames only the row its first click was on.
     package func clicked(_ id: String, count: Int) {
         if count >= 2 {
-            if id == chosen || id == cloudChosen { beginRename(id) }
+            if id == pressed { beginRename(id) }
             return
         }
         if rows.contains(where: { $0.session == id }) {
+            pressed = id
             onChoose(id, false)
         } else if let row = cloudRow(id) {
-            cloudChosen = id
+            pressed = id
             onOpen(row)
         }
     }

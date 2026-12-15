@@ -11,6 +11,9 @@ public final class TooltipChip: NSView {
     /// The display serif its words are set in, given once by the app as it reads its fonts; the
     /// system's face until then.
     public static var serif: TitleFont?
+    /// The mono face a key is set in where its tooltip names none (a SwiftUI view's, ``SwiftUICore/View/tip(_:key:beside:)``),
+    /// given once by the app as it reads its fonts.
+    public static var mono: LabelFont?
 
     public var look: Look {
         didSet { needsDisplay = true }
@@ -74,7 +77,7 @@ public final class TooltipChip: NSView {
     }
 
     private var keyFont: NSFont? {
-        guard showsHint, key != nil, let mono else { return nil }
+        guard showsHint, key != nil, let mono = mono ?? Self.mono else { return nil }
         return mono.font(TooltipStyle.key) as NSFont
     }
 
@@ -215,7 +218,10 @@ public final class Tooltip: NSObject {
     /// The box the pointer is over, in the view: the view's own, or its part's; nil, off it.
     private var over: NSRect?
     private var partWords: String?
-    private var key: String?
+    fileprivate var key: String? {
+        didSet { if key != oldValue { retold() } }
+    }
+
     private var mono: LabelFont?
 
     /// The key is said; off while it does nothing (a disabled button saying why).
@@ -244,19 +250,19 @@ public final class Tooltip: NSObject {
         return Self.card
     }
 
-    private init(on view: NSView) {
+    private init(on view: NSView, tracked: Bool) {
         anchor = view
         super.init()
-        hover = Hover(over: view, moves: true) { [weak self] in self?.pointerChanged() }
+        hover = Hover(over: view, moves: true, tracked: tracked) { [weak self] in self?.pointerChanged() }
     }
 
     fileprivate static func of(_ view: NSView) -> Tooltip? {
         objc_getAssociatedObject(view, &held) as? Tooltip
     }
 
-    fileprivate static func on(_ view: NSView) -> Tooltip {
+    fileprivate static func on(_ view: NSView, tracked: Bool = true) -> Tooltip {
         if let tooltip = of(view) { return tooltip }
-        let tooltip = Tooltip(on: view)
+        let tooltip = Tooltip(on: view, tracked: tracked)
         objc_setAssociatedObject(view, &held, tooltip, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return tooltip
     }
@@ -272,9 +278,8 @@ public final class Tooltip: NSObject {
 
     /// The key that does what the control does, after the words (List Again ⌘R).
     public func hint(_ words: String, mono: LabelFont) {
-        key = words
         self.mono = mono
-        retold()
+        key = words
     }
 
     /// What it says changed: shown, it says so where it stands, placed again for its new size.
@@ -455,5 +460,27 @@ public final class Tooltip: NSObject {
         keysLeft.map(NotificationCenter.default.removeObserver)
         events = nil
         keysLeft = nil
+    }
+}
+
+/// What a SwiftUI view's tooltip stands on (``SwiftUICore/View/tip(_:key:beside:)``): a view as large as the SwiftUI view, behind
+/// it, that no click reaches, holding the app's tooltip as any view's ``NSView/tip`` does. AppKit's tracking cannot see through
+/// the hosting view to it, so the pointer is told it by SwiftUI's hover over the view (``tell(_:key:beside:over:)``), and by nothing
+/// else; while the drive runs the app (``Hover/driven``), only by the drive.
+@MainActor
+package final class TipAnchor: NSView {
+    override package func hitTest(_: NSPoint) -> NSView? {
+        nil
+    }
+
+    /// Says `words`, and `key` after them, beside the view rather than under it where `beside`; the pointer `over` the view or not,
+    /// as SwiftUI's hover says.
+    package func tell(_ words: String?, key: String?, beside: Bool, over: Bool) {
+        guard words != nil || Tooltip.of(self) != nil else { return }
+        let tooltip = Tooltip.on(self, tracked: false)
+        tooltip.beside = beside
+        tooltip.key = key
+        tooltip.text = words
+        if Hover.driven == nil { tooltip.hover?.put(over) }
     }
 }

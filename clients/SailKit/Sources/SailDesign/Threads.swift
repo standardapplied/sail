@@ -7,6 +7,15 @@ public enum ThreadWords {
     public static let restricted = "Only its participants can read this thread"
     /// Where the person's unread messages begin.
     public static let new = "New"
+    /// A thread started with no title, which the server keeps as none (`""`), as the app names it: "an untitled thread", as the
+    /// server's own sentences say one.
+    public static let untitled = "Untitled thread"
+
+    /// A thread's `title` as every place that names the thread shows it: its row, its header, its card, the jump field, its
+    /// computer's head in Terminals; ``untitled`` where it has none.
+    public static func title(_ title: String) -> String {
+        title.allSatisfy(\.isWhitespace) ? untitled : title
+    }
 
     /// An agent's folded work (`message.steps`): how long it worked, in the units an age is said in
     /// (``Ago/span(_:)``), and how many steps it took, "Worked for 6 min, 14 steps".

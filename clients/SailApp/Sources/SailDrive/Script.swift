@@ -92,6 +92,10 @@ struct Step: Decodable {
     var jumpChoose: String?
     /// The destination the rail chooses, within `seconds` (5 by default): "home", "inbox", "tasks", "terminals", "configure", or "none".
     var railChosen: String?
+    /// The pointer put on this destination's rail icon ("home", "terminals"), as SwiftUI's hover tells it, until its tooltip, the
+    /// app's card, saying the destination's name, is up within `seconds` (5 by default); "" takes it off every icon and puts the
+    /// card away.
+    var railTip: String?
     /// The window taken off screen or brought back as a person does it: "close" (its close button's action, which hides it),
     /// "reopen" (the Dock icon's), "key" (brought forward as a sheet's tell or the Window menu brings it), "hide" (⌘H's, the app
     /// hidden) or "unhide"; or "front", the app made active and its window key, as the steps after expect.

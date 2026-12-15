@@ -167,7 +167,7 @@ extension ShellApp {
     func title(of place: WindowPlace) -> String? {
         guard let (id, thread) = Self.thread(of: place) else { return nil }
         switch known(thread, in: id) {
-        case let .held(row): return row.title
+        case let .held(row): return ThreadWords.title(row.title)
         case .gone: return nil
         case .unknown:
             guard let remembered = called[place], !remembered.restricted, remembered.words.count == 2,
@@ -305,7 +305,7 @@ extension ShellApp {
             targets.append(JumpTarget(.channel, BoardWords.tasks, place: .tasks))
             targets += ConfigurePage.allCases.map { JumpTarget(.channel, $0.title, context: ConfigureWords.configure, place: .configure($0)) }
             if let open = store.openChannel, let name = me.channels.first(where: { $0.id == open })?.name {
-                targets += (store.threads[open] ?? []).filter { known($0.id, in: open) != .gone }.map { JumpTarget(.thread, $0.title, context: "# \(name)", place: .channel(open, part: .threads, thread: $0.id)) }
+                targets += (store.threads[open] ?? []).filter { known($0.id, in: open) != .gone }.map { JumpTarget(.thread, ThreadWords.title($0.title), context: "# \(name)", place: .channel(open, part: .threads, thread: $0.id)) }
             }
         }
         for place in history.entries.reversed() {

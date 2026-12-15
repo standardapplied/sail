@@ -184,7 +184,7 @@ private struct ChannelRowView: View {
                     Text(note).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).lineLimit(1)
                 } else if let status = row.status {
                     GlyphView(status.glyph, side: ButtonSize.mark)
-                        .help(status.said)
+                        .tip(status.said)
                 }
             }
             .padding(.horizontal, RowStyle.sidebar.leading)
@@ -237,7 +237,7 @@ private struct ThreadRowView: View {
                 Group {
                     if let status = facts.row.status {
                         GlyphView(status.glyph, side: StatusGlyph.side)
-                            .help(status.said)
+                            .tip(status.said)
                     } else {
                         Color.clear
                     }
@@ -343,7 +343,7 @@ struct TerminalsPanel: View {
             PanelHead(panel.mac) { EmptyView() }
             VStack(spacing: 0) {
                 ForEach(panel.rows) { row in
-                    TerminalRowView(row: row, chosen: row.session == panel.chosen, panel: panel)
+                    TerminalRowView(row: row, chosen: panel.isChosen(row.session), panel: panel)
                         .accessibilityIdentifier(ShellIDs.terminal(row.session))
                 }
             }
@@ -498,7 +498,7 @@ private struct CloudHead: View {
         .lineLimit(1)
         .padding(.horizontal, RowStyle.sidebar.leading)
         .frame(height: RowStyle.sidebar.head)
-        .help(group.said)
+        .tip(group.said)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(group.said)
         .accessibilityAddTraits(.isHeader)
@@ -531,7 +531,7 @@ private struct CloudRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            RowPress(id: row.id, chosen: row.id == panel.cloudChosen, panel: panel) {
+            RowPress(id: row.id, chosen: panel.isChosen(row.id), panel: panel) {
                 HStack(spacing: Look.Space.s) {
                     RenamedTitle(id: row.id, title: row.title, style: .label, panel: panel)
                         .lineLimit(1)

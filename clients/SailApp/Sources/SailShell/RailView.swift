@@ -59,7 +59,7 @@ private struct CompanyTile: View {
                 CompanyFace(company: company, logo: shell.logo)
             }
             .buttonStyle(.plain)
-            .help(company.name)
+            .tip(company.name, beside: true)
             .accessibilityLabel(company.name)
             .accessibilityIdentifier(ShellIDs.company)
             .padding(.bottom, Look.Space.xs)
@@ -133,7 +133,7 @@ private struct DestinationButton: View {
                     .accessibilityHidden(true)
             }
         }
-        .help(destination.title)
+        .tip(destination.title, beside: true)
         .accessibilityLabel(destination.title)
         .accessibilityValue(count > 0 ? ShellWords.open(count) : "")
         .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -189,7 +189,7 @@ private struct AccountMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(RailWords.account)
+        .tip(RailWords.account, beside: true)
         .accessibilityLabel(RailWords.account)
         .accessibilityValue(content.name)
         .accessibilityIdentifier(ShellIDs.account)
