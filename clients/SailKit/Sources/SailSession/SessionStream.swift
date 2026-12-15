@@ -290,6 +290,20 @@ extension SessionStore {
         case "computer.changed": return try apply(computer: change)
         case "environment.changed": return try apply(environment: change)
         case "inbox.added", "inbox.changed", "inbox.removed": return try apply(inbox: change)
+        case "server.changed":
+            let server = try change.object(ServerChange.self).server
+            guard fresh(&meAt, change.id) else { return [] }
+            me = me?.serving(server)
+            return .me
+        case "terminal.sessions.changed": return .terminals
+        case "foundations.changed":
+            return switch try change.object(FoundationChange.self).kind {
+            case .known(.routine): .routines
+            case .known(.skill): .skills
+            case .known(.integration): .integrations
+            case .unknown: []
+            }
+        case "runner.changed": return .runners
         default: return []
         }
         return .held

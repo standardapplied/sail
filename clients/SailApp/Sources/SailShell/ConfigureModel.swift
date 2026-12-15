@@ -67,8 +67,9 @@ package final class ConfigureModel {
     }
 }
 
-/// One of the company's lists read for a page of Configure (`GET` of `endpoint`): read each time its page shows, as no event tells
-/// a change of it (BACKEND-GAPS.md I12); what it held kept while it is read again, and a later read's failure said over it.
+/// One of the company's lists read for a page of Configure (`GET` of `endpoint`): read each time its page shows, and again while it
+/// shows when the stream tells it changed (``changed()``); what it held kept while it is read again, and a later read's failure said
+/// over it.
 @Observable
 @MainActor
 package final class ConfigureRead<Body: Decodable & Equatable & Sendable> {
@@ -84,6 +85,9 @@ package final class ConfigureRead<Body: Decodable & Equatable & Sendable> {
     /// The API as the person signed in; nil, no one is.
     @ObservationIgnored var reach: @MainActor () -> SailClient? = { nil }
     @ObservationIgnored private let endpoint: Endpoint<Body>
+    /// The list changed while a read was under way, which the server may have answered before the change: read again once it
+    /// answers.
+    @ObservationIgnored private var stale = false
 
     package init(_ endpoint: Endpoint<Body>) {
         self.endpoint = endpoint
@@ -103,13 +107,24 @@ package final class ConfigureRead<Body: Decodable & Equatable & Sendable> {
             guard let self, !Task.isCancelled else { return }
             reading = nil
             answered(answer)
+            if stale {
+                stale = false
+                read()
+            }
         }
+    }
+
+    /// What the list holds changed on the server: read again, after the read under way where one is.
+    package func changed() {
+        guard reading == nil else { return stale = true }
+        read()
     }
 
     /// Another person signed in, or none: nothing held of the last one's.
     func forget() {
         reading?.cancel()
         reading = nil
+        stale = false
         shows = .reading
     }
 
@@ -160,6 +175,24 @@ package final class ConfigurePages {
         case .integrations: integrations.read()
         case .computers: computers.read()
         case .company, .environments: break
+        }
+    }
+
+    /// What the store told while page `page` shows: its list changed (its own event), or the connection (the stream back after a
+    /// break, which may have missed a change), read again.
+    package func told(_ changed: SessionStore.Changed, shown page: ConfigurePage) {
+        guard let (changes, readAgain) = list(page), !changed.isDisjoint(with: changes.union(.connection)) else { return }
+        readAgain()
+    }
+
+    /// What tells that the list page `page` shows changed, and its read again; none for a page that lists nothing of the server's.
+    private func list(_ page: ConfigurePage) -> (SessionStore.Changed, () -> Void)? {
+        switch page {
+        case .routines: (.routines, routines.changed)
+        case .skills: (.skills, skills.changed)
+        case .integrations: (.integrations, integrations.changed)
+        case .computers: (.runners, computers.changed)
+        case .company, .environments: nil
         }
     }
 

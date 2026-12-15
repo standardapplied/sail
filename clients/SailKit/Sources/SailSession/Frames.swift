@@ -113,10 +113,25 @@ extension Channel {
 }
 
 extension Me {
-    func replacing(_ channels: [Channel]) -> Me { Me(person: person, server: server, channels: channels, inboxOpen: inboxOpen) }
+    func replacing(_ channels: [Channel]) -> Me { with(channels: channels) }
 
     /// The person with `open` items open in their inbox.
-    func counting(_ open: Int) -> Me { Me(person: person, server: server, channels: channels, inboxOpen: open) }
+    func counting(_ open: Int) -> Me { with(inboxOpen: open) }
+
+    /// The person on `server` as a `server.changed` tells it (WIRE.md 4n): its name and logo now.
+    func serving(_ server: Server) -> Me { with(server: server) }
+
+    private func with(server: Server? = nil, channels: [Channel]? = nil, inboxOpen: Int? = nil) -> Me {
+        Me(
+            person: person, server: server ?? self.server, channels: channels ?? self.channels, inboxOpen: inboxOpen ?? self.inboxOpen,
+            tasksOpen: tasksOpen, running: running
+        )
+    }
+}
+
+/// What a `server.changed` carries (WIRE.md 4n): the server as it now is.
+struct ServerChange: Decodable {
+    let server: Me.Server
 }
 
 extension SessionStore.Spoken {

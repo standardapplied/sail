@@ -53,6 +53,19 @@ private func served(_ name: String) throws -> SailClient {
         #expect(after.cards.map(\.thread.id) == [shipping] && after.cards.map(\.blockedBy) == [[]] && after.next == nil)
     }
 
+    /// The tasks of every channel come in the board's order whatever their channel, each page naming everyone its cards name, and
+    /// the page after names its own (WIRE.md 4n).
+    @Test func thePagesOfEveryChannelsTasksNameEveryoneTheirCardsName() async throws {
+        let (page, at) = try await served("tasks").read(.tasks(limit: 2))
+        #expect(page.cards.map(\.thread.channelID) == ["00000000-0000-7000-8000-000000000048", "00000000-0000-7000-8000-000000000050"] && at == Cursor(18))
+        #expect(page.people == [.init(id: ada, name: "Ada Lovelace"), .init(id: bob, name: "Bob"), .init(id: "fde_00000000000000000000000000000003", name: "Carol")])
+        let named = Set(page.people?.map(\.id) ?? [])
+        #expect(page.cards.compactMap(\.thread.task).allSatisfy { named.contains($0.accountable) && $0.claimant.map(named.contains) != false })
+        let next = try #require(page.next)
+        let after = try await served("tasks-next-page").send(.tasks(before: next, limit: 2))
+        #expect(after.cards.first?.thread.task?.claimant == bob && after.people?.map(\.name) == ["Ada Lovelace", "Bob"] && after.next == nil)
+    }
+
     /// The claimant moves their task with no token: their claim is theirs by who they are.
     @Test func theClaimantMovesTheirTaskWithNoTokenAndItsStageSaysWhen() async throws {
         let (moved, at) = try await served("task-changed").read(try .changeTask(shipping, TaskChange(stage: .inReview)))

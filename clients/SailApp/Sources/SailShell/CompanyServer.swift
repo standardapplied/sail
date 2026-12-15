@@ -2,11 +2,11 @@ import SailAPI
 import SailControls
 import SailSession
 
-/// The company as the window says it (DESIGN-SYSTEM.md section 4), and every write of it: the server the person's read names
-/// (`me.server`: its name and logo), or the server's answer to this person's last write of it (`PATCH /v1/server`, `PUT` and `DELETE
-/// /v1/server/logo`) while the store's read is still the one the answer was given over (the server pushes no change, BACKEND-GAPS.md
-/// I5: the next read of the person says it); `Sail` while it names none. A write's answer for a person no longer signed in here is
-/// let go.
+/// The company as the window says it (DESIGN-SYSTEM.md section 4), and every write of it: the server the store holds (`me.server`:
+/// its name and logo, as the person's read and every `server.changed` since tell it, whoever changed it), or the server's answer to
+/// this person's last write of it (`PATCH /v1/server`, `PUT` and `DELETE /v1/server/logo`) while the store's server is still the one
+/// the answer was given over, so the writer sees it before its event comes; `Sail` while it names none. A write's answer for a person
+/// no longer signed in here is let go.
 @MainActor
 package final class CompanyServer {
     /// The person's store; another one lets go of the answer.

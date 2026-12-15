@@ -32,7 +32,7 @@ import Testing
         let frame = try Goldens.object("wire/\(name).json")
         let data = frame["data"] as? [String: Any] ?? [:]
         let object = data["object"] as? [String: Any] ?? [:]
-        let channel = data["channel_id"] as? String ?? object["channel_id"] as? String ?? channelID
+        let channel = (data["channel_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? object["channel_id"] as? String ?? channelID
         let thread = data["thread_id"] as? String ?? object["thread_id"] as? String
         let bench = Bench()
         bench.store.start()
@@ -64,7 +64,7 @@ import Testing
             await bench.until { bench.store.environment?.isRead == true }
         }
         let before = Seen(bench.store)
-        let ignored: Set<String> = ["stream-hello", "stream-live", "stream-words"]
+        let ignored: Set<String> = ["stream-hello", "stream-live", "stream-words", "stream-terminal-sessions-changed"]
         opened.write(try Wire.frame(String(name.dropFirst(Goldens.streamFramePrefix.count))))
         if name == "stream-reset" {
             await bench.until { bench.store.connection == .reconnecting }

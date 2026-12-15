@@ -13,9 +13,9 @@ private func openTasks(_ bench: Bench, at cursor: Int = 9, cards: [[String: Any]
 }
 
 /// The board of every channel the person is in (the Tasks destination): read a page at a time from `GET /v1/tasks`, which answers
-/// the shape a channel's board does (WIRE.md 4n; no recorded example of its own yet, so the recorded board's page stands in), held in
-/// the board's order whatever each card's channel, kept true by the task events of every channel, its cards of a channel the person
-/// leaves let go, read again when they join one, and read again after a break.
+/// the shape a channel's board does and names the people its cards name (WIRE.md 4n), held in the board's order whatever each card's
+/// channel, kept true by the task events of every channel, its cards of a channel the person leaves let go, read again when they join
+/// one, and read again after a break.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct SessionTasksTests {
     @Test func theTasksOfEveryChannelAreReadAPageAtATimeInTheBoardsOrder() async throws {
@@ -43,6 +43,29 @@ private func openTasks(_ bench: Bench, at cursor: Int = 9, cards: [[String: Any]
         stream.write(try taskChanged(sideTask, at: 12) { $0["stage_at"] = minute(6) })
         try await bench.asked("GET /v1/threads/\(sideTask)").answer(try boardThread(sideTask, seq: 12) { $0["stage_at"] = minute(6) })
         await bench.until { ids(bench) == [sideTask, higher, lower] }
+    }
+
+    /// Everyone a card names is named by the page that lists it or by the `task.changed` that names them, whatever channel it is
+    /// of: a name once told stays, as the server names one who left too.
+    @Test func everyoneTheCardsNameIsNamedByTheirPageOrTheirEvent() async throws {
+        let (shipAPI, ada, dee) = ("00000000-0000-7000-8000-000000000051", "fde_00000000000000000000000000000001", "fde_00000000000000000000000000000009")
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.open(board: .everyChannel)
+        try await bench.asked("GET /v1/tasks?limit=50").answer(try Wire.answer("tasks", seq: 18) { page in
+            (page["next"], page["people"]) = ("past", [["id": "fde_00000000000000000000000000000003", "name": "Carol"]])
+        })
+        await bench.until { bench.store.board?.isRead == true }
+        #expect(bench.store.board?.name(of: "fde_00000000000000000000000000000003") == "Carol" && bench.store.board?.name(of: ada) == nil)
+        bench.store.moreCards()
+        try await bench.asked("GET /v1/tasks?before=past&limit=50").answer(try Wire.answer("tasks-next-page", seq: 18))
+        await bench.until { bench.store.board?.name(of: ada) == "Ada Lovelace" }
+        #expect(bench.store.board?.name(of: dee) == nil)
+        stream.write(try taskChanged(shipAPI, in: "00000000-0000-7000-8000-000000000050", at: 19) { task in
+            (task["accountable"], task["people"]) = (dee, [["id": dee, "name": "Dee"]])
+        })
+        await bench.until { bench.store.board?.name(of: dee) == "Dee" }
+        #expect(bench.store.board?.cards.first { $0.thread.id == shipAPI }?.thread.task?.accountable == dee && bench.store.board?.name(of: ada) == "Ada Lovelace")
     }
 
     /// A channel the person leaves takes its cards off the board of every channel, and one they join has it read again, for the

@@ -158,6 +158,22 @@ public struct CompanyRunner: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// What a `foundations.changed` tells (WIRE.md 4p): that a routine, a skill or an integration was made, changed or deleted, and which
+/// one, so a list of that kind is read again.
+public struct FoundationChange: Codable, Equatable, Sendable {
+    public enum Kind: String, Sendable {
+        case routine, skill, integration
+    }
+
+    public let kind: Open<Kind>
+    public let id: String
+
+    public init(kind: Open<Kind>, id: String) {
+        self.kind = kind
+        self.id = id
+    }
+}
+
 extension Endpoint where Response == Routines {
     public static var routines: Self {
         Self(.get, Route.routines)

@@ -66,6 +66,7 @@ extension SessionStore {
         ) { [self] page, at in
             guard var board else { return }
             board.ends(with: page)
+            board.learn(page.people)
             for card in page.cards where !board.threads.contains(where: { $0.id == card.thread.id }) && !answered(.card(card.thread.id), after: at) {
                 board.place(card.thread)
                 board.learn(card, at: at)
@@ -105,6 +106,7 @@ extension SessionStore {
         board.ends(with: page)
         board.told = board.told.filter { $0.value.at > at }
         board.failedReads = [:]
+        board.learn(page.people)
         for thread in placed { board.place(thread) }
         for card in page.cards where !answered(.card(card.thread.id), after: at) {
             board.place(card.thread)
@@ -115,12 +117,18 @@ extension SessionStore {
         if let joined = board.joinedAt, at < joined { readEveryChannelAgain(joined: joined) }
     }
 
-    /// A `task.changed` or `task.removed`, told alone (WIRE.md section 4): the task of the thread it names, in each piece that holds
+    /// The people a `task.changed` names, carried in its task beside its fields (WIRE.md 4n).
+    private struct TaskPeople: Decodable {
+        let people: [Me.Person]?
+    }
+
+    /// A `task.changed` or `task.removed`, told alone (WIRE.md section 4), and the people a change names, kept by the board: the task of the thread it names, in each piece that holds
     /// that thread (a list's row, the open thread, the board's card) and is not newer. A card moves to its task's new place, and is let
     /// go when that is past the boundary; a task whose card is not held and whose place is now within the pages read is read alone for
     /// its card; one of a thread held nowhere makes no row.
     func apply(task change: Change) throws(SailError) -> Changed {
         let told = try change.object(ChannelThread.BoardTask.self)
+        let people = change.type == "task.changed" ? try change.object(TaskPeople.self).people : nil
         guard let id = change.threadID, let channel = change.channelID else { return [] }
         let task = change.type == "task.changed" ? told : nil
         var changed: Changed = []
@@ -133,6 +141,7 @@ extension SessionStore {
             changed.insert(.thread)
         }
         guard var board, board.scope.covers(channel) else { return changed }
+        board.learn(people)
         if let task { board.hear(task, of: id, at: change.id) }
         let held = board.threads.first { $0.id == id }
         var reads = false

@@ -78,6 +78,9 @@ public struct Board: Equatable, Sendable {
     var joinedAt: Cursor?
     /// How many reads of each thread read alone for its task failed since the board was last read.
     var failedReads: [String: Int] = [:]
+    /// Each person a page of every channel's tasks or a `task.changed` named, by id: a name stays once told, as the server names one
+    /// who left too.
+    var names: [String: String] = [:]
 
     init(scope: BoardScope) {
         self.scope = scope
@@ -106,6 +109,17 @@ public struct Board: Equatable, Sendable {
             needsYou: mine,
             stages: BoardColumns.order.map { stage in BoardColumns.Column(stage: stage, cards: others.filter { $0.thread.task?.stage == .known(stage) }) }
         )
+    }
+
+    /// What the server named person `id` on this board; nil when it named them nowhere (a channel's board names no one: its members
+    /// do).
+    public func name(of id: String) -> String? {
+        names[id]
+    }
+
+    /// The people a page or an event named, kept by id.
+    mutating func learn(_ people: [Me.Person]?) {
+        for person in people ?? [] { names[person.id] = person.name }
     }
 
     /// The tasks `task` waits for that are not done, or that nothing has told of.

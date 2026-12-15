@@ -31,13 +31,14 @@ import Testing
 
     /// Bob's two channels read, the first one's list and members answered, Tasks chosen, and its first page answered with `cards`.
     @discardableResult
-    static func inTasks(_ bench: Bench, _ cards: [[String: Any]], at cursor: Int = 5) async throws -> StreamDesk.Opened {
+    static func inTasks(_ bench: Bench, _ cards: [[String: Any]], people: [[String: Any]]? = nil, at cursor: Int = 5) async throws -> StreamDesk.Opened {
         let opened = try await bench.launch(channels: channels)
         try await bench.answerChannel()
         bench.view.show(.tasks)
-        try await bench.asked(first).answer(try Wire.answer("board", seq: cursor) { body in
+        try await bench.asked(first).answer(try Wire.answer("tasks", seq: cursor) { body in
             body["cards"] = cards
             body["next"] = nil
+            body["people"] = people
         })
         await bench.until { bench.view.tasks.said != [PanelWords.loading] }
         return opened
@@ -133,6 +134,25 @@ import Testing
         bench.view.tasks.act(.claim, on: Self.fix)
         _ = try await bench.asked("POST /v1/threads/\(Self.fix)/task:claim")
         await bench.until { bench.view.tasks.tile(Self.fix)?.pending == true }
+    }
+
+    /// Each card names the people the server names with its page or its task's change, whatever its channel, and no one by the
+    /// members of the channels Home reads: one the server has not named is Someone until it does.
+    @Test func eachCardNamesThePeopleTheServerNamesWithIt() async throws {
+        let bench = try Bench()
+        let stream = try await Self.inTasks(bench, [
+            try Self.card(Self.fix, "Fix the flaky upload", "in_progress", claimant: ThreadPaneTests.ada),
+            try Self.card(Self.notes, "Write the notes", "in_progress", in: Self.design, claimant: ThreadPaneTests.bob),
+        ], people: [["id": ThreadPaneTests.bob, "name": "Bob"]])
+        #expect(bench.view.tasks.tile(Self.notes)?.card.claimant == "Bob" && bench.view.tasks.tile(Self.fix)?.card.claimant == SessionStore.someone)
+        stream.write(try Wire.frame("task-changed", id: 6) { frame in
+            (frame["thread_id"], frame["channel_id"]) = (Self.fix, Wire.channel)
+            var task = frame["object"] as? [String: Any] ?? [:]
+            (task["stage"], task["claimant"], task["claimed_at"], task["limit"]) = ("in_progress", ThreadPaneTests.ada, "2026-11-11T09:00:00.656Z", nil)
+            task["people"] = [["id": ThreadPaneTests.ada, "name": "Ada Lovelace"], ["id": ThreadPaneTests.bob, "name": "Bob"]]
+            frame["object"] = task
+        })
+        await bench.until { bench.view.tasks.tile(Self.fix)?.card.claimant == "Ada Lovelace" }
     }
 
     /// A first read that failed is said in the columns' place, and Try again reads it again; an empty board is said there too.

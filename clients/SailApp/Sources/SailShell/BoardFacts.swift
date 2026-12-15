@@ -23,7 +23,7 @@ enum BoardFacts {
         let cards = columns.needsYou + columns.stages.flatMap(\.cards)
         if cards.isEmpty, !held.isRead { return failed.map(BoardShows.failed) ?? .reading(titles) }
         if cards.isEmpty, !held.more { return .empty }
-        let said = Said(store: store, me: me, cards: cards, channels: scope == .everyChannel ? Dictionary(me.channels.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }) : nil)
+        let said = Said(store: store, board: held, me: me, cards: cards, channels: scope == .everyChannel ? Dictionary(me.channels.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }) : nil)
         let last = cards.compactMap { card in BoardColumns.order.firstIndex { card.thread.task?.stage == .known($0) } }.max() ?? 0
         var shown = columns.stages.enumerated().map { index, column in
             BoardColumnFacts(
@@ -37,17 +37,20 @@ enum BoardFacts {
         return .columns(shown, failed: failed)
     }
 
-    /// How the cards of a board say themselves to the person: who is named what in each card's channel, which tasks a task held and
-    /// not yet done waits for, and, on the board of every channel, each channel's name.
+    /// How the cards of a board say themselves to the person: who is named what (on a channel's board by its members, on the board
+    /// of every channel by the people its pages and events name), which tasks a task held and not yet done waits for, and, on the
+    /// board of every channel, each channel's name.
     @MainActor
     private struct Said {
         let store: SessionStore
+        let board: Board
         let me: String
         let waitedOn: Set<String>
         let channels: [String: String]?
 
-        init(store: SessionStore, me: Me, cards: [SailAPI.BoardCard], channels: [String: String]?) {
+        init(store: SessionStore, board: Board, me: Me, cards: [SailAPI.BoardCard], channels: [String: String]?) {
             self.store = store
+            self.board = board
             self.me = me.person.id
             self.channels = channels
             waitedOn = Set(cards.compactMap(\.thread.task).filter { ![.known(.done), .known(.dropped)].contains($0.stage) }.flatMap(\.waitsFor))
@@ -56,7 +59,7 @@ enum BoardFacts {
         /// `card`'s tile: under Needs you, its stage before its claim; a ready card that waits, how many it waits for.
         func tile(_ card: SailAPI.BoardCard, needsYou: Bool) -> BoardTileFacts {
             let thread = card.thread, task = thread.task
-            let named = { (id: String) in store.name(of: id, in: thread.channelID) ?? SessionStore.someone }
+            let named = { (id: String) in (channels == nil ? store.name(of: id, in: thread.channelID) : board.name(of: id)) ?? SessionStore.someone }
             let claimant = task?.claimant.map(named)
             let claim = if needsYou, case let .known(stage)? = task?.stage {
                 BoardWords.staged(stage, claimant: claimant)

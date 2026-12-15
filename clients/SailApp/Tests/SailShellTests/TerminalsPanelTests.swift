@@ -61,16 +61,18 @@ import Testing
         #expect(out.refresh() == nil && out.cloud == .signedOut)
     }
 
-    /// A computer's change reads them again, and so does a change of the connection (signed in or out, or back after a break);
-    /// any other change asks nothing. Signed out, the rows go, and a rename under way with them.
-    @Test func itReadsAgainOnAComputersChangeAndTheConnections() async throws {
+    /// A computer's change reads them again, and so do a change of its terminal sessions (`terminal.sessions.changed`) and of the
+    /// connection (signed in or out, or back after a break); any other change asks nothing. Signed out, the rows go, and a rename
+    /// under way with them.
+    @Test func itReadsAgainOnAComputersChangeItsSessionsAndTheConnections() async throws {
         let server = try Self.recorded("terminals")
         let panel = Self.panel(server)
         await panel.refresh()?.value
-        #expect(panel.told([.threads, .thread, .messages]) == nil && panel.told(.me) == nil)
+        #expect(panel.told([.threads, .thread, .messages, .routines, .runners]) == nil && panel.told(.me) == nil)
         await panel.told(.computers)?.value
+        await panel.told(.terminals)?.value
         await panel.told(.connection)?.value
-        #expect(await server.requests.count == 3)
+        #expect(await server.requests.count == 4)
         panel.beginRename(Self.id("app-shell"))
         panel.reach = { nil }
         #expect(panel.told(.connection) == nil && panel.cloud == .signedOut && panel.renaming == nil)

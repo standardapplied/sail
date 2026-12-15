@@ -7,7 +7,8 @@ import SailSession
 
 /// Terminals' side panel's rows (DESIGN-SYSTEM.md section 4): this Mac's name and its terminals, fed from their change path
 /// (``TerminalsView``), the one shown chosen; then each running Cloud thread computer of the person's and its sessions, read from
-/// `GET /v1/terminals` on entering Terminals and again when the stream tells a computer changed, never on a timer. A row is renamed
+/// `GET /v1/terminals` on entering Terminals and again when the stream tells a computer or its terminal sessions changed (a session
+/// opened, ended or titled, `terminal.sessions.changed`), never on a timer. A row is renamed
 /// in place: one of this Mac's by a name kept on this Mac, a Cloud session by its title on the server, shown at once and taken back,
 /// the refusal said, where the server refuses it.
 @Observable
@@ -129,11 +130,12 @@ package final class TerminalsPanelModel {
         }
     }
 
-    /// What the store told while Terminals shows: a computer changed, or the connection (signed in or out, or the stream back
-    /// after a break, which may have missed a change), read again; the person's channels read, the heads said again.
+    /// What the store told while Terminals shows: a computer changed (one that stops lists no sessions, whose ends no hook may
+    /// tell), its terminal sessions, or the connection (signed in or out, or the stream back after a break, which may have missed a
+    /// change), read again; the person's channels read, the heads said again.
     @discardableResult
     package func told(_ changed: SessionStore.Changed) -> Task<Void, Never>? {
-        if !changed.isDisjoint(with: [.computers, .connection]) { return refresh() }
+        if !changed.isDisjoint(with: [.computers, .terminals, .connection]) { return refresh() }
         if changed.contains(.me) { draw() }
         return nil
     }

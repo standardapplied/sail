@@ -402,8 +402,6 @@ public final class ChannelsView: NSView {
     /// list touches either only when it changes them, not at every thread's change.
     private var boardNamed: [Member]?
     private var environmentNamed: [Member]?
-    /// The members of every channel held when Tasks last named its cards' people by them.
-    private var tasksNamed: [String: [Member]]?
 
     /// Whether the board shows: chosen, in a section shown, its window on screen.
     private var boardShows: Bool {
@@ -472,11 +470,11 @@ public final class ChannelsView: NSView {
         if inboxShows, !changed.isDisjoint(with: [.inbox, .me, .connection]) {
             if let store, store.asks, store.inbox == nil { showThePart() } else { drawInbox() }
         }
-        if tasksShows, !changed.isDisjoint(with: [.board, .me, .connection]) || changed.contains(.threads) && store?.members != tasksNamed {
-            tasksNamed = store?.members
+        if tasksShows, !changed.isDisjoint(with: [.board, .me, .connection]) {
             if let store, store.asks, store.board == nil { showThePart() } else { drawTasks() }
         }
         if terminalsChosen { terminalsPanel.told(changed) }
+        if configureChosen { configurePages.told(changed, shown: configure.chosen) }
         if let addPeople, !changed.isDisjoint(with: [.me, .threads, .connection]) {
             if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
         }

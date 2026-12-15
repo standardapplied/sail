@@ -100,6 +100,16 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "board-next-page": {
         try wrote(try await $0.send(.board(channel: board, before: "My4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAyMA", limit: 1)))
     },
+    "tasks": { try wrote(try await $0.send(.tasks(limit: 2))) },
+    "tasks-next-page": { try wrote(try await $0.send(.tasks(before: "dGFza3MuMy4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDA1MQ", limit: 2))) },
+    "routines": { try wrote(try await $0.send(.routines)) },
+    "routines-empty": { try wrote(try await $0.send(.routines)) },
+    "skills": { try wrote(try await $0.send(.skills)) },
+    "skills-empty": { try wrote(try await $0.send(.skills)) },
+    "integrations": { try wrote(try await $0.send(.integrations)) },
+    "integrations-empty": { try wrote(try await $0.send(.integrations)) },
+    "runners": { try wrote(try await $0.send(.runners)) },
+    "runners-empty": { try wrote(try await $0.send(.runners)) },
     "task-put": { try wrote(try await $0.send(try .changeTask(tasked, TaskChange(limit: .init(usd: 5, seconds: 3600))))) },
     "task-changed": { try wrote(try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview)))) },
     "task-claimed": { try wrote(try await $0.send(try .claimTask(tasked, clientID: ClientID(rawValue: "claim-1")))) },
@@ -130,6 +140,29 @@ private let instants: [String: [String]] = ["inbox-snoozed": ["until"]]
 /// The keys of an answer this client does not keep, by the golden's name: a claim's token, as a person's claim is theirs by who they
 /// are and the app writes to it without one.
 private let unkept: [String: [String]] = ["task-claimed": ["claim_token"], "task-claim-retried": ["claim_token"]]
+
+/// The keys of each object of a list an answer holds that this client does not keep, by the golden's name: what Configure does not
+/// say of a routine, a skill, an integration or a runner (WIRE.md 4o, 4p).
+private let unkeptInEach: [String: (list: String, keys: [String])] = [
+    "routines": (
+        "routines", [
+            "slug", "description", "owner_id", "prompt", "agent", "thread_mode", "approval_policy", "budget_cents", "has_webhook_secret",
+            "last_run_at", "next_run_at", "created_by", "created_at", "updated_at",
+        ]
+    ),
+    "skills": ("skills", ["content_md", "content_sha256", "version", "created_by", "created_at", "updated_by", "updated_at"]),
+    "integrations": ("integrations", ["transport", "secret_keys", "tool_policies", "auto_attach", "created_by", "created_at", "updated_by", "updated_at"]),
+    "runners": ("runners", ["owner_id", "os", "arch", "capabilities_json", "created_by", "created_at"]),
+]
+
+/// The answers recorded with no `Seq`, though WIRE.md 4p says they carry it (BACKEND-GAPS.md I13).
+private let unsequenced: Set<String> = ["routines", "routines-empty", "skills", "skills-empty", "integrations", "integrations-empty"]
+
+/// `exchange` with `keys` taken out of each object of its answer's `list`.
+private func dropping(_ keys: [String], inEachOf list: String, from exchange: Exchange) throws -> Exchange {
+    let objects = try #require(try json(exchange.body)?[list] as? [[String: Any]])
+    return try exchange.altered(at: [list], to: objects.map { $0.filter { !keys.contains($0.key) } })
+}
 
 private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) async throws -> Void)] = [
     "refusal-client-id-reused": (.conflict, { _ = try await $0.send(.postMessage("Different body.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now)) }),
@@ -186,7 +219,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     /// Draft 11: every answer carries `Seq`, a command's too. The examples are recorded before the server sends it on
     /// a command's answer (server item S36), so this cannot pass until they are recorded again.
     @Test func everyRecordedAnswerCarriesItsSeqACommandsToo() throws {
-        for name in wireCalls.keys.sorted() {
+        for name in wireCalls.keys.sorted() where !unsequenced.contains(name) {
             let exchange = try recorded(name)
             guard !exchange.body.isEmpty else { continue }
             #expect(exchange.headers["seq"] != nil, "\(name) has no Seq")
@@ -213,7 +246,8 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         guard !exchange.body.isEmpty else { #expect(answer.isEmpty); return }
         let envelope = try #require(try json(exchange.body))
         #expect(envelope["schema_version"] as? Int == 1)
-        let kept = try (unkept[name] ?? []).reduce(try exchange.altered(at: ["schema_version"], to: nil)) { try $0.altered(at: [$1], to: nil) }
+        var kept = try (unkept[name] ?? []).reduce(try exchange.altered(at: ["schema_version"], to: nil)) { try $0.altered(at: [$1], to: nil) }
+        if let each = unkeptInEach[name] { kept = try dropping(each.keys, inEachOf: each.list, from: kept) }
         #expect(try json(answer) == json(kept.body), "\(name) holds a key this client drops")
     }
 

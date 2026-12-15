@@ -2,19 +2,20 @@ import Foundation
 import SailAPI
 import SailControls
 import SailKitTestSupport
+import SailSession
 @testable import SailShell
 import Testing
 
-/// Configure as a destination, with no window: its pages and the one chosen kept on this Mac, its lists read as their pages show,
-/// the rows each says, and the window's place, Back, the jump field and the keys as it is entered. The lists' bodies are typed by
-/// hand from the server's views (no recorded example exists, BACKEND-GAPS.md I12).
+/// Configure as a destination, with no window: its pages and the one chosen kept on this Mac, its lists read as their pages show
+/// and again as the stream tells them changed, the rows each says, and the window's place, Back, the jump field and the keys as it is
+/// entered. The lists' answers are the server's recorded ones.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ConfigureTests {
-    static func body(_ json: String) -> HTTPResponse {
-        HTTPResponse(status: 200, body: Data(json.utf8))
+    static var runners: HTTPResponse {
+        get throws { try Wire.answer("runners", seq: 9) }
     }
 
-    static let runners = body(#"{"schema_version":1,"runners":[{"id":"n1","name":"cloud-1","kind":"cloud_incus","status":"online","capabilities":[],"active_computers":3,"max_computers":8,"created_at":"2026-12-01T00:00:00.000Z"}]}"#)
+    static let cloud = "run_00000000000070008000000000000001"
 
     /// Company at first; a page chosen is told and kept, and a model made again opens on it; a page no longer listed is Company.
     @Test func thePageChosenIsKept() {
@@ -45,10 +46,10 @@ import Testing
         read.read()
         var asked = try #require(await desk.asked.next())
         #expect(asked.line == "GET /v1/runners")
-        asked.answer(Self.runners)
+        asked.answer(try Self.runners)
         await read.reading?.value
         guard case let .read(body, failed: nil) = read.shows else { Issue.record("not read: \(read.shows)"); return }
-        #expect(body.runners.map(\.id) == ["n1"] && desk.requests.withLock { $0 } == ["GET /v1/runners"])
+        #expect(body.runners.first?.id == Self.cloud && desk.requests.withLock { $0 } == ["GET /v1/runners"])
         read.read()
         asked = try #require(await desk.asked.next())
         asked.answer(CompanyTests.refused(500, "internal", "The control plane failed."))
@@ -67,6 +68,57 @@ import Testing
         asked.answer(CompanyTests.refused(403, "forbidden", "Not yours."))
         await read.reading?.value
         #expect(read.shows == .failed(.refused(Refusal(code: .known(.forbidden), message: "Not yours."))))
+    }
+
+    /// While its page shows, a list is read again when the stream tells it changed, or the connection (a break may have missed a
+    /// change): a change told while a read is under way, which the server may have answered before it, reads it once more after
+    /// that read answers; a change of another list, or of a list whose page does not show, reads nothing.
+    @Test func aListShownIsReadAgainWhenTheStreamTellsItChanged() async throws {
+        let desk = StreamDesk()
+        let pages = ConfigurePages(company: CompanyPageModel(server: CompanyServer()))
+        pages.reach = { SailClient(transport: desk, token: "test") }
+        let asked = { desk.requests.withLock { $0 } }
+        pages.told([.skills, .integrations, .runners], shown: .routines)
+        pages.told([.routines, .connection], shown: .company)
+        pages.told(.routines, shown: .environments)
+        #expect(asked().isEmpty && pages.routines.reading == nil)
+        pages.told(.routines, shown: .routines)
+        let first = try #require(await desk.asked.next())
+        pages.told(.routines, shown: .routines)
+        pages.told(.routines, shown: .routines)
+        #expect(asked() == ["GET /v1/routines"], "one read at a time")
+        first.answer(try Wire.answer("routines-empty", seq: 9))
+        let again = try #require(await desk.asked.next())
+        #expect(again.line == "GET /v1/routines" && asked().count == 2, "read once more, for the change told while the first was on its way")
+        again.answer(try Wire.answer("routines", seq: 10))
+        await pages.routines.reading?.value
+        guard case let .read(body, failed: nil) = pages.routines.shows else { Issue.record("not read: \(pages.routines.shows)"); return }
+        #expect(body.routines.count == 2 && asked().count == 2 && pages.routines.reading == nil)
+        for (change, page, line) in [(SessionStore.Changed.skills, ConfigurePage.skills, "GET /v1/skills"), (.integrations, .integrations, "GET /v1/integrations"), (.connection, .computers, "GET /v1/runners")] {
+            pages.told(change, shown: page)
+            let read = try #require(await desk.asked.next())
+            #expect(read.line == line)
+            read.answer(try Wire.answer(String(line.dropFirst("GET /v1/".count)), seq: 11))
+        }
+    }
+
+    /// A change told while a read is under way that another person's sign-in then lets go reads nothing more.
+    @Test func aChangeToldBeforeAnotherSignInReadsNothingMore() async throws {
+        let desk = StreamDesk()
+        let read = ConfigureRead(Endpoint.skills)
+        read.reach = { SailClient(transport: desk, token: "test") }
+        read.changed()
+        let late = try #require(read.reading)
+        _ = try #require(await desk.asked.next())
+        read.changed()
+        read.forget()
+        await late.value
+        #expect(read.reading == nil && desk.requests.withLock { $0 } == ["GET /v1/skills"])
+        read.read()
+        let next = try #require(await desk.asked.next())
+        next.answer(try Wire.answer("skills", seq: 9))
+        await read.reading?.value
+        #expect(read.reading == nil && desk.requests.withLock { $0 }.count == 2, "the change before the sign-in is not read again")
     }
 
     @Test func eachListSaysWhatItsRowsAre() {
@@ -117,7 +169,7 @@ import Testing
         let reading = try #require(pages.computers.reading)
         let asked = try #require(await reads.asked.next())
         #expect(asked.line == "GET /v1/runners")
-        asked.answer(Self.runners)
+        asked.answer(try Self.runners)
         await reading.value
         #expect(shell.currentPlace == .configure(.computers))
         if case .read = pages.computers.shows {} else { Issue.record("the computers were not read: \(pages.computers.shows)") }

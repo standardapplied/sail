@@ -20,14 +20,17 @@ public struct BoardCard: Codable, Equatable, Sendable {
 /// A page of a channel's board, dropped tasks left out, in the board's order: by stage (ready, in progress, in review, done), within a
 /// stage the task that entered it last (`stage_at`) first, and two that entered it in the same millisecond by thread id, greater
 /// first. `next`, when a page is left, is an opaque cursor at this page's last card, passed back as it came: the pages after hold
-/// exactly the cards that come after that place.
+/// exactly the cards that come after that place. A page of every channel's tasks (`GET /v1/tasks`) names each person its cards name
+/// (`people`: accountable, claimant, whom it waits on), one who left too; a channel's board names none, its members do.
 public struct BoardPage: Codable, Equatable, Sendable {
     public let cards: [BoardCard]
     public let next: String?
+    public let people: [Me.Person]?
 
-    public init(cards: [BoardCard], next: String? = nil) {
+    public init(cards: [BoardCard], next: String? = nil, people: [Me.Person]? = nil) {
         self.cards = cards
         self.next = next
+        self.people = people
     }
 }
 
