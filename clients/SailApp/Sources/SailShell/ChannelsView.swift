@@ -255,6 +255,13 @@ public final class ChannelsView: NSView {
         }
         terminalsPanel.onClose = { [weak self] session in self?.terminals.close(session) }
         terminalsPanel.onNewTerminal = { [weak self] in self?.newTerminal() }
+        terminalsPanel.onRename = { [weak self] session, name in self?.terminals.rename(session, to: name) }
+        terminalsPanel.onOpen = { [weak self] row in self?.openTerminal(row) }
+        terminalsPanel.reach = { [weak self] in
+            guard let self, store?.asks == true else { return nil }
+            return pane.machine?.signedIn()?.client
+        }
+        terminalsPanel.channelName = { [weak self] id in self?.store?.me?.channels.first { $0.id == id }?.name }
         channelsPanel.onNewThread = { [weak self] in self?.newThread() }
         channelsPanel.onNewChannel = { [weak self] in self?.askNewChannel() }
         terminals.onChange = { [weak self] in
@@ -413,7 +420,7 @@ public final class ChannelsView: NSView {
         if !opened, !changed.isDisjoint(with: [.me, .threads, .connection]) { drawThreads() }
         if changed.contains(.thread) { threads.choose(chosenRow) }
         if changed.contains(.threads) { openTheStarted() }
-        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .board, .connection]) || changed.isEmpty && pane.starting != nil { pane.changed(changed) }
+        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .board, .connection]) || changed.subtracting(.computers).isEmpty && pane.starting != nil { pane.changed(changed) }
         if !changed.isDisjoint(with: [.me, .threads, .connection]) { drawHeader() }
         let named = chosen.flatMap { store?.members[$0] }
         if boardShows, !changed.isDisjoint(with: [.board, .me, .connection]) || changed.contains(.threads) && named != boardNamed {
@@ -427,6 +434,7 @@ public final class ChannelsView: NSView {
         if inboxShows, !changed.isDisjoint(with: [.inbox, .me, .connection]) {
             if let store, store.asks, store.inbox == nil { showThePart() } else { inbox.show() }
         }
+        if terminalsChosen { terminalsPanel.told(changed) }
         if let addPeople, !changed.isDisjoint(with: [.me, .threads, .connection]) {
             if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
         }
@@ -824,10 +832,20 @@ public final class ChannelsView: NSView {
             made = nil
             destination = .terminals
             showThePart()
+            terminalsPanel.refresh()
             onPlace()
         }
         drawPanels()
         if givingKeys { terminals.shown() }
+    }
+
+    /// A Cloud session chosen in Terminals' side panel: its thread opened in its channel's threads as a jump there opens it, once
+    /// the thread's unsaved file is saved or discarded, and its Terminal drawer opened on the session.
+    private func openTerminal(_ row: TerminalsPanelModel.CloudRow) {
+        leaving(unless: keeps(row.channel, part: .threads, thread: row.thread), { [weak self] in
+            self?.goNow(to: row.channel, part: .threads, thread: row.thread)
+            self?.pane.showTerminal(row.session, of: row.thread)
+        }, otherwise: { [weak self] in self?.drawPanels() })
     }
 
     /// Signed out, the welcome shown in place of Terminals: the user menu's Sign In.

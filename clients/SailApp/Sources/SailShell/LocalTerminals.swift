@@ -4,28 +4,32 @@ import SailTerminal
 
 /// This Mac's terminals as the Terminals place lists them: each a session of this Mac's terminal host the app opened (a `mac-`
 /// name), in the order they were opened, and the one chosen. A value: the place's view holds one and draws it. What is kept of it
-/// between launches is ``Kept``: its order, where each opened and what its program last called it, and the one chosen; a relaunch
+/// between launches is ``Kept``: its order, where each opened, what its program last called it and the name the person gave it, and
+/// the one chosen; a relaunch
 /// lists the host and brings back each kept terminal the host still runs, in its place, then every other `mac-` session it runs.
 package struct LocalTerminals: Equatable, Sendable {
-    /// One terminal: its session, the folder it opened in, what its program last called it (OSC 0 or 2, "" for nothing) and the
-    /// folder its shell last reported (OSC 7, as sent, "" for none), and how its session ended where it did.
+    /// One terminal: its session, the folder it opened in, what its program last called it (OSC 0 or 2, "" for nothing), the name
+    /// the person gave it (nil for none), the folder its shell last reported (OSC 7, as sent, "" for none), and how its session ended
+    /// where it did.
     package struct Terminal: Equatable, Codable, Sendable {
         package let session: String
         package let folder: String
         package var title = ""
+        package var name: String?
         package var reported = ""
         package var ended: String?
 
-        package init(session: String, folder: String, title: String = "", reported: String = "", ended: String? = nil) {
+        package init(session: String, folder: String, title: String = "", name: String? = nil, reported: String = "", ended: String? = nil) {
             self.session = session
             self.folder = folder
             self.title = title
+            self.name = name
             self.reported = reported
             self.ended = ended
         }
 
         enum CodingKeys: String, CodingKey {
-            case session, folder, title, reported
+            case session, folder, title, name, reported
         }
     }
 
@@ -112,6 +116,13 @@ package struct LocalTerminals: Equatable, Sendable {
         change(session) { $0.title = title }
     }
 
+    /// The person named terminal `session` `name`, which stands over its program's title until cleared: a name of nothing but
+    /// spaces clears it.
+    package mutating func rename(_ session: String, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        change(session) { $0.name = trimmed.isEmpty ? nil : trimmed }
+    }
+
     /// Its shell reported its folder as `reported`.
     package mutating func report(_ reported: String, of session: String) {
         change(session) { $0.reported = reported }
@@ -139,17 +150,18 @@ package struct LocalTerminals: Equatable, Sendable {
         shown.map { Self.folder(of: $0, hostNames: hostNames, isFolder: isFolder) } ?? home
     }
 
-    /// The rows the side panel lists, in order: each titled by its program, else by its folder's name ("Home" for the person's
-    /// home), numbered after the first of the same title ("Home 2"); under it its folder, in words where it is the home, the home
-    /// written `~` at its start otherwise, and how it ended where it did.
+    /// The rows the side panel lists, in order: each titled by the name the person gave it, as given; else by its program, else by
+    /// its folder's name ("Home" for the person's home), numbered after the first of the same title ("Home 2"); under it its
+    /// folder, in words where it is the home, the home written `~` at its start otherwise, and how it ended where it did.
     package func rows(home: String, hostNames: Set<String>, isFolder: (String) -> Bool) -> [Row] {
         var seen: [String: Int] = [:]
         return terminals.map { terminal in
             let folder = Self.folder(of: terminal, hostNames: hostNames, isFolder: isFolder)
+            let detail = [Self.said(folder, home: home), terminal.ended].compactMap(\.self).joined(separator: " · ")
+            if let name = terminal.name { return Row(session: terminal.session, title: name, detail: detail) }
             let named = terminal.title.isEmpty ? Self.name(of: folder, home: home) : terminal.title
             let count = (seen[named] ?? 0) + 1
             seen[named] = count
-            let detail = [Self.said(folder, home: home), terminal.ended].compactMap(\.self).joined(separator: " · ")
             return Row(session: terminal.session, title: count > 1 ? "\(named) \(count)" : named, detail: detail)
         }
     }

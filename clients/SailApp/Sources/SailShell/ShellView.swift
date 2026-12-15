@@ -89,6 +89,11 @@ package enum ShellIDs {
         "panel.terminal.\(session)"
     }
 
+    /// A Cloud session's row, by its ``TerminalsPanelModel/CloudRow/id``.
+    package static func cloudTerminal(_ row: String) -> String {
+        "panel.cloud.\(row)"
+    }
+
     /// The element under `root` (a window) whose identifier is `id`, as VoiceOver finds it. SwiftUI makes its views' elements only
     /// for an assistive app, which says so as VoiceOver does (``assistive``) before it asks.
     package static func element(_ id: String, in root: AnyObject) -> AnyObject? {

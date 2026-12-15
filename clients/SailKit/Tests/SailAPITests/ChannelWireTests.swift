@@ -40,6 +40,8 @@ private let computers = "00000000-0000-7000-8000-000000000033"
 private let stopped = "00000000-0000-7000-8000-000000000037"
 /// The recorded thread whose computer its owner stopped, looked at and deleted, and its channel.
 private let (ended, endedIn) = ("00000000-0000-7000-8000-000000000041", "00000000-0000-7000-8000-000000000042")
+/// The recorded thread whose computer runs the caller's terminal sessions, one of them titled.
+private let sessioned = "00000000-0000-7000-8000-000000000046"
 /// The recorded channels of an Environment: one set up, one not.
 private let (environed, unset) = ("00000000-0000-7000-8000-000000000038", "00000000-0000-7000-8000-000000000039")
 /// What the recorded request `name` sent under `key`: a note or a person the recording chose, which a call sends back as recorded.
@@ -89,6 +91,11 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-computer-delete": { try wrote(try await $0.send(try .deleteComputer(ended, confirm: try sent("thread-computer-delete", "confirm")))) },
     "thread-terminal-ticket": { try wrote(try await $0.send(try .threadTerminalTicket(turned))) },
     "thread-files-ticket": { try wrote(try await $0.send(.threadFilesTicket(turned))) },
+    "thread-terminal-sessions": { try wrote(try await $0.send(.threadSessions(sessioned))) },
+    "thread-terminal-sessions-stopped": { try wrote(try await $0.send(.threadSessions(sessioned))) },
+    "thread-terminal-session-renamed": { try wrote(try await $0.send(try .titleSession("app-claude", thread: sessioned, title: "API server"))) },
+    "terminals": { try wrote(try await $0.send(.terminals)) },
+    "terminals-empty": { try wrote(try await $0.send(.terminals)) },
     "board": { try wrote(try await $0.send(.board(channel: board, limit: 1))) },
     "board-next-page": {
         try wrote(try await $0.send(.board(channel: board, before: "My4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAyMA", limit: 1)))
@@ -148,6 +155,7 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-template-not-editor": (.forbidden, { _ = try await $0.send(try .template(.save(note: try sent("refusal-template-not-editor", "note")), channel: environed)) }),
     "refusal-template-invalid-note": (.invalidRequest, { _ = try await $0.send(try .template(.save(note: try sent("refusal-template-invalid-note", "note")), channel: environed)) }),
     "refusal-template-no-edit": (.conflict, { _ = try await $0.send(try .templateTerminalTicket(channel: environed)) }),
+    "refusal-terminals-forbidden": (.forbidden, { _ = try await $0.send(.terminals) }),
 ]
 
 private func the(_ thread: ChannelThread.Last, read: Int, participants: [String], activity: Int, channel unread: ChannelThread.ChannelUnread? = nil) -> ChannelThread {

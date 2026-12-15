@@ -45,3 +45,37 @@ extension Endpoint where Response == Terminals {
         Self(.get, Route.terminals)
     }
 }
+
+/// A session's title as `PATCH /v1/threads/{t}/terminal/sessions/{session}` answers it: the session, and the title it now has, none
+/// once cleared.
+public struct SessionTitled: Codable, Equatable, Sendable {
+    public let session: String
+    public let title: String?
+
+    public init(session: String, title: String?) {
+        self.session = session
+        self.title = title
+    }
+}
+
+/// What the rename sends: the title, or null to clear it, which the server requires either way.
+private struct SessionTitle: Encodable {
+    let title: String?
+
+    func encode(to encoder: any Encoder) throws {
+        var keyed = encoder.container(keyedBy: CodingKeys.self)
+        try keyed.encode(title, forKey: .title)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case title
+    }
+}
+
+extension Endpoint where Response == SessionTitled {
+    /// Session `session` of thread `thread`'s computer titled `title`, or its title cleared by nil: its owner's to ask, while the
+    /// computer runs and the session lives.
+    public static func titleSession(_ session: String, thread: String, title: String?) throws(SailError) -> Self {
+        Self(.patch, Route.thread(thread) + ["terminal", "sessions", session], body: try SailJSON.encode(SessionTitle(title: title)))
+    }
+}

@@ -153,6 +153,8 @@ package final class ThreadPane: NSView {
     package private(set) var drawers: [ThreadPart] = []
     /// The drawers each thread had open as the person left it, by thread, for this launch.
     private var opened: [String: [ThreadPart]] = [:]
+    /// The session chosen in Terminals' side panel for a thread whose terminal is not made yet, which it attaches when it is.
+    package private(set) var chosenSession: (thread: String, session: String)?
     /// The width each drawer was dragged to, as remembered.
     private var chosen: [ThreadPart: Double]
     /// Terminal takes the whole canvas.
@@ -633,6 +635,22 @@ package final class ThreadPane: NSView {
         markRead()
     }
 
+    /// Session `session` of thread `thread`'s computer, chosen in Terminals' side panel: attached at once where the drawer's
+    /// terminal is made, else when it is made, in place of what opening it attaches; and the Terminal drawer opened as a person's
+    /// press opens it, once the thread's header is read where it is not yet.
+    package func showTerminal(_ session: String, of thread: String) {
+        if computer?.thread == thread, let terminal = computer?.terminal {
+            terminal.attach(session)
+        } else {
+            chosenSession = (thread, session)
+        }
+        guard case .thread(thread) = showing, header != nil else {
+            opened[thread] = (opened[thread] ?? []).filter { $0 != .terminal } + [.terminal]
+            return
+        }
+        if !shows(.terminal) { openDrawer(.terminal) }
+    }
+
     /// `part`'s drawer sliding into its place, its header and what it holds, ``ThreadDrawers/slide`` from the trailing side (the left
     /// right to left), as the design moves a drawer that opens; at once where the person asked for less motion.
     private func slideIn(_ part: ThreadPart) {
@@ -994,7 +1012,8 @@ package final class ThreadPane: NSView {
             self.computer?.terminal = made
             startsComputer = held.state == .stopped ? .byTicket : nil
             made.told(told)
-            made.start()
+            if let chosen = chosenSession, chosen.thread == id { made.attach(chosen.session) } else { made.start() }
+            chosenSession = nil
         }
         guard let terminal = self.computer?.terminal else { return false }
         terminal.told(told)

@@ -48,6 +48,25 @@ import Testing
         #expect(read == LocalTerminals.Kept(terminals: [LocalTerminals.Terminal(session: "mac-a", folder: "/tmp", title: "vim", reported: "file:///opt")], chosen: "mac-a"))
     }
 
+    /// A name the person gives stands over the program's title and the folder's name, as typed less the spaces round it, and is
+    /// numbered with no other; it is kept between launches, a kept list from before names existed reads as named by none, and a
+    /// name of nothing but spaces clears it, the title it stood over shown again.
+    @Test func aNameStandsOverTheTitleUntilClearedAndIsKept() throws {
+        var terminals = LocalTerminals()
+        terminals.open("mac-a", in: Self.home)
+        terminals.open("mac-b", in: Self.home)
+        terminals.title("vim", of: "mac-a")
+        terminals.rename("mac-a", to: "  Home  ")
+        terminals.rename("mac-gone", to: "Nothing")
+        #expect(Self.rows(terminals).map(\.title) == ["Home", "Home"])
+        let read = try JSONDecoder().decode(LocalTerminals.Kept.self, from: try JSONEncoder().encode(terminals.kept))
+        #expect(read.terminals.map(\.name) == ["Home", nil])
+        let older = Data(#"{"terminals":[{"session":"mac-a","folder":"/tmp","title":"","reported":""}],"chosen":"mac-a"}"#.utf8)
+        #expect(try JSONDecoder().decode(LocalTerminals.Kept.self, from: older).terminals.map(\.name) == [nil])
+        terminals.rename("mac-a", to: " ")
+        #expect(Self.rows(terminals).map(\.title) == ["vim", "Home"])
+    }
+
     /// A terminal opened goes last and is chosen; closing the chosen one chooses the one after it, else the one before; closing
     /// another leaves the choice; Show Next and Previous wrap round.
     @Test func theListOpensClosesAndChoosesInOrder() {

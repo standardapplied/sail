@@ -113,6 +113,47 @@ public struct Hairline: View {
     }
 }
 
+/// A name typed over where it stands (DESIGN.md, "Which to use where": rename something in place): the row's field in its row, the
+/// name's own style, on the field's ground with the focus's 1 pt edge, taking the keys as it shows. Return keeps what is typed, as
+/// the keys going elsewhere do; Escape keeps the name. It ends once.
+public struct RenameField: View {
+    let end: (String?) -> Void
+    @State private var text: String
+    @State private var ended = false
+    @FocusState private var focused: Bool
+    @Environment(\.look) private var look
+
+    public init(_ name: String, end: @escaping (String?) -> Void) {
+        self.end = end
+        _text = State(initialValue: name)
+    }
+
+    public var body: some View {
+        let paint = FieldPaint(.row, FieldState(editing: true), look: look)
+        TextField("", text: $text)
+            .textFieldStyle(.plain)
+            .font(.interface(.label))
+            .foregroundStyle(Color(look.text))
+            .padding(.horizontal, FieldSize.row.inset)
+            .frame(height: FieldSize.row.height)
+            .background(RoundedRectangle(cornerRadius: Look.Corner.control).fill(Color(paint.fill)))
+            .overlay(RoundedRectangle(cornerRadius: Look.Corner.control).strokeBorder(Color(paint.edge), lineWidth: Look.hairline))
+            .focused($focused)
+            .task { focused = true }
+            .onSubmit { finish(text) }
+            .onExitCommand { finish(nil) }
+            .onChange(of: focused) { _, holds in
+                if !holds { finish(text) }
+            }
+    }
+
+    private func finish(_ typed: String?) {
+        guard !ended else { return }
+        ended = true
+        end(typed)
+    }
+}
+
 public extension View {
     /// A list's rows walked by the keys: holding them, ↑ and ↓ choose the row before or after `chosen` among `ids`, the first or
     /// the last where none is chosen, and stop at its ends. The one way a SwiftUI list takes the arrow keys.

@@ -213,6 +213,13 @@ package final class TerminalsView: NSView {
         if givingKeys { giveKeys() }
     }
 
+    /// Terminal `session` named `name` by the person, from its row; a name of nothing but spaces clears it. Kept between launches.
+    package func rename(_ session: String, to name: String) {
+        let before = model
+        model.rename(session, to: name)
+        if model != before { changed() }
+    }
+
     /// Show Next or Show Previous Terminal, `step` along the list.
     package func step(_ step: Int) {
         model.step(step)
@@ -571,7 +578,9 @@ package final class TerminalsHeader: NSView {
 
 /// What the Terminals place and its rows say, each once.
 package enum TerminalsWords {
-    package static let terminals = "Terminals", newTerminal = "New terminal", close = ThreadWords.close
+    package static let terminals = "Terminals", newTerminal = "New terminal", close = ThreadWords.close, rename = "Rename"
+    /// The head over the Cloud's computers, and what it says under it while they load, or where none runs.
+    package static let cloud = "Cloud", loading = "Loading…", noneInTheCloud = "No Cloud terminals running"
     /// The place with no terminal, and one whose listing failed, with what it offers.
     package static let none = "No terminals on this Mac", unreached = "Sail can’t reach this Mac’s terminals"
     /// A terminal whose end the host did not confirm offers these.

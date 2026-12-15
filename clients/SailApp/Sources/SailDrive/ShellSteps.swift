@@ -21,6 +21,14 @@ extension Driver {
         if let id = step.axPress {
             return await press(id, within: step.seconds ?? 5)
         }
+        if let parts = step.threadDrawers {
+            let open = { self.shell.channels.pane.drawers.map { "\($0)" } }
+            let says = await waitUntil(step.seconds ?? 5) { open() == parts }
+            return (says, "the thread has \(open()) open; \(parts) wanted")
+        }
+        if let named = step.axAction, named.count == 2 {
+            return await perform(named[1], on: named[0], within: step.seconds ?? 5)
+        }
         if let wanted = step.canGo, wanted.count == 2 {
             let model = shell.model
             let says = await waitUntil(step.seconds ?? 5) { [model.canGoBack, model.canGoForward] == wanted }
@@ -83,6 +91,7 @@ extension Driver {
                 switch holder {
                 case "terminal": return held is TerminalView
                 case "jump": return held === self.shell.line.field
+                case "field": return window.firstResponder is NSTextView
                 case "threads": return held === self.shell.channels.threads.list
                 case "window": return held == nil || held === window
                 default: return false
@@ -104,6 +113,20 @@ extension Driver {
         }), let element = found else { return (false, "no control \(id) in the window") }
         let pressed = element.accessibilityPerformPress?() == true
         return (pressed, "pressed \(id); the window shows \(placeSaid)")
+    }
+
+    /// The custom action `name` of the control whose accessibility identifier is `id` performed as VoiceOver performs it, once the
+    /// window's accessibility tree holds it.
+    func perform(_ name: String, on id: String, within seconds: Double) async -> (Bool, String) {
+        var found: AnyObject?
+        guard await waitUntil(seconds, {
+            found = self.element(id)
+            return found != nil
+        }), let element = found else { return (false, "no control \(id) in the window") }
+        let actions = element.accessibilityCustomActions?() ?? []
+        guard let action = actions.first(where: { $0.name == name }) else { return (false, "\(id) offers \(actions.map(\.name)), not \(name)") }
+        let performed = action.handler?() == true
+        return (performed, "performed \(name) on \(id); the window shows \(placeSaid)")
     }
 
     /// The element of the window's accessibility tree whose identifier is `id`, as VoiceOver finds it, the drive saying first that

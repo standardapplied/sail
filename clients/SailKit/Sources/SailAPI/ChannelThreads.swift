@@ -630,8 +630,8 @@ public struct ThreadSessions: Codable, Equatable, Sendable {
     }
 }
 
-/// One live session in a thread's computer: who opened it and when, how many clients it has, what it runs, and the harness it runs
-/// (nil for a shell).
+/// One live session in a thread's computer: who opened it and when, how many clients it has, what it runs, the harness it runs
+/// (nil for a shell), and the title its owner gave it (nil while they gave none).
 public struct ThreadSession: Codable, Equatable, Sendable {
     public let name: String
     public let opener: String
@@ -639,18 +639,20 @@ public struct ThreadSession: Codable, Equatable, Sendable {
     public let createdAt: Date
     public let command: [String]
     public let agent: RunnerAgent?
+    public let title: String?
 
-    public init(name: String, opener: String, attached: Int, createdAt: Date, command: [String], agent: RunnerAgent? = nil) {
+    public init(name: String, opener: String, attached: Int, createdAt: Date, command: [String], agent: RunnerAgent? = nil, title: String? = nil) {
         self.name = name
         self.opener = opener
         self.attached = attached
         self.createdAt = createdAt
         self.command = command
         self.agent = agent
+        self.title = title
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, opener, attached, command, agent
+        case name, opener, attached, command, agent, title
         case createdAt = "created_at"
     }
 }

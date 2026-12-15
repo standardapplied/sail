@@ -10,7 +10,7 @@ private let why = "Incus could not clone the channel's template: the storage poo
 private let laterThread = "00000000-0000-7000-8000-00000000000a"
 
 /// A thread's own computer (WIRE.md section 4i): a `computer.changed` replaces the computer of the thread it names wherever it is held,
-/// under the store's rules, and makes no row of a thread held nowhere; its owner's start of it is under way, refused in the server's
+/// under the store's rules, and makes no row of a thread held nowhere, though every one is told (`computers`); its owner's start of it is under way, refused in the server's
 /// words or not confirmed, and its answer is the computer's version in the open thread; and why it failed is read by its owner alone,
 /// once a failure.
 @MainActor
@@ -56,6 +56,7 @@ private let laterThread = "00000000-0000-7000-8000-00000000000a"
         await bench.until { bench.store.cursor == Cursor(11) }
         #expect(computer(bench) == starting, "an event at the cursor the thread is held at is applied once")
         #expect(bench.store.threads[agentsChannel]?.map(\.id) == rows && bench.store.threads[channelID] == nil && bench.desk.asked.count == 0)
+        #expect(bench.said.last == .computers, "a computer held nowhere is still told, for the list of the person's running computers")
         stream.write(try changed("running", id: 12))
         await bench.until { computer(bench) == ThreadComputerFacts(state: .running) }
         #expect(bench.store.thread?.computer.templateVersion == "v4")

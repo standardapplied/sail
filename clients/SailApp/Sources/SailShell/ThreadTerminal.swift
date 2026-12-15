@@ -201,7 +201,8 @@ final class ThreadTerminal: NSView {
         case .new:
             return .ticket(try await reached.client.send(try .threadTerminalTicket(thread, open: true)), nil)
         case let .session(name):
-            guard let row = sessions.first(where: { $0.name == name }) else { return try await opening(.opening, as: reached, ask: ask) }
+            let listed = sessions.contains { $0.name == name } ? sessions : try await list(as: reached, ask: ask).sessions
+            guard let row = listed.first(where: { $0.name == name }) else { return try await opening(.opening, as: reached, ask: ask) }
             return .ticket(try await attach(row, as: reached.client), row)
         case .opening:
             guard watch.running else { return try await plain() }
@@ -347,7 +348,17 @@ final class ThreadTerminal: NSView {
     func chose(_ index: Int) {
         let shown = items
         guard shown.indices.contains(index) else { return }
-        let want: Want = index < sessions.count ? .session(sessions[index].name) : .new
+        pressed(index < sessions.count ? .session(sessions[index].name) : .new)
+    }
+
+    /// Session `name` attached in place of the one shown, as its row in Terminals' side panel chose it, held elsewhere or not, the
+    /// sessions listed first where they are not yet; the one shown, nothing.
+    func attach(_ name: String) {
+        pressed(.session(name))
+    }
+
+    /// `want` asked by a person's press, which keeps the keys for the terminal; the session shown asked again, nothing.
+    private func pressed(_ want: Want) {
         if case let .session(name) = want, name == pane?.name { return }
         letGoPane()
         focus()

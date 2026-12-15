@@ -179,14 +179,14 @@ extension SessionStore {
         }
     }
 
-    /// A `computer.changed`, told alone (WIRE.md section 4i): the computer of the thread it names, in each piece that holds that thread
-    /// (a list's row, the open thread, the board's card) and is not newer, the open thread's but where a start's answer above it placed
+    /// A `computer.changed`, told alone (WIRE.md section 4i), always said as ``SessionStore/Changed/computers``: the computer of the
+    /// thread it names, in each piece that holds that thread (a list's row, the open thread, the board's card) and is not newer, the open thread's but where a start's answer above it placed
     /// its computer. One of a thread held nowhere makes no row. It ends a stop or delete of that computer answered below it, and is
     /// kept, until that answer comes, for one not answered yet.
     func apply(computer change: Change) throws(SailError) -> Changed {
         let told = try change.object(ChannelThread.Computer.self)
         guard let id = change.threadID, let channel = change.channelID else { return [] }
-        var changed: Changed = []
+        var changed: Changed = .computers
         if var end = computerEnds[id], end.failed == nil {
             if let at = end.answeredAt {
                 if change.id > at {

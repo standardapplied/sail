@@ -8,8 +8,8 @@ import SailShell
 import SwiftUI
 
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
-/// scratch folder by default): Home with its side panel, the Inbox, Terminals and Terminals signed out, in both looks; Home right
-/// to left; and the rail close up. The AppKit panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
+/// scratch folder by default): Home with its side panel, the Inbox, Terminals with its Cloud computers, and Terminals signed out, in
+/// both looks; Home right to left; and the rail close up. The AppKit panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
 @MainActor
 enum Shots {
     static let size = CGSize(width: 1180, height: 760)
@@ -35,12 +35,46 @@ enum Shots {
         let signedIn: Bool
     }
 
+    /// What the shots' control plane answers `GET /v1/terminals` with: two running thread computers of the person's, one session
+    /// titled, one held by another client.
+    struct CloudDesk: Transport {
+        static var body: [String: Any] {
+            [
+            "schema_version": 1,
+            "terminals": [
+                [
+                    "thread_id": "th1", "channel_id": "c1", "title": "V8c shell polish", "computer": ["state": "running"],
+                    "sessions": [
+                        [
+                            "name": "app-claude", "opener": "uday", "attached": 0, "created_at": "2026-12-15T09:00:00.000Z", "command": ["claude"], "title": "API server",
+                            "agent": ["harness": "claude-code", "display": "Claude Code", "mode": "default", "login": "inside", "sign_in": false],
+                        ],
+                        ["name": "app-shell", "opener": "uday", "attached": 1, "created_at": "2026-12-15T08:00:00.000Z", "command": ["bash", "-l"]],
+                    ],
+                ],
+                [
+                    "thread_id": "th2", "channel_id": "c2", "title": "ZFS pool", "computer": ["state": "running"],
+                    "sessions": [["name": "app-zfs", "opener": "uday", "attached": 0, "created_at": "2026-12-15T07:00:00.000Z", "command": ["bash", "-l"]]],
+                ],
+            ],
+            ]
+        }
+
+        func send(_: HTTPRequest) async throws(SailError) -> HTTPResponse {
+            HTTPResponse(status: 200, body: (try? JSONSerialization.data(withJSONObject: Self.body)) ?? Data())
+        }
+
+        func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
+            throw .unexpected(route: request.route, status: 404)
+        }
+    }
+
     static let scenes = [
         Scene(name: "home", destination: .home, signedIn: true), Scene(name: "inbox", destination: .inbox, signedIn: true),
         Scene(name: "terminals", destination: .terminals, signedIn: true), Scene(name: "terminals-signed-out", destination: .terminals, signedIn: false),
     ]
 
-    static func models(_ scene: Scene, look: Look) -> (ShellModel, ChannelsPanelModel, TerminalsPanelModel) {
+    static func models(_ scene: Scene, look: Look) async -> (ShellModel, ChannelsPanelModel, TerminalsPanelModel) {
         let defaults = UserDefaults(suiteName: "sail.shots") ?? .standard
         defaults.removePersistentDomain(forName: "sail.shots")
         let shell = ShellModel(defaults: defaults)
@@ -67,6 +101,11 @@ enum Shots {
             LocalTerminals.Row(session: "t1", title: "zsh", detail: "~/Projects/sail"),
             LocalTerminals.Row(session: "t2", title: "ci/check quick", detail: "Ended 2 minutes ago"),
         ], chosen: "t1")
+        if scene.signedIn {
+            terminals.reach = { SailClient(transport: CloudDesk(), token: "shots") }
+            terminals.channelName = { ["c1": "sail", "c2": "infra"][$0] }
+            await terminals.refresh()?.value
+        }
         return (shell, channels, terminals)
     }
 
@@ -83,8 +122,8 @@ enum Shots {
         }
     }
 
-    static func window(_ scene: Scene, look: Look, direction: LayoutDirection) -> some View {
-        let (shell, channels, terminals) = models(scene, look: look)
+    static func window(_ scene: Scene, look: Look, direction: LayoutDirection) async -> some View {
+        let (shell, channels, terminals) = await models(scene, look: look)
         let actions = NoActions()
         let pane = scene.signedIn || scene.destination == .terminals ? "\(scene.destination.title): the AppKit pane, hosted" : "The welcome: the AppKit pane, hosted"
         return VStack(spacing: 0) {
@@ -105,8 +144,8 @@ enum Shots {
         .frame(width: size.width, height: size.height)
     }
 
-    static func rail(look: Look) -> some View {
-        let (shell, _, _) = models(scenes[0], look: look)
+    static func rail(look: Look) async -> some View {
+        let (shell, _, _) = await models(scenes[0], look: look)
         return RailView(shell: shell, actions: NoActions())
             .frame(height: Look.Size.bar * 7)
             .background(Color(look.chrome))
@@ -124,17 +163,17 @@ enum Shots {
         print(url.path)
     }
 
-    static func run(into folder: URL) throws {
+    static func run(into folder: URL) async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
             for scene in scenes {
-                try write(window(scene, look: look, direction: .leftToRight), scale: 1, to: folder.appending(path: "\(scene.name)-\(lookName).png"))
+                try write(await window(scene, look: look, direction: .leftToRight), scale: 1, to: folder.appending(path: "\(scene.name)-\(lookName).png"))
             }
-            try write(rail(look: look), scale: 3, to: folder.appending(path: "rail-\(lookName).png"))
+            try write(await rail(look: look), scale: 3, to: folder.appending(path: "rail-\(lookName).png"))
         }
-        try write(window(scenes[0], look: .light, direction: .rightToLeft), scale: 1, to: folder.appending(path: "home-light-rtl.png"))
+        try write(await window(scenes[0], look: .light, direction: .rightToLeft), scale: 1, to: folder.appending(path: "home-light-rtl.png"))
     }
 }
 
 let folder = CommandLine.arguments.dropFirst().first.map { URL(filePath: $0) } ?? URL(filePath: "shots")
-try MainActor.assumeIsolated { try Shots.run(into: folder) }
+try await Shots.run(into: folder)

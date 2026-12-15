@@ -101,7 +101,8 @@ public final class SessionStore {
     /// What a change touched, so a screen redraws only what shows it: `threads` is a channel's list, its members and its pages;
     /// `spoken` alone is all an agent's words ever change, one frame about every 50 ms; `inbox` is the open inbox, the writes of its
     /// items and the person's count of open items (`me.inboxOpen`), which a read of the person may change too; `environment` is the
-    /// open Environment and the person's change of one.
+    /// open Environment and the person's change of one; `computers` is any thread computer's `computer.changed`, held here or not,
+    /// which a list of the person's running computers reads again.
     public struct Changed: OptionSet, Sendable {
         public let rawValue: Int
 
@@ -111,7 +112,7 @@ public final class SessionStore {
 
         public static let me = Self(rawValue: 1), threads = Self(rawValue: 2), thread = Self(rawValue: 4), messages = Self(rawValue: 8)
         public static let spoken = Self(rawValue: 16), connection = Self(rawValue: 32), board = Self(rawValue: 64), inbox = Self(rawValue: 128)
-        public static let environment = Self(rawValue: 256)
+        public static let environment = Self(rawValue: 256), computers = Self(rawValue: 512)
         static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment]
     }
 

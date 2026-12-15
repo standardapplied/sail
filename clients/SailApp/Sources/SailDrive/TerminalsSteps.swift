@@ -17,6 +17,15 @@ extension Driver {
             let said = await waitUntil(step.seconds ?? 10) { place.rows.map(\.title) == titles }
             return (said, "the side panel lists \(place.rows.map { "\($0.title) (\($0.detail))" }); \(titles) wanted")
         }
+        if let titles = step.cloudRows {
+            let panel = shell.channels.terminalsPanel
+            let listed = { () -> [String] in
+                guard case let .listed(groups) = panel.cloud else { return [] }
+                return groups.flatMap(\.rows).map(\.title)
+            }
+            let said = await waitUntil(step.seconds ?? 10) { listed() == titles }
+            return (said, "the side panel lists Cloud sessions \(listed()) (\(panel.cloud)); \(titles) wanted")
+        }
         if let title = step.terminalsSaying {
             let said = { place.saying?.title ?? "" }
             let says = await waitUntil(step.seconds ?? 10) { said() == title }

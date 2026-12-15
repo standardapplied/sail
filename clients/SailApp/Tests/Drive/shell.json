@@ -37,9 +37,16 @@
   {"name": "s-inbox", "axPress": "rail.inbox"},
   {"name": "s-in-the-inbox", "place": ["Inbox"]},
   {"name": "s-inbox-chosen-again", "railChosen": "inbox"},
+  {"name": "s-the-cloud-terminals", "wireAnswers": {"route": "GET /v1/terminals", "name": "terminals", "texts": {"terminals.0.thread_id": "00000000-0000-7000-8000-000000000002", "terminals.0.channel_id": "00000000-0000-7000-8000-000000000001"}}},
   {"name": "s-terminals", "axPress": "rail.terminals"},
   {"name": "s-in-terminals", "place": ["Terminals"]},
   {"name": "s-terminals-side-panel", "sidebarShown": true},
+  {"name": "s-the-cloud-rows", "cloudRows": ["API server", "Shell", "Shell"]},
+  {"name": "s-the-title-answered", "wireAnswers": {"route": "PATCH /v1/threads/00000000-0000-7000-8000-000000000002/terminal/sessions/app-claude", "name": "thread-terminal-session-renamed", "texts": {"title": "Build"}}},
+  {"name": "s-rename-a-cloud-row", "axAction": ["panel.cloud.00000000-0000-7000-8000-000000000002/app-claude", "Rename"]},
+  {"name": "s-its-field-holds-the-keys", "keysWith": "field"},
+  {"name": "s-type-its-title", "type": "Build\r"},
+  {"name": "s-the-cloud-row-renamed", "cloudRows": ["Build", "Shell", "Shell"]},
   {"name": "s-new-terminal", "axPress": "panel.newTerminal"},
   {"name": "s-its-row", "terminalRows": ["Home"]},
   {"name": "s-attached", "attached": true, "seconds": 30},
@@ -60,5 +67,10 @@
   {"name": "s-show-the-side-panel", "axPress": "band.sidebar"},
   {"name": "s-side-panel-shown", "sidebarShown": true},
   {"name": "s-home-again", "axPress": "rail.home"},
-  {"name": "s-home-again-chosen", "railChosen": "home"}
+  {"name": "s-home-again-chosen", "railChosen": "home"},
+  {"name": "s-terminals-for-the-cloud", "axPress": "rail.terminals"},
+  {"name": "s-the-cloud-rows-read-again", "cloudRows": ["API server", "Shell", "Shell"]},
+  {"name": "s-open-a-cloud-row", "axPress": "panel.cloud.00000000-0000-7000-8000-000000000002/app-claude"},
+  {"name": "s-in-its-thread", "place": ["# app", "Launch checklist"]},
+  {"name": "s-its-terminal-drawer-asked", "threadDrawers": ["terminal"]}
 ]}

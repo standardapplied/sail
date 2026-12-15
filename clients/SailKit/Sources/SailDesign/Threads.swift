@@ -54,9 +54,14 @@ public enum ThreadWords {
     /// The Terminal drawer's button that makes it take the whole canvas, and puts it back.
     public static let expandTerminal = "Expand terminal", collapseTerminal = "Collapse terminal"
 
-    /// A session of the person's in a thread's computer by what it runs, as the Terminal drawer's header says it: the harness, by the
-    /// name a person reads, or Shell.
+    /// A session of the person's in a thread's computer as the Terminal drawer's header and Terminals' side panel say it: the title
+    /// its owner gave it, else what it runs (``runs(_:)``).
     public static func session(_ session: ThreadSession) -> String {
+        session.title ?? runs(session)
+    }
+
+    /// What a session runs: the harness, by the name a person reads, or Shell.
+    public static func runs(_ session: ThreadSession) -> String {
         session.agent.map { EnvironmentWords.agent($0.harness) } ?? shell
     }
 

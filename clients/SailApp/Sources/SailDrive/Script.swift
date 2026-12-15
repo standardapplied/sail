@@ -70,6 +70,11 @@ struct Step: Decodable {
     /// The control of the rail, the band or a side panel whose accessibility identifier this is (`ShellIDs`: "rail.inbox",
     /// "band.back", "panel.channel.c1") pressed as VoiceOver presses it, once the window holds it within `seconds` (5 by default).
     var axPress: String?
+    /// The custom action named `[1]` of the control whose accessibility identifier is `[0]` performed as VoiceOver performs it
+    /// ("Rename" on "panel.cloud.<thread>/<session>"), once the window holds it within `seconds` (5 by default).
+    var axAction: [String]?
+    /// The thread shown has these drawers open, in the order opened ("terminal", "files"), within `seconds` (5 by default).
+    var threadDrawers: [String]?
     /// Whether the band's Back and Forward are on, `[back, forward]`, within `seconds` (5 by default).
     var canGo: [Bool]?
     /// Whether the band's search line is the jump field, within `seconds` (5 by default).
@@ -92,7 +97,7 @@ struct Step: Decodable {
     /// Whether the section shown shows its left panel beside its content, within `seconds` (5 by default).
     var sidebarShown: Bool?
     /// What holds the window's keys, within `seconds` (5 by default): `terminal` (a terminal), `jump` (the jump field), `threads`
-    /// (the Channels section's threads list) or `window` (no view).
+    /// (the Channels section's threads list), `field` (a text field, such as a row's rename) or `window` (no view).
     var keysWith: String?
     /// The drawable count from now on, 2 or 3.
     var drawables: Int?
@@ -245,6 +250,8 @@ struct Step: Decodable {
     var kill: String?
     /// The Terminals place's side panel lists terminals of these titles, in order, within `seconds` (10 by default).
     var terminalRows: [String]?
+    /// Terminals' side panel lists Cloud sessions of these titles, in order across their computers, within `seconds` (10 by default).
+    var cloudRows: [String]?
     /// The Terminals place says this title in a terminal's place (none open, or the host out of reach), "" for nothing, within
     /// `seconds` (10 by default).
     var terminalsSaying: String?

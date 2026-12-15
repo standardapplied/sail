@@ -35,6 +35,12 @@ import Testing
         #expect(ThreadWords.session(session("claude-code")) == "Claude Code" && ThreadWords.session(session(nil)) == "Shell")
     }
 
+    /// A session its owner titled is said by its title, what it runs said apart.
+    @Test func aTitledSessionIsSaidByItsTitle() {
+        let titled = ThreadSession(name: "app-shell", opener: "sam", attached: 0, createdAt: .distantPast, command: ["bash", "-l"], title: "API server")
+        #expect(ThreadWords.session(titled) == "API server" && ThreadWords.runs(titled) == "Shell")
+    }
+
     /// How an ask was answered, in one sentence of who and what: the chat card's words, a plan's its
     /// own, a denial's words after it, a question's answers by their questions in order.
     @Test func anAnsweredAskIsOneSentence() {

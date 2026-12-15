@@ -3,67 +3,60 @@ import SailAPI
 import SailKitTestSupport
 import Testing
 
-private let (running, shellOnly) = ("00000000-0000-7000-8000-000000000002", "00000000-0000-7000-8000-000000000003")
-private let channel = "00000000-0000-7000-8000-000000000001"
+private let (thread, channel) = ("00000000-0000-7000-8000-000000000046", "00000000-0000-7000-8000-000000000047")
 
 private func served(_ exchange: Exchange) -> (RecordedServer, SailClient) {
     let server = RecordedServer([exchange])
     return (server, SailClient(transport: server, token: "tok"))
 }
 
+/// The caller's terminals across their running thread computers (`GET /v1/terminals`) and a session's title
+/// (`PATCH /v1/threads/{t}/terminal/sessions/{session}`), as the server recorded them.
 struct TerminalsTests {
-    /// The caller's terminals as the server writes them (`GET /v1/terminals`; no golden is recorded yet, so this body is typed by
-    /// hand from WIRE.md): a computer with an agent's session, one with a plain shell and a session another client holds, and none.
+    /// One running computer's sessions, newest first: an agent's the owner titled, a plain shell, and one another client holds.
     @Test func theCallerListsTheirTerminalsAcrossThreads() async throws {
-        let agent: [String: Any] = ["harness": "claude-code", "display": "Claude Code", "mode": "bypassPermissions", "login": "inside", "sign_in": false]
-        let body: [String: Any] = [
-            "schema_version": 1,
-            "terminals": [
-                [
-                    "thread_id": running, "channel_id": channel, "title": "Fix the build", "computer": ["state": "running"],
-                    "sessions": [["name": "app-90ee3572", "opener": "udaychandra", "attached": 0, "created_at": "2026-12-08T12:48:08.014Z", "command": ["claude"], "agent": agent]],
-                ],
-                [
-                    "thread_id": shellOnly, "channel_id": channel, "title": "Shell", "computer": ["state": "running"],
-                    "sessions": [
-                        ["name": "app-shell", "opener": "udaychandra", "attached": 2, "created_at": "2026-12-08T09:00:00.000Z", "command": ["bash", "-l"], "agent": NSNull()],
-                        ["name": "app-other", "opener": "ada", "attached": 1, "created_at": "2026-12-08T08:00:00.000Z", "command": ["bash"], "agent": NSNull()],
-                    ],
-                ],
-            ],
-        ]
-        let (server, client) = served(Exchange(method: "GET", path: "/v1/terminals", status: 200, body: try JSONSerialization.data(withJSONObject: body)))
+        let (server, client) = served(try Exchange("terminals", in: "wire"))
         let listed = try await client.send(.terminals)
-        let opened = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-12-08T12:48:08.014Z")
-        #expect(listed.terminals.map(\.threadID) == [running, shellOnly] && listed.terminals.map(\.title) == ["Fix the build", "Shell"])
-        #expect(listed.terminals.first?.channelID == channel && listed.terminals.first?.computer.state == .known(.running))
-        #expect(listed.terminals.first?.sessions == [ThreadSession(
-            name: "app-90ee3572", opener: "udaychandra", attached: 0, createdAt: opened, command: ["claude"],
-            agent: RunnerAgent(harness: "claude-code", display: "Claude Code", mode: "bypassPermissions", login: "inside")
-        )])
-        let second = try #require(listed.terminals.last)
-        #expect(second.sessions.map(\.agent) == [nil, nil] && second.sessions.map(\.opener) == ["udaychandra", "ada"] && second.sessions.map(\.attached) == [2, 1])
+        let opened = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-27T09:00:00.000Z")
+        let computer = try #require(listed.terminals.first)
+        #expect(listed.terminals.count == 1 && computer.threadID == thread && computer.channelID == channel && computer.title == "Fix the flaky upload test")
+        #expect(computer.computer.state == .known(.running))
+        #expect(computer.sessions.first == ThreadSession(
+            name: "app-claude", opener: "sam", attached: 0, createdAt: opened, command: ["claude"],
+            agent: RunnerAgent(harness: "claude-code", display: "Claude Code", mode: "default", login: "inside"), title: "API server"
+        ))
+        #expect(computer.sessions.map(\.name) == ["app-claude", "app-shell", "app-held"] && computer.sessions.map(\.title) == ["API server", nil, nil])
+        #expect(computer.sessions.map(\.attached) == [0, 0, 1])
         let request = try #require(await server.requests.first)
         #expect(request.method == .get && request.path == "/v1/terminals" && request.body == nil)
-        let rebuilt = ThreadTerminals(threadID: running, channelID: channel, title: "t", computer: .init(state: .known(.running)), sessions: [])
-        #expect(Terminals(terminals: [rebuilt]).terminals == [rebuilt])
     }
 
     /// None running answers an empty list, not a refusal.
     @Test func noRunningComputerIsAnEmptyList() async throws {
-        let body: [String: Any] = ["schema_version": 1, "terminals": [Any]()]
-        let exchange = Exchange(method: "GET", path: "/v1/terminals", status: 200, body: try JSONSerialization.data(withJSONObject: body))
-        let (_, client) = served(exchange)
-        let none = try await client.send(.terminals)
-        #expect(none.terminals.isEmpty)
+        let (_, client) = served(try Exchange("terminals-empty", in: "wire"))
+        #expect(try await client.send(.terminals).terminals.isEmpty)
     }
 
-    /// A refusal is the server's words, kept as the neighbouring reads keep them.
+    /// A credential that acts for no person is refused, in the server's words.
     @Test func aRefusalIsKeptInTheServersWords() async throws {
-        let body: [String: Any] = ["schema_version": 1, "error": ["code": "forbidden", "message": "Not yours.", "field_errors": [Any]()]]
-        let (_, client) = served(Exchange(method: "GET", path: "/v1/terminals", status: 403, body: try JSONSerialization.data(withJSONObject: body)))
-        await #expect(throws: SailError.refused(Refusal(code: .known(.forbidden), message: "Not yours."))) {
+        let (_, client) = served(try Exchange("refusal-terminals-forbidden", in: "wire"))
+        await #expect(throws: SailError.refused(Refusal(code: .known(.forbidden), message: "This credential acts for no person.", action: "Use a credential bound to a person."))) {
             try await client.send(.terminals)
         }
+    }
+
+    /// A title is sent as recorded and answered with the session and its title; a title cleared is sent as null, which the server
+    /// requires, and answered with no title.
+    @Test func aSessionIsTitledAndItsTitleCleared() async throws {
+        let recorded = try Exchange("thread-terminal-session-renamed", in: "wire")
+        let (server, client) = served(recorded)
+        #expect(try await client.send(try .titleSession("app-claude", thread: thread, title: "API server")) == SessionTitled(session: "app-claude", title: "API server"))
+        let sent = try #require(await server.requests.first)
+        #expect(sent.method == .patch && sent.path == "/v1/threads/\(thread)/terminal/sessions/app-claude")
+        #expect(try JSONSerialization.jsonObject(with: try #require(sent.body)) as? NSDictionary == ["title": "API server"])
+        let (clearing, cleared) = served(try recorded.altered(at: ["title"], to: nil))
+        #expect(try await cleared.send(try .titleSession("app-claude", thread: thread, title: nil)) == SessionTitled(session: "app-claude", title: nil))
+        let body = try #require(await clearing.requests.first?.body)
+        #expect(String(decoding: body, as: UTF8.self) == #"{"title":null}"#)
     }
 }
