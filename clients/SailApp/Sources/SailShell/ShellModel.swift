@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import SailAPI
@@ -43,6 +44,8 @@ package final class ShellModel {
     package var signedIn = false
     /// The company signed in to, as the server names it.
     package var company = Company.unnamed
+    /// The company's logo, once read: the rail's tile shows its monogram while there is none.
+    package var logo: NSImage?
     /// Whether the person may name the company: an admin's, while the server names none.
     package var namesCompany = false
     /// The Inbox's open count.

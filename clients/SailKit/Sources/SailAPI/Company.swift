@@ -53,6 +53,11 @@ extension Endpoint where Response == Me.Server {
     }
 }
 
+extension Endpoint where Response == Data {
+    /// The company's logo, a square PNG, as the server keeps it; refused with `404` while none is set.
+    public static let serverLogo = Self(.get, Route.server + ["logo"])
+}
+
 extension Route {
     package static let server = ["v1", "server"]
 }

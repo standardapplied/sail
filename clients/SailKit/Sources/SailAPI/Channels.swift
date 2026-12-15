@@ -36,10 +36,24 @@ public struct Me: Codable, Equatable, Sendable {
     public struct Server: Codable, Equatable, Sendable {
         public let id: String
         public let name: String?
+        /// The company's logo, where an admin set one: read with ``Endpoint/serverLogo``, a new `etag` for a new image.
+        public let logo: Logo?
 
-        public init(id: String, name: String? = nil) {
+        public init(id: String, name: String? = nil, logo: Logo? = nil) {
             self.id = id
             self.name = name
+            self.logo = logo
+        }
+
+        /// Where the company's logo is read and which image it is.
+        public struct Logo: Codable, Equatable, Sendable {
+            public let url: String
+            public let etag: String
+
+            public init(url: String, etag: String) {
+                self.url = url
+                self.etag = etag
+            }
         }
     }
 

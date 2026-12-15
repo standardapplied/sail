@@ -19,12 +19,13 @@ extension ShellApp {
         showTheCompany()
     }
 
-    /// The company where it is said: the rail's tile, Home's title and the search line, and Name this company offered to an admin
+    /// The company where it is said: the rail's tile, its logo where the server names one, Home's title and the search line, and Name this company offered to an admin
     /// of a company the server names none of; who is signed in, the Inbox's count and whether a channel is chosen.
     func showTheCompany() {
         let admin = (flow.standing.flatMap { try? $0.whoami.get() })?.capabilities.contains(.known(.admin)) == true
         let company = companies.company
         model.company = company
+        logo.show(companies.store?.me?.server)
         model.namesCompany = admin && !company.named
         model.signedIn = flow.standing != nil && !welcoming
         model.inboxCount = channels.store?.me?.inboxOpen ?? 0

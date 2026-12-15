@@ -61,6 +61,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The company signed in to, and its naming.
     package let companies: CompanyNaming
+    /// The company's logo on the rail's tile.
+    package let logo = CompanyLogo()
     private var appearanceWatch: NSKeyValueObservation?
     private lazy var editorWatch = HolderWatch { [weak self] in self?.paintFieldEditor() }
     private var contrastWatch: (any NSObjectProtocol)?
@@ -528,6 +530,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return try await client.send(endpoint)
         }
         companies.onChange = { [weak self] in self?.showTheCompany() }
+        logo.send = { [weak self] endpoint throws(SailError) in
+            guard let client = self?.client() else { throw .signIn(.signedOut) }
+            return try await client.send(endpoint)
+        }
+        logo.onChange = { [weak self] image in self?.model.logo = image }
         flow.onStanding = { [weak self] signedIn, byAPerson in self?.standing(signedIn, byAPerson: byAPerson) }
         flow.onChecked = { [weak self] answer, endedOn in self?.checked(answer, endedOn: endedOn) }
         flow.onChange = { [weak self] in

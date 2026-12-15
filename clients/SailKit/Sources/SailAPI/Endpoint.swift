@@ -14,9 +14,11 @@ public struct Endpoint<Response: Decodable & Sendable>: Sendable {
     }
 
     /// The answer `response` gives: its body on success, the server's refusal otherwise. A route
-    /// that answers nothing is done on any success, its body never read.
+    /// that answers nothing is done on any success, its body never read; a route that answers
+    /// bytes (an image) answers its body whole.
     public func decode(_ response: HTTPResponse) throws(SailError) -> Response {
         if let done = NoContent() as? Response, (200 ..< 300).contains(response.status) { return done }
+        if let bytes = response.body as? Response, (200 ..< 300).contains(response.status) { return bytes }
         return try SailJSON.decode(response, route: request.route)
     }
 }

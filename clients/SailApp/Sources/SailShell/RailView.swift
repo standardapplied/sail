@@ -47,7 +47,8 @@ struct RailSymbol: View {
     }
 }
 
-/// The company's tile: its monogram turned over to ink at the tile's corner, its name on hover; none while no one is signed in.
+/// The company's tile: its logo, else its monogram turned over to ink, at the tile's corner, its name on hover; none while no one is
+/// signed in.
 private struct CompanyTile: View {
     let shell: ShellModel
     let actions: any ShellActions
@@ -56,11 +57,22 @@ private struct CompanyTile: View {
     var body: some View {
         if let company = shell.railCompany {
             Button { actions.showCompany() } label: {
-                Text(company.monogram)
-                    .font(.interface(.labelStrong))
-                    .foregroundStyle(Color(look.onInverse))
-                    .frame(width: ShellMeasure.tile, height: ShellMeasure.tile)
-                    .background(RoundedRectangle(cornerRadius: Look.Corner.tile).fill(Color(look.inverse)))
+                Group {
+                    if let logo = shell.logo {
+                        Image(nsImage: logo)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        Text(company.monogram)
+                            .font(.interface(.labelStrong))
+                            .foregroundStyle(Color(look.onInverse))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(look.inverse))
+                    }
+                }
+                .frame(width: ShellMeasure.tile, height: ShellMeasure.tile)
+                .clipShape(RoundedRectangle(cornerRadius: Look.Corner.tile))
             }
             .buttonStyle(.plain)
             .help(company.name)
