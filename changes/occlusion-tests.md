@@ -1,1 +1,0 @@
-- **The Mac app takes its window as shown only when it shows now, however late it is told.** The window becoming key brings back what was let go off screen only while the window shows, as every other notice of its showing reads it then, so a notice told late never undoes the app hidden or the window put in the Dock.
