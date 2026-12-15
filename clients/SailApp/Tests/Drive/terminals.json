@@ -27,7 +27,6 @@
   {"name": "t-nothing-said-in-its-place", "terminalsSaying": ""},
   {"name": "t-it-holds-the-keys", "keysWith": "terminal"},
   {"name": "t-what-the-system-reports-of-the-app", "machineState": true},
-  {"name": "t-title-bar-over-terminals", "titleBar": true},
   {"name": "t-type-echo-hi", "type": "echo hi\r"},
   {"name": "t-shows-hi", "line": "hi", "seconds": 30},
   {"name": "t-plain-prompt", "type": "PS1='$ '; PROMPT='$ '; clear\r"},

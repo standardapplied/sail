@@ -603,7 +603,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.full-drive == 'true' && '[{"part":"full","runs":"terminals terminals-relaunched host-held host-used host-handed channels kit kit-rtl"}]' || '[{"part":"smoke","runs":"terminals terminals-relaunched host-held host-used host-handed channels"}]') }}
+        include: ${{ fromJSON(needs.changes.outputs.full-drive == 'true' && '[{"part":"full","runs":"shell terminals terminals-relaunched host-held host-used host-handed channels kit kit-rtl"}]' || '[{"part":"smoke","runs":"shell terminals terminals-relaunched host-held host-used host-handed channels"}]') }}
     defaults:
       run:
         working-directory: clients/SailApp

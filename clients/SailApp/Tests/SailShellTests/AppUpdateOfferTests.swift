@@ -120,6 +120,7 @@ import Testing
         shell.news.clock = .waiting { await waits.sleep($0) }
         var restarts = 0
         shell.terminateAgain = { restarts += 1 }
+        shell.window.displayIfNeeded()
         shell.window.layoutIfNeeded()
         let stood = Self.stands(shell), passes = LayoutPasses.ran
         shell.updateReady = "0.81.0"

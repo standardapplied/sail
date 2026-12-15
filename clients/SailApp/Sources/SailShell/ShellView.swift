@@ -1,0 +1,180 @@
+import SailAPI
+import SailControls
+import SailLook
+import SwiftUI
+
+/// What the SwiftUI shell asks of the app: each a person's choice, which the app carries out through the same paths as its menus.
+@MainActor
+package protocol ShellActions: AnyObject {
+    /// A destination chosen on the rail.
+    func choose(destination: Destination)
+    /// The company's tile: the work shown.
+    func showCompany()
+    /// Configure ▸ Environment: the chosen channel's Environment.
+    func configureEnvironment()
+    /// An item of the account's menu.
+    func account(_ item: UserMenuContent.Item)
+    /// A theme chosen in the account's menu.
+    func theme(_ appearance: Appearance)
+    /// Name this company, in Home's title.
+    func nameCompany()
+    /// The band's Back, Forward and sidebar toggle.
+    func back()
+    func forward()
+    func sidebar()
+}
+
+/// The accessibility identifiers the drive finds the shell's controls by: never their place or their words.
+package enum ShellIDs {
+    package static let company = "rail.company", configure = "rail.configure", account = "rail.account"
+    package static let sidebar = "band.sidebar", back = "band.back", forward = "band.forward", search = "band.search"
+    package static let channelsPanel = "panel.channels", terminalsPanel = "panel.terminals", sidePanelDivider = "panel.divider"
+    package static let newThread = "panel.newThread", newChannel = "panel.newChannel", newTerminal = "panel.newTerminal", nameCompany = "panel.nameCompany"
+
+    package static func destination(_ destination: Destination) -> String {
+        "rail.\(destination.rawValue)"
+    }
+
+    package static func channel(_ id: String) -> String {
+        "panel.channel.\(id)"
+    }
+
+    package static func terminal(_ session: String) -> String {
+        "panel.terminal.\(session)"
+    }
+
+    /// The element under `root` (a window) whose identifier is `id`, as VoiceOver finds it. SwiftUI makes its views' elements only
+    /// for an assistive app, which says so as VoiceOver does (``assistive``) before it asks.
+    package static func element(_ id: String, in root: AnyObject) -> AnyObject? {
+        find(id, in: root, depth: 0)
+    }
+
+    /// What an assistive app sets on the application, as VoiceOver does.
+    package static let assistive = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+
+    private static func find(_ id: String, in node: AnyObject, depth: Int) -> AnyObject? {
+        guard depth < 64 else { return nil }
+        if node.accessibilityIdentifier?() == id { return node }
+        for child in node.accessibilityChildren?() ?? [] {
+            if let found = find(id, in: child as AnyObject, depth: depth + 1) { return found }
+        }
+        return nil
+    }
+}
+
+/// The window's content under the band (DESIGN-SYSTEM.md section 4): the rail at the leading side on the chrome, with no line, and
+/// beside it one card holding the destination's side panel and its main surface, `main`: the AppKit panes, hosted. It reads the
+/// shell's model alone, and each part of it only the values it shows.
+package struct ShellView<Main: View>: View {
+    let shell: ShellModel
+    let channels: ChannelsPanelModel
+    let terminals: TerminalsPanelModel
+    let naming: CompanyNaming
+    let actions: any ShellActions
+    let mono: MonoFaces
+    let main: Main
+
+    package init(
+        shell: ShellModel, channels: ChannelsPanelModel, terminals: TerminalsPanelModel, naming: CompanyNaming, actions: any ShellActions, mono: MonoFaces,
+        @ViewBuilder main: () -> Main
+    ) {
+        self.shell = shell
+        self.channels = channels
+        self.terminals = terminals
+        self.naming = naming
+        self.actions = actions
+        self.mono = mono
+        self.main = main()
+    }
+
+    package var body: some View {
+        HStack(spacing: 0) {
+            RailView(shell: shell, actions: actions)
+            Card(shell: shell, channels: channels, terminals: terminals, actions: actions, main: main)
+        }
+        .background(Chrome())
+        .sheet(isPresented: Bindable(naming).asking) { CompanyNamingSheet(naming: naming).environment(\.look, shell.look) }
+        .environment(\.look, shell.look)
+        .environment(\.mono, mono)
+    }
+}
+
+/// The chrome the rail and the band stand on, reaching under the band.
+private struct Chrome: View {
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Color(look.chrome).ignoresSafeArea()
+    }
+}
+
+/// The card on the chrome: its top-leading corner rounded at a panel's corner, its edge a hairline along its top and down its
+/// leading side, flush to the window's trailing and bottom edges. In it the side panel, where the destination lays one and it is
+/// not put away, then the main surface; the side panel gives way, down to its least, before the main surface goes under its own.
+private struct Card<Main: View>: View {
+    let shell: ShellModel
+    let channels: ChannelsPanelModel
+    let terminals: TerminalsPanelModel
+    let actions: any ShellActions
+    let main: Main
+    @Environment(\.look) private var look
+
+    var body: some View {
+        GeometryReader { card in
+            HStack(spacing: 0) {
+                if shell.showsSidePanel, let side = shell.sidePanel {
+                    Group {
+                        if side == .terminals {
+                            TerminalsPanel(panel: terminals)
+                        } else {
+                            ChannelsPanel(shell: shell, panel: channels, actions: actions)
+                        }
+                    }
+                    .frame(width: sideWidth(in: Double(card.size.width)))
+                    .overlay(alignment: .trailing) { Hairline(.down) }
+                    .overlay(alignment: .trailing) { SidePanelDivider(shell: shell) }
+                    .zIndex(1)
+                }
+                main.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(Color(look.surface))
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: Look.Corner.panel))
+        .overlay(CardEdge().stroke(Color(look.separator), lineWidth: Look.hairline))
+    }
+
+    /// The side panel's width in a card `width` wide: as dragged, less where the main surface would go under its least, never
+    /// under the panel's own least.
+    private func sideWidth(in width: Double) -> Double {
+        max(ShellModel.sidePanelSpan.least, min(shell.sidePanelWidth, width - ChannelsView.least))
+    }
+}
+
+/// The card's edge: down its leading side, round its top-leading corner and along its top, centred on the hairline inside it.
+struct CardEdge: Shape {
+    func path(in rect: CGRect) -> Path {
+        let radius = Look.Corner.panel, half = Look.hairline / 2
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + half, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + half, y: rect.minY + radius))
+        path.addArc(center: CGPoint(x: rect.minX + radius, y: rect.minY + radius), radius: radius - half, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + half))
+        return path
+    }
+}
+
+/// An AppKit view hosted in the SwiftUI shell as it is: SwiftUI gives it all the room it is offered, asking it no size, and it draws,
+/// lays out and takes events itself.
+struct Hosted: NSViewRepresentable {
+    let view: NSView
+
+    func makeNSView(context _: Context) -> NSView {
+        view
+    }
+
+    func updateNSView(_: NSView, context _: Context) {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView _: NSView, context _: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+}

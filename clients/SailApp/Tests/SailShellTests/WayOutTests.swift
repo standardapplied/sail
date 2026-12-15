@@ -20,7 +20,7 @@ struct StubbornVault: TokenVault {
     }
 }
 
-/// The way out of every state of the connection: Change Server and Sign Out in the user menu and in the menu bar, while the
+/// The way out of every state of the connection: Change Server and Sign Out in the account's menu and in the menu bar, while the
 /// launch's check waits on the control plane and while it is out of reach, and what each does.
 @MainActor @Suite struct WayOutTests {
     init() {
@@ -32,7 +32,6 @@ struct StubbornVault: TokenVault {
     static func launched(_ transport: any Transport, vault: any TokenVault) throws -> ShellApp {
         let shell = try WelcomeViewTests.shell(transport, defaults: defaults(), vault: vault)
         shell.window.orderFront(nil)
-        UserMenuTests.own(shell)
         return shell
     }
 
@@ -86,9 +85,9 @@ struct StubbornVault: TokenVault {
         return shell
     }
 
-    /// Out of reach, the user menu's Sign Out and Change Server leave as they do while checking.
+    /// Out of reach, the account's menu's Sign Out and Change Server leave as they do while checking.
     @Test(arguments: ["Sign out", "Change server"])
-    func outOfReachTheUserMenuLeavesAsWhileChecking(_ title: String) async throws {
+    func outOfReachTheAccountsMenuLeavesAsWhileChecking(_ title: String) async throws {
         let vault = MemoryVaultOf(Self.session())
         let shell = try await Self.standingOutOfReach(vault: vault)
         defer { shell.window.orderOut(nil) }
@@ -98,31 +97,27 @@ struct StubbornVault: TokenVault {
         #expect(shell.welcome.welcome.screen == (title == "Sign out" ? .back : .address), "the welcome shows \(shell.welcome.welcome.screen)")
     }
 
-    @Test func theUserMenuWhileCheckingListsTheTwoWaysOutUnderOneDivider() async throws {
+    @Test func theAccountsMenuWhileCheckingOffersTheTwoWaysOut() async throws {
         let (shell, transport) = try await Self.checkingShell(vault: MemoryVaultOf(Self.session()))
         defer { shell.window.orderOut(nil) }
-        try UserMenuTests.open(shell, shell.flow.menuContent)
-        let view = shell.userMenu.picker.list
-        #expect(UserMenuTests.rows(view) == ["Checking", "Light", "Dark", "System", "Change server", "Sign out"] && view.dividers.count == 2, "\(UserMenuTests.rows(view)) under \(view.dividers.count) dividers")
-        shell.userMenu.close()
+        #expect(shell.model.account.name == "Checking" && shell.model.account.items == [.changeServer, .signOut], "the account's menu says \(shell.model.account)")
         transport.release()
         await shell.checking?.value
     }
 
+    /// The account's menu's item `title` chosen, as the menu chooses it, where the menu offers it.
     static func choose(_ title: String, in shell: ShellApp) throws {
-        try UserMenuTests.open(shell, shell.flow.menuContent, withKeys: true)
-        let view = shell.userMenu.picker.list
-        for _ in 0 ..< 6 where UserMenuTests.highlighted(view) != title { try UserMenuTests.press(UserMenuTests.down, in: shell) }
-        try #require(UserMenuTests.highlighted(view) == title, "the keys reached \(UserMenuTests.highlighted(view))")
-        try UserMenuTests.press(UserMenuTests.enter, in: shell)
+        let item = try #require(UserMenuContent.Item(rawValue: title))
+        try #require(shell.model.account.items.contains(item), "the account's menu offers \(shell.model.account.items)")
+        shell.account(item)
     }
 
     @Test(arguments: ["Sign out", "Change server"])
-    func choosingFromTheUserMenuWhileCheckingLeaves(_ title: String) async throws {
+    func choosingFromTheAccountsMenuWhileCheckingLeaves(_ title: String) async throws {
         let (shell, transport) = try await Self.checkingShell(vault: MemoryVaultOf(Self.session()))
         defer { shell.window.orderOut(nil) }
         try Self.choose(title, in: shell)
-        #expect(!shell.userMenu.isOpen && shell.flow.standing == nil && !shell.waiting && shell.welcome.welcome.screen == (title == "Sign out" ? .back : .address))
+        #expect(shell.flow.standing == nil && !shell.waiting && shell.welcome.welcome.screen == (title == "Sign out" ? .back : .address))
         transport.release()
         await shell.checking?.value
     }
@@ -190,5 +185,49 @@ struct StubbornVault: TokenVault {
         #expect(shell.waiting && shell.welcome.welcome.screen == screen && shell.section == .work)
         transport.release()
         await shell.checking?.value
+    }
+}
+
+/// A control plane that does not answer: each request waits until answered, then fails as the
+/// network does, counting the checks of who is signed in asked (not the lists a sign-in starts).
+final class OutOfReach: Transport, Sendable {
+    private let state = Mutex<(asked: Int, gates: [Gate], arrivals: [Int: Gate])>((0, [], [:]))
+
+    var asked: Int {
+        state.withLock { $0.asked }
+    }
+
+    func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
+        let gate = Gate()
+        let arrival = state.withLock { state -> Gate? in
+            state.gates.append(gate)
+            guard request.route.contains("whoami") else { return nil }
+            state.asked += 1
+            return state.arrivals[state.asked, default: Gate()]
+        }
+        arrival?.open()
+        await gate.wait()
+        throw .unreachable("The network connection was lost.")
+    }
+
+    /// Returns once the `count`th check has asked, or once `check`, which should ask it, ended
+    /// without asking.
+    func arrived(_ count: Int, during check: Task<Void, Never>) async {
+        let arrival = state.withLock { state -> Gate in
+            let gate = state.arrivals[count] ?? Gate()
+            state.arrivals[count] = gate
+            if state.asked >= count { gate.open() }
+            return gate
+        }
+        await arrival.wait(during: check)
+    }
+
+    func open(_: HTTPRequest) async throws(SailError) -> HTTPStream {
+        throw .unreachable("The network connection was lost.")
+    }
+
+    /// Every request waiting is answered: out of reach.
+    func answer() {
+        state.withLock { $0.gates }.forEach { $0.open() }
     }
 }

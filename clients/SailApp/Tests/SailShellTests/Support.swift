@@ -133,6 +133,14 @@ enum Support {
         ))
     }
 
+    /// A mouse event of `type` at `point` in `view`, as the window server sends it.
+    static func mouse(_ type: NSEvent.EventType, at point: NSPoint, in view: NSView) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(
+            with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 0
+        ))
+    }
+
     static func returnKey() throws -> NSEvent {
         try key(36, "\r")
     }

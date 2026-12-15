@@ -96,7 +96,7 @@ import Testing
     @Test func theOpenItemsAreCountedWithTheInboxClosed() async throws {
         let bench = try Bench()
         let stream = try await ThreadPaneTests.launch(bench, as: Self.bob)
-        #expect(bench.store.me?.inboxOpen == 0 && bench.view.homePanel.list.entries.count == 2, "the Channels head and app")
+        #expect(bench.store.me?.inboxOpen == 0 && bench.view.channelsPanel.rows.map(\.id) == [Wire.channel], "app alone")
         stream.write(try Wire.frame("inbox-added", id: 8) { frame in
             frame["object"] = Self.item(Self.mention, "mention", "Bob, look at this.").merging(["inbox_open": 1]) { $1 }
         })
@@ -118,15 +118,15 @@ import Testing
         #expect(view.header?.isHidden == true && view.threads.isHidden && view.pane.isHidden && view.board.isHidden && !view.inbox.isHidden)
         #expect(!view.inbox.inbox.skeleton.isHidden)
         view.layoutSubtreeIfNeeded()
-        #expect(view.inbox.frame == view.bounds && view.homePanel.isHidden && view.sidePanel == nil)
+        #expect(view.inbox.frame == view.bounds && view.shell.sidePanel == nil)
         try await bench.asked(Self.first).answer(try Wire.answer("inbox", seq: 5) { body in
             body["items"] = []
             body["inbox_open"] = 0
         })
         await bench.until { Self.said(bench) == [InboxWords.empty] }
-        view.homePanel.onChoose(Wire.channel)
+        view.channelsPanel.onChoose(Wire.channel)
         #expect(!view.inboxChosen && bench.store.inbox == nil && view.inbox.isHidden && view.header?.isHidden == false && !view.threads.isHidden && !view.pane.isHidden)
-        #expect(view.homePanel.list.chosen == Wire.channel)
+        #expect(view.channelsPanel.chosen == Wire.channel)
         view.showInbox()
         _ = try await bench.asked(Self.first)
     }
@@ -314,7 +314,7 @@ import Testing
         let before = marks()
         bench.view.inbox.inbox.list.choose(Self.ask)
         #expect(!bench.view.inboxChosen && bench.store.inbox == nil && bench.store.openThread == thread && bench.view.part == .threads)
-        #expect(!bench.view.threads.isHidden && !bench.view.pane.isHidden && bench.view.header?.isHidden == false && bench.view.homePanel.list.chosen == Wire.channel)
+        #expect(!bench.view.threads.isHidden && !bench.view.pane.isHidden && bench.view.header?.isHidden == false && bench.view.channelsPanel.chosen == Wire.channel)
         _ = try await bench.asked("GET /v1/threads/\(thread)")
         for _ in 0 ..< 50 { await Task.yield() }
         #expect(marks() == before)
@@ -343,9 +343,9 @@ import Testing
         await bench.until { Self.said(bench).count == 2 }
         view.inbox.inbox.list.choose(Self.ask)
         #expect(window.firstResponder === view.threads.list && !view.inboxChosen)
-        window.makeFirstResponder(view.homePanel.list)
+        window.makeFirstResponder(nil)
         view.showInbox()
-        #expect(window.firstResponder === view.inbox.inbox.list, "the keys held by Home's panel, which the Inbox puts away, go to the inbox")
+        #expect(window.firstResponder === view.inbox.inbox.list, "the keys held by no view go to the inbox")
     }
 
     /// Shown while the window is off screen, the inbox is not read: the store holds it only while it shows, and the window back

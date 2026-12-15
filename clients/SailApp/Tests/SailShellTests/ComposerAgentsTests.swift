@@ -227,7 +227,7 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         defer { forget() }
         bench.view.pane.agents.memory = memory
         try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada, members: ("channel-members-agents", "wire-next"))
-        Support.press(bench.view.homePanel.compose)
+        bench.view.channelsPanel.onNewThread()
         let composer = bench.view.pane.composer
         #expect(!composer.agent.isHidden && composer.agent.title == "Claude Code" && composer.agent.isEnabled && composer.agent.why == nil)
         composer.text = "Take a look at the failing test."
@@ -244,7 +244,7 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada, members: ("channel-members-agents", "wire-next"))
         let me = try #require(bench.store.me)
         memory.keep(nil, under: AgentMemory.key(server: me.server.id, person: me.person.id, channel: Wire.channel))
-        Support.press(bench.view.homePanel.compose)
+        bench.view.channelsPanel.onNewThread()
         let composer = bench.view.pane.composer
         #expect(composer.agent.title == "No agent" && composer.agent.isEnabled)
         composer.text = "Ready to ship."
@@ -281,7 +281,7 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
     @Test func aChannelWithNoAgentsSaysSoAndSendsNone() async throws {
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada)
-        Support.press(bench.view.homePanel.compose)
+        bench.view.channelsPanel.onNewThread()
         let composer = bench.view.pane.composer
         #expect(composer.agent.title == "No agent" && !composer.agent.isEnabled && composer.agent.why == AgentChoice.noneOffered)
     }
@@ -443,7 +443,7 @@ extension ComposerAgentsTests {
         try await ThreadPaneTests.launch(bench, members: ("channel-members-agents", "wire-next"))
         let me = try #require(bench.store.me)
         memory.keep(nil, under: AgentMemory.key(server: me.server.id, person: me.person.id, channel: Wire.channel))
-        Support.press(bench.view.homePanel.compose)
+        bench.view.channelsPanel.onNewThread()
         let pane = bench.view.pane, composer = pane.composer
         pane.agents.present = { _ in }
         try #require(pane.showing == .composing(channel: Wire.channel, sent: nil) && KeyHolder.isFirst(composer.field))
@@ -453,7 +453,7 @@ extension ComposerAgentsTests {
         bench.view.threads.list.choose(Wire.thread)
         _ = try await bench.asked("GET /v1/threads/\(Wire.thread)")
         #expect(pane.agents.picks.isEmpty)
-        Support.press(bench.view.homePanel.compose)
+        bench.view.channelsPanel.onNewThread()
         #expect(composer.text == "@Codex CLI " && pane.agents.picks.map(\.id) == ["codex"])
         Self.type("look", in: composer)
         composer.sendPressed()
@@ -472,7 +472,7 @@ extension ComposerAgentsTests {
         try await ThreadPaneTests.launch(bench, members: ("channel-members-agents", "wire-next"))
         let me = try #require(bench.store.me)
         memory.keep(nil, under: AgentMemory.key(server: me.server.id, person: me.person.id, channel: Wire.channel))
-        Support.press(bench.view.homePanel.compose)
+        bench.view.channelsPanel.onNewThread()
         let pane = bench.view.pane, composer = pane.composer
         pane.agents.present = { _ in }
         Self.type("@Ad", in: composer)

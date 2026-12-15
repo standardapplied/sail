@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Runs the drive build against this Mac's own host, every control-plane call answered in the app
-# from the goldens.
+# from the goldens. Tests/Drive/shell.json runs first, with no host: the shell's smoke run, which
+# finds the rail's, the band's and the side panels' controls by their accessibility identifiers and
+# waits on the window's state, never on a frame: it signs in, lands, opens a channel and a thread
+# and posts, goes to the Inbox and to Terminals, opens a terminal, walks Back and Forward and puts
+# the side panel away and back.
 # Every run but terminals-relaunched starts with none of the app's settings, and every run but the
 # kit's signs in. Tests/Drive/terminals.json runs with
 # no host: this Mac's terminals in the Terminals place. Then the app is quit and opened again for
@@ -46,7 +50,7 @@ set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: ci/drive DRIVE_APP OUT" >&2; exit 2; }
 readonly app=$1 out=$2
-readonly every_run="terminals terminals-relaunched host-held host-used host-handed channels kit kit-rtl"
+readonly every_run="shell terminals terminals-relaunched host-held host-used host-handed channels kit kit-rtl"
 readonly chosen_runs=${SAIL_DRIVE_RUNS:-$every_run}
 # What SAIL_DRIVE_RUNS chose of RUN: "all" its steps, its prefixes, or nothing when it does not run.
 chosen() {
@@ -407,7 +411,7 @@ for run in $every_run; do
     "$other/sail" session new kept --socket "$socket" --command sh -c 'echo p8-kept-marker; exec cat' > /dev/null
     attach_client kept
   fi
-  if [[ $run == terminals || $run == channels ]]; then
+  if [[ $run == shell || $run == terminals || $run == channels ]]; then
     echo "ci/drive: a fresh start for the $run: no host"
     end_hosts
   fi

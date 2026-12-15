@@ -318,34 +318,6 @@ import Testing
         #expect(WordSizes.measured == fresh + 1 && recoloured[0].title == "Open", "new words were measured \(WordSizes.measured - fresh) times")
     }
 
-    /// The side panel's rows are given a new look where they stand: no row, cell or content made
-    /// again, none filled afresh, each drawn in the look now.
-    @Test func theSidePanelsRowsAreRecolouredWhereTheyStand() throws {
-        let channels = ["demo", "harbor", "quarry"].enumerated().map { index, name in
-            SidebarEntry.channel(SidebarChannel(id: "c\(index)", name: name, unread: index == 1, agentsPaused: false))
-        }
-        let panel = HomePanel(look: .light, mono: try LabelFont(directory: LookTests.fonts), defaults: Support.defaults())
-        let window = Self.window(panel, NSSize(width: 300, height: 600))
-        defer { window.orderOut(nil) }
-        panel.show(channels, chosen: "c0")
-        panel.layoutSubtreeIfNeeded()
-        func cells() -> [SidebarRowCell] { RecolourWatch.views(under: panel).compactMap { $0 as? SidebarRowCell } }
-        let rows = cells(), fills = panel.list.fills, made = panel.list.rowsMade
-        try #require(rows.count >= 3, "the panel shows \(rows.count) rows")
-        let found = try Self.laidOut(by: { panel.look = $0 }, in: window, from: .light)
-        #expect(found.isEmpty, "\(found.joined(separator: "; "))")
-        #expect(panel.list.fills == fills && panel.list.rowsMade == made, "changes of look filled the list \(panel.list.fills - fills) times and made \(panel.list.rowsMade - made) rows")
-        panel.look = .dark
-        #expect(cells().count == rows.count && zip(cells(), rows).allSatisfy { $0 === $1 })
-        for cell in cells() {
-            let ink = cell.label.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-            #expect(cell.look == .dark && [Look.dark.text, Look.dark.textSecondary, Look.dark.textTertiary].contains { ink == NSColor($0) }, "\(cell.label.stringValue) is drawn in \(String(describing: ink))")
-        }
-        let heads = RecolourWatch.views(under: panel).compactMap { $0 as? HeadCell }
-        #expect(!heads.isEmpty && heads.allSatisfy { $0.look == .dark }, "a head kept the other look")
-        #expect(panel.list.look == .dark)
-    }
-
     /// A list's row recoloured where it stands is drawn as the item made in the new look says, not
     /// as the one it was made for.
     @Test func aRowRecolouredTakesTheNewItem() throws {

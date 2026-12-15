@@ -702,7 +702,7 @@ actor Desk: Transport {
     /// At the least window every row's detail is one line.
     @Test func everyRowsDetailIsOneLineAtTheLeastWindow() async throws {
         let desk = try Desk(Self.goldens)
-        let (pane, window) = try await Self.signedIn(desk, width: ShellApp.least.width - Rail.width)
+        let (pane, window) = try await Self.signedIn(desk, width: ShellApp.least.width - ShellMeasure.rail)
         defer { window.orderOut(nil) }
         let font = NSFont.interface(.small), line = Double(NSLayoutManager().defaultLineHeight(for: font))
         let rows = try Self.rows(pane)
@@ -1178,8 +1178,8 @@ actor Desk: Transport {
     /// the longest handle and a long name, connected and out of reach, a refusal under a row.
     @Test func nothingInTheViewIsOutOfReach() async throws {
         var faults: [String] = []
-        for size in UserMenuTests.sizes {
-            let width = Double(size.width) - Rail.width
+        for size in [ShellApp.least, NSSize(width: 1024, height: 768), NSSize(width: 1440, height: 900)] {
+            let width = Double(size.width) - ShellMeasure.rail
             let (pane, window) = try await Self.signedIn(try Desk(Self.goldens + ["refusal-conflict-passkey-current"]), width: width)
             _ = try await Self.removed("Sail for Mac", in: pane)
             pane.layoutSubtreeIfNeeded()
@@ -1301,7 +1301,7 @@ actor Desk: Transport {
     @Test(arguments: ["connected", "ends soon", "ended"], [false, true])
     func atTheLeastWindowEveryRowIsReadWhole(_ state: String, _ rightToLeft: Bool) async throws {
         let host = try ControlPlane(address: "https://sail.standardapplied.com")
-        let width = Double(ShellApp.least.width) - Rail.width, lasts = state == "ends soon" ? 2 * 86_400 + 600 : Self.month
+        let width = Double(ShellApp.least.width) - ShellMeasure.rail, lasts = state == "ends soon" ? 2 * 86_400 + 600 : Self.month
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens), lasts: lasts, at: host)
         defer { window.orderOut(nil) }
         if state == "ended" {

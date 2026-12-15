@@ -6,23 +6,12 @@ import SailLook
 @testable import SailShell
 import Testing
 
-/// The window's band in a window never shown: where its controls stand at widths and right to left,
-/// what the search line says, the places the shell visits and Back and Forward walk through the
-/// paths a click takes, the sidebar toggle in each section, the Go menu and its keys, and what the
-/// jump field lists. Terminals are opened on a ``FakeRunnerDoor`` playing this Mac's host.
-@MainActor @Suite struct WindowBandTests {
+/// How the window moves, in a window never shown: the places the shell visits and Back and Forward walk through the paths a click
+/// takes, restoring the destination and its side panel; ⌘\ in each section; the Go menu and its keys; and what the jump field
+/// lists. Terminals are opened on a ``FakeRunnerDoor`` playing this Mac's host.
+@MainActor @Suite struct NavigationTests {
     init() {
         ExitWatch.install()
-    }
-
-    static let side = Look.Size.controlSmall
-
-    /// DESIGN-SYSTEM.md section 4's window: the band 40 pt over AppKit's title row, its first control 12 pt after the buttons, the
-    /// search line no narrower than 160 pt; the rail 64 pt with its company's 32 pt tile at the tile's corner, 48 pt destinations
-    /// and the 28 pt avatar.
-    @Test func theWindowsMeasuresAreDesignsOwn() {
-        #expect(ShellApp.titleRow == NSWindow.titleRow && ShellApp.bandHeight == 40 && WindowBand.gap == Look.Space.m && SearchLine.least == 160 && SearchLine.height == Look.Size.controlSmall)
-        #expect(Rail.width == 64 && ShellMeasure.tile == 32 && Look.Corner.tile == 8 && ShellMeasure.destination == 48 && ShellMeasure.avatar == 28)
     }
 
     /// The shell signed in on a host the door plays, its terminals listed and `count` opened by File ▸ New Terminal, each
@@ -38,61 +27,6 @@ import Testing
         }
         try #require(await Support.until(10) { terminals.panes.count == count && terminals.panes.values.allSatisfy(\.attachedOnce) }, "the terminals did not attach")
         return (shell, terminals.model.terminals.map(\.session))
-    }
-
-    /// The search line is as wide as reads well, centred on the window's middle wherever the band starts in it, Back and Forward
-    /// just before it; narrow, it gives way, then moves along, and never meets the toggle or passes the band's end.
-    @Test(arguments: [(1100.0, 550.0), (1100, 470), (900, 380), (420, 210), (300, 150)])
-    func theControlsStandApartAtEveryWidth(_ width: Double, _ middle: Double) {
-        let laid = WindowBand.laid(width: width, leading: WindowBand.gap, middle: middle, button: Self.side)
-        let line = laid.line
-        #expect(laid.sidebar == WindowBand.gap)
-        #expect(laid.back >= laid.sidebar + Self.side + WindowBand.gap - 0.01, "\(width): Back at \(laid.back) meets the toggle")
-        #expect(abs(laid.forward - (laid.back + Self.side + WindowBand.navGap)) < 0.01 && abs(line.lowerBound - (laid.forward + Self.side + WindowBand.lineGap)) < 0.01)
-        #expect(line.upperBound <= width - WindowBand.gap + 0.01, "\(width): the line \(line) passes the band's end")
-        #expect(line.upperBound - line.lowerBound <= Look.readableWidth + 0.01, "\(width): the line \(line) grew past what reads well")
-        if laid.back > laid.sidebar + Self.side + WindowBand.gap + 0.5, line.upperBound < width - WindowBand.gap - 0.5 {
-            #expect(abs((line.lowerBound + line.upperBound) / 2 - middle) < 0.5, "\(width): the line \(line) is not centred on \(middle)")
-        }
-    }
-
-    /// Wherever the band starts in the window, the search line's middle is the window's: AppKit starts the band after the window
-    /// buttons, so the band's own middle is not it.
-    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func theSearchLineIsCentredOnTheWindow(_ direction: NSUserInterfaceLayoutDirection) throws {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 400), styleMask: [.borderless], backing: .buffered, defer: true)
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 1180, height: 400))
-        window.contentView = root
-        let band = WindowBand(look: .light, mono: try LabelFont(directory: LookTests.fonts))
-        band.userInterfaceLayoutDirection = direction
-        band.frame = direction == .rightToLeft ? NSRect(x: 0, y: 0, width: 1100, height: ShellApp.titleRow) : NSRect(x: 80, y: 0, width: 1100, height: ShellApp.titleRow)
-        root.addSubview(band)
-        band.layoutSubtreeIfNeeded()
-        let line = band.line.convert(band.line.bounds, to: nil)
-        #expect(abs(Double(line.midX) - 590) < 0.5 && near(line.width, Look.readableWidth), "\(direction): the line \(line)")
-    }
-
-    /// Laid in a band, its controls stand where ``WindowBand/laid`` says, centred in the row, and
-    /// right to left mirrored; its empty part hit-tests to nothing, its controls to themselves, and
-    /// neither the place line nor a button moves the window.
-    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func theBandLaysItsControlsAndLeavesItsEmptyPartToTheTitleBar(_ direction: NSUserInterfaceLayoutDirection) throws {
-        let band = WindowBand(look: .light, mono: try LabelFont(directory: LookTests.fonts))
-        band.userInterfaceLayoutDirection = direction
-        band.frame = NSRect(x: 0, y: 0, width: 900, height: ShellApp.titleRow)
-        band.layoutSubtreeIfNeeded()
-        let laid = WindowBand.laid(width: 900, leading: WindowBand.gap, middle: 450, button: Self.side)
-        let rightToLeft = direction == .rightToLeft
-        func leadingX(_ view: NSView) -> Double {
-            let box = (view as? SailButton).map { $0.alignmentRect(forFrame: $0.frame) } ?? view.frame
-            return rightToLeft ? 900 - Double(box.maxX) : Double(box.minX)
-        }
-        #expect(abs(leadingX(band.sidebar) - laid.sidebar) < 0.5 && abs(leadingX(band.back) - laid.back) < 0.5 && abs(leadingX(band.forward) - laid.forward) < 0.5)
-        #expect(abs(leadingX(band.line) - laid.line.lowerBound) < 0.5 && abs(Double(band.line.frame.midY) - ShellApp.titleRow / 2) < 0.5, "\(direction): the line \(band.line.frame)")
-        #expect(band.hitTest(NSPoint(x: 450, y: 2)) == nil && band.hitTest(NSPoint(x: rightToLeft ? 899 : 1, y: 19)) == nil, "the empty band took a click")
-        let middle = NSPoint(x: band.line.frame.midX, y: band.line.frame.midY)
-        #expect(band.hitTest(middle) === band.line && !band.line.mouseDownCanMoveWindow && !band.back.mouseDownCanMoveWindow && !band.sidebar.mouseDownCanMoveWindow)
-        #expect(band.sidebar.tip != nil && band.back.tip != nil && band.forward.tip != nil && band.line.tip != nil, "an icon button has no tooltip")
     }
 
     /// The search line says Search and the company, as a field's placeholder in the tertiary ink, and says it to VoiceOver; the
@@ -125,28 +59,28 @@ import Testing
         let (shell, sessions) = try await Self.terminals(2, at: door)
         shell.show(.terminals(sessions[1]))
         shell.settle()
-        shell.channels.terminalsPanel.onTerminal(sessions[0], false)
+        shell.channels.terminalsPanel.onChoose(sessions[0])
         shell.settle()
         shell.show(.account)
         shell.settle()
         #expect(shell.history.entries.suffix(3) == [.terminals(sessions[1]), .terminals(sessions[0]), .account], "\(shell.history.entries)")
-        #expect(shell.band.back.isEnabled && !shell.band.forward.isEnabled)
-        #expect(shell.words(of: shell.currentPlace ?? .inbox) == [Rail.Item.account.title] && shell.rail.facts.chosen == nil)
+        #expect(shell.model.canGoBack && !shell.model.canGoForward)
+        #expect(shell.words(of: shell.currentPlace ?? .inbox) == [RailWords.account] && shell.model.chosen == nil)
         shell.goBack(nil)
         shell.settle()
         let first = try #require(shell.terminals.rows.first { $0.session == sessions[0] }).title
         #expect(shell.section == .work && shell.terminals.model.chosen == sessions[0] && shell.words(of: shell.currentPlace ?? .inbox) == [TerminalsWords.terminals, first])
-        #expect(shell.rail.facts.chosen == .terminals && shell.channels.sidePanel === shell.channels.terminalsPanel && !shell.channels.terminalsPanel.isHidden)
+        #expect(shell.model.chosen == .terminals && shell.model.sidePanel == .terminals && shell.model.showsSidePanel)
         shell.goBack(nil)
         shell.settle()
-        #expect(shell.terminals.model.chosen == sessions[1] && shell.band.forward.isEnabled)
+        #expect(shell.terminals.model.chosen == sessions[1] && shell.model.canGoForward)
         #expect(shell.history.entries.suffix(3) == [.terminals(sessions[1]), .terminals(sessions[0]), .account], "walking pushed: \(shell.history.entries)")
         TerminalsAtADoor.close(sessions[0], in: shell.terminals, window: shell.window)
         try #require(await Support.until(10) { shell.terminals.model.terminals.map(\.session) == [sessions[1]] }, "the terminal never closed")
         shell.goForward(nil)
         shell.settle()
         #expect(shell.section == .account, "Forward did not pass the terminal closed: \(String(describing: shell.currentPlace))")
-        #expect(!shell.band.forward.isEnabled)
+        #expect(!shell.model.canGoForward)
     }
 
     /// Terminals visited with none open, then with one open there, is passed by Back: showing it would show the one open, so Back
@@ -188,25 +122,11 @@ import Testing
         #expect(!shell.history.entries.contains(.account), "signing out kept the places: \(shell.history.entries)")
     }
 
-    /// The band moving into full screen, or out, while the jump field is open leaves the field
-    /// first, the keys given back; a field the window will not give the keys to stays shut.
-    @Test func theBandMovingLeavesTheJumpField() throws {
-        let shell = try Support.shell(.light)
-        shell.placeTheBand()
-        shell.jump(nil)
-        try #require(shell.jumpField.isOpen && shell.band.line.editing, "⌘K opened no field in the band")
-        shell.placeTheBand(fullScreen: true)
-        #expect(!shell.jumpField.isOpen && !shell.band.line.editing && shell.window.firstResponder !== shell.band.line.field.currentEditor())
-        shell.band.line.field.isEnabled = false
-        shell.jump(nil)
-        #expect(!shell.jumpField.isOpen && !shell.band.line.editing, "a field that cannot take the keys was left open")
-    }
-
     /// With nothing visited the jump field opens with no list, and still watches what leaves it, while it is open and only then:
     /// the window giving up the keys, and a press outside the line; ended, it holds the keys from no terminal.
     @Test func theJumpFieldWithNoListStillLeaves() async throws {
         let shell = try Support.shell(.light)
-        shell.placeTheBand()
+        shell.window.displayIfNeeded()
         let left = Notification.Name("jump-\(UUID().uuidString)")
         shell.jumpField.keysLeft = left
         shell.jump(nil)
@@ -214,7 +134,7 @@ import Testing
         #expect(shell.jumpField.watching && shell.terminals.keysElsewhere())
         NotificationCenter.default.post(name: left, object: shell.window)
         #expect(await Support.until { !shell.jumpField.isOpen }, "the window gave up the keys and the field stayed open")
-        #expect(!shell.jumpField.watching && !shell.band.line.editing && !shell.terminals.keysElsewhere())
+        #expect(!shell.jumpField.watching && !shell.line.editing && !shell.terminals.keysElsewhere())
         shell.jump(nil)
         let outside = try #require(NSEvent.mouseEvent(
             with: .leftMouseDown, location: NSPoint(x: 5, y: 5), modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, eventNumber: 0,
@@ -234,7 +154,7 @@ import Testing
         let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
         if ["inbox", "signOutInTerminals"].contains(move) { shell.showTerminals(nil) } else { shell.showWork() }
-        shell.placeTheBand()
+        shell.window.displayIfNeeded()
         shell.jump(nil)
         try #require(shell.jumpField.isOpen && shell.terminals.keysElsewhere())
         switch move {
@@ -250,34 +170,14 @@ import Testing
         case "next": shell.showNextTerminal(nil)
         default: shell.flow.show(nil)
         }
-        #expect(!shell.jumpField.isOpen && !shell.band.line.editing && !shell.terminals.keysElsewhere(), "\(move) left the jump field open")
-    }
-
-    /// Into full screen and out twice: each time back, the band's controls stand where its place
-    /// beside the window buttons puts them, laid again from where it now stands in the window.
-    @Test func theBandsControlsFollowItInAndOutOfFullScreenTwice() throws {
-        let shell = try Support.shell(.light)
-        let band = shell.band
-        shell.placeTheBand()
-        for round in 1 ... 2 {
-            shell.placeTheBand(fullScreen: true)
-            band.layoutSubtreeIfNeeded()
-            shell.placeTheBand(fullScreen: false)
-            shell.fitTheBand(fullScreen: false)
-            band.layoutSubtreeIfNeeded()
-            let start = Double(band.convert(NSPoint.zero, to: nil).x), width = Double(band.bounds.width)
-            let laid = WindowBand.laid(width: width, leading: band.leading, middle: band.windowMiddle, button: Self.side)
-            let toggle = band.sidebar.alignmentRect(forFrame: band.sidebar.frame), line = band.line.frame
-            #expect(abs(Double(toggle.minX) - laid.sidebar) < 0.5 && abs(Double(line.minX) - laid.line.lowerBound) < 0.5,
-                    "round \(round): the toggle at \(toggle.minX), the line at \(line.minX), not \(laid.sidebar) and \(laid.line.lowerBound), the band from \(start)")
-        }
+        #expect(!shell.jumpField.isOpen && !shell.line.editing && !shell.terminals.keysElsewhere(), "\(move) left the jump field open")
     }
 
     /// Tab and Shift-Tab in the jump field move along its list, never the keys out of it.
     @Test func tabMovesAlongTheList() throws {
         let shell = try Support.shell(.light)
         for command in [#selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:))] {
-            #expect(shell.jumpField.control(shell.band.line.field, textView: NSTextView(), doCommandBy: command), "\(command) left the field")
+            #expect(shell.jumpField.control(shell.line.field, textView: NSTextView(), doCommandBy: command), "\(command) left the field")
         }
     }
 
@@ -305,30 +205,28 @@ import Testing
         #expect(shell.section == .account && !shell.validateMenuItem(back) && shell.validateMenuItem(forward))
     }
 
-    /// The band's sidebar toggle is ⌘\'s: Home hides its side panel and shows it again, the threads taking its room, the toggle
-    /// saying what it will do; in the Inbox, which has none, and in the account it is off with why.
+    /// ⌘\ and the band's toggle: Home hides its side panel and shows it again, the toggle saying what it will do; in the Inbox,
+    /// which has none, and in the account it is off with why, and so while a sheet asks.
     @Test func theSidebarToggleHidesTheSidePanelAndSaysWhatItWillDo() throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
         shell.flow.show(AccountPaneTests.someone)
         shell.showWork()
         shell.settle()
-        let view = shell.channels
-        view.frame = NSRect(x: 0, y: 0, width: ChannelsViewTests.card, height: 600)
-        view.layoutSubtreeIfNeeded()
-        #expect(shell.band.sidebar.isEnabled && shell.band.sidebar.title == ShellWords.hideSidebar)
-        shell.band.sidebar.performClick(nil)
-        view.layoutSubtreeIfNeeded()
-        #expect(view.tucked && view.homePanel.isHidden && view.threads.frame.minX == 0, "the sidebar did not give its room: \(view.threads.frame)")
-        #expect(shell.band.sidebar.title == ShellWords.showSidebar && shell.sidebarCommand.enabled)
+        let model = shell.model
+        #expect(shell.sidebarCommand == ShellModel.SidebarCommand(hides: true, reason: nil) && model.showsSidePanel)
+        shell.sidebar()
+        #expect(model.sidePanelHidden && !model.showsSidePanel && shell.sidebarCommand == ShellModel.SidebarCommand(hides: false, reason: nil))
         shell.toggleSidebar(nil)
-        view.layoutSubtreeIfNeeded()
-        #expect(!view.tucked && !view.homePanel.isHidden && view.threads.frame.minX == view.homePanel.frame.maxX)
+        #expect(!model.sidePanelHidden && model.showsSidePanel)
         shell.show(.inbox)
         shell.settle()
-        #expect(!shell.band.sidebar.isEnabled && shell.band.sidebar.why == "This place has no sidebar.")
+        #expect(shell.sidebarCommand == .off(ShellWords.noSidebar) && model.sidePanel == nil)
+        shell.toggleSidebar(nil)
+        #expect(!model.sidePanelHidden, "⌘\\ acted where there is no side panel")
         shell.show(.account)
         shell.settle()
-        #expect(!shell.band.sidebar.isEnabled && shell.band.sidebar.why != nil, "the account's toggle is on, or mute")
+        #expect(shell.sidebarCommand == .off(ShellWords.accountHasNoSidebar))
+        #expect(model.sidebarCommand(sheet: true) == .off(ShellWords.sheetOpen))
     }
 
     /// The jump field lists the terminals and channels the app holds, grouped by kind under their eyebrows, each leading with its

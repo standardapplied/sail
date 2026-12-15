@@ -1,4 +1,5 @@
 import AppKit
+import SystemConfiguration
 import SailAPI
 import SailControls
 import SailLook
@@ -565,5 +566,19 @@ package final class TerminalsHeader: NSView {
         words.draw(with: NSRect(x: inset, y: (Double(bounds.height) - tall) / 2, width: max(Double(bounds.width) - 2 * inset, 0), height: tall), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         NSColor(look.separator).setFill()
         NSRect(x: 0, y: Double(bounds.height) - Look.hairline, width: Double(bounds.width), height: Look.hairline).fill()
+    }
+}
+
+/// What the Terminals place and its rows say, each once.
+package enum TerminalsWords {
+    package static let terminals = "Terminals", newTerminal = "New terminal", close = ThreadWords.close
+    /// The place with no terminal, and one whose listing failed, with what it offers.
+    package static let none = "No terminals on this Mac", unreached = "Sail can’t reach this Mac’s terminals"
+    /// A terminal whose end the host did not confirm offers these.
+    package static let endAgain = "End again", closeAnyway = "Close anyway"
+    /// The head of this Mac's terminals: this Mac as its person knows it, its name in System Settings read as it is now, never
+    /// asked of the network, else its host name.
+    package static var mac: String {
+        LocalWords.macName(computer: SCDynamicStoreCopyComputerName(nil, nil) as String?, host: TerminalsView.hostName)
     }
 }

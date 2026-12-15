@@ -1,13 +1,13 @@
 import SailControls
 import SailLook
 
-/// What kind of work the window shows (DESIGN-SYSTEM.md section 4), the rail's choice: Home (the channels, their threads),
-/// the Inbox, and Terminals. The one place that says what each is: its name and icon on the rail, whether it lays a side panel
-/// beside its main surface, and which are offered to whom.
+/// What kind of work the window shows (DESIGN-SYSTEM.md section 4), the rail's choice: Home (the channels and their threads), the
+/// Inbox, and Terminals. The one place that says what each is: its name and icon on the
+/// rail, whether it lays a side panel beside its main surface, and which are offered to whom.
 package enum Destination: String, CaseIterable, Sendable {
     case home, inbox, terminals
 
-    /// Its name under its icon on the rail, and to VoiceOver.
+    /// Its name, said by its tooltip and to VoiceOver: the rail shows its icon alone.
     package var title: String {
         switch self {
         case .home: "Home"
@@ -16,15 +16,17 @@ package enum Destination: String, CaseIterable, Sendable {
         }
     }
 
-    package var icon: LineIcon {
+    /// Its icon on the rail, a system symbol's outline: the rail's icons are one set, drawn at one size and weight
+    /// (``RailSymbol``).
+    package var symbol: String {
         switch self {
-        case .home: .home
-        case .inbox: InboxWords.icon
-        case .terminals: .terminal
+        case .home: "house"
+        case .inbox: "tray"
+        case .terminals: "apple.terminal"
         }
     }
 
-    /// Whether a side panel stands beside its main surface: Home's channels and Terminals' terminals; the Inbox takes the card.
+    /// Whether a side panel stands beside its main surface: Home's and Terminals'; the Inbox takes the card.
     package var hasSidePanel: Bool {
         self != .inbox
     }

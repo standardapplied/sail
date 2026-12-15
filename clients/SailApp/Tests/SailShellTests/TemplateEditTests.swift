@@ -230,13 +230,14 @@ import Testing
     // MARK: Edit
 
     /// Edit is one request, in flight until the server says the edit open; then the session stands in the page's place and its
-    /// terminal is asked once, for that press, and takes the keys, even from the sidebar's list, which a press on a button leaves
-    /// them in. Leaving the Environment ends the session and asks nothing; back, the card offers Continue Editing and no ticket is
+    /// terminal is asked once, for that press, and takes the keys, even from a field that held them. Leaving the Environment ends the session and asks nothing; back, the card offers Continue Editing and no ticket is
     /// asked until it is pressed.
     @Test func editOpensTheSessionAndItsTerminalOnce() async throws {
         let (bench, door, stream) = try await Self.opened()
         let pane = bench.view.environment
-        #expect(bench.window.makeFirstResponder(bench.view.homePanel.list))
+        let elsewhere = NSTextField()
+        bench.window.contentView?.addSubview(elsewhere)
+        #expect(bench.window.makeFirstResponder(elsewhere))
         try Self.press(bench, "Edit")
         let asked = try await bench.asked(Self.verb("edit"))
         #expect(pane.page.templateAction?.busyWord == "Opening" && pane.edit.session == nil)
@@ -473,11 +474,13 @@ import Testing
         try Self.press(bench, "Continue editing")
         let asked = try await bench.asked(Self.ticket)
         #expect(bench.view.environment.edit.terminal?.saidTitle == "Connecting to the template")
-        #expect(bench.window.makeFirstResponder(bench.view.homePanel.list))
+        let elsewhere = NSTextField()
+        bench.window.contentView?.addSubview(elsewhere)
+        #expect(bench.window.makeFirstResponder(elsewhere))
         Self.answer(asked, at: door)
         let terminal = try #require(bench.view.environment.edit.terminal)
         try #require(await Support.until { terminal.pane?.attachedOnce == true })
-        #expect(bench.window.firstResponder === bench.view.homePanel.list)
+        #expect(KeyHolder.of(bench.window.firstResponder) === elsewhere)
     }
 
     /// A ticket the server refuses is said in its words in the terminal's place, with Try Again, which asks once more.

@@ -50,7 +50,7 @@ final class Reached: Sendable {
     /// laid out.
     static func shown(
         _ transport: any Transport, look: Look = .light, defaults: UserDefaults = Support.defaults(), passkey: Signs = Signs(),
-        size: NSSize = NSSize(width: 1024 - Rail.width, height: 684 - ShellApp.bandHeight), reached: Reached = Reached()
+        size: NSSize = NSSize(width: 1024 - ShellMeasure.rail, height: 684 - NSWindow.titleRow), reached: Reached = Reached()
     ) throws -> (WelcomeView, NSWindow) {
         let welcome = try welcome(transport, defaults: defaults, passkey: passkey, reached: reached)
         welcome.look = look
@@ -305,7 +305,7 @@ final class Reached: Sendable {
 
     /// Every state, at the least window's card: nothing out of reach.
     @Test func nothingIsOutOfReachAtTheLeastWindow() throws {
-        let least = NSSize(width: Double(ShellApp.least.width) - Rail.width, height: Double(ShellApp.least.height) - ShellApp.bandHeight)
+        let least = NSSize(width: Double(ShellApp.least.width) - ShellMeasure.rail, height: Double(ShellApp.least.height) - NSWindow.titleRow)
         let (welcome, window) = try Self.shown(RecordedServer([]), size: least)
         defer { window.orderOut(nil) }
         var faults: [String] = []

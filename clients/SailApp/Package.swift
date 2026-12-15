@@ -16,6 +16,7 @@ let package = Package(
         .executable(name: "Sail", targets: ["Sail"]),
         .executable(name: "SailDrive", targets: ["SailDrive"]),
         .executable(name: "SailGallery", targets: ["SailGallery"]),
+        .executable(name: "SailShots", targets: ["SailShots"]),
     ],
     dependencies: [.package(path: "../SailKit")],
     targets: [
@@ -44,6 +45,7 @@ let package = Package(
             ],
             swiftSettings: strict
         ),
+        .executableTarget(name: "SailShots", dependencies: ["SailShell", "SailControls", "SailLook", kit("SailAPI"), kit("SailSession")], swiftSettings: strict),
         .executableTarget(name: "SailGallery", dependencies: ["SailControls", "SailLook", "SailShell", kit("SailAPI"), kit("SailChat"), kit("SailSession")], swiftSettings: strict),
         .testTarget(
             name: "SailRendererTests",

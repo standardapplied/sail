@@ -247,7 +247,7 @@ import Testing
     @Test func backFromTheInboxToTheSameChannelAsksNothing() async throws {
         let (bench, _, _, files, _) = try await Files.unsaved()
         bench.view.showInbox(movingKeys: false)
-        bench.view.homePanel.onChoose(ThreadPaneTests.agents)
+        bench.view.channelsPanel.onChoose(ThreadPaneTests.agents)
         #expect(bench.window.attachedSheet == nil && bench.view.pane.files === files && bench.store.openThread == ThreadPaneTests.asking)
     }
 

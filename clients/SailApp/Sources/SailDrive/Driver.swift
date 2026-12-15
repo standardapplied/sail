@@ -292,7 +292,7 @@ final class Driver {
         if let files = await performFiles(step) {
             return files
         }
-        if let band = await performBand(step) {
+        if let band = await performShell(step) {
             return band
         }
         if let typed = step.type {

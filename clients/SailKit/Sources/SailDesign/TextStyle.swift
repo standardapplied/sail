@@ -70,12 +70,14 @@ public extension TextStyle where Face == TextFace.Sans {
     static var small: Self { Self(12, .regular, lineHeight: 18) }
     /// Counts and times beside something else: `small`, as the design has nothing smaller in a page.
     static var micro: Self { Self(12, .regular, lineHeight: 18) }
-    /// A destination's name under its icon on the rail, the one word the shell's ruling sets at 10 pt (DESIGN-SYSTEM.md section 4).
+    /// The Inbox's count in its badge on the rail, the one number the shell's ruling sets at 10 pt (DESIGN-SYSTEM.md section 4).
     static var railLabel: Self { Self(10, .medium, lineHeight: 12) }
+    /// The rail's icons, system symbols drawn as one set at one size and weight.
+    static var railSymbol: Self { Self(17, .medium, lineHeight: 20) }
 
     /// Every interface style under the name the design gives it, largest first.
     static var named: [(name: String, style: Self)] {
-        [("title", panelTitle), ("body", body), ("label", label), ("label-strong", labelStrong), ("small", small), ("micro", micro), ("rail-label", railLabel)]
+        [("title", panelTitle), ("body", body), ("label", label), ("label-strong", labelStrong), ("small", small), ("micro", micro), ("rail-label", railLabel), ("rail-symbol", railSymbol)]
     }
 }
 

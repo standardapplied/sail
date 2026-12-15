@@ -25,9 +25,10 @@ extension Driver {
             return (true, "the channels' stream ended")
         }
         if let names = step.channelsSidebar {
-            let said = { view.homePanel.rows.map { $0.row.unconfirmed ? "\($0.row.name), not confirmed" : $0.row.pending ? "\($0.row.name), creating" : $0.row.unread ? "\($0.row.name), unread" : $0.row.name } }
+            let panel = view.channelsPanel
+            let said = { panel.rows.map { $0.row.unconfirmed ? "\($0.row.name), not confirmed" : $0.row.pending ? "\($0.row.name), creating" : $0.row.unread ? "\($0.row.name), unread" : $0.row.name } }
             let says = await waitUntil(step.seconds ?? 10) { said() == names }
-            return (says, "the sidebar says \(said()), chosen \(view.homePanel.list.chosen ?? "none"); \(names) wanted")
+            return (says, "the side panel says \(said()), chosen \(panel.chosen ?? "none"); \(names) wanted")
         }
         if let rows = step.threadsSay {
             let says = await waitUntil(step.seconds ?? 10) { view.threads.said == rows }
@@ -45,16 +46,17 @@ extension Driver {
             return (true, "clicked \(title); chosen \(list.chosen ?? "none")")
         }
         if let name = step.chooseChannel {
-            if view.sidePanel !== view.homePanel, let home = shell.rail.button(.home) {
-                guard await click(home), await waitUntil(step.seconds ?? 5, { view.sidePanel === view.homePanel && !view.homePanel.isHidden }) else {
-                    return (false, "Home on the rail could not be clicked to show its channels")
+            if shell.model.sidePanel != .home {
+                guard await press(ShellIDs.destination(.home), within: step.seconds ?? 5).0, await waitUntil(step.seconds ?? 5, { self.shell.model.showsSidePanel && self.shell.model.sidePanel == .home }) else {
+                    return (false, "Home on the rail could not be pressed to show its channels")
                 }
             }
-            let list = view.homePanel.list
-            let id = { view.homePanel.rows.first { $0.row.name == name }?.id }
-            guard await waitUntil(step.seconds ?? 10, { id() != nil }), let row = id(), await clickRow(row, in: list) else { return (false, "no channel row says \(name): \(view.homePanel.rows.map(\.row.name))") }
+            let id = { view.channelsPanel.rows.first { $0.row.name == name }?.id }
+            guard await waitUntil(step.seconds ?? 10, { id() != nil }), let row = id(), await press(ShellIDs.channel(row), within: step.seconds ?? 5).0 else {
+                return (false, "no channel row says \(name): \(view.channelsPanel.rows.map(\.row.name))")
+            }
             let chosen = await waitUntil(step.seconds ?? 5) { view.chosen == row }
-            return (chosen, "clicked \(name); the section shows \(view.chosen ?? "no channel")")
+            return (chosen, "pressed \(name); the section shows \(view.chosen ?? "no channel")")
         }
         if let id = step.channelEmpty {
             do {
@@ -88,11 +90,6 @@ extension Driver {
         if let done = await performEnvironment(step) { return done }
         if let done = await performNewChannel(step) { return done }
         if let done = await performAddPeople(step) { return done }
-        if step.channelsFit == true {
-            view.layoutSubtreeIfNeeded()
-            let fault = channelsFault(view)
-            return (fault == nil, fault ?? "the sidebar \(view.homePanel.frame), the threads \(view.threads.frame) and the room after them fit \(view.bounds)")
-        }
         return nil
     }
 
@@ -211,7 +208,6 @@ extension Driver {
     /// tracks it (``MenuTracked``), every menu then ended (``MenuBalance/even``).
     private func openThreadMenu(choosing item: String, within seconds: Double) async -> (Bool, String) {
         let actions = shell.channels.pane.actions
-        shell.band.layoutSubtreeIfNeeded()
         let more = { actions.more.isHiddenOrHasHiddenAncestor || actions.more.menu?.items.contains(where: { $0.title == item }) != true ? nil : actions.more }
         guard await waitUntil(seconds, { more() != nil }), let button = more() else {
             return (false, "the thread's ⋯ offers no \(item): \(actions.more.menu?.items.map(\.title) ?? [])")
@@ -267,13 +263,13 @@ extension Driver {
             list.entries.lazy.compactMap { entry -> String? in if case let .item(item) = entry, item.name == title { item.id } else { nil } }.first
         }
         if let count = step.inboxRail {
-            let said = { self.shell.rail.button(.inbox).map { button in button.count.map { $0 > 0 ? "\($0)" : "" } ?? "" } }
+            let said = { self.shell.model.inboxCount > 0 ? "\(self.shell.model.inboxCount)" : "" }
             let says = await waitUntil(step.seconds ?? 10) { said() == count }
-            return (says, "the rail's Inbox says \(said().map { "“\($0)”" } ?? "nothing, as it is not offered"); “\(count)” wanted")
+            return (says, "the rail's Inbox says “\(said())”; “\(count)” wanted")
         }
         if step.chooseInbox == true {
-            guard await waitUntil(step.seconds ?? 10, { self.shell.rail.button(.inbox) != nil }), let inbox = shell.rail.button(.inbox), await click(inbox) else {
-                return (false, "the rail's Inbox could not be clicked")
+            guard await press(ShellIDs.destination(.inbox), within: step.seconds ?? 10).0 else {
+                return (false, "the rail's Inbox could not be pressed")
             }
             let shown = await waitUntil(step.seconds ?? 5) { view.inboxChosen && !view.inbox.isHidden }
             return (shown, "the section shows \(view.inboxChosen ? "the inbox" : view.chosen ?? "no channel")")
@@ -309,7 +305,6 @@ extension Driver {
                 let held = KeyHolder.of(self.shell.window.firstResponder)
                 if held === view.threads.list { return "threads" }
                 if held === list { return "inbox" }
-                if held === view.homePanel.list { return "sidebar" }
                 return "neither"
             }
             let holds = await waitUntil(step.seconds ?? 5) { holder() == wanted }
@@ -509,25 +504,6 @@ extension Driver {
         return said
     }
 
-    /// What does not fit in the Channels section now: the threads or the thread under their least
-    /// width, a column past the section's edge or over another, or the header's controls outside its
-    /// bar.
-    private func channelsFault(_ view: ChannelsView) -> String? {
-        let sidebar = view.homePanel.frame, threads = view.threads.frame, bounds = view.bounds
-        guard Double(threads.width) >= ChannelsView.threadsWidth.least - 0.5 else { return "the threads are \(threads.width) pt wide, under their least" }
-        if view.tucked {
-            let edge = view.userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.maxX - threads.maxX) : Double(threads.minX)
-            guard view.homePanel.isHidden, abs(edge) < 0.5 else { return "the sidebar put away left the threads \(threads) \(edge) pt from the sheet's leading edge" }
-        }
-        guard Double(view.pane.frame.width) >= ThreadPane.least - 0.5, bounds.contains(view.pane.frame) else { return "the thread \(view.pane.frame) is under its least or past \(bounds)" }
-        guard view.tucked || bounds.contains(sidebar), bounds.contains(threads), sidebar.intersection(threads).width < 0.5 else {
-            return "the sidebar \(sidebar) and the threads \(threads) do not stand side by side in \(bounds)"
-        }
-        guard let header = view.header else { return nil }
-        let controls = ([header.members.button as NSView] + [header.parts].compactMap(\.self)).map { $0.convert($0.bounds, to: header) }
-        guard controls.allSatisfy({ header.bounds.insetBy(dx: -0.5, dy: -0.5).contains($0) }) else { return "the header's controls \(controls) leave its bar \(header.bounds)" }
-        return nil
-    }
 }
 
 /// Every menu that began and ended tracking in the drive's run, counted from its start: whether one began and never ended, and
@@ -675,7 +651,6 @@ extension Driver {
         if let named {
             guard let part = ThreadPart.allCases.first(where: { "\($0)" == named }), part != .conversation else { return (false, "no drawer \(named)") }
             if step.threadTab != nil, pane.shows(part) { return (true, "\(part.said) shows already; the drawers are \(Self.side(pane))") }
-            shell.band.layoutSubtreeIfNeeded()
             let button = { part == .files ? pane.actions.files : pane.actions.terminal }
             guard await waitUntil(step.seconds ?? 10, { !button().isHiddenOrHasHiddenAncestor && button().isEnabled }) else {
                 return (false, "the band offers no \(part.said) to click: \(Self.buttons(pane))")
@@ -713,13 +688,13 @@ extension Driver {
             return (says, "the thread's buttons in its header are \(Self.buttons(pane)); \(wanted) wanted")
         }
         if step.channelsWide == true {
-            let view = shell.channels, frame = shell.window.frame, sidebar = view.homePanel.chosenWidth
-            let beside = ThreadDrawers.wants([.terminal])[0], needs = sidebar + ChannelsView.threadsWidth.least + beside, chrome = Double(frame.width) - Double(view.bounds.width)
+            let view = shell.channels, frame = shell.window.frame
+            let beside = ThreadDrawers.wants([.terminal])[0], needs = ChannelsView.threadsWidth.least + beside, chrome = Double(frame.width) - Double(view.bounds.width)
             let left = shell.window.screen?.visibleFrame.minX ?? frame.minX
             shell.window.setFrame(NSRect(x: left, y: frame.minY, width: needs + chrome, height: frame.height), display: true)
-            view.layoutSubtreeIfNeeded()
-            let card = Double(view.bounds.width), laid = ChannelsView.columns(card, sidebar: sidebar, threads: view.threadsChosen, wants: [beside])
-            return (laid.rest >= beside, "the window is \(shell.window.frame.width) wide and the section \(card); with Terminal open the threads would be \(laid.threads) and the thread \(laid.rest), \(beside) wanted for it to stand beside the conversation, so the section needs \(needs) with the sidebar at \(sidebar); the screen leaves \(shell.window.screen.map { "\($0.visibleFrame)" } ?? "nothing, the window on none")")
+            shell.window.contentView?.layoutSubtreeIfNeeded()
+            let card = Double(view.bounds.width), laid = ChannelsView.columns(card, sidebar: 0, threads: view.threadsChosen, wants: [beside])
+            return (laid.rest >= beside, "the window is \(shell.window.frame.width) wide and the main surface \(card); with Terminal open the threads would be \(laid.threads) and the thread \(laid.rest), \(beside) wanted beside the conversation")
         }
         if let wanted = step.viewItems {
             let said = { Self.viewItems(self.shell) }

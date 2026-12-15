@@ -109,33 +109,17 @@ import Testing
         try editor(of: panel).doCommand(by: command)
     }
 
-    /// The user menu opened from a button in `view`'s corner, as the shell's is from the rail's (a
-    /// view as large as its window leaves a picker no room, and it lists nothing): the keys are
-    /// its own while it is open.
-    static func menu(from view: NSView, look: Look) throws -> UserMenu {
-        let menu = UserMenu(look: look, mono: try LabelFont(directory: LookTests.fonts))
-        menu.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
-        let button = NSView(frame: NSRect(x: 8, y: 8, width: 28, height: 28))
-        view.addSubview(button)
-        menu.open(from: button, saying: UserMenuTests.uday, theme: .auto, withKeys: false)
-        try #require(menu.isOpen && KeyHolder.isFirst(menu.picker.keys), "the user menu did not open over \(view.bounds) and take the keys")
-        return menu
-    }
-
-    /// Each of `looks` chosen in the user menu over `played`'s panel, its rows made as drawing the
-    /// window makes them (a list in a window not on screen makes none by itself), and the menu
-    /// closed after another view took the keys from it, as a workbench drawn again gives them to
-    /// its chat or terminal: the menu then hands none back, and the name box is left without them.
+    /// Each of `looks` taken by `played`'s panel, as the account's menu's Theme changes it, its rows made as drawing the window
+    /// makes them (a list in a window not on screen makes none by itself), then another view given the keys, as a workbench drawn
+    /// again gives them to its chat or terminal: the name box is left without them.
     static func choose(_ looks: [Look], over played: Played) throws {
-        let menu = try menu(from: played.panel, look: played.panel.look), list = played.panel.list
+        let list = played.panel.list
         for look in looks {
             played.panel.look = look
-            menu.look = look
             played.panel.layoutSubtreeIfNeeded()
             (0 ..< list.numberOfRows).forEach { _ = list.view(atColumn: 0, row: $0, makeIfNecessary: true) }
         }
         played.panel.window?.makeFirstResponder(list)
-        menu.close()
     }
 
     static func file(_ name: String) -> FileEntry {
@@ -568,7 +552,7 @@ import Testing
     /// goes on where it stopped and ⏎ makes the name; so with a rename, and with a refusal under
     /// the box, which stays said.
     @Test(arguments: NameBox.allCases)
-    func aNameBeingTypedSurvivesAChangeOfLookFromTheUserMenu(_ box: NameBox) throws {
+    func aNameBeingTypedSurvivesAChangeOfLook(_ box: NameBox) throws {
         let played = try Played([Self.file("README.md")])
         let panel = played.panel
         panel.list.choose(Self.root + "/README.md")
@@ -587,7 +571,7 @@ import Testing
         }
         let typed = try #require(panel.nameRow?.text), field = try #require(panel.nameRow)
         try Self.choose([.dark], over: played)
-        #expect(!field.holdsKeys, "the menu handed the keys back to the box")
+        #expect(!field.holdsKeys, "the keys stayed with the box")
         #expect(played.boxes.count == 1 && panel.nameRow === field && field.text == typed && field.field.look == .dark, "the look took the box or its name: \(played.boxes.count) boxes holding \(panel.nameRow?.text ?? "none")")
         #expect(field.refusal == (box == .refused ? FileActions.notAName : nil), "the look changed what is said under the box")
         try played.clickBox()

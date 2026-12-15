@@ -118,7 +118,7 @@ private final class ButtonRow: NSView {
     override func layout() {
         super.layout()
         let side = Look.Size.controlSmall, gap = Look.Space.xs, rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        var x = Double(bounds.width) - WindowBand.gap - Double(buttons.count) * side - Double(max(buttons.count - 1, 0)) * gap
+        var x = Double(bounds.width) - Look.Space.m - Double(buttons.count) * side - Double(max(buttons.count - 1, 0)) * gap
         for button in buttons {
             let box = NSRect(x: rightToLeft ? Double(bounds.width) - x - side : x, y: (Double(bounds.height) - side) / 2, width: side, height: side)
             button.frame = button.frame(forAlignmentRect: box)

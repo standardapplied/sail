@@ -67,8 +67,9 @@ struct Step: Decodable {
     /// The window is at the place these parts say, outermost first ("# app", "Launch checklist"), within `seconds` (5 by
     /// default).
     var place: [String]?
-    /// The band's control of this name (`sidebar`, `back`, `forward`, `search`) clicked with real mouse events.
-    var bandClick: String?
+    /// The control of the rail, the band or a side panel whose accessibility identifier this is (`ShellIDs`: "rail.inbox",
+    /// "band.back", "panel.channel.c1") pressed as VoiceOver presses it, once the window holds it within `seconds` (5 by default).
+    var axPress: String?
     /// Whether the band's Back and Forward are on, `[back, forward]`, within `seconds` (5 by default).
     var canGo: [Bool]?
     /// Whether the band's search line is the jump field, within `seconds` (5 by default).
@@ -79,11 +80,6 @@ struct Step: Decodable {
     var jumpHas: [String]?
     /// The jump field's row of this title clicked with real mouse events.
     var jumpChoose: String?
-    /// The jump field's list shows hung under the search line and as wide, where the line stands now, within `seconds` (5 by default).
-    var jumpUnderLine: Bool?
-    /// The rail's item (`company`, `configure`, `account`) or destination (`home`, `inbox`, `terminals`) of this name clicked with
-    /// real mouse events.
-    var railClick: String?
     /// The destination the rail chooses, within `seconds` (5 by default): "home", "inbox", "terminals", or "none".
     var railChosen: String?
     /// The window taken off screen or brought back as a person does it: "close" (its close button's action, which hides it),
@@ -136,8 +132,8 @@ struct Step: Decodable {
     /// Typed into the welcome's ticket field (Enroll with a Ticket pressed first on Welcome back),
     /// and nothing pressed: a made-up ticket the goldens answer, never one the server minted.
     var typeTicket: String?
-    /// The rail shows these buttons, top to bottom, by item or destination ("company", "home", "inbox", "terminals", "configure",
-    /// "account"), each saying what it is.
+    /// The rail offers these controls, by their accessibility identifiers' last part ("company", "home", "inbox", "terminals",
+    /// "configure", "account"), in the rail's order.
     var rail: [String]?
     /// The welcome in a state as the page draws it, for its frames: "welcome", "connecting",
     /// "unreachable", "enroll", "creating", "signing-after-enrolling", "ticket-refused", "back",
@@ -147,18 +143,10 @@ struct Step: Decodable {
     var welcomeShows: String?
     /// What the software passkey answers from now on: "credential", "none" or "cancel".
     var passkey: String?
-    /// The user menu opened from the rail's user button: "click", a click on the button as a
-    /// person makes it (again, it closes the menu), or "keys", the button given the keys and Space
-    /// pressed (the kit runs, which turn Keyboard Navigation on).
-    var menu: String?
-    /// The user menu says exactly this (``Driver/menuSaid``), within `seconds` (2 by default).
-    var menuSays: String?
     /// Waits until what is shown (the welcome signed out, else the Account pane) contains this, or,
     /// with `exactly`, equals these lines.
     var pane: String?
     var exactly: [String]?
-    /// The window's title bar: transparent, the platform's buttons, the band, the rail and the content under it.
-    var titleBar: Bool?
     /// The step runs only on a signed build, or only on an unsigned one; skipped otherwise.
     var signed: Bool?
     /// The sheet on the window answered with its button of this title, the sheet saying `asking`
@@ -283,8 +271,6 @@ struct Step: Decodable {
     var channelsAsked: [String: Int]?
     /// The Channels section laid out right to left, or left to right again.
     var channelsRightToLeft: Bool?
-    /// The Channels section's columns fit it: the threads at least their least width.
-    var channelsFit: Bool?
     /// From now on a route is answered by a recorded example of the wire.
     var wireAnswers: WireAnswer?
     /// The open thread says these, line by line (``ThreadPane/said``), within `seconds`.

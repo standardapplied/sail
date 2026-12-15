@@ -27,20 +27,26 @@ public enum ShellWords {
     public static let recent = "Recent", channels = "Channels", threads = "Threads", terminals = "Terminals"
     /// What the search line is called to VoiceOver.
     public static let searchLine = "Search"
+    /// Why ⌘\ does nothing where it is off.
+    public static let sheetOpen = "A sheet is open.", accountHasNoSidebar = "The account has no sidebar.", noSidebar = "This place has no sidebar."
+    /// What the rail is called to VoiceOver, and the Inbox's count as it says it.
+    public static let rail = "Destinations"
+    public static func open(_ count: Int) -> String {
+        "\(count) open"
+    }
+    /// What the side panel's divider is called to VoiceOver.
+    public static let sidePanelWidth = "Sidebar width"
 }
 
-/// The window's frame, each measure declared once (DESIGN-SYSTEM.md section 4): the band's height, the rail at the leading side,
-/// its company's tile, its destinations and the account's avatar at its foot, and the side panel's width and a terminal's row there.
+/// The window's frame, each measure declared once (DESIGN-SYSTEM.md section 4): the rail at the leading side, its company's tile
+/// and the account's avatar at its foot, and the side panel's width and a terminal's row there.
 public enum ShellMeasure {
-    /// The band across the window's top: the chrome over the card.
-    public static let band = 40.0
-    /// The rail's width, and the company's tile at its top.
-    public static let rail = 64.0, tile = 32.0
+    /// The rail's width, icons only, and the company's tile at its top.
+    public static let rail = 52.0, tile = 32.0
+    /// A destination's icon button on the rail, its hit target.
+    public static let destination = 30.0
     /// The account's avatar at the rail's foot.
     public static let avatar = 28.0
-    /// A destination on the rail: its tile, as wide as the rail less a small gap each side, its icon, and the room between the
-    /// icon and its label; and the gap between one destination and the next.
-    public static let destination = 48.0, destinationIcon = 20.0, destinationGap = Look.Space.xs
     /// The side panel's width until the person drags it.
     public static let sidePanel = 232.0
     /// A terminal's row in the side panel: its title and, under it, where it is.

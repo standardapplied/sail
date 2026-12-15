@@ -48,8 +48,8 @@ import Testing
         return (bench, door, stream)
     }
 
-    /// A card wide enough for the thread to hold one drawer beside its conversation.
-    static let wide = 1400.0
+    /// A main surface wide enough for the thread to hold one drawer beside its conversation.
+    static let wide = 1400.0 - ShellMeasure.sidePanel
 
     /// The band's button of `part` clicked: its drawer opens, or closes where it shows, or comes forward where it is set aside.
     static func press(_ bench: Bench, _ part: ThreadPart) throws {
@@ -805,7 +805,7 @@ import Testing
     /// for that moment Terminal stands in the conversation's place and takes the keys the composer would have had; standing beside
     /// again, it gives them to the composer.
     @Test func filesClosedBesideTerminalGiveTheKeysToTheComposer() async throws {
-        let card = SidePanel.width.standard + ChannelsView.threadsWidth.least + ThreadDrawers.wants([.terminal])[0]
+        let card = ChannelsView.threadsWidth.least + ThreadDrawers.wants([.terminal])[0]
         let (bench, door, _) = try await Self.opened(width: card)
         let pane = bench.view.pane
         let terminal = try await Self.attached(bench, door)
@@ -855,12 +855,12 @@ import Testing
     }
 
     /// While a drawer is open, the threads give way down to their least before the thread is too narrow to hold it beside the
-    /// conversation, and keep their width where even that leaves too little; with nothing open they keep it as before. Terminal at
-    /// the sidebar's standard width stands beside from 232 + 260 + 720 pt; at its least, 1180. Both open, the threads give way for
+    /// conversation, and keep their width where even that leaves too little; with nothing open they keep it as before. Terminal stands
+    /// beside from 260 + 720 pt of the main surface. Both open, the threads give way for
     /// the two where that makes room, else for the one opened last alone.
     @Test func theThreadsGiveWaySoTheDrawersCanStandBeside() {
         let least = ChannelsView.threadsWidth.least, standard = ChannelsView.threadsWidth.standard, wants = ThreadDrawers.wants([.terminal]), beside = wants[0]
-        for sidebar in [SidePanel.width.standard, 200.0] {
+        for sidebar in [0.0] {
             let starts = sidebar + least + beside
             let at = ChannelsView.columns(starts, sidebar: sidebar, wants: wants), under = ChannelsView.columns(starts - 1, sidebar: sidebar, wants: wants)
             #expect(at == (sidebar, least, beside), "\(sidebar): at \(starts) the columns are \(at)")
@@ -880,7 +880,7 @@ import Testing
             let one = ChannelsView.columns(sidebar + standard + both[1], sidebar: sidebar, wants: both)
             #expect(one == (sidebar, standard, both[1]), "the one opened last stands beside, the threads at their width: \(one)")
         }
-        #expect(SidePanel.width.standard + least + beside == 1212 && 200 + least + beside == 1180)
+        #expect(least + beside == 980)
     }
 
     /// The threads keep the width the person dragged them to, within their own, where the card has room for it, and give way as
@@ -899,7 +899,7 @@ import Testing
     /// thread stands at the threads' left.
     @Test(arguments: [false, true])
     func openingAPartNarrowsTheThreadsAndClosingGivesThemBack(rightToLeft: Bool) async throws {
-        let card = SidePanel.width.standard + ChannelsView.threadsWidth.least + ThreadDrawers.wants([.files])[0]
+        let card = ChannelsView.threadsWidth.least + ThreadDrawers.wants([.files])[0]
         let (bench, _, _) = try await Self.opened(width: card)
         if rightToLeft { ThreadPaneTests.direct(bench.view) }
         let view = bench.view, pane = view.pane
@@ -1236,7 +1236,7 @@ import Testing
         #expect(pane.focusComposer() && pane.expands == (true, false))
         expand.performClick(nil)
         view.layoutSubtreeIfNeeded()
-        let canvas = NSRect(x: view.homePanel.frame.maxX, y: 0, width: view.bounds.width - view.homePanel.frame.maxX, height: view.bounds.height)
+        let canvas = view.bounds
         #expect(pane.expanded && pane.expands == (true, true) && view.header?.isHidden == true && view.threads.isHidden && view.threadsDivider.isHidden)
         #expect(pane.frame == canvas && terminal.frame == pane.bounds.divided(atDistance: ThreadHeaderMeasure.height, from: .minYEdge).remainder && !terminal.isHidden)
         #expect(pane.conversation.isHidden && pane.composer.isHidden && pane.header?.isHidden == true && pane.drawerHeaders[.terminal]?.expanded == true && pane.dividers[.terminal]?.isHidden == true)
@@ -1297,8 +1297,8 @@ import Testing
     @Test func bothDrawersStandBesideFilesNearerTheConversation() async throws {
         let suite = "ThreadComputerTests.\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let made = ChannelsView(look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(.light), defaults: defaults)
-        let (bench, _, _) = try await Self.opened(width: 1800, view: made)
+        let made = ChannelsView(shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: try ChannelsViewTests.terminals(.light), defaults: defaults)
+        let (bench, _, _) = try await Self.opened(width: 1800 - ShellMeasure.sidePanel, view: made)
         let pane = bench.view.pane
         try Self.press(bench, .terminal)
         _ = try await bench.asked(Self.sessions)

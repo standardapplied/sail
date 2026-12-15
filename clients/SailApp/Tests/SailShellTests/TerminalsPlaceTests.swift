@@ -144,36 +144,30 @@ import Testing
     @Test func theSidePanelListsTheTerminals() async throws {
         let place = try Bench()
         let view = ChannelsView(
-            look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: place.view,
+            shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: place.view,
             defaults: Support.defaults()
         )
         place.window.contentView = view
         try await place.listed()
         view.showTerminals()
         let first = try await place.opened()
-        #expect(view.terminalsPanel.rows == place.view.rows && view.terminalsPanel.mac == TerminalsWords.mac && view.terminalsPanel.list.chosen == first)
-        Support.press(view.terminalsPanel.newTerminal)
+        #expect(view.terminalsPanel.rows == place.view.rows && view.terminalsPanel.mac == TerminalsWords.mac && view.terminalsPanel.chosen == first)
+        view.terminalsPanel.onNewTerminal()
         try #require(await Support.until(10) { place.view.model.terminals.count == 2 }, "the panel's New terminal opened none")
         let second = try #require(place.view.model.chosen)
-        let entries = view.terminalsPanel.list.entries.map { entry -> String in
-            switch entry {
-            case let .head(words, _, _, action, _): "\(words) \(action === view.terminalsPanel.newTerminal ? "+" : "")"
-            case let .item(item): "\(item.id): \(item.voice)"
-            }
-        }
-        #expect(entries == [
-            "\(TerminalsWords.mac) ",
+        let rows = view.terminalsPanel.rows.map { "\($0.session): \($0.title), \($0.detail)" }
+        #expect(view.terminalsPanel.mac == TerminalsWords.mac && rows == [
             "\(first): \(LocalWords.home), \(LocalWords.homeFolder)", "\(second): \(LocalWords.home) 2, \(LocalWords.homeFolder)",
         ])
-        #expect(view.terminalsPanel.list.chosen == second && view.place == .terminals(second))
-        view.terminalsPanel.list.choose(first)
+        #expect(view.terminalsPanel.chosen == second && view.place == .terminals(second))
+        view.terminalsPanel.onChoose(first)
         #expect(place.view.model.chosen == first && view.place == .terminals(first) && view.terminalsChosen)
     }
 
     /// The side panel over the place on `bench`.
     static func panel(over bench: Bench) throws -> ChannelsView {
         let view = ChannelsView(
-            look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: bench.view,
+            shell: ShellModel(defaults: Support.defaults()), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts), terminals: bench.view,
             defaults: Support.defaults()
         )
         bench.window.contentView = view
@@ -187,32 +181,8 @@ import Testing
         try await place.listed()
         view.showTerminals()
         let first = try await place.opened()
-        try #require(view.terminalsPanel.list.chosen == first)
+        try #require(view.terminalsPanel.chosen == first)
         view.show(.terminals)
-        #expect(view.terminalsChosen && view.terminalsPanel.list.chosen == first, "the row chosen is \(String(describing: view.terminalsPanel.list.chosen))")
-    }
-
-    /// A terminal's row reached by the arrow keys shows it and leaves the keys with the list, so the next arrow moves on; chosen by
-    /// a click, it takes the keys.
-    @Test func theArrowKeysLeaveTheKeysWithTheList() async throws {
-        let place = try Bench()
-        let view = try Self.panel(over: place)
-        try await place.listed()
-        view.showTerminals()
-        let first = try await place.opened(), second = try await place.opened()
-        place.window.makeFirstResponder(view.terminalsPanel.list)
-        view.terminalsPanel.byKeys = { true }
-        view.terminalsPanel.list.choose(first)
-        #expect(place.view.model.chosen == first && place.window.firstResponder === view.terminalsPanel.list, "the keys went to \(String(describing: place.window.firstResponder))")
-        view.terminalsPanel.byKeys = { false }
-        view.terminalsPanel.list.choose(second)
-        #expect(place.view.model.chosen == second && place.window.firstResponder === place.view.panes[second]?.terminal)
-    }
-
-    /// A side panel's width remembered as no number it can take is its standard width.
-    @Test func aWidthRememberedAsNoNumberIsTheStandard() throws {
-        let defaults = Support.defaults()
-        defaults.set(Double.nan, forKey: SidePanel.remembered)
-        #expect(SidePanel(title: "", action: SailButton("", kind: .quiet, look: .light, target: nil, action: nil), look: .light, mono: try LabelFont(directory: LookTests.fonts), defaults: defaults).chosenWidth == SidePanel.width.standard)
+        #expect(view.terminalsChosen && view.terminalsPanel.chosen == first, "the row chosen is \(String(describing: view.terminalsPanel.chosen))")
     }
 }

@@ -130,7 +130,7 @@ import Testing
     @Test func noViewOutsideTheKitDrawsAStateMark() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources")
-        let round = ["SailControls/Spinner.swift", "SailControls/Marks.swift", "SailShell/UserMenu.swift", "SailShell/Rail.swift", "SailShell/BuildCard.swift", "SailControls/ChoiceRow.swift", "SailShell/StateGlyph.swift"]
+        let round = ["SailControls/Spinner.swift", "SailControls/Marks.swift", "SailShell/BuildCard.swift", "SailControls/ChoiceRow.swift", "SailShell/StateGlyph.swift"]
         var read = 0
         for target in ["SailLook", "SailShell", "Sail", "SailControls", "SailDrive", "SailTerminalView"] {
             let directory = sources.appending(path: target)
@@ -208,7 +208,7 @@ import Testing
         let mono = try LabelFont(directory: Self.fonts), title = try TitleFont(directory: Self.fonts)
         let interface: (TextStyle<TextFace.Sans>) -> NSFont = NSFont.interface, digits: (TextStyle<TextFace.Sans>) -> NSFont = NSFont.digits
         let code: (TextStyle<TextFace.Mono>) -> CTFont = mono.font, serif: (TextStyle<TextFace.Serif>) -> CTFont = title.font
-        #expect(TextStyle<TextFace.Sans>.named.map { Double(interface($0.style).pointSize) } == [15, 13, 13, 13, 12, 12, 10] && TextStyle<TextFace.Sans>.named.map { Double(digits($0.style).pointSize) } == [15, 13, 13, 13, 12, 12, 10])
+        #expect(TextStyle<TextFace.Sans>.named.map { Double(interface($0.style).pointSize) } == [15, 13, 13, 13, 12, 12, 10, 17] && TextStyle<TextFace.Sans>.named.map { Double(digits($0.style).pointSize) } == [15, 13, 13, 13, 12, 12, 10, 17])
         #expect(TextStyle<TextFace.Serif>.named.map { Double((serif($0.style) as NSFont).pointSize) } == [22, 22, 22, 15] && TextStyle<TextFace.Mono>.named.map { Double((code($0.style) as NSFont).pointSize) } == [12, 12, 11])
         #expect(TextStyle<TextFace.Serif>.named.allSatisfy { (serif($0.style) as NSFont).familyName == TitleFont.family })
         #expect(NSFont.interface(.label) == NSFont.systemFont(ofSize: 13, weight: .regular) && NSFont.interface(.labelStrong) == NSFont.systemFont(ofSize: 13, weight: .semibold))
@@ -291,53 +291,13 @@ import Testing
             ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
         }
         var walked = 0
-        for pane in [shell.account, shell.channels, shell.rail, shell.welcome] as [NSView] {
+        for pane in [shell.account, shell.channels, shell.welcome] as [NSView] {
             for button in buttons(pane) {
                 walked += 1
                 #expect(button.keyEquivalent != "\r" || button is SailButton, "\(name): \(button.title) is the system-drawn default")
             }
         }
         #expect(walked >= 4)
-    }
-
-    /// A: the title bar is transparent over a full-size content view, the platform's buttons in place; under it the Company Rail
-    /// on the chrome, one flat fill, its buttons centred across it on whole points (within half a point of its middle), as wide
-    /// as it is in the title row and in full screen alike; the band under the title bar is the chrome whichever section shows
-    /// (the layers' own colours; the drive checks the pixels of the running window).
-    @MainActor @Test(arguments: [("dark", Look.dark), ("light", Look.light)])
-    func theTitleBarShowsTheRailOnTheChrome(_ name: String, _ look: Look) throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-look-\(UUID().uuidString.prefix(8))")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let passkey = SoftwarePasskey(file: folder.appending(path: "passkey.json"))
-        let shell = try ShellApp(fonts: Self.fonts, helper: nil, look: look, passkeys: { _ in passkey }, defaults: Support.defaults())
-        let window = shell.window
-        #expect(window.styleMask.contains(.fullSizeContentView))
-        #expect(window.titlebarAppearsTransparent)
-        #expect(window.titleVisibility == .hidden)
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            #expect(window.standardWindowButton(button).map { !$0.isHidden } == true, "\(name): the window lacks its \(button) button")
-        }
-        let content = try #require(window.contentView)
-        #expect(window.contentLayoutRect.height < content.bounds.height, "\(name): the content view does not reach under the title bar")
-        #expect(shell.rail.layer?.backgroundColor == NSColor(look.chrome).cgColor, "\(name): the rail is not on the chrome")
-        shell.flow.show(AccountPaneTests.someone)
-        shell.window.contentView?.layoutSubtreeIfNeeded()
-        let middle = (Rail.width - Look.hairline) / 2
-        for item in Rail.Item.allCases {
-            let button = shell.rail.button(item)
-            #expect(!button.isHidden && abs(Double(button.frame.midX) - middle) <= 0.5, "\(name): \(item) is not centred in the rail: \(button.frame)")
-        }
-        let row = Double(content.bounds.height - window.contentLayoutRect.maxY)
-        for full in [true, false] {
-            shell.placeTheBand(fullScreen: full)
-            content.layoutSubtreeIfNeeded()
-            #expect(near(shell.rail.frame.width, Rail.width), "\(name) full \(full): the rail is \(shell.rail.frame.width) pt wide, not \(Rail.width), under a \(row) pt title row")
-        }
-        for section in [ShellApp.Section.account, .work] {
-            shell.show(section)
-            #expect(content.layer?.backgroundColor == NSColor(look.chrome).cgColor, "\(name) \(section): the band under the title bar is not the chrome")
-        }
     }
 
     static let fonts = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

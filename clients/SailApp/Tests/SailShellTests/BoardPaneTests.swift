@@ -130,10 +130,10 @@ import Testing
             body["next"] = nil
         })
         await bench.until { Self.said(bench) == [BoardWords.empty] }
-        bench.view.homePanel.onChoose("00000000-0000-7000-8000-000000000010")
+        bench.view.channelsPanel.onChoose("00000000-0000-7000-8000-000000000010")
         #expect(bench.view.part == .threads && bench.store.board == nil && bench.view.header?.parts?.chosen == .threads)
         _ = try await bench.asked("GET /v1/channels/00000000-0000-7000-8000-000000000010/threads?limit=50")
-        bench.view.homePanel.onChoose(Wire.channel)
+        bench.view.channelsPanel.onChoose(Wire.channel)
         #expect(bench.view.part == .board && bench.store.board?.channel == Wire.channel && bench.view.header?.parts?.chosen == .board)
         _ = try await bench.asked(Self.board)
     }

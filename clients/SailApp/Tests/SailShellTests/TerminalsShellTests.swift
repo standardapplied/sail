@@ -75,7 +75,7 @@ import Testing
         shell.settle()
         #expect(shell.currentPlace == .terminals(session) && shell.channels.terminalsChosen && shell.section == .work)
         #expect(shell.words(of: .terminals(session)) == [TerminalsWords.terminals, LocalWords.home])
-        #expect(shell.rail.facts.chosen == .terminals && shell.channels.sidePanel === shell.channels.terminalsPanel)
+        #expect(shell.model.chosen == .terminals && shell.model.sidePanel == .terminals)
         let target = JumpTarget(.terminal, LocalWords.home, context: TerminalsWords.terminals, place: .terminals(session))
         #expect(shell.jumpTargets().last == target && shell.shows(target))
         shell.show(channel)
@@ -168,20 +168,20 @@ import Testing
         let window = try #require(shell.menu().items.last?.submenu)
         let view = shell.channels
         #expect(shell.welcoming && view.signedOut && view.welcomes && !view.isHidden && !shell.welcome.isHidden && shell.currentPlace == nil)
-        #expect(view.sidePanel == nil && view.homePanel.isHidden && view.terminalsPanel.isHidden)
-        #expect(shell.rail.facts.destinations == [.terminals] && shell.rail.facts.chosen == nil && shell.rail.facts.company == nil)
+        #expect(shell.model.sidePanel == nil)
+        #expect(shell.model.offered == [.terminals] && shell.model.chosen == nil && shell.model.railCompany == nil)
         shell.welcome.openTerminals(nil)
         #expect(view.terminalsChosen && shell.welcome.isHidden && !view.terminals.isHidden && shell.currentPlace == .terminals(nil))
-        #expect(view.sidePanel === view.terminalsPanel && !view.terminalsPanel.isHidden && shell.rail.facts.chosen == .terminals)
+        #expect(shell.model.sidePanel == .terminals && shell.model.showsSidePanel && shell.model.chosen == .terminals)
         shell.terminals.restore()
         try #require(await Support.until(10) { shell.terminals.listing == .listed }, "the host was never listed: \(shell.terminals.listing)")
         let session = try await Self.opened(shell)
         shell.settle()
-        #expect(view.terminalsPanel.list.entries.map(Self.said) == ["\(TerminalsWords.mac)", "\(session): \(LocalWords.home), \(LocalWords.homeFolder)"])
+        #expect(view.terminalsPanel.mac == TerminalsWords.mac && view.terminalsPanel.rows.map { "\($0.session): \($0.title), \($0.detail)" } == ["\(session): \(LocalWords.home), \(LocalWords.homeFolder)"])
         #expect(shell.words(of: shell.currentPlace ?? .account) == [TerminalsWords.terminals, LocalWords.home] && shell.restorable(.terminals(session)) == .terminals(session))
         #expect(shell.jumpTargets() == [JumpTarget(.terminal, LocalWords.home, context: TerminalsWords.terminals, place: .terminals(session))])
         #expect(window.items.contains { $0.representedObject as? String == session && $0.keyEquivalent == "1" }, "the Window menu lists \(window.items.map(\.title))")
-        shell.userMenu.onChoose(.signIn)
+        shell.account(.signIn)
         #expect(view.welcomes && !shell.welcome.isHidden && shell.currentPlace == nil && shell.terminals.panes.count == 1)
     }
 
@@ -190,11 +190,11 @@ import Testing
     @Test func signingOutLeavesTheTerminalsAttached() async throws {
         let (shell, _, door) = try await Self.shell()
         let session = try await Self.opened(shell)
-        #expect(shell.rail.facts.destinations == Destination.allCases && shell.rail.facts.chosen == .terminals)
+        #expect(shell.model.offered == Destination.allCases && shell.model.chosen == .terminals)
         shell.flow.show(nil)
         #expect(shell.channels.welcomes && !shell.welcome.isHidden && shell.terminals.panes[session] != nil && shell.terminals.model.terminals.map(\.session) == [session])
         #expect(door.attached(session), "signing out detached the terminal")
-        shell.flow.show(CompanyRailTests.admin)
+        shell.flow.show(CompanyTests.admin)
         #expect(shell.terminals.model.terminals.map(\.session) == [session] && door.attached(session), "another person's sign-in took the terminals")
     }
 

@@ -1,0 +1,140 @@
+import AppKit
+import Foundation
+import SailAPI
+import SailControls
+import SailLook
+import SailSession
+import SailShell
+import SwiftUI
+
+/// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
+/// scratch folder by default): Home with its side panel, the Inbox, Terminals and Terminals signed out, in both looks; Home right
+/// to left; and the rail close up. The AppKit panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
+@MainActor
+enum Shots {
+    static let size = CGSize(width: 1180, height: 760)
+    /// The app's bundled fonts, beside the package.
+    static let labels = try! LabelFont(directory: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fonts").standardized)
+    static let mono = MonoFaces(labels)
+
+    final class NoActions: ShellActions {
+        func choose(destination _: Destination) {}
+        func showCompany() {}
+        func configureEnvironment() {}
+        func account(_: UserMenuContent.Item) {}
+        func theme(_: Appearance) {}
+        func nameCompany() {}
+        func back() {}
+        func forward() {}
+        func sidebar() {}
+    }
+
+    struct Scene {
+        let name: String
+        let destination: Destination
+        let signedIn: Bool
+    }
+
+    static let scenes = [
+        Scene(name: "home", destination: .home, signedIn: true), Scene(name: "inbox", destination: .inbox, signedIn: true),
+        Scene(name: "terminals", destination: .terminals, signedIn: true), Scene(name: "terminals-signed-out", destination: .terminals, signedIn: false),
+    ]
+
+    static func models(_ scene: Scene, look: Look) -> (ShellModel, ChannelsPanelModel, TerminalsPanelModel) {
+        let defaults = UserDefaults(suiteName: "sail.shots") ?? .standard
+        defaults.removePersistentDomain(forName: "sail.shots")
+        let shell = ShellModel(defaults: defaults)
+        shell.look = look
+        shell.destination = scene.destination
+        shell.signedIn = scene.signedIn
+        shell.welcoming = !scene.signedIn
+        shell.company = Company.named("Standard Applied")
+        shell.inboxCount = 3
+        shell.canGoBack = true
+        shell.channelChosen = true
+        shell.account = scene.signedIn
+            ? .signedIn(handle: "uday", whoami: nil, server: "sail.standardapplied.com", unreachable: false, refreshing: false) : .signedOut
+        let channels = ChannelsPanelModel()
+        channels.show([
+            .channel(SidebarChannel(id: "c1", name: "sail", unread: true, agentsPaused: false)),
+            .channel(SidebarChannel(id: "c2", name: "infra", unread: false, agentsPaused: false)),
+            .channel(SidebarChannel(id: "c3", name: "design-review-and-the-long-channel-name", unread: false, agentsPaused: true)),
+            .creating(ClientID(rawValue: "new"), name: "launch", unconfirmed: false),
+        ], chosen: "c2")
+        channels.offer(newThreadOff: nil, createsChannels: true)
+        let terminals = TerminalsPanelModel()
+        terminals.show(mac: "Uday's MacBook Pro", [
+            LocalTerminals.Row(session: "t1", title: "zsh", detail: "~/Projects/sail"),
+            LocalTerminals.Row(session: "t2", title: "ci/check quick", detail: "Ended 2 minutes ago"),
+        ], chosen: "t1")
+        return (shell, channels, terminals)
+    }
+
+    /// What the card's main surface shows here: a placeholder naming the AppKit pane it hosts in the app.
+    struct Pane: View {
+        let words: String
+        @Environment(\.look) private var look
+
+        var body: some View {
+            Text(words)
+                .font(.interface(.label))
+                .foregroundStyle(Color(look.textTertiary))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    static func window(_ scene: Scene, look: Look, direction: LayoutDirection) -> some View {
+        let (shell, channels, terminals) = models(scene, look: look)
+        let actions = NoActions()
+        let pane = scene.signedIn || scene.destination == .terminals ? "\(scene.destination.title): the AppKit pane, hosted" : "The welcome: the AppKit pane, hosted"
+        return VStack(spacing: 0) {
+            HStack(spacing: Look.Space.m) {
+                Color.clear.frame(width: Look.Space.x3l * 2)
+                SidebarToggle(shell: shell, actions: actions)
+                Spacer(minLength: 0)
+                BandPlaces(shell: shell, actions: actions, line: SearchLine(look: look, mono: labels))
+                Spacer(minLength: 0)
+            }
+            .frame(height: NSWindow.titleRow)
+            ShellView(shell: shell, channels: channels, terminals: terminals, naming: CompanyNaming(), actions: actions, mono: mono) { Pane(words: pane) }
+        }
+        .background(Color(look.chrome))
+        .environment(\.look, look)
+        .environment(\.layoutDirection, direction)
+        .environment(\.drawsOffscreen, true)
+        .frame(width: size.width, height: size.height)
+    }
+
+    static func rail(look: Look) -> some View {
+        let (shell, _, _) = models(scenes[0], look: look)
+        return RailView(shell: shell, actions: NoActions())
+            .frame(height: Look.Size.bar * 7)
+            .background(Color(look.chrome))
+            .environment(\.look, look)
+            .environment(\.mono, mono)
+    }
+
+    static func write(_ view: some View, scale: Double, to url: URL) throws {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = scale
+        guard let image = renderer.cgImage else { throw CocoaError(.fileWriteUnknown) }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try png.write(to: url)
+        print(url.path)
+    }
+
+    static func run(into folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
+            for scene in scenes {
+                try write(window(scene, look: look, direction: .leftToRight), scale: 1, to: folder.appending(path: "\(scene.name)-\(lookName).png"))
+            }
+            try write(rail(look: look), scale: 3, to: folder.appending(path: "rail-\(lookName).png"))
+        }
+        try write(window(scenes[0], look: .light, direction: .rightToLeft), scale: 1, to: folder.appending(path: "home-light-rtl.png"))
+    }
+}
+
+let folder = CommandLine.arguments.dropFirst().first.map { URL(filePath: $0) } ?? URL(filePath: "shots")
+try MainActor.assumeIsolated { try Shots.run(into: folder) }

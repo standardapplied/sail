@@ -84,7 +84,7 @@ import Testing
     /// under `code` that a keycap is measured round.
     static let type = [
         "display serif 22/28 500", "page-title serif 22/28 500", "title serif 22/28 500", "heading serif 15/22 500",
-        "title sans 15/22 600", "body sans 13/20 400", "label sans 13/20 400", "label-strong sans 13/20 600", "small sans 12/18 400", "micro sans 12/18 400", "rail-label sans 10/12 500",
+        "title sans 15/22 600", "body sans 13/20 400", "label sans 13/20 400", "label-strong sans 13/20 600", "small sans 12/18 400", "micro sans 12/18 400", "rail-label sans 10/12 500", "rail-symbol sans 17/20 500",
         "eyebrow mono 12/18 500 0.2em", "code mono 12/18 400", "key mono 11/14 400",
     ]
 

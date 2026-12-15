@@ -114,14 +114,16 @@ class CiRulesTest {
                   + " SailTextField or Sheet."),
           Map.entry(
               "lists",
-              "A list is a SailList and its rows are SailList's: a view outside"
+              "An AppKit list is a SailList and its rows are SailList's: a view outside"
                   + " clients/SailApp/Sources/SailControls/ neither makes nor subclasses an AppKit"
-                  + " table, outline, collection, row or cell view."),
+                  + " table, outline, collection, row or cell view; a SwiftUI view lists its rows"
+                  + " with SwiftUI's own."),
           Map.entry(
               "tooltips",
-              "A view says what it is on hover with the app's tooltip (view.tip,"
+              "An AppKit view says what it is on hover with the app's tooltip (view.tip,"
                   + " clients/SailApp/Sources/SailControls/Tooltip.swift), never AppKit's toolTip; only a"
-                  + " menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."),
+                  + " menu item's (item.toolTip) is AppKit's, drawn by the system with its menu; a"
+                  + " SwiftUI view says it with .help."),
           Map.entry(
               "corners",
               "A corner is a step of the one family, written Look.Corner.*"
@@ -155,8 +157,9 @@ class CiRulesTest {
                   + " a Core Text font or a font resized, and never a size written as a number."),
           Map.entry(
               "menus",
-              "A system menu is made by the one builder,"
-                  + " clients/SailApp/Sources/SailControls/SystemMenu.swift, and a floating box is the"
+              "An AppKit view's system menu is made by the one builder,"
+                  + " clients/SailApp/Sources/SailControls/SystemMenu.swift, a SwiftUI view's is"
+                  + " SwiftUI's Menu, and a floating box is the"
                   + " kit's Popover (clients/SailApp/Sources/SailControls/Popover.swift; the tooltip, a"
                   + " component of its own, floats in"
                   + " clients/SailApp/Sources/SailControls/Tooltip.swift): no NSMenu(, NSMenuItem(,"
