@@ -48,7 +48,9 @@ public final class StreamLog {
     RUNNER_CHANGED("runner.changed"),
     RUNNER_REMOVED("runner.removed"),
     SERVER_CHANGED("server.changed"),
-    TERMINAL_SESSIONS_CHANGED("terminal.sessions.changed");
+    TERMINAL_SESSIONS_CHANGED("terminal.sessions.changed"),
+    PERSON_CHANGED("person.changed"),
+    FOUNDATIONS_CHANGED("foundations.changed");
 
     private final String wire;
 
@@ -170,7 +172,9 @@ public final class StreamLog {
       WHERE e.seq > ?1 AND e.seq <= ?2
         AND (e.person_id IS NULL OR e.person_id = ?3)
         AND ((e.person_id = ?3 AND e.type IN ('%s', '%s', '%s'))
-             OR (e.channel_id = '' AND (e.person_id IS NULL OR e.person_id = ?3))
+             OR (e.channel_id = ''
+                 AND (e.person_id IS NULL OR e.person_id = ?3)
+                 AND EXISTS (SELECT 1 FROM fdes f WHERE f.id = ?3 AND f.status = 'active'))
              OR (EXISTS (
                      SELECT 1
                      FROM channel_members m
@@ -304,6 +308,22 @@ public final class StreamLog {
           db.execute(TRIM_SQL, olderThan);
           return db.changes();
         });
+  }
+
+  /**
+   * Appends a {@code foundations.changed} event inside the caller's write transaction using {@code
+   * db}'s registered stream listener.
+   */
+  public static void foundationChanged(
+      Sqlite db, Audience audience, String kind, String id, Instant at) {
+    Objects.requireNonNull(db, "db");
+    Objects.requireNonNull(kind, "kind");
+    Objects.requireNonNull(id, "id");
+    var object = new LinkedHashMap<String, Object>();
+    object.put("kind", kind);
+    object.put("id", id);
+    new StreamLog(db, db.streamListener())
+        .append(audience, EventType.FOUNDATIONS_CHANGED, object, at);
   }
 
   /**

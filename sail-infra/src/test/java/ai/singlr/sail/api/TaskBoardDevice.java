@@ -219,7 +219,8 @@ final class TaskBoardDevice {
   }
 
   private void applyTask(String tid, Map<String, Object> obj) {
-    var normalized = normalize(obj);
+    var normalized = new LinkedHashMap<>(normalize(obj));
+    normalized.remove("people");
     localTasks.put(tid, normalized);
     var thread = localThreads.get(tid);
     if (thread != null) {

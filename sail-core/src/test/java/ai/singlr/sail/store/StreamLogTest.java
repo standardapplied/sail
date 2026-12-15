@@ -92,7 +92,7 @@ class StreamLogTest {
             });
     assertTrue(inSnapshot.get(), "register runs inside the read snapshot while the lock is held");
     assertFalse(db.inScope());
-    assertEquals(new StreamLog.Opening(0L, 0L, List.of()), empty);
+    assertEquals(new StreamLog.Opening(3L, 0L, List.of()), empty);
 
     var ch1 = channels.createChannel(ada, "c1", "alpha").value();
     var ch2 = channels.createChannel(ada, "c2", "beta").value();
@@ -142,7 +142,7 @@ class StreamLogTest {
     var cutoff = Instant.parse("2026-12-05T00:00:00Z");
 
     assertEquals(MessagingLimits.STREAM_TRIM_BATCH, log.trim(cutoff));
-    assertEquals(251, log.trim(cutoff));
+    assertEquals(254, log.trim(cutoff));
     assertEquals(0, log.trim(cutoff));
     assertEquals(posBeforeTrim, log.position(), "position never moves on trim");
 
@@ -206,6 +206,7 @@ class StreamLogTest {
 
   @Test
   void pageEnforcesDeliveryRuleForAllEventTypesAndCurrentMembership() {
+    var start = log.position();
     var ch = channels.createChannel(ada, "c1", "app").value();
     EnvironmentStoreTest.link(db, ch.id(), "app");
     channels.addMember(ada, ch.id(), bob);
@@ -238,7 +239,7 @@ class StreamLogTest {
 
     var pos = log.position();
 
-    var adaEvents = log.page(ada, 0L, pos);
+    var adaEvents = log.page(ada, start, pos);
     assertEquals(
         List.of(
             StreamLog.EventType.CHANNEL_ADDED,
@@ -254,7 +255,7 @@ class StreamLogTest {
             StreamLog.EventType.THREAD_CHANGED),
         adaEvents.stream().map(StreamLog.Event::type).toList());
 
-    var bobEvents = log.page(bob, 0L, pos);
+    var bobEvents = log.page(bob, start, pos);
     assertEquals(
         List.of(
             StreamLog.EventType.CHANNEL_ADDED,
@@ -268,11 +269,11 @@ class StreamLogTest {
         bobEvents.stream().map(StreamLog.Event::type).toList(),
         "bob sees no restricted thread rows once removed, only the targeted thread.removed");
 
-    assertEquals(List.of(), log.page(carol, 0L, pos), "non-member sees nothing");
+    assertEquals(List.of(), log.page(carol, start, pos), "non-member sees nothing");
 
     channels.removeMember(ada, ch.id(), bob);
     var posAfterRemove = log.position();
-    var bobAfterLeave = log.page(bob, 0L, posAfterRemove);
+    var bobAfterLeave = log.page(bob, start, posAfterRemove);
     assertEquals(
         List.of(StreamLog.EventType.THREAD_REMOVED, StreamLog.EventType.CHANNEL_REMOVED),
         bobAfterLeave.stream().map(StreamLog.Event::type).toList(),
@@ -443,6 +444,19 @@ class StreamLogTest {
     channels.readChannel(bob, ch.id(), ChannelStoreTest.position(db));
     threads.removeParticipant(ada, secret.id(), bob);
     channels.removeMember(ada, ch.id(), bob);
+    db.transaction(
+        () -> {
+          log.append(
+              StreamLog.Audience.company(),
+              StreamLog.EventType.PERSON_CHANGED,
+              MessagingObjects.personChangedObject(ada, "Ada", "ada", "member", true),
+              DateTimeUtils.now());
+          log.append(
+              StreamLog.Audience.company(),
+              StreamLog.EventType.FOUNDATIONS_CHANGED,
+              Map.of("kind", "skill", "id", "00000000-0000-7000-8000-000000000001"),
+              DateTimeUtils.now());
+        });
 
     var seenTypes = EnumSet.noneOf(StreamLog.EventType.class);
     var personalTypes =
@@ -628,6 +642,21 @@ class StreamLogTest {
         + ", left=true}";
   }
 
+  private static String personChanged(
+      String id, String name, String handle, String role, boolean active) {
+    return "person.changed  {person={id="
+        + id
+        + ", name="
+        + name
+        + ", handle="
+        + handle
+        + ", role="
+        + role
+        + ", active="
+        + active
+        + "}}";
+  }
+
   @Test
   void aRemovalTellsTheStreamThePersonEndedAndThenThatTheyLeftEachChannelTheyWereActiveIn() {
     var nameless = fdes.add("dee", "", null, "member").id();
@@ -660,10 +689,11 @@ class StreamLogTest {
         List.of(
             "person " + bob,
             left(first.get(0), bob, "Bob", "bob"),
-            left(first.get(1), bob, "Bob", "bob")),
+            left(first.get(1), bob, "Bob", "bob"),
+            personChanged(bob, "Bob", "bob", "member", false)),
         heard,
         "the person ends first, so their streams are closed before the events are offered");
-    assertEquals(position + 2, log.position());
+    assertEquals(position + 3, log.position());
     var listed =
         channels.members(ada, alpha).value().stream()
             .filter(member -> member.id().equals(bob))
@@ -675,11 +705,19 @@ class StreamLogTest {
 
     heard.clear();
     fdes.remove(nameless);
-    assertEquals(List.of("person " + nameless, left(alpha, nameless, "dee", "dee")), heard);
+    assertEquals(
+        List.of(
+            "person " + nameless,
+            left(alpha, nameless, "dee", "dee"),
+            personChanged(nameless, "dee", "dee", "member", false)),
+        heard);
 
     heard.clear();
     fdes.remove(carol);
-    assertEquals(List.of("person " + carol), heard, "a member of no channel leaves none");
+    assertEquals(
+        List.of("person " + carol, personChanged(carol, "Carol", "carol", "member", false)),
+        heard,
+        "a member of no channel leaves none");
   }
 
   @Test
@@ -687,31 +725,49 @@ class StreamLogTest {
     var heard = listen();
     fdes.replicate("kim", "main-kim", "Kim", null, "member", "active", null);
     fdes.replicate("lee", "main-lee", "Lee", null, "member", "active", null);
-    assertEquals(List.of(), heard, "a person main lists as active ends no stream");
     var kim = fdes.byHandle("kim").orElseThrow().id();
     var lee = fdes.byHandle("lee").orElseThrow().id();
+    assertEquals(
+        List.of(
+            personChanged(kim, "Kim", "kim", "member", true),
+            personChanged(lee, "Lee", "lee", "member", true)),
+        heard,
+        "a person main lists as active ends no stream");
+    heard.clear();
     var channel = channels.createChannel(ada, "c1", "app").value().id();
     EnvironmentStoreTest.link(db, channel, "app");
     channels.addMember(ada, channel, lee);
+    heard.clear();
 
     assertEquals(List.of("kim"), fdes.withdraw(List.of("main-lee"), "ada"));
-    assertEquals(List.of("person " + kim), heard);
+    assertEquals(
+        List.of("person " + kim, personChanged(kim, "kim", "kim", "member", false)), heard);
     heard.clear();
 
     fdes.replicate("kim", "main-kim", "Kim", null, "member", "disabled", null);
-    assertEquals(List.of("person " + kim), heard, "a person main lists as disabled");
+    assertEquals(
+        List.of("person " + kim, personChanged(kim, "Kim", "kim", "member", false)),
+        heard,
+        "a person main lists as disabled");
     heard.clear();
 
     assertEquals(List.of("lee"), fdes.removeUndescribed(List.of("main-kim"), "ada"));
-    assertEquals(List.of("person " + lee, left(channel, lee, "Lee", "lee")), heard);
+    assertEquals(
+        List.of(
+            "person " + lee,
+            left(channel, lee, "Lee", "lee"),
+            personChanged(lee, "Lee", "lee", "member", false)),
+        heard);
     heard.clear();
 
-    fdes.moveAside("bob");
-    assertEquals(List.of("person " + bob), heard);
+    var movedBob = fdes.moveAside("bob");
+    assertEquals(
+        List.of("person " + bob, personChanged(bob, "Bob", movedBob, "member", false)), heard);
     heard.clear();
 
     assertEquals(List.of("carol"), fdes.disableUnlisted(List.of(), "ada"));
-    assertEquals(List.of("person " + carol), heard);
+    assertEquals(
+        List.of("person " + carol, personChanged(carol, "Carol", "carol", "member", false)), heard);
     heard.clear();
 
     assertThrows(

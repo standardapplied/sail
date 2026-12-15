@@ -413,10 +413,11 @@ public final class TaskStore {
   }
 
   private void appendChanged(ThreadStore.Thread thread, Task task, Instant now) {
+    var people = TaskBoard.resolvePeople(db, TaskBoard.personIdsOf(task));
     streamLog.append(
         audienceOf(thread),
         StreamLog.EventType.TASK_CHANGED,
-        MessagingObjects.taskObject(task),
+        MessagingObjects.withPeople(MessagingObjects.taskObject(task), people),
         now);
   }
 

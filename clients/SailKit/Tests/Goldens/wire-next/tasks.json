@@ -1,0 +1,106 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/tasks?limit=2"
+  },
+  "response": {
+    "body": {
+      "cards": [
+        {
+          "blocked_by": [],
+          "thread": {
+            "activity": 13,
+            "channel_id": "00000000-0000-7000-8000-000000000048",
+            "client_id": "th-cross-3",
+            "computer": {
+              "kind": "none",
+              "state": "none"
+            },
+            "created_at": "2026-11-11T09:00:00.656Z",
+            "direct": "owner",
+            "id": "00000000-0000-7000-8000-000000000049",
+            "last": {
+              "at": "2026-11-11T09:00:00.656Z",
+              "author": "fde_00000000000000000000000000000003",
+              "seq": 1,
+              "text": "Quarterly key rotation."
+            },
+            "last_read_seq": 0,
+            "owner": "fde_00000000000000000000000000000003",
+            "participants": [
+              "fde_00000000000000000000000000000003"
+            ],
+            "task": {
+              "accountable": "fde_00000000000000000000000000000003",
+              "needs": "nobody",
+              "stage": "ready",
+              "stage_at": "2026-11-11T09:00:00.656Z",
+              "waits_for": []
+            },
+            "title": "Rotate keys",
+            "visibility": "channel"
+          }
+        },
+        {
+          "blocked_by": [
+            "00000000-0000-7000-8000-000000000052"
+          ],
+          "thread": {
+            "activity": 11,
+            "channel_id": "00000000-0000-7000-8000-000000000050",
+            "client_id": "th-cross-2",
+            "computer": {
+              "kind": "none",
+              "state": "none"
+            },
+            "created_at": "2026-11-11T09:00:00.656Z",
+            "direct": "owner",
+            "id": "00000000-0000-7000-8000-000000000051",
+            "last": {
+              "at": "2026-11-11T09:00:00.656Z",
+              "author": "fde_00000000000000000000000000000001",
+              "seq": 1,
+              "text": "Blocked until API ships."
+            },
+            "last_read_seq": 1,
+            "owner": "fde_00000000000000000000000000000001",
+            "participants": [
+              "fde_00000000000000000000000000000001"
+            ],
+            "task": {
+              "accountable": "fde_00000000000000000000000000000001",
+              "needs": "fde_00000000000000000000000000000002",
+              "stage": "ready",
+              "stage_at": "2026-11-11T09:00:00.656Z",
+              "waits_for": [
+                "00000000-0000-7000-8000-000000000052"
+              ]
+            },
+            "title": "Verify client",
+            "visibility": "channel"
+          }
+        }
+      ],
+      "next": "dGFza3MuMy4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDA1MQ",
+      "people": [
+        {
+          "id": "fde_00000000000000000000000000000001",
+          "name": "Ada Lovelace"
+        },
+        {
+          "id": "fde_00000000000000000000000000000002",
+          "name": "Bob"
+        },
+        {
+          "id": "fde_00000000000000000000000000000003",
+          "name": "Carol"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "18"
+    },
+    "status": 200
+  }
+}

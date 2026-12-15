@@ -81,7 +81,7 @@ final class TaskEndpoints {
   ApiResponse tasks(String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
     MessagingRequest.rejectUnknownQuery(query, TASKS_QUERY);
-    return TaskViews.board(
+    return TaskViews.tasks(
         taskBoard.tasks(
             personId,
             MessagingRequest.before(query),

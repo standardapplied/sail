@@ -63,8 +63,9 @@ class ChannelStoreTest {
 
   @Test
   void meReturnsPersonServerIdJoinedChannelsAndStreamPosition() {
+    var start = ChannelStoreTest.position(db);
     var empty = channels.me(ada);
-    assertEquals(0L, empty.seq());
+    assertEquals(start, empty.seq());
     assertEquals(new ChannelStore.Person(ada, "Ada Lovelace", "ada"), empty.value().person());
     assertEquals(new DatabaseCatalog(db).id(), empty.value().serverId());
     assertEquals(List.of(), empty.value().channels());
@@ -78,7 +79,7 @@ class ChannelStoreTest {
     var ops = channels.createChannel(ada, "cl-ops", "ops").value();
     var app = channels.createChannel(ada, "cl-app", "app").value();
     var after = channels.me(ada);
-    assertEquals(2L, after.seq());
+    assertEquals(start + 2L, after.seq());
     assertEquals(List.of(app, ops), after.value().channels());
   }
 
@@ -97,6 +98,7 @@ class ChannelStoreTest {
 
   @Test
   void createChannelIsIdempotentOnCreatorAndClientIdAndRefusesConflicts() {
+    var before = eventCount();
     var createdResult = channels.createChannel(ada, "cid-1", "app");
     assertTrue(createdResult.created());
     var created = createdResult.value();
@@ -107,7 +109,7 @@ class ChannelStoreTest {
     var replayed = channels.createChannel(ada, "cid-1", "app");
     assertFalse(replayed.created());
     assertEquals(created, replayed.value());
-    assertEquals(1L, eventCount(), "idempotent replay writes no event");
+    assertEquals(before + 1L, eventCount(), "idempotent replay writes no event");
 
     assertEquals(
         "Client id 'cid-1' was already used for another channel.",
@@ -124,7 +126,8 @@ class ChannelStoreTest {
     assertTrue(bobChannel.created());
     assertEquals("ops", bobChannel.value().name());
 
-    var events = readEvents();
+    var allEvents = readEvents();
+    var events = allEvents.subList((int) before, allEvents.size());
     assertEquals(2, events.size());
     assertEquals("channel.added", events.getFirst().get("type"));
     assertEquals(ada, events.getFirst().get("person_id"));

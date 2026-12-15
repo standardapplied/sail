@@ -412,6 +412,7 @@ class TurnWordsTest {
   @Test
   @Timeout(value = 10, unit = TimeUnit.SECONDS)
   void wordsQueuedDuringCatchUpArriveAfterReplay() {
+    var start = log.position();
     var ch = channels.createChannel(ada, "c-catchup", "catchup").value();
     var thread =
         threads
@@ -421,7 +422,7 @@ class TurnWordsTest {
     threadMessages.postMessage(
         ada, thread.id(), "m2", "second", ThreadMessages.ReplyWhen.NOW, List.of());
 
-    var conn = hub.open(log, ada, CREDENTIAL, Optional.of("0")).connection();
+    var conn = hub.open(log, ada, CREDENTIAL, Optional.of(Long.toString(start))).connection();
     var clock = new ManualClock(Instant.parse("2026-12-08T10:00:00Z"), Duration.ofMinutes(1));
     var hold = new CountDownLatch(1);
     var words =
@@ -438,7 +439,12 @@ class TurnWordsTest {
 
     var replayBatch = StreamHubTest.next(conn).orElseThrow();
     assertEquals(
-        List.of("1", "2", "3", "4", "live 4"),
+        List.of(
+            Long.toString(start + 1),
+            Long.toString(start + 2),
+            Long.toString(start + 3),
+            Long.toString(start + 4),
+            "live " + (start + 4)),
         StreamHubTest.heardIn(replayBatch),
         "the replay delivers only durable changes, and ends");
     var liveBatch = StreamHubTest.next(conn).orElseThrow();

@@ -8,6 +8,7 @@ package ai.singlr.sail.store;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.YamlUtil;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -90,6 +91,53 @@ public final class MessagingObjects {
     map.put("id", candidate.id());
     map.put("name", candidate.name());
     map.put("handle", candidate.handle());
+    return map;
+  }
+
+  public static Map<String, Object> personNameObject(TaskBoard.PersonName person) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", person.id());
+    map.put("name", person.name());
+    return map;
+  }
+
+  /** Attaches resolved {@code people: [{ id, name }]} to a {@code task.changed} event payload. */
+  public static Map<String, Object> withPeople(
+      Map<String, Object> object, List<TaskBoard.PersonName> people) {
+    object.put("people", people.stream().map(MessagingObjects::personNameObject).toList());
+    return object;
+  }
+
+  public static Map<String, Object> companyPersonObject(FdeStore.CompanyPerson person) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", person.id());
+    map.put("name", person.name());
+    map.put("handle", person.handle());
+    map.put("role", person.role());
+    map.put("passkeys", person.passkeys());
+    return map;
+  }
+
+  public static Map<String, Object> personChangedObject(
+      String id, String name, String handle, String role, boolean active) {
+    var person = new LinkedHashMap<String, Object>();
+    person.put("id", id);
+    person.put("name", name);
+    person.put("handle", handle);
+    person.put("role", role);
+    person.put("active", active);
+    var map = new LinkedHashMap<String, Object>();
+    map.put("person", person);
+    return map;
+  }
+
+  public static Map<String, Object> companyAgentObject(ChannelStore.CompanyAgent agent) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", agent.id());
+    map.put("name", agent.name());
+    map.put("harness", agent.harness());
+    map.put("asks_first", agent.asksFirst());
+    map.put("channels", agent.channels());
     return map;
   }
 

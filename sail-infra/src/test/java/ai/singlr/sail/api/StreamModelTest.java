@@ -300,6 +300,9 @@ class StreamModelTest {
       if (event.personId() != null) {
         assertEquals(personId, event.personId(), when + " " + label + ": targeted event mismatch");
       }
+      if (event.channelId().isEmpty()) {
+        return;
+      }
       var myChannels =
           channels.me(personId).value().channels().stream().map(ChannelStore.Channel::id).toList();
       assertTrue(

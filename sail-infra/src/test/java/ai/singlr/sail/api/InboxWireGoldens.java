@@ -35,6 +35,7 @@ final class InboxWireGoldens {
     try (var fixture =
         MessagingServerFixture.start(
             new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "member");
       var bob = fixture.addPinnedPerson(bobPin, "bob", "Bob", "member");
       var channel =

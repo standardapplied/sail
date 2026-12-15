@@ -10,6 +10,7 @@ import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.routine.RoutineSeeder;
 import ai.singlr.sail.store.ChannelCandidates;
 import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.Created;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingMentionException;
@@ -84,13 +85,17 @@ final class MessagingEndpoints {
     var body = MessagingRequest.createChannel(JsonBody.readMap(exchange));
     var created =
         channels.createChannel(personId, body.clientId(), body.name(), body.defaultAgent());
-    RoutineSeeder.seedIfAbsent(
-        stores.db(),
-        created.value().id(),
-        personId,
-        created.value().defaultAgent(),
-        stores.clock().instant());
-    return MessagingViews.channel(created);
+    var seeded =
+        RoutineSeeder.seedIfAbsent(
+            stores.db(),
+            created.value().id(),
+            personId,
+            created.value().defaultAgent(),
+            stores.clock().instant());
+    return MessagingViews.channel(
+        seeded
+            ? new Created<>(created.value(), created.created(), stores.streamLog().position())
+            : created);
   }
 
   ApiResponse updateChannel(String personId, HttpExchange exchange, Map<String, String> params)

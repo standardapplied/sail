@@ -326,6 +326,16 @@ final class MessagingServerFixture implements AutoCloseable {
     return new Caller(id, handle, token);
   }
 
+  /**
+   * Marks the one-time Chief of Staff seed as already applied so pre-existing golden cursors stay
+   * pinned.
+   */
+  void skipDefaultRoutineSeed() {
+    db.execute(
+        "INSERT OR IGNORE INTO company_seeds (seed_key, seeded_at) VALUES (?, 1)",
+        ai.singlr.sail.routine.RoutineSeeder.SEED_KEY);
+  }
+
   String machineToken(String name, String role) {
     return tokens.create(name, role).token();
   }

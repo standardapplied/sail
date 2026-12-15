@@ -63,7 +63,7 @@ class MessagingCeilingsTest {
   static final long ME_STATEMENTS = 6L;
   static final long READ_THREAD_STATEMENTS = 9L;
   static final long READ_CHANNEL_STATEMENTS = 10L;
-  static final long REMOVE_PERSON_STATEMENTS = 6L;
+  static final long REMOVE_PERSON_STATEMENTS = 7L;
   static final long TURN_WAITING_STATEMENTS = 5L;
   static final long TURN_CLAIM_STATEMENTS = 10L;
   static final long TURN_OPENED_STATEMENTS = 4L;
@@ -81,19 +81,20 @@ class MessagingCeilingsTest {
   static final long ASK_WITHDRAW_OPEN_STATEMENTS = 6L + INBOX_TOLD_STATEMENTS;
   static final long ASK_READ_STATEMENTS = 4L;
   static final long ASK_ANSWERED_STATEMENTS = 21L + INBOX_TOLD_STATEMENTS;
-  static final long TASK_PUT_ON_BOARD_STATEMENTS = 6L;
-  static final long TASK_CHANGE_STATEMENTS = 7L;
-  static final long TASK_CLAIM_STATEMENTS = 6L;
+  static final long TASK_PUT_ON_BOARD_STATEMENTS = 7L;
+  static final long TASK_CHANGE_STATEMENTS = 8L;
+  static final long TASK_CLAIM_STATEMENTS = 7L;
   static final long TASK_RENEW_STATEMENTS = 6L;
-  static final long TASK_RELEASE_STATEMENTS = 7L;
+  static final long TASK_RELEASE_STATEMENTS = 8L;
 
   /**
    * Taking a task off the board: one more read lists the done or dropped tasks that wait for it,
-   * each of which then takes two more (its thread read and its {@code task.changed}).
+   * each of which then takes three more (its thread read, its people lookup, and its {@code
+   * task.changed}).
    */
   static final long TASK_REMOVE_STATEMENTS = 8L;
 
-  static final long TASK_LAPSE_ONE_STATEMENTS = 9L;
+  static final long TASK_LAPSE_ONE_STATEMENTS = 10L;
   static final long BOARD_PAGE_STATEMENTS = 5L;
   static final long INBOX_PAGE_STATEMENTS = 5L;
   static final long INBOX_SNOOZE_STATEMENTS = 7L;

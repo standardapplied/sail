@@ -10,6 +10,7 @@ import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Objects;
@@ -65,6 +66,7 @@ public final class RoutineSeeder {
           if (slugExists) {
             return false;
           }
+          var routineId = Ids.newId().toString();
           db.execute(
               """
               INSERT INTO routines (
@@ -74,7 +76,7 @@ public final class RoutineSeeder {
                   created_by, created_at, updated_at)
               VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, NULL, ?8, ?9, ?10, ?11, ?12, NULL,
                       ?13, ?14, ?15, NULL, ?9, ?16, ?16)""",
-              Ids.newId().toString(),
+              routineId,
               SLUG,
               NAME,
               DESCRIPTION,
@@ -90,6 +92,8 @@ public final class RoutineSeeder {
               APPROVAL_POLICY.wire(),
               nextRun,
               now);
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.channel(channelId), "routine", routineId, now);
           return true;
         });
   }

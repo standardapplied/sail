@@ -79,6 +79,7 @@ class WireGoldensTest {
   @Test
   void theMessagingRoutesAnswerAsTheWireGoldensSay() throws Exception {
     try (var fixture = MessagingServerFixture.start()) {
+      fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPinnedPerson(ADA_ID, "ada", "Ada Lovelace", "member");
       var bob = fixture.addPinnedPerson(BOB_ID, "bob", "Bob", "member");
       var recorder = new Recorder(fixture, new DatabaseCatalog(fixture.db()).id());
@@ -230,6 +231,7 @@ class WireGoldensTest {
       SwitchWireGoldens.record(turnDir.resolve("switch"), recorder, ADA_ID, BOB_ID);
       ComputerWireGoldens.recordTerminals(turnDir.resolve("terminals"), recorder, ADA_ID, BOB_ID);
       recordServerChanged(recorder, ADA_ID);
+      CompanyAndFoundationsWireGoldens.record(recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -500,6 +502,8 @@ class WireGoldensTest {
           || type == StreamLog.EventType.ENVIRONMENT_CHANGED
           || type == StreamLog.EventType.SERVER_CHANGED
           || type == StreamLog.EventType.TERMINAL_SESSIONS_CHANGED
+          || type == StreamLog.EventType.PERSON_CHANGED
+          || type == StreamLog.EventType.FOUNDATIONS_CHANGED
           || type.wire().startsWith("inbox.")
           || type.wire().startsWith("runner.")) {
         continue;

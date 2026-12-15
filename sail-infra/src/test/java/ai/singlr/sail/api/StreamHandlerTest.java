@@ -157,7 +157,11 @@ class StreamHandlerTest {
       }
 
       var latestPos = fixture.stores().streamLog().position();
-      assertEquals(0, fixture.stores().streamLog().page(bob.id(), 0L, latestPos).size());
+      assertEquals(
+          List.of(StreamLog.EventType.PERSON_CHANGED, StreamLog.EventType.PERSON_CHANGED),
+          fixture.stores().streamLog().page(bob.id(), 0L, latestPos).stream()
+              .map(StreamLog.Event::type)
+              .toList());
 
       try (var resumed = fixture.openStream("/v1/stream?after=" + (latestPos - 2L), ada.token())) {
         var hello = resumed.nextFrame(WAIT);
@@ -298,7 +302,7 @@ class StreamHandlerTest {
           new StreamHandler(
               fixture.stores(), TestAuth.sessions(fixture.db()), new RateLimitGate())) {
         var deleted = handler.trim();
-        assertEquals(MessagingLimits.STREAM_TRIM_BATCH + 121, deleted);
+        assertEquals(MessagingLimits.STREAM_TRIM_BATCH + 122, deleted);
       }
       assertEquals(
           3L,
@@ -543,7 +547,7 @@ class StreamHandlerTest {
       try (var s2 = fixture.openStream("/v1/stream", hostToken)) {
         s2.live(WAIT);
         removeAsAnotherProcessWould(fixture, ada2.id());
-        fixture.addPerson("ada", "Ada Three", "admin");
+        fixture.addPinnedPerson("fde_ada_three", "ada", "Ada Three", "admin");
         clock.advance(Duration.ofSeconds(2));
         fixture.stores().hub().heartbeat();
         s2.awaitEnd(WAIT);
@@ -628,6 +632,18 @@ class StreamHandlerTest {
                   "left",
                   true),
               left.json().get("object"));
+          var personLeft = stream.nextFrame(WAIT);
+          assertEquals("person.changed", personLeft.json().get("type"));
+          assertEquals(
+              Map.of(
+                  "person",
+                  Map.of(
+                      "id", bob.id(),
+                      "name", "Bob",
+                      "handle", "bob",
+                      "role", "member",
+                      "active", false)),
+              personLeft.json().get("object"));
           for (var i = 0; i < 20; i++) {
             assertEquals("message.added", stream.nextFrame(WAIT).json().get("type"));
           }
@@ -715,6 +731,7 @@ class StreamHandlerTest {
     try (var fixture = MessagingServerFixture.start()) {
       var ada = fixture.addPerson("ada", "Ada", "member");
       var bob = fixture.addPerson("bob", "Bob", "member");
+      var startAfterPeople = fixture.stores().streamLog().position();
       var adaCh = fixture.stores().channels().createChannel(ada.id(), "c-ada", "ada-ch").value();
       var at = DateTimeUtils.now();
       fixture
@@ -738,7 +755,9 @@ class StreamHandlerTest {
         socket.setSoTimeout((int) WAIT.toMillis());
         socket.connect(new InetSocketAddress("127.0.0.1", fixture.port()), 5_000);
         var request =
-            "GET /v1/stream?after=0 HTTP/1.1\r\n"
+            "GET /v1/stream?after="
+                + startAfterPeople
+                + " HTTP/1.1\r\n"
                 + "Host: 127.0.0.1\r\n"
                 + "Connection: close\r\n"
                 + "Authorization: Bearer "

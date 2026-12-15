@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/people"
+  },
+  "response": {
+    "body": {
+      "people": [
+        {
+          "handle": "ada",
+          "id": "fde_00000000000000000000000000000001",
+          "name": "Ada Lovelace",
+          "passkeys": 2,
+          "role": "admin"
+        },
+        {
+          "handle": "bob",
+          "id": "fde_00000000000000000000000000000002",
+          "name": "Bob",
+          "passkeys": 1,
+          "role": "member"
+        },
+        {
+          "handle": "carol",
+          "id": "fde_00000000000000000000000000000003",
+          "name": "Carol",
+          "passkeys": 0,
+          "role": "viewer"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "0"
+    },
+    "status": 200
+  }
+}

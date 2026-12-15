@@ -16,7 +16,10 @@ import ai.singlr.sail.ssh.SshPublicKey;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -62,6 +65,16 @@ public final class FdeStore {
     }
   }
 
+  /** Active person summary for {@code GET /v1/people}, with registered passkey count. */
+  public record CompanyPerson(String id, String name, String handle, String role, long passkeys) {}
+
+  static final String ACTIVE_PEOPLE_SQL =
+      "SELECT id, handle, COALESCE(NULLIF(TRIM(display_name), ''), handle), role"
+          + " FROM fdes WHERE status = 'active'";
+
+  static final String PASSKEY_COUNTS_SQL =
+      "SELECT fde_id, COUNT(*) FROM webauthn_credentials GROUP BY fde_id";
+
   /** Creates an FDE with the default {@code member} role. */
   public Fde add(String handle, String displayName, String email) {
     return add(handle, displayName, email, DEFAULT_ROLE);
@@ -79,16 +92,20 @@ public final class FdeStore {
     }
     var fde =
         new Fde(generateId(), handle, displayName, email, role, "active", DateTimeUtils.now());
-    db.execute(
-        "INSERT INTO fdes (id, handle, display_name, email, role, status, created_at)"
-            + " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        fde.id(),
-        fde.handle(),
-        fde.displayName(),
-        fde.email(),
-        fde.role(),
-        fde.status(),
-        fde.createdAt());
+    db.transaction(
+        () -> {
+          db.execute(
+              "INSERT INTO fdes (id, handle, display_name, email, role, status, created_at)"
+                  + " VALUES (?, ?, ?, ?, ?, ?, ?)",
+              fde.id(),
+              fde.handle(),
+              fde.displayName(),
+              fde.email(),
+              fde.role(),
+              fde.status(),
+              fde.createdAt());
+          announcePersonChanged(fde, true);
+        });
     return fde;
   }
 
@@ -121,6 +138,8 @@ public final class FdeStore {
     }
     db.transaction(
         () -> {
+          var before = byHandle(handle).orElse(null);
+          var effectiveCreatedAt = createdAt == null ? DateTimeUtils.now() : createdAt;
           var id =
               db.queryOne(
                       "INSERT INTO fdes"
@@ -137,11 +156,19 @@ public final class FdeStore {
                       email,
                       role,
                       status,
-                      createdAt == null ? DateTimeUtils.now() : createdAt,
+                      effectiveCreatedAt,
                       mainId)
                   .orElseThrow();
           if (DISABLED.equals(status)) {
             StreamLog.personEnded(db, id);
+          }
+          if (before == null
+              || !Objects.equals(before.displayName(), displayName)
+              || !Objects.equals(before.role(), role)
+              || !Objects.equals(before.status(), status)) {
+            announcePersonChanged(
+                new Fde(id, handle, displayName, email, role, status, effectiveCreatedAt),
+                "active".equals(status));
           }
         });
   }
@@ -182,33 +209,43 @@ public final class FdeStore {
    * made on a node stays local and is overwritten by the next sync (the CLI guards against that).
    */
   public Optional<Fde> update(String handle, String displayName, String email, String role) {
-    var existing = byHandle(handle).orElse(null);
-    if (existing == null) {
-      return Optional.empty();
-    }
     if (role != null && !ROLES.contains(role)) {
       throw new IllegalArgumentException(
           "Invalid role: " + role + ". Must be one of " + ROLES + ".");
     }
-    if (ADMIN.equals(role) && !scopeOf(handle).unrestricted()) {
-      throw scopedAdmin(handle);
-    }
-    var updated =
-        new Fde(
-            existing.id(),
-            existing.handle(),
-            displayName != null ? displayName : existing.displayName(),
-            email != null ? email : existing.email(),
-            role != null ? role : existing.role(),
-            existing.status(),
-            existing.createdAt());
-    db.execute(
-        "UPDATE fdes SET display_name = ?, email = ?, role = ? WHERE handle = ?",
-        updated.displayName(),
-        updated.email(),
-        updated.role(),
-        handle);
-    return Optional.of(updated);
+    return db.transaction(
+        () -> {
+          var existing = byHandle(handle).orElse(null);
+          if (existing == null) {
+            return Optional.empty();
+          }
+          if (ADMIN.equals(role) && !scopeOf(handle).unrestricted()) {
+            throw scopedAdmin(handle);
+          }
+          var updated =
+              new Fde(
+                  existing.id(),
+                  existing.handle(),
+                  displayName != null ? displayName : existing.displayName(),
+                  email != null ? email : existing.email(),
+                  role != null ? role : existing.role(),
+                  existing.status(),
+                  existing.createdAt());
+          db.execute(
+              "UPDATE fdes SET display_name = ?, email = ?, role = ? WHERE handle = ?",
+              updated.displayName(),
+              updated.email(),
+              updated.role(),
+              handle);
+          if (db.changes() == 0) {
+            return Optional.empty();
+          }
+          if (!Objects.equals(updated.displayName(), existing.displayName())
+              || !Objects.equals(updated.role(), existing.role())) {
+            announcePersonChanged(updated, updated.active());
+          }
+          return Optional.of(updated);
+        });
   }
 
   /**
@@ -348,6 +385,42 @@ public final class FdeStore {
   }
 
   /**
+   * Lists every active person on the box with their registered passkey count (computed in one
+   * batched {@code GROUP BY fde_id} query), ordered by {@code LOWER(name) ASC, name ASC, id ASC},
+   * at the snapshot's stream position.
+   */
+  public Positioned<List<CompanyPerson>> listActivePeople(StreamLog streamLog) {
+    Objects.requireNonNull(streamLog, "streamLog");
+    return db.read(
+        () -> {
+          var position = streamLog.position();
+          var passkeyCounts = new HashMap<String, Long>();
+          for (var entry :
+              db.query(PASSKEY_COUNTS_SQL, row -> Map.entry(row.text(0), row.integer(1)))) {
+            passkeyCounts.put(entry.getKey(), entry.getValue());
+          }
+          var people =
+              new ArrayList<>(
+                  db.query(
+                      ACTIVE_PEOPLE_SQL,
+                      row -> {
+                        var id = row.text(0);
+                        return new CompanyPerson(
+                            id,
+                            row.text(2),
+                            row.text(1),
+                            row.text(3),
+                            passkeyCounts.getOrDefault(id, 0L));
+                      }));
+          people.sort(
+              Comparator.comparing((CompanyPerson p) -> p.name().toLowerCase(Locale.ROOT))
+                  .thenComparing(CompanyPerson::name)
+                  .thenComparing(CompanyPerson::id));
+          return new Positioned<>(List.copyOf(people), position);
+        });
+  }
+
+  /**
    * The roster as the FDE {@code reader}, seeing {@code scope}, may read it. An unrestricted reader
    * reads all of it. A scoped one reads the FDEs who can touch a project it holds — everyone whose
    * own scope admits one of its projects — without their emails, and its own row whole: enough to
@@ -409,6 +482,10 @@ public final class FdeStore {
                               + " WHERE id = ?",
                           id);
                       StreamLog.personEnded(db, id);
+                      announcePersonChanged(
+                          new Fde(
+                              id, fde.handle(), null, null, fde.role(), DISABLED, fde.createdAt()),
+                          false);
                     });
           }
           return List.copyOf(withdrawn);
@@ -479,13 +556,29 @@ public final class FdeStore {
           for (var tries = 0; tries < ASIDE_TRIES; tries++) {
             var moved = stem + ".local-" + suffixes.get();
             if (byHandle(moved).isEmpty()) {
+              var existing = byHandle(handle).orElse(null);
               db.query(
                       "UPDATE fdes SET handle = ?, status = 'disabled'"
                           + " WHERE handle = ? AND main_id IS NULL RETURNING id",
                       row -> row.text(0),
                       moved,
                       handle)
-                  .forEach(id -> StreamLog.personEnded(db, id));
+                  .forEach(
+                      id -> {
+                        StreamLog.personEnded(db, id);
+                        if (existing != null) {
+                          announcePersonChanged(
+                              new Fde(
+                                  id,
+                                  moved,
+                                  existing.displayName(),
+                                  existing.email(),
+                                  existing.role(),
+                                  DISABLED,
+                                  existing.createdAt()),
+                              false);
+                        }
+                      });
               return moved;
             }
           }
@@ -511,20 +604,26 @@ public final class FdeStore {
         () -> {
           var unlisted =
               db
-                  .query(
-                      "SELECT handle FROM fdes WHERE status = 'active' AND main_id IS NULL",
-                      row -> row.text(0))
+                  .query(SELECT + " WHERE status = 'active' AND main_id IS NULL", FdeStore::map)
                   .stream()
-                  .filter(handle -> !listed.contains(handle) && !handle.equals(own))
+                  .filter(fde -> !listed.contains(fde.handle()) && !fde.handle().equals(own))
                   .toList();
           unlisted.forEach(
-              handle ->
-                  db.query(
-                          "UPDATE fdes SET status = 'disabled' WHERE handle = ? RETURNING id",
-                          row -> row.text(0),
-                          handle)
-                      .forEach(id -> StreamLog.personEnded(db, id)));
-          return unlisted;
+              fde -> {
+                db.execute("UPDATE fdes SET status = 'disabled' WHERE id = ?", fde.id());
+                StreamLog.personEnded(db, fde.id());
+                announcePersonChanged(
+                    new Fde(
+                        fde.id(),
+                        fde.handle(),
+                        fde.displayName(),
+                        fde.email(),
+                        fde.role(),
+                        DISABLED,
+                        fde.createdAt()),
+                    false);
+              });
+          return unlisted.stream().map(Fde::handle).toList();
         });
   }
 
@@ -588,7 +687,18 @@ public final class FdeStore {
     ChannelStore.announceLeavingEveryChannel(db, fde.id());
     db.execute("DELETE FROM api_tokens WHERE fde_id = ?", fde.id());
     db.execute("DELETE FROM fdes WHERE id = ?", fde.id());
+    announcePersonChanged(fde, false);
     db.afterCommit(() -> forgetLogins(fde.id()));
+  }
+
+  private void announcePersonChanged(Fde fde, boolean active) {
+    var name = Strings.isBlank(fde.displayName()) ? fde.handle() : fde.displayName();
+    new StreamLog(db, db.streamListener())
+        .append(
+            StreamLog.Audience.company(),
+            StreamLog.EventType.PERSON_CHANGED,
+            MessagingObjects.personChangedObject(fde.id(), name, fde.handle(), fde.role(), active),
+            DateTimeUtils.now());
   }
 
   /**

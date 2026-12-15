@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/tasks?before=dGFza3MuMy4xNzk0Mzg3NjAwNjU2LjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDA1MQ&limit=2"
+  },
+  "response": {
+    "body": {
+      "cards": [
+        {
+          "blocked_by": [],
+          "thread": {
+            "activity": 9,
+            "channel_id": "00000000-0000-7000-8000-000000000050",
+            "client_id": "th-cross-1",
+            "computer": {
+              "kind": "none",
+              "state": "none"
+            },
+            "created_at": "2026-11-11T09:00:00.656Z",
+            "direct": "owner",
+            "id": "00000000-0000-7000-8000-000000000052",
+            "last": {
+              "at": "2026-11-11T09:00:00.656Z",
+              "author": "fde_00000000000000000000000000000001",
+              "seq": 1,
+              "text": "Implement cross-channel tasks."
+            },
+            "last_read_seq": 1,
+            "owner": "fde_00000000000000000000000000000001",
+            "participants": [
+              "fde_00000000000000000000000000000001"
+            ],
+            "task": {
+              "accountable": "fde_00000000000000000000000000000001",
+              "claimant": "fde_00000000000000000000000000000002",
+              "claimed_at": "2026-11-11T09:00:00.656Z",
+              "limit": {
+                "seconds": 3600,
+                "usd": 5.0
+              },
+              "needs": "nobody",
+              "stage": "in_progress",
+              "stage_at": "2026-11-11T09:00:00.656Z",
+              "waits_for": []
+            },
+            "title": "Ship API",
+            "visibility": "channel"
+          }
+        }
+      ],
+      "people": [
+        {
+          "id": "fde_00000000000000000000000000000001",
+          "name": "Ada Lovelace"
+        },
+        {
+          "id": "fde_00000000000000000000000000000002",
+          "name": "Bob"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "18"
+    },
+    "status": 200
+  }
+}

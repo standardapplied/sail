@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/skills"
+  },
+  "response": {
+    "body": {
+      "schema_version": 1,
+      "skills": []
+    },
+    "status": 200
+  }
+}

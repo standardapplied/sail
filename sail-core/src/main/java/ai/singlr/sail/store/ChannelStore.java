@@ -53,6 +53,9 @@ public final class ChannelStore {
   public record Member(
       String channelId, MemberKind kind, String id, String name, String handle, boolean left) {}
 
+  public record CompanyAgent(
+      String id, String name, String harness, boolean asksFirst, List<String> channels) {}
+
   public record Me(
       Person person,
       String serverId,
@@ -632,6 +635,20 @@ public final class ChannelStore {
           db.execute(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, thread.channelId(), personId, eventSeq);
           InboxItems.read(db, streamLog, personId, threadId, seq, now);
           return new Positioned<>(read, streamLog.position());
+        });
+  }
+
+  /**
+   * Lists every agent harness offered across the active channels {@code personId} is an active
+   * member of, ordered by harness id, with the stream position at the read snapshot.
+   */
+  public Positioned<List<CompanyAgent>> companyAgents(String personId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    return db.read(
+        () -> {
+          var position = streamLog.position();
+          return new Positioned<>(
+              ChannelAgents.offeredAcrossVisibleChannels(db, personId), position);
         });
   }
 

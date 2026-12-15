@@ -53,7 +53,9 @@ class MessagingRouterTest {
   void mountServesMePreferencesAndUnknownPathsWithoutBreakingApiRouter() throws Exception {
     var me = fixture.send("GET", "/v1/me", ada.token(), null);
     assertEquals(200, me.statusCode());
-    assertEquals(Optional.of("0"), me.headers().firstValue(MessagingViews.SEQ_HEADER));
+    assertEquals(
+        Optional.of(Long.toString(fixture.stores().streamLog().position())),
+        me.headers().firstValue(MessagingViews.SEQ_HEADER));
     var meBody = YamlUtil.parseMap(me.body());
     assertEquals(1, meBody.get("schema_version"));
     assertEquals(Map.of("id", ada.id(), "name", "Ada Lovelace"), meBody.get("person"));
@@ -92,6 +94,7 @@ class MessagingRouterTest {
 
   @Test
   void happyPathsReplaysConflictsAndSeqHeadersWorkEndToEnd() throws Exception {
+    var start = fixture.stores().streamLog().position();
     var createdCh =
         fixture.send("POST", "/v1/channels", ada.token(), Map.of("client_id", "c1", "name", "app"));
     assertEquals(201, createdCh.statusCode());
@@ -130,7 +133,7 @@ class MessagingRouterTest {
     var members1 = fixture.send("GET", "/v1/channels/" + channelId + "/members", ada.token(), null);
     var members2 = fixture.send("GET", "/v1/channels/" + channelId + "/members", ada.token(), null);
     assertEquals(200, members1.statusCode());
-    assertEquals("3", seq(members1));
+    assertEquals(Long.toString(start + 4L), seq(members1));
     assertEquals(seq(members1), seq(members2), "GET never advances Seq");
 
     var t1 =
@@ -142,7 +145,7 @@ class MessagingRouterTest {
     assertEquals(201, t1.statusCode());
     var t1Body = YamlUtil.parseMap(t1.body());
     var t1Id = t1Body.get("id").toString();
-    assertEquals(5, t1Body.get("activity"));
+    assertEquals((int) (start + 6L), t1Body.get("activity"));
     assertEquals(Map.of("id", channelId, "unread", false), t1Body.get("channel"));
 
     var t1Replay =
@@ -251,19 +254,19 @@ class MessagingRouterTest {
 
     var getThreadBob = fixture.send("GET", "/v1/threads/" + t1Id, bob.token(), null);
     assertEquals(200, getThreadBob.statusCode());
-    assertEquals("11", seq(getThreadBob));
+    assertEquals(Long.toString(start + 12L), seq(getThreadBob));
     var getThreadBobBody = YamlUtil.parseMap(getThreadBob.body());
     assertEquals(1, getThreadBobBody.get("schema_version"));
     assertEquals(t1Id, getThreadBobBody.get("id"));
     assertEquals(1, getThreadBobBody.get("last_read_seq"));
-    assertEquals(8, getThreadBobBody.get("activity"));
+    assertEquals((int) (start + 9L), getThreadBobBody.get("activity"));
 
     var getThreadAda = fixture.send("GET", "/v1/threads/" + t1Id, ada.token(), null);
     assertEquals(200, getThreadAda.statusCode());
-    assertEquals("11", seq(getThreadAda));
+    assertEquals(Long.toString(start + 12L), seq(getThreadAda));
     var getThreadAdaBody = YamlUtil.parseMap(getThreadAda.body());
     assertEquals(2, getThreadAdaBody.get("last_read_seq"));
-    assertEquals(8, getThreadAdaBody.get("activity"));
+    assertEquals((int) (start + 9L), getThreadAdaBody.get("activity"));
 
     var postThread = fixture.send("POST", "/v1/threads/" + t1Id, ada.token(), Map.of());
     assertEquals(405, postThread.statusCode());
@@ -277,11 +280,11 @@ class MessagingRouterTest {
         fixture.send("POST", "/v1/channels/" + channelId + ":read", bob.token(), upToNow());
     assertEquals(200, readChannel.statusCode());
     assertEquals(false, YamlUtil.parseMap(readChannel.body()).get("unread"));
-    assertEquals(11, YamlUtil.parseMap(readChannel.body()).get("read_up_to"));
+    assertEquals((int) (start + 12L), YamlUtil.parseMap(readChannel.body()).get("read_up_to"));
 
     var meAfter = fixture.send("GET", "/v1/me", bob.token(), null);
     assertEquals(200, meAfter.statusCode());
-    assertEquals("12", seq(meAfter));
+    assertEquals(Long.toString(start + 13L), seq(meAfter));
 
     var rmBob =
         fixture.send(
@@ -993,6 +996,8 @@ class MessagingRouterTest {
     assertEquals(200, deleteLogo.statusCode());
     assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(deleteLogo));
     asked.add("DELETE /v1/server/logo");
+    positioned(asked, "GET", "/v1/people", "/v1/people", ada, null);
+    positioned(asked, "GET", "/v1/company/agents", "/v1/company/agents", ada, null);
     positioned(asked, "GET", "/v1/tasks", "/v1/tasks", ada, null);
     positioned(asked, "GET", "/v1/running", "/v1/running", ada, null);
     positioned(asked, "GET", "/v1/terminals", "/v1/terminals", ada, null);

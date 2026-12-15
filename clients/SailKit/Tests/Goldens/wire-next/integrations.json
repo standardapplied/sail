@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/integrations"
+  },
+  "response": {
+    "body": {
+      "integrations": [
+        {
+          "auto_attach": false,
+          "created_at": "2026-11-11T09:00:00.656Z",
+          "created_by": "ada",
+          "enabled": true,
+          "id": "00000000-0000-7000-8000-000000000058",
+          "kind": "mcp_stdio",
+          "name": "GitHub MCP",
+          "secret_keys": [
+            "GITHUB_TOKEN"
+          ],
+          "slug": "github",
+          "tool_policies": {
+            "create_issue": "ask_inbox",
+            "list_issues": "auto"
+          },
+          "transport": {
+            "args": [
+              "-y",
+              "@modelcontextprotocol/server-github"
+            ],
+            "command": "npx"
+          },
+          "updated_at": "2026-11-11T09:00:00.656Z",
+          "updated_by": "ada"
+        }
+      ],
+      "schema_version": 1
+    },
+    "status": 200
+  }
+}

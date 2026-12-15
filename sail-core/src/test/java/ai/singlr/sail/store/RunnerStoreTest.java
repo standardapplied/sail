@@ -83,6 +83,7 @@ class RunnerStoreTest {
 
   @Test
   void visibilityAndStreamReplayKeepPersonalMacStrictlyPrivateEvenFromAdmins() {
+    var start = log.position();
     var cloud =
         runners.enroll("hetzner-zfs-1", RunnerStore.Kind.CLOUD_INCUS, null, 16, admin).value();
     var adaMac = runners.enroll("ada-mac", RunnerStore.Kind.PERSONAL_MAC, ada, 2, ada).value();
@@ -100,9 +101,9 @@ class RunnerStoreTest {
         "admin sees cloud runners only, never another person's personal_mac");
 
     var upTo = log.position();
-    var adaEvents = log.page(ada, 0, upTo);
-    var bobEvents = log.page(bob, 0, upTo);
-    var adminEvents = log.page(admin, 0, upTo);
+    var adaEvents = log.page(ada, start, upTo);
+    var bobEvents = log.page(bob, start, upTo);
+    var adminEvents = log.page(admin, start, upTo);
 
     assertEquals(2, adaEvents.size());
     assertTrue(adaEvents.stream().anyMatch(e -> e.payload().contains(cloud.runner().id())));

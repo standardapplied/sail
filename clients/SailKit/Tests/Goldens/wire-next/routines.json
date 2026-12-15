@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/routines"
+  },
+  "response": {
+    "body": {
+      "routines": [
+        {
+          "agent": "claude-code",
+          "approval_policy": "ask_outbound",
+          "budget_cents": 500,
+          "channel_id": "00000000-0000-7000-8000-000000000053",
+          "created_at": "2026-11-11T09:00:00.656Z",
+          "created_by": "fde_00000000000000000000000000000001",
+          "description": "Weekday morning operational briefing covering open tasks, pending approvals, and active threads.",
+          "enabled": true,
+          "has_webhook_secret": false,
+          "id": "00000000-0000-7000-8000-000000000055",
+          "name": "Chief of Staff",
+          "next_run_at": "2026-11-12T08:00:00.000Z",
+          "owner_id": "fde_00000000000000000000000000000001",
+          "prompt": "Review open tasks, pending approvals, and recent channel activity. Post a concise morning briefing highlighting blockers, priorities, and recommended next steps.",
+          "schedule_cron": "0 8 * * 1-5",
+          "slug": "chief-of-staff",
+          "thread_mode": "new_thread",
+          "timezone": "UTC",
+          "trigger_kind": "schedule",
+          "updated_at": "2026-11-11T09:00:00.656Z"
+        },
+        {
+          "agent": "claude-code",
+          "approval_policy": "ask_outbound",
+          "budget_cents": 500,
+          "channel_id": "00000000-0000-7000-8000-000000000053",
+          "created_at": "2026-11-11T09:00:00.656Z",
+          "created_by": "fde_00000000000000000000000000000001",
+          "description": "Summarize overnight errors.",
+          "enabled": true,
+          "has_webhook_secret": false,
+          "id": "00000000-0000-7000-8000-000000000056",
+          "name": "Morning Triage",
+          "next_run_at": "2026-11-12T09:00:00.000Z",
+          "owner_id": "fde_00000000000000000000000000000001",
+          "prompt": "Review overnight error logs and summarize top regressions.",
+          "schedule_cron": "0 9 * * 1-5",
+          "slug": "morning-triage",
+          "thread_mode": "new_thread",
+          "timezone": "UTC",
+          "trigger_kind": "schedule",
+          "updated_at": "2026-11-11T09:00:00.656Z"
+        }
+      ],
+      "schema_version": 1
+    },
+    "status": 200
+  }
+}

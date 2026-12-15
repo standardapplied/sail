@@ -8,6 +8,12 @@
         "usd": 5.0
       },
       "needs": "nobody",
+      "people": [
+        {
+          "id": "fde_00000000000000000000000000000001",
+          "name": "Ada Lovelace"
+        }
+      ],
       "stage": "ready",
       "stage_at": "2026-11-11T09:00:00.656Z",
       "waits_for": []

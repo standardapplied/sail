@@ -5,10 +5,14 @@
 
 package ai.singlr.sail.store;
 
+import ai.singlr.sail.config.ProjectDefinitionJson;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.Harnesses;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 
 /**
@@ -27,6 +31,18 @@ final class ChannelAgents {
           + "(SELECT project FROM channel_environments WHERE channel_id = ?1), "
           + "(SELECT project FROM default_template WHERE id = 1)) AS project"
           + ") WHERE project IS NOT NULL";
+
+  static final String VISIBLE_CHANNEL_PROJECTS_SQL =
+      """
+      SELECT m.channel_id, p.name, p.definition
+      FROM channel_members m
+      LEFT JOIN channel_environments e ON e.channel_id = m.channel_id
+      LEFT JOIN default_template dt ON dt.id = 1 AND e.channel_id IS NULL
+      JOIN projects p ON p.name = COALESCE(e.project, dt.project)
+      WHERE m.member_id = ?1 AND m.left_at IS NULL
+      ORDER BY m.channel_id ASC""";
+
+  private record ChannelProject(String channelId, String project, String definition) {}
 
   private ChannelAgents() {}
 
@@ -112,6 +128,49 @@ final class ChannelAgents {
             row -> row.integer(0),
             channelId)
         .isPresent();
+  }
+
+  /**
+   * Every chat-capable harness offered across the active channels {@code personId} is a member of,
+   * ordered by harness id, each listing the visible active channel ids that offer it.
+   */
+  static List<ChannelStore.CompanyAgent> offeredAcrossVisibleChannels(Sqlite db, String personId) {
+    var rows =
+        db.query(
+            VISIBLE_CHANNEL_PROJECTS_SQL,
+            row -> new ChannelProject(row.text(0), row.text(1), row.text(2)),
+            personId);
+    var parsedByProject = new HashMap<String, List<String>>();
+    var channelsByHarness = new TreeMap<String, List<String>>();
+    for (var row : rows) {
+      var harnesses =
+          parsedByProject.computeIfAbsent(row.project(), ignored -> safeOffered(row.definition()));
+      for (var harness : harnesses) {
+        channelsByHarness
+            .computeIfAbsent(harness, ignored -> new ArrayList<>())
+            .add(row.channelId());
+      }
+    }
+    return channelsByHarness.entrySet().stream()
+        .map(
+            entry -> {
+              var harness = entry.getKey();
+              return new ChannelStore.CompanyAgent(
+                  harness,
+                  Harnesses.displayName(harness),
+                  harness,
+                  asksFirst(harness),
+                  List.copyOf(entry.getValue()));
+            })
+        .toList();
+  }
+
+  private static List<String> safeOffered(String document) {
+    try {
+      return EnvironmentObjects.offeredBy(ProjectDefinitionJson.read(document));
+    } catch (IllegalArgumentException broken) {
+      return List.of();
+    }
   }
 
   private static List<String> offeredForProject(Sqlite db, String project) {

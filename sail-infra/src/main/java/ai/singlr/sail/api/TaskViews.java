@@ -47,6 +47,15 @@ final class TaskViews {
     return MessagingViews.positioned(body, positioned.seq());
   }
 
+  static ApiResponse tasks(Positioned<TaskBoard.BoardPage> positioned) {
+    var page = positioned.value();
+    var body = new LinkedHashMap<String, Object>();
+    body.put("cards", page.cards().stream().map(TaskViews::card).toList());
+    body.put("people", page.people().stream().map(MessagingObjects::personNameObject).toList());
+    page.nextToken().ifPresent(next -> body.put("next", next));
+    return MessagingViews.positioned(body, positioned.seq());
+  }
+
   private static Map<String, Object> card(TaskBoard.Card card) {
     var item = new LinkedHashMap<String, Object>();
     item.put("thread", MessagingObjects.threadObject(card.thread(), true));

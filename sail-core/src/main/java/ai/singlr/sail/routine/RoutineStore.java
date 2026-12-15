@@ -24,6 +24,7 @@ import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -195,11 +196,19 @@ public final class RoutineStore {
                   nextRunAt,
                   personId,
                   now);
-              return db.queryOne(
-                      "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
-                      RoutineSupport::mapRoutine,
-                      id)
-                  .orElseThrow();
+              var inserted =
+                  db.queryOne(
+                          "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                          RoutineSupport::mapRoutine,
+                          id)
+                      .orElseThrow();
+              StreamLog.foundationChanged(
+                  db,
+                  StreamLog.Audience.channel(inserted.channelId()),
+                  "routine",
+                  inserted.id(),
+                  now);
+              return inserted;
             });
     return new CreatedRoutine(created, rawSecret);
   }
@@ -273,6 +282,21 @@ public final class RoutineStore {
           RoutineSupport.requireBudget(budget);
           var policy =
               spec.approvalPolicy() != null ? spec.approvalPolicy() : current.approvalPolicy();
+          if (Objects.equals(name, current.name())
+              && Objects.equals(description, current.description())
+              && enabled == current.enabled()
+              && triggerKind == current.triggerKind()
+              && Objects.equals(scheduleCron, current.scheduleCron())
+              && Objects.equals(timezone.getId(), current.timezone())
+              && Objects.equals(channelId, current.channelId())
+              && Objects.equals(ownerId, current.ownerId())
+              && Objects.equals(agent, current.agent())
+              && Objects.equals(prompt, current.prompt())
+              && threadMode == current.threadMode()
+              && budget == current.budgetCents()
+              && policy == current.approvalPolicy()) {
+            return current;
+          }
           var nextRunAt =
               RoutineSupport.computeNextRun(enabled, triggerKind, scheduleCron, timezone, now);
 
@@ -300,11 +324,19 @@ public final class RoutineStore {
               policy.wire(),
               nextRunAt,
               now);
-          return db.queryOne(
-                  "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
-                  RoutineSupport::mapRoutine,
-                  current.id())
-              .orElseThrow();
+          var updated =
+              db.queryOne(
+                      "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                      RoutineSupport::mapRoutine,
+                      current.id())
+                  .orElseThrow();
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.channel(channelId), "routine", updated.id(), now);
+          if (!channelId.equals(current.channelId())) {
+            StreamLog.foundationChanged(
+                db, StreamLog.Audience.channel(current.channelId()), "routine", updated.id(), now);
+          }
+          return updated;
         });
   }
 
@@ -318,6 +350,12 @@ public final class RoutineStore {
               findVisibleInTx(personId, idOrSlug).orElseThrow(MessagingNotFoundException::routine);
           RoutineSupport.requireOwnerOrAdmin(personId, current.ownerId(), isAdmin);
           db.execute("DELETE FROM routines WHERE id = ?1", current.id());
+          StreamLog.foundationChanged(
+              db,
+              StreamLog.Audience.channel(current.channelId()),
+              "routine",
+              current.id(),
+              clock.instant());
         });
   }
 

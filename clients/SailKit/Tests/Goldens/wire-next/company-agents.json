@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/company/agents"
+  },
+  "response": {
+    "body": {
+      "agents": [
+        {
+          "asks_first": true,
+          "channels": [
+            "00000000-0000-7000-8000-000000000053",
+            "00000000-0000-7000-8000-000000000054"
+          ],
+          "harness": "claude-code",
+          "id": "claude-code",
+          "name": "Claude Code"
+        },
+        {
+          "asks_first": false,
+          "channels": [
+            "00000000-0000-7000-8000-000000000053"
+          ],
+          "harness": "codex",
+          "id": "codex",
+          "name": "Codex CLI"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "4"
+    },
+    "status": 200
+  }
+}

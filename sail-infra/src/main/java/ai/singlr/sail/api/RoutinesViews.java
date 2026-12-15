@@ -31,6 +31,7 @@ final class RoutinesViews {
           "enabled",
           "trigger_kind",
           "schedule_cron",
+          "cron_expr",
           "timezone",
           "channel_id",
           "owner_id",
@@ -47,6 +48,7 @@ final class RoutinesViews {
           "enabled",
           "trigger_kind",
           "schedule_cron",
+          "cron_expr",
           "timezone",
           "channel_id",
           "owner_id",
@@ -66,7 +68,7 @@ final class RoutinesViews {
         MessagingRequest.optionalString(body, "description"),
         optionalBoolean(body, "enabled", true),
         parseTrigger(MessagingRequest.requireString(body, "trigger_kind")),
-        MessagingRequest.optionalString(body, "schedule_cron"),
+        optionalScheduleCron(body),
         MessagingRequest.optionalString(body, "timezone"),
         MessagingRequest.requireString(body, "channel_id"),
         MessagingRequest.optionalString(body, "owner_id"),
@@ -84,7 +86,7 @@ final class RoutinesViews {
         MessagingRequest.optionalString(body, "description"),
         optionalNullableBoolean(body, "enabled"),
         parseOptionalTrigger(MessagingRequest.optionalString(body, "trigger_kind")),
-        MessagingRequest.optionalString(body, "schedule_cron"),
+        optionalScheduleCron(body),
         MessagingRequest.optionalString(body, "timezone"),
         MessagingRequest.optionalString(body, "channel_id"),
         MessagingRequest.optionalString(body, "owner_id"),
@@ -173,6 +175,16 @@ final class RoutinesViews {
     map.put("started_at", DateTimeUtils.format(run.startedAt()));
     map.put("ended_at", run.endedAt() == null ? null : DateTimeUtils.format(run.endedAt()));
     return map;
+  }
+
+  private static String optionalScheduleCron(Map<String, Object> body) {
+    var canonical = MessagingRequest.optionalString(body, "schedule_cron");
+    var alias = MessagingRequest.optionalString(body, "cron_expr");
+    if (canonical != null && alias != null && !canonical.equals(alias)) {
+      throw new IllegalArgumentException(
+          "schedule_cron and cron_expr must match when both are provided.");
+    }
+    return canonical != null ? canonical : alias;
   }
 
   private static TriggerKind parseTrigger(String raw) {

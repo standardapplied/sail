@@ -22,6 +22,7 @@ import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -112,7 +113,10 @@ public final class IntegrationStore {
               spec.autoAttach() ? 1 : 0,
               actorId,
               now);
-          return findInTx(id).orElseThrow();
+          var created = findInTx(id).orElseThrow();
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.company(), "integration", created.id(), now);
+          return created;
         });
   }
 
@@ -136,6 +140,15 @@ public final class IntegrationStore {
                   : validator.validate(kind, current.transport());
           var policies = spec.toolPolicies() != null ? spec.toolPolicies() : current.toolPolicies();
           var autoAttach = spec.autoAttach() != null ? spec.autoAttach() : current.autoAttach();
+          if (spec.secrets() == null
+              && Objects.equals(name, current.name())
+              && kind == current.kind()
+              && enabled == current.enabled()
+              && Objects.equals(transport, current.transport())
+              && Objects.equals(policies, current.toolPolicies())
+              && autoAttach == current.autoAttach()) {
+            return current;
+          }
           if (spec.secrets() != null) {
             var encrypted = secrets.encrypt(validator.validateSecrets(kind, spec.secrets()));
             db.execute(
@@ -171,7 +184,10 @@ public final class IntegrationStore {
                 actorId,
                 now);
           }
-          return findInTx(current.id()).orElseThrow();
+          var updated = findInTx(current.id()).orElseThrow();
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.company(), "integration", updated.id(), now);
+          return updated;
         });
   }
 
@@ -182,6 +198,8 @@ public final class IntegrationStore {
         () -> {
           var current = findInTx(idOrSlug).orElseThrow(MessagingNotFoundException::integration);
           db.execute("DELETE FROM integrations WHERE id = ?1", current.id());
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.company(), "integration", current.id(), clock.instant());
         });
   }
 

@@ -734,9 +734,9 @@ class StreamHubTest {
         ada, thread.id(), "m2", "after", ThreadMessages.ReplyWhen.NOW, List.of());
 
     assertEquals(
-        4L,
+        6L,
         hub.offered() - offeredBefore,
-        "member.changed and the later message are offered to ada and carol alone");
+        "member.changed, person.changed and the later message are offered to ada and carol alone");
     for (var removed : List.of(bobPhone, bobLaptop)) {
       assertFalse(removed.pending(), "what was queued for a removed person is dropped");
       assertEquals(Optional.empty(), next(removed));
@@ -744,7 +744,10 @@ class StreamHubTest {
     for (var remaining : List.of(adaConn, carolConn)) {
       var batch = next(remaining).orElseThrow();
       assertEquals(
-          List.of(StreamLog.EventType.MEMBER_CHANGED, StreamLog.EventType.MESSAGE_ADDED),
+          List.of(
+              StreamLog.EventType.MEMBER_CHANGED,
+              StreamLog.EventType.PERSON_CHANGED,
+              StreamLog.EventType.MESSAGE_ADDED),
           batch.stream().map(delivery -> delivery.event().type()).toList());
       var member = (Map<?, ?>) YamlUtil.parseMap(batch.getFirst().event().payload()).get("object");
       assertEquals(bob, member.get("id"));
@@ -823,6 +826,7 @@ class StreamHubTest {
 
   @Test
   void aReplayThatHoldsNothingForItsReaderIsOneEmptyBatchAPageAndStillEndsInTheLiveFrame() {
+    var start = log.position();
     var ch = channels.createChannel(ada, "c1", "app").value();
     var at = DateTimeUtils.now();
     db.transaction(
@@ -836,16 +840,16 @@ class StreamHubTest {
                 at);
           }
         });
-    assertEquals(MessagingLimits.STREAM_PAGE * 3L, log.position());
+    assertEquals(start + MessagingLimits.STREAM_PAGE * 3L, log.position());
 
-    var bobConn = hub.open(log, bob, CREDENTIAL, Optional.of("0")).connection();
+    var bobConn = hub.open(log, bob, CREDENTIAL, Optional.of(Long.toString(start))).connection();
     for (var page = 0; page < 2; page++) {
       assertTrue(bobConn.pending(), "replay page " + page + " is still pending");
       assertEquals(Optional.of(List.of()), next(bobConn));
     }
     assertTrue(bobConn.pending(), "the last page is still pending");
     assertEquals(
-        List.of("live " + MessagingLimits.STREAM_PAGE * 3L),
+        List.of("live " + (start + MessagingLimits.STREAM_PAGE * 3L)),
         heardIn(next(bobConn).orElseThrow()),
         "1,500 positions of a channel bob is not in: nothing to send, and the replay still ends");
     assertFalse(bobConn.pending(), "pending becomes false once the replay has ended");
@@ -871,7 +875,7 @@ class StreamHubTest {
     assertEquals(
         LongStream.rangeClosed(1L, MessagingLimits.STREAM_PAGE).boxed().toList(),
         seqsOf(firstPage));
-    assertEquals(MessagingLimits.STREAM_PAGE + 53, log.trim(Instant.parse("2100-01-01T00:00:00Z")));
+    assertEquals(MessagingLimits.STREAM_PAGE + 56, log.trim(Instant.parse("2100-01-01T00:00:00Z")));
     threadMessages.postMessage(
         ada, thread.id(), "live", "live", ThreadMessages.ReplyWhen.NOW, List.of());
 

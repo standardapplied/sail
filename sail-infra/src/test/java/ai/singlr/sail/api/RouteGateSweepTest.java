@@ -137,6 +137,8 @@ class RouteGateSweepTest {
               "GET /v1/server/logo the caller's own membership decides",
               "PUT /v1/server/logo manages people",
               "DELETE /v1/server/logo manages people",
+              "GET /v1/people the caller's own membership decides",
+              "GET /v1/company/agents the caller's own membership decides",
               "GET /v1/tasks the caller's own membership decides",
               "GET /v1/running the caller's own membership decides",
               "GET /v1/terminals the caller's own membership decides",

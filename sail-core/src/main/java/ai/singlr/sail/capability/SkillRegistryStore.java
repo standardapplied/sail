@@ -19,6 +19,7 @@ import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
 import java.nio.charset.StandardCharsets;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -100,7 +101,9 @@ public final class SkillRegistryStore {
               spec.autoAttach() ? 1 : 0,
               actorId,
               now);
-          return findInTx(id).orElseThrow();
+          var created = findInTx(id).orElseThrow();
+          StreamLog.foundationChanged(db, StreamLog.Audience.company(), "skill", created.id(), now);
+          return created;
         });
   }
 
@@ -128,6 +131,12 @@ public final class SkillRegistryStore {
           var version =
               sha256.equals(current.contentSha256()) ? current.version() : current.version() + 1;
           var autoAttach = spec.autoAttach() != null ? spec.autoAttach() : current.autoAttach();
+          if (Objects.equals(name, current.name())
+              && Objects.equals(description, current.description())
+              && Objects.equals(contentMd, current.contentMd())
+              && autoAttach == current.autoAttach()) {
+            return current;
+          }
           db.execute(
               """
               UPDATE skills
@@ -143,7 +152,9 @@ public final class SkillRegistryStore {
               autoAttach ? 1 : 0,
               actorId,
               now);
-          return findInTx(current.id()).orElseThrow();
+          var updated = findInTx(current.id()).orElseThrow();
+          StreamLog.foundationChanged(db, StreamLog.Audience.company(), "skill", updated.id(), now);
+          return updated;
         });
   }
 
@@ -154,6 +165,8 @@ public final class SkillRegistryStore {
         () -> {
           var current = findInTx(idOrSlug).orElseThrow(MessagingNotFoundException::skill);
           db.execute("DELETE FROM skills WHERE id = ?1", current.id());
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.company(), "skill", current.id(), clock.instant());
         });
   }
 

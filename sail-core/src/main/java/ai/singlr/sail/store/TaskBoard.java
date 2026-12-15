@@ -6,9 +6,15 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * A channel's board as one person reads it: every task of the channel whose thread they see but
@@ -20,10 +26,20 @@ import java.util.Optional;
  */
 public final class TaskBoard {
 
+  /** A person's id and display name (falling back to handle when blank). */
+  public record PersonName(String id, String name) {}
+
   /** A task's thread and the tasks it waits for that are not done as this page was read. */
   public record Card(ThreadStore.Thread thread, List<String> blockedBy) {}
 
-  public record BoardPage(List<Card> cards, Optional<String> nextToken) {}
+  public record BoardPage(List<Card> cards, Optional<String> nextToken, List<PersonName> people) {
+
+    public BoardPage(List<Card> cards, Optional<String> nextToken) {
+      this(cards, nextToken, List.of());
+    }
+  }
+
+  private static final int PEOPLE_CHUNK_SIZE = 500;
 
   private record Placed(Card card, long order) {
 
@@ -150,8 +166,53 @@ public final class TaskBoard {
                       before.millis(),
                       before.id(),
                       pageLimit + 1);
-          return new Positioned<>(pageOf(rows, pageLimit, PageToken.Scope.TASKS), position);
+          var boardPage = pageOf(rows, pageLimit, PageToken.Scope.TASKS);
+          var personIds = new LinkedHashSet<String>();
+          for (var card : boardPage.cards()) {
+            collectPersonIds(card.thread().task(), personIds);
+          }
+          var people = resolvePeople(db, personIds);
+          return new Positioned<>(
+              new BoardPage(boardPage.cards(), boardPage.nextToken(), people), position);
         });
+  }
+
+  static Set<String> personIdsOf(Task task) {
+    var ids = new LinkedHashSet<String>();
+    collectPersonIds(task, ids);
+    return ids;
+  }
+
+  private static void collectPersonIds(Task task, Set<String> ids) {
+    if (task == null) {
+      return;
+    }
+    ids.add(task.accountable());
+    if (task.claimant() != null) {
+      ids.add(task.claimant());
+    }
+    if (task.needs() != null) {
+      ids.add(task.needs());
+    }
+  }
+
+  static List<PersonName> resolvePeople(Sqlite db, Collection<String> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    var distinct = new ArrayList<>(new LinkedHashSet<>(ids));
+    var found = new ArrayList<PersonName>(distinct.size());
+    for (int start = 0; start < distinct.size(); start += PEOPLE_CHUNK_SIZE) {
+      var chunk = distinct.subList(start, Math.min(start + PEOPLE_CHUNK_SIZE, distinct.size()));
+      var placeholders = String.join(", ", Collections.nCopies(chunk.size(), "?"));
+      var sql =
+          "SELECT id, COALESCE(NULLIF(TRIM(display_name), ''), handle) FROM fdes WHERE id IN ("
+              + placeholders
+              + ")";
+      found.addAll(db.query(sql, row -> new PersonName(row.text(0), row.text(1)), chunk.toArray()));
+    }
+    found.sort(Comparator.comparing(PersonName::id));
+    return List.copyOf(found);
   }
 
   private static BoardPage pageOf(List<Placed> rows, int pageLimit, PageToken.Scope scope) {

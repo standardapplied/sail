@@ -30,6 +30,7 @@ final class MessagingRoutes {
       Environments environments,
       Optional<TerminalTickets> terminal) {
     var server = new ServerEndpoints(stores.db(), stores.streamLog(), stores.clock());
+    var company = new CompanyEndpoints(stores.fdes(), stores.channels(), stores.streamLog());
     var computer = new ComputerEndpoints(stores, turns, terminal);
     var task = new TaskEndpoints(stores.tasks(), stores.board());
     var inbox = new InboxEndpoints(stores.inbox());
@@ -44,6 +45,8 @@ final class MessagingRoutes {
         route(GET, "/v1/server/logo", membership, server::serverLogo),
         route(PUT, "/v1/server/logo", Gate.PEOPLE, server::putServerLogo),
         route(DELETE, "/v1/server/logo", Gate.PEOPLE, server::deleteServerLogo),
+        route(GET, "/v1/people", membership, company::people),
+        route(GET, "/v1/company/agents", membership, company::agents),
         route(GET, "/v1/tasks", membership, task::tasks),
         route(GET, "/v1/running", membership, computer::running),
         route(GET, "/v1/terminals", membership, computer::terminals),

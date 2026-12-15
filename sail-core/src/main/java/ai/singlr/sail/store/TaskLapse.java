@@ -83,8 +83,12 @@ final class TaskLapse {
             0L);
     MessageWrite.into(db, streamLog, audience, note, List.of());
     var ready = task.movedTo(Task.Stage.READY, now, null, null);
+    var people = TaskBoard.resolvePeople(db, TaskBoard.personIdsOf(ready));
     streamLog.append(
-        audience, StreamLog.EventType.TASK_CHANGED, MessagingObjects.taskObject(ready), now);
+        audience,
+        StreamLog.EventType.TASK_CHANGED,
+        MessagingObjects.withPeople(MessagingObjects.taskObject(ready), people),
+        now);
     return ready;
   }
 

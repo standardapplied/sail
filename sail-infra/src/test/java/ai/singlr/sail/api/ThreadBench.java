@@ -93,6 +93,8 @@ final class ThreadBench implements AutoCloseable {
     chat.processes.container().holdsInstance("acme-tom");
     chat.processes.container().holdsInstance("beta-dock");
     this.computers = BenchComputers.over(chat, samId, tomId);
+    chat.db.execute("DELETE FROM stream_events");
+    chat.db.execute("DELETE FROM sqlite_sequence WHERE name = 'stream_events'");
     this.hub = new StreamHub(StreamHub.Limits.DEFAULT);
     this.stores = MessagingRouter.Stores.open(chat.db, hub, chat.clock);
     this.turnStore = new TurnStore(chat.db, stores.streamLog());
