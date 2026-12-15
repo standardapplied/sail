@@ -68,7 +68,8 @@ package final class TerminalsPanelModel {
     package private(set) var rows: [LocalTerminals.Row] = []
     package private(set) var chosen: String?
 
-    @ObservationIgnored var onChoose: @MainActor (String) -> Void = { _ in }
+    /// A terminal's row chosen, and whether by the arrow keys, which leave the keys with the list.
+    @ObservationIgnored var onChoose: @MainActor (String, _ byKeys: Bool) -> Void = { _, _ in }
     @ObservationIgnored var onClose: @MainActor (String) -> Void = { _ in }
     @ObservationIgnored var onNewTerminal: @MainActor () -> Void = {}
 
@@ -209,15 +210,19 @@ private struct ChannelRows: View {
             IconButton(.plus, label: ChannelWords.newChannel, side: Look.Size.controlRow, why: panel.createsChannels ? nil : PanelWords.notReached) { panel.onNewChannel() }
                 .accessibilityIdentifier(ShellIDs.newChannel)
         }
-        ForEach(panel.rows) { row in
-            ChannelRowView(row: row.row, chosen: row.id == panel.chosen) { panel.choose(row.id) }
-                .accessibilityIdentifier(ShellIDs.channel(row.id))
+        VStack(spacing: 0) {
+            ForEach(panel.rows) { row in
+                ChannelRowView(row: row.row, chosen: row.id == panel.chosen) { panel.choose(row.id) }
+                    .accessibilityIdentifier(ShellIDs.channel(row.id))
+            }
         }
+        .listKeys(panel.rows.filter { !$0.row.pending }.map(\.id), chosen: panel.chosen) { panel.choose($0) }
     }
 }
 
-/// A channel's row: its sign and its name, in full ink and semibold while unread or chosen; at its end Not confirmed, or its
-/// agents paused; dimmed, and not to be chosen, while it is being created.
+/// A channel's row: its sign and its name, in full ink and semibold while unread or chosen, the name before anything at its end:
+/// Not confirmed, or its agents paused as the paused glyph, its words on hover and to VoiceOver; dimmed, and not to be chosen,
+/// while it is being created.
 private struct ChannelRowView: View {
     let row: ChannelRow
     let chosen: Bool
@@ -234,9 +239,14 @@ private struct ChannelRowView: View {
                     .foregroundStyle(Color(row.ink(strong: chosen, look: look)))
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .layoutPriority(1)
                 Spacer(minLength: 0)
-                if let note = row.note ?? row.status?.said {
+                if let note = row.note {
                     Text(note).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).lineLimit(1)
+                } else if let status = row.status {
+                    StatusGlyphView(status.glyph, side: ButtonSize.mark)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .help(status.said)
                 }
             }
             .padding(.horizontal, RowStyle.sidebar.leading)
@@ -265,10 +275,13 @@ struct TerminalsPanel: View {
                 .accessibilityIdentifier(ShellIDs.newTerminal)
         } rows: {
             PanelHead(panel.mac) { EmptyView() }
-            ForEach(panel.rows) { row in
-                TerminalRowView(row: row, chosen: row.session == panel.chosen, panel: panel)
-                    .accessibilityIdentifier(ShellIDs.terminal(row.session))
+            VStack(spacing: 0) {
+                ForEach(panel.rows) { row in
+                    TerminalRowView(row: row, chosen: row.session == panel.chosen, panel: panel)
+                        .accessibilityIdentifier(ShellIDs.terminal(row.session))
+                }
             }
+            .listKeys(panel.rows.map(\.session), chosen: panel.chosen) { panel.onChoose($0, true) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(ShellIDs.terminalsPanel)
@@ -284,7 +297,7 @@ private struct TerminalRowView: View {
     @State private var hovering = false
 
     var body: some View {
-        Button { panel.onChoose(row.session) } label: {
+        Button { panel.onChoose(row.session, false) } label: {
             HStack(spacing: Look.Space.s) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(row.title)
@@ -318,7 +331,8 @@ private struct TerminalRowView: View {
 
 /// The side panel's trailing edge as its divider (DESIGN.md, "Dividers"): an invisible strip centred on the hairline that takes
 /// the pointer with the left-right resize cursor; a drag resizes the panel from where it began, in whole points, between its least
-/// and most; a double-click puts its standard back; VoiceOver nudges it.
+/// and most, the width kept once it ends, and a click that moves nothing keeps nothing; a double-click puts its standard back;
+/// VoiceOver nudges it.
 struct SidePanelDivider: View {
     let shell: ShellModel
     @Environment(\.layoutDirection) private var direction
@@ -332,22 +346,22 @@ struct SidePanelDivider: View {
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged { drag in
+                        guard began != nil || drag.translation.width != 0 else { return }
                         let from = began ?? shell.sidePanelWidth
                         began = from
-                        let width = ShellModel.sidePanelSpan.dragged(from: from, by: Double(drag.translation.width), edge: .trailing, rightToLeft: direction == .rightToLeft)
-                        shell.resizeSidePanel(to: width)
+                        shell.dragSidePanel(from: from, by: Double(drag.translation.width), rightToLeft: direction == .rightToLeft)
                     }
-                    .onEnded { _ in began = nil }
+                    .onEnded { _ in
+                        if began != nil { shell.keepSidePanelWidth() }
+                        began = nil
+                    }
             )
             .simultaneousGesture(TapGesture(count: 2).onEnded { shell.resetSidePanel() })
             .offset(x: DividerMeasure.hit / 2)
             .accessibilityElement()
             .accessibilityLabel(ShellWords.sidePanelWidth)
             .accessibilityValue("\(Int(shell.sidePanelWidth))")
-            .accessibilityAdjustableAction { step in
-                let nudged = ShellModel.sidePanelSpan.nudged(from: shell.sidePanelWidth, steps: step == .increment ? 1 : -1)
-                shell.resizeSidePanel(to: nudged)
-            }
+            .accessibilityAdjustableAction { step in shell.nudgeSidePanel(step == .increment ? 1 : -1) }
             .accessibilityIdentifier(ShellIDs.sidePanelDivider)
     }
 }

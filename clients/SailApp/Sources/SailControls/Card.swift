@@ -165,8 +165,6 @@ public final class Card: NSView {
         preferred.constant = natural
         invalidateIntrinsicContentSize()
         needsLayout = true
-        // Laid out now, its buttons framed in the turn it shows, not at the next display.
-        (superview ?? self).layoutSubtreeIfNeeded()
     }
 
     /// `text` as the card draws it, in `ink`.

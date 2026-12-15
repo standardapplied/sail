@@ -29,7 +29,7 @@ final class Band: NSObject, NSToolbarDelegate {
 
     private static func hosted(_ view: some View) -> NSView {
         let hosting = NSHostingView(rootView: view)
-        hosting.sizingOptions = [.minSize, .intrinsicContentSize, .maxSize]
+        hosting.sizingOptions = [.intrinsicContentSize]
         return hosting
     }
 
@@ -60,8 +60,8 @@ package struct SidebarToggle: View {
     }
 
     package var body: some View {
-        let command = shell.sidebarCommand(sheet: false)
-        IconButton(.sidebar, label: command.hides ? ShellWords.hideSidebar : ShellWords.showSidebar, why: command.reason) { actions.sidebar() }
+        let command = shell.sidebarCommand
+        IconButton(.sidebar, label: command.hides ? ShellWords.hideSidebar : ShellWords.showSidebar, key: ShellApp.sidebarKey, why: command.reason) { actions.sidebar() }
             .accessibilityIdentifier(ShellIDs.sidebar)
             .environment(\.look, shell.look)
     }
@@ -82,9 +82,9 @@ package struct BandPlaces: View {
 
     package var body: some View {
         HStack(spacing: Look.Space.xs) {
-            IconButton(.back, label: ShellWords.back, why: shell.canGoBack ? nil : ShellWords.back) { actions.back() }
+            IconButton(.back, label: ShellWords.back, key: ShellApp.backKey, why: shell.canGoBack ? nil : ShellWords.back) { actions.back() }
                 .accessibilityIdentifier(ShellIDs.back)
-            IconButton(.right, label: ShellWords.forward, why: shell.canGoForward ? nil : ShellWords.forward) { actions.forward() }
+            IconButton(.right, label: ShellWords.forward, key: ShellApp.forwardKey, why: shell.canGoForward ? nil : ShellWords.forward) { actions.forward() }
                 .accessibilityIdentifier(ShellIDs.forward)
             SearchLineHost(line: line, company: shell.company.name, look: shell.look)
                 .frame(minWidth: SearchLine.least, idealWidth: Look.readableWidth, maxWidth: Look.readableWidth)

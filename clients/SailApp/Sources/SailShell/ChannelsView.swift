@@ -249,9 +249,9 @@ public final class ChannelsView: NSView {
                 self?.choose(id)
             }, otherwise: { [weak self] in self?.drawPanels() })
         }
-        terminalsPanel.onChoose = { [weak self] session in
-            self?.showTerminals()
-            self?.terminals.choose(session)
+        terminalsPanel.onChoose = { [weak self] session, byKeys in
+            self?.showTerminals(givingKeys: !byKeys)
+            self?.terminals.choose(session, givingKeys: !byKeys)
         }
         terminalsPanel.onClose = { [weak self] session in self?.terminals.close(session) }
         terminalsPanel.onNewTerminal = { [weak self] in self?.newTerminal() }
@@ -652,7 +652,7 @@ public final class ChannelsView: NSView {
 
     /// The keys given to what shows in the channel's place now: the inbox's list, or the threads' list; no view while the board or
     /// the Environment shows, which take none.
-    private func giveKeys() {
+    package func giveKeys() {
         if terminalsChosen { return terminals.shown() }
         if welcomes { return }
         window?.makeFirstResponder(inboxChosen ? inbox.inbox.list : part == .threads ? threads.list : nil)

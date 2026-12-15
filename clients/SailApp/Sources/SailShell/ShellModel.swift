@@ -53,6 +53,8 @@ package final class ShellModel {
     package var theme = Appearance.auto
     /// Whether a channel is chosen: Configure's Environment is its.
     package var channelChosen = false
+    /// A sheet asks over the window: ⌘\ does nothing meanwhile.
+    package var sheetUp = false
     /// Whether Back and Forward lead somewhere the window can still show.
     package var canGoBack = false
     package var canGoForward = false
@@ -107,25 +109,36 @@ package final class ShellModel {
         sidePanel != nil && !sidePanelHidden
     }
 
-    /// What ⌘\ does now, `sheet` whether a sheet asks over the window.
-    package func sidebarCommand(sheet: Bool) -> SidebarCommand {
-        if sheet { return .off(ShellWords.sheetOpen) }
+    /// What ⌘\ does now.
+    package var sidebarCommand: SidebarCommand {
+        if sheetUp { return .off(ShellWords.sheetOpen) }
         if section != .work { return .off(ShellWords.accountHasNoSidebar) }
         guard sidePanel != nil else { return .off(ShellWords.noSidebar) }
         return SidebarCommand(hides: !sidePanelHidden, reason: nil)
     }
 
-    /// ⌘\: the side panel put away, or shown again, where ⌘\ is on (`sheet` whether a sheet asks over the window).
-    package func toggleSidePanel(sheet: Bool) {
-        guard sidebarCommand(sheet: sheet).enabled else { return }
+    /// ⌘\: the side panel put away, or shown again, where ⌘\ is on.
+    package func toggleSidePanel() {
+        guard sidebarCommand.enabled else { return }
         sidePanelHidden.toggle()
     }
 
-    /// The side panel `width` wide, kept between its least and most, and kept on this Mac.
-    package func resizeSidePanel(to width: Double) {
-        let width = Self.sidePanelSpan.clamped(width.rounded())
-        sidePanelWidth = width
-        remembered.keep(width)
+    /// The side panel as its divider, dragged `by` points across the window from where the drag began at `from` wide, leaves it:
+    /// in whole points, between its least and most, mirrored right to left. Kept on this Mac only once the drag ends
+    /// (``keepSidePanelWidth()``).
+    package func dragSidePanel(from: Double, by: Double, rightToLeft: Bool) {
+        sidePanelWidth = Self.sidePanelSpan.dragged(from: from, by: by, edge: .trailing, rightToLeft: rightToLeft)
+    }
+
+    /// The side panel's width as it is now, kept on this Mac: a drag ended.
+    package func keepSidePanelWidth() {
+        remembered.keep(sidePanelWidth)
+    }
+
+    /// The side panel nudged `steps` (VoiceOver's increment, negative its decrement), kept on this Mac.
+    package func nudgeSidePanel(_ steps: Int) {
+        sidePanelWidth = Self.sidePanelSpan.nudged(from: sidePanelWidth, steps: steps)
+        keepSidePanelWidth()
     }
 
     /// The side panel at its standard width again, nothing kept: a double-click on its divider.

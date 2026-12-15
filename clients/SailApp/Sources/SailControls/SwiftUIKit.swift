@@ -40,18 +40,21 @@ public struct TileStyle: ButtonStyle {
 }
 
 /// An action offered as an icon alone (DESIGN.md, "Which to use where"): the icon in the secondary ink on a quiet tile `side`
-/// square, named by its tooltip and to VoiceOver; where it is off, its reason is its tooltip.
+/// square, named by its tooltip, with its menu key after its name where it has one, and to VoiceOver; where it is off, its reason
+/// is its tooltip.
 public struct IconButton: View {
     let icon: LineIcon
     let label: String
+    let key: String?
     let side: Double
     let why: String?
     let action: () -> Void
     @Environment(\.look) private var look
 
-    public init(_ icon: LineIcon, label: String, side: Double = Look.Size.controlSmall, why: String? = nil, action: @escaping () -> Void) {
+    public init(_ icon: LineIcon, label: String, key: String? = nil, side: Double = Look.Size.controlSmall, why: String? = nil, action: @escaping () -> Void) {
         self.icon = icon
         self.label = label
+        self.key = key
         self.side = side
         self.why = why
         self.action = action
@@ -65,7 +68,7 @@ public struct IconButton: View {
         }
         .buttonStyle(TileStyle())
         .disabled(why != nil)
-        .help(why ?? label)
+        .help(why ?? key.map { "\(label) \($0)" } ?? label)
         .accessibilityLabel(label)
         .accessibilityHint(why ?? "")
     }
@@ -107,5 +110,40 @@ public struct Hairline: View {
             .fill(Color(look.separator))
             .frame(width: axis == .down ? Look.hairline : nil, height: axis == .across ? Look.hairline : nil)
             .accessibilityHidden(true)
+    }
+}
+
+public extension View {
+    /// A list's rows walked by the keys: holding them, ↑ and ↓ choose the row before or after `chosen` among `ids`, the first or
+    /// the last where none is chosen, and stop at its ends. The one way a SwiftUI list takes the arrow keys.
+    func listKeys(_ ids: [String], chosen: String?, choose: @escaping @MainActor (String) -> Void) -> some View {
+        modifier(ListKeys(ids: ids, chosen: chosen, choose: choose))
+    }
+}
+
+package struct ListKeys: ViewModifier {
+    let ids: [String]
+    let chosen: String?
+    let choose: @MainActor (String) -> Void
+
+    package func body(content: Content) -> some View {
+        content
+            .focusable()
+            .focusEffectDisabled()
+            .onKeyPress(.upArrow) { step(-1) }
+            .onKeyPress(.downArrow) { step(1) }
+    }
+
+    private func step(_ by: Int) -> KeyPress.Result {
+        guard let next = Self.next(after: chosen, by: by, in: ids) else { return .ignored }
+        choose(next)
+        return .handled
+    }
+
+    /// The id `by` rows from `chosen` among `ids`, held at the ends; the first or the last where none is chosen.
+    package static func next(after chosen: String?, by: Int, in ids: [String]) -> String? {
+        guard !ids.isEmpty else { return nil }
+        guard let at = chosen.flatMap(ids.firstIndex(of:)) else { return by > 0 ? ids.first : ids.last }
+        return ids[min(max(at + by, 0), ids.count - 1)]
     }
 }

@@ -24,6 +24,52 @@ package protocol ShellActions: AnyObject {
     func sidebar()
 }
 
+/// The app's actions as the views it owns hold them: weakly, so the window's SwiftUI views keep no app alive that owns the window.
+@MainActor
+final class WeakActions: ShellActions {
+    private weak var target: (any ShellActions)?
+
+    init(_ target: any ShellActions) {
+        self.target = target
+    }
+
+    func choose(destination: Destination) {
+        target?.choose(destination: destination)
+    }
+
+    func showCompany() {
+        target?.showCompany()
+    }
+
+    func configureEnvironment() {
+        target?.configureEnvironment()
+    }
+
+    func account(_ item: UserMenuContent.Item) {
+        target?.account(item)
+    }
+
+    func theme(_ appearance: Appearance) {
+        target?.theme(appearance)
+    }
+
+    func nameCompany() {
+        target?.nameCompany()
+    }
+
+    func back() {
+        target?.back()
+    }
+
+    func forward() {
+        target?.forward()
+    }
+
+    func sidebar() {
+        target?.sidebar()
+    }
+}
+
 /// The accessibility identifiers the drive finds the shell's controls by: never their place or their words.
 package enum ShellIDs {
     package static let company = "rail.company", configure = "rail.configure", account = "rail.account"
@@ -111,6 +157,7 @@ private struct Chrome: View {
 /// The card on the chrome: its top-leading corner rounded at a panel's corner, its edge a hairline along its top and down its
 /// leading side, flush to the window's trailing and bottom edges. In it the side panel, where the destination lays one and it is
 /// not put away, then the main surface; the side panel gives way, down to its least, before the main surface goes under its own.
+/// Both side panels stand all the time, the one not shown closed to no width, so each keeps where it was scrolled and what it held.
 private struct Card<Main: View>: View {
     let shell: ShellModel
     let channels: ChannelsPanelModel
@@ -121,20 +168,21 @@ private struct Card<Main: View>: View {
 
     var body: some View {
         GeometryReader { card in
+            let width = sideWidth(in: Double(card.size.width)), shown = shell.showsSidePanel ? shell.sidePanel : nil
             HStack(spacing: 0) {
-                if shell.showsSidePanel, let side = shell.sidePanel {
-                    Group {
-                        if side == .terminals {
-                            TerminalsPanel(panel: terminals)
-                        } else {
-                            ChannelsPanel(shell: shell, panel: channels, actions: actions)
-                        }
-                    }
-                    .frame(width: sideWidth(in: Double(card.size.width)))
-                    .overlay(alignment: .trailing) { Hairline(.down) }
-                    .overlay(alignment: .trailing) { SidePanelDivider(shell: shell) }
-                    .zIndex(1)
+                ZStack(alignment: .leading) {
+                    ChannelsPanel(shell: shell, panel: channels, actions: actions).standing(shown == .home, width: width)
+                    TerminalsPanel(panel: terminals).standing(shown == .terminals, width: width)
                 }
+                .frame(width: shown == nil ? 0 : width, alignment: .leading)
+                .clipped()
+                .overlay(alignment: .trailing) {
+                    if shown != nil {
+                        Hairline(.down)
+                        SidePanelDivider(shell: shell)
+                    }
+                }
+                .zIndex(1)
                 main.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -147,6 +195,16 @@ private struct Card<Main: View>: View {
     /// under the panel's own least.
     private func sideWidth(in width: Double) -> Double {
         max(ShellModel.sidePanelSpan.least, min(shell.sidePanelWidth, width - ChannelsView.least))
+    }
+}
+
+private extension View {
+    /// A side panel `width` wide, shown, or kept as it is but hidden, out of reach of the pointer, the keys and VoiceOver.
+    func standing(_ shown: Bool, width: Double) -> some View {
+        frame(width: width)
+            .opacity(shown ? 1 : 0)
+            .disabled(!shown)
+            .accessibilityHidden(!shown)
     }
 }
 

@@ -160,7 +160,7 @@ import Testing
             "\(first): \(LocalWords.home), \(LocalWords.homeFolder)", "\(second): \(LocalWords.home) 2, \(LocalWords.homeFolder)",
         ])
         #expect(view.terminalsPanel.chosen == second && view.place == .terminals(second))
-        view.terminalsPanel.onChoose(first)
+        view.terminalsPanel.onChoose(first, false)
         #expect(place.view.model.chosen == first && view.place == .terminals(first) && view.terminalsChosen)
     }
 

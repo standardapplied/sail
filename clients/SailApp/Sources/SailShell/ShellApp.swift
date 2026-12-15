@@ -67,6 +67,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var reach: Reach?
     /// The band across the window's top, its toolbar.
     private var band: Band?
+    /// The AppKit panes the card's main surface hosts.
+    let panes: HostedPanes
     /// The places the window showed, for Back, Forward and the jump field.
     package var history: History {
         model.history
@@ -205,6 +207,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         news = ToastStack(look: look)
         companies = CompanyNaming()
         self.defaults = defaults
+        panes = HostedPanes([channels, account, news])
         super.init()
         compose()
         channels.pane.machine = ThreadMachine(
@@ -323,6 +326,15 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The window key is on screen, however it came back, should its showing be told after it is key: as every notice of it here,
     /// it reads whether the window shows now, so one told late says what is so, not what was.
+    /// A sheet asks over the window, or no longer: ⌘\ and the band's toggle do nothing while one does.
+    public func windowWillBeginSheet(_: Notification) {
+        model.sheetUp = true
+    }
+
+    public func windowDidEndSheet(_: Notification) {
+        model.sheetUp = window.attachedSheet != nil
+    }
+
     public func windowDidBecomeKey(_: Notification) {
         if offScreen, shown(window) { away(false) }
     }
@@ -494,16 +506,16 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
-        let band = Band(shell: model, actions: self, line: line)
+        let actions = WeakActions(self)
+        let band = Band(shell: model, actions: actions, line: line)
         self.band = band
         window.toolbar = band.toolbar
         window.toolbarStyle = .unifiedCompact
         channels.welcome = welcome
-        let panes = HostedPanes([channels, account, news])
         account.isHidden = true
         channels.isHidden = true
         let content = NSHostingView(rootView: ShellView(
-            shell: model, channels: channels.channelsPanel, terminals: channels.terminalsPanel, naming: companies, actions: self, mono: MonoFaces(labels)
+            shell: model, channels: channels.channelsPanel, terminals: channels.terminalsPanel, naming: companies, actions: actions, mono: MonoFaces(labels)
         ) { Hosted(view: panes) })
         content.sizingOptions = []
         window.contentView = content

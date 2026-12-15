@@ -316,9 +316,6 @@ extension ShellApp {
         restorable(target.place) == target.place
     }
 
-    /// Back's and Forward's keys as their tooltips say them.
-    static let backKey = "⌘[", forwardKey = "⌘]"
-
     /// Where the keys rest in what shows: the chosen terminal in Terminals, the welcome's field.
     var restingResponder: NSResponder? {
         guard section == .work else { return nil }

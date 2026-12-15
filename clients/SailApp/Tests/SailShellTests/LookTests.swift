@@ -126,11 +126,12 @@ import Testing
     /// other source names its corner or its hairline, and a round shape is drawn only by the files
     /// named here, none of which says a state with it but the state glyphs' one view: a spinner's
     /// ring, an avatar's disc, a build step still to come, a radio. The state glyphs draw theirs from
-    /// the kit's parts through `Draw.status` alone (StatusGlyphView.swift), which `theStateGlyphsAreDrawnInOnePlace` keeps so.
+    /// the kit's parts through `Draw.status` alone (StatusGlyphView.swift), which `theStateGlyphsAreDrawnInOnePlace` keeps so, and in
+    /// SwiftUI through `StatusGlyphView` (SailLook/LookUI.swift), beside the line icons' circles.
     @Test func noViewOutsideTheKitDrawsAStateMark() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources")
-        let round = ["SailControls/Spinner.swift", "SailControls/Marks.swift", "SailShell/BuildCard.swift", "SailControls/ChoiceRow.swift", "SailShell/StateGlyph.swift"]
+        let round = ["SailControls/Spinner.swift", "SailControls/Marks.swift", "SailShell/BuildCard.swift", "SailControls/ChoiceRow.swift", "SailShell/StateGlyph.swift", "SailLook/LookUI.swift"]
         var read = 0
         for target in ["SailLook", "SailShell", "Sail", "SailControls", "SailDrive", "SailTerminalView"] {
             let directory = sources.appending(path: target)

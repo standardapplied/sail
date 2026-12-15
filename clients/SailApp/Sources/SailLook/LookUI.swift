@@ -145,3 +145,41 @@ struct LineIconShape: Shape {
         return path
     }
 }
+
+/// A state glyph (DESIGN.md, "The state glyphs") `side` points square in the foreground's ink, from the kit's parts: its rings and
+/// its straight bars, which are all the glyphs a SwiftUI view shows today (a channel's paused agents) are made of.
+public struct StatusGlyphView: View {
+    let glyph: StatusGlyph
+    let side: Double
+
+    public init(_ glyph: StatusGlyph, side: Double) {
+        self.glyph = glyph
+        self.side = side
+    }
+
+    public var body: some View {
+        Canvas { context, size in
+            let scale = Double(size.width) / StatusGlyph.box
+            func at(_ point: LineIcon.Point) -> CGPoint {
+                CGPoint(x: point.x * scale, y: point.y * scale)
+            }
+            for part in glyph.parts {
+                switch part.shape {
+                case let .ring(reach, nil):
+                    let middle = StatusGlyph.box / 2
+                    let box = CGRect(x: (middle - reach) * scale, y: (middle - reach) * scale, width: 2 * reach * scale, height: 2 * reach * scale)
+                    context.stroke(Path(ellipseIn: box), with: .foreground, lineWidth: StatusGlyph.width * scale)
+                case let .lines(points, width):
+                    var path = Path()
+                    path.addLines(points.map(at))
+                    context.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: width * scale, lineCap: .round, lineJoin: .round))
+                default:
+                    break
+                }
+            }
+        }
+        .frame(width: side, height: side)
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
+    }
+}

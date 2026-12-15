@@ -59,7 +59,7 @@ import Testing
         let (shell, sessions) = try await Self.terminals(2, at: door)
         shell.show(.terminals(sessions[1]))
         shell.settle()
-        shell.channels.terminalsPanel.onChoose(sessions[0])
+        shell.channels.terminalsPanel.onChoose(sessions[0], false)
         shell.settle()
         shell.show(.account)
         shell.settle()
@@ -226,7 +226,14 @@ import Testing
         shell.show(.account)
         shell.settle()
         #expect(shell.sidebarCommand == .off(ShellWords.accountHasNoSidebar))
-        #expect(model.sidebarCommand(sheet: true) == .off(ShellWords.sheetOpen))
+        shell.show(.home)
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+        shell.window.beginSheet(sheet)
+        #expect(model.sheetUp && shell.sidebarCommand == .off(ShellWords.sheetOpen))
+        shell.toggleSidebar(nil)
+        #expect(!model.sidePanelHidden, "⌘\\ acted under a sheet")
+        shell.window.endSheet(sheet)
+        #expect(!model.sheetUp && shell.sidebarCommand.enabled)
     }
 
     /// The jump field lists the terminals and channels the app holds, grouped by kind under their eyebrows, each leading with its

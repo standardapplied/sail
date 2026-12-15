@@ -47,9 +47,9 @@ import Testing
             #expect(view.destination == destination && model.sidePanel == (destination == .inbox ? nil : destination) && model.showsSidePanel == (destination != .inbox), "\(destination)")
         }
         view.show(.terminals)
-        model.toggleSidePanel(sheet: false)
+        model.toggleSidePanel()
         #expect(!model.showsSidePanel && model.sidePanelHidden && model.sidePanel == .terminals)
-        model.toggleSidePanel(sheet: false)
+        model.toggleSidePanel()
         #expect(model.showsSidePanel)
         view.show(.home)
         view.signedOut = true

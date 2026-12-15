@@ -16,6 +16,9 @@ extension ShellApp {
     /// names it, so the two cannot part.
     static let sidebarShortcut = (key: "\\", modifiers: NSEvent.ModifierFlags.command)
     static let sidebarKey = Shortcut.said(sidebarShortcut.key, command: true) ?? ""
+    /// Go ▸ Back's and Forward's keys, declared once: the menu binds them and the band's buttons name them.
+    static let backShortcut = "[", forwardShortcut = "]"
+    static let backKey = Shortcut.said(backShortcut, command: true) ?? "", forwardKey = Shortcut.said(forwardShortcut, command: true) ?? ""
 
     func menu() -> NSMenu {
         let submenu = SystemMenu.submenu, hidden = SystemMenu.hidden
@@ -63,7 +66,7 @@ extension ShellApp {
             }
         } + [item("Expand Terminal", #selector(ShellApp.expandTerminal(_:)), "", target: self)]
         let go: [NSMenuItem] = [
-            item(ShellWords.back, #selector(ShellApp.goBack(_:)), "[", target: self), item(ShellWords.forward, #selector(ShellApp.goForward(_:)), "]", target: self), .separator(),
+            item(ShellWords.back, #selector(ShellApp.goBack(_:)), Self.backShortcut, target: self), item(ShellWords.forward, #selector(ShellApp.goForward(_:)), Self.forwardShortcut, target: self), .separator(),
             item(ShellWords.jumpItem, #selector(ShellApp.jump(_:)), "k", target: self),
         ]
         var windows: [NSMenuItem] = [
@@ -196,14 +199,19 @@ extension ShellApp {
     /// ⌘\, View ▸ Show Sidebar, and the band's sidebar toggle: the side panel hidden or shown again. The jump field, whose line
     /// moves with the content beside the side panel, is left first.
     @objc func toggleSidebar(_: Any?) {
+        model.sheetUp = window.attachedSheet != nil
         guard sidebarCommand.enabled else { return }
         jumpField.leave()
-        model.toggleSidePanel(sheet: window.attachedSheet != nil)
+        let panelHeld = (KeyHolder.of(window.firstResponder) as? NSView).map { held in
+            window.contentView.map(held.isDescendant(of:)) == true && !held.isDescendant(of: panes)
+        } == true
+        model.toggleSidePanel()
+        if panelHeld, model.sidePanelHidden { channels.giveKeys() }
     }
 
     /// What ⌘\ says and does now: whether it hides the sidebar, not shows it, and the true reason when it does nothing.
     var sidebarCommand: ShellModel.SidebarCommand {
-        model.sidebarCommand(sheet: window.attachedSheet != nil)
+        model.sidebarCommand
     }
 }
 
