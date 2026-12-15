@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.84.4
+
+- **The Inbox lists its items in the side panel, and the item chosen shows its thread beside it.** Choosing an item opens its thread in the main surface while the Inbox stays chosen, so it is answered without leaving the Inbox; Mark done and each snooze are on the row's menu, Mark done also at its end under the pointer. When the open item is done or answered the next one opens, and an empty inbox says "Nothing needs you". ↑ and ↓ walk the list and Return opens an item; Back and Forward step through the items opened.
+
 ## 0.84.3
 
 - **The rail's company tile shows the company's logo.** Where an admin set a logo for the company, the tile at the top of the rail shows it in place of the monogram, read once with your sign-in and held while Sail runs; the monogram stands while it is read, where none is set and where it could not be read, and a new logo shows as soon as the server names it.
