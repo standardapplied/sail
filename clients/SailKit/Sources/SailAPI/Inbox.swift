@@ -119,10 +119,16 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// Which of the caller's items a read lists: the active ones, open and snoozed, or those they marked done (WIRE.md 4h, I7), which the
+/// server keeps for 30 days, the newest 200.
+public enum InboxList: Hashable, Sendable {
+    case active, done
+}
+
 /// A page of the caller's inbox, in the inbox's order: every open item before every snoozed one, in each the latest `at` first, and two
-/// at the same millisecond by id, greater first (comparing the bytes). `next`, when a page is left, is an opaque token at this page's
-/// last item, passed back as it came: the pages after hold exactly the items after that place. `inboxOpen` is the person's count of
-/// open items, true at the page's `Seq`.
+/// at the same millisecond by id, greater first (comparing the bytes); of the items done, the latest `done_at` first, then by id the
+/// same way. `next`, when a page is left, is an opaque token at this page's last item, passed back as it came: the pages after hold
+/// exactly the items after that place. `inboxOpen` is the person's count of open items, true at the page's `Seq`.
 public struct InboxPage: Codable, Equatable, Sendable {
     public let items: [InboxItem]
     public let next: String?
@@ -153,9 +159,9 @@ private struct SnoozeAsked: Encodable {
 }
 
 extension Endpoint where Response == InboxPage {
-    /// A page of the caller's inbox: the first, or the one after the page whose `next` is `before`, a token passed back as it came.
-    public static func inbox(before: String? = nil, limit: Int? = nil) -> Self {
-        Self(.get, Route.inbox, query: [("before", before), ("limit", limit.map(String.init))])
+    /// A page of the caller's `list`: the first, or the one after the page whose `next` is `before`, a token passed back as it came.
+    public static func inbox(_ list: InboxList = .active, before: String? = nil, limit: Int? = nil) -> Self {
+        Self(.get, Route.inbox, query: [("state", list == .done ? "done" : nil), ("before", before), ("limit", limit.map(String.init))])
     }
 }
 
@@ -171,5 +177,11 @@ extension Endpoint where Response == InboxItem.Counted {
     /// it is answered in its thread or snoozed.
     public static func done(item id: String) -> Self {
         Self(.post, Route.inbox(item: id), action: "done")
+    }
+
+    /// Puts done item `id` back in the caller's inbox, open. Answers the item and the open count after it; an open item is answered
+    /// as it is. A snoozed item, or one whose cause has ended (its task moved on, its thread no longer the caller's), is refused `409`.
+    public static func reopen(item id: String) -> Self {
+        Self(.post, Route.inbox(item: id), action: "reopen")
     }
 }

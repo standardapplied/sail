@@ -8,7 +8,7 @@ import SailShell
 import SwiftUI
 
 /// The SwiftUI shell drawn offscreen with `ImageRenderer`, no window and no control plane, to PNGs in the folder named (the
-/// scratch folder by default): Home with its side panel, the Inbox with its items and empty, Tasks' board across the card and empty,
+/// scratch folder by default): Home with its side panel, the Inbox with its open items, its items done and empty, Tasks' board across the card and empty,
 /// Terminals with its Cloud computers, Terminals signed out, and Configure's Company as an admin and as anyone else and its Computers,
 /// in both looks; Home right to left; and the rail close up. The AppKit
 /// panes the card hosts are a placeholder here, which `ImageRenderer` cannot draw.
@@ -96,7 +96,7 @@ enum Shots {
 
     static let scenes = [
         Scene(name: "home", destination: .home, signedIn: true), Scene(name: "inbox", destination: .inbox, signedIn: true),
-        Scene(name: "inbox-empty", destination: .inbox, signedIn: true, empty: true),
+        Scene(name: "inbox-empty", destination: .inbox, signedIn: true, empty: true), Scene(name: "inbox-done", destination: .inbox, signedIn: true),
         Scene(name: "tasks", destination: .tasks, signedIn: true), Scene(name: "tasks-empty", destination: .tasks, signedIn: true, empty: true),
         Scene(name: "terminals", destination: .terminals, signedIn: true), Scene(name: "terminals-signed-out", destination: .terminals, signedIn: false),
         Scene(name: "configure-company-admin", destination: .configure, signedIn: true, admin: true, page: .company),
@@ -115,25 +115,31 @@ enum Shots {
         return (configure, pages)
     }
 
-    /// The Inbox's rows: two open, the first open in the main surface, one waiting on a write, one refused, and one snoozed.
+    /// The Inbox's rows: on the Open list, three that need the person (the first open in the main surface, two unread, one waiting on
+    /// a write, one refused) and one for their review; on the Done list, three marked done, one being reopened.
     static func inbox(_ scene: Scene) -> InboxPanelModel {
         let inbox = InboxPanelModel()
+        if scene.name.hasSuffix("done") { inbox.choose(.done) }
         guard !scene.empty else {
             inbox.show(.empty, count: 0)
             return inbox
         }
-        let row = { (id: String, kind: InboxKind, text: String, channel: String, time: String, snoozed: InboxLine.Snoozed?, pending: Bool, outcome: WriteOutcome?) in
+        let done = inbox.tab == .done
+        let row = { (id: String, kind: InboxKind, thread: String, text: String, channel: String, time: String, unread: Bool, pending: Bool, outcome: WriteOutcome?) in
             InboxRowFacts(
-                id: id, channel: "c1", thread: "t\(id)", kind: kind, line: InboxLine(kind: kind, text: text, channel: channel, snoozed: snoozed, time: time),
-                snoozed: snoozed != nil, snoozes: Snooze.allCases, pending: pending, outcome: outcome
+                id: id, channel: "c1", thread: "t\(id)", kind: kind, line: InboxLine(kind: kind, thread: thread, text: text, channel: channel, snoozed: nil, time: time),
+                done: done, unread: unread, snoozes: done ? [] : Snooze.allCases, pending: pending, outcome: outcome
             )
         }
-        inbox.show(.items([
-            row("1", .approval, "Claude Code wants to run npm run deploy", "sail", "4 min", nil, false, nil),
-            row("2", .mention, "Ada: the launch list needs you before Friday", "infra", "12 min", nil, false, nil),
-            row("3", .review, "Ready for your review: Rotate the deploy keys", "infra", "1 h", nil, true, nil),
-            row("4", .waits, "Waits on you: Release notes for 0.85", "sail", "2 h", nil, false, .refused("This credential is read-only.")),
-            row("5", .mention, "Ada: the numbers look off", "sail", "1 d", .nextReply, false, nil),
+        inbox.show(.items(done ? [
+            row("6", .mention, "Launch checklist", "Ada: the list is signed off", "sail", "5 min", false, false, nil),
+            row("7", .waits, "Rotate the deploy keys", "Waits on you: Rotate the deploy keys", "infra", "1 h", false, true, nil),
+            row("8", .review, "Release notes for 0.84", "Ready for your review: Release notes for 0.84", "sail", "2 d", false, false, nil),
+        ] : [
+            row("1", .approval, "Deploy the docs site", "Claude Code wants to run npm run deploy", "sail", "4 min", true, false, nil),
+            row("2", .mention, "Launch checklist", "Ada: the launch list needs you before Friday", "infra", "12 min", true, false, nil),
+            row("4", .waits, "Release notes for 0.85", "Waits on you: Release notes for 0.85", "sail", "2 h", false, false, .refused("This credential is read-only.")),
+            row("3", .review, "Rotate the deploy keys", "Ready for your review: Rotate the deploy keys", "infra", "1 h", false, true, nil),
         ], more: false, failed: nil), count: 4)
         inbox.opened(InboxThread(item: "1", channel: "c1", thread: "t1"))
         return inbox

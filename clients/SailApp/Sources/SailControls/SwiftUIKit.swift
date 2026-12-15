@@ -215,3 +215,46 @@ package struct ListKeys: ViewModifier {
         return ids[min(max(at + by, 0), ids.count - 1)]
     }
 }
+
+/// The app's one segmented control (``Segments``) in a SwiftUI view, a small button's height and the width it is given: its choices,
+/// the one chosen, each named to VoiceOver and the drive by `id`, in the look in force; a choice made by a click or a press tells
+/// `choose`.
+package struct SegmentsView<Choice: Equatable>: NSViewRepresentable {
+    let choices: [Choice]
+    let chosen: Choice
+    let voice: String
+    let said: (Choice) -> String
+    let id: (Choice) -> String
+    let choose: @MainActor (Choice) -> Void
+    @Environment(\.look) private var look
+
+    package init(
+        _ choices: [Choice], chosen: Choice, voice: String, said: @escaping (Choice) -> String, id: @escaping (Choice) -> String,
+        choose: @escaping @MainActor (Choice) -> Void
+    ) {
+        self.choices = choices
+        self.chosen = chosen
+        self.voice = voice
+        self.said = said
+        self.id = id
+        self.choose = choose
+    }
+
+    package func makeNSView(context _: Context) -> Segments<Choice> {
+        let segments = Segments(choices, chosen: chosen, height: ButtonSize.small.height, voice: voice, look: look, said: said)
+        for (button, choice) in zip(segments.buttons, choices) {
+            button.setAccessibilityIdentifier(id(choice))
+        }
+        return segments
+    }
+
+    package func updateNSView(_ segments: Segments<Choice>, context _: Context) {
+        segments.look = look
+        segments.chosen = chosen
+        segments.onChoose = choose
+    }
+
+    package func sizeThatFits(_ proposal: ProposedViewSize, nsView segments: Segments<Choice>, context _: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? segments.fittingSize.width, height: ButtonSize.small.height)
+    }
+}

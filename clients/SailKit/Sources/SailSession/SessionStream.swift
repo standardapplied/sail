@@ -103,13 +103,13 @@ extension SessionStore {
             default: break
             }
         }
-        if inbox != nil {
-            let opening = opens[.inbox]
-            switch await again(asked, { [self] () async throws(SailError) in try await readInbox() }) {
-            case let .success((page, at))? where unchanged(.inbox, since: opening): hold(page, at: at)
-            case .failure(.refused)? where unchanged(.inbox, since: opening): letGoInbox()
-            case let .failure(error)? where fails(.inbox, since: opening):
-                (failed[.inbox], failed[.inboxPage]) = (error, nil)
+        if let list = inbox?.list {
+            let opening = opens[.inbox(list)]
+            switch await again(asked, { [self] () async throws(SailError) in try await readInbox(list) }) {
+            case let .success((page, at))? where unchanged(.inbox(list), since: opening): hold(page, of: list, at: at)
+            case .failure(.refused)? where unchanged(.inbox(list), since: opening): letGoInbox()
+            case let .failure(error)? where fails(.inbox(list), since: opening):
+                (failed[.inbox(list)], failed[.inboxPage(list)]) = (error, nil)
                 inbox?.at = nil
             case nil: return
             default: break
@@ -125,7 +125,7 @@ extension SessionStore {
         case let .thread(id): openThread == id
         case let .board(scope): board?.scope == scope
         case let .environment(id): environment?.channel == id
-        case .inbox: inbox != nil
+        case let .inbox(list): inbox?.list == list
         default: false
         }
         return open && opens[scope] == opening

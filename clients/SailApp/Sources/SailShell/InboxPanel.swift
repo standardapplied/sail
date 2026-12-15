@@ -4,9 +4,10 @@ import SailDesign
 import SailLook
 import SwiftUI
 
-/// The Inbox's side panel (``InboxPanelModel``): Inbox and the person's count of open items; then the open items, the Snoozed head
-/// and the snoozed ones, a two-line row an item, and Show more while a page is left; or the one line that says the inbox is read,
-/// empty, or why it could not be read. ↑ and ↓ walk the rows, Return opens the one the keys stand on.
+/// The Inbox's side panel (``InboxPanelModel``): Inbox and the person's count of open items; then the `Open | Snoozed | Done` switch,
+/// and the list chosen, a two-line row an item under its head (Needs you, For review on the Open list), and Show more while a page is
+/// left; or the one line that says the list is read, empty, or why it could not be read. ↑ and ↓ walk the rows, Return opens the one
+/// the keys stand on.
 struct InboxPanel: View {
     let panel: InboxPanelModel
     @Environment(\.look) private var look
@@ -27,6 +28,9 @@ struct InboxPanel: View {
         } action: {
             EmptyView()
         } rows: {
+            SegmentsView(InboxTab.allCases, chosen: panel.tab, voice: InboxWords.inbox, said: \.title, id: ShellIDs.inboxTab) { panel.choose($0) }
+                .padding(.horizontal, RowStyle.sidebar.leading)
+                .padding(.bottom, Look.Space.s)
             InboxRows(panel: panel)
         }
         .accessibilityElement(children: .contain)
@@ -44,18 +48,18 @@ private struct InboxRows: View {
         case .reading:
             InboxNote(words: PanelWords.loading)
         case .empty:
-            InboxNote(words: InboxWords.empty)
+            InboxNote(words: panel.tab.empty.title)
         case let .failed(error):
             InboxNote(words: InboxWords.failed, failed: true, action: error.mayTryAgain ? Said.tryAgain : nil, press: panel.tryAgain)
-        case let .items(rows, more, failed):
-            let open = rows.filter { !$0.snoozed }, snoozed = rows.filter(\.snoozed)
+        case let .items(_, more, failed):
             VStack(spacing: 0) {
-                ForEach(open, id: \.id) { InboxRowView(facts: $0, panel: panel) }
-                if !snoozed.isEmpty {
-                    PanelHead(InboxWords.snoozed) {
-                        if !more { Text("\(snoozed.count)").font(.digits(.small)).foregroundStyle(Color(look.textTertiary)) }
+                ForEach(panel.sections, id: \.head) { section in
+                    if let head = section.head {
+                        PanelHead(head) {
+                            if !more { Text("\(section.rows.count)").font(.digits(.small)).foregroundStyle(Color(look.textTertiary)) }
+                        }
                     }
-                    ForEach(snoozed, id: \.id) { InboxRowView(facts: $0, panel: panel) }
+                    ForEach(section.rows, id: \.id) { InboxRowView(facts: $0, panel: panel) }
                 }
             }
             .listKeys(panel.walked, chosen: panel.keyed, asked: panel.keysAsked) { panel.key($0) }
@@ -75,11 +79,12 @@ private struct InboxRows: View {
     }
 }
 
-/// An inbox item's row on two lines: its kind's glyph in its slot (kept where the kind is one this app does not know), its words
-/// and how long ago it came, and under them its channel and, while snoozed, until when; its words in full ink, semibold while its
-/// thread is open, quiet while snoozed. Under the pointer, Mark done at its end where it may be marked done; in its menu and to
-/// VoiceOver, Mark done and each way it may be snoozed. Dimmed and offering nothing while a write of it is under way; under it,
-/// what became of one that failed, with Discard or Ask again.
+/// An inbox item's row on two lines: its kind's glyph in its slot (kept where the kind is one this app does not know), its thread's
+/// title and how long ago it came, and under them its words, its channel and, while snoozed, until when; its title in full ink and
+/// semibold while its thread holds something unread or is open, else in the secondary ink, quiet while snoozed. Under the pointer,
+/// Mark done at its end where it may be marked done, or Reopen where it was; in its menu and to VoiceOver, those and each way it may
+/// be snoozed. Dimmed and offering nothing while a write of it is under way; under it, what became of one that failed, with Discard
+/// or Ask again.
 private struct InboxRowView: View {
     let facts: InboxRowFacts
     let panel: InboxPanelModel
@@ -92,9 +97,14 @@ private struct InboxRowView: View {
                 .buttonStyle(TileStyle(chosen: facts.id == panel.keyed))
                 .disabled(facts.pending)
                 .overlay(alignment: .trailing) {
-                    if hovering, facts.marksDone, !facts.pending {
-                        IconButton(.check, label: InboxWords.markDone, side: Look.Size.controlRow) { panel.done(facts.id) }
-                            .padding(.trailing, RowStyle.sidebar.leading)
+                    if hovering, !facts.pending {
+                        if facts.marksDone {
+                            IconButton(.check, label: InboxWords.markDone, side: Look.Size.controlRow) { panel.done(facts.id) }
+                                .padding(.trailing, RowStyle.sidebar.leading)
+                        } else if facts.reopens {
+                            IconButton(.back, label: InboxWords.reopen, side: Look.Size.controlRow) { panel.reopen(facts.id) }
+                                .padding(.trailing, RowStyle.sidebar.leading)
+                        }
                     }
                 }
                 .onHover { hovering = $0 }
@@ -133,9 +143,10 @@ private struct InboxRowView: View {
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: RowStyle.gap) {
-                    Text(facts.line.text)
-                        .font(.interface(facts.id == panel.chosen ? .labelStrong : .label))
-                        .foregroundStyle(Color(facts.snoozed ? look.textTertiary : look.text))
+                    let strong = facts.unread || facts.id == panel.chosen
+                    Text(facts.line.title)
+                        .font(.interface(strong ? .labelStrong : .label))
+                        .foregroundStyle(Color(facts.snoozed ? look.textTertiary : strong ? look.text : look.textSecondary))
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
                     Text(facts.line.time)
@@ -155,10 +166,13 @@ private struct InboxRowView: View {
         .opacity(facts.pending ? Look.dim : 1)
     }
 
-    /// Its acts, in its menu and to VoiceOver: Mark done where it may be, then each way it may be snoozed.
+    /// Its acts, in its menu and to VoiceOver: Mark done or Reopen where it may be, then each way it may be snoozed.
     @ViewBuilder private var menu: some View {
         if facts.marksDone {
             Button(InboxWords.markDone) { panel.done(facts.id) }
+        }
+        if facts.reopens {
+            Button(InboxWords.reopen) { panel.reopen(facts.id) }
         }
         ForEach(facts.snoozes, id: \.self) { way in
             Button(way.title) { panel.snooze(facts.id, way) }

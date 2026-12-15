@@ -88,9 +88,9 @@ func inboxOpen(_ bench: Bench) -> Int? {
         _ = try await bench.launch()
         bench.store.openInbox()
         try await bench.asked("GET /v1/inbox?limit=50").reply(.failure(.unreachable("gone")))
-        await bench.until { bench.store.failed[.inbox] != nil }
-        bench.store.retry(.inbox)
-        #expect(bench.store.failed[.inbox] == nil)
+        await bench.until { bench.store.failed[.inbox(.active)] != nil }
+        bench.store.retry(.inbox(.active))
+        #expect(bench.store.failed[.inbox(.active)] == nil)
         try await bench.asked("GET /v1/inbox?limit=50").answer(try Wire.answer("inbox", seq: 11))
         await bench.until { bench.store.inbox?.isRead == true }
         #expect(items(bench) == [waitsItem, mentionItem])
@@ -211,7 +211,7 @@ func inboxOpen(_ bench: Bench) -> Int? {
         try await breakStream(bench, opened)
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30) { $0["inbox_open"] = 2 })
         try await bench.asked("GET /v1/inbox?limit=50").reply(.failure(.unreachable("gone")))
-        await bench.until { bench.store.failed[.inbox] != nil }
+        await bench.until { bench.store.failed[.inbox(.active)] != nil }
         #expect(items(bench) == [item2, item1] && bench.store.inbox?.isRead == false)
     }
 

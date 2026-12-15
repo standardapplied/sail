@@ -65,6 +65,19 @@ private let mentionOfBob = InboxItem(
         #expect(done == InboxItem.Counted(item: mentionOfBob.done(at: instant), inboxOpen: 1) && at == Cursor(16))
     }
 
+    /// The items done are read as a list of their own, the latest done first, each saying when it was done; one reopened answers it
+    /// open again, with the open count after it, and sends no body.
+    @Test func theItemsDoneAreReadApartAndOneReopenedIsOpenAgain() async throws {
+        #expect(Endpoint.inbox(.done, before: "t", limit: 50).request.path == "/v1/inbox?state=done&before=t&limit=50")
+        #expect(Endpoint.inbox(before: "t").request.path == "/v1/inbox?before=t")
+        let (page, at) = try await served("inbox-done-page").read(.inbox(.done))
+        #expect(page == InboxPage(items: [mentionOfBob.done(at: instant)], inboxOpen: 1) && at == Cursor(16))
+        let request = Endpoint.reopen(item: mention).request
+        #expect(request.method == .post && request.path == "/v1/inbox/\(mention):reopen" && request.body == nil)
+        let (reopened, then) = try await served("inbox-reopened").read(.reopen(item: mention))
+        #expect(reopened == InboxItem.Counted(item: mentionOfBob, inboxOpen: 2) && then == Cursor(17))
+    }
+
     /// Another person's item and a gone one are one absence, in the server's words.
     @Test func anItemNotInTheInboxIsRefusedInTheServersWords() async throws {
         await #expect(throws: SailError.refused(Refusal(code: .known(.notFound), message: "That item is not in your inbox."))) {
@@ -80,7 +93,8 @@ private let mentionOfBob = InboxItem(
         #expect(InboxKind.allCases.filter { !$0.canBeMarkedDone } == [.ask, .approval])
     }
 
-    /// Each inbox event carries the item whole, or its id once it is gone, with the person's open count after it.
+    /// Each inbox event carries the item whole (one marked done with when), or its id once it is gone, with the person's open count
+    /// after it.
     @Test func eachInboxFrameCarriesTheItemOrItsIdAndTheOpenCount() throws {
         let added = try Self.object(InboxItem.Counted.self, of: "stream-inbox-added")
         #expect(added == .init(item: mentionOfBob, inboxOpen: 1))
@@ -89,6 +103,7 @@ private let mentionOfBob = InboxItem(
         let replied = try Self.object(InboxItem.Counted.self, of: "stream-inbox-changed-replied")
         #expect(replied == .init(item: waitsOnBob, inboxOpen: 1))
         #expect(try Self.object(InboxItem.Gone.self, of: "stream-inbox-removed") == .init(id: mention, inboxOpen: 1))
+        #expect(try Self.object(InboxItem.Counted.self, of: "stream-inbox-changed-done") == .init(item: mentionOfBob.done(at: instant), inboxOpen: 1))
         let kinds = try ["stream-inbox-added-approval", "stream-inbox-added-review", "stream-inbox-added-waits"].map { try Self.object(InboxItem.Counted.self, of: $0).item.kind }
         #expect(kinds == [.known(.approval), .known(.review), .known(.waits)])
     }

@@ -45,6 +45,18 @@ import Testing
         #expect(told == ["Chat"] && segments.chosen == "Chat")
     }
 
+    /// Each segment, pressed by VoiceOver or the drive, chooses its choice as a click does, and nothing while the control is off.
+    @Test func aSegmentPressedChoosesItWhileEnabled() {
+        let segments = Self.segments()
+        var told: [String] = []
+        segments.onChoose = { told.append($0) }
+        segments.isEnabled = false
+        #expect(!segments.buttons[1].accessibilityPerformPress() && told.isEmpty)
+        segments.isEnabled = true
+        #expect(segments.buttons[1].accessibilityPerformPress() && told == ["Chat"] && segments.chosen == "Chat")
+        #expect(segments.buttons[1].accessibilityPerformPress() && told == ["Chat"], "the chosen one pressed again tells nothing")
+    }
+
     /// A press begun on one segment and let go over another chooses nothing, as a button pressed
     /// and let go off it is not clicked.
     @Test func aPressLetGoOverAnotherSegmentChoosesNothing() throws {

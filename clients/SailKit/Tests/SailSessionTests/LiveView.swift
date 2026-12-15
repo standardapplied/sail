@@ -183,10 +183,10 @@ struct LiveView {
     private static func inbox(_ store: SessionStore, _ view: LiveView) -> [String] {
         guard let inbox = store.inbox else { return [] }
         guard inbox.isRead else {
-            let failed = store.failed[.inbox] != nil || store.failed[.inboxPage] != nil
+            let failed = store.failed[.inbox(.active)] != nil || store.failed[.inboxPage(.active)] != nil
             return failed ? [] : ["inbox: unread, with no failure and no read asked"]
         }
-        let theirs = view.items.filter { Inbox.Place($0).map(inbox.holds) == true }
+        let theirs = view.items.filter { Inbox.Place($0, in: inbox.list).map(inbox.holds) == true }
         guard inbox.items.map(\.id) == theirs.map(\.id) else {
             return ["inbox: store items \(inbox.items.map(\.id)), server's to the store's last \(theirs.map(\.id))"]
         }

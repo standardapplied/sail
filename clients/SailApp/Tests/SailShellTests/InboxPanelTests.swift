@@ -83,7 +83,7 @@ import Testing
     /// A row of the model alone: `id` of `kind` in thread `t<id>`.
     static func facts(_ id: String, _ kind: InboxKind = .ask, pending: Bool = false) -> InboxRowFacts {
         InboxRowFacts(
-            id: id, channel: "c", thread: "t\(id)", kind: kind, line: InboxLine(kind: kind, text: id, channel: "app", snoozed: nil, time: "1 min"), snoozed: false,
+            id: id, channel: "c", thread: "t\(id)", kind: kind, line: InboxLine(kind: kind, thread: nil, text: id, channel: "app", snoozed: nil, time: "1 min"), snoozed: false,
             snoozes: Snooze.allCases, pending: pending
         )
     }
@@ -260,10 +260,11 @@ import Testing
         _ = try await bench.asked(Self.first)
     }
 
-    /// The rows in the inbox's order, open and then snoozed under Snoozed, which counts them once every one is read; each says what
-    /// the item says, its channel, its kind's word and while snoozed until when; an item of a kind the app does not know says its
-    /// channel alone. Each may be marked done and snoozed every way but the one it has; an agent's question or approval, answered
-    /// in its thread, may only be snoozed.
+    /// The Open list's rows in the inbox's order, those that need the person under Needs you, then those for their review under For
+    /// review, each head counting its rows once every one is read; the Snoozed list's, until when each is snoozed. Each says what the
+    /// item says, its channel, its kind's word and while snoozed until when; an item of a kind the app does not know says its channel
+    /// alone. Each may be marked done and snoozed every way but the one it has; an agent's question or approval, answered in its
+    /// thread, may only be snoozed.
     @Test func eachRowSaysItsKindChannelAndSnooze() async throws {
         let bench = try Bench()
         let tomorrow = "2026-11-12T09:00:00.000Z"
@@ -280,21 +281,26 @@ import Testing
         let at = try #require(Self.instant(tomorrow))
         let words = InboxLine.Snoozed(.instant(at), now: ChannelsViewTests.now, calendar: Self.calendar).said
         #expect(Self.said(bench) == [
-            "Inbox 6", "Claude Code wants to run a command · # app · Approval", "Which region? · # app · Question", "Ready for your review: Ship it · # app · Review",
-            "Ada: look here · # app · Mention", "Something new · # app", "Waits on you: Deploy · # app · Waiting on you", "Snoozed 2",
-            "Ada: the numbers · # app · Mention · Snoozed until the next reply", "Ready for your review: The notes · # app · Review · \(words)",
+            "Inbox 6", "Needs you 5", "Claude Code wants to run a command · # app · Approval", "Which region? · # app · Question", "Ada: look here · # app · Mention",
+            "Something new · # app", "Waits on you: Deploy · # app · Waiting on you", "For review 1", "Ready for your review: Ship it · # app · Review",
         ])
-        let first = try Self.row(bench, "a1"), snoozed = try Self.row(bench, "s1")
+        let first = try Self.row(bench, "a1")
         #expect(first.line.time == "4 min" && first.line.place == "# app" && first.line.status?.said == "Approval")
-        #expect(snoozed.line.place == "# app · until the next reply" && snoozed.line.time == "11 min" && snoozed.snoozed)
-        for done in ["a3", "a4", "a5", "a6", "s2"] {
+        for done in ["a3", "a4", "a5", "a6"] {
             #expect(try Self.row(bench, done).marksDone && Self.row(bench, done).snoozes == Snooze.allCases, "\(done)")
         }
         for answered in ["a1", "a2"] {
             #expect(try !Self.row(bench, answered).marksDone, "\(answered)")
         }
-        #expect(try Self.row(bench, "s1").snoozes == [.hour, .tomorrow])
         #expect(try Self.row(bench, "a2").voice == "Which region? · # app · Question, 5 min")
+        bench.view.inboxPanel.choose(.snoozed)
+        #expect(Self.said(bench) == [
+            "Inbox 6", "Ada: the numbers · # app · Mention · Snoozed until the next reply", "Ready for your review: The notes · # app · Review · \(words)",
+        ])
+        let snoozed = try Self.row(bench, "s1")
+        #expect(snoozed.line.place == "# app · until the next reply" && snoozed.line.time == "11 min" && snoozed.snoozed)
+        #expect(try Self.row(bench, "s2").marksDone && Self.row(bench, "s2").snoozes == Snooze.allCases && snoozed.snoozes == [.hour, .tomorrow])
+        #expect(bench.desk.asked.count == 0, "the snoozed are of the list held")
     }
 
     /// Each way to snooze asks the server until its own time: an hour on, 9:00 tomorrow where the person is, or the next reply. The
@@ -306,8 +312,8 @@ import Testing
         panel.snooze(Self.ask, .hour)
         let hour = try await bench.asked("POST /v1/inbox/\(Self.ask):snooze")
         #expect(Self.instant(try Self.until(hour)) == now.addingTimeInterval(3600))
-        await bench.until { Self.said(bench).last?.hasSuffix(", pending") == true }
-        #expect(Self.said(bench)[2] == "Snoozed 1" && panel.walked == [Self.mention])
+        await bench.until { !Self.said(bench).contains { $0.hasPrefix("Which region?") } }
+        #expect(Self.said(bench) == ["Inbox 2", "Needs you 1", "Ada: look · # app · Mention"] && panel.walked == [Self.mention])
         let asked = try Self.until(hour)
         hour.answer(try Wire.answer("inbox-snoozed", seq: 6) { body in
             body["id"] = Self.ask
@@ -320,7 +326,7 @@ import Testing
             body["at"] = now.addingTimeInterval(-240).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
         })
         await bench.until { bench.store.inboxWrites.isEmpty }
-        #expect(Self.said(bench).first == "Inbox 1" && Self.said(bench).last?.hasSuffix(", pending") == false)
+        #expect(Self.said(bench) == ["Inbox 1", "Needs you 1", "Ada: look · # app · Mention"])
         panel.snooze(Self.mention, .tomorrow)
         let tomorrow = try await bench.asked("POST /v1/inbox/\(Self.mention):snooze")
         #expect(Self.instant(try Self.until(tomorrow)) == Self.instant("2026-11-12T09:00:00Z"), "now is 09:05 on 11 Nov, in UTC")
@@ -328,6 +334,31 @@ import Testing
         await bench.until { bench.store.inboxWrites[Self.mention]?.failed != nil }
         panel.snooze(Self.mention, .nextReply)
         #expect(try Self.until(try await bench.asked("POST /v1/inbox/\(Self.mention):snooze")) == "next_reply")
+    }
+
+    /// The item open moved between Open and Snoozed, snoozed by the person or its snooze ended by the server, stays open: it is still
+    /// in the inbox, only on the other list.
+    @Test func theItemOpenSnoozedOrWokenStaysOpen() async throws {
+        let bench = try Bench()
+        let stream = try await Self.inTheInbox(bench, [Self.item(Self.ask, "ask", "Which region?"), Self.item(Self.mention, "mention", "Ada: look", ago: 300)])
+        let panel = bench.view.inboxPanel, opened = InboxThread(item: Self.ask, channel: Wire.channel, thread: Wire.thread)
+        panel.choose(Self.ask)
+        _ = try await bench.asked("GET /v1/threads/\(Wire.thread)")
+        panel.snooze(Self.ask, .nextReply)
+        let snooze = try await bench.asked("POST /v1/inbox/\(Self.ask):snooze")
+        #expect(!panel.rows.contains { $0.id == Self.ask } && panel.open == opened, "snoozed, shown at once on Snoozed")
+        let snoozed = Self.item(Self.ask, "ask", "Which region?", state: "snoozed", until: "next_reply")
+        snooze.answer(try Wire.answer("inbox-snoozed", seq: 6) { $0 = snoozed.merging(["inbox_open": 1, "schema_version": 1]) { $1 } })
+        await bench.until { bench.store.inboxWrites.isEmpty }
+        #expect(panel.open == opened)
+        panel.choose(.snoozed)
+        #expect(panel.rows.map(\.id) == [Self.ask])
+        stream.write(try Wire.frame("inbox-changed", id: 7) { frame in
+            frame["object"] = Self.item(Self.ask, "ask", "Which region?").merging(["inbox_open": 2]) { $1 }
+            (frame["channel_id"], frame["thread_id"]) = (Wire.channel, Wire.thread)
+        })
+        await bench.until { panel.rows.isEmpty }
+        #expect(panel.open == opened, "woken, it is open again on Open")
     }
 
     /// A refusal is said under its row in the server's words, Discard letting it go; a write whose answer never came is not
@@ -344,10 +375,10 @@ import Testing
         #expect(try Self.row(bench, Self.mention).outcome == .refused("This credential is read-only."))
         panel.discard(Self.mention)
         await bench.until { bench.store.inboxWrites.isEmpty }
-        #expect(Self.said(bench) == ["Inbox 2", "Ada: look · # app · Mention", "Which region? · # app · Question"])
+        #expect(Self.said(bench) == ["Inbox 2", "Needs you 2", "Ada: look · # app · Mention", "Which region? · # app · Question"])
         panel.done(Self.mention)
         let done = try await bench.asked("POST /v1/inbox/\(Self.mention):done")
-        #expect(Self.said(bench) == ["Inbox 2", "Which region? · # app · Question"], "shown at once as the server will take it")
+        #expect(Self.said(bench) == ["Inbox 2", "Needs you 1", "Which region? · # app · Question"], "shown at once as the server will take it")
         done.reply(.failure(.unreachable("The server could not be reached.")))
         await bench.until { Self.said(bench).contains("Ada: look · # app · Mention, not confirmed") }
         #expect(try Self.row(bench, Self.mention).outcome == .unconfirmed)
@@ -356,16 +387,16 @@ import Testing
             body["id"] = Self.mention
             body["inbox_open"] = 1
         })
-        await bench.until { Self.said(bench) == ["Inbox 1", "Which region? · # app · Question"] && bench.store.inboxWrites.isEmpty }
+        await bench.until { Self.said(bench) == ["Inbox 1", "Needs you 1", "Which region? · # app · Question"] && bench.store.inboxWrites.isEmpty }
     }
 
-    /// While a page is left, Snoozed says no count and Show more ends the list; nothing asks for the next page by itself, Show more
+    /// While a page is left, a head says no count and Show more ends the list; nothing asks for the next page by itself, Show more
     /// does; its failure is said after the rows and not asked again by Show more, only by Try again.
     @Test func theNextPageIsAskedByShowMore() async throws {
         let bench = try Bench()
         try await Self.inTheInbox(bench, [Self.item(Self.ask, "ask", "Which region?")], next: "MjU", open: 2)
         let panel = bench.view.inboxPanel
-        #expect(Self.said(bench) == ["Inbox 2", "Which region? · # app · Question", InboxWords.showMore])
+        #expect(Self.said(bench) == ["Inbox 2", "Needs you", "Which region? · # app · Question", InboxWords.showMore])
         #expect(bench.desk.asked.count == 0, "nothing asks for the next page by itself")
         let page = "GET /v1/inbox?before=MjU&limit=50"
         panel.more()
@@ -378,7 +409,65 @@ import Testing
             body["items"] = [Self.item(Self.mention, "mention", "Ada: look", ago: 300, state: "snoozed", until: "next_reply")]
             body["inbox_open"] = 1
         })
-        await bench.until { Self.said(bench) == ["Inbox 2", "Which region? · # app · Question", "Snoozed 1", "Ada: look · # app · Mention · Snoozed until the next reply"] }
+        await bench.until { Self.said(bench) == ["Inbox 2", "Needs you 1", "Which region? · # app · Question"] }
+        panel.choose(.snoozed)
+        #expect(Self.said(bench) == ["Inbox 2", "Ada: look · # app · Mention · Snoozed until the next reply"])
+    }
+
+    /// Done on the switch reads the items marked done as a list of their own, each titled by its thread over its words, new where its
+    /// thread holds something unread, offering Reopen and no Mark done or snooze; the item open stays open as the list changes. Reopen
+    /// takes it out at once and, answered, the list is empty and says so in the main surface too; Open reads the active list again.
+    @Test func doneListsTheItemsMarkedDoneAndReopenPutsOneBack() async throws {
+        let bench = try Bench()
+        try await Self.inTheInbox(bench, [Self.item(Self.ask, "ask", "Which region?")])
+        let panel = bench.view.inboxPanel, opened = InboxThread(item: Self.ask, channel: Wire.channel, thread: Wire.thread)
+        panel.choose(Self.ask)
+        #expect(panel.open == opened)
+        _ = try await bench.asked("GET /v1/threads/\(Wire.thread)")
+        panel.choose(.snoozed)
+        #expect(Self.said(bench) == ["Inbox 1", InboxWords.noneSnoozed] && panel.open == opened && bench.desk.asked.count == 0)
+        panel.choose(.done)
+        #expect(panel.tab == .done && Self.said(bench) == [InboxWords.inbox + " 1", PanelWords.loading] && panel.open == opened)
+        let item = { (body: inout [String: Any]) in
+            var items = body["items"] as? [[String: Any]] ?? []
+            (items[0]["channel_id"], items[0]["thread_id"]) = (Wire.channel, Wire.thread)
+            body["items"] = items
+        }
+        try await bench.asked("GET /v1/inbox?state=done&limit=50").answer(try Wire.answer("inbox-done-page", seq: 6, item))
+        await bench.until { panel.rows.count == 1 }
+        let done = try Self.row(bench, Self.mention)
+        #expect(done.line.title == "Ship the inbox" && done.line.text == "Bob, the inbox is ready to try." && done.unread && done.voice.contains(", \(PanelWords.new), "))
+        #expect(done.reopens && !done.marksDone && done.snoozes.isEmpty && panel.open == opened, "the item open stays open")
+        panel.reopen(Self.mention)
+        let reopen = try await bench.asked("POST /v1/inbox/\(Self.mention):reopen")
+        #expect(panel.rows.isEmpty && Self.said(bench).last == InboxWords.noneDone, "shown at once as the server will take it")
+        reopen.answer(try Wire.answer("inbox-reopened", seq: 7) { ($0["channel_id"], $0["thread_id"]) = (Wire.channel, Wire.thread) })
+        await bench.until { bench.store.inboxWrites.isEmpty && panel.count == 2 }
+        #expect(Self.said(bench) == ["Inbox 2", InboxWords.noneDone])
+        panel.opened(nil)
+        bench.view.changed(.inbox)
+        #expect(bench.view.inboxState?.title.stringValue == InboxWords.noneDone)
+        panel.choose(.open)
+        try await bench.asked(Self.first).answer(try Wire.answer("inbox", seq: 8) { ($0["items"], $0["inbox_open"]) = ([Self.item(Self.ask, "ask", "Which region?")], 1) })
+        await bench.until { Self.said(bench) == ["Inbox 1", "Needs you 1", "Which region? · # app · Question"] }
+    }
+
+    /// A reopen the server refuses (the item snoozed since, or its cause ended) is said under its row in the server's words, the
+    /// row shown as it was.
+    @Test func aRefusedReopenIsSaidUnderItsRow() async throws {
+        let bench = try Bench()
+        try await Self.inTheInbox(bench, [])
+        let panel = bench.view.inboxPanel
+        panel.choose(.done)
+        try await bench.asked("GET /v1/inbox?state=done&limit=50").answer(try Wire.answer("inbox-done-page", seq: 6))
+        await bench.until { panel.rows.count == 1 }
+        panel.reopen(Self.mention)
+        let words = "This item cannot be reopened: its cause has ended."
+        try await bench.asked("POST /v1/inbox/\(Self.mention):reopen").answer(try Wire.answer("refusal-inbox-done-ask", seq: 0) { body in
+            body["error"] = ["code": "conflict", "field_errors": [], "message": words]
+        })
+        await bench.until { bench.view.inboxPanel.rows.first?.outcome == .refused(words) }
+        #expect(Self.said(bench).last?.hasSuffix(", says \(words)") == true)
     }
 
     /// Show more, scrolled into sight or pressed, reads each page once: asked again while it is under way, nothing more is read; the
@@ -433,7 +522,7 @@ import Testing
             body["items"] = [Self.item(Self.ask, "ask", "Which region?")]
             body["inbox_open"] = 1
         })
-        await bench.until { Self.said(bench) == ["Inbox 1", "Which region? · # app · Question"] }
+        await bench.until { Self.said(bench) == ["Inbox 1", "Needs you 1", "Which region? · # app · Question"] }
         #expect(bench.view.inboxState?.title.stringValue == InboxWords.chooseAnItem)
     }
 

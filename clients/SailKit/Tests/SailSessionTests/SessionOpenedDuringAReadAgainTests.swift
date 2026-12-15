@@ -17,7 +17,7 @@ enum OpenedPiece: CaseIterable, Sendable {
         case .thread: .thread(threadID)
         case .board: .board(.channel(boardChannel))
         case .environment: .environment(Self.environed)
-        case .inbox: .inbox
+        case .inbox: .inbox(.active)
         }
     }
 
@@ -133,13 +133,13 @@ enum OpenedPiece: CaseIterable, Sendable {
         bench.store.moreInbox()
         let pages = ["GET /v1/channels/\(boardChannel)/board?before=past&limit=50", "GET /v1/inbox?before=past&limit=50"]
         for page in try await bench.asked(together: Set(pages)).values { page.reply(.failure(.unreachable("gone"))) }
-        await bench.until { bench.store.failed[.cards(.channel(boardChannel))] != nil && bench.store.failed[.inboxPage] != nil }
+        await bench.until { bench.store.failed[.cards(.channel(boardChannel))] != nil && bench.store.failed[.inboxPage(.active)] != nil }
         me.answer(try Wire.answer("me", seq: 20))
         try await bench.asked(OpenedPiece.board.line).answer(try Wire.answer("refusal-environment-not-yours", seq: 0))
         try await bench.asked(OpenedPiece.inbox.line).answer(try Wire.answer("refusal-environment-not-yours", seq: 0))
         _ = try #require(await bench.desk.opened.next())
         #expect(bench.store.board == nil && bench.store.inbox == nil)
-        #expect(bench.store.failed[.cards(.channel(boardChannel))] == nil && bench.store.failed[.inboxPage] == nil)
+        #expect(bench.store.failed[.cards(.channel(boardChannel))] == nil && bench.store.failed[.inboxPage(.active)] == nil)
     }
 
     /// The next page of a list read again is asked though the old list's next page is still on its way; the old one's answer is let go.
@@ -199,15 +199,15 @@ enum OpenedPiece: CaseIterable, Sendable {
         bench.store.moreInbox()
         let pages = ["GET /v1/channels/\(boardChannel)/board?before=past&limit=50", "GET /v1/inbox?before=past&limit=50"]
         for page in try await bench.asked(together: Set(pages)).values { page.reply(.failure(.unreachable("gone"))) }
-        await bench.until { bench.store.failed[.cards(.channel(boardChannel))] != nil && bench.store.failed[.inboxPage] != nil }
+        await bench.until { bench.store.failed[.cards(.channel(boardChannel))] != nil && bench.store.failed[.inboxPage(.active)] != nil }
         me.answer(try Wire.answer("me", seq: 20))
         try await bench.asked(OpenedPiece.board.line).reply(.failure(.unreachable("gone")))
         try await bench.asked(OpenedPiece.inbox.line).reply(.failure(.unreachable("gone")))
         _ = try #require(await bench.desk.opened.next())
-        #expect(bench.store.failed[.cards(.channel(boardChannel))] == nil && bench.store.failed[.inboxPage] == nil)
-        #expect(bench.store.failed[.board(.channel(boardChannel))] != nil && bench.store.failed[.inbox] != nil)
+        #expect(bench.store.failed[.cards(.channel(boardChannel))] == nil && bench.store.failed[.inboxPage(.active)] == nil)
+        #expect(bench.store.failed[.board(.channel(boardChannel))] != nil && bench.store.failed[.inbox(.active)] != nil)
         bench.store.retry(.board(.channel(boardChannel)))
-        bench.store.retry(.inbox)
+        bench.store.retry(.inbox(.active))
         _ = try await bench.asked(together: [OpenedPiece.board.line, OpenedPiece.inbox.line])
     }
 }

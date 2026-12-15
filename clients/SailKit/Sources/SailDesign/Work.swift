@@ -160,32 +160,38 @@ public enum TwoLineRowMeasure {
 }
 
 /// What an inbox item's row says (the Inbox's side panel): its kind's glyph (none for a kind this client does not know, its slot
-/// kept), what it says on one line, its channel and, while it is snoozed, until when, in quiet ink, and how long ago it came.
-/// Snoozed, the whole row is quiet.
+/// kept), its thread's title on one line (its own words where the thread has none) and how long ago it came; under it, in quiet ink,
+/// its own words where the title is its thread's, its channel and, while it is snoozed, until when. Snoozed, the whole row is quiet.
 public struct InboxLine: Equatable, Sendable {
     public let status: Status?
+    public let title: String
     public let text: String
     public let channel: String
     public let snoozed: Snoozed?
     public let time: String
+    /// Whether the title is its thread's, its own words then said under it.
+    private let titled: Bool
 
-    public init(kind: InboxKind?, text: String, channel: String, snoozed: Snoozed?, time: String) {
+    public init(kind: InboxKind?, thread: String?, text: String, channel: String, snoozed: Snoozed?, time: String) {
         status = kind.map(Status.init)
-        self.text = TwoLineRow.oneLine(text)
+        let text = TwoLineRow.oneLine(text), thread = TwoLineRow.oneLine(thread ?? "")
+        titled = !thread.isEmpty
+        title = titled ? thread : text
+        self.text = text
         self.channel = channel
         self.snoozed = snoozed
         self.time = time
     }
 
-    /// What follows its words in quiet ink: its channel, and until when it is snoozed.
+    /// What follows its title in quiet ink: its words where the title is its thread's, its channel, and until when it is snoozed.
     public var place: String {
-        ([ChannelRow.sign + " " + channel] + [snoozed?.until].compactMap(\.self)).joined(separator: " · ")
+        ([titled ? text : nil, ChannelRow.sign + " " + channel, snoozed?.until].compactMap(\.self)).joined(separator: " · ")
     }
 
-    /// Its words for the drive and for VoiceOver: what it says, its channel, its kind's word and while snoozed until when, each
-    /// once; its time is said apart.
+    /// Its words for the drive and for VoiceOver: its title, its own words, its channel, its kind's word and while snoozed until when,
+    /// each once; its time is said apart.
     public var said: String {
-        ([text, ChannelRow.sign + " " + channel] + [status?.said, snoozed?.said].compactMap(\.self)).joined(separator: " · ")
+        ([title, titled ? text : nil, ChannelRow.sign + " " + channel, status?.said, snoozed?.said].compactMap(\.self)).joined(separator: " · ")
     }
 
     /// Until when an inbox item is snoozed (`inbox_item.snoozed_until`): the next reply in its thread, or a time, in words.

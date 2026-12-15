@@ -5,8 +5,11 @@ import SailLook
 public enum InboxWords {
     /// The inbox's name, its destination's and its side panel's title, and its icon where the jump field lists it.
     public static let inbox = "Inbox", icon = LineIcon.inbox
-    /// The head over the items snoozed.
-    public static let snoozed = "Snoozed"
+    /// The lists the switch chooses between (DESIGN-SYSTEM.md section 4), and the heads on the Open list.
+    public static let open = "Open", snoozed = "Snoozed", done = "Done", needsYou = "Needs you", forReview = "For review"
+    /// The Snoozed and Done lists with no item on them, and what comes to each.
+    public static let noneSnoozed = "Nothing snoozed", noneSnoozedBody = "An item snoozed waits here until its time or the next reply in its thread."
+    public static let noneDone = "Nothing marked done", noneDoneBody = "An item marked done stays here for 30 days, to reopen."
     /// An item's channel as its row names it while the person's channels do not hold it yet.
     public static let someChannel = "a channel"
     /// The inbox with no item in it, and what comes to it.
@@ -20,5 +23,5 @@ public enum InboxWords {
     /// A write to an item whose answer never came, as a card's says it.
     public static let notConfirmed = BoardWords.notConfirmed, notKnown = "Not known whether the item changed."
     /// What a row offers.
-    public static let markDone = "Mark done"
+    public static let markDone = "Mark done", reopen = "Reopen"
 }

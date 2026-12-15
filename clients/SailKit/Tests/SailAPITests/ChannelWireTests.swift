@@ -123,6 +123,8 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "inbox-snoozed": { try wrote(try await $0.send(try .snooze(item: mentioned, until: .instant(tomorrow)))) },
     "inbox-snoozed-next-reply": { try wrote(try await $0.send(try .snooze(item: waitsOnBob, until: .nextReply))) },
     "inbox-done": { try wrote(try await $0.send(.done(item: mentioned))) },
+    "inbox-done-page": { try wrote(try await $0.send(.inbox(.done))) },
+    "inbox-reopened": { try wrote(try await $0.send(.reopen(item: mentioned))) },
     "environment": { try wrote(try await $0.send(.environment(channel: environed))) },
     "environment-not-set-up": { try wrote(try await $0.send(.environment(channel: unset))) },
     "environment-put": { try wrote(try await $0.send(try .changeEnvironment(channel: environed, withWeb, tag: "9774e4831b84"))) },

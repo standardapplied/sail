@@ -8,7 +8,7 @@ import SailLook
 /// share the width it is given, in either. Another segment under the pointer (``Hover``), or pressed
 /// while the pointer stays on it, has its word one step brighter, as Mast's `.toggle-option:hover`,
 /// and nothing else. A click chooses while it is enabled; disabled, its words are in the tertiary
-/// ink and it answers the pointer not at all. VoiceOver hears a radio group of its choices.
+/// ink and it answers the pointer not at all. VoiceOver hears a radio group of its choices, each pressed as a click chooses it.
 @MainActor
 package final class Segments<Choice: Equatable>: NSView {
     package enum Style: Sendable {
@@ -65,10 +65,15 @@ package final class Segments<Choice: Equatable>: NSView {
         self.said = said
         super.init(frame: .zero)
         buttons = choices.map { choice in
-            let segment = NSView()
+            let segment = Segment()
             segment.setAccessibilityElement(true)
             segment.setAccessibilityRole(.radioButton)
             segment.setAccessibilityLabel(said(choice))
+            segment.press = { [weak self] in
+                guard let self, isEnabled else { return false }
+                choose(choice)
+                return true
+            }
             addSubview(segment)
             return segment
         }
@@ -218,5 +223,14 @@ extension Segments: Marked {
         let track = look.marks(fill: trackFill, area: Double(bounds.width * bounds.height))
         guard let index = choices.firstIndex(where: { $0 == chosen }), rects.indices.contains(index) else { return track }
         return track + look.marks(fill: thumb.fill, area: Double(rects[index].width * rects[index].height))
+    }
+}
+
+/// One choice of a ``Segments`` as VoiceOver and the drive reach it: a radio button that, pressed, chooses it as a click does.
+private final class Segment: NSView {
+    var press: @MainActor () -> Bool = { false }
+
+    override func accessibilityPerformPress() -> Bool {
+        press()
     }
 }

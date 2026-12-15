@@ -5,13 +5,16 @@ import SailChat
 /// another of the same item, or lets it go. One that failed in words made nothing (``SailError/tookNothing``); any other failure may
 /// follow a write the server did (`mayBeTaken`), and what the item now is reaches the app as any change does. The store never sends one
 /// again by itself: it is sent again only when the person asks, as it was, which the server takes as the same: a snooze it already has
-/// writes nothing, a `:done` on an already-done item answers it as it is, and one refused as not found is taken as done.
+/// writes nothing, a `:done` on an already-done item answers it as it is, one refused as not found is taken as done, and a reopen of
+/// an open item answers it as it is.
 public struct InboxWrite: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         /// Puts the item away until an instant or the next reply in its thread.
         case snooze(InboxItem.Until)
-        /// Takes it out of the inbox.
+        /// Takes it out of the inbox, into the items done.
         case done
+        /// Puts a done item back in the inbox, open.
+        case reopen
     }
 
     public let item: String
@@ -32,6 +35,12 @@ extension SessionStore {
     /// on its way, or unless the store ``asks``.
     public func done(item id: String) {
         write(.done, on: id)
+    }
+
+    /// Puts done item `id` back in the inbox, open. The server refuses one snoozed, or whose cause has ended (`409`), said in its words
+    /// as any refusal is. Nothing is sent while another write of the item is on its way, or unless the store ``asks``.
+    public func reopen(item id: String) {
+        write(.reopen, on: id)
     }
 
     /// Sends again, as it was, the write of inbox item `id` that failed.
@@ -69,24 +78,16 @@ extension SessionStore {
         onChange(.inbox)
         spawn { [self] in
             do throws(SailError) {
-                switch write.kind {
-                case let .snooze(until):
-                    let (counted, at) = try await answered(try .snooze(item: id, until: until))
-                    inboxWrites[id] = nil
-                    place(counted.item, at: at)
-                    count(counted.inboxOpen, at: at)
-                case .done:
-                    let (counted, at) = try await answered(.done(item: id))
-                    inboxWrites[id] = nil
-                    takeOut(id, at: at)
-                    count(counted.inboxOpen, at: at)
-                }
+                let (counted, at) = try await answered(try Self.endpoint(of: write.kind, on: id))
+                inboxWrites[id] = nil
+                place(counted.item, at: at)
+                count(counted.inboxOpen, at: at)
                 onChange(.inbox)
             } catch {
                 guard !Task.isCancelled, !ends(error), var failing = inboxWrites[id] else { return }
                 if write.kind == .done, error.isNotFound {
                     inboxWrites[id] = nil
-                    takeOut(id, at: nil)
+                    takeOut(id)
                 } else {
                     failing.failed = error
                     failing.mayBeTaken = error.tookNothing ? failing.mayBeTaken : true
@@ -94,6 +95,17 @@ extension SessionStore {
                 }
                 onChange(.inbox)
             }
+        }
+    }
+}
+
+extension SessionStore {
+    /// The request of the write `kind` of inbox item `id`: each answers the item as it now is, with the open count after it.
+    private static func endpoint(of kind: InboxWrite.Kind, on id: String) throws(SailError) -> Endpoint<InboxItem.Counted> {
+        switch kind {
+        case let .snooze(until): try .snooze(item: id, until: until)
+        case .done: .done(item: id)
+        case .reopen: .reopen(item: id)
         }
     }
 }

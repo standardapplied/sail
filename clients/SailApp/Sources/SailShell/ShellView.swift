@@ -107,6 +107,10 @@ package enum ShellIDs {
     }
 
     /// An item's row in the Inbox's side panel, by its id.
+    package static func inboxTab(_ tab: InboxTab) -> String {
+        "panel.inbox.tab.\(tab.rawValue)"
+    }
+
     package static func inboxItem(_ id: String) -> String {
         "panel.inbox.item.\(id)"
     }

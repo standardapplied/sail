@@ -271,6 +271,7 @@ public final class ChannelsView: NSView {
         }
         configurePages.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
         inboxPanel.holdsUnsaved = { [weak self] in self?.pane.unsavedFile != nil }
+        inboxPanel.onList = { [weak self] in self?.sayInbox() }
         inboxPanel.now = { [weak self] in self?.now() ?? Date() }
         channelsPanel.onChoose = { [weak self] id in
             guard let self else { return }
@@ -627,8 +628,8 @@ public final class ChannelsView: NSView {
         } else if !(onEnvironment && (shows || environment.edit.session != nil)), !environment.keptBehind, store.environment != nil {
             store.closeEnvironment()
         }
-        if inboxChosen, shows, store.inbox == nil, store.me != nil {
-            store.openInbox()
+        if inboxChosen, shows, store.inbox?.list != inboxPanel.tab.list, store.me != nil {
+            store.openInbox(inboxPanel.tab.list)
         } else if !(inboxChosen && shows), store.inbox != nil {
             store.closeInbox()
         }
@@ -679,7 +680,7 @@ public final class ChannelsView: NSView {
     /// one; nothing while the inbox is read or failed, which its panel says. Made again only when that changes.
     private func sayInbox() {
         let words: (icon: LineIcon, title: String, body: String)? = switch inboxChosen && inboxPanel.open == nil ? inboxPanel.shows : nil {
-        case .empty?: (.check, InboxWords.empty, InboxWords.emptyBody)
+        case .empty?: (.check, inboxPanel.tab.empty.title, inboxPanel.tab.empty.body)
         case .items?: (.inbox, InboxWords.chooseAnItem, InboxWords.chooseBody)
         case .reading?, .failed?, nil: nil
         }

@@ -124,15 +124,16 @@ public final class SessionStore {
     /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
     /// mark, a thread read alone for its row, one read alone for its card on the open board, or why the open thread's computer
     /// failed, read by its owner; or a channel's Environment while a screen shows it. A board's first page and its next are
-    /// asked apart (`board` and `cards`), so the one never holds the other back, and the inbox's likewise (`inbox` and `inboxPage`).
+    /// asked apart (`board` and `cards`), so the one never holds the other back, and the inbox's likewise (`inbox` and `inboxPage`),
+    /// each of the list it reads.
     public enum Scope: Hashable, Sendable {
         case me
         case channel(String)
         case thread(String)
         case board(BoardScope)
         case cards(BoardScope)
-        case inbox
-        case inboxPage
+        case inbox(InboxList)
+        case inboxPage(InboxList)
         case mark(String)
         case row(String)
         case card(String)
@@ -203,7 +204,7 @@ public final class SessionStore {
     /// Why the open thread's computer failed, as its owner's read of it said, for the failure that entered `failed` at `since`; no
     /// reason while it is read, or when its read failed.
     var whyFailed: (thread: String, since: Date?, reason: String?)?
-    /// The person's inbox a screen shows (``openInbox()``).
+    /// The person's inbox a screen shows, one of its lists (``openInbox(_:)``).
     public internal(set) var inbox: Inbox?
     /// The person's writes to inbox items not answered yet, or not taken, by item: one an item at a time.
     public internal(set) var inboxWrites: [String: InboxWrite] = [:]
@@ -434,8 +435,8 @@ public final class SessionStore {
         case let .thread(id) where openThread == id: open(thread: id)
         case let .board(scope): open(board: scope)
         case let .cards(scope) where board?.scope == scope: moreCards()
-        case .inbox: openInbox()
-        case .inboxPage where inbox != nil: moreInbox()
+        case let .inbox(list): openInbox(list)
+        case let .inboxPage(list) where inbox?.list == list: moreInbox()
         case let .environment(id): open(environment: id)
         case .channel, .thread, .mark, .row, .cards, .card, .inboxPage, .computer: break
         }
