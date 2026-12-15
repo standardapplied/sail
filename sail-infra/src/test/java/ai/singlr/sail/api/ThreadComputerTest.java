@@ -240,7 +240,7 @@ class ThreadComputerTest {
           sams.headers().firstValue("Seq"));
       assertEquals(409, none.statusCode());
       assertEquals(
-          "This thread has no computer yet: Start Computer creates one.",
+          "This thread has no computer yet: Start computer creates one.",
           errorOf(none).get("message"));
       assertEquals(403, ticket.statusCode());
       var path = "/v1/threads/" + thread.id() + "/terminal:ticket";
@@ -278,8 +278,8 @@ class ThreadComputerTest {
       assertEquals(List.of(409, 409), List.of(gone.statusCode(), goneTicket.statusCode()));
       assertEquals(
           List.of(
-              "This thread's computer is gone: Start Computer creates another.",
-              "This thread's computer is gone: Start Computer creates another."),
+              "This thread's computer is gone: Start computer creates another.",
+              "This thread's computer is gone: Start computer creates another."),
           List.of(errorOf(gone).get("message"), errorOf(goneTicket).get("message")));
       assertFalse(gone.body().contains(name), "another person's workspace is never named");
       assertFalse(

@@ -28,29 +28,16 @@ class CiVmProofTest {
   private static final String OWNER = "udaychandra";
   private static final String CONTEXT = "clients/vm-proof";
   private static final String PASSED =
-      "kit ok; app suites ok; drive 3144 ok 24 skipped 0 failed; signed; ios not run; 21 min";
-  private static final List<String> UNPROVED = List.of("proved=false", "ios=false", "description=");
+      "kit ok; app suites ok; drive 3144 ok 24 skipped 0 failed; signed; 21 min";
+  private static final List<String> UNPROVED = List.of("proved=false", "description=");
 
   @TempDir Path folder;
 
   @Test
   void aSuccessByTheOwnerProves() throws Exception {
     assertEquals(
-        List.of(
-            "proved=true",
-            "ios=false",
-            "description=kit ok; app suites ok; drive 3144 ok 24 skipped 0 failed; signed; ios not"
-                + " run; 2"),
+        List.of("proved=true", "description=" + PASSED),
         judged(list(status(CONTEXT, "success", OWNER, PASSED))));
-  }
-
-  @Test
-  void aProofThatSaysTheIosLanesRanProvesThemToo() throws Exception {
-    var description = "kit ok; app suites ok; drive 3144 ok 0 skipped 0 failed; ios ok; 30 min";
-
-    assertEquals(
-        List.of("proved=true", "ios=true", "description=" + description),
-        judged(list(status(CONTEXT, "success", OWNER, description))));
   }
 
   @Test
@@ -113,7 +100,6 @@ class CiVmProofTest {
         "kit ok; app suites ok; drive 3143 ok 24 skipped 1 failed",
         "kit ok; app suites ok; drive 3134 ok 24 skipped 10 failed",
         "kit ok; app suites ok; drive not run",
-        "; ios ok",
         ""
       })
   void aDescriptionThatDoesNotSayAllPassedProvesNothing(String description) throws Exception {
@@ -156,7 +142,7 @@ class CiVmProofTest {
   void aDescriptionIsTextAndNeverRunsOrAddsAnOutput() throws Exception {
     var marker = folder.resolve("ran");
     var hostile =
-        "kit ok; app suites ok; drive 1 ok 0 failed\\nproved=true\\nios=true\\r\\n::error::x"
+        "kit ok; app suites ok; drive 1 ok 0 failed\\nproved=true\\nproved=yes\\r\\n::error::x"
             + " $(touch "
             + marker
             + ") `touch "
@@ -166,16 +152,15 @@ class CiVmProofTest {
             + " #";
 
     var proved = judged(list(status(CONTEXT, "success", OWNER, hostile)));
-    var refused = judged(list(status(CONTEXT, "success", OWNER, "x\\nproved=true\\nios=true")));
+    var refused = judged(list(status(CONTEXT, "success", OWNER, "x\\nproved=true")));
     var state = judged(list(status(CONTEXT, "x\\nproved=true", OWNER, PASSED)));
     var login = judged(list(status(CONTEXT, "success", "x\\nproved=true", PASSED)));
 
     assertEquals(
         List.of(
             "proved=true",
-            "ios=false",
             "description=kit ok; app suites ok; drive 1 ok 0"
-                + " failed?proved?true?ios?true????error??x ??to"),
+                + " failed?proved?true?proved?yes????error??x ??"),
         proved);
     assertEquals(UNPROVED, refused);
     assertEquals(UNPROVED, state);

@@ -138,8 +138,7 @@ class CiRulesTest {
           Map.entry(
               "depth",
               "A shadow is Look.Shadow.raised or .floating, drawn by"
-                  + " clients/SailApp/Sources/SailControls/ShadowView.swift on the Mac and"
-                  + " clients/SailPhone/Sources/SailTouch/Raised.swift on the phone: no"
+                  + " clients/SailApp/Sources/SailControls/ShadowView.swift: no"
                   + " shadowOpacity, shadowRadius, shadowOffset, shadowColor, shadowPath, setShadow,"
                   + " NSShadow or hasShadow = true anywhere else."),
           Map.entry(
@@ -931,7 +930,6 @@ class CiRulesTest {
         "clients/SailApp/Sources/SailControls/Drawing.swift",
         systems + "let ink = NSColor.labelColor\n");
     write("clients/SailApp/Sources/SailControls/ShadowView.swift", "cast.shadowOpacity = 1\n");
-    write("clients/SailPhone/Sources/SailTouch/Raised.swift", "cast.shadowOpacity = 1\n");
     write("clients/SailApp/Sources/SailControls/Tooltip.swift", systems);
 
     var refused = sh("ci/rules", "run", "colours", "depth");
@@ -971,43 +969,6 @@ class CiRulesTest {
     var held = sh("ci/rules", "run", "tokens", "colours", "components", "lists");
 
     assertEquals(0, held.exit(), held.out() + held.err());
-  }
-
-  @Test
-  void theLookRulesReadTheIosAppAsTheyReadTheMacs() throws Exception {
-    write(
-        "clients/SailPhone/Sources/SailPhoneShell/Screen.swift",
-        """
-        box.layer.cornerRadius = 8
-        label.textColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
-        label.backgroundColor = UIColor.systemBlue
-        box.layer.shadowOpacity = 1
-        UIView.animate(withDuration: 0.25) {}
-        label.font = UIFont(name: "Menlo", size: 12)
-        """);
-    write(
-        "clients/SailPhone/Sources/SailTouch/Held.swift",
-        """
-        box.layer.cornerRadius = Look.Corner.control
-        label.textColor = UIColor(look.text)
-        UIView.animate(withDuration: Look.Timing.fade) {}
-        label.font = type.font(.body)
-        """);
-
-    var found = sh("ci/rules", "run", "corners", "colours", "depth", "motion", "type");
-
-    assertEquals(1, found.exit(), found.out() + found.err());
-    for (var finding :
-        List.of(
-            "Screen.swift:1: corners: cornerRadius 8",
-            "Screen.swift:2: colours: ",
-            "Screen.swift:3: colours: ",
-            "Screen.swift:4: depth: shadowOpacity",
-            "Screen.swift:5: motion: withDuration 0.25",
-            "Screen.swift:6: type: ")) {
-      assertTrue(found.out().contains("SailPhoneShell/" + finding), finding + "\n" + found.out());
-    }
-    assertFalse(found.out().contains("Held.swift"), found.out());
   }
 
   @Test
@@ -1221,10 +1182,7 @@ class CiRulesTest {
     assertEquals(new Ran(0, "base=" + moved + "\n", ""), sh("ci/check", "base"));
     assertEquals(new Ran(0, "", HELD_WITH_ENTRY), bash(rules, pullRequest(moved)));
     assertEquals(
-        new Ran(
-            0,
-            "clients=true\nmac=true\nsail=false\nkit=false\nphone=false\nci=false\nterminal=false\n",
-            ""),
+        new Ran(0, "clients=true\nmac=true\nsail=false\nci=false\nterminal=false\n", ""),
         sh("ci/changes", "pull_request", moved));
     assertEquals(
         new Ran(
@@ -1242,10 +1200,7 @@ class CiRulesTest {
                 + " changes/<name>.md): put its bullets there instead.\n"),
         bash(rules, pullRequest(stale)));
     assertEquals(
-        new Ran(
-            0,
-            "clients=true\nmac=true\nsail=true\nkit=false\nphone=false\nci=true\nterminal=true\n",
-            ""),
+        new Ran(0, "clients=true\nmac=true\nsail=true\nci=true\nterminal=true\n", ""),
         sh("ci/changes", "pull_request", stale));
     var exclusionsFromStale =
         new Ran(

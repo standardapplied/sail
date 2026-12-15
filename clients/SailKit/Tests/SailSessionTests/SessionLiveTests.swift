@@ -95,7 +95,7 @@ struct SessionLiveTests {
         let none = try await Live.refused("computer", "the owner's start in a channel with no project") { _ = try await ada.send(.startComputer(mine)) }
         #expect(none == Refusal(code: .known(.conflict), message: "This channel has no Environment yet."))
         let read = try await Live.refused("computer", "the owner's read of a thread with no computer") { _ = try await ada.send(.threadComputer(mine)) }
-        #expect(read == Refusal(code: .known(.conflict), message: "This thread has no computer yet: Start Computer creates one."))
+        #expect(read == Refusal(code: .known(.conflict), message: "This thread has no computer yet: Start computer creates one."))
 
         let a = world.a
         a.store.startComputer(thread: mine)

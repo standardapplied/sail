@@ -6,7 +6,6 @@
 package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -16,25 +15,17 @@ import ai.singlr.sail.access.baseline.GoldenFiles;
 import ai.singlr.sail.auth.EnrollmentService;
 import ai.singlr.sail.auth.PasskeyService;
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Remedy;
-import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
-import ai.singlr.sail.engine.AgentUnit;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
-import ai.singlr.sail.engine.ContainerConfig;
-import ai.singlr.sail.engine.HeldLocks;
 import ai.singlr.sail.engine.HostInfo;
 import ai.singlr.sail.engine.ProjectProvisioner;
 import ai.singlr.sail.engine.Recorded;
-import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
-import ai.singlr.sail.engine.TemplateBuild;
-import ai.singlr.sail.engine.TemplateRecord;
 import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.harness.LoginOutcome;
@@ -92,7 +83,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -153,23 +143,6 @@ class ClientGoldensTest {
           null,
           null,
           List.of(new ProjectDefinition.Repo("https://github.com/harbor/app.git", "app", null)),
-          null,
-          null,
-          null);
-
-  /**
-   * A project with resources set and a repo whose host asks for credentials: what an admin builds a
-   * template of in the app, frames 2d to 2h of the design.
-   */
-  private static final ProjectDefinition LIGHTHOUSE =
-      new ProjectDefinition(
-          "lighthouse",
-          "",
-          new ProjectDefinition.Resources(2, "4GB", "20GB"),
-          null,
-          null,
-          null,
-          List.of(new ProjectDefinition.Repo("https://github.com/harbor/lamp.git", "lamp", null)),
           null,
           null,
           null);
@@ -235,17 +208,13 @@ class ClientGoldensTest {
         var box = new Box(db, tempDir)) {
       var uday = box.session("uday", "Uday", "uday@example.com", Role.ADMIN);
       var http = new TreeMap<String, String>();
-      box.record(http, "projects-none", "GET", "/v1/projects", uday, null);
       HeldProjects.hold(db, PROJECT);
       box.holdsDockOf("uday");
-      var vik = box.token("vik", Role.VIEWER);
       var sam = box.scopedToken("sam");
 
       box.record(http, "whoami", "GET", "/v1/whoami", uday, null);
       box.record(http, "health", "GET", "/v1/health", null, null);
       box.record(http, "agents", "GET", "/v1/agents", uday, null);
-      box.record(http, "projects", "GET", "/v1/projects", uday, null);
-      box.record(http, "workspaces", "GET", "/v1/projects/" + PROJECT + "/workspaces", uday, null);
       box.record(
           http,
           "terminal-ticket",
@@ -302,23 +271,7 @@ class ClientGoldensTest {
       Acting.system(() -> new ProjectStore(db).upsert(HARBOR));
       var dana = box.session("dana", "Dana", "dana@example.com", Role.ADMIN);
       var dock = "/v1/projects/" + PROJECT + "/workspaces/dock";
-      var workspaces = "/v1/projects/" + PROJECT + "/workspaces";
       var ana = box.token("ana", Role.MEMBER);
-      box.record(
-          http,
-          "refusal-read-only-credential-workspace",
-          "POST",
-          workspaces,
-          vik,
-          Map.of("name", "new"));
-      box.record(
-          http,
-          "refusal-conflict-workspace-exists",
-          "POST",
-          workspaces,
-          dana,
-          Map.of("name", "dock"));
-      box.record(http, "refusal-forbidden-not-assignee", "POST", dock + "/start", ana, null);
       box.record(http, "workspace-sessions-not-theirs", "GET", dock + "/sessions", ana, null);
       box.record(
           http,
@@ -327,90 +280,11 @@ class ClientGoldensTest {
           "/v1/projects/" + PROJECT + "/workspaces/gone/sessions",
           ana,
           null);
-      box.record(
-          http,
-          "workspace-create",
-          "POST",
-          "/v1/projects/" + PROJECT + "/workspaces",
-          dana,
-          Map.of("name", "new"));
-      box.record(http, "workspace-start", "POST", dock + "/start", dana, null);
-      box.record(http, "workspace-stop", "POST", dock + "/stop", dana, null);
-      box.record(http, "refusal-workspace-holds-work", "DELETE", dock, dana, null);
-      box.record(http, "workspace-delete", "DELETE", dock + "?force=true", dana, null);
-      box.lists(
-          workspace("dock", "Running", "uday", box.idOf("uday")),
-          workspace("pier", "Stopped", "uday", box.idOf("uday")),
-          workspace("quay", "Running", "ana", box.idOf("ana")));
-      box.record(http, "workspaces-three", "GET", workspaces, dana, null);
-      box.lists();
-      box.record(http, "workspaces-none", "GET", workspaces, dana, null);
-      box.lists(
-          workspace("dock", "Running", "uday", box.idOf("uday")),
-          workspace("new", "Running", "uday", box.idOf("uday")));
-      box.record(http, "workspaces-made", "GET", workspaces, dana, null);
-      box.lists(
-          workspace("dock", "Running", "uday", box.idOf("uday")),
-          workspace("t-00000009", "Stopped", "uday", box.idOf("uday"))
-              .replace(
-                  "\"user.sail.ready\"",
-                  "\"user.sail.thread\": \"00000000-0000-7000-8000-000000000009\","
-                      + " \"user.sail.title\": \"Build check\", \"user.sail.ready\""));
-      box.record(http, "workspaces-thread", "GET", workspaces, box.sessionOf("uday"), null);
-      box.record(http, "workspaces-thread-other", "GET", workspaces, dana, null);
-      assertTrue(http.get("workspaces-thread.json").contains("Build check"));
-      assertFalse(http.get("workspaces-thread-other.json").contains("Build check"));
-      box.record(
-          http,
-          "refusal-conflict-thread-computer-start",
-          "POST",
-          workspaces + "/t-00000009/start",
-          box.sessionOf("uday"),
-          null);
-      var member = new TreeMap<String, String>();
-      box.record(member, "workspaces-thread-member", "GET", workspaces, ana, null);
-      assertTrue(member.get("workspaces-thread-member.json").contains("harbor-t-00000009"));
-      assertFalse(member.get("workspaces-thread-member.json").contains("Build check"));
-      box.recordAgents(http, ana, dana);
-      box.recordChats(http, ana, dana);
-      box.recordChatAnswers(http, ana, dana);
+      box.recordChats(http, dana);
+      box.recordChatAnswers(http, dana);
       box.recordPreferences(http, dana);
-      box.recordDriveAgents(http);
       box.recordChatList(http);
       box.recordLogins(http);
-      box.recordTemplates(
-          http, dana, box.session("ike", "Ike", "ike@example.com", Role.ADMIN), ana, vik);
-      box.record(http, "project-created", "POST", "/v1/projects", dana, marina());
-      box.record(http, "project-definition", "GET", "/v1/projects/marina/definition", dana, null);
-      box.record(
-          http,
-          "refusal-project-name-taken",
-          "POST",
-          "/v1/projects",
-          dana,
-          Map.of("name", PROJECT));
-      box.record(
-          http,
-          "refusal-project-name-invalid",
-          "POST",
-          "/v1/projects",
-          dana,
-          Map.of("name", "Harbor Docks"));
-      box.record(
-          http,
-          "refusal-project-repos-same-path",
-          "POST",
-          "/v1/projects",
-          dana,
-          Map.of("name", "jetty", "repos", reposAtOnePath()));
-      box.record(
-          http,
-          "refusal-project-section-repos-same-path",
-          "PUT",
-          "/v1/projects/marina/definition/repos",
-          dana,
-          Map.of("value", reposAtOnePath()));
-      box.recordChatSentAgain(http, dana);
       box.recordChatModel(http, dana);
 
       checkActiveHttpGoldens(GOLDENS.resolve("http"), http);
@@ -426,8 +300,6 @@ class ClientGoldensTest {
       var expected = Files.readString(path);
       if ("agents.json".equals(name)) {
         assertEquals(stripAgentModes(expected), stripAgentModes(entry.getValue()), name);
-      } else if ("project-created.json".equals(name) || "project-definition.json".equals(name)) {
-        assertEquals(stripPipelineTag(expected), stripPipelineTag(entry.getValue()), name);
       } else if ("refusal-project-not-in-catalog-sessions.json".equals(name)) {
         assertEquals(stripSyncRemedy(expected), stripSyncRemedy(entry.getValue()), name);
       } else {
@@ -445,21 +317,6 @@ class ClientGoldensTest {
     error.remove("action");
     error.remove("remedy");
     body.put("error", error);
-    response.put("body", body);
-    root.put("response", response);
-    return root;
-  }
-
-  @SuppressWarnings("unchecked")
-  private static Map<String, Object> stripPipelineTag(String text) {
-    var root = new LinkedHashMap<>(YamlUtil.parseMap(text));
-    var response = new LinkedHashMap<>((Map<String, Object>) root.get("response"));
-    var body = new LinkedHashMap<>((Map<String, Object>) response.get("body"));
-    if (body.get("tags") instanceof Map<?, ?> tags) {
-      var copy = new LinkedHashMap<>((Map<String, Object>) tags);
-      copy.remove("pipeline");
-      body.put("tags", copy);
-    }
     response.put("body", body);
     root.put("response", response);
     return root;
@@ -562,12 +419,8 @@ class ClientGoldensTest {
         Arrays.stream(PtyMessage.TicketRefusal.values())
             .map(PtyMessage.TicketRefusal::wire)
             .toList());
-    var golden =
-        YamlUtil.parseMap(
-            Files.readString(GOLDENS.resolve("vocabulary").resolve("vocabulary.json")));
-    for (var entry : vocabulary.entrySet()) {
-      assertEquals(golden.get(entry.getKey()), entry.getValue(), entry.getKey());
-    }
+    GoldenFiles.check(
+        GOLDENS.resolve("vocabulary"), new TreeMap<>(Map.of("vocabulary.json", json(vocabulary))));
   }
 
   @Test
@@ -704,31 +557,6 @@ class ClientGoldensTest {
   /** {@code value} as a golden holds it: its keys sorted, one to a line. */
   private static String json(Object value) {
     return YamlUtil.dumpJsonPretty(Scrub.canonical(value, UnaryOperator.identity())) + "\n";
-  }
-
-  /**
-   * A whole definition as the app's Create Project sends it: a name, two repos, both harnesses
-   * installed and the Medium size.
-   */
-  private static Map<String, Object> marina() {
-    return Map.of(
-        "name",
-        "marina",
-        "repos",
-        List.of(
-            Map.of("url", "https://github.com/harbor/app.git", "path", "app"),
-            Map.of("url", "https://github.com/harbor/docs.git", "path", "docs")),
-        "agent",
-        Map.of("install", List.of("claude-code", "codex")),
-        "resources",
-        Map.of("cpu", 4, "memory", "8GB", "disk", "50GB"));
-  }
-
-  /** Two repositories the app sends with one path: the second would clone over the first. */
-  private static List<Map<String, Object>> reposAtOnePath() {
-    return List.of(
-        Map.of("url", "https://github.com/harbor/app.git", "path", "app"),
-        Map.of("url", "https://github.com/harbor/site.git", "path", "app"));
   }
 
   /**
@@ -1368,24 +1196,6 @@ class ClientGoldensTest {
       return golden(goldens, name, method, path, body, send(method, path, token, body));
     }
 
-    /**
-     * Records the server's own failure, {@code code}, as golden {@code name}: the one 5xx a golden
-     * may hold is the one it was written to show.
-     */
-    void recordFailure(
-        Map<String, String> goldens,
-        String name,
-        String code,
-        String method,
-        String path,
-        String token,
-        Map<String, Object> body)
-        throws Exception {
-      var parsed =
-          golden(goldens, name, method, path, body, exchange(base(), method, path, token, body));
-      assertEquals(code, ((Map<?, ?>) parsed.get("error")).get("code"), name);
-    }
-
     private Map<String, Object> golden(
         Map<String, String> goldens,
         String name,
@@ -1462,166 +1272,26 @@ class ClientGoldensTest {
     }
 
     /**
-     * Records every answer of a project's template the app draws, each named for the design's frame
-     * it serves ({@code design/workspaces-mockup.html}): lighthouse with no template, as a member
-     * sees it (2c) and as an admin (2d) with the refusals Build Template can meet (2d), its build
-     * under way as its builder sees it (2e) and as everyone else does, a second admin's request
-     * joining it (2f), harbor's template built and lighthouse's found current (2g), and a build
-     * that failed, was cut short and ended, or was cut short with no one to end it yet (2h). The
-     * refusals the app never meets, since it offers no button, carry no frame: a member's, a
-     * viewer's and on a node anyone's but its own person's.
+     * Records the chat log goldens still read by SailKit's ChatTests: dana opens one in berth,
+     * sends a message, reads the turn Claude Code took, sends again and queues another, then ends
+     * it.
      */
-    void recordTemplates(
-        Map<String, String> goldens, String dana, String ike, String ana, String vik)
-        throws Exception {
-      Acting.system(() -> new ProjectStore(db).upsert(LIGHTHOUSE));
-      var lighthouse = "/v1/projects/lighthouse/template";
-      var build = lighthouse + "%3Abuild";
-      record(goldens, "template-2c-missing", "GET", lighthouse, ana, null);
-      record(goldens, "template-2d-missing", "GET", lighthouse, dana, null);
-      record(goldens, "refusal-template-admin-only", "POST", build, ana, null);
-      record(goldens, "refusal-template-read-only", "POST", build, vik, null);
-      record(
-          goldens,
-          "refusal-template-2d-no-resources",
-          "POST",
-          "/v1/projects/harbor/template%3Abuild",
-          dana,
-          null);
-      record(goldens, "refusal-template-2d-runner-not-ready", "POST", build, dana, null);
-      var hostYaml = SailPaths.hostConfigPath();
-      YamlUtil.dumpToFile(
-          new HostYaml(
-                  "dir",
-                  "default",
-                  null,
-                  "incusbr0",
-                  "singlr-base",
-                  "ubuntu/24.04",
-                  "6.0",
-                  null,
-                  null)
-              .toMap(),
-          hostYaml);
-      try {
-        operations.useCredentialProbe(url -> true);
-        new FdeStore(db).logins().storeGit(idOf("uday"), "github.com", "ghp_the_box_persons_own");
-        record(goldens, "refusal-template-2d-login-not-stored", "POST", build, dana, null);
-        var started = AT.minusSeconds(250);
-        var step =
-            TemplateRecord.started("dana", started, TemplateBuild.STEPS).at(9, AT.minusSeconds(40));
-        step.write(recordOf("lighthouse"));
-        HeldLocks.whileHeld(
-            ContainerConfig.lockOf(SailPaths.locksDir(), "lighthouse--tmpl"),
-            () -> {
-              record(goldens, "template-2e-building", "GET", lighthouse, dana, null);
-              record(goldens, "template-2f-building", "GET", lighthouse, ana, null);
-              record(goldens, "template-2f-joined", "POST", build, ike, null);
-              return null;
-            });
-        TemplateRecord.started("dana", started, TemplateBuild.STEPS)
-            .at(11, AT.minusSeconds(90))
-            .ended(
-                TemplateRecord.Outcome.FAILED,
-                AT.minusSeconds(60),
-                "github.com did not give lighthouse's repo lamp to the token stored for it: the"
-                    + " token may not read the repo, or the repo may not exist.",
-                Remedy.of(
-                    "Store a token for github.com that reads it, then try again: ",
-                    Remedy.sail("git login", "github.com"),
-                    "."))
-            .write(recordOf("lighthouse"));
-        record(goldens, "template-2h-failed", "GET", lighthouse, dana, null);
-        step.ended(
-                TemplateRecord.Outcome.INTERRUPTED,
-                AT.minusSeconds(30),
-                TemplateBuild.CUT_SHORT,
-                TemplateBuild.RESUMES)
-            .write(recordOf("lighthouse"));
-        record(goldens, "template-2h-interrupted", "GET", lighthouse, dana, null);
-        step.write(recordOf("lighthouse"));
-        record(goldens, "template-2h-cut-pending", "GET", lighthouse, dana, null);
-        var built =
-            TemplateRecord.started("dana", started, TemplateBuild.STEPS)
-                .at(TemplateBuild.STEPS, AT.minusSeconds(20))
-                .ended(TemplateRecord.Outcome.BUILT, AT.minusSeconds(10), null, null);
-        built.write(recordOf("harbor"));
-        built.write(recordOf("lighthouse"));
-        record(goldens, "template-2g-built", "GET", "/v1/projects/harbor/template", dana, null);
-        operations.useCredentialProbe(url -> false);
-        incus
-            .onOk(
-                "incus list --format json",
-                "["
-                    + TEMPLATE
-                    + ","
-                    + TestWorkspaces.template(
-                        "lighthouse", ProjectProvisioner.inputs(LIGHTHOUSE, Optional.empty()))
-                    + "]")
-            .onOk("incus snapshot list lighthouse--tmpl --format json", TestWorkspaces.V1);
-        record(goldens, "template-2g-current", "POST", build, dana, null);
-      } finally {
-        Files.deleteIfExists(hostYaml);
-      }
-    }
-
-    /**
-     * Records what can start in a workspace, each case the app draws: its owner signed in, with a
-     * harness the project does not install; a stopped one whose person stored no login; an admin in
-     * another person's; one whose person is gone; and a member refused another person's. Harbor is
-     * defined with its agent installation only meanwhile, so no other answer changes.
-     */
-    void recordAgents(Map<String, String> goldens, String ana, String dana) throws Exception {
+    void recordChats(Map<String, String> goldens, String dana) throws Exception {
       Acting.system(
           () ->
               new ProjectStore(db)
                   .upsert(
                       TestDefinitions.yaml(
                           "name: harbor\nagent:\n  type: claude-code\n  install: [claude-code]\n")));
-      var claude = Harnesses.of("claude-code");
-      var logins = new FdeStore(db).logins();
-      logins.store(idOf("dana"), claude, "work", "api-key", "sk-ant-api03-golden-dana-work");
+      new FdeStore(db)
+          .logins()
+          .store(
+              idOf("dana"),
+              Harnesses.of("claude-code"),
+              "work",
+              "api-key",
+              "sk-ant-api03-golden-dana-work");
       holds("berth", workspace("berth", "Running", "dana", idOf("dana")));
-      holds("quay", workspace("quay", "Stopped", "ana", idOf("ana")));
-      holds("wreck", workspace("wreck", "Stopped", "zed", "fde_zed"));
-      incus.onOk("incus exec harbor-berth ", "claude-code 1\n");
-      var agents = "/v1/projects/" + PROJECT + "/workspaces/%s/agents";
-      record(
-          goldens,
-          "workspace-agents",
-          "GET",
-          agents.formatted("berth") + "?sign_ins=true",
-          dana,
-          null);
-      record(
-          goldens, "workspace-agents-stopped-no-login", "GET", agents.formatted("quay"), ana, null);
-      record(goldens, "workspace-agents-not-yours", "GET", agents.formatted("dock"), dana, null);
-      record(goldens, "workspace-agents-owner-gone", "GET", agents.formatted("wreck"), dana, null);
-      record(
-          goldens,
-          "refusal-forbidden-not-assignee-agents",
-          "GET",
-          agents.formatted("dock"),
-          ana,
-          null);
-      Acting.system(() -> new ProjectStore(db).upsert(HARBOR));
-    }
-
-    /**
-     * Records a chat's every answer and refusal as the app meets them: dana opens one in berth, her
-     * running workspace, sends a message, reads the turn Claude Code took (a call and its result),
-     * sends again, and while that turn is open sends once more, held; then ends it, and it takes no
-     * message. A chat in another person's workspace, of a harness with no chat form, by a person
-     * with no login stored, read, sent to or ended by another person, or named by no id, is
-     * refused, and a message whose process will not start is refused as such.
-     */
-    void recordChats(Map<String, String> goldens, String ana, String dana) throws Exception {
-      Acting.system(
-          () ->
-              new ProjectStore(db)
-                  .upsert(
-                      TestDefinitions.yaml(
-                          "name: harbor\nagent:\n  type: claude-code\n  install: [claude-code]\n")));
       lists(
           workspace("dock", "Running", "uday", idOf("uday")),
           workspace("berth", "Running", "dana", idOf("dana")));
@@ -1631,132 +1301,33 @@ class ClientGoldensTest {
       for (var i = 1; i <= 4; i++) {
         ids.put("legacy-" + i, String.format("00000000-0000-7000-8000-%012d", i));
       }
-      var opened = record(goldens, "chat-opened", "POST", chats.formatted("berth"), dana, claude);
-      record(
-          goldens,
-          "refusal-chat-not-your-workspace",
-          "POST",
-          chats.formatted("dock"),
-          dana,
-          claude);
-      record(
-          goldens,
-          "refusal-chat-mode-not-offered",
-          "POST",
-          chats.formatted("berth"),
-          dana,
-          Map.of("harness", "claude-code", "mode", "bypassPermissions"));
-      record(
-          goldens,
-          "refusal-chat-inside-invalid",
-          "POST",
-          chats.formatted("berth"),
-          dana,
-          Map.of("harness", "claude-code", "mode", "default", "inside", "yes"));
-      record(
-          goldens, "refusal-chat-login-not-stored", "POST", chats.formatted("quay"), ana, claude);
+      var opened =
+          YamlUtil.parseJsonLine(
+              send("POST", chats.formatted("berth"), dana, claude).body(), 1 << 16);
       var session = "/v1/sessions/" + opened.get("session");
       var messages = session + "/chat/messages";
-      this.chats.refusing(new IOException("incus is not running"));
-      recordFailure(
-          goldens,
-          "refusal-chat-launch-failed",
-          "agent_launch_failed",
-          "POST",
-          messages,
-          dana,
-          Map.of("text", "hi"));
-      this.chats.refusing(null);
-      record(goldens, "chat-message-sent", "POST", messages, dana, Map.of("text", "hi"));
+      send("POST", messages, dana, Map.of("text", "hi"));
       said(
           Recorded.line("04b-set-permission-mode-and-background-task", 148),
           Recorded.line("01-baseline-live-flags", 13),
           Recorded.line("01-baseline-live-flags", 17),
           Recorded.line("02b-relay-stdio", 138));
       record(goldens, "chat-items", "GET", session + "/chat?after=0", dana, null);
-      record(goldens, "chat-message-again", "POST", messages, dana, Map.of("text", "again"));
+      send("POST", messages, dana, Map.of("text", "again"));
       said(Recorded.line("04b-set-permission-mode-and-background-task", 148));
-      record(goldens, "chat-message-queued", "POST", messages, dana, Map.of("text", "and this"));
+      send("POST", messages, dana, Map.of("text", "and this"));
       said(Recorded.line("02b-relay-stdio", 138));
       record(goldens, "chat-items-after", "GET", session + "/chat?after=5", dana, null);
-      record(goldens, "refusal-chat-not-found", "GET", session + "/chat", ana, null);
-      record(
-          goldens,
-          "refusal-chat-message-not-found",
-          "POST",
-          messages,
-          ana,
-          Map.of("text", "mine now"));
-      record(goldens, "refusal-chat-end-not-found", "POST", session + ":end", ana, null);
-      record(goldens, "refusal-chat-invalid-id", "GET", "/v1/sessions/nobody/chat", dana, null);
-      record(
-          goldens, "refusal-chat-after-invalid", "GET", session + "/chat?after=last", dana, null);
-      record(goldens, "chat-ended", "POST", session + ":end", dana, null);
+      send("POST", session + ":end", dana, null);
       record(goldens, "chat-items-ended", "GET", session + "/chat?after=10", dana, null);
-      record(goldens, "refusal-chat-ended", "POST", messages, dana, Map.of("text", "more"));
       Acting.system(() -> new ProjectStore(db).upsert(HARBOR));
     }
 
     /**
-     * Records a message that carries what its person uploaded to the chat's drops folder, as the
-     * log then reads, and the refusal of one that names a path no upload of that chat made: in a
-     * chat opened after every other, so its ids rename none another golden holds.
+     * Records the chat answer and refusal goldens still read by SailKit's ChatTests and
+     * ChatAsksTests.
      */
-    private void attached(Map<String, String> goldens, String dana) throws Exception {
-      var opened =
-          YamlUtil.parseJsonLine(
-              send(
-                      "POST",
-                      "/v1/projects/" + PROJECT + "/workspaces/berth/chats",
-                      dana,
-                      Map.of("harness", "claude-code", "mode", "default", "inside", false))
-                  .body(),
-              1 << 16);
-      var session = "/v1/sessions/" + opened.get("session");
-      var messages = session + "/chat/messages";
-      var drops = AgentUnit.dropsDir((String) opened.get("session"));
-      record(
-          goldens,
-          "chat-message-attached",
-          "POST",
-          messages,
-          dana,
-          Map.of(
-              "text",
-              "look",
-              "attachments",
-              List.of(drops + "/1-shot.png", drops + "/2-report.pdf")));
-      record(goldens, "chat-items-attached", "GET", session + "/chat?after=0", dana, null);
-      record(
-          goldens,
-          "refusal-chat-attachment-not-uploaded",
-          "POST",
-          messages,
-          dana,
-          Map.of("text", "and this", "attachments", List.of(drops + "/../1-shot.png")));
-      var oneTooMany =
-          IntStream.rangeClosed(1, ChatAttachments.MOST + 1)
-              .mapToObj(n -> drops + "/" + n + "-a.txt")
-              .toList();
-      for (Object named :
-          List.of(drops + "/1-shot.png", Map.of("first", drops + "/1-shot.png"), 1, oneTooMany)) {
-        var refused = send("POST", messages, dana, Map.of("text", "look", "attachments", named));
-        assertEquals(422, refused.statusCode(), "attachments " + named);
-        assertTrue(refused.body().contains(ChatAttachments.NOT_UPLOADED), refused.body());
-      }
-    }
-
-    /**
-     * Records every answer, stop and change of mode a chat's person makes, and each refusal, as the
-     * app meets them: dana opens a chat in berth and sets its mode before any process holds it; its
-     * turn asks to run a command, which she denies with her words, then to run another always, to
-     * run one it offers no always for, and one that writes through a redirect, a question she
-     * answers with two choices and her own words, and a plan she approves; a request she stops; and
-     * a mode set between turns. A second answer, one to a request withdrawn or never asked, a reply
-     * a request does not take, a change of mode mid-turn or to one no chat takes, another person at
-     * each route, and an answer to a chat ended are refused.
-     */
-    void recordChatAnswers(Map<String, String> goldens, String ana, String dana) throws Exception {
+    void recordChatAnswers(Map<String, String> goldens, String dana) throws Exception {
       Acting.system(
           () ->
               new ProjectStore(db)
@@ -1770,79 +1341,33 @@ class ClientGoldensTest {
               "/v1/projects/" + PROJECT + "/workspaces/berth/chats",
               dana,
               Map.of("harness", "claude-code", "mode", "default", "inside", false));
-      var session = "/v1/sessions/" + YamlUtil.parseJsonLine(opened.body(), 1 << 16).get("session");
+      var sessionId = YamlUtil.parseJsonLine(opened.body(), 1 << 16).get("session").toString();
+      var session = "/v1/sessions/" + sessionId;
       var requests = session + "/chat/requests/";
       var mode = session + "/chat/mode";
-      record(goldens, "chat-mode-kept", "PUT", mode, dana, Map.of("mode", "acceptEdits"));
+      renamed(sessionId);
+      send("PUT", mode, dana, Map.of("mode", "acceptEdits"));
       send("POST", session + "/chat/messages", dana, Map.of("text", "hi"));
       said(
           Recorded.line("04b-set-permission-mode-and-background-task", 148),
           Recorded.line("05-answer-twice", 16));
       var asked = "bda0b4cf-c4f6-4219-bd84-0f0617292889";
-      record(goldens, "refusal-chat-mode-turn-open", "PUT", mode, dana, Map.of("mode", "plan"));
-      record(
-          goldens,
-          "refusal-chat-mode-not-a-chat-mode",
-          "PUT",
-          mode,
-          dana,
-          Map.of("mode", "bypassPermissions"));
-      record(goldens, "refusal-chat-request-not-yours", "POST", requests + asked, ana, allow());
-      record(
-          goldens,
-          "refusal-chat-interrupt-not-yours",
-          "POST",
-          session + "/chat:interrupt",
-          ana,
-          null);
-      record(goldens, "refusal-chat-mode-not-yours", "PUT", mode, ana, Map.of("mode", "plan"));
-      record(
-          goldens,
-          "refusal-chat-request-not-found",
-          "POST",
-          requests + "7f35b673-a8fa-4967-a1d0-a52e2b28cf73",
-          dana,
-          allow());
-      record(
-          goldens,
-          "refusal-chat-answer-invalid",
-          "POST",
-          requests + asked,
-          dana,
-          Map.of("decision", "allow_always", "rules", List.of("Bash(*)")));
-      record(
-          goldens,
-          "refusal-chat-answer-not-taken",
-          "POST",
-          requests + asked,
-          dana,
-          Map.of("decision", "answer", "answers", Map.of("Which color?", Map.of("own", "teal"))));
-      record(
-          goldens,
-          "chat-request-denied",
+      renamed(asked);
+      ids.put("legacy-8", "00000000-0000-7000-8000-000000000008");
+      send(
           "POST",
           requests + asked,
           dana,
           Map.of("decision", "deny", "message", "use the existing spinner instead"));
       record(goldens, "refusal-chat-request-answered", "POST", requests + asked, dana, allow());
       said(Recorded.line("02b-relay-stdio", 99));
-      record(
-          goldens,
-          "chat-request-allowed-always",
-          "POST",
-          requests + "d3b09c29-b79d-4151-b490-d70fdf7adb18",
-          dana,
-          Map.of("decision", "allow_always"));
+      var always = "d3b09c29-b79d-4151-b490-d70fdf7adb18";
+      renamed(always);
+      send("POST", requests + always, dana, Map.of("decision", "allow_always"));
       said(Recorded.line("01-always-rule-wrappers", 108));
       var unsaid = (String) Recorded.parsed("01-always-rule-wrappers", 108).get("request_id");
-      record(
-          goldens,
-          "refusal-chat-always-not-offered",
-          "POST",
-          requests + unsaid,
-          dana,
-          Map.of("decision", "allow_always"));
-      record(goldens, "chat-request-allowed", "POST", requests + unsaid, dana, allow());
+      renamed(unsaid);
+      send("POST", requests + unsaid, dana, allow());
       said(Recorded.line("02b-relay-stdio", 16));
       var redirects = requests + "a871f652-0656-42bf-8cc8-860ad0a34b79";
       record(
@@ -1854,31 +1379,15 @@ class ClientGoldensTest {
           Map.of("decision", "allow_always"));
       send("POST", redirects, dana, allow());
       said(Recorded.line("02-question-multi-select-and-own-words", 32));
-      var question = requests + "82da6f15-368c-4201-9a85-f925427a7c03";
-      record(
-          goldens,
-          "refusal-chat-answer-not-a-choice",
-          "POST",
-          question,
-          dana,
-          answers(Map.of("chosen", List.of("Teal"))));
-      record(
-          goldens,
-          "chat-question-answered",
-          "POST",
-          question,
-          dana,
-          answers(Map.of("chosen", List.of("Red", "Blue"))));
+      var questionId = "82da6f15-368c-4201-9a85-f925427a7c03";
+      renamed(questionId);
+      send("POST", requests + questionId, dana, answers(Map.of("chosen", List.of("Red", "Blue"))));
       said(Recorded.line("03b-plan-exit-plan-mode", 58));
-      record(
-          goldens,
-          "chat-plan-approved",
-          "POST",
-          requests + "712631d6-6601-4153-9c1e-397ba123bb15",
-          dana,
-          allow());
+      var planId = "712631d6-6601-4153-9c1e-397ba123bb15";
+      renamed(planId);
+      send("POST", requests + planId, dana, allow());
       said(Recorded.line("04a-cancel-request-by-interrupt", 16));
-      record(goldens, "chat-stopping", "POST", session + "/chat:interrupt", dana, null);
+      send("POST", session + "/chat:interrupt", dana, null);
       said(
           Recorded.line("04a-cancel-request-by-interrupt", 20),
           Recorded.line("04a-cancel-request-by-interrupt", 21),
@@ -1891,8 +1400,7 @@ class ClientGoldensTest {
           requests + "dc0b76a9-43c6-4484-a47b-1b7c1e5a4b10",
           dana,
           allow());
-      record(goldens, "chat-not-stopping", "POST", session + "/chat:interrupt", dana, null);
-      record(goldens, "chat-mode-set", "PUT", mode, dana, Map.of("mode", "plan"));
+      send("PUT", mode, dana, Map.of("mode", "plan"));
       record(goldens, "chat-items-answered", "GET", session + "/chat?after=0", dana, null);
       send("POST", session + ":end", dana, null);
       record(goldens, "refusal-chat-answer-ended", "POST", requests + asked, dana, allow());
@@ -1900,10 +1408,8 @@ class ClientGoldensTest {
     }
 
     /**
-     * Records what a person's choice of model leaves in a chat's log: a chat opened on the model
-     * she chose before, the models its harness then lists, a model that list does not hold refused,
-     * and one it holds set between turns. Recorded after every other chat, so the ids it makes
-     * rename none another golden holds.
+     * Records what a person's choice of model leaves in a chat's log, still read by SailKit's
+     * ChatTests.
      */
     void recordChatModel(Map<String, String> goldens, String dana) throws Exception {
       Acting.system(
@@ -1913,20 +1419,31 @@ class ClientGoldensTest {
                       TestDefinitions.yaml(
                           "name: harbor\nagent:\n  type: claude-code\n  install: [claude-code]\n")));
       lists(workspace("berth", "Running", "dana", idOf("dana")));
+      for (var i = 22; i <= 24; i++) {
+        ids.put("legacy-" + i, String.format("00000000-0000-7000-8000-%012d", i));
+      }
       @SuppressWarnings("unchecked")
       var listed =
           (String)
               ((Map<String, Object>) Recorded.parsed("17a-set-model", 1).get("request"))
                   .get("model");
       var opened =
-          record(
-              goldens,
-              "chat-opened-on-model",
-              "POST",
-              "/v1/projects/" + PROJECT + "/workspaces/berth/chats",
-              dana,
-              Map.of(
-                  "harness", "claude-code", "mode", "default", "model", listed, "inside", false));
+          YamlUtil.parseJsonLine(
+              send(
+                      "POST",
+                      "/v1/projects/" + PROJECT + "/workspaces/berth/chats",
+                      dana,
+                      Map.of(
+                          "harness",
+                          "claude-code",
+                          "mode",
+                          "default",
+                          "model",
+                          listed,
+                          "inside",
+                          false))
+                  .body(),
+              1 << 16);
       var session = "/v1/sessions/" + opened.get("session");
       var model = session + "/chat/model";
       send("POST", session + "/chat/messages", dana, Map.of("text", "hi"));
@@ -1934,66 +1451,8 @@ class ClientGoldensTest {
           Recorded.line("17-initialize-models", 2),
           Recorded.line("04b-set-permission-mode-and-background-task", 148),
           Recorded.line("02b-relay-stdio", 138));
-      record(
-          goldens,
-          "refusal-chat-model-not-listed",
-          "PUT",
-          model,
-          dana,
-          Map.of("model", "not-listed"));
       record(goldens, "chat-model-set", "PUT", model, dana, Map.of("model", listed));
       record(goldens, "chat-items-model", "GET", session + "/chat?after=0", dana, null);
-      Acting.system(() -> new ProjectStore(db).upsert(HARBOR));
-    }
-
-    /**
-     * Records a message dana sends under the id her client made for it, and sends again under that
-     * id, answered as the first time with nothing logged; her chat's log, its one message carrying
-     * the id; an id that is no UUID, and one the chat took for other words, refused; then the turn
-     * Claude Code takes for it, and one it begins itself, said so as it begins. Recorded late, so
-     * the ids it makes rename none another golden holds; then a message with attachments ({@link
-     * #attached}).
-     */
-    void recordChatSentAgain(Map<String, String> goldens, String dana) throws Exception {
-      Acting.system(
-          () ->
-              new ProjectStore(db)
-                  .upsert(
-                      TestDefinitions.yaml(
-                          "name: harbor\nagent:\n  type: claude-code\n  install: [claude-code]\n")));
-      lists(workspace("berth", "Running", "dana", idOf("dana")));
-      var opened =
-          send(
-              "POST",
-              "/v1/projects/" + PROJECT + "/workspaces/berth/chats",
-              dana,
-              Map.of("harness", "claude-code", "mode", "default", "inside", false));
-      var session = "/v1/sessions/" + YamlUtil.parseJsonLine(opened.body(), 1 << 16).get("session");
-      var messages = session + "/chat/messages";
-      var sent = Map.<String, Object>of("text", "hi", "client_id", Ids.newId().toString());
-      record(goldens, "chat-message-sent-as", "POST", messages, dana, sent);
-      record(goldens, "chat-message-sent-again", "POST", messages, dana, sent);
-      record(goldens, "chat-items-sent-again", "GET", session + "/chat?after=0", dana, null);
-      record(
-          goldens,
-          "refusal-chat-client-id-taken",
-          "POST",
-          messages,
-          dana,
-          Map.of("text", "bye", "client_id", sent.get("client_id")));
-      record(
-          goldens,
-          "refusal-chat-client-id-invalid",
-          "POST",
-          messages,
-          dana,
-          Map.of("text", "hi", "client_id", "hi-1"));
-      var init = Recorded.line("04b-set-permission-mode-and-background-task", 148);
-      said(init, Recorded.line("02b-relay-stdio", 138));
-      said(init, Recorded.line("04b-set-permission-mode-and-background-task", 159));
-      record(goldens, "chat-items-self-started", "GET", session + "/chat?after=1", dana, null);
-      send("POST", session + ":end", dana, null);
-      attached(goldens, dana);
       Acting.system(() -> new ProjectStore(db).upsert(HARBOR));
     }
 
@@ -2043,10 +1502,6 @@ class ClientGoldensTest {
       seed("POST", "/v1/sessions/" + logged.get("ended") + ":end", uday, null);
       var listing = "/v1/projects/" + PROJECT + "/workspaces/dock/sessions";
       record(goldens, "workspace-sessions-chats", "GET", listing, uday, null);
-      for (var chat : logged.entrySet()) {
-        var log = "/v1/sessions/" + chat.getValue() + "/chat?after=0";
-        record(goldens, "chat-items-listed-" + chat.getKey(), "GET", log, uday, null);
-      }
       golden(
           goldens,
           "workspace-sessions-no-terminal-door",
@@ -2082,28 +1537,9 @@ class ClientGoldensTest {
       seed("POST", "/v1/sessions/" + session + "/chat/messages", uday, Map.of("text", "hi"));
     }
 
-    /**
-     * Records a person's preference as the app reads and sets it: dana's, never set, then set to
-     * both; a word and a field no preference takes refused.
-     */
+    /** Records a person's preference read, still read by SailShellTests. */
     void recordPreferences(Map<String, String> goldens, String dana) throws Exception {
-      var preferences = "/v1/me/preferences";
-      record(goldens, "preferences", "GET", preferences, dana, null);
-      record(goldens, "preferences-set", "PUT", preferences, dana, Map.of("session_form", "both"));
-      record(
-          goldens,
-          "refusal-invalid-request-preferences-value",
-          "PUT",
-          preferences,
-          dana,
-          Map.of("session_form", "tab"));
-      record(
-          goldens,
-          "refusal-invalid-request-preferences-field",
-          "PUT",
-          preferences,
-          dana,
-          Map.of("session_form", "chat", "theme", "dark"));
+      record(goldens, "preferences", "GET", "/v1/me/preferences", dana, null);
     }
 
     /** The chat process started last says {@code lines}, and its reader has taken them. */
@@ -2111,82 +1547,6 @@ class ClientGoldensTest {
       var process = chats.latest();
       process.says(lines);
       process.settle();
-    }
-
-    /**
-     * Records what can start in the drive's own workspaces of harbor, as uday asks, so the app's
-     * New Session frames name the rows they open from: dock, uday's and running, with a Claude Code
-     * login and a Codex login, holding Codex's own sign-in and not Claude Code's; dock once it
-     * holds both, and while it holds neither; pier, uday's and stopped; quay, ana's; dock with no
-     * Claude Code login stored, then with harbor installing Antigravity too and uday holding a key
-     * for it, then with harbor installing Claude Code alone; and pier once its person is gone. Dock
-     * is also asked of a box with no terminal door, which offers Claude Code's chat alone.
-     */
-    void recordDriveAgents(Map<String, String> goldens) throws Exception {
-      var uday = new AuthSessionStore(db).create(idOf("uday"), Duration.ofMinutes(30)).token();
-      holders.put(uday, "uday");
-      installs("claude-code, codex");
-      var claude = Harnesses.of("claude-code");
-      var codex = Harnesses.of("codex");
-      var logins = new FdeStore(db).logins();
-      var udayId = idOf("uday");
-      logins.store(udayId, claude, "default", "api-key", "sk-ant-api03-golden-uday-default");
-      logins.store(udayId, codex, "work", "api-key", "sk-proj-golden-uday-work");
-      holds("dock", workspace("dock", "Running", "uday", udayId));
-      holds("pier", workspace("pier", "Stopped", "uday", udayId));
-      holds("quay", workspace("quay", "Running", "ana", idOf("ana")));
-      incus.onOk("incus exec harbor-dock ", "claude-code 0\ncodex 0\n");
-      var agents = "/v1/projects/" + PROJECT + "/workspaces/%s/agents";
-      var full = agents + "?sign_ins=true";
-      record(goldens, "workspace-agents-dock-signed-in", "GET", full.formatted("dock"), uday, null);
-      incus.onOk("incus exec harbor-dock ", "claude-code 1\ncodex 1\n");
-      record(
-          goldens, "workspace-agents-dock-signed-out", "GET", full.formatted("dock"), uday, null);
-      incus.onOk("incus exec harbor-dock ", "claude-code 124\ncodex 0\n");
-      record(
-          goldens, "workspace-agents-dock-unanswered", "GET", full.formatted("dock"), uday, null);
-      incus.onOk("incus exec harbor-dock ", "claude-code 1\ncodex 0\n");
-      record(goldens, "workspace-agents-dock", "GET", full.formatted("dock"), uday, null);
-      record(goldens, "workspace-agents-dock-quick", "GET", agents.formatted("dock"), uday, null);
-      golden(
-          goldens,
-          "workspace-agents-dock-no-terminal-door",
-          "GET",
-          full.formatted("dock"),
-          null,
-          exchange(
-              "http://127.0.0.1:" + unconfigured.getAddress().getPort(),
-              "GET",
-              full.formatted("dock"),
-              uday,
-              null));
-      record(goldens, "workspace-agents-pier", "GET", agents.formatted("pier"), uday, null);
-      record(goldens, "workspace-agents-quay", "GET", agents.formatted("quay"), uday, null);
-      logins.remove(udayId, claude, "default");
-      record(goldens, "workspace-agents-dock-no-login", "GET", full.formatted("dock"), uday, null);
-      logins.store(udayId, claude, "default", "api-key", "sk-ant-api03-golden-uday-default");
-      var antigravity = Harnesses.of("antigravity");
-      installs("claude-code, codex, antigravity");
-      logins.store(udayId, antigravity, "default", "api-key", "golden-uday-gemini-default");
-      incus.onOk("incus exec harbor-dock ", "claude-code 1\ncodex 0\nantigravity 1\n");
-      record(
-          goldens, "workspace-agents-dock-antigravity", "GET", full.formatted("dock"), uday, null);
-      logins.remove(udayId, antigravity, "default");
-      incus.onOk("incus exec harbor-dock ", "claude-code 1\ncodex 0\n");
-      installs("claude-code");
-      record(
-          goldens,
-          "workspace-agents-dock-not-installed",
-          "GET",
-          full.formatted("dock"),
-          uday,
-          null);
-      holds("pier", workspace("pier", "Stopped", "ben", "fde_ben"));
-      record(
-          goldens, "workspace-agents-pier-owner-gone", "GET", agents.formatted("pier"), uday, null);
-      logins.remove(udayId, claude, "default");
-      logins.remove(udayId, codex, "work");
-      Acting.system(() -> new ProjectStore(db).upsert(HARBOR));
     }
 
     /**
@@ -2288,10 +1648,6 @@ class ClientGoldensTest {
                           "name: harbor\nagent:\n  type: claude-code\n  install: ["
                               + harnesses
                               + "]\n")));
-    }
-
-    private Path recordOf(String project) {
-      return TemplateRecord.fileOf(projects, project);
     }
 
     String idOf(String handle) {

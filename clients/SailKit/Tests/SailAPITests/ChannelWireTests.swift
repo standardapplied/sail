@@ -429,7 +429,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
 
         let (_, refusedClient) = served(try recorded("refusal-computer-delete-holds-work"))
         let words = "This thread's computer is not deleted: workspace/app holds 2 uncommitted changes, 1 untracked file and 1 unpushed commit;"
-            + " workspace/docs is not in it. Delete Computer in the thread shows what it holds and deletes it once you confirm."
+            + " workspace/docs is not in it. Delete computer in the thread shows what it holds and deletes it once you confirm."
         await #expect(throws: SailError.refused(Refusal(code: .known(.workspaceHoldsWork), message: words))) {
             try await refusedClient.send(try .deleteComputer(ended, confirm: nil))
         }

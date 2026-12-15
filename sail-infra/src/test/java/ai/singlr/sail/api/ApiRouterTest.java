@@ -22,6 +22,7 @@ import ai.singlr.sail.engine.FileMaterializer;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.SharedProjectFiles;
 import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.engine.TemplateBuildService;
 import ai.singlr.sail.engine.WorkspaceFiles;
 import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.Acting;
@@ -986,6 +987,46 @@ class ApiRouterTest {
       var refused = get(server, "/v1/projects", "token");
       assertEquals(403, refused.statusCode());
       assertTrue(refused.body().contains("Only an admin."), refused.body());
+    }
+  }
+
+  @Test
+  void buildingTemplateReturnsAcceptedAndBadChatParamsReturnInvalidRequest() throws Exception {
+    var ops =
+        new FakeOperations() {
+          @Override
+          public Result<TemplateResponse> buildTemplate(String project) {
+            return Result.success(
+                new TemplateResponse(
+                    new TemplateBuildService.Status(
+                        project,
+                        TemplateBuildService.State.BUILDING,
+                        Optional.empty(),
+                        false,
+                        Optional.empty(),
+                        Optional.empty(),
+                        Optional.empty(),
+                        false,
+                        false,
+                        true,
+                        false)));
+          }
+        };
+    try (var server = serverWith(ops, true)) {
+      var accepted = post(server, "/v1/projects/harbor/template:build", "token", "");
+      assertEquals(202, accepted.statusCode(), accepted.body());
+
+      var badInside =
+          post(
+              server,
+              "/v1/projects/harbor/workspaces/dock/chats",
+              "token",
+              "{\"harness\":\"claude-code\",\"mode\":\"default\",\"inside\":\"yes\"}");
+      assertEquals(422, badInside.statusCode(), badInside.body());
+      assertTrue(badInside.body().contains("inside must be true or false"), badInside.body());
+
+      var badAfter = get(server, "/v1/sessions/s1/chat?after=last", "token");
+      assertEquals(422, badAfter.statusCode(), badAfter.body());
     }
   }
 

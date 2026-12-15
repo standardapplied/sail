@@ -182,7 +182,7 @@ class ThreadFilesTest {
     assertRefused(
         409,
         "conflict",
-        "This thread's computer is gone: Start Computer creates another.",
+        "This thread's computer is gone: Start computer creates another.",
         files(thread, "sam"));
     assertEquals(List.of(), asked);
   }
@@ -246,7 +246,7 @@ class ThreadFilesTest {
     assertRefused(
         409,
         "conflict",
-        "This thread's computer could not start: Start Computer tries again.",
+        "This thread's computer could not start: Start computer tries again.",
         files(thread, "sam"));
     assertEquals(List.of(), asked);
   }

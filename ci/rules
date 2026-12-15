@@ -160,9 +160,9 @@ BEGIN {
   SAY["ellipsis"] = "A menu item's or a button's label names its action, with no \"" ELLIPSIS "\" or \"...\"; progress text keeps its ellipsis."
   SAY["tokens"] = "A view takes its fonts, spacing, radii and edge widths from the design system: Look (clients/SailKit/Sources/SailDesign/Look.swift) and the fonts of clients/SailApp/Sources/SailLook/, never a literal."
   SAY["colours"] = "A view takes its colours from the design system (Look and the paints of clients/SailKit/Sources/SailDesign/, the contract in clients/DESIGN.md): never a colour made from numbers, a system colour, .white or .black, nor an alpha or a blend factor written as a number (Look.dim, Look.scrim)."
-  SAY["depth"] = "A shadow is Look.Shadow.raised or .floating, drawn by " CONTROLS "ShadowView.swift on the Mac and clients/SailPhone/Sources/SailTouch/Raised.swift on the phone: no shadowOpacity, shadowRadius, shadowOffset, shadowColor, shadowPath, setShadow, NSShadow or hasShadow = true anywhere else."
+  SAY["depth"] = "A shadow is Look.Shadow.raised or .floating, drawn by " CONTROLS "ShadowView.swift: no shadowOpacity, shadowRadius, shadowOffset, shadowColor, shadowPath, setShadow, NSShadow or hasShadow = true anywhere else."
   SAY["motion"] = "A duration is a step of Look.Timing (clients/SailKit/Sources/SailDesign/Look.swift), never a number: what a duration, a delay, an interval, a period, a count of seconds, an asyncAfter deadline or a sleep is given."
-  SHADOWS = "^(" CONTROLS "ShadowView|clients/SailPhone/Sources/SailTouch/Raised)[.]swift$"
+  SHADOWS = "^" CONTROLS "ShadowView[.]swift$"
   SYSTEMS = "(NSColor)?[.](unemphasizedSelected(Content|Text)BackgroundColor|disabledControlTextColor|selectedMenuItemTextColor)"
   DRAWN_BY_APPKIT = "^" CONTROLS "(SailList|SystemMenu|Drawing)[.]swift$"
   KEYS = "foregroundColor|backgroundColor|underlineColor|strikethroughColor|strokeColor"
@@ -179,9 +179,9 @@ BEGIN {
   SAY["sizes"] = "A height belongs to a component (Look.Size and the size types of clients/SailKit/Sources/SailDesign/, the contract in clients/DESIGN.md): a screen declares no number under 100 for a height, a row, a bar, a tile, a header or a control."
   SPACES = "Gap|Pad|Padding|Inset|Margin|Spacing|Top|Bottom|Leading|Trailing|Left|Right|Sides|Above|Below|Under|Horizontal|Vertical|Indent|Air"
   HEIGHTS = "Height|Row|Bar|Tile|Header|Control"
-  SCREENS = "^clients/(SailApp/Sources/SailShell|SailPhone/Sources/SailPhoneShell)/"
+  SCREENS = "^clients/SailApp/Sources/SailShell/"
   LAID = "^clients/SailApp/Sources/(SailControls|SailShell)/"
-  FACES = "^clients/(SailApp/Sources/SailLook/InterfaceFont|SailPhone/Sources/SailTouch/TouchType)[.]swift$"
+  FACES = "^clients/SailApp/Sources/SailLook/InterfaceFont[.]swift$"
   MAKERS = "^clients/(SailKit/Sources/(SailDesign/(LabelFont|TitleFont)|SailRenderer/TerminalFonts))[.]swift$"
   CORNER_OFFSET = "[ \t]*[-+][ \t]*([A-Za-z_][A-Za-z0-9_.]*([ \t]*/[ \t]*2)?|0[.]5|1)"
   GLYPHS = "^clients/(SailKit/Sources/SailDesign/(Look|LineIcon|BrandGlyph)|SailApp/Sources/SailControls/(BrandMark|Spinner)|SailKit/Sources/SailSurface/BoxDrawing)[.]swift$"
@@ -214,7 +214,7 @@ function start(path) {
   scope_tokens = on["tokens"] && views
   scope_colours = on["colours"] && views
   scope_depth = on["depth"] && views && path !~ SHADOWS
-  scope_motion = on["motion"] && views && path ~ /^clients\/(SailApp|SailPhone)\//
+  scope_motion = on["motion"] && views && path ~ /^clients\/SailApp\//
   outside = views && index(path, CONTROLS) != 1
   scope_components = on["components"] && outside
   scope_lists = on["lists"] && outside
@@ -223,7 +223,7 @@ function start(path) {
   scope_corners = on["corners"] && swift && sources && path !~ GLYPHS
   scope_type = on["type"] && swift && sources && path !~ FACES
   makes_fonts = path ~ MAKERS
-  scope_spacing = on["spacing"] && views && path ~ /^clients\/(SailApp|SailPhone)\/Sources\// && path !~ /\/SailPhoneDrive\//
+  scope_spacing = on["spacing"] && views && path ~ /^clients\/SailApp\/Sources\//
   scope_heights = on["sizes"] && swift && path ~ SCREENS
   scope_laid = on["spacing"] && swift && path ~ LAID
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])

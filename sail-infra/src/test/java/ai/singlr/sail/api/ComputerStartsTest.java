@@ -358,7 +358,7 @@ class ComputerStartsTest {
     var door = computersWithADoor();
     var sam = new Actor("sam", Role.MEMBER, Actor.Lane.API);
     assertEquals(
-        "This thread has no computer yet: Start Computer creates one.",
+        "This thread has no computer yet: Start computer creates one.",
         assertThrows(
                 MessagingConflictException.class,
                 () -> Actor.call(sam, () -> door.terminal(bench.samId, "tok", thread, null, false)))
@@ -406,7 +406,7 @@ class ComputerStartsTest {
     start(failing, "sam");
     bench.executor.quiesce();
     assertEquals(
-        "This thread's computer could not start: Start Computer tries again.",
+        "This thread's computer could not start: Start computer tries again.",
         assertThrows(
                 MessagingConflictException.class,
                 () ->
@@ -650,7 +650,7 @@ class ComputerStartsTest {
     computers.moved(thread.id(), ComputerStore.State.RUNNING, ComputerStore.State.GONE);
     var gone =
         http.send("GET", "/v1/threads/" + thread.id() + "/computer", http.tokenFor("sam"), null);
-    assertRefused(409, "This thread has no computer yet: Start Computer creates one.", gone, "");
+    assertRefused(409, "This thread has no computer yet: Start computer creates one.", gone, "");
     bench.computers.running.remove(
         new ComputerMaker.Place("acme", ThreadBench.computerOf(thread.id())));
     bench.post(

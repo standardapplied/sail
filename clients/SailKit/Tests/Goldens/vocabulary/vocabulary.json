@@ -7,11 +7,6 @@
     "untracked",
     "conflicted"
   ],
-  "change_types": [
-    "spec",
-    "room",
-    "message"
-  ],
   "chat_change_kinds": [
     "change",
     "add",
@@ -328,42 +323,6 @@
       "status": 500
     }
   ],
-  "event_types": [
-    "agent_cancelled",
-    "agent_conversation_started",
-    "agent_failed",
-    "agent_log_chunk",
-    "agent_login_outcome",
-    "agent_presence",
-    "agent_session_completed",
-    "agent_session_started",
-    "agent_session_stopped",
-    "agent_stop_nudged",
-    "agent_text_delta",
-    "agent_tool_call",
-    "agent_tool_finished",
-    "agent_tool_started",
-    "agent_turn_began",
-    "agent_turn_ended",
-    "agent_turn_state",
-    "board_updated",
-    "guardrail_triggered",
-    "pty_session_attached",
-    "pty_session_ended",
-    "pty_session_started",
-    "snapshot_deleted",
-    "snapshot_restored",
-    "spec_disengaged",
-    "spec_dispatched",
-    "spec_engage_failed",
-    "spec_engaged",
-    "spec_message_posted",
-    "spec_restarted",
-    "spec_status_changed",
-    "spec_stranded",
-    "sync_degraded",
-    "sync_recovered"
-  ],
   "file_kinds": [
     "",
     "file",
@@ -398,20 +357,6 @@
     "unflushed",
     "failed"
   ],
-  "member_modes": [
-    "full",
-    "read_only"
-  ],
-  "publisher_lanes": [
-    "cli",
-    "api",
-    "agent",
-    "room",
-    "container",
-    "sync",
-    "main",
-    "system"
-  ],
   "remedy_runners": [
     "sail",
     "client",
@@ -421,27 +366,6 @@
     "admin",
     "member",
     "viewer"
-  ],
-  "run_presences": [
-    "working",
-    "quiet"
-  ],
-  "run_statuses": [
-    "running",
-    "stopping",
-    "stopped",
-    "completed",
-    "failed"
-  ],
-  "spec_statuses": [
-    "draft",
-    "pending",
-    "in_progress",
-    "review",
-    "awaiting_merge",
-    "done",
-    "cancelled",
-    "archived"
   ],
   "ticket_actions": [
     "open",
@@ -455,10 +379,5 @@
     "limited",
     "unavailable",
     "stopped"
-  ],
-  "wake_modes": [
-    "on",
-    "mention",
-    "off"
   ]
 }

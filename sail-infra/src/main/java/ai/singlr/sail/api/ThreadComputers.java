@@ -67,7 +67,7 @@ final class ThreadComputers {
     static final Words TERMINAL =
         new Words(
             "Only the thread's owner opens its Terminal and Files.",
-            "This thread has no computer yet: Start Computer creates one.");
+            "This thread has no computer yet: Start computer creates one.");
 
     static final Words FILES =
         new Words(
@@ -76,10 +76,10 @@ final class ThreadComputers {
   }
 
   /** What a thread's computer, gone since it was made or another person's since, is said to be. */
-  static final String GONE = "This thread's computer is gone: Start Computer creates another.";
+  static final String GONE = "This thread's computer is gone: Start computer creates another.";
 
   static final String COULD_NOT_START =
-      "This thread's computer could not start: Start Computer tries again.";
+      "This thread's computer could not start: Start computer tries again.";
 
   private final ComputerStore computers;
   private final FdeStore fdes;

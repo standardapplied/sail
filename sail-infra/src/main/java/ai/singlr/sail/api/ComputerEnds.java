@@ -167,11 +167,11 @@ final class ComputerEnds {
           confirm == null
               ? "This thread's computer is not deleted: "
                   + holdings.said()
-                  + ". Delete Computer in the thread shows what it holds and deletes it once you"
+                  + ". Delete computer in the thread shows what it holds and deletes it once you"
                   + " confirm."
               : "This thread's computer is not deleted: what it holds changed since you looked. Now "
                   + holdings.said()
-                  + ". Delete Computer in the thread looks again.");
+                  + ". Delete computer in the thread looks again.");
     }
     var word = holdings.confirm(held.since());
     executor.execute(

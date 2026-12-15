@@ -8,7 +8,7 @@
       "error": {
         "code": "workspace_holds_work",
         "field_errors": [],
-        "message": "This thread's computer is not deleted: workspace/app holds 2 uncommitted changes, 1 untracked file and 1 unpushed commit; workspace/docs is not in it. Delete Computer in the thread shows what it holds and deletes it once you confirm."
+        "message": "This thread's computer is not deleted: workspace/app holds 2 uncommitted changes, 1 untracked file and 1 unpushed commit; workspace/docs is not in it. Delete computer in the thread shows what it holds and deletes it once you confirm."
       },
       "schema_version": 1
     },

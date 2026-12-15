@@ -129,7 +129,7 @@ class ThreadComputerStartDoorsTest {
             + " is stopped, and only its thread starts it, so no terminal opens in it.",
         refused.reason());
     assertEquals(
-        "Start it in its thread: Start Computer, or open the thread's Terminal.",
+        "Start it in its thread: Start computer, or open the thread's Terminal.",
         refused.remedy().plain());
     assertEquals(List.of(), starts());
   }
@@ -202,7 +202,7 @@ class ThreadComputerStartDoorsTest {
             + computerNames.getLast()
             + " could not start, so no terminal opens in it.",
         refused.reason());
-    assertEquals("Start Computer in its thread tries again.", refused.remedy().plain());
+    assertEquals("Start computer in its thread tries again.", refused.remedy().plain());
     assertEquals(List.of(), starts());
   }
 

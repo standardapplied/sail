@@ -198,8 +198,8 @@ public final class WorkspaceDoors {
             !owner
                 ? NOT_THE_OWNERS
                 : failed
-                    ? "Start Computer in its thread tries again."
-                    : "Start it in its thread: Start Computer, or open the thread's Terminal."));
+                    ? "Start computer in its thread tries again."
+                    : "Start it in its thread: Start computer, or open the thread's Terminal."));
   }
 
   /** What anyone but its owner is told of a thread's computer a door would not start. */

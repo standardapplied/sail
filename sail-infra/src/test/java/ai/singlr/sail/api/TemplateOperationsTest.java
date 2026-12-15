@@ -15,10 +15,14 @@ import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.engine.ContainerConfig;
+import ai.singlr.sail.engine.HeldLocks;
+import ai.singlr.sail.engine.ProjectProvisioner;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.TemplateBuild;
+import ai.singlr.sail.engine.TemplateBuildService;
 import ai.singlr.sail.engine.TemplateRecord;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.identity.Actor;
@@ -36,6 +40,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -216,6 +221,75 @@ class TemplateOperationsTest {
       assertTrue(
           said.toString(StandardCharsets.UTF_8).contains("a template build"),
           said.toString(StandardCharsets.UTF_8));
+    }
+  }
+
+  @Test
+  void buildTemplateJoinsAnInProgressBuildAndReturnsCurrentWhenUpToDate() throws Exception {
+    var hostYaml = SailPaths.hostConfigPath();
+    var lamp =
+        new ProjectDefinition(
+            "lamp",
+            "",
+            new ProjectDefinition.Resources(2, "4GB", "20GB"),
+            null,
+            null,
+            null,
+            List.of(),
+            null,
+            null,
+            null);
+    try (var db = Sqlite.open(dir.resolve("join.db"))) {
+      new SchemaManager(db).migrate();
+      new FdeStore(db).add("dana", null, "dana@x", "admin");
+      Acting.system(() -> new ProjectStore(db).upsert(lamp));
+      Files.createDirectories(hostYaml.getParent());
+      YamlUtil.dumpToFile(
+          new HostYaml("dir", "default", null, "incusbr0", "b", "ubuntu/24.04", "6.0", null, null)
+              .toMap(),
+          hostYaml);
+      var incus =
+          new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
+              .onOk(
+                  "incus storage list --format json", "[{\"name\": \"tank\", \"driver\": \"zfs\"}]")
+              .onOk(
+                  "incus list --format json",
+                  "["
+                      + TestWorkspaces.template(
+                          "lamp", ProjectProvisioner.inputs(lamp, Optional.empty()))
+                      + "]")
+              .onOk("incus snapshot list lamp--tmpl --format json", TestWorkspaces.V1);
+      var operations = operations(db, incus, "dana").useCredentialProbe(url -> false);
+      var asDana = new Actor("dana", Role.ADMIN, Actor.Lane.API);
+
+      TemplateRecord.started("dana", AT, TemplateBuild.STEPS)
+          .at(9, AT)
+          .write(TemplateRecord.fileOf(dir, "lamp"));
+      HeldLocks.whileHeld(
+          ContainerConfig.lockOf(SailPaths.locksDir(), "lamp--tmpl"),
+          () -> {
+            var joined = Actor.call(asDana, () -> operations.buildTemplate("lamp"));
+            assertEquals(
+                TemplateBuildService.State.BUILDING,
+                assertInstanceOf(Result.Success.class, joined).value()
+                        instanceof TemplateResponse resp
+                    ? resp.status().state()
+                    : null);
+            return null;
+          });
+
+      TemplateRecord.started("dana", AT, TemplateBuild.STEPS)
+          .at(TemplateBuild.STEPS, AT)
+          .ended(TemplateRecord.Outcome.BUILT, AT, null, null)
+          .write(TemplateRecord.fileOf(dir, "lamp"));
+      var current = Actor.call(asDana, () -> operations.buildTemplate("lamp"));
+      assertEquals(
+          TemplateBuildService.State.READY,
+          assertInstanceOf(Result.Success.class, current).value() instanceof TemplateResponse resp
+              ? resp.status().state()
+              : null);
+    } finally {
+      Files.deleteIfExists(hostYaml);
     }
   }
 }

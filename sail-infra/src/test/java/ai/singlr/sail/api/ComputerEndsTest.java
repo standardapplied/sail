@@ -354,7 +354,7 @@ class ComputerEndsTest {
         "workspace_holds_work",
         "This thread's computer is not deleted: "
             + said
-            + ". Delete Computer in the thread shows what it holds and deletes it once you"
+            + ". Delete computer in the thread shows what it holds and deletes it once you"
             + " confirm.",
         delete(thread, "sam", null));
     var looked = YamlUtil.parseMap(holdings(thread, "sam").body()).get("confirm").toString();
@@ -366,7 +366,7 @@ class ComputerEndsTest {
         "workspace_holds_work",
         "This thread's computer is not deleted: what it holds changed since you looked. Now "
             + said
-            + ". Delete Computer in the thread looks again.",
+            + ". Delete computer in the thread looks again.",
         delete(thread, "sam", looked));
     var again = YamlUtil.parseMap(holdings(thread, "sam").body()).get("confirm").toString();
     bench.computers.holdings.put(
@@ -404,7 +404,7 @@ class ComputerEndsTest {
         409,
         "workspace_holds_work",
         "This thread's computer is not deleted: Sail could not look at what it holds (Incus did"
-            + " not answer). Delete Computer in the thread shows what it holds and deletes it once"
+            + " not answer). Delete computer in the thread shows what it holds and deletes it once"
             + " you confirm.",
         delete(thread, "sam", null));
     bench.computers.holdings.put(place(thread), Holdings.unreadFor("git could not read app"));

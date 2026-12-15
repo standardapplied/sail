@@ -280,7 +280,7 @@ private let laterThread = "00000000-0000-7000-8000-00000000000a"
         await bench.until { bench.store.outcome(ofComputerEnd: turnThread) != .underWay }
         #expect(bench.store.outcome(ofComputerEnd: turnThread) == .refused(
             "This thread's computer is not deleted: workspace/app holds 2 uncommitted changes, 1 untracked file and 1 unpushed commit;"
-                + " workspace/docs is not in it. Delete Computer in the thread shows what it holds and deletes it once you confirm."
+                + " workspace/docs is not in it. Delete computer in the thread shows what it holds and deletes it once you confirm."
         ))
         bench.store.retry(computerEnd: turnThread)
         let again = try await bench.asked("POST /v1/threads/\(turnThread)/computer:delete")

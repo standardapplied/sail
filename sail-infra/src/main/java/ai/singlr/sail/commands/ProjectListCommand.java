@@ -85,7 +85,7 @@ public final class ProjectListCommand implements Runnable {
       System.out.println();
       System.out.println(
           Ansi.AUTO.string(
-              "  @|faint No projects found.|@ New Channel in the app creates one, as does: @|bold "
+              "  @|faint No projects found.|@ New channel in the app creates one, as does: @|bold "
                   + operator.sail("project create")
                   + " <project>|@"));
       System.out.println();
