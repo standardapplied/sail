@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.84.2
+
+- **Terminals lists your Cloud terminals and renames any terminal in place.** Terminals' side panel lists, under this Mac's terminals, each running thread computer of yours under its channel and thread, a row a session; choosing one opens that thread's Terminal on it. A row is renamed in place from its menu, by a double-click or, on the chosen terminal, F2: Return keeps the name, Escape keeps the old one, and nothing typed clears it. A Cloud session's title is saved on the server, shown at once and taken back, saying why, if the server refuses it; this Mac's names are kept on this Mac.
+
 ## 0.84.1
 
 - **The Mac app's shell is SwiftUI inside an AppKit window.** The rail shows icons alone, each named by its tooltip, with a house for Home; the band, the side panels, the account's menu and Name this company are SwiftUI, and the thread, the channel, the Inbox and the terminals are hosted as they were.
