@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.83.1
+
+- **Thread terminal sessions and agent-session attachment (`H1`–`H3`).** Added `GET /v1/threads/{t}/terminal/sessions` for a thread computer's owner listing all live attachable sessions (agent sessions and plain shells alike, newest first, empty list with state when not running), allowed `POST /v1/threads/{t}/terminal:ticket { session }` to attach to the owner's live agent sessions, and included live agent sessions and full session metadata in `GET /v1/terminals`.
+- **A thread's Terminal reaches every session of yours in its computer, agents' included.** Opening the drawer on a running computer lists your live sessions there (`GET /v1/threads/{t}/terminal/sessions`) and attaches to the one you last had open in that thread on this Mac, else the newest, by the thread's ticket naming it, passing over any another client holds; with all of them held elsewhere it opens nothing and offers New terminal, and it opens a new shell only when you have none, so a Claude Code or Antigravity session started by an older app is no longer hidden behind a fresh shell. The drawer's header names the session shown ("Claude Code", "Shell") on a quiet menu that lists every live session of yours there, newest first with its age, the one shown checked and one open elsewhere noted, then New terminal; choosing another leaves the one shown running. A session that ended before it was chosen says so with Try again. Open again on an ended session now opens a new shell.
+
 ## 0.83.0
 
 - **The Mac app takes its window as shown only when it shows now, however late it is told.** The window becoming key brings back what was let go off screen only while the window shows, as every other notice of its showing reads it then, so a notice told late never undoes the app hidden or the window put in the Dock.
