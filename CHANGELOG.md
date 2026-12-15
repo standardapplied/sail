@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.84.1
+
+- **The Mac app's shell is SwiftUI inside an AppKit window.** The rail shows icons alone, each named by its tooltip, with a house for Home; the band, the side panels, the account's menu and Name this company are SwiftUI, and the thread, the channel, the Inbox and the terminals are hosted as they were.
+
 ## 0.84.0
 
 - **Company logo endpoints (`PUT`/`GET`/`DELETE /v1/server/logo`) and `me.server.logo`** — admins can upload a square PNG logo (32–1024 px, up to 256 KiB, pure-Java PNG validation with zero SVG surface) served to members with ETag/`304` caching and `nosniff`, and exposed on `GET /v1/me` when set (schema v1028).

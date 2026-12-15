@@ -1,1 +1,0 @@
-- **The Mac app's shell is SwiftUI inside an AppKit window.** The rail shows icons alone, each named by its tooltip, with a house for Home; the band, the side panels, the account's menu and Name this company are SwiftUI, and the thread, the channel, the Inbox and the terminals are hosted as they were.
