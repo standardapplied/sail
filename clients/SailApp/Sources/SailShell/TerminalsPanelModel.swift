@@ -5,17 +5,19 @@ import SailChat
 import SailDesign
 import SailSession
 
-/// Terminals' side panel's rows (DESIGN-SYSTEM.md section 4): this Mac's name and its terminals, fed from their change path
-/// (``TerminalsView``), the one shown chosen; then each running Cloud thread computer of the person's and its sessions, read from
+/// Terminals' side panel's rows (DESIGN-SYSTEM.md section 4), in two sections the person folds, kept folded on this Mac: This Mac
+/// and its terminals, fed from their change path (``TerminalsView``); then the Cloud: each running thread computer of the person's
+/// under its own quiet head and its sessions under it, read from
 /// `GET /v1/terminals` on entering Terminals and again when the stream tells a computer or its terminal sessions changed (a session
-/// opened, ended or titled, `terminal.sessions.changed`), never on a timer. A row is renamed
+/// opened, ended or titled, `terminal.sessions.changed`), never on a timer. The one row chosen is the one whose terminal the main
+/// surface shows, one of this Mac's or a Cloud session, which opens in place. A row is renamed
 /// in place: one of this Mac's by a name kept on this Mac, a Cloud session by its title on the server, shown at once and taken back,
 /// the refusal said, where the server refuses it.
 @Observable
 @MainActor
 package final class TerminalsPanelModel {
     /// A Cloud session's row: its thread and channel, its session, the title its owner gave it (nil for none), the words it is said
-    /// by (its title, else what it runs) and whether another client holds it.
+    /// by (its title, else what it runs), whether another client holds it and what it runs.
     package struct CloudRow: Equatable, Identifiable, Sendable {
         package let thread: String
         package let channel: String
@@ -23,10 +25,28 @@ package final class TerminalsPanelModel {
         package let given: String?
         package let title: String
         package let elsewhere: Bool
+        package let runs: String
 
         package var id: String {
             "\(thread)/\(session)"
         }
+
+        /// Its second line, only where it informs: Open elsewhere while another client holds it, else what it runs where its title
+        /// is one its owner gave; nil where the title already says what it runs.
+        package var detail: String? {
+            if elsewhere { return ThreadWords.openElsewhere }
+            return given == nil ? nil : runs
+        }
+
+        /// The session as the window's place holds it.
+        package var place: CloudSession {
+            CloudSession(thread: thread, channel: channel, session: session)
+        }
+    }
+
+    /// The panel's two sections, each folded by its head.
+    package enum Section: String, CaseIterable, Sendable {
+        case mac, cloud
     }
 
     /// One running Cloud thread computer: its thread, its title, its channel's name where the person's channels hold it, and its
@@ -42,9 +62,9 @@ package final class TerminalsPanelModel {
             channel.map { "# \($0)" }
         }
 
-        /// The whole of what it is, for its tooltip and VoiceOver: "# app / Fix the flaky upload test".
+        /// The whole of what it is, its head, tooltip and VoiceOver: "# app › Fix the flaky upload test".
         package var said: String {
-            channelSaid.map { "\($0) / \(title)" } ?? title
+            channelSaid.map { "\($0) \(ShellWords.between) \(title)" } ?? title
         }
     }
 
@@ -61,8 +81,10 @@ package final class TerminalsPanelModel {
 
     package private(set) var mac = ""
     package private(set) var rows: [LocalTerminals.Row] = []
-    /// This Mac's terminal the main surface shows, by its session.
+    /// The row whose terminal the main surface shows: one of this Mac's, by its session, or a Cloud row, by its ``CloudRow/id``.
     package private(set) var chosen: String?
+    /// The sections folded, kept on this Mac.
+    package private(set) var folded: Set<Section>
     /// How many times the list was given the keys (``takeKeys()``): each time its list takes them.
     package private(set) var keysAsked = 0
     package private(set) var cloud = Cloud.signedOut
@@ -76,8 +98,11 @@ package final class TerminalsPanelModel {
     @ObservationIgnored var onNewTerminal: @MainActor () -> Void = {}
     /// One of this Mac's terminals named by the person.
     @ObservationIgnored var onRename: @MainActor (String, String) -> Void = { _, _ in }
-    /// A Cloud row chosen: its thread's Terminal opened on it.
-    @ObservationIgnored var onOpen: @MainActor (CloudRow) -> Void = { _ in }
+    /// A Cloud row chosen: its session opened in the main surface, and whether by the arrow keys, which leave the keys with the list.
+    @ObservationIgnored var onOpen: @MainActor (CloudRow, _ byKeys: Bool) -> Void = { _, _ in }
+    /// The Cloud's rows drawn again (read, or a title sent or answered): the main surface's Cloud session told its computer and its
+    /// words as they are now.
+    @ObservationIgnored var onCloudChanged: @MainActor () -> Void = {}
     /// The API as the person signed in now, nil while no one is or Sail does not ask the server.
     @ObservationIgnored package var reach: @MainActor () -> SailClient? = { nil }
     /// A channel's name, where the person's channels hold it.
@@ -100,7 +125,35 @@ package final class TerminalsPanelModel {
         keysAsked += 1
     }
 
-    package init() {}
+    /// Where the folded sections are kept on this Mac.
+    package static let foldedKey = "terminals.folded"
+    @ObservationIgnored private let defaults: UserDefaults
+
+    package init(defaults: UserDefaults) {
+        self.defaults = defaults
+        folded = Set((defaults.stringArray(forKey: Self.foldedKey) ?? []).compactMap(Section.init))
+    }
+
+    /// Section `section` folded or opened, as its head's disclosure says; kept on this Mac.
+    package func fold(_ section: Section) {
+        if folded.contains(section) { folded.remove(section) } else { folded.insert(section) }
+        defaults.set(Section.allCases.filter(folded.contains).map(\.rawValue), forKey: Self.foldedKey)
+    }
+
+    /// The rows the arrow keys walk, in order: those of each section not folded.
+    package var walked: [String] {
+        let cloudRows: [String] = if case let .listed(groups) = cloud { groups.flatMap(\.rows).map(\.id) } else { [] }
+        return (folded.contains(.mac) ? [] : rows.map(\.session)) + (folded.contains(.cloud) ? [] : cloudRows)
+    }
+
+    /// Row `id` reached by the arrow keys: its terminal shown, the keys left with the list.
+    package func walk(to id: String) {
+        if rows.contains(where: { $0.session == id }) {
+            onChoose(id, true)
+        } else if let row = cloudRow(id) {
+            onOpen(row, true)
+        }
+    }
 
     package func show(mac: String, _ rows: [LocalTerminals.Row], chosen: String?) {
         self.mac = mac
@@ -164,14 +217,24 @@ package final class TerminalsPanelModel {
                 let given = sent.keys.contains(id) ? sent[id] ?? nil : answered[id].map(\.title) ?? session.title
                 return CloudRow(
                     thread: computer.threadID, channel: computer.channelID, session: session.name, given: given,
-                    title: given ?? ThreadWords.runs(session), elsewhere: session.attached > 0
+                    title: given ?? ThreadWords.runs(session), elsewhere: session.attached > 0, runs: ThreadWords.runs(session)
                 )
             })
         })
+        onCloudChanged()
     }
 
-    /// Whether row `id` is drawn chosen: only the row whose terminal the main surface shows, one of this Mac's. A Cloud session opens
-    /// in its thread's Terminal, never in Terminals' main surface, so no Cloud row is ever chosen.
+    /// What the main surface's header says of Cloud row `id`: where it is, `# channel › thread`, and its title; nil while it is not
+    /// listed.
+    package func words(of id: String) -> (place: String, session: String)? {
+        guard case let .listed(groups) = cloud else { return nil }
+        for group in groups {
+            if let row = group.rows.first(where: { $0.id == id }) { return (group.said, row.title) }
+        }
+        return nil
+    }
+
+    /// Whether row `id` is drawn chosen: only the row whose terminal the main surface shows.
     package func isChosen(_ id: String) -> Bool {
         id == chosen
     }
@@ -182,8 +245,8 @@ package final class TerminalsPanelModel {
         return groups.lazy.flatMap(\.rows).first { $0.id == id }
     }
 
-    /// Row `id` clicked, the `count`th click of a run: the first acts at once, as every single click does (one of this Mac's
-    /// chosen, a Cloud session's thread's Terminal opened on it); a double-click renames only the row its first click was on.
+    /// Row `id` clicked, the `count`th click of a run: the first acts at once, as every single click does (its terminal shown in
+    /// the main surface, given the keys); a double-click renames only the row its first click was on.
     package func clicked(_ id: String, count: Int) {
         if count >= 2 {
             if id == pressed { beginRename(id) }
@@ -194,7 +257,7 @@ package final class TerminalsPanelModel {
             onChoose(id, false)
         } else if let row = cloudRow(id) {
             pressed = id
-            onOpen(row)
+            onOpen(row, false)
         }
     }
 

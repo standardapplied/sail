@@ -64,8 +64,10 @@ struct SessionMemory {
 @MainActor
 final class ThreadTerminal: NSView {
     /// What the person asked the terminal for: what opening it does, a session of theirs they chose, or a new shell.
+    /// `listed`: that session alone, where the listing holds it, else nothing, said ended; never the thread's own choice, whose
+    /// ticket starts a stopped computer, which only a person's press for the thread's terminal may.
     enum Want: Equatable {
-        case opening, session(String), new
+        case opening, session(String), listed(String), new
     }
 
     let thread: String
@@ -178,7 +180,10 @@ final class ThreadTerminal: NSView {
         case .success(.heldElsewhere): sayHeldElsewhere()
         case .failure(Self.endedMeanwhile): say(ThreadWords.sessionEnded, body: ThreadWords.sessionEndedBody, again: true)
         case let .failure(error):
-            let named = if case .session = want { true } else { false }
+            let named = switch want {
+            case .session, .listed: true
+            case .opening, .new: false
+            }
             say(named ? ThreadWords.sessionRefused : "Sail can’t open this thread’s terminal", body: ChatWords.refusal(error) ?? error.description, again: true)
         }
     }
@@ -200,9 +205,12 @@ final class ThreadTerminal: NSView {
         switch want {
         case .new:
             return .ticket(try await reached.client.send(try .threadTerminalTicket(thread, open: true)), nil)
-        case let .session(name):
+        case let .session(name), let .listed(name):
             let listed = sessions.contains { $0.name == name } ? sessions : try await list(as: reached, ask: ask).sessions
-            guard let row = listed.first(where: { $0.name == name }) else { return try await opening(.opening, as: reached, ask: ask) }
+            guard let row = listed.first(where: { $0.name == name }) else {
+                if case .listed = want { throw Self.endedMeanwhile }
+                return try await opening(.opening, as: reached, ask: ask)
+            }
             return .ticket(try await attach(row, as: reached.client), row)
         case .opening:
             guard watch.running else { return try await plain() }
@@ -352,16 +360,20 @@ final class ThreadTerminal: NSView {
     }
 
     /// Session `name` attached in place of the one shown, as its row in Terminals' side panel chose it, held elsewhere or not, the
-    /// sessions listed first where they are not yet; the one shown, nothing.
-    func attach(_ name: String) {
-        pressed(.session(name))
+    /// sessions listed first where they are not yet; one no longer listed is said ended, nothing else opened in its place; the one
+    /// shown, nothing. Not `takingKeys` (its row reached by the arrow keys, or Back), the keys stay where they are, and it takes them
+    /// on arriving only where no view holds them (``arrived()``).
+    func attach(_ name: String, takingKeys: Bool = true) {
+        pressed(.listed(name), takingKeys: takingKeys)
     }
 
-    /// `want` asked by a person's press, which keeps the keys for the terminal; the session shown asked again, nothing.
-    private func pressed(_ want: Want) {
+    /// `want` asked by a person's press, which keeps the keys for the terminal unless not `takingKeys`; the session shown asked
+    /// again, nothing.
+    private func pressed(_ want: Want, takingKeys: Bool = true) {
         if case let .session(name) = want, name == pane?.name { return }
+        if case let .listed(name) = want, name == pane?.name { return }
         letGoPane()
-        focus()
+        if takingKeys { focus() }
         go(want)
     }
 

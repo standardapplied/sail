@@ -94,7 +94,7 @@ import Testing
     }
 
     /// A row is titled by its program, else by its folder's name, the home's "Home", numbered after the first of the same
-    /// title; under it its folder in words, the home's in words, one under it from `~`, and how its session ended.
+    /// title; under it its folder as a path from `~`, nothing for the home itself, and how its session ended.
     @Test func eachRowIsTitledAndSaysWhereItIsAndHowItEnded() {
         var terminals = LocalTerminals()
         terminals.open("mac-1", in: Self.home)
@@ -104,7 +104,7 @@ import Testing
         terminals.title("npm run dev", of: "mac-4")
         terminals.ended("Ended 11:02 · exit 1", of: "mac-4")
         #expect(Self.rows(terminals) == [
-            LocalTerminals.Row(session: "mac-1", title: "Home", detail: "Your home folder"), LocalTerminals.Row(session: "mac-2", title: "Home 2", detail: "Your home folder"),
+            LocalTerminals.Row(session: "mac-1", title: "Home", detail: ""), LocalTerminals.Row(session: "mac-2", title: "Home 2", detail: ""),
             LocalTerminals.Row(session: "mac-3", title: "sail", detail: "~/sail"), LocalTerminals.Row(session: "mac-4", title: "npm run dev", detail: "/tmp · Ended 11:02 · exit 1"),
         ])
     }

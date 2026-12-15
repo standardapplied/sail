@@ -145,7 +145,7 @@ extension ShellApp {
         switch place {
         case let .channel(id, _, thread?): (id, thread)
         case let .inbox(open?): (open.channel, open.thread)
-        case .channel, .inbox, .tasks, .terminals, .configure, .account: nil
+        case .channel, .inbox, .tasks, .terminals, .cloudTerminal, .configure, .account: nil
         }
     }
 
@@ -196,6 +196,8 @@ extension ShellApp {
         case let .terminals(session):
             guard let session else { return terminals.model.terminals.isEmpty ? place : nil }
             return terminals.model.terminal(session) != nil ? place : nil
+        case let .cloudTerminal(session):
+            return channels.store?.me != nil && channels.terminalsPanel.cloudRow(session.id) != nil ? place : nil
         case .account:
             return place
         }
@@ -227,6 +229,9 @@ extension ShellApp {
             showWork()
             channels.showTerminals()
             if let session { terminals.choose(session) }
+        case let .cloudTerminal(session):
+            showWork()
+            channels.openTerminal(session)
         case let .configure(page):
             showWork()
             channels.showConfigure(page)
@@ -275,6 +280,8 @@ extension ShellApp {
             return [ConfigureWords.configure, page.title]
         case let .terminals(session):
             return [TerminalsWords.terminals] + (session.flatMap { session in terminals.rows.first { $0.session == session }?.title }.map { [$0] } ?? [])
+        case let .cloudTerminal(session):
+            return [TerminalsWords.terminals] + (channels.terminalsPanel.cloudRow(session.id).map { [$0.title] } ?? [])
         case .account:
             return [RailWords.account]
         }
@@ -329,7 +336,7 @@ extension ShellApp {
             case let .channel(_, _, thread): JumpTarget(thread == nil ? .channel : .thread, title, context: context, place: place)
             case let .inbox(open): JumpTarget(open == nil ? .channel : .thread, title, context: context, place: place)
             case .tasks, .configure: JumpTarget(.channel, title, context: context, place: place)
-            case .terminals: JumpTarget(.terminal, title, context: context, place: place)
+            case .terminals, .cloudTerminal: JumpTarget(.terminal, title, context: context, place: place)
             case .account: nil
             }
         }

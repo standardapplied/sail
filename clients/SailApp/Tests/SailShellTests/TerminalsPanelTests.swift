@@ -2,6 +2,8 @@ import AppKit
 import Foundation
 import SailAPI
 import SailKitTestSupport
+import SailDesign
+import SailRenderer
 import SailSession
 @testable import SailShell
 import Testing
@@ -21,7 +23,7 @@ import Testing
 
     /// The model reaching `transport`, the recorded channel called app.
     static func panel(_ transport: any Transport) -> TerminalsPanelModel {
-        let panel = TerminalsPanelModel()
+        let panel = TerminalsPanelModel(defaults: Support.defaults())
         panel.reach = { SailClient(transport: transport, token: "tok") }
         panel.channelName = { $0 == channel ? "app" : nil }
         return panel
@@ -44,7 +46,7 @@ import Testing
         let read = panel.refresh()
         #expect(panel.cloud == .loading)
         await read?.value
-        #expect(Self.listed(panel) == ["# app / Fix the flaky upload test": ["API server", "Shell", "Shell"]])
+        #expect(Self.listed(panel) == ["# app › Fix the flaky upload test": ["API server", "Shell", "Shell"]])
         #expect(["app-claude", "app-shell", "app-held"].map { panel.cloudRow(Self.id($0))?.elsewhere } == [false, false, true])
         #expect(panel.cloudRow(Self.id("app-claude"))?.given == "API server" && panel.cloudRow(Self.id("app-shell"))?.given == nil)
     }
@@ -57,7 +59,7 @@ import Testing
         let refused = Self.panel(try Self.recorded("refusal-terminals-forbidden"))
         await refused.refresh()?.value
         #expect(refused.cloud == .failed("This credential acts for no person. Use a credential bound to a person."))
-        let out = TerminalsPanelModel()
+        let out = TerminalsPanelModel(defaults: Support.defaults())
         #expect(out.refresh() == nil && out.cloud == .signedOut)
     }
 
@@ -154,21 +156,21 @@ import Testing
         let panel = Self.panel(server)
         var named: [String] = []
         panel.onRename = { named.append("\($0): \($1)") }
-        panel.show(mac: "Ada's Mac", [LocalTerminals.Row(session: "mac-a", title: "Home", detail: "Your home folder")], chosen: "mac-a")
+        panel.show(mac: "Ada's Mac", [LocalTerminals.Row(session: "mac-a", title: "Home", detail: "")], chosen: "mac-a")
         panel.beginRename("mac-a")
         #expect(panel.endRename("mac-a", typed: " sail ") == nil)
         let asked = await server.requests
         #expect(named == ["mac-a:  sail "] && panel.renaming == nil && asked.isEmpty)
     }
 
-    /// A click acts on its first click at once: one of this Mac's chosen, a Cloud session's thread's Terminal asked for; a
-    /// double-click then renames only the row its first click was on.
+    /// A click acts on its first click at once: one of this Mac's chosen, a Cloud session opened; a double-click then renames only
+    /// the row its first click was on, a Cloud row's too.
     @Test func theFirstClickActsAtOnceAndADoubleClickRenamesTheRowItChose() async throws {
         let panel = Self.panel(try Self.recorded("terminals"))
         await panel.refresh()?.value
         var acted: [String] = []
         panel.onChoose = { session, _ in acted.append("chose \(session)") }
-        panel.onOpen = { acted.append("opened \($0.session)") }
+        panel.onOpen = { row, _ in acted.append("opened \(row.session)") }
         panel.show(mac: "Ada's Mac", [LocalTerminals.Row(session: "mac-a", title: "Home", detail: ""), LocalTerminals.Row(session: "mac-b", title: "sail", detail: "")], chosen: "mac-a")
         panel.clicked("mac-b", count: 2)
         #expect(panel.renaming == nil, "a double-click renames only the chosen row")
@@ -185,8 +187,8 @@ import Testing
         #expect(panel.renaming == claude)
     }
 
-    /// Only the row whose terminal the main surface shows is chosen, one of this Mac's: a Cloud row opened, which opens in its
-    /// thread, is not, nor once Terminals shows again with this Mac's terminal in its main surface; with none there, no row is.
+    /// Only the row whose terminal the main surface shows is chosen: this Mac's, or the Cloud session's once it shows; a Cloud row
+    /// clicked is not chosen by its click alone, only once the main surface says it shows it; with none shown, no row is.
     @Test func onlyTheRowTheMainSurfaceShowsIsChosen() async throws {
         let panel = Self.panel(try Self.recorded("terminals"))
         await panel.refresh()?.value
@@ -196,29 +198,93 @@ import Testing
         #expect(ids.filter(panel.isChosen) == ["mac-a"])
         panel.clicked(Self.id("app-claude"), count: 1)
         #expect(ids.filter(panel.isChosen) == ["mac-a"])
-        panel.show(mac: "Ada's Mac", mac, chosen: "mac-a")
-        #expect(ids.filter(panel.isChosen) == ["mac-a"])
+        panel.show(mac: "Ada's Mac", mac, chosen: Self.id("app-claude"))
+        #expect(ids.filter(panel.isChosen) == [Self.id("app-claude")])
         panel.show(mac: "Ada's Mac", mac, chosen: nil)
         #expect(ids.filter(panel.isChosen).isEmpty)
     }
 
-    /// A Cloud session chosen leaves Terminals for its thread in its channel's threads and asks the thread's Terminal drawer for
-    /// that session; once the thread is read, the drawer is open.
-    @Test func aCloudRowOpensItsThreadsTerminalDrawerOnItsSession() async throws {
+    /// A Cloud row's second line says only what informs: what it runs where its owner titled it, Open elsewhere where another
+    /// client holds it, nothing where its title already says what it runs; a computer's head is `# channel › thread`, and the main
+    /// surface's header says where the session is and its title.
+    @Test func aCloudRowSaysWhatInformsUnderItsTitle() async throws {
+        let panel = Self.panel(try Self.recorded("terminals"))
+        await panel.refresh()?.value
+        let rows = ["app-claude", "app-shell", "app-held"].map { panel.cloudRow(Self.id($0)) }
+        #expect(rows.map { $0?.title } == ["API server", "Shell", "Shell"] && rows.map { $0?.detail } == ["Claude Code", nil, ThreadWords.openElsewhere])
+        #expect(panel.words(of: Self.id("app-claude")).map { "\($0.place) · \($0.session)" } == "# app › Fix the flaky upload test · API server")
+        #expect(panel.words(of: Self.id("gone")) == nil)
+    }
+
+    /// A section folded by its head drops its rows from the walk of the arrow keys and stays folded on this Mac; opened, they come
+    /// back. The keys reaching a Cloud row open its session, the keys left with the list.
+    @Test func aFoldedSectionIsKeptOnThisMacAndTheKeysWalkWhatShows() async throws {
+        let defaults = Support.defaults()
+        let panel = TerminalsPanelModel(defaults: defaults)
+        panel.reach = { SailClient(transport: try! Self.recorded("terminals"), token: "tok") }
+        panel.channelName = { $0 == Self.channel ? "app" : nil }
+        await panel.refresh()?.value
+        panel.show(mac: "Ada's Mac", [LocalTerminals.Row(session: "mac-a", title: "Home", detail: "")], chosen: "mac-a")
+        let cloud = ["app-claude", "app-shell", "app-held"].map(Self.id)
+        #expect(panel.walked == ["mac-a"] + cloud)
+        panel.fold(.cloud)
+        #expect(panel.walked == ["mac-a"] && TerminalsPanelModel(defaults: defaults).folded == [.cloud])
+        panel.fold(.mac)
+        panel.fold(.cloud)
+        #expect(panel.walked == cloud && TerminalsPanelModel(defaults: defaults).folded == [.mac])
+        var opened: [(String, Bool)] = []
+        panel.onOpen = { opened.append(($0.session, $1)) }
+        panel.walk(to: cloud[1])
+        #expect(opened.map(\.0) == ["app-shell"] && opened.map(\.1) == [true])
+    }
+
+    /// A Cloud session chosen opens in Terminals' main surface on the thread's terminal, which lists the thread's sessions to attach
+    /// it as the Terminal drawer does: Terminals stays chosen, its row is the one chosen and the place is the session's. Open thread
+    /// goes to its thread in Home; this Mac's terminal chosen again shows in its place.
+    @Test func aCloudRowOpensItsSessionInPlace() async throws {
         let bench = try ChannelsViewTests.Bench()
         try await bench.launch()
         try await bench.answerChannel()
-        let view = bench.view
+        let view = bench.view, client = SailClient(transport: bench.desk, token: "tok")
+        view.terminals.machine = ThreadMachine(
+            signedIn: { ("ada", client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: Support.unending
+        )
         view.show(.terminals)
         try #require(view.terminalsChosen)
-        let row = TerminalsPanelModel.CloudRow(thread: Wire.thread, channel: Wire.channel, session: "app-held", given: nil, title: "Shell", elsewhere: true)
-        view.terminalsPanel.onOpen(row)
+        var places: [WindowPlace?] = []
+        view.onPlace = { places.append(view.place) }
+        let row = TerminalsPanelModel.CloudRow(thread: Wire.thread, channel: Wire.channel, session: "app-held", given: nil, title: "Shell", elsewhere: true, runs: "Shell")
+        view.terminalsPanel.onOpen(row, false)
+        #expect(view.destination == .terminals && view.place == .cloudTerminal(row.place) && places == [.cloudTerminal(row.place)], "\(places)")
+        #expect(view.terminals.cloud == row.place && view.terminalsPanel.chosen == row.id && view.terminals.shownID == row.id)
+        _ = try await bench.asked("GET /v1/threads/\(Wire.thread)/terminal/sessions")
+        view.terminals.choose("mac-none")
+        #expect(view.terminals.cloud == nil && view.place == .terminals(view.terminals.model.chosen) && view.terminalsPanel.chosen != row.id)
+        view.terminalsPanel.onOpen(row, false)
+        view.terminals.onOpenThread(row.place)
         #expect(view.destination == .home && view.place == .channel(Wire.channel, part: .threads, thread: Wire.thread))
-        #expect(view.pane.chosenSession?.thread == Wire.thread && view.pane.chosenSession?.session == "app-held")
-        let owner = try #require(bench.store.me?.person.id)
-        try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 0) { $0["owner"] = owner })
-        try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 0))
-        await bench.until { view.pane.header != nil }
-        #expect(view.pane.drawers == [.terminal])
+        #expect(view.terminals.cloud == nil && view.terminals.cloudTerminal == nil, "the thread's session is left attached in Terminals beside its drawer")
+    }
+
+    /// A Cloud session no longer listed (it ended, or Back reached it after it did) is said ended, and nothing else is opened in its
+    /// place: no ticket of the thread's own choice, which would start a stopped computer. The person signed out, or another store
+    /// taking the place of this one, lets the Cloud session go.
+    @Test func aSessionNoLongerListedIsSaidEndedAndASignOutLetsItGo() async throws {
+        let bench = try ChannelsViewTests.Bench()
+        try await bench.launch()
+        try await bench.answerChannel()
+        let view = bench.view, client = SailClient(transport: bench.desk, token: "tok")
+        view.terminals.machine = ThreadMachine(
+            signedIn: { ("ada", client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: Support.unending
+        )
+        view.show(.terminals)
+        let gone = CloudSession(thread: Wire.thread, channel: Wire.channel, session: "app-gone")
+        view.openTerminal(gone)
+        let terminal = try #require(view.terminals.cloudTerminal)
+        try await bench.asked("GET /v1/threads/\(Wire.thread)/terminal/sessions").answer(try Wire.answer("thread-terminal-sessions", seq: 0))
+        await terminal.asking?.value
+        #expect(terminal.saidTitle == ThreadWords.sessionEnded && terminal.pane == nil)
+        view.store = nil
+        #expect(view.terminals.cloud == nil && view.terminals.cloudTerminal == nil && view.place == .terminals(view.terminals.model.chosen))
     }
 }

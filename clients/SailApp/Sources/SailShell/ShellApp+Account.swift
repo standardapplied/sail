@@ -87,6 +87,7 @@ extension ShellApp {
             terminalsSignIn = flow.signIns
             channels.pane.signedInAgain()
             channels.environment.edit.signedInAgain()
+            terminals.signedInAgain()
         }
         if signedIn == nil {
             welcome.reset()

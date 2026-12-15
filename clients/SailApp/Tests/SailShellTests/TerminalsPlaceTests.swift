@@ -77,7 +77,7 @@ import Testing
         try #require(await Support.until(10) { bench.view.model.terminals.count == 1 }, "New terminal opened none")
         let session = try #require(bench.view.model.chosen)
         #expect(session.hasPrefix(Place.thisMacSessions) && bench.view.model.terminals == [LocalTerminals.Terminal(session: session, folder: Self.home)])
-        #expect(bench.view.rows == [LocalTerminals.Row(session: session, title: LocalWords.home, detail: LocalWords.homeFolder)])
+        #expect(bench.view.rows == [LocalTerminals.Row(session: session, title: LocalWords.home, detail: "")])
         #expect(bench.view.saying == nil && bench.view.chosen === bench.view.panes[session] && bench.view.chosen?.isHidden == false)
     }
 
@@ -103,8 +103,8 @@ import Testing
         #expect(bench.view.rows.map(\.title) == [LocalWords.home, "\(LocalWords.home) 2"] && bench.view.rows.map(\.session) == [first, second])
         #expect(bench.view.model.chosen == second && bench.view.panes[first]?.isHidden == true && bench.view.panes[second]?.isHidden == false)
         let header = try Self.header(bench.view)
-        #expect(!header.isHidden && header.words?.title == "\(LocalWords.home) 2" && header.words?.detail == LocalWords.homeFolder)
-        #expect(header.said.string == "\(LocalWords.home) 2 · \(LocalWords.homeFolder)")
+        #expect(!header.isHidden && header.words?.title == "\(LocalWords.home) 2" && header.words?.detail == "")
+        #expect(header.said.string == "\(LocalWords.home) 2")
         bench.view.choose(first)
         #expect(bench.view.model.chosen == first && bench.view.panes[first]?.isHidden == false && bench.view.panes[second]?.isHidden == true)
         #expect(header.words?.title == LocalWords.home)
@@ -157,7 +157,7 @@ import Testing
         let second = try #require(place.view.model.chosen)
         let rows = view.terminalsPanel.rows.map { "\($0.session): \($0.title), \($0.detail)" }
         #expect(view.terminalsPanel.mac == TerminalsWords.mac && rows == [
-            "\(first): \(LocalWords.home), \(LocalWords.homeFolder)", "\(second): \(LocalWords.home) 2, \(LocalWords.homeFolder)",
+            "\(first): \(LocalWords.home), ", "\(second): \(LocalWords.home) 2, ",
         ])
         #expect(view.terminalsPanel.chosen == second && view.place == .terminals(second))
         view.terminalsPanel.onChoose(first, false)

@@ -184,7 +184,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } catch {
             throw .resources("the app's fonts cannot be read: \(error)")
         }
-        TooltipChip.serif = title
         TooltipChip.mono = labels
         let local: LocalHost
         if let host {
@@ -221,6 +220,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             files: { [weak self] in self?.filesSupply ?? .standard }
         )
         channels.environment.machine = channels.pane.machine
+        terminals.machine = channels.pane.machine
     }
 
     public func applicationDidFinishLaunching(_: Notification) {

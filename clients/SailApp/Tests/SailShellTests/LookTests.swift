@@ -223,8 +223,7 @@ import Testing
             let font = mono.font(style) as NSFont
             #expect(font.fontName == face && Double(font.pointSize) == points && LabelFont.face(style.weight) == face, "\(style) is \(font.fontName) at \(font.pointSize) pt")
         }
-        let tooltip = title.tooltip as NSFont
-        #expect(tooltip.familyName == TitleFont.family && Double(tooltip.pointSize) == TooltipStyle.words.size, "a tooltip's words are \(tooltip.fontName) at \(tooltip.pointSize) pt")
+        #expect(TooltipChip.wordsFont == NSFont.interface(TooltipStyle.words) && TooltipChip.wordsFont.familyName != TitleFont.family, "a tooltip's words are \(TooltipChip.wordsFont.fontName)")
     }
 
     /// A line is as tall as its style says wherever text is set, and letters are spaced only where

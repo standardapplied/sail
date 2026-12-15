@@ -176,7 +176,7 @@ import Testing
         try #require(await Support.until(10) { shell.terminals.listing == .listed }, "the host was never listed: \(shell.terminals.listing)")
         let session = try await Self.opened(shell)
         shell.settle()
-        #expect(view.terminalsPanel.mac == TerminalsWords.mac && view.terminalsPanel.rows.map { "\($0.session): \($0.title), \($0.detail)" } == ["\(session): \(LocalWords.home), \(LocalWords.homeFolder)"])
+        #expect(view.terminalsPanel.mac == TerminalsWords.mac && view.terminalsPanel.rows.map { "\($0.session): \($0.title), \($0.detail)" } == ["\(session): \(LocalWords.home), "])
         #expect(shell.words(of: shell.currentPlace ?? .account) == [TerminalsWords.terminals, LocalWords.home] && shell.restorable(.terminals(session)) == .terminals(session))
         #expect(shell.jumpTargets() == [JumpTarget(.terminal, LocalWords.home, context: TerminalsWords.terminals, place: .terminals(session))])
         #expect(window.items.contains { $0.representedObject as? String == session && $0.keyEquivalent == "1" }, "the Window menu lists \(window.items.map(\.title))")

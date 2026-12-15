@@ -25,11 +25,5 @@ public struct TitleFont {
     public func font(_ style: TextStyle<TextFace.Serif>) -> CTFont {
         CTFontCreateWithFontDescriptor(descriptor, style.size, nil)
     }
-
-    /// A tooltip's words: the serif at the tooltip's own size, the one place the design sets the
-    /// serif at a size of the interface's.
-    public var tooltip: CTFont {
-        CTFontCreateWithFontDescriptor(descriptor, TooltipStyle.words.size, nil)
-    }
 }
 #endif

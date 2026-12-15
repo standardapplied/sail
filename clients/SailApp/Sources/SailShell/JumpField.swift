@@ -282,7 +282,7 @@ extension JumpTarget {
         case let .channel(_, _, thread): thread == nil ? .channel : .chat
         case .tasks: .layers
         case .configure: .sliders
-        case .terminals: .terminal
+        case .terminals, .cloudTerminal: .terminal
         case .account: .out
         }
     }

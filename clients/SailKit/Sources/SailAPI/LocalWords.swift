@@ -5,8 +5,8 @@ import Foundation
 public enum LocalWords {
     /// What this Mac is called when it says no name.
     public static let thisMac = Device.mac.thisAtStart
-    /// A terminal opened in the home folder, by its title; and where it is, in words.
-    public static let home = "Home", homeFolder = "Your home folder"
+    /// A terminal opened in the home folder, by its title.
+    public static let home = "Home"
     /// What a files panel offers when this Mac's privacy keeps Sail out of a folder.
     public static let openSettings = "Open Settings"
 

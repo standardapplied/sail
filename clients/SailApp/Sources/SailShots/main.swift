@@ -241,7 +241,7 @@ enum Shots {
             "c3": .loading,
         ])
         channels.offer(newThreadOff: nil, createsChannels: true)
-        let terminals = TerminalsPanelModel()
+        let terminals = TerminalsPanelModel(defaults: defaults)
         terminals.show(mac: "Uday's MacBook Pro", [
             LocalTerminals.Row(session: "t1", title: "zsh", detail: "~/Projects/sail"),
             LocalTerminals.Row(session: "t2", title: "ci/check quick", detail: "Ended 2 minutes ago"),

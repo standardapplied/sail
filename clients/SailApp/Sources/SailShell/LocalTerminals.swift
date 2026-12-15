@@ -151,8 +151,8 @@ package struct LocalTerminals: Equatable, Sendable {
     }
 
     /// The rows the side panel lists, in order: each titled by the name the person gave it, as given; else by its program, else by
-    /// its folder's name ("Home" for the person's home), numbered after the first of the same title ("Home 2"); under it its
-    /// folder, in words where it is the home, the home written `~` at its start otherwise, and how it ended where it did.
+    /// its folder's name ("Home" for the person's home), numbered after the first of the same title ("Home 2"); under it what
+    /// informs: its folder as a path, the home written `~` at its start, none where it is the home, and how it ended where it did.
     package func rows(home: String, hostNames: Set<String>, isFolder: (String) -> Bool) -> [Row] {
         var seen: [String: Int] = [:]
         return terminals.map { terminal in
@@ -171,9 +171,10 @@ package struct LocalTerminals: Equatable, Sendable {
         folder == home ? LocalWords.home : URL(filePath: folder).lastPathComponent
     }
 
-    /// A folder in words: "Your home folder", else its path with the home written `~` at its start.
-    package static func said(_ folder: String, home: String) -> String {
-        if folder == home { return LocalWords.homeFolder }
+    /// A folder as a row says it: its path with the home written `~` at its start; nothing for the home itself, which its title
+    /// already says.
+    package static func said(_ folder: String, home: String) -> String? {
+        if folder == home { return nil }
         return folder.hasPrefix(home + "/") ? "~" + folder.dropFirst(home.count) : folder
     }
 }

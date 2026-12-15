@@ -8,9 +8,6 @@ import SailLook
 public final class TooltipChip: NSView {
     /// Clear room around the card, as far as the deeper look's shadow reaches.
     static let room = Look.Shadow.raised.reach
-    /// The display serif its words are set in, given once by the app as it reads its fonts; the
-    /// system's face until then.
-    public static var serif: TitleFont?
     /// The mono face a key is set in where its tooltip names none (a SwiftUI view's, ``SwiftUICore/View/tip(_:key:beside:)``),
     /// given once by the app as it reads its fonts.
     public static var mono: LabelFont?
@@ -72,8 +69,9 @@ public final class TooltipChip: NSView {
         needsDisplay = true
     }
 
-    private var wordsFont: NSFont {
-        Self.serif.map { $0.tooltip as NSFont } ?? .interface(TooltipStyle.words)
+    /// Its words' face: the interface's, as all compact chrome's, never the titles' serif.
+    nonisolated package static var wordsFont: NSFont {
+        .interface(TooltipStyle.words)
     }
 
     private var keyFont: NSFont? {
@@ -82,7 +80,7 @@ public final class TooltipChip: NSView {
     }
 
     private var words: NSAttributedString {
-        Draw.text(text, wordsFont, TooltipStyle.ink(look))
+        Draw.text(text, Self.wordsFont, TooltipStyle.ink(look))
     }
 
     private var keyWords: NSAttributedString? {
@@ -125,10 +123,11 @@ public final class TooltipChip: NSView {
         let box = bounds.insetBy(dx: Self.room, dy: Self.room), shape = NSBezierPath(roundedRect: box, xRadius: TooltipStyle.radius, yRadius: TooltipStyle.radius)
         NSColor(TooltipStyle.ground(look)).setFill()
         Look.Shadow.raised.fill(shape, look: look)
+        Self.unquantized()
         let words = words, said = wrapped, start = Double(box.minX) + TooltipStyle.horizontal
         let width = said.map { ceil(Double($0.width)) } ?? Double(words.size().width)
         if said == nil {
-            words.draw(with: reading(NSRect(x: start, y: Self.baseline(wordsFont, in: box), width: width, height: 0), in: box), options: [])
+            words.draw(with: reading(NSRect(x: start, y: Self.baseline(Self.wordsFont, in: box), width: width, height: 0), in: box), options: [])
         } else {
             let lines = NSRect(x: start, y: Double(box.minY) + TooltipStyle.vertical, width: width, height: Double(box.height) - 2 * TooltipStyle.vertical)
             words.draw(with: reading(lines, in: box), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
@@ -136,6 +135,17 @@ public final class TooltipChip: NSView {
         guard let keyWords, let keyFont else { return }
         let keyStart = start + width + TooltipStyle.hintGap
         keyWords.draw(with: reading(NSRect(x: keyStart, y: Self.baseline(keyFont, in: box), width: Double(keyWords.size().width), height: 0), in: box), options: [])
+    }
+
+    /// Text drawn at the fractional baseline that centres its capitals on the card, as the face draws them: the interface's face
+    /// is otherwise placed on whole points, which leaves its capitals up to half a point low, and its light words on the dark card
+    /// of the light look are otherwise thickened by font smoothing, which raises their tops half a pixel.
+    private static func unquantized() {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.setAllowsFontSubpixelQuantization(false)
+        context.setShouldSubpixelQuantizeFonts(false)
+        context.setShouldSubpixelPositionFonts(true)
+        context.setShouldSmoothFonts(false)
     }
 
     /// `rect` as it stands in `box` in the reading direction: right to left the key leads the words.

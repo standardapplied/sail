@@ -82,6 +82,7 @@ public final class ChannelsView: NSView {
             reopen = oldValue.flatMap { old in old.openThread.map { (person: old.me?.person.id, thread: $0) } }
             store?.onChange = { [weak self] changed in self?.changed(changed) }
             pane.clear()
+            terminals.endCloud()
             pane.store = store
             board.store = store
             tasks.store = store
@@ -125,7 +126,7 @@ public final class ChannelsView: NSView {
     package let shell: ShellModel
     /// Home's side panel's rows and Terminals'.
     package let channelsPanel: ChannelsPanelModel
-    package let terminalsPanel = TerminalsPanelModel()
+    package let terminalsPanel: TerminalsPanelModel
     package private(set) var header: ChannelHeader?
     private var head: Head?
     package let pane: ThreadPane
@@ -244,6 +245,7 @@ public final class ChannelsView: NSView {
         configuring.sizingOptions = []
         configurePane = configuring
         self.terminals = terminals
+        terminalsPanel = TerminalsPanelModel(defaults: defaults)
         super.init(frame: .zero)
         pane.clipsToBounds = true
         board.isHidden = true
@@ -287,7 +289,14 @@ public final class ChannelsView: NSView {
         terminalsPanel.onClose = { [weak self] session in self?.terminals.close(session) }
         terminalsPanel.onNewTerminal = { [weak self] in self?.newTerminal() }
         terminalsPanel.onRename = { [weak self] session, name in self?.terminals.rename(session, to: name) }
-        terminalsPanel.onOpen = { [weak self] row in self?.openTerminal(row) }
+        terminalsPanel.onOpen = { [weak self] row, byKeys in self?.openTerminal(row.place, byKeys: byKeys) }
+        terminalsPanel.onCloudChanged = { [weak self] in self?.cloudChanged() }
+        terminals.cloudWords = { [weak self] session in self?.terminalsPanel.words(of: session.id) }
+        terminals.current = { [weak self] thread in self?.store?.holdsCurrent(thread: thread) == true }
+        terminals.onOpenThread = { [weak self] session in
+            self?.terminals.endCloud()
+            self?.go(to: session.channel, part: .threads, thread: session.thread)
+        }
         terminalsPanel.reach = { [weak self] in
             guard let self, store?.asks == true else { return nil }
             return pane.machine?.signedIn()?.client
@@ -587,7 +596,7 @@ public final class ChannelsView: NSView {
     /// Where the section is: Terminals and its terminal chosen, the inbox, or the chosen channel, its view and, in its threads, the
     /// thread open; nil while no channel is chosen or the welcome shows.
     package var place: WindowPlace? {
-        if terminalsChosen { return .terminals(terminals.model.chosen) }
+        if terminalsChosen { return terminals.cloud.map(WindowPlace.cloudTerminal) ?? .terminals(terminals.model.chosen) }
         if welcomes { return nil }
         if inboxChosen { return .inbox(inboxPanel.open) }
         if tasksChosen { return .tasks }
@@ -945,7 +954,7 @@ public final class ChannelsView: NSView {
         }, uniquingKeysWith: { first, _ in first })
         channelsPanel.show(entries, chosen: chosen, open: chosenRow, threads: held, notice: notice)
         listOpened()
-        if terminalsChosen { terminalsPanel.show(mac: TerminalsWords.mac, terminals.rows, chosen: terminals.model.chosen) }
+        if terminalsChosen { terminalsPanel.show(mac: TerminalsWords.mac, terminals.rows, chosen: terminals.shownID) }
         showCompose()
     }
 
@@ -1033,16 +1042,28 @@ public final class ChannelsView: NSView {
         }
         drawPanels()
         guard givingKeys else { return }
-        if terminals.chosen == nil { terminalsPanel.takeKeys() } else { terminals.shown() }
+        if terminals.shownID == nil { terminalsPanel.takeKeys() } else { terminals.shown() }
     }
 
-    /// A Cloud session chosen in Terminals' side panel: its thread opened in its channel's threads as a jump there opens it, once
-    /// the thread's unsaved file is saved or discarded, and its Terminal drawer opened on the session.
-    private func openTerminal(_ row: TerminalsPanelModel.CloudRow) {
-        leaving(unless: keeps(row.channel, part: .threads, thread: row.thread), { [weak self] in
-            self?.goNow(to: row.channel, part: .threads, thread: row.thread)
-            self?.pane.showTerminal(row.session, of: row.thread)
-        }, otherwise: { [weak self] in self?.drawPanels() })
+    /// A Cloud session chosen in Terminals' side panel: shown in Terminals' main surface, Terminals staying chosen, given the keys
+    /// unless its row was reached by the arrow keys, which stay with the list.
+    package func openTerminal(_ row: CloudSession, byKeys: Bool = false) {
+        pane.endTerminal(of: row.thread)
+        terminals.showCloud(row, computer: cloudComputer(row.thread), givingKeys: false)
+        showTerminals(givingKeys: !byKeys)
+    }
+
+    /// Thread `thread`'s computer as the store holds it; nil where it holds no such thread, which the terminals' view then reads.
+    private func cloudComputer(_ thread: String) -> ChannelThread.Computer? {
+        let held = store?.thread.flatMap { $0.id == thread ? $0 : nil } ?? store?.threads.values.lazy.flatMap(\.self).first { $0.id == thread }
+        return held?.computer
+    }
+
+    /// The Cloud's rows drawn again: the Cloud session shown told its computer, and its words said again.
+    private func cloudChanged() {
+        guard let cloud = terminals.cloud else { return }
+        terminals.tellCloud(cloudComputer(cloud.thread))
+        terminals.relabel()
     }
 
     /// Signed out, the welcome shown in place of Terminals: the user menu's Sign In.

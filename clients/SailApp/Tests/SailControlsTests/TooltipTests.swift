@@ -459,9 +459,6 @@ extension ControlsTests {
     /// their ink as under it, within half a pixel, at 1x and 2x in both looks, with a key and without.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
     func theWordsStandMidCard(_ name: (String, Look), _ scale: Double) throws {
-        let was = TooltipChip.serif
-        TooltipChip.serif = try TitleFont(directory: ControlsTests.fonts)
-        defer { TooltipChip.serif = was }
         for hint in [nil, "R"] {
             try standsMidCard(name, scale, hint: hint)
         }

@@ -226,7 +226,7 @@ import Testing
         bench.door.exit(sessions[1], saying: "exited(3)")
         #expect(await Support.until(10) { bench.view.model.terminal(sessions[1])?.ended != nil }, "the ended terminal was never said ended")
         let detail = try #require(bench.view.rows.first?.detail)
-        #expect(detail.hasPrefix("\(LocalWords.homeFolder) · Ended ") && detail.hasSuffix(" · exit 3") && bench.view.panes[sessions[1]] != nil, "\(detail)")
+        #expect(detail.hasPrefix("Ended ") && detail.hasSuffix(" · exit 3") && bench.view.panes[sessions[1]] != nil, "\(detail)")
         try #require(bench.view.panes[sessions[1]]).openAgain()
         #expect(await Support.until(10) { bench.view.model.terminal(sessions[1])?.ended == nil }, "running again, it still says it ended")
     }

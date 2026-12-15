@@ -133,6 +133,13 @@ package enum ShellIDs {
         "panel.terminal.\(session)"
     }
 
+    /// A section's head of Terminals' side panel, by its section ("mac", "cloud"), which folds it; and the Cloud's one line.
+    package static func terminalsSection(_ section: String) -> String {
+        "panel.terminals.\(section)"
+    }
+
+    package static let cloudNote = "panel.cloud.note"
+
     /// A Cloud session's row, by its ``TerminalsPanelModel/CloudRow/id``.
     package static func cloudTerminal(_ row: String) -> String {
         "panel.cloud.\(row)"

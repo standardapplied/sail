@@ -11,8 +11,10 @@ package enum WindowPlace: Hashable, Sendable {
     case inbox(InboxThread?)
     /// Tasks: the board across channels, which opens no thread of its own (a card's thread opens in its channel).
     case tasks
-    /// Terminals and its terminal chosen, by its session; none while this Mac has none.
+    /// Terminals and this Mac's terminal chosen, by its session; none while this Mac has none.
     case terminals(String?)
+    /// Terminals with a Cloud session open in its main surface.
+    case cloudTerminal(CloudSession)
     /// Configure and its page chosen.
     case configure(ConfigurePage)
     case account
@@ -21,6 +23,24 @@ package enum WindowPlace: Hashable, Sendable {
     /// no thread.
     package static func channel(_ id: String, part: ChannelPart, open thread: String?) -> WindowPlace {
         .channel(id, part: part, thread: part == .threads ? thread : nil)
+    }
+}
+
+/// A Cloud session as Terminals shows it in its main surface: its thread, the thread's channel and the session, by theirs.
+package struct CloudSession: Hashable, Sendable {
+    package let thread: String
+    package let channel: String
+    package let session: String
+
+    package init(thread: String, channel: String, session: String) {
+        self.thread = thread
+        self.channel = channel
+        self.session = session
+    }
+
+    /// Its row's id in Terminals' side panel (``TerminalsPanelModel/CloudRow/id``).
+    package var id: String {
+        "\(thread)/\(session)"
     }
 }
 

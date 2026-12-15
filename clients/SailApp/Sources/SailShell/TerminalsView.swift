@@ -2,6 +2,7 @@ import AppKit
 import SystemConfiguration
 import SailAPI
 import SailControls
+import SailDesign
 import SailLook
 import SailRenderer
 import SailSurface
@@ -9,8 +10,11 @@ import SailTerminal
 import SailTerminalView
 
 /// The Terminals place's canvas: this Mac's terminals (``LocalTerminals``), the chosen one filling it on its own ground, edge to
-/// edge, under one quiet header line saying its title and where it is; the side panel lists them all. With none, one empty state
-/// offers New terminal. Each terminal is a ``TerminalPane`` on this Mac's host (``LocalHost``), made once and kept attached while
+/// edge, under one quiet header line saying its title and where it is, where that informs; the side panel lists them all. With
+/// none, one empty state offers New terminal. A Cloud session chosen in the side panel shows in its place (``showCloud(_:computer:givingKeys:)``),
+/// on the thread's terminal its Terminal drawer hosts (``ThreadTerminal``), which says in its place why it cannot show (held
+/// elsewhere, its computer not running, the sign-in ended, the attach refused), the header saying `# channel › thread · session`
+/// with Open thread at its end. Each terminal is a ``TerminalPane`` on this Mac's host (``LocalHost``), made once and kept attached while
 /// another terminal or another place shows, so its program runs on and its screen is current when it shows again. They are the
 /// person's own shells: no sign-in is asked for, and signing out leaves them attached.
 ///
@@ -63,6 +67,21 @@ package final class TerminalsView: NSView {
     package let home: String
     private let header = TerminalsHeader()
     private let banner: Card
+    /// What makes a Cloud session's terminal: what a thread's Terminal is made with, while someone is signed in.
+    var machine: ThreadMachine?
+    /// Whether the store holds thread `id` live with no gap, as a thread's Terminal asks of its computer.
+    var current: @MainActor (String) -> Bool = { _ in false }
+    /// What the header says of a Cloud session: where it is and its title; nil while its row is not listed.
+    var cloudWords: @MainActor (CloudSession) -> (place: String, session: String)? = { _ in nil }
+    /// Open thread pressed on the Cloud session shown.
+    var onOpenThread: @MainActor (CloudSession) -> Void = { _ in }
+    /// The Cloud session the canvas shows, nil while this Mac's terminal (or none) shows; and the thread's terminal it shows on,
+    /// kept while this Mac's shows, so it comes back as it was, until another thread's session is chosen or no one is signed in.
+    package private(set) var cloud: CloudSession?
+    private(set) var cloudTerminal: ThreadTerminal?
+    /// How many reads of the Cloud session's computer were asked: only the newest one's answer is taken.
+    private var computerReads = 0
+    private let openThread: SailButton
     /// What the place says in a terminal's place: the empty state, or why the listing failed.
     private var said: NSView?
     /// Terminals asked for while the host was being listed, opened once it answers.
@@ -85,9 +104,13 @@ package final class TerminalsView: NSView {
         self.defaults = defaults
         self.home = home
         banner = Card(look: look, mono: mono)
+        openThread = SailButton(TerminalsWords.openThread, kind: .secondary, size: .small, look: look, target: nil, action: nil)
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         wantsLayer = true
         addSubview(header)
+        openThread.target = self
+        openThread.action = #selector(openTheThread)
+        addSubview(openThread)
         banner.stand(in: self, .above, header, held: [
             banner.centerXAnchor.constraint(equalTo: centerXAnchor),
             banner.topAnchor.constraint(equalTo: topAnchor, constant: ChannelHeaderMeasure.height + Look.Space.l),
@@ -110,9 +133,14 @@ package final class TerminalsView: NSView {
     /// The rows the side panel lists, made once a change.
     package private(set) var rows: [LocalTerminals.Row] = []
 
-    /// The chosen terminal's pane.
+    /// The chosen terminal's pane, while this Mac's terminal shows.
     package var chosen: TerminalPane? {
-        model.chosen.flatMap { panes[$0] }
+        cloud == nil ? model.chosen.flatMap { panes[$0] } : nil
+    }
+
+    /// The side panel's row whose terminal the canvas shows: the Cloud session's, else this Mac's chosen one.
+    package var shownID: String? {
+        cloud?.id ?? model.chosen
     }
 
     // MARK: The host's listing
@@ -206,7 +234,8 @@ package final class TerminalsView: NSView {
     /// Terminal `session` chosen, from its row or the Window menu: shown, given the keys unless `givingKeys` is false (a row
     /// reached by the arrow keys, which stay with the list).
     package func choose(_ session: String, givingKeys: Bool = true) {
-        if model.chosen != session {
+        if model.chosen != session || cloud != nil {
+            cloud = nil
             model.choose(session)
             changed()
         }
@@ -265,14 +294,85 @@ package final class TerminalsView: NSView {
         if wasChosen { giveKeys() }
     }
 
-    /// The place shows: the chosen terminal takes the keys.
+    /// The place shows: the terminal shown takes the keys.
     package func shown() {
         giveKeys()
     }
 
     private func giveKeys() {
-        guard let pane = chosen, !isHiddenOrHasHiddenAncestor, !keysElsewhere() else { return }
+        guard !isHiddenOrHasHiddenAncestor, !keysElsewhere() else { return }
+        guard cloud == nil else {
+            cloudTerminal?.focus()
+            return
+        }
+        guard let pane = chosen else { return }
         window?.makeFirstResponder(pane.terminal)
+    }
+
+    // MARK: A Cloud session
+
+    /// Cloud session `session` shown in the canvas, on the thread's terminal, made for its thread once (another thread's ended
+    /// first) and told its computer as `computer` says; given the keys unless `givingKeys` is false (its row reached by the arrow
+    /// keys, which stay with the list). Nothing opens while no one is signed in.
+    package func showCloud(_ session: CloudSession, computer: ChannelThread.Computer?, givingKeys: Bool) {
+        guard let machine else { return }
+        if cloudTerminal?.thread != session.thread {
+            endCloud()
+            let made = ThreadTerminal(
+                thread: session.thread, machine: machine, memory: SessionMemory(defaults: defaults), current: { [weak self] in self?.current(session.thread) == true },
+                look: look, mono: mono, titleFont: titleFont
+            )
+            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            made.frame = canvas
+            addSubview(made, positioned: .below, relativeTo: banner.superview === self ? banner : nil)
+            cloudTerminal = made
+        }
+        cloud = session
+        changed()
+        tellCloud(computer)
+        cloudTerminal?.attach(session.session, takingKeys: givingKeys)
+        if givingKeys { giveKeys() }
+    }
+
+    /// The Cloud session's computer told its terminal as the store holds it, `computer`, which says since when it runs; where the
+    /// store holds no such thread (nil), read from the server, the newest read's answer alone taken, while the same thread shows.
+    package func tellCloud(_ computer: ChannelThread.Computer?) {
+        guard let terminal = cloudTerminal else { return }
+        if let computer { return terminal.told(computer) }
+        guard let client = machine?.signedIn()?.client else { return }
+        computerReads += 1
+        let read = computerReads, thread = terminal.thread
+        Task { [weak self] in
+            let answer: ThreadComputer
+            do throws(SailError) {
+                answer = try await client.send(.threadComputer(thread))
+            } catch {
+                return
+            }
+            guard let self, read == computerReads, let terminal = cloudTerminal, terminal.thread == thread else { return }
+            terminal.told(ChannelThread.Computer(
+                kind: answer.kind, state: answer.state, templateVersion: answer.templateVersion, templateCurrent: answer.templateCurrent, since: answer.since
+            ))
+        }
+    }
+
+    /// The Cloud session let go: no one is signed in, or another thread's is shown. Its session lives on at the runner.
+    package func endCloud() {
+        cloudTerminal?.end()
+        cloudTerminal?.removeFromSuperview()
+        cloudTerminal = nil
+        guard cloud != nil else { return }
+        cloud = nil
+        changed()
+    }
+
+    /// The person signed in again: the Cloud session, ended for want of their sign-in, attaches again.
+    func signedInAgain() {
+        cloudTerminal?.signedInAgain()
+    }
+
+    @objc private func openTheThread() {
+        if let cloud { onOpenThread(cloud) }
     }
 
     /// View ▸ Show Latency on the chosen terminal.
@@ -283,6 +383,7 @@ package final class TerminalsView: NSView {
     /// The Mac woke or reaches its network again: every terminal whose connection is down tries now.
     func reached() {
         panes.values.forEach { $0.reconnect() }
+        cloudTerminal?.reached()
     }
 
     /// Quitting: what is kept written now, and every terminal detached, its session living on at the host.
@@ -444,18 +545,32 @@ package final class TerminalsView: NSView {
         if let data = try? JSONEncoder().encode(now) { defaults.set(data, forKey: Self.keptKey) }
     }
 
-    /// The chosen terminal shown, the others hidden, under its header; with none, what the place says in its place.
+    /// The terminal shown, the others hidden, under its header: the Cloud session, with Open thread; else this Mac's chosen one;
+    /// with none, what the place says in its place.
     private func say() {
         for (session, pane) in panes {
-            pane.isHidden = session != model.chosen
+            pane.isHidden = cloud != nil || session != model.chosen
         }
-        let row = rows.first { $0.session == model.chosen }
-        header.isHidden = row == nil
-        header.words = row.map { ($0.title, $0.detail) }
+        let cloudShown = cloudTerminal.map { !$0.isHidden } ?? false
+        cloudTerminal?.isHidden = cloud == nil
+        if cloud != nil, !cloudShown { cloudTerminal?.arrived() }
+        openThread.isHidden = cloud == nil
+        if let cloud {
+            header.words = cloudWords(cloud).map { ($0.place, $0.session) } ?? (TerminalsWords.cloud, "")
+        } else {
+            header.words = rows.first { $0.session == model.chosen }.map { ($0.title, $0.detail) }
+        }
+        header.isHidden = header.words == nil
         header.look = look
         unsay()
-        if model.terminals.isEmpty { sayEmpty() }
+        if cloud == nil, model.terminals.isEmpty { sayEmpty() }
         needsLayout = true
+    }
+
+    /// The Cloud session's words said again: its row renamed, or its computer's title read.
+    package func relabel() {
+        guard cloud != nil else { return }
+        say()
     }
 
     private func sayEmpty() {
@@ -508,10 +623,15 @@ package final class TerminalsView: NSView {
         super.layout()
         LayoutPasses.ran(in: self)
         header.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: ChannelHeaderMeasure.height)
+        let button = openThread.fittingSize, inset = ChannelHeaderMeasure.leading
+        let leading = userInterfaceLayoutDirection == .rightToLeft ? inset : Double(bounds.width) - inset - Double(button.width)
+        openThread.frame = NSRect(x: leading, y: (ChannelHeaderMeasure.height - Double(button.height)) / 2, width: Double(button.width), height: Double(button.height))
+        header.reserved = openThread.isHidden ? 0 : Double(button.width) + inset
         let room = canvas
         for pane in panes.values where pane.frame != room {
             pane.frame = room
         }
+        if let cloudTerminal, cloudTerminal.frame != room { cloudTerminal.frame = room }
         switch said {
         case let state as EmptyState: ChannelsView.centre(state, in: bounds)
         case let failed as Banner:
@@ -533,6 +653,8 @@ package final class TerminalsView: NSView {
         (said as? EmptyState)?.look = look
         (said as? Banner)?.look = look
         panes.values.forEach { $0.look = look }
+        cloudTerminal?.look = look
+        openThread.look = look
         needsDisplay = true
     }
 }
@@ -547,6 +669,11 @@ package final class TerminalsHeader: NSView {
 
     package var look: Look = .light {
         didSet { needsDisplay = true }
+    }
+
+    /// The room at its trailing end its words leave for a control over it (Open thread).
+    package var reserved = 0.0 {
+        didSet { if reserved != oldValue { needsDisplay = true } }
     }
 
     override package var isFlipped: Bool {
@@ -570,7 +697,8 @@ package final class TerminalsHeader: NSView {
         NSColor(look.surface).setFill()
         bounds.fill()
         let words = said, tall = Double(words.size().height), inset = ChannelHeaderMeasure.leading
-        words.draw(with: NSRect(x: inset, y: (Double(bounds.height) - tall) / 2, width: max(Double(bounds.width) - 2 * inset, 0), height: tall), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        let room = max(Double(bounds.width) - 2 * inset - reserved, 0), start = userInterfaceLayoutDirection == .rightToLeft ? inset + reserved : inset
+        words.draw(with: NSRect(x: start, y: (Double(bounds.height) - tall) / 2, width: room, height: tall), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         NSColor(look.separator).setFill()
         NSRect(x: 0, y: Double(bounds.height) - Look.hairline, width: Double(bounds.width), height: Look.hairline).fill()
     }
@@ -579,8 +707,10 @@ package final class TerminalsHeader: NSView {
 /// What the Terminals place and its rows say, each once.
 package enum TerminalsWords {
     package static let terminals = "Terminals", newTerminal = "New terminal", close = ThreadWords.close, rename = "Rename"
-    /// The head over the Cloud's computers, and what it says under it while they load, or where none runs.
-    package static let cloud = "Cloud", loading = PanelWords.loading, noneInTheCloud = "No Cloud terminals running"
+    /// The heads of the two sections, and what the Cloud's says under it while they load, or where none runs.
+    package static let thisMac = "This Mac", cloud = "Cloud", loading = PanelWords.loading, noneInTheCloud = "No Cloud terminals running"
+    /// A Cloud session's way from Terminals to its thread in Home.
+    package static let openThread = "Open thread"
     /// The place with no terminal, and one whose listing failed, with what it offers.
     package static let none = "No terminals on this Mac", unreached = "Sail can’t reach this Mac’s terminals"
     /// A terminal whose end the host did not confirm offers these.

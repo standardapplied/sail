@@ -327,9 +327,10 @@ private struct NoteLink: View {
     }
 }
 
-/// Terminals' side panel: Terminals and New terminal; then this Mac's name as a head and a two-line row a terminal, F2 renaming the
-/// chosen one; then, signed in, each running Cloud thread computer under its head and a row a session, or the one line that says
-/// they load, there are none, or why they could not be read.
+/// Terminals' side panel: Terminals and New terminal; then two sections, each under a head that folds it: This Mac (its name on the
+/// head's hover) and a row a terminal; then, signed in, the Cloud: each running thread computer under a quiet head that is no row,
+/// `# channel › thread`, and its sessions under it, in from it with a terminal's glyph; or the one line that says they load, there
+/// are none, or why they could not be read with Try again. The one row chosen is the one the main surface shows; F2 renames it.
 struct TerminalsPanel: View {
     let panel: TerminalsPanelModel
 
@@ -340,20 +341,22 @@ struct TerminalsPanel: View {
             IconButton(.plus, label: TerminalsWords.newTerminal) { panel.onNewTerminal() }
                 .accessibilityIdentifier(ShellIDs.newTerminal)
         } rows: {
-            PanelHead(panel.mac) { EmptyView() }
-            VStack(spacing: 0) {
-                ForEach(panel.rows) { row in
-                    TerminalRowView(row: row, chosen: panel.isChosen(row.session), panel: panel)
-                        .accessibilityIdentifier(ShellIDs.terminal(row.session))
+            VStack(alignment: .leading, spacing: 0) {
+                FoldHead(words: TerminalsWords.thisMac, tip: panel.mac, section: .mac, panel: panel)
+                if !panel.folded.contains(.mac) {
+                    ForEach(panel.rows) { row in
+                        TerminalRowView(row: row, chosen: panel.isChosen(row.session), panel: panel)
+                            .accessibilityIdentifier(ShellIDs.terminal(row.session))
+                    }
                 }
+                CloudSection(panel: panel)
             }
-            .listKeys(panel.rows.map(\.session), chosen: panel.chosen, asked: panel.keysAsked) { panel.onChoose($0, true) }
+            .listKeys(panel.walked, chosen: panel.chosen, asked: panel.keysAsked) { panel.walk(to: $0) }
             .onKeyPress(renameKey) {
                 guard let chosen = panel.chosen else { return .ignored }
                 panel.beginRename(chosen)
                 return .handled
             }
-            CloudRows(panel: panel)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(ShellIDs.terminalsPanel)
@@ -363,30 +366,82 @@ struct TerminalsPanel: View {
 /// F2, which renames the row chosen, as the Finder's Return does.
 private let renameKey = KeyEquivalent("\u{F705}")
 
-/// A terminal's row: its title over where it is and how it ended, its Close at its end under the pointer and in its menu; its title
-/// a field while it is renamed.
+/// A section's head: its words in the eyebrow style and the chevron after them, down while its rows show; a click folds or opens it.
+/// Its whole name, where it has one apart from its words (this Mac's), on hover.
+private struct FoldHead: View {
+    let words: String
+    let tip: String?
+    let section: TerminalsPanelModel.Section
+    let panel: TerminalsPanelModel
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let open = !panel.folded.contains(section)
+        Button { panel.fold(section) } label: {
+            HStack(spacing: Look.Space.xs) {
+                Eyebrow(words)
+                LineIconView(open ? .down : .right, side: RowStyle.disclosure)
+                    .foregroundStyle(Color(look.textTertiary))
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, RowStyle.sidebar.leading + RowStyle.disclosureInk)
+            .frame(height: RowStyle.sidebar.head)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .tip(tip)
+        .accessibilityLabel(words)
+        .accessibilityValue(open ? PanelWords.expanded : PanelWords.collapsed)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier(ShellIDs.terminalsSection(section.rawValue))
+    }
+}
+
+/// A row's two lines where the second informs, else its title alone on a one-line row: the title strong while chosen, a field while
+/// it is renamed; leading `glyph` where it has one.
+private struct RowWords: View {
+    let id: String
+    let title: String
+    let detail: String?
+    let chosen: Bool
+    let panel: TerminalsPanelModel
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            RenamedTitle(id: id, title: title, style: chosen ? .labelStrong : .label, panel: panel)
+            if let detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.interface(.small))
+                    .foregroundStyle(Color(look.textSecondary))
+            }
+        }
+        .lineLimit(1)
+        .truncationMode(.tail)
+    }
+
+    /// How tall its row stands: two lines where the second shows.
+    static func height(_ detail: String?) -> Double {
+        (detail ?? "").isEmpty ? RowStyle.sidebar.height : ShellMeasure.twoLineRow
+    }
+}
+
+/// A terminal's row: its title, over its folder where that is not the home and how it ended, its Close at its end under the pointer
+/// and in its menu; its title a field while it is renamed.
 private struct TerminalRowView: View {
     let row: LocalTerminals.Row
     let chosen: Bool
     let panel: TerminalsPanelModel
-    @Environment(\.look) private var look
     @State private var hovering = false
 
     var body: some View {
         RowPress(id: row.session, chosen: chosen, panel: panel) {
             HStack(spacing: Look.Space.s) {
-                VStack(alignment: .leading, spacing: 0) {
-                    RenamedTitle(id: row.session, title: row.title, style: chosen ? .labelStrong : .label, panel: panel)
-                    Text(row.detail)
-                        .font(.interface(.small))
-                        .foregroundStyle(Color(look.textSecondary))
-                }
-                .lineLimit(1)
-                .truncationMode(.tail)
+                RowWords(id: row.session, title: row.title, detail: row.detail, chosen: chosen, panel: panel)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, RowStyle.sidebar.leading)
-            .frame(height: ShellMeasure.twoLineRow)
+            .frame(height: RowWords.height(row.detail))
         }
         .overlay(alignment: .trailing) {
             if hovering, panel.renaming != row.session {
@@ -399,7 +454,7 @@ private struct TerminalRowView: View {
             Button(TerminalsWords.rename) { panel.beginRename(row.session) }
             Button(TerminalsWords.close) { panel.onClose(row.session) }
         }
-        .accessibilityLabel("\(row.title), \(row.detail)")
+        .accessibilityLabel(row.detail.isEmpty ? row.title : "\(row.title), \(row.detail)")
         .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityAction(named: TerminalsWords.rename) { panel.beginRename(row.session) }
         .accessibilityAction(named: TerminalsWords.close) { panel.onClose(row.session) }
@@ -445,105 +500,90 @@ private struct RenamedTitle: View {
     }
 }
 
-/// The Cloud's terminals under the Cloud head: none signed out; the one line saying they load, there are none, or they could not
-/// be read; else each computer under its own head and a row a session.
-private struct CloudRows: View {
+/// The Cloud's section, signed in: its head, then, open, each computer under its quiet head and a row a session; or the one line
+/// saying they load, there are none, or, in the error's ink, why they could not be read, with Try again.
+private struct CloudSection: View {
     let panel: TerminalsPanelModel
 
     var body: some View {
+        if panel.cloud != .signedOut {
+            FoldHead(words: TerminalsWords.cloud, tip: nil, section: .cloud, panel: panel)
+            if !panel.folded.contains(.cloud) { rows }
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
         switch panel.cloud {
         case .signedOut:
             EmptyView()
         case .loading:
-            CloudSays(words: TerminalsWords.loading, failed: false)
+            note(TerminalsWords.loading)
         case let .failed(why):
-            CloudSays(words: why, failed: true)
+            PanelNote(words: why, failed: true, action: Said.tryAgain, id: ShellIDs.cloudNote, press: { panel.refresh() })
+                .padding(.horizontal, RowStyle.sidebar.leading)
         case let .listed(groups) where groups.isEmpty:
-            CloudSays(words: TerminalsWords.noneInTheCloud, failed: false)
+            note(TerminalsWords.noneInTheCloud)
         case let .listed(groups):
-            PanelHead(TerminalsWords.cloud) { EmptyView() }
             ForEach(groups) { group in
                 CloudHead(group: group)
-                VStack(spacing: 0) {
-                    ForEach(group.rows) { row in
-                        CloudRowView(row: row, panel: panel)
-                            .accessibilityIdentifier(ShellIDs.cloudTerminal(row.id))
-                    }
+                ForEach(group.rows) { row in
+                    CloudRowView(row: row, panel: panel)
+                        .accessibilityIdentifier(ShellIDs.cloudTerminal(row.id))
                 }
             }
         }
     }
+
+    private func note(_ words: String) -> some View {
+        PanelNote(words: words, failed: false, action: nil, id: ShellIDs.cloudNote, press: nil)
+            .padding(.horizontal, RowStyle.sidebar.leading)
+    }
 }
 
-/// A Cloud computer's head: its thread's title in the secondary ink, cut at its end, after its channel in the tertiary, which gives
-/// way first; the whole of it on hover and to VoiceOver.
+/// A Cloud computer's head, which is no row: `# channel › thread` in the small style and the tertiary ink, cut at its end, the
+/// whole of it on hover and to VoiceOver; it takes no click and lights under no pointer.
 private struct CloudHead: View {
     let group: TerminalsPanelModel.CloudGroup
     @Environment(\.look) private var look
 
     var body: some View {
-        HStack(spacing: Look.Space.xs) {
-            if let channel = group.channelSaid {
-                Text(channel)
-                    .foregroundStyle(Color(look.textTertiary))
-                    .truncationMode(.tail)
-            }
-            Text(group.title)
-                .foregroundStyle(Color(look.textSecondary))
-                .truncationMode(.tail)
-                .layoutPriority(1)
-            Spacer(minLength: 0)
-        }
-        .font(.interface(.label))
-        .lineLimit(1)
-        .padding(.horizontal, RowStyle.sidebar.leading)
-        .frame(height: RowStyle.sidebar.head)
-        .tip(group.said)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(group.said)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// The Cloud head and one line under it in the detail's style; in the error's ink where the read failed.
-private struct CloudSays: View {
-    let words: String
-    let failed: Bool
-    @Environment(\.look) private var look
-
-    var body: some View {
-        PanelHead(TerminalsWords.cloud) { EmptyView() }
-        Text(words)
+        Text(group.said)
             .font(.interface(.small))
-            .foregroundStyle(failed ? Color(look.error) : Color(look.textTertiary))
+            .foregroundStyle(Color(look.textTertiary))
+            .lineLimit(1)
+            .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, RowStyle.sidebar.leading)
+            .frame(height: RowStyle.sidebar.head)
+            .tip(group.said)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(group.said)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// A Cloud session's row: its title, Open elsewhere at its end where another client holds it, and why the server refused its
-/// rename under it. A click opens its thread's Terminal on it at once; its menu renames it, as a double-click does once it is the
-/// row chosen.
+/// A Cloud session's row, in from its computer's head behind a terminal's glyph: its title, over what it runs or Open elsewhere
+/// where that informs, and why the server refused its rename under it. A click shows its session in the main surface; a
+/// double-click, F2 or its menu renames it.
 private struct CloudRowView: View {
     let row: TerminalsPanelModel.CloudRow
     let panel: TerminalsPanelModel
     @Environment(\.look) private var look
 
     var body: some View {
+        let chosen = panel.isChosen(row.id)
         VStack(alignment: .leading, spacing: 0) {
-            RowPress(id: row.id, chosen: panel.isChosen(row.id), panel: panel) {
-                HStack(spacing: Look.Space.s) {
-                    RenamedTitle(id: row.id, title: row.title, style: .label, panel: panel)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+            RowPress(id: row.id, chosen: chosen, panel: panel) {
+                HStack(spacing: RowStyle.gap) {
+                    LineIconView(.terminal, side: ButtonSize.mark)
+                        .foregroundStyle(Color(look.textTertiary))
+                    RowWords(id: row.id, title: row.title, detail: row.detail, chosen: chosen, panel: panel)
                         .layoutPriority(1)
                     Spacer(minLength: 0)
-                    if row.elsewhere {
-                        Text(ThreadWords.openElsewhere).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).lineLimit(1)
-                    }
                 }
-                .padding(.horizontal, RowStyle.sidebar.leading)
-                .frame(height: RowStyle.sidebar.height)
+                .padding(.leading, RowStyle.sidebar.leading + RowStyle.disclosure)
+                .padding(.trailing, RowStyle.sidebar.leading)
+                .frame(height: RowWords.height(row.detail))
             }
             if let refused = panel.refused, refused.row == row.id {
                 Text(refused.why)
@@ -554,8 +594,8 @@ private struct CloudRowView: View {
         }
         .contextMenu { Button(TerminalsWords.rename) { panel.beginRename(row.id) } }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(row.elsewhere ? "\(row.title), \(ThreadWords.openElsewhere)" : row.title)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(row.detail.map { "\(row.title), \($0)" } ?? row.title)
+        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { panel.clicked(row.id, count: 1) }
         .accessibilityAction(named: TerminalsWords.rename) { panel.beginRename(row.id) }
     }

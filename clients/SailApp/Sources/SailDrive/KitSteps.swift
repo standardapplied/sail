@@ -24,7 +24,6 @@ extension Driver {
         guard let fonts = Bundle.main.resourceURL?.appending(path: "Fonts"), let mono = try? LabelFont(directory: fonts),
               let title = try? TitleFont(directory: fonts)
         else { return (false, "the drive's bundle has no fonts") }
-        TooltipChip.serif = title
         let motion = Motion.shared, was = motion.reduced
         motion.reduced = true
         defer { motion.reduced = was }

@@ -69,8 +69,8 @@ public struct EmptyTilePaint: Equatable, Sendable {
 
 /// How a tooltip looks and when it shows, in one place so its look can change in one place: a
 /// small card turned over to ink (`inverse`) in a control's corners, no line of its own, the
-/// raised shadow (`Look.Shadow.raised`); 8 pt over and under its line and 11 beside it; the words in the display serif,
-/// upright, at the label's size in the inverse's ink, a key after them as a key hint in that ink at the dark look's secondary strength,
+/// raised shadow (`Look.Shadow.raised`); 8 pt over and under its line and 11 beside it; the words in the interface's face
+/// at the label's style in the inverse's ink, as every word of compact chrome (DESIGN.md, "Type": the serif is for titles alone), a key after them as a key hint in that ink at the dark look's secondary strength,
 /// 10 pt on, the capitals of both centred on the card's middle; 4 pt from its control. It shows
 /// after the pointer rests `Look.Timing.tooltipDelay`, at once for another control within
 /// `tooltipWarm` of the last going, fading in over `fade` as it rises 2 pt. Its paddings are its
