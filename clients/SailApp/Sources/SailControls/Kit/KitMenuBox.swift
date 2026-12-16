@@ -36,7 +36,7 @@ package final class MenuState {
     }
 }
 
-/// A menu's rows in its box (DESIGN-SYSTEM.md section 5, Menu): padded 4; rows 28 with their text 14 from the box's edge (38 after
+/// A menu's rows inside its box's 4 pt padding, which the box (``Popover``) keeps (DESIGN-SYSTEM.md section 5, Menu): rows 28 with their text 14 from the box's edge (38 after
 /// the icon column, present on every row where any has an icon), the shortcut in `key` `ink-3` at the end, the value in force's 12
 /// check in `ink`, a submenu's 10 chevron in `ink-3`; heads 24 in `small` 500 `ink-3` at the text column; separators a 1 px `line`
 /// with 4 over and under; one highlight on the `selected` fill at a control's corner, shared by the pointer and the keys; a row
@@ -78,8 +78,7 @@ package struct MenuBox: View {
                 rows(items, icons: icons)
             }
         }
-        .padding(MenuMeasure.padding)
-        .frame(minWidth: MenuMeasure.least, maxWidth: MenuMeasure.most, alignment: .leading)
+        .frame(minWidth: MenuMeasure.least - 2 * MenuMeasure.padding, maxWidth: MenuMeasure.most - 2 * MenuMeasure.padding, alignment: .leading)
         .fixedSize(horizontal: true, vertical: false)
         .onHover { if !$0 { state.point(at: nil) } }
     }

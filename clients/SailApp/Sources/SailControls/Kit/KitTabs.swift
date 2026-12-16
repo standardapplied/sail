@@ -48,7 +48,7 @@ extension Kit {
             .padding(.horizontal, -TabsMeasure.margin)
             .frame(height: height, alignment: .bottom)
             .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.slide), value: chosen)
-            .focusable()
+            .focusable(interactions: .activate)
             .focusEffectDisabled()
             .focused($focused)
             .onKeyPress(.rightArrow) { step(forward: true) }
@@ -148,7 +148,7 @@ extension Kit {
             .overlay(track.strokeBorder(Color(look.separator), lineWidth: Look.hairline))
             .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.slide), value: chosen)
             .opacity(enabled ? 1 : Look.dim)
-            .focusable()
+            .focusable(interactions: .activate)
             .focusEffectDisabled()
             .focused($focused)
             .focusRing(focused || shows.focused, radius: Look.Corner.control)

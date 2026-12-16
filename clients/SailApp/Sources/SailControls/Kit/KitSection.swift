@@ -62,7 +62,7 @@ extension Kit {
                 if let count { Kit.Count(count) }
                 ZStack {
                     if let action, hovered || focused {
-                        Kit.IconButton(action.icon, tip: action.tip, shortcut: action.shortcut, size: .row) { action.press("") }
+                        Kit.IconButton(action.icon, tip: action.tip, shortcut: action.shortcut, size: .row) { action.press("") }.environment(\.kitShows, KitShows())
                     }
                 }
                 .frame(width: SectionMeasure.slot, height: SectionMeasure.slot)
@@ -72,7 +72,7 @@ extension Kit {
             .frame(height: SectionMeasure.head)
             .contentShape(Rectangle())
             .onTapGesture { folded.toggle() }
-            .focusable()
+            .focusable(interactions: .activate)
             .focusEffectDisabled()
             .focused($focusedHead)
             .focusRing(focused, radius: Look.Corner.control)
@@ -130,7 +130,7 @@ extension Kit {
                 Spacer(minLength: 0)
                 ZStack {
                     if let action, hovering {
-                        Kit.IconButton(action.icon, tip: action.tip, size: .row) { action.press("") }
+                        Kit.IconButton(action.icon, tip: action.tip, size: .row) { action.press("") }.environment(\.kitShows, KitShows())
                     }
                 }
                 .frame(width: SectionMeasure.slot, height: SectionMeasure.slot)

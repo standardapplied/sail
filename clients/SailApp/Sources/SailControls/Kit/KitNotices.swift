@@ -137,7 +137,7 @@ extension Kit {
                 .foregroundStyle(Color(look.textSecondary))
                 .frame(width: side, height: side)
                 .background(Circle().fill(Color(look.fillWellStrong)))
-                .background(Circle().stroke(opens && (hovering || shows.hovered) ? Color(look.fillHover) : .clear, lineWidth: 2 * AvatarMeasure.ring).padding(-AvatarMeasure.ring))
+                .background(Circle().strokeBorder(opens && (hovering || shows.hovered) ? Color(look.fillHover) : .clear, lineWidth: AvatarMeasure.ring).padding(-AvatarMeasure.ring))
                 .focusRing(shows.focused, radius: Look.Corner.full(side))
                 .onHover { hovering = $0 }
                 .accessibilityLabel(name)

@@ -17,6 +17,8 @@ public final class MenuPresenter {
     private var resting: Task<Void, Never>?
     private let isSubmenu: Bool
     public var onClose: () -> Void = {}
+    /// Told when the pointer comes to rest in it: a submenu tells its parent, which then keeps it open.
+    var entered: () -> Void = {}
 
     /// `head`, where given, stands over the rows above a separator: who is signed in, a setting's value.
     public convenience init(_ items: [MenuItem], head: AnyView? = nil, look: Look, byKeys: Bool, choose: @escaping (String) -> Void) {
@@ -77,35 +79,39 @@ public final class MenuPresenter {
         case let .choose(choice):
             close()
             choose(choice.id)
-        case let .openSubmenu(choice): openSubmenu(choice)
+        case let .openSubmenu(choice): openSubmenu(choice, byKeys: true)
         }
     }
 
     /// The pointer rests on a row with a submenu: it opens after the submenu's delay unless the pointer moves on.
+    /// The pointer rests on `choice`'s row: after the submenu's delay its submenu opens, or the one open closes. Waiting before
+    /// closing is the safe way to the submenu: the pointer crossing a sibling row on its way there leaves it open, as it enters it
+    /// first.
     private func rest(on choice: MenuChoice) {
+        entered()
         resting?.cancel()
-        guard choice.submenu != nil else {
-            child?.close()
-            return
-        }
+        guard choice.submenu != nil || child?.isOpen == true, state.opened != choice.id else { return }
         resting = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Look.Timing.submenuDelay))
-            guard !Task.isCancelled else { return }
-            self?.openSubmenu(choice)
+            guard !Task.isCancelled, let self else { return }
+            if choice.submenu == nil { self.child?.close() } else { self.openSubmenu(choice, byKeys: false) }
         }
     }
 
-    private func openSubmenu(_ choice: MenuChoice) {
+    private func openSubmenu(_ choice: MenuChoice, byKeys: Bool) {
         guard let items = choice.submenu, let window, let content = window.contentView, state.opened != choice.id else { return }
         child?.close()
-        let sub = MenuPresenter(items, look: Look.of(content.effectiveAppearance), byKeys: true, isSubmenu: true) { [weak self] id in
+        let sub = MenuPresenter(items, look: Look.of(content.effectiveAppearance), byKeys: byKeys, isSubmenu: true) { [weak self] id in
             self?.close()
             self?.choose(id)
         }
-        sub.onClose = { [weak self] in
-            self?.state.opened = nil
-            self?.window?.makeFirstResponder(self?.keysView)
+        sub.onClose = { [weak self, weak sub] in
+            guard let self, self.child === sub else { return }
+            self.child = nil
+            self.state.opened = nil
+            self.window?.makeFirstResponder(self.keysView)
         }
+        sub.entered = { [weak self] in self?.resting?.cancel() }
         child = sub
         state.opened = choice.id
         let box = Self.local(floating.frame, in: window)
@@ -126,7 +132,7 @@ public final class MenuPresenter {
     /// What stands over the rows: the head and its separator, the filter and its.
     private var headHeight: Double {
         guard let box = floating.popover.box.inside.subviews.first else { return 0 }
-        return Double(box.fittingSize.height) - MenuMeasure.height(state.keys.items)
+        return Double(box.fittingSize.height) - (MenuMeasure.height(state.keys.items) - 2 * MenuMeasure.padding)
     }
 
     /// `rect` on screen in `window`'s content, y down.
@@ -186,10 +192,14 @@ private struct MenuAnchor: NSViewRepresentable {
         PassThroughView()
     }
 
+    static func dismantleNSView(_: PassThroughView, coordinator: Coordinator) {
+        coordinator.menu?.close()
+    }
+
     func updateNSView(_ view: PassThroughView, context: Context) {
         let open = context.coordinator.menu?.isOpen == true
         if isPresented, !open, let window = view.window {
-            let byKeys = NSApp.currentEvent?.type == .keyDown
+            let byKeys = NSApp.currentEvent?.type == .keyDown || kind == .popUp
             let menu = MenuPresenter(items, head: head, look: Look.of(view.effectiveAppearance), byKeys: byKeys, choose: choose)
             menu.onClose = { [binding = $isPresented] in binding.wrappedValue = false }
             context.coordinator.menu = menu

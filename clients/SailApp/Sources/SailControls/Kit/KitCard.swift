@@ -62,7 +62,7 @@ extension Kit {
                 Group {
                     Text(claim).lineLimit(1)
                     HStack(spacing: Look.Space.s) {
-                        Kit.Avatar(assignee, side: AvatarMeasure.small)
+                        Kit.Avatar(assignee, side: AvatarMeasure.small).environment(\.kitShows, KitShows())
                         Text(age).font(.digits(.small))
                     }
                     .padding(.top, Look.Space.s)
@@ -77,9 +77,10 @@ extension Kit {
             .overlay(box.strokeBorder(Color(hovered || lifted ? look.separatorDashed : look.separator), lineWidth: Look.hairline))
             .overlay(alignment: .topTrailing) {
                 if let more, hovered || focused || menuOpen {
-                    Kit.IconButton(more.icon, tip: more.tip, size: .row, on: menuOpen) { menuOpen = true }
+                    Kit.IconButton(more.icon, tip: more.tip, size: .row, on: menuOpen) { menuOpen.toggle() }
                         .kitMenu(isPresented: $menuOpen, from: .side, items: more.menu ?? []) { more.press($0) }
                         .padding(Look.Space.s)
+                        .environment(\.kitShows, KitShows())
                 }
             }
             .modifier(Lifted(lifted: lifted))
@@ -87,7 +88,7 @@ extension Kit {
             .onHover { hovering = $0 }
             .onTapGesture(perform: press)
             .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = true }.onEnded { _ in pressed = false })
-            .focusable()
+            .focusable(interactions: .activate)
             .focusEffectDisabled()
             .focused($focusedCard)
             .focusRing(focused, radius: Look.Corner.box)

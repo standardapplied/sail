@@ -67,8 +67,10 @@ package final class Popover: NSObject {
         panel.contentView = host
     }
 
-    /// Let go while open (its owner gone with it), it leaves nothing behind: no press or key watch, and no panel in its window.
+    /// Let go while open (its owner gone with it), it leaves nothing behind: no press or key watch, no panel in its window, and its
+    /// keys view gone with the keys given back.
     isolated deinit {
+        close()
         if let mouseWatch { NSEvent.removeMonitor(mouseWatch) }
         if let resignWatch { NotificationCenter.default.removeObserver(resignWatch) }
         panel.parent?.removeChildWindow(panel)

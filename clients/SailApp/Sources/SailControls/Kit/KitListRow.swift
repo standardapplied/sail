@@ -173,6 +173,7 @@ extension Kit {
                         HStack(spacing: ListRowMeasure.actionGap) {
                             ForEach(Array(actions.enumerated()), id: \.offset) { _, action in actionButton(action) }
                         }
+                        .environment(\.kitShows, KitShows())
                         .transition(.opacity.animation(.linear(duration: Look.Timing.actionsOut)))
                     }
                 }
@@ -182,7 +183,7 @@ extension Kit {
 
         @ViewBuilder private func actionButton(_ action: RowAction) -> some View {
             if let menu = action.menu {
-                Kit.IconButton(action.icon, tip: action.tip, size: .row, on: menuOpen) { menuOpen = true }
+                Kit.IconButton(action.icon, tip: action.tip, size: .row, on: menuOpen) { menuOpen.toggle() }
                     .kitMenu(isPresented: $menuOpen, from: .side, items: menu) { action.press($0) }
             } else {
                 Kit.IconButton(action.icon, tip: action.tip, shortcut: action.shortcut, size: .row) { action.press("") }

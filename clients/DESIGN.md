@@ -64,3 +64,12 @@ SwiftUI `Menu`, `Picker`, `.contextMenu`, `.popover`, `TextField`, `SecureField`
 `.buttonStyle`, colour literals or system colours, or SF Symbol names outside `Symbol`. The screens built before the
 kit are listed in `ci/kit-allowlist` until their slice restyles them; the list only shrinks (`ci/rules allowlist kit`
 prints what it should hold).
+
+## What the restyle slices replace
+
+The screens still draw these with views of their own, each to be replaced by the kit in its slice: the side panels'
+rows, heads and title rows (`SidePanels.swift`, `InboxPanel.swift`: `Kit.ListRow`, `Kit.Section`, `Kit.SubHead`,
+`Kit.PanelTitleRow`) and their `.contextMenu`s (`.kitContextMenu`); the rail's tile, destinations and symbols
+(`RailView.swift`: `Kit.CompanyTile`, `Kit.IconButton(.rail)`); Tasks' cards (`TasksBoard.swift`: `Kit.Card`); a
+page's rows and notice (`PageKit.swift`: `Kit.ListRow` with `main`, `Kit.EmptyState`, `Kit.Banner`); the band's
+AppKit search line (`Kit.SearchField`); and the sheets' Newsreader titles (`title` in SF Pro).

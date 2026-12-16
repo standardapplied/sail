@@ -102,8 +102,8 @@ import Testing
     }
 
     /// The accent the bundle declares to macOS, the colour set its Info.plist names, is the look's
-    /// focus in each look, so what macOS draws in it (a menu's highlight, a system control's focus
-    /// ring) cannot drift from ours.
+    /// ink in each look, so what macOS draws in it (a system menu's highlight, a system field's caret
+    /// and selection) is ink and never the flare, which marks only what DESIGN-SYSTEM.md 3.2 lists.
     @Test func theAccentDeclaredToMacOSIsTheLooks() throws {
         let ci = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "ci")
         let name = try #require(NSDictionary(contentsOf: ci.appending(path: "Info.plist"))?["NSAccentColorName"] as? String)
@@ -117,7 +117,7 @@ import Testing
             let channels = ["red", "green", "blue"].compactMap { parts[$0].flatMap { $0.hasPrefix("0x") ? UInt8($0.dropFirst(2), radix: 16) : nil } }
             return channels.count == 3 ? RGB(red: channels[0], green: channels[1], blue: channels[2]) : nil
         }
-        #expect(colours.count == 2 && declared(dark: false) == Look.light.focus.rgb && declared(dark: true) == Look.dark.focus.rgb,
+        #expect(colours.count == 2 && declared(dark: false) == Look.light.ink && declared(dark: true) == Look.dark.ink,
                 "\(name) declares \(String(describing: declared(dark: false))) light and \(String(describing: declared(dark: true))) dark")
     }
 

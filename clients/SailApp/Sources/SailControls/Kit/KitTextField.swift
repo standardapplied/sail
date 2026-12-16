@@ -74,6 +74,7 @@ extension Kit {
             .textFieldStyle(.plain)
             .font(.interface(size.text))
             .foregroundStyle(Color(look.text))
+            .tint(Color(look.text))
             .disabled(readOnly)
             .focused($focused)
             .accessibilityLabel(label ?? placeholder)
@@ -148,6 +149,7 @@ extension Kit {
                 .textFieldStyle(.plain)
                 .font(.interface(.label))
                 .foregroundStyle(Color(look.text))
+                .tint(Color(look.text))
                 .fieldBox(.row, FieldState(editing: true))
                 .focused($focused)
                 .task { focused = true }

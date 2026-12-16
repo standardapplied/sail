@@ -62,6 +62,7 @@ struct StandIn: View {
     var body: some View {
         let box = RoundedRectangle(cornerRadius: Look.Corner.panel)
         MenuBox(state: state)
+            .padding(MenuMeasure.padding)
             .background(box.fill(Color(look.surfacePop)))
             .overlay(box.strokeBorder(Color(look.separatorStrong), lineWidth: Look.hairline))
             .depth(.floating)

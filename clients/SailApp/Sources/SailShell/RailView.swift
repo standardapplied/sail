@@ -122,16 +122,7 @@ private struct DestinationButton: View {
         }
         .buttonStyle(TileStyle(chosen: chosen))
         .overlay(alignment: .topTrailing) {
-            if count > 0 {
-                Text("\(count)")
-                    .font(.digits(.railLabel))
-                    .foregroundStyle(Color(look.onInverse))
-                    .padding(.horizontal, Look.Space.xs)
-                    .background(Capsule().fill(Color(look.inverse)))
-                    .fixedSize()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+            Kit.Badge(count).allowsHitTesting(false)
         }
         .tip(destination.title, beside: true)
         .accessibilityLabel(destination.title)
@@ -166,7 +157,7 @@ private struct AccountMenu: View {
 
     var body: some View {
         let content = shell.account
-        Button { open = true } label: { Avatar(disc: content.disc) }
+        Button { open.toggle() } label: { Avatar(disc: content.disc) }
             .buttonStyle(TileStyle(chosen: open))
             .fixedSize()
             .kitMenu(isPresented: $open, from: .side, items: Self.items(content), head: AccountHead(shell: shell, actions: actions)) { id in
