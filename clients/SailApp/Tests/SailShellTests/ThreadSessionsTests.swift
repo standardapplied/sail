@@ -113,10 +113,10 @@ import Testing
         terminal.chose(1)
         try await bench.asked(Computer.ticket).answer(try Wire.answer("refusal-not-found-session", in: "http", seq: 0))
         await terminal.asking?.value
-        #expect(terminal.pane == nil && terminal.saidTitle == ThreadWords.sessionEnded && terminal.said?.body.stringValue == ThreadWords.sessionEndedBody)
-        let again = try #require(terminal.said?.actions.first)
+        #expect(terminal.pane == nil && terminal.saidTitle == ThreadWords.sessionEnded && terminal.said?.body == ThreadWords.sessionEndedBody)
+        let again = try #require(terminal.said?.action)
         #expect(again.title == Said.tryAgain)
-        again.performClick(nil)
+        again.press()
         #expect(Self.body(try await Computer.opening(bench, listing: [Self.claude])) == #"{"session":"app-90ee3572"}"#)
     }
 
@@ -156,7 +156,7 @@ import Testing
         Computer.list(listing, [Self.claude])
         await terminal.asking?.value
         #expect(terminal.pane == nil && door.attaches(to: "app-90ee3572") == 0 && !Computer.requests(bench).contains(Computer.ticket))
-        #expect(terminal.saidTitle == "Sail can’t open this thread’s terminal" && terminal.said?.actions.first?.title == Said.tryAgain)
+        #expect(terminal.saidTitle == "Sail can’t open this thread’s terminal" && terminal.said?.action?.title == Said.tryAgain)
     }
 
     /// A slower earlier answer never replaces a later choice: a session chosen, then another before the first's ticket is answered,
@@ -244,12 +244,12 @@ import Testing
         Computer.list(try await bench.asked(Computer.sessions), [elsewhere, Self.held])
         let terminal = try #require(bench.view.pane.computer?.terminal)
         await terminal.asking?.value
-        #expect(terminal.pane == nil && terminal.saidTitle == ThreadWords.heldElsewhere && terminal.said?.body.stringValue == ThreadWords.heldElsewhereBody)
+        #expect(terminal.pane == nil && terminal.saidTitle == ThreadWords.heldElsewhere && terminal.said?.body == ThreadWords.heldElsewhereBody)
         #expect(!Computer.requests(bench).contains(Computer.ticket) && Self.header(bench)?.said == ThreadWords.chooseSession && Self.header(bench)?.name == nil)
         #expect(Self.menu(terminal) == ["Claude Code · 3 h (Open elsewhere)", "Shell · 7 h (Open elsewhere)", "New terminal apart"])
-        let new = try #require(terminal.said?.actions.first)
-        #expect(terminal.said?.actions.count == 1 && new.title == ThreadWords.newTerminal)
-        new.performClick(nil)
+        let new = try #require(terminal.said?.action)
+        #expect(terminal.said?.action != nil && new.title == ThreadWords.newTerminal)
+        new.press()
         #expect(Self.body(try await bench.asked(Computer.ticket)) == #"{"open":true}"#)
     }
 
@@ -264,7 +264,7 @@ import Testing
         #expect(terminal.pane == nil && terminal.saidTitle == "Sail can’t open this thread’s terminal" && !before.contains(Computer.ticket))
         await Task.yield()
         #expect(Computer.requests(bench) == before)
-        try #require(terminal.said?.actions.first).performClick(nil)
+        try #require(terminal.said?.action).press()
         #expect(Self.body(try await Computer.opening(bench, listing: [])) == "{}")
     }
 
@@ -304,7 +304,7 @@ import Testing
         await terminal.asking?.value
         stream.write(try Computer.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { bench.store.thread?.computer.state == .known(.stopped) }
-        try #require(terminal.said?.actions.first).performClick(nil)
+        try #require(terminal.said?.action).press()
         #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s computer") && terminal.asking == nil)
         terminal.chose(0)
         let new = try await bench.asked(Computer.ticket)
@@ -329,7 +329,7 @@ import Testing
         terminal.chose(1)
         try await bench.asked(Computer.ticket).answer(HTTPResponse(status: 502, headers: [:], body: Data()))
         await terminal.asking?.value
-        try #require(terminal.said?.actions.first).performClick(nil)
+        try #require(terminal.said?.action).press()
         #expect(Self.body(try await Computer.opening(bench, listing: [Self.claude])) == #"{"session":"app-90ee3572"}"#)
     }
 

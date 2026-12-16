@@ -135,6 +135,24 @@ extension Kit {
     /// 56 tile (`main` with an 8 pt grid in `line`, its edge solid `line` when only empty, dashed `line-3` when something is
     /// missing), 16 under it the title in `display`, 8 under that one sentence in `body` `ink-2`, 16 under that one button: primary
     /// where it is the view's main action, else a secondary M.
+    /// An empty state's one button: its words, primary where it is the view's main action, and while what it asked is under way
+    /// the word it says busy, with the spinner.
+    public struct EmptyAction {
+        public let title: String
+        public let primary: Bool
+        public let busy: String?
+        public let press: @MainActor () -> Void
+        /// Its button's accessibility identifier, the same in every empty state: the drive presses it as VoiceOver does.
+        public static let identifier = "empty.action"
+
+        public init(_ title: String, primary: Bool = false, busy: String? = nil, press: @escaping @MainActor () -> Void) {
+            self.title = title
+            self.primary = primary
+            self.busy = busy
+            self.press = press
+        }
+    }
+
     public struct EmptyState: View {
         public enum TileKind {
             case none, empty, missing
@@ -143,11 +161,12 @@ extension Kit {
         let tile: TileKind
         let title: String
         let sentence: String
-        let button: (title: String, primary: Bool, press: () -> Void)?
+        let button: EmptyAction?
         @Environment(\.look) private var look
         @Environment(\.serif) private var serif
 
-        public init(tile: TileKind = .empty, title: String, sentence: String, button: (title: String, primary: Bool, press: () -> Void)? = nil) {
+        /// `sentence` empty: none, and no room for it.
+        public init(tile: TileKind = .empty, title: String, sentence: String, button: EmptyAction? = nil) {
             self.tile = tile
             self.title = title
             self.sentence = sentence
@@ -160,9 +179,13 @@ extension Kit {
                     GridTile(missing: tile == .missing).padding(.bottom, Look.Space.l)
                 }
                 Text(title).font(serif.display).foregroundStyle(Color(look.text))
-                Text(sentence).font(.interface(.body)).foregroundStyle(Color(look.textSecondary)).padding(.top, Look.Space.s)
+                if !sentence.isEmpty {
+                    Text(sentence).font(.interface(.body)).foregroundStyle(Color(look.textSecondary)).padding(.top, Look.Space.s)
+                }
                 if let button {
-                    Kit.Button(button.title, kind: button.primary ? .primary : .secondary, action: button.press).padding(.top, Look.Space.l)
+                    Kit.Button(button.busy ?? button.title, kind: button.primary ? .primary : .secondary, busy: button.busy != nil) { button.press() }
+                        .accessibilityIdentifier(EmptyAction.identifier)
+                        .padding(.top, Look.Space.l)
                 }
             }
             .multilineTextAlignment(.center)

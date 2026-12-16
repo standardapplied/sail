@@ -132,8 +132,8 @@ package final class TemplateSession: NSView {
         if before == nil || before?.said != shows.said {
             state?.removeFromSuperview()
             state = shows.said.map { said in
-                let action = said.action.map { [SailButton($0, kind: .secondary, look: look, target: self, action: #selector(acted(_:)))] } ?? []
-                return EmptyState(icon: .terminal, title: said.title, body: said.body, actions: action, look: look, titleFont: titleFont)
+                let action = said.action.map { Kit.EmptyAction($0) { [weak self] in self?.acted(nil) } }
+                return EmptyState(title: said.title, body: said.body, action: action, look: look, titleFont: titleFont)
             }
             state.map { addSubview($0) }
         }

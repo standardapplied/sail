@@ -46,12 +46,12 @@ struct EmptyPage: View {
     var body: some View {
         HStack(alignment: .top, spacing: Look.Space.l) {
             Stage {
-                Kit.EmptyState(tile: .empty, title: "No threads yet", sentence: "Threads in sail show here once someone starts one.", button: ("New thread", true, {}))
+                Kit.EmptyState(tile: .empty, title: "No threads yet", sentence: "Threads in sail show here once someone starts one.", button: Kit.EmptyAction("New thread", primary: true) {})
                     .padding(.vertical, Look.Space.l)
                 Caption("Only empty · solid edge · primary (the view's main action)").frame(maxWidth: .infinity)
             }
             Stage {
-                Kit.EmptyState(tile: .missing, title: "No computer to run on", sentence: "Open Sail on your Mac or start a Cloud computer.", button: ("Open Computers", false, {}))
+                Kit.EmptyState(tile: .missing, title: "No computer to run on", sentence: "Open Sail on your Mac or start a Cloud computer.", button: Kit.EmptyAction("Open Computers") {})
                     .padding(.vertical, Look.Space.l)
                 Caption("Something missing · dashed line-3 · secondary M").frame(maxWidth: .infinity)
             }

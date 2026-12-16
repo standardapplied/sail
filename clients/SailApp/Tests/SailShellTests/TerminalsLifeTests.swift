@@ -142,7 +142,7 @@ import Testing
         bench.view.restore()
         try #require(await Support.until(10) { if case .failed = bench.view.listing { true } else { false } }, "the listing never failed: \(bench.view.listing)")
         let saying = try #require(bench.view.saying)
-        #expect(saying.title == TerminalsWords.unreached && saying.button?.title == Said.tryAgain)
+        #expect(saying.title == TerminalsWords.unreached && saying.button == Said.tryAgain)
         bench.door.refuseListing(with: nil)
         bench.view.newTerminal()
         #expect(bench.view.listing == .listing)

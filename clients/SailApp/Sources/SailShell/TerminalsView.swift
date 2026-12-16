@@ -762,10 +762,7 @@ package final class TerminalsView: NSView {
             let again = SailButton(Said.tryAgain, kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain))
             show(Banner(.error, title: TerminalsWords.unreached, line: why, command: command, action: again, mono: mono, look: look))
         case .listed:
-            show(EmptyState(
-                icon: .terminal, title: TerminalsWords.none, body: "",
-                actions: [SailButton(TerminalsWords.newTerminal, kind: .primary, look: look, target: self, action: #selector(newTerminal))], look: look, titleFont: titleFont
-            ))
+            show(EmptyState(title: TerminalsWords.none, body: "", action: Kit.EmptyAction(TerminalsWords.newTerminal, primary: true) { [weak self] in self?.newTerminal() }, look: look, titleFont: titleFont))
         }
     }
 
@@ -782,11 +779,14 @@ package final class TerminalsView: NSView {
 
     /// What the place says in a terminal's place: its title (the failed listing's with its sentence and command) and its button,
     /// nil while a terminal shows.
-    package var saying: (title: String, button: NSButton?)? {
+    package var saying: (title: String, button: String?, press: (@MainActor () -> Void)?)? {
         switch said {
-        case let state as EmptyState: (state.title.stringValue, state.actions.first)
-        case let failed as Banner: (failed.accessibilityLabel() ?? "", failed.action)
-        default: nil
+        case let state as EmptyState: return (state.title, state.action?.title, state.action?.press)
+        case let failed as Banner:
+            var press: (@MainActor () -> Void)?
+            if let button = failed.action { press = { button.performClick(nil) } }
+            return (failed.accessibilityLabel() ?? "", failed.action?.title, press)
+        default: return nil
         }
     }
 

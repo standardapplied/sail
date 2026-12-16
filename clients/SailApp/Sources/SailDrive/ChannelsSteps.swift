@@ -396,7 +396,13 @@ extension Driver {
             return (typed, "the filter holds '\(field.stringValue)'; " + Self.facts(of: up).joined(separator: ", "))
         }
         if let title = step.addPeopleClick {
-            guard let up = asking(), let button = ([up.sheet.confirm, up.sheet.cancel] + (up.people.state?.actions ?? [])).first(where: { $0.title == title }), await click(button) else {
+            guard let up = asking() else { return (false, "Add people shows no \(title)") }
+            if let state = up.people.state, state.action?.title == title {
+                NSApp.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
+                let pressed = ShellIDs.element(SailControls.Kit.EmptyAction.identifier, in: state)?.accessibilityPerformPress?() == true
+                return (pressed, pressed ? "pressed \(title)" : "\(title) could not be pressed")
+            }
+            guard let button = [up.sheet.confirm, up.sheet.cancel].first(where: { $0.title == title }), await click(button) else {
                 return (false, "Add people shows no \(title)")
             }
             return (true, "clicked \(title)")
@@ -646,7 +652,7 @@ extension Driver {
             return (once, "the live menu bar holds \(parts.map(\.title)) for the thread's parts, \(chords.map(\.title)) more on ⌥⌘T or ⌥⌘F, and \(toolbar.map(\.title)) for the toolbar")
         }
         if let words = step.threadStated {
-            let stated = { pane.stated ?? pane.front.flatMap { pane.said(in: $0)?.title.stringValue } }
+            let stated = { pane.stated ?? pane.front.flatMap { pane.said(in: $0)?.title } }
             let says = await waitUntil(step.seconds ?? 10) { (stated() ?? "") == words }
             return (says, "the thread says \(stated().map { "“\($0)”" } ?? "nothing") in place of its newest drawer")
         }

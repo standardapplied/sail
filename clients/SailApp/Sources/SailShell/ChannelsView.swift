@@ -686,16 +686,16 @@ public final class ChannelsView: NSView {
     /// What the main surface says in Tasks in place of the columns: that no task is on the board, or why it could not be read, with
     /// what mends it where something does; nothing while columns show or Tasks is not chosen. Made again only when that changes.
     private func sayTasks() {
-        let words: (icon: LineIcon, title: String, body: String, mends: String?)? = switch tasksChosen ? tasks.shows : nil {
-        case .empty?: (.layers, BoardWords.empty, BoardWords.emptyBody, nil)
-        case let .failed(error)?: (.cloudOff, BoardWords.failed, error.description, error.mends)
+        let words: (title: String, body: String, mends: String?, missing: Bool)? = switch tasksChosen ? tasks.shows : nil {
+        case .empty?: (BoardWords.empty, BoardWords.emptyBody, nil, false)
+        case let .failed(error)?: (BoardWords.failed, error.description, error.mends, true)
         case .reading?, .columns?, nil: nil
         }
-        guard words?.body != tasksState?.body.stringValue || words?.title != tasksState?.title.stringValue else { return }
+        guard words?.body != tasksState?.body || words?.title != tasksState?.title else { return }
         tasksState?.removeFromSuperview()
         tasksState = words.map { said in
-            let mends = said.mends.map { [SailButton($0, kind: .secondary, look: look, target: self, action: #selector(mendTasks(_:)))] } ?? []
-            let made = EmptyState(icon: said.icon, title: said.title, body: said.body, actions: mends, look: look, titleFont: titleFont)
+            let mends = said.mends.map { Kit.EmptyAction($0) { [weak self] in self?.mendTasks(nil) } }
+            let made = EmptyState(title: said.title, body: said.body, action: mends, missing: said.missing, look: look, titleFont: titleFont)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made, positioned: .below, relativeTo: terminals)
             return made
@@ -717,15 +717,15 @@ public final class ChannelsView: NSView {
     /// What the main surface says in the Inbox while no item is open: that nothing needs the person, or, items listed, to choose
     /// one; nothing while the inbox is read or failed, which its panel says. Made again only when that changes.
     private func sayInbox() {
-        let words: (icon: LineIcon, title: String, body: String)? = switch inboxChosen && inboxPanel.open == nil ? inboxPanel.shows : nil {
-        case .empty?: (.check, inboxPanel.tab.empty.title, inboxPanel.tab.empty.body)
-        case .items?: (.inbox, InboxWords.chooseAnItem, InboxWords.chooseBody)
+        let words: (title: String, body: String)? = switch inboxChosen && inboxPanel.open == nil ? inboxPanel.shows : nil {
+        case .empty?: (inboxPanel.tab.empty.title, inboxPanel.tab.empty.body)
+        case .items?: (InboxWords.chooseAnItem, InboxWords.chooseBody)
         case .reading?, .failed?, nil: nil
         }
-        guard words?.title != inboxState?.title.stringValue else { return }
+        guard words?.title != inboxState?.title else { return }
         inboxState?.removeFromSuperview()
         inboxState = words.map { said in
-            let made = EmptyState(icon: said.icon, title: said.title, body: said.body, actions: [], look: look, titleFont: titleFont)
+            let made = EmptyState(title: said.title, body: said.body, look: look, titleFont: titleFont)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made, positioned: .below, relativeTo: terminals)
             return made
@@ -1152,8 +1152,8 @@ public final class ChannelsView: NSView {
         noChannels?.removeFromSuperview()
         noChannels = nil
         guard none else { return needsLayout = true }
-        let create = SailButton(ChannelWords.createAChannel, kind: .primary, look: look, target: self, action: #selector(createAChannel(_:)))
-        let state = EmptyState(icon: .channel, title: ChannelWords.noChannels, body: ChannelWords.noChannelsBody, actions: [create], look: look, titleFont: titleFont)
+        let create = Kit.EmptyAction(ChannelWords.createAChannel, primary: true) { [weak self] in self?.createAChannel(nil) }
+        let state = EmptyState(title: ChannelWords.noChannels, body: ChannelWords.noChannelsBody, action: create, look: look, titleFont: titleFont)
         state.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(state, positioned: .below, relativeTo: terminals)
         noChannels = state

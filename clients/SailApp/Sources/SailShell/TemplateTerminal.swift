@@ -107,8 +107,8 @@ package final class TemplateTerminal: NSView {
     /// `title` and `body` in the pane's place, with Try Again when `again`.
     private func say(_ title: String, body: String, again: Bool) {
         unsay()
-        let action = again ? [SailButton(Said.tryAgain, kind: .secondary, look: look, target: self, action: #selector(tryAgain))] : []
-        let made = EmptyState(icon: .terminal, title: title, body: body, actions: action, look: look, titleFont: titleFont)
+        let action = again ? Kit.EmptyAction(Said.tryAgain) { [weak self] in self?.tryAgain() } : nil
+        let made = EmptyState(title: title, body: body, action: action, missing: true, look: look, titleFont: titleFont)
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)
         said = made

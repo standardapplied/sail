@@ -957,12 +957,11 @@ package final class ThreadPane: NSView {
             guard now != drawerSaid[part]?.said else { continue }
             drawerSaid[part]?.view.removeFromSuperview()
             drawerSaid[part] = now.map { now in
-                let icon: LineIcon = part == .files ? .folder : .terminal
                 let made: EmptyState = switch now {
-                case .noComputer: EmptyState(icon: icon, title: ThreadWords.noComputer, body: ThreadWords.noComputerBody, actions: [], look: look, titleFont: titleFont)
-                case let .notConnected(word): EmptyState(icon: icon, title: ThreadWords.notConnected(part, word), body: "", actions: [], look: look, titleFont: titleFont)
+                case .noComputer: EmptyState(title: ThreadWords.noComputer, body: ThreadWords.noComputerBody, look: look, titleFont: titleFont)
+                case let .notConnected(word): EmptyState(title: ThreadWords.notConnected(part, word), body: "", missing: true, look: look, titleFont: titleFont)
                 case let .computer(said):
-                    said.state(in: part, look: look, titleFont: titleFont, target: self, action: part == .files ? #selector(startFromFiles) : #selector(startFromTerminal))
+                    said.state(in: part, look: look, titleFont: titleFont) { [weak self] in part == .files ? self?.startFromFiles() : self?.startFromTerminal() }
                 }
                 made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
                 made.isHidden = keptShows
@@ -1339,16 +1338,16 @@ package final class ThreadPane: NSView {
         guard what != saying || state == nil && what != nil else { return }
         saying = what
         state?.removeFromSuperview()
-        let words: (icon: LineIcon, title: String, body: String, action: SailButton?)? = switch what {
+        let again = Kit.EmptyAction(SailAPI.Said.tryAgain) { [weak self] in self?.tryAgain() }
+        let words: (title: String, body: String, action: Kit.EmptyAction?, missing: Bool)? = switch what {
         case nil: nil
-        case .choose?: (.chat, ChannelsView.chooseAThread, "", nil)
-        case .gone?: (.chat, ThreadWords.gone, "", nil)
-        case let .failed(error)?:
-            (.cloudOff, ThreadWords.unread, error.description, error.mayTryAgain ? SailButton(SailAPI.Said.tryAgain, kind: .secondary, look: look, target: self, action: #selector(tryAgain)) : nil)
+        case .choose?: (ChannelsView.chooseAThread, "", nil, false)
+        case .gone?: (ThreadWords.gone, "", nil, true)
+        case let .failed(error)?: (ThreadWords.unread, error.description, error.mayTryAgain ? again : nil, true)
         }
         guard let words else { return (stated, state) = (nil, nil) }
-        let made = EmptyState(icon: words.icon, title: words.title, body: words.body, actions: [words.action].compactMap(\.self), look: look, titleFont: titleFont)
-        stated = made.title.stringValue
+        let made = EmptyState(title: words.title, body: words.body, action: words.action, missing: words.missing, look: look, titleFont: titleFont)
+        stated = made.title
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)
         state = made
@@ -1576,8 +1575,8 @@ package final class ThreadPane: NSView {
         computer?.terminal?.picker
     }
 
-    package var stateAction: NSButton? {
-        state?.actions.first
+    package var stateAction: Kit.EmptyAction? {
+        state?.action
     }
 
     /// `rect`, measured from the leading edge, where it stands in the reading direction.

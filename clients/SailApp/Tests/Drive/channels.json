@@ -120,6 +120,7 @@
   {"name": "k-its-bytes-kept", "threadTerminalShows": "probe-ok from the thread"},
   {"name": "k-terminal-holds-the-keys", "threadKeys": "terminal"},
   {"name": "k-to-account", "select": "account"},
+  {"name": "k-account-shown", "shot": "account"},
   {"name": "k-hidden-terminal-holds-no-keys", "threadKeys": "neither"},
   {"name": "k-back-to-channels", "axPress": "rail.home"},
   {"name": "k-terminal-still-no-keys", "threadKeys": "neither"},

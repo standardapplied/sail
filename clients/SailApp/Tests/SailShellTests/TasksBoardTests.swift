@@ -163,11 +163,11 @@ import Testing
         bench.view.show(.tasks)
         try await bench.asked(Self.first).reply(.failure(.unreachable("The server could not be reached.")))
         await bench.until { bench.view.tasks.shows == .failed(.unreachable("The server could not be reached.")) }
-        #expect(bench.view.tasksState?.actions.count == 1)
+        #expect(bench.view.tasksState?.action != nil)
         bench.view.tasks.tryAgain()
         try await bench.asked(Self.first).answer(try Wire.answer("board", seq: 5) { ($0["cards"], $0["next"]) = ([], nil) })
         await bench.until { bench.view.tasks.shows == .empty }
-        #expect(bench.view.tasksState?.actions.isEmpty == true)
+        #expect(bench.view.tasksState?.action == nil)
     }
 
     /// A sign-in the server ended is said in the columns' place, and its mend is signing in again.
@@ -181,6 +181,6 @@ import Testing
         try await bench.asked(Self.first).reply(.failure(.signIn(.ended)))
         await bench.until { bench.view.tasks.shows == .failed(.signIn(.ended)) }
         bench.view.tasks.tryAgain()
-        #expect(signIns == 1 && bench.desk.asked.count == 0 && bench.view.tasksState?.actions.count == 1)
+        #expect(signIns == 1 && bench.desk.asked.count == 0 && bench.view.tasksState?.action != nil)
     }
 }

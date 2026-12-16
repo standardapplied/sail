@@ -247,9 +247,9 @@ public struct PageNotice: View {
     let words: String?
     let failed: Bool
     let action: String?
-    let press: (() -> Void)?
+    let press: (@MainActor () -> Void)?
 
-    public init(title: String, words: String? = nil, failed: Bool = false, action: String? = nil, press: (() -> Void)? = nil) {
+    public init(title: String, words: String? = nil, failed: Bool = false, action: String? = nil, press: (@MainActor () -> Void)? = nil) {
         self.title = title
         self.words = words
         self.failed = failed
@@ -258,7 +258,7 @@ public struct PageNotice: View {
     }
 
     public var body: some View {
-        Kit.EmptyState(tile: failed ? .missing : .empty, title: title, sentence: words ?? "", button: action.flatMap { action in press.map { (action, false, $0) } })
+        Kit.EmptyState(tile: failed ? .missing : .empty, title: title, sentence: words ?? "", button: action.flatMap { action in press.map { Kit.EmptyAction(action, press: $0) } })
             .frame(maxWidth: .infinity)
             .padding(.vertical, Look.Space.x3l)
             .accessibilityElement(children: .contain)

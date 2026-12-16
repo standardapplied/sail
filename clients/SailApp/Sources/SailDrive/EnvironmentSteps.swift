@@ -62,7 +62,9 @@ extension Driver {
         if let title = step.templateClick {
             pane.layoutSubtreeIfNeeded()
             let found = { Self.views(in: pane).compactMap { $0 as? SailButton }.first { $0.title == title && $0.busyWord == nil && $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor } }
-            guard await waitUntil(step.seconds ?? 10, { found() != nil }), let button = found() else { return (false, "the Environment offers no \(title): \(pane.edit.session?.said ?? pane.page.said)") }
+            let empty = { Self.views(in: pane).compactMap { $0 as? EmptyState }.contains { $0.action?.title == title && !$0.isHiddenOrHasHiddenAncestor } }
+            guard await waitUntil(step.seconds ?? 10, { found() != nil || empty() }) else { return (false, "the Environment offers no \(title): \(pane.edit.session?.said ?? pane.page.said)") }
+            guard let button = found() else { return pressEmpty(title, in: pane) }
             // As a person scrolls to what they press: the page may hold its build card's Build Again under its fold.
             button.scrollToVisible(button.bounds.insetBy(dx: -Look.Space.s, dy: -Look.Space.s))
             let clicked = await clickWhenReached { (button, NSPoint(x: button.bounds.midX, y: button.bounds.midY)) }

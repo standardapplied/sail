@@ -274,7 +274,7 @@ import Testing
             body["inbox_open"] = 0
         })
         await bench.until { Self.said(bench) == [InboxWords.inbox, InboxWords.empty] }
-        #expect(view.inboxState?.title.stringValue == InboxWords.empty && view.place == .inbox(nil))
+        #expect(view.inboxState?.title == InboxWords.empty && view.place == .inbox(nil))
         view.channelsPanel.onChoose(Wire.channel)
         #expect(!view.inboxChosen && bench.store.inbox == nil && view.inboxState == nil && view.header?.isHidden == false && !view.pane.isHidden)
         view.showInbox()
@@ -467,7 +467,7 @@ import Testing
         #expect(Self.said(bench) == ["Inbox 2", InboxWords.noneDone])
         panel.opened(nil)
         bench.view.changed(.inbox)
-        #expect(bench.view.inboxState?.title.stringValue == InboxWords.noneDone)
+        #expect(bench.view.inboxState?.title == InboxWords.noneDone)
         panel.choose(.open)
         try await bench.asked(Self.first).answer(try Wire.answer("inbox", seq: 8) { ($0["items"], $0["inbox_open"]) = ([Self.item(Self.ask, "ask", "Which region?")], 1) })
         await bench.until { Self.said(bench) == ["Inbox 1", "Needs you 1", "Which region? · # app · Question"] }
@@ -544,7 +544,7 @@ import Testing
             body["inbox_open"] = 1
         })
         await bench.until { Self.said(bench) == ["Inbox 1", "Needs you 1", "Which region? · # app · Question"] }
-        #expect(bench.view.inboxState?.title.stringValue == InboxWords.chooseAnItem)
+        #expect(bench.view.inboxState?.title == InboxWords.chooseAnItem)
     }
 
     /// A row chosen opens its thread in the main surface, over all of it, the Inbox still chosen and its inbox still held, the place
@@ -575,7 +575,7 @@ import Testing
         await bench.until { bench.store.inboxWrites.isEmpty }
         stream.write(try Wire.frame("inbox-removed", id: 9) { $0["object"] = ["id": Self.ask, "inbox_open": 0] })
         await bench.until { Self.said(bench) == [InboxWords.inbox, InboxWords.empty] }
-        #expect(panel.open == nil && bench.store.openThread == nil && view.pane.isHidden && view.inboxState?.title.stringValue == InboxWords.empty)
+        #expect(panel.open == nil && bench.store.openThread == nil && view.pane.isHidden && view.inboxState?.title == InboxWords.empty)
     }
 
     /// Shown while the window is off screen, the inbox is not read: the store holds it only while it shows, and the window back

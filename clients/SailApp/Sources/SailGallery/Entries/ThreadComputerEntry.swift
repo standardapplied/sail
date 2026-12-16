@@ -18,7 +18,7 @@ extension GalleryEntry {
     static func threadComputers(look: Look, mono _: LabelFont) -> [Specimen] {
         guard let titleFont = try? TitleFont(directory: Gallery.fonts) else { return [] }
         func said(_ label: String, _ said: ComputerSaid, in part: ThreadPart = .terminal, rightToLeft: Bool = false) -> Specimen {
-            let state = said.state(in: part, look: look, titleFont: titleFont, target: nil, action: nil)
+            let state = said.state(in: part, look: look, titleFont: titleFont) {}
             state.setFrameSize(NSSize(width: computerWide, height: 0))
             let size = NSSize(width: computerWide, height: Double(state.intrinsicContentSize.height))
             return Specimen(label: label, view: state, size: size, rightToLeft: rightToLeft)

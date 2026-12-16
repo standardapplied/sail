@@ -186,13 +186,11 @@ package final class EnvironmentView: NSView {
         switch shows {
         case .reading: column = BlockColumn(reading())
         case let .failed(error):
-            let again = error.mayTryAgain ? [button(Said.tryAgain, .regular, #selector(tryAgain(_:)))] : []
-            state = EmptyState(icon: .cloudOff, title: EnvironmentWords.failed, body: error.description, actions: again, look: look, titleFont: titleFont)
+            let again = error.mayTryAgain ? Kit.EmptyAction(Said.tryAgain) { [weak self] in self?.tryAgain(nil) } : nil
+            state = EmptyState(title: EnvironmentWords.failed, body: error.description, action: again, missing: true, look: look, titleFont: titleFont)
         case let .notSetUp(setsUp):
-            let setUp = setsUp ? [button(EnvironmentWords.setUp, .regular, #selector(setUp(_:)), kind: .primary)] : []
-            state = EmptyState(
-                icon: .layers, title: EnvironmentWords.notSetUp, body: setsUp ? EnvironmentWords.setsUp : EnvironmentWords.othersSetUp, actions: setUp, look: look, titleFont: titleFont
-            )
+            let setUp = setsUp ? Kit.EmptyAction(EnvironmentWords.setUp, primary: true) { [weak self] in self?.setUp(nil) } : nil
+            state = EmptyState(title: EnvironmentWords.notSetUp, body: setsUp ? EnvironmentWords.setsUp : EnvironmentWords.othersSetUp, action: setUp, look: look, titleFont: titleFont)
         case let .shown(facts): column = BlockColumn(sections(facts))
         }
         if let column { document.addSubview(column) }

@@ -94,7 +94,7 @@ import Testing
         #expect(Self.names(asking) == ["Amy", "Carol", "dave"] && asking.people.spinner.isHidden && asking.people.state == nil && !sheet.confirm.isEnabled)
         #expect(bench.desk.asked.count == 0, "opened with one read")
         try Self.type("zz", in: asking)
-        #expect(Self.names(asking).isEmpty && asking.people.state?.title.stringValue == "No one matches." && !sheet.confirm.isEnabled)
+        #expect(Self.names(asking).isEmpty && asking.people.state?.title == "No one matches." && !sheet.confirm.isEnabled)
         try Self.type("DAV", in: asking)
         #expect(Self.names(asking) == ["dave"] && asking.people.state == nil)
         try Self.type("", in: asking)
@@ -131,7 +131,7 @@ import Testing
         #expect(asking.sheet.confirm.isEnabled)
         stream.write(try Wire.frame("member-added", id: 4) { $0["object"] = ["channel_id": Wire.channel, "id": Self.carol, "kind": "person", "left": false, "name": "Carol"] })
         await bench.until { asking.facts.place != .rows }
-        #expect(asking.people.state?.title.stringValue == "Everyone is already here." && asking.people.chosen == nil && !asking.sheet.confirm.isEnabled)
+        #expect(asking.people.state?.title == "Everyone is already here." && asking.people.chosen == nil && !asking.sheet.confirm.isEnabled)
         #expect(try Self.key(#selector(NSResponder.insertNewline(_:)), in: asking) && bench.desk.asked.count == 0)
     }
 
@@ -226,9 +226,9 @@ import Testing
         read.reply(.failure(.unreachable("gone")))
         await bench.until { asking.facts.place != .reading }
         let state = try #require(asking.people.state)
-        #expect(state.title.stringValue == "Sail can’t list who can be added" && state.body.stringValue == "Sail could not reach the control plane: gone" && state.actions.map(\.title) == ["Try again"])
+        #expect(state.title == "Sail can’t list who can be added" && state.body == "Sail could not reach the control plane: gone" && state.action?.title == "Try again")
         #expect(!asking.sheet.confirm.isEnabled && asking.people.spinner.isHidden)
-        Support.press(try #require(state.actions.first))
+        try #require(state.action).press()
         #expect(asking.facts.place == .reading && asking.people.state == nil)
         try await bench.asked(Self.candidates).answer(try Wire.answer("channel-candidates", seq: 1) { $0["candidates"] = Self.people })
         await bench.until { asking.facts.place == .rows }
@@ -240,7 +240,7 @@ import Testing
         let (bench, asking, read, _) = try await Self.opened()
         read.answer(try Self.refusal("This credential is read-only."))
         await bench.until { asking.facts.place != .reading }
-        #expect(try #require(asking.people.state).body.stringValue == "This credential is read-only." && !asking.sheet.confirm.isEnabled)
+        #expect(try #require(asking.people.state).body == "This credential is read-only." && !asking.sheet.confirm.isEnabled)
     }
 
     /// Once the store no longer asks the server, the filter, the list and Add are off, the connection's word is said under the

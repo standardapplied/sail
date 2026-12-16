@@ -252,12 +252,12 @@ import Testing
         #expect(reading.said == ["reading"] && reading.columns.count == 2 && reading.columns.allSatisfy { $0.skeletons.count == 2 * BoardMeasure.skeletonWords.count && $0.tiles.isEmpty })
         #expect(reading.columns.map { $0.head?.title } == ["Ready", "In progress"] && reading.columns.map { $0.head?.glyph } == [.ready, .inProgress] && reading.columns.allSatisfy { $0.head?.count == nil })
         let empty = try Self.board(.empty)
-        #expect(empty.columns.isEmpty && empty.state?.title.stringValue == BoardWords.empty && empty.state?.body.stringValue == BoardWords.emptyBody && empty.state?.actions.isEmpty == true)
+        #expect(empty.columns.isEmpty && empty.state?.title == BoardWords.empty && empty.state?.body == BoardWords.emptyBody && empty.state?.action == nil)
         var tried = 0
         let failed = try Self.board(.failed(.unreachable("the server")))
         failed.onTryAgain = { tried += 1 }
-        #expect(failed.state?.title.stringValue == BoardWords.failed)
-        try #require(failed.state?.actions.first).performClick(nil)
+        #expect(failed.state?.title == BoardWords.failed && failed.state?.action?.title == "Try again")
+        try #require(failed.state).press()
         #expect(tried == 1)
         let later = try Self.board(.columns(Self.columns(), failed: .unreachable("the server")))
         let banner = try #require(later.banner)

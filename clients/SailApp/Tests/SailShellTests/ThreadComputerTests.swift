@@ -81,7 +81,7 @@ import Testing
     }
 
     static func stated(_ bench: Bench) -> String? {
-        said(bench)?.title.stringValue
+        said(bench)?.title
     }
 
     /// The drawer in front stands in the conversation's place.
@@ -140,8 +140,8 @@ import Testing
     }
 
     /// The button the drawer in front offers in place of its terminal or files, as its own control.
-    static func offered(_ bench: Bench) throws -> SailButton {
-        try #require(said(bench)?.actions.first)
+    static func offered(_ bench: Bench) throws -> Kit.EmptyAction {
+        try #require(said(bench)?.action)
     }
 
     /// The recorded `computer.changed` of `state`, at `id`, told of the working thread in the agents channel.
@@ -225,10 +225,10 @@ import Testing
         let terminal = try #require(bench.view.pane.computer?.terminal)
         await terminal.asking?.value
         #expect(terminal.pane == nil && terminal.saidTitle == "Sail can’t open this thread’s terminal")
-        let again = try #require(terminal.said?.actions.first)
+        let again = try #require(terminal.said?.action)
         #expect(again.title == Said.tryAgain && Self.requests(bench).filter { $0 == Self.ticket }.count == 1)
         try #require(bench.window.makeFirstResponder(bench.elsewhere))
-        again.performClick(nil)
+        again.press()
         #expect(!(bench.window.firstResponder is NSView), "Try Again left the keys with \(String(describing: bench.window.firstResponder))")
         try await Self.opening(bench).answer(HTTPResponse(status: 502, headers: [:], body: Data()))
         #expect(Self.requests(bench).filter { $0 == Self.ticket }.count == 2 && !Self.requests(bench).contains { $0.hasPrefix("POST /v1/terminal") })
@@ -266,12 +266,12 @@ import Testing
         try Self.tab(bench, .terminal)
         #expect(Self.stated(bench) == ThreadWords.noComputer && bench.view.pane.computer == nil && Self.requests(bench).count == before)
         try #require(bench.window.makeFirstResponder(bench.elsewhere))
-        try Self.offered(bench).performClick(nil)
+        try Self.offered(bench).press()
         let asked = try await bench.asked(Self.start)
-        #expect(try Self.offered(bench).busyWord == ThreadWords.startingWord)
+        #expect(try Self.offered(bench).busy == ThreadWords.startingWord)
         asked.answer(try Wire.answer("thread-computer-start", seq: 24))
         await bench.until { Self.stated(bench) == ThreadWords.startingComputer }
-        #expect(try bench.view.pane.computer?.terminal == nil && Self.offered(bench).busyWord == ThreadWords.startingWord)
+        #expect(try bench.view.pane.computer?.terminal == nil && Self.offered(bench).busy == ThreadWords.startingWord)
         stream.write(try Self.changed("running", id: 25))
         Self.answer(try await Self.opening(bench, of: ThreadPaneTests.turn), at: door)
         let terminal = try #require(bench.view.pane.computer?.terminal)
@@ -288,12 +288,12 @@ import Testing
         try await bench.asked(Self.turnComputer).answer(try Wire.answer("thread-computer-failed", seq: 23))
         try Self.press(bench, .terminal)
         let why = "Incus could not clone the channel's template: the storage pool is full."
-        await bench.until { Self.said(bench)?.body.stringValue == why }
+        await bench.until { Self.said(bench)?.body == why }
         #expect(try Self.stated(bench) == ThreadWords.couldNotStart && Self.offered(bench).title == Said.tryAgain)
-        try Self.offered(bench).performClick(nil)
+        try Self.offered(bench).press()
         try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { Self.said(bench)?.body.stringValue == "You have 4 computers running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”. Stop one in its thread first." }
-        #expect(try Self.stated(bench) == ThreadWords.couldNotStart && Self.offered(bench).title == Said.tryAgain && Self.offered(bench).busyWord == nil)
+        await bench.until { Self.said(bench)?.body == "You have 4 computers running, in “Fix the flaky upload test”, “Docs for the release”, “Bump the SDK” and “Try Postgres 17”. Stop one in its thread first." }
+        #expect(try Self.stated(bench) == ThreadWords.couldNotStart && Self.offered(bench).title == Said.tryAgain && Self.offered(bench).busy == nil)
         #expect(Self.requests(bench).filter { $0 == Self.turnComputer }.count == 1 && !Self.requests(bench).contains(Self.turnTicket))
     }
 
@@ -391,7 +391,7 @@ import Testing
         let terminal = try await Self.attached(bench, door)
         bench.store.stop()
         #expect(bench.store.thread?.computer.state == .known(.running) && bench.view.pane.computer == nil && terminal.superview == nil)
-        #expect(Self.stated(bench) == ThreadWords.notConnected(.terminal, nil) && Self.said(bench)?.actions.first == nil, "it says \(Self.stated(bench) ?? "nothing")")
+        #expect(Self.stated(bench) == ThreadWords.notConnected(.terminal, nil) && Self.said(bench)?.action == nil, "it says \(Self.stated(bench) ?? "nothing")")
         let before = Self.requests(bench).count
         try Self.close(bench)
         try Self.press(bench, .terminal)
@@ -413,7 +413,7 @@ import Testing
         Self.answer(asked, at: door)
         await terminal.asking?.value
         #expect(terminal.pane == nil && terminal.asking == nil && door.createsReceived == 0)
-        #expect(terminal.saidTitle == "Sail can’t open this thread’s terminal" && terminal.said?.actions.first?.title == Said.tryAgain)
+        #expect(terminal.saidTitle == "Sail can’t open this thread’s terminal" && terminal.said?.action?.title == Said.tryAgain)
     }
 
     /// A ticket answered after the thread let go of its terminal opens nothing at the host.
@@ -842,13 +842,13 @@ import Testing
         let terminal = try await Self.cut(told: "stopped", bench, door, stream)
         let before = Self.requests(bench)
         #expect(Self.stated(bench) == ThreadWords.computerStopped && terminal.isHidden)
-        #expect(try Self.offered(bench).title == ThreadWords.startComputer && Self.said(bench)?.body.stringValue == ThreadWords.computerStoppedTerminalBody)
+        #expect(try Self.offered(bench).title == ThreadWords.startComputer && Self.said(bench)?.body == ThreadWords.computerStoppedTerminalBody)
         bench.view.pane.reached()
         #expect(await Support.until { terminal.watch.waits }, "the reconnect asked \(Self.requests(bench).dropFirst(before.count))")
         #expect(Self.requests(bench) == before)
         let list = bench.elsewhere
         try #require(bench.window.makeFirstResponder(list))
-        try Self.offered(bench).performClick(nil)
+        try Self.offered(bench).press()
         let start = "POST /v1/threads/\(ThreadPaneTests.asking)/computer:start"
         try await bench.asked(start).answer(try Wire.answer("thread-computer-start", seq: 25) { body in
             body["thread_id"] = ThreadPaneTests.asking
@@ -996,10 +996,10 @@ import Testing
         try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
         try Self.press(bench, .terminal)
         try #require(Self.stated(bench) == ThreadWords.noComputer && !Self.inPlace(bench))
-        try Self.offered(bench).performClick(nil)
+        try Self.offered(bench).press()
         #expect(!(bench.window.firstResponder is NSView), "Start Computer left the keys with \(String(describing: bench.window.firstResponder))")
         try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { Self.said(bench)?.body.stringValue.hasPrefix("You have 4 computers running") == true }
+        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 computers running") == true }
         #expect(KeyHolder.isFirst(bench.view.pane.composer.field), "the keys are with \(String(describing: bench.window.firstResponder))")
     }
 
@@ -1057,9 +1057,9 @@ import Testing
         let (bench, _, _) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "stopped"])
         try Self.press(bench, .files)
-        try Self.offered(bench).performClick(nil)
+        try Self.offered(bench).press()
         try await bench.asked(Self.start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { Self.said(bench)?.body.stringValue.hasPrefix("You have 4 computers running") == true }
+        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 computers running") == true }
         try Self.tab(bench, .terminal)
         _ = try await bench.asked(Self.turnTicket)
         let terminal = try #require(bench.view.pane.computer?.terminal)
@@ -1077,7 +1077,7 @@ import Testing
         try #require(bench.window.firstResponder === terminal.pane?.terminal && !Self.inPlace(bench))
         let start = "POST /v1/threads/\(ThreadPaneTests.asking)/computer:start"
         try await bench.asked(start).answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { Self.said(bench)?.body.stringValue.hasPrefix("You have 4 computers running") == true }
+        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 computers running") == true }
         #expect(Self.stated(bench) == ThreadWords.computerStopped && terminal.isHidden)
         #expect(KeyHolder.isFirst(bench.view.pane.composer.field), "the keys are with \(String(describing: bench.window.firstResponder))")
     }
@@ -1088,11 +1088,11 @@ import Testing
         let (bench, _, _) = try await Self.opened(width: Self.wide)
         try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
         try Self.press(bench, .terminal)
-        try Self.offered(bench).performClick(nil)
+        try Self.offered(bench).press()
         let asked = try await bench.asked(Self.start)
         bench.view.isHidden = true
         asked.answer(try Wire.answer("refusal-computer-start-over-cap", seq: 0))
-        await bench.until { Self.said(bench)?.body.stringValue.hasPrefix("You have 4 computers running") == true }
+        await bench.until { Self.said(bench)?.body.hasPrefix("You have 4 computers running") == true }
         #expect(!KeyHolder.isFirst(bench.view.pane.composer.field), "the hidden composer took the keys")
     }
 
@@ -1104,7 +1104,7 @@ import Testing
         try await Self.opening(bench).answer(HTTPResponse(status: 502, headers: [:], body: Data()))
         let terminal = try #require(bench.view.pane.computer?.terminal)
         await terminal.asking?.value
-        try #require(terminal.said?.actions.first?.title == Said.tryAgain)
+        try #require(terminal.said?.action?.title == Said.tryAgain)
         stream.write(try Self.told("stopped", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { Self.stated(bench) == ThreadWords.computerStopped }
         try Self.close(bench)
@@ -1133,7 +1133,7 @@ import Testing
         stream.write(try Self.told("starting", since: "2026-11-27T11:00:00.000Z", id: 24))
         await bench.until { bench.store.thread?.computer.state == .known(.starting) }
         let before = Self.requests(bench)
-        try #require(terminal.said?.actions.first).performClick(nil)
+        try #require(terminal.said?.action).press()
         #expect(terminal.saidTitle == RunnerLine.connecting(to: "this thread’s computer") && terminal.asking == nil && Self.requests(bench) == before)
         stream.write(try Self.told("running", since: "2026-11-27T11:01:00.000Z", id: 25))
         Self.answer(try await Self.opening(bench), at: door)

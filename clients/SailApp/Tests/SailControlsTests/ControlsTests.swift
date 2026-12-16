@@ -942,19 +942,14 @@ import Testing
 
     /// A banner of one calm sentence says it in regular weight, as the page draws the session's end;
     /// a banner's title is otherwise semibold.
-    /// A banner's title and its line, an empty state's title and body, and a field's help stand in
-    /// lines as tall as their styles say, and a title's letters are not spaced by hand.
-    @Test func aBannerAnEmptyStateAndAFieldsHelpSetTheirLinesByTheirStyles() throws {
+    /// A banner's title and its line and a field's help stand in lines as tall as their styles say.
+    @Test func aBannerAndAFieldsHelpSetTheirLinesByTheirStyles() throws {
         func line(_ said: NSAttributedString, at index: Int = 0) -> Double? {
             guard let lines = said.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle, lines.minimumLineHeight == lines.maximumLineHeight else { return nil }
             return Double(lines.minimumLineHeight)
         }
         let words = Banner(.error, title: "Sail could not reach dock.", line: "It is stopped.", look: .light).words
         #expect(line(words) == TextStyle.label.lineHeight && line(words, at: words.length - 1) == TextStyle.small.lineHeight)
-        let empty = EmptyState(icon: .terminal, title: "No files yet", body: "Create one.", actions: [], look: .light, titleFont: try TitleFont(directory: Self.fonts))
-        let title = empty.title.attributedStringValue, body = empty.body.attributedStringValue
-        #expect(line(title) == TextStyle.title.lineHeight && title.attribute(.kern, at: 0, effectiveRange: nil) == nil, "an empty state's title is on \(String(describing: line(title))) pt, or its letters are spaced")
-        #expect(line(body) == TextStyle.label.lineHeight)
         let field = SailTextField(label: "Name", placeholder: "", help: "Lowercase letters.", look: .light, mono: try LabelFont(directory: Self.fonts))
         #expect(field.lineText.flatMap { line($0) } == TextStyle.small.lineHeight)
     }
@@ -1178,18 +1173,6 @@ import Testing
         #expect(StateMark(needs).frame.size == NSSize(width: 14, height: 14) && StateMark(new).frame.size == NSSize(width: 8, height: 8))
         #expect(Self.tells(drawn(needs, 7, 7), accent, from: ring) && Self.tells(drawn(needs, 3.25, 7), accent, from: ring) && Self.tells(drawn(needs, 10.75, 7), accent, from: ring))
         #expect(Self.tells(drawn(needs, 2.75, 7), ring, from: accent) && Self.tells(drawn(needs, 0.25, 7), ring, from: bare) && Self.tells(drawn(needs, 13.75, 7), ring, from: bare))
-    }
-
-    @Test func anEmptyStateWithNoBodyKeepsNoRoomForOne() throws {
-        let made = { (body: String) in
-            EmptyState(
-                icon: .terminal, title: "No shells open", body: body, actions: [SailButton("New Shell", kind: .primary, look: .light, target: nil, action: nil)], look: .light,
-                titleFont: try TitleFont(directory: Self.fonts)
-            ).frames(width: 600)
-        }
-        let bare = try made(""), bodied = try made("A line.")
-        #expect(bare.body.height == 0 && near(bare.actions.minY - bare.title.maxY, EmptyState.gap + EmptyState.actionsGap), "the action is \(bare.actions.minY - bare.title.maxY) pt under the title")
-        #expect(near(bodied.height - bare.height, bodied.body.height + EmptyState.gap), "\(bare.height) pt bare, \(bodied.height) pt with a body")
     }
 
     /// A list turned right to left mirrors the heads it makes, as it does its rows and cells: the

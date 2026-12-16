@@ -301,8 +301,19 @@ extension Driver {
         let row = titled.first { $0.superview is HeadCell && $0.superview?.isHiddenOrHasHiddenAncestor == false }?.superview?.superview
         row.map { Hover.put(over: $0, true) }
         defer { row.map { Hover.put(over: $0, false) } }
-        guard let button = titled.first(where: { !$0.isHiddenOrHasHiddenAncestor }), await click(button) else { return (false, "no \(title) shown") }
-        return (true, "clicked \(title)")
+        if let button = titled.first(where: { !$0.isHiddenOrHasHiddenAncestor }) {
+            return await click(button) ? (true, "clicked \(title)") : (false, "\(title) could not be clicked")
+        }
+        return pressEmpty(title, in: content)
+    }
+
+    /// Presses, as VoiceOver does, the button titled `title` of an empty state shown in `content` (``EmptyState``, the kit's,
+    /// which AppKit's views do not hold).
+    func pressEmpty(_ title: String, in content: NSView) -> (Bool, String) {
+        let shown = Self.views(in: content).compactMap { $0 as? EmptyState }.filter { !$0.isHiddenOrHasHiddenAncestor && $0.action?.title == title }
+        NSApp.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
+        guard let state = shown.first, let element = ShellIDs.element(SailControls.Kit.EmptyAction.identifier, in: state) else { return (false, "no \(title) shown") }
+        return element.accessibilityPerformPress?() == true ? (true, "pressed \(title)") : (false, "\(title) could not be pressed")
     }
 
     /// Answers the sheet the window shows: its button named `answer`; or, for "none", no sheet comes.

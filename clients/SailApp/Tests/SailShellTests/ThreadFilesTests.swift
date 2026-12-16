@@ -138,7 +138,7 @@ import Testing
         try ThreadComputerTests.press(bench, .files)
         #expect(try ThreadComputerTests.stated(bench) == ThreadWords.computerStopped && ThreadComputerTests.offered(bench).title == ThreadWords.startComputer)
         #expect(bench.view.pane.files == nil && Self.tickets(bench) == 0)
-        try ThreadComputerTests.offered(bench).performClick(nil)
+        try ThreadComputerTests.offered(bench).press()
         try await bench.asked(Self.start).answer(try Wire.answer("thread-computer-start", seq: 24))
         await bench.until { ThreadComputerTests.stated(bench) == ThreadWords.startingComputer }
         #expect(bench.view.pane.files == nil && Self.tickets(bench) == 0)
@@ -178,8 +178,8 @@ import Testing
         let files = try #require(bench.view.pane.files)
         try await bench.asked(Self.ticket).answer(try Wire.answer("refusal-thread-files-stopped", seq: 0))
         await files.asking?.value
-        #expect(files.stage == nil && files.saidTitle == ThreadWords.filesRefused && files.said?.body.stringValue == "This thread's computer is stopped: start it to open its files.")
-        try #require(files.said?.actions.first).performClick(nil)
+        #expect(files.stage == nil && files.saidTitle == ThreadWords.filesRefused && files.said?.body == "This thread's computer is stopped: start it to open its files.")
+        try #require(files.said?.action).press()
         Self.answer(try await bench.asked(Self.ticket), at: door)
         #expect(await Support.until(10) { files.stage != nil } && Self.tickets(bench) == 2)
     }

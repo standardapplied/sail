@@ -1498,45 +1498,4 @@ import Testing
         card.hide()
         #expect(card.offers.isEmpty && card.shown == nil)
     }
-
-    /// The empty state: the tile's 8 pt grid on the surface, solid or dashed, the column at most
-    /// 400 pt, and VoiceOver's order: the title, the body, then the action.
-    @Test func theEmptyStateIsTheSheets() throws {
-        let look = Look.light, canvas = NSColor(Tint(look.canvas))
-        let action = SailButton("New Workspace", kind: .primary, size: .small, look: look, target: nil, action: nil)
-        let empty = EmptyState(
-            icon: .box, title: "No workspaces in harbor yet", body: "A workspace is your own copy of harbor on the runner.", actions: [action], look: look,
-            titleFont: try TitleFont(directory: ControlsTests.fonts)
-        )
-        empty.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
-        empty.layoutSubtreeIfNeeded()
-        let tile = empty.frames(width: 600).tile
-        let line = ControlsTests.colour(empty, on: canvas, at: NSPoint(x: tile.minX + 9.5, y: tile.minY + 4), scale: 2)
-        let between = ControlsTests.colour(empty, on: canvas, at: NSPoint(x: tile.minX + 12, y: tile.minY + 4), scale: 2)
-        let surface = ControlsTests.swatch(canvas, [NSColor(Tint(look.surface))], scale: 2)
-        #expect(ControlsTests.tells(line, ControlsTests.swatch(canvas, [NSColor(Tint(look.surface)), NSColor(look.gridLine)], scale: 2), from: surface) && ControlsTests.tells(between, surface, from: line))
-        #expect(empty.body.frame.width <= 404 && empty.title.frame.maxY <= empty.body.frame.minY && empty.body.frame.maxY <= action.frame.minY)
-        #expect((empty.title.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.familyName == TitleFont.family)
-        #expect(EmptyTilePaint(missing: true, look: look).dashed)
-    }
-
-    /// A body that wraps keeps every line: each label's frame is as tall as the label draws its
-    /// words at the frame's width (an admin's three-line body once lost its last word).
-    @Test func anEmptyStateKeepsEveryLineOfItsWords() throws {
-        let empty = EmptyState(
-            icon: .box, title: "No project is open to you yet",
-            body: "Your sign-in may not create projects on 127.0.0.1. Once one is added, it appears on the left, and you can create your own workspaces in it.", actions: [],
-            line: "signed in as uday · admin · 127.0.0.1", lineFirst: true, look: .light, titleFont: try TitleFont(directory: ControlsTests.fonts)
-        )
-        for width in [440.0, 404.0, 320.0] {
-            empty.frame = NSRect(x: 0, y: 0, width: width, height: 400)
-            empty.layoutSubtreeIfNeeded()
-            for label in [empty.title, empty.body] {
-                let drawn = try #require(label.cell).cellSize(forBounds: NSRect(x: 0, y: 0, width: label.frame.width, height: 10000)).height
-                #expect(label.frame.height >= drawn - 0.5, "\(width) pt: \(label.stringValue.prefix(16))… is \(label.frame.height) pt, its words \(drawn)")
-            }
-            let line = try #require(empty.line)
-            #expect(line.frame.height >= line.height(width: Double(line.frame.width)) - 0.5, "\(width) pt: the line is \(line.frame.height) pt")
-        }
-    }
 }

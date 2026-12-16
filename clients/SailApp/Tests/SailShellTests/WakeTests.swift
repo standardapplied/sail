@@ -114,7 +114,7 @@ final class WakingVault: TokenVault, Sendable {
         let terminal = try Self.threadTerminal(shell)
         terminal.start()
         await terminal.asking?.value
-        #expect(terminal.saidTitle == "Sail can’t open this thread’s terminal" && terminal.said?.actions.first?.title == Said.tryAgain, "\(terminal.saidTitle ?? "nothing")")
+        #expect(terminal.saidTitle == "Sail can’t open this thread’s terminal" && terminal.said?.action?.title == Said.tryAgain, "\(terminal.saidTitle ?? "nothing")")
     }
 
     /// A thread's terminal whose reconnect's ticket the server refuses for an ended sign-in ends so,

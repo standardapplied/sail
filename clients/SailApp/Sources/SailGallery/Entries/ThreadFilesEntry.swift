@@ -26,11 +26,11 @@ extension GalleryEntry {
             return Specimen(label: label, view: view, size: size, rightToLeft: rightToLeft) { _ in view.layoutSubtreeIfNeeded() }
         }
         func said(_ label: String, title: String, body: String = "", again: Bool = false) -> Specimen {
-            let actions = again ? [SailButton(Said.tryAgain, kind: .secondary, look: look, target: nil, action: nil)] : []
-            return standing(label, Column(side(.files), place: EmptyState(icon: .folder, title: title, body: body, actions: actions, look: look, titleFont: titleFont), look: look))
+            let action = again ? Kit.EmptyAction(Said.tryAgain) {} : nil
+            return standing(label, Column(side(.files), place: EmptyState(title: title, body: body, action: action, missing: again, look: look, titleFont: titleFont), look: look))
         }
         func computer(_ label: String, _ said: ComputerSaid) -> Specimen {
-            standing(label, Column(side(.files), place: said.state(in: .files, look: look, titleFont: titleFont, target: nil, action: nil), look: look))
+            standing(label, Column(side(.files), place: said.state(in: .files, look: look, titleFont: titleFont) {}, look: look))
         }
         func side(_ part: ThreadPart, inPlace: Bool = false) -> NSView {
             DrawerHeader(part, inPlace: inPlace, look: look)

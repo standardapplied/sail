@@ -691,14 +691,12 @@ final class Kit {
 
     private func empties() {
         let anatomy = EmptyState(
-            icon: .box, title: "No workspaces in harbor yet", body: "A workspace is your own copy of harbor on the runner.",
-            actions: [button("New workspace", .primary, size: .small)], look: look, titleFont: title
+            title: "No workspaces in harbor yet", body: "A workspace is your own copy of harbor on the runner.", action: SailControls.Kit.EmptyAction("New workspace", primary: true) {},
+            look: look, titleFont: title
         )
-        let check = button("Check again", .secondary)
-        check.shortcut("r", modifiers: .command, mono: mono)
         let missing = EmptyState(
-            icon: .layers, title: "demo isn’t ready yet", body: "demo has no template yet. An admin builds demo’s template on the runner first; then you can create workspaces here.",
-            actions: [check], line: "signed in as ana · member · main.acme.dev", missing: true, look: look, titleFont: title
+            title: "demo isn’t ready yet", body: "demo has no template yet. An admin builds demo’s template on the runner first; then you can create workspaces here.",
+            action: SailControls.Kit.EmptyAction("Check again") {}, missing: true, look: look, titleFont: title
         )
         row("Anatomy · something missing", [held("empty-anatomy", EmptyFrame(anatomy, look: look)), held("empty-missing", EmptyFrame(missing, look: look))])
     }

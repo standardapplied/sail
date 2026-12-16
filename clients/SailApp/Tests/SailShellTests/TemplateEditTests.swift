@@ -420,7 +420,7 @@ import Testing
         await bench.until { (try? Self.session(bench))?.starts == false }
         #expect(edit.terminal == nil && Self.requests(bench) == before, "it runs again by someone's start elsewhere: this terminal waits for a press")
         #expect(try Self.session(bench).said == .init("The template is running", action: "Open terminal"))
-        Support.press(try #require(edit.session?.state?.actions.first))
+        try #require(edit.session?.state?.action).press()
         Self.answer(try await bench.asked(Self.ticket), at: door)
         try #require(await Support.until { edit.terminal?.pane?.attachedOnce == true })
     }
@@ -464,7 +464,7 @@ import Testing
         ))
         #expect(shows.save == .off && shows.discard == .off && Self.requests(bench) == before)
         #expect((bench.window.firstResponder as? NSView)?.isDescendant(of: terminal) != true, "the keys are in no terminal that ended")
-        Support.press(try #require(edit.session?.state?.actions.first))
+        try #require(edit.session?.state?.action).press()
         #expect(edit.session == nil && !bench.view.environment.page.isHidden)
     }
 
@@ -489,9 +489,9 @@ import Testing
         try Self.press(bench, "Continue editing")
         try await bench.asked(Self.ticket).answer(try Wire.answer("refusal-template-no-edit", seq: 0))
         let terminal = try #require(bench.view.environment.edit.terminal)
-        try #require(await Support.until { terminal.said?.actions.isEmpty == false })
-        #expect(terminal.saidTitle == "Sail can’t open the template’s terminal" && terminal.said?.body.stringValue == "This channel's template has no edit open: Edit opens one.")
-        Support.press(try #require(terminal.said?.actions.first))
+        try #require(await Support.until { terminal.said?.action != nil })
+        #expect(terminal.saidTitle == "Sail can’t open the template’s terminal" && terminal.said?.body == "This channel's template has no edit open: Edit opens one.")
+        try #require(terminal.said?.action).press()
         Self.answer(try await bench.asked(Self.ticket), at: door)
         try #require(await Support.until { terminal.pane?.attachedOnce == true })
     }

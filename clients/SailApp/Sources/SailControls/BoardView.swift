@@ -263,14 +263,14 @@ public final class BoardView: NSView {
         guard what != saying else { return }
         saying = what
         state?.removeFromSuperview()
-        let words: (icon: LineIcon, title: String, body: String, again: Bool)? = switch what {
+        let words: (title: String, body: String, again: Bool, missing: Bool)? = switch what {
         case nil: nil
-        case .empty?: (.layers, BoardWords.empty, BoardWords.emptyBody, false)
-        case let .failed(error)?: (.cloudOff, BoardWords.failed, error.description, error.mayTryAgain)
+        case .empty?: (BoardWords.empty, BoardWords.emptyBody, false, false)
+        case let .failed(error)?: (BoardWords.failed, error.description, error.mayTryAgain, true)
         }
         state = words.map { said in
-            let again = said.again ? [SailButton(SailAPI.Said.tryAgain, kind: .secondary, look: look, target: self, action: #selector(tryAgain(_:)))] : []
-            let made = EmptyState(icon: said.icon, title: said.title, body: said.body, actions: again, look: look, titleFont: titleFont)
+            let again = said.again ? Kit.EmptyAction(SailAPI.Said.tryAgain) { [weak self] in self?.tryAgain(nil) } : nil
+            let made = EmptyState(title: said.title, body: said.body, action: again, missing: said.missing, look: look, titleFont: titleFont)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made)
             return made
