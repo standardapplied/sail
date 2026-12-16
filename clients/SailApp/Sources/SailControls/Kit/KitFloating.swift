@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SailLook
 import SwiftUI
 
@@ -11,16 +12,53 @@ import SwiftUI
 final class Floating {
     let popover: Popover
     private let host: NSView
+    private let painted: Painted
     private var closing = false
+    /// The app's appearance watched while it lives: a theme chosen with it open (in the account menu's own switch, or the Mac's)
+    /// repaints it in the new look at once.
+    private var watching: NSKeyValueObservation?
     var onClose: () -> Void = {}
 
+    /// The look its content reads, observed.
+    @Observable
+    @MainActor
+    final class Painted {
+        var look: Look
+
+        init(_ look: Look) {
+            self.look = look
+        }
+    }
+
+    /// `content` in the look `painted` holds now.
+    private struct Looked<Content: View>: View {
+        let content: Content
+        let painted: Painted
+
+        var body: some View {
+            content.environment(\.look, painted.look).environment(\.mono, Floating.mono)
+        }
+    }
+
     init(_ content: some View, keys: NSView, look: Look) {
-        let hosting = NSHostingView(rootView: AnyView(content.environment(\.look, look).environment(\.mono, Floating.mono)))
+        let painted = Painted(look)
+        let hosting = NSHostingView(rootView: AnyView(Looked(content: content, painted: painted)))
         hosting.sizingOptions = [.intrinsicContentSize]
         host = hosting
+        self.painted = painted
         popover = Popover(hosting, keys: keys, look: look)
         popover.swallowsDismissingClick = true
         popover.onDismiss = { [weak self] in self?.close() }
+        watching = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
+            MainActor.assumeIsolated { self?.follow(Look.of(app.effectiveAppearance)) }
+        }
+    }
+
+    /// Repainted in `look`, its box and what it holds.
+    func follow(_ look: Look) {
+        guard look != painted.look else { return }
+        painted.look = look
+        popover.look = look
     }
 
     /// The bundled mono face, once the app has read it.

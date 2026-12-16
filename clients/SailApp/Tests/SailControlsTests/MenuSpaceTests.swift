@@ -1,5 +1,6 @@
 import AppKit
 @testable import SailControls
+import SwiftUI
 import Testing
 
 /// Where a kit menu reads its trigger and puts its box: the window's content in points with y down, whether the content view is
@@ -21,5 +22,15 @@ import Testing
         let down = MenuPresenter.downward(row.convert(row.bounds, to: content), in: content)
         #expect(down == CGRect(x: 252, y: 138, width: 20, height: 20), "flipped \(flipped): the trigger read at \(down)")
         #expect(MenuPresenter.downward(down, in: content) == row.frame, "turned back, it is where the content draws it")
+    }
+
+    /// A floating box follows the app's look while it is open: a theme chosen with it up (the account menu's own switch) repaints
+    /// its box and what it holds at once, and the same look again changes nothing.
+    @Test func aFloatingBoxFollowsTheAppsLook() {
+        let floating = Floating(Text("Account"), keys: NSView(), look: .light)
+        floating.follow(.dark)
+        #expect(floating.popover.look == .dark)
+        floating.follow(.dark)
+        #expect(floating.popover.look == .dark)
     }
 }
