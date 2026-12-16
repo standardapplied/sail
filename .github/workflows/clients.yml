@@ -2,7 +2,7 @@ name: Clients
 
 on:
   # A release calls this for its app alone (release.yml's app job): the app then bundles the
-  # darwin sail the release built and signed in the same run, and no SailKit lane runs again. It
+  # darwin sail the release built and signed in the same run, and no SailKit lane or SailApp suite runs again. It
   # hands back the signed, notarized zip's artifact id and digest, which the release publishes.
   workflow_call:
     inputs:
@@ -541,10 +541,13 @@ jobs:
   # signing secrets exist (ci/signing says so), and otherwise an unsigned build, signed ad hoc with
   # neither, and named unsigned. The drive build has the shipped bundle id and is signed the same
   # way; it is never uploaded as the app. `app` after them holds the one name that says all passed.
+  #
+  # A release does not run them: its commit's own Clients run on main, or its version bump's
+  # parent's, proved them (ci/release-gate), and nothing here is built from the release's artefacts.
   tests:
     name: SailApp suites (shard ${{ matrix.shard }} of 3)
     needs: changes
-    if: ${{ !cancelled() && (inputs.release || needs.changes.outputs.run-mac == 'true') }}
+    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' }}
     runs-on: macos-15
     timeout-minutes: 30
     # The shard count is in the name above and in the Test step: change all three together.
@@ -1254,8 +1257,9 @@ jobs:
           [[ $CHANGES == success ]] || { echo "::error::What the change touches ended $CHANGES, so the app is not proven."; exit 1; }
           wanted_host=success wanted_tests=success wanted_drive=success wanted_shipped=success
           if [[ $RELEASE == true ]]; then
-            wanted_host=skipped wanted_drive=skipped
+            wanted_host=skipped wanted_tests=skipped wanted_drive=skipped
             why_host="a release builds its own darwin sail"
+            why_tests="the release's gate holds this commit's Clients run on main (or its bump's parent's) green"
             why_drive="a release does not drive"
           elif [[ $RUN_MAC != true ]]; then
             wanted_host=skipped wanted_tests=skipped wanted_drive=skipped wanted_shipped=skipped

@@ -146,8 +146,10 @@ the database the release before made, with rows in it, and walks it.
    tag it `vX.Y.Z`. `release.yml` refuses a tag whose commit did not fold
    (`ci/changelog released X.Y.Z`).
 3. Push main and the tag. The tag triggers `release.yml`, which tests nothing again: it waits
-   for the commit's own CI run on main and refuses to publish unless it passed, while it builds
-   the optimized native images for Linux and macOS, then publishes a GitHub Release with
-   checksums and keyless cosign bundles.
+   for the commit's own CI and Clients runs on main and refuses to publish unless both passed
+   (`ci/release-gate`, which names the run and the red jobs). A version bump commit, whose own
+   push skips the suites, also needs its parent's CI and Clients runs green. It builds the
+   optimized native images for Linux and macOS and the signed app, then publishes a GitHub
+   Release with checksums and keyless cosign bundles.
 Upgrade main first, then nodes. Sync refuses a peer on another protocol before any data moves
 and names the remedy.

@@ -72,14 +72,16 @@ class CiChangesTest {
     "clients/SailApp/App.swift changes/a-change.md, pull_request, false, false, true, true, false",
     ".github/workflows/clients.yml, pull_request, false, false, true, true, false",
     "clients/SailKit/Kit.swift, pull_request, false, true, true, true, false",
-    "clients/SailKit/Kit.swift clients/SailApp/App.swift, pull_request, false, true, true, true, false",
+    "clients/SailKit/Kit.swift clients/SailApp/App.swift, pull_request, false, true, true, true,"
+        + " false",
     "clients/SailKit/Tests/Goldens/http/a.json, pull_request, true, true, true, true, false",
     "sail-core/src/main/java/A.java, pull_request, true, true, true, false, true",
     "sail-core/pom.xml, pull_request, true, true, true, false, true",
     "pom.xml, pull_request, true, true, true, false, true",
     ".github/actions/maven-cache/action.yml, pull_request, true, true, true, false, true",
     ".github/actions/swift-packages/action.yml, pull_request, false, true, true, true, false",
-    ".github/actions/swift-packages/action.yml CHANGELOG.md, pull_request, false, true, true, true, false",
+    ".github/actions/swift-packages/action.yml CHANGELOG.md, pull_request, false, true, true, true,"
+        + " false",
     ".github/actions/swift-packages/action.yml, push, true, true, true, true, false",
     ".github/actions/incus/action.yml, pull_request, true, true, false, false, false",
     "sail-core/src/test/java/ATest.java, pull_request, true, true, false, false, false",
@@ -89,8 +91,10 @@ class CiChangesTest {
     "ci/changes, pull_request, true, true, true, true, false",
     "clients/SailApp/App.swift, push, true, true, true, true, false",
     "sail-core/src/main/java/A.java, push, true, true, true, true, true",
-    "sail-core/src/main/java/A.java clients/SailKit/Tests/Goldens/http/a.json, pull_request, true, true, true, true, true",
-    "sail-core/src/main/java/A.java clients/SailApp/App.swift, pull_request, true, true, true, true, true",
+    "sail-core/src/main/java/A.java clients/SailKit/Tests/Goldens/http/a.json, pull_request, true,"
+        + " true, true, true, true",
+    "sail-core/src/main/java/A.java clients/SailApp/App.swift, pull_request, true, true, true,"
+        + " true, true",
     "sail-core/src/test/java/ATest.java, push, true, true, false, false, false",
     "sail-core/src/main/java/A.java, workflow_dispatch, true, true, true, true, true"
   })
@@ -156,6 +160,86 @@ class CiChangesTest {
 
     assertEquals(EVERY_LANE, lanes("pull_request", "0000000000000000000000000000000000000000"));
     assertEquals(EVERY_LANE, lanes("pull_request", ""));
+  }
+
+  @Test
+  void everyPomsVersionWithTheChangelogAndItsEntriesIsAVersionBump() throws Exception {
+    var from = poms("0.84.7", "1.2.3");
+    poms("0.84.8", "1.2.3");
+    write("CHANGELOG.md", "## 0.84.8\n");
+    git("rm", "-q", "-f", "--ignore-unmatch", "changes/a-change.md");
+    commit();
+
+    assertEquals(List.of("bump=true"), bump(from));
+  }
+
+  @Test
+  void aVersionBumpThatAlsoChangesADependencyIsNoBump() throws Exception {
+    var from = poms("0.84.7", "1.2.3");
+    poms("0.84.8", "1.2.4");
+    commit();
+
+    assertEquals(List.of("bump=false"), bump(from));
+  }
+
+  @Test
+  void aVersionBumpThatAlsoChangesAnotherFileIsNoBump() throws Exception {
+    var from = poms("0.84.7", "1.2.3");
+    poms("0.84.8", "1.2.3");
+    write("sail-core/src/main/java/A.java", "changed\n");
+    commit();
+
+    assertEquals(List.of("bump=false"), bump(from));
+  }
+
+  @Test
+  void aChangeOfADependencyAloneOrOfNoVersionIsNoBump() throws Exception {
+    var from = poms("0.84.7", "1.2.3");
+    poms("0.84.7", "1.2.4");
+    commit();
+    assertEquals(List.of("bump=false"), bump(from));
+
+    write("CHANGELOG.md", "## 0.84.7\n");
+    var changelogOnly = commit();
+    assertEquals(List.of("bump=false"), bump(changelogOnly + "~1"));
+  }
+
+  @Test
+  void aBumpWhoseNewVersionIsNotTheRootsOnEveryLineIsNoBump() throws Exception {
+    var from = poms("0.84.7", "1.2.3");
+    poms("0.84.8", "1.2.3");
+    write("sail-core/pom.xml", pom("0.84.9", "1.2.3"));
+    commit();
+
+    assertEquals(List.of("bump=false"), bump(from));
+  }
+
+  private String poms(String version, String dependency) throws Exception {
+    for (var path : List.of("pom.xml", "sail-core/pom.xml", "architecture/pom.xml")) {
+      write(path, pom(version, dependency));
+    }
+    return commit();
+  }
+
+  private static String pom(String version, String dependency) {
+    return """
+    <project>
+      <groupId>ai.singlr</groupId>
+      <artifactId>sail</artifactId>
+      <version>%s</version>
+      <dependencies>
+        <dependency>
+          <artifactId>lib</artifactId>
+          <version>%s</version>
+        </dependency>
+      </dependencies>
+    </project>
+    """
+        .formatted(version, dependency);
+  }
+
+  private List<String> bump(String from) throws Exception {
+    return run(List.of("bash", SCRIPT.toString(), "bump", from)).lines().toList();
   }
 
   private List<String> lanes(String event, String from) throws Exception {

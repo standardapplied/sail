@@ -22,7 +22,8 @@ set -euo pipefail
 # SailKit, the terminal lane builds all of it and the unit lanes read only its goldens
 # (ClientGoldensTest); it resolves SailKit's packages through the swift-packages action too, so a
 # change to that action runs the terminal lane and no other of CI's. A rename counts as both of its
-# paths. CI narrows only a pull request; a
+# paths. `ci/changes bump BASE` says whether the change from BASE is a version bump alone (is_bump).
+# CI narrows only a pull request; a
 # push, a dispatch, an empty change or one that cannot be computed runs every lane.
 
 readonly SAIL='^(pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
@@ -30,6 +31,46 @@ readonly MAC='^(clients/|\.github/workflows/clients\.yml$|\.github/actions/swift
 readonly NO_CI_LANE='^(clients/SailApp/|clients/DESIGN\.md$|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
 readonly TERMINAL_ALONE='^(clients/SailKit/|\.github/actions/swift-packages/)'
 readonly GOLDENS='^clients/SailKit/Tests/Goldens/'
+
+# Whether the change from BASE to HEAD is a version bump and nothing else: it touches only poms, whose
+# every changed line is a <version> line from the root pom's old version to its new one (a
+# dependency's version is another string, so a bump that also changes a dependency is no bump),
+# CHANGELOG.md and changes/. The release's gate takes such a commit's proof from its parent
+# (`ci/changes bump BASE`, which prints bump=true or bump=false), and a push skips every lane of one.
+is_bump() {
+  local base=$1 changed path old new line sign
+  local -a poms=()
+  changed=$(git diff --no-renames --name-only "$base" HEAD 2> /dev/null) || return 1
+  [[ -n $changed ]] || return 1
+  while IFS= read -r path; do
+    if [[ $path == pom.xml || $path == */pom.xml ]]; then
+      poms+=("$path")
+    elif [[ $path != CHANGELOG.md && $path != changes/* ]]; then
+      return 1
+    fi
+  done <<< "$changed"
+  [[ " ${poms[*]:-} " == *" pom.xml "* ]] || return 1
+  old=$(project_version "$base") || return 1
+  new=$(project_version HEAD) || return 1
+  [[ -n $old && -n $new && $old != "$new" ]] || return 1
+  while IFS= read -r line; do
+    sign=${line:0:1}
+    line=${line:1}
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    if [[ $sign == - ]]; then
+      [[ $line == "<version>$old</version>" ]] || return 1
+    else
+      [[ $line == "<version>$new</version>" ]] || return 1
+    fi
+  done < <(git diff --no-renames -U0 "$base" HEAD -- "${poms[@]}" | grep -E '^[-+]' | grep -vE '^(---|\+\+\+) ')
+  return 0
+}
+
+# The root pom's own version at a revision: the first <version> line of the file.
+project_version() {
+  git show "$1:pom.xml" 2> /dev/null | sed -n 's|^[[:space:]]*<version>\(.*\)</version>[[:space:]]*$|\1|p' | head -1
+}
 
 everything() {
   echo "ci/changes: $1; every lane runs." >&2
@@ -40,6 +81,11 @@ everything() {
   echo terminal=true
   exit 0
 }
+
+if [[ ${1:-} == bump ]]; then
+  if is_bump "${2:-}"; then echo bump=true; else echo bump=false; fi
+  exit 0
+fi
 
 event=${1:-}
 base=${2:-}

@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# release.yml's gate: a tag ships only a commit whose proof on main is green, which is CI and Clients
+# both, never one of them. ci/release-gate SHA waits for the push run on main of ci.yml and of
+# clients.yml for SHA and fails unless each succeeded, naming the run and the jobs that are red.
+#
+# A version bump commit (`ci/changes bump SHA^`: its diff is poms' <version>, CHANGELOG.md and
+# changes/ and nothing else) changes nothing the suites read, and its own push skips them
+# (ci/changes). It must still pass the runs it did start, and its parent's runs must be green too:
+# its proof for the suites, the Incus shards and the drive is the parent's. The checkout holds SHA
+# and its parent (fetch-depth: 2).
+#
+# GH_REPO or GITHUB_REPOSITORY names the repository, as `gh` reads it. The wait is RUN_ATTEMPTS
+# looks (default 20) RUN_WAIT seconds apart (default 15) for a run that has not started, then
+# `gh run watch` until it ends.
+
+readonly WORKFLOWS="ci.yml clients.yml"
+readonly RED='failure|cancelled|timed_out|startup_failure|action_required'
+repo=${GH_REPO:-${GITHUB_REPOSITORY:?GH_REPO or GITHUB_REPOSITORY names the repository}}
+
+[[ $# -eq 1 ]] || { echo "Usage: ci/release-gate SHA" >&2; exit 2; }
+sha=$1
+[[ $(git rev-parse HEAD) == "$(git rev-parse "$sha^{commit}")" ]] || { echo "ci/release-gate: $sha is not the checked-out commit." >&2; exit 2; }
+
+# One workflow's push run on main for a commit: waited for, then judged by its conclusion.
+require() {
+  local workflow=$1 commit=$2 why=$3 run="" attempt conclusion url jobs
+  for attempt in $(seq 1 "${RUN_ATTEMPTS:-20}"); do
+    run=$(gh run list --repo "$repo" --workflow "$workflow" --commit "$commit" \
+      --branch main --event push --json databaseId --jq '.[0].databaseId // empty')
+    [[ -n $run ]] && break
+    sleep "${RUN_WAIT:-15}"
+  done
+  if [[ -z $run ]]; then
+    echo "::error::No $workflow run on main for $commit$why. Push the commit to main, let it pass, then tag it."
+    return 1
+  fi
+  gh run watch "$run" --repo "$repo" --interval 30 > /dev/null || true
+  conclusion=$(gh run view "$run" --repo "$repo" --json conclusion --jq '.conclusion')
+  if [[ $conclusion != success ]]; then
+    url=$(gh run view "$run" --repo "$repo" --json url --jq '.url')
+    jobs=$(gh run view "$run" --repo "$repo" --json jobs \
+      | jq -r --arg red "^($RED)\$" '.jobs[] | select((.conclusion // "") | test($red)) | "\"" + .name + "\" " + .conclusion' | paste -sd ';' -)
+    echo "::error::$workflow run $run ($url) for $commit$why ended $conclusion; red: ${jobs:-no job named (the run itself ended $conclusion)}. Fix main, then move the tag to a green commit."
+    return 1
+  fi
+  echo "$workflow run $run passed for $commit$why."
+}
+
+bump=$(ci/changes bump "$sha^" 2> /dev/null || echo bump=false)
+failed=0
+for workflow in $WORKFLOWS; do
+  require "$workflow" "$sha" "" || failed=1
+done
+if [[ $bump == bump=true ]]; then
+  parent=$(git rev-parse "$sha^")
+  echo "$sha is a version bump: its suites' proof is its parent's, $parent."
+  for workflow in $WORKFLOWS; do
+    require "$workflow" "$parent" " (the parent of the version bump $sha)" || failed=1
+  done
+fi
+exit $failed

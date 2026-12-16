@@ -11,37 +11,28 @@ permissions:
   contents: write
 
 jobs:
-  # A release ships the commit CI already proved on main on Linux, and runs the macOS unit suite
-  # itself (macos-units below) before publishing. This waits for main's CI run, so the binaries and
-  # macOS unit tests run meanwhile and a red or missing run stops the publish.
+  # A release ships the commit main's own runs proved, CI and Clients both (ci/release-gate): the
+  # binaries and macOS unit tests run meanwhile, and a red or missing run of either stops the
+  # publish, naming the run and its red jobs. A version bump commit's own push skips the suites
+  # (ci/changes), so the gate takes its proof for them from its parent's runs too, and still
+  # requires the runs the bump started. The release never runs the app's suites again.
   ci-passed:
-    name: CI passed on this commit
+    name: CI and Clients passed on this commit
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       actions: read
       contents: read
     steps:
-      - name: Wait for this commit's CI run on main
+      # The tagged commit and its parent, which says whether it is a bump.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 2
+
+      - name: Wait for this commit's CI and Clients runs on main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          run=""
-          for attempt in $(seq 1 20); do
-            run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
-              --branch main --event push --json databaseId --jq '.[0].databaseId // empty')
-            [ -n "$run" ] && break
-            sleep 15
-          done
-          if [ -z "$run" ]; then
-            echo "::error::No CI run on main for $GITHUB_SHA. Push the commit to main, let CI pass, then tag it."
-            exit 1
-          fi
-          if ! gh run watch "$run" --repo "$GITHUB_REPOSITORY" --exit-status --interval 30 > /dev/null; then
-            echo "::error::CI run $run for $GITHUB_SHA did not pass. Fix main, then move the tag to a green commit."
-            exit 1
-          fi
-          echo "CI run $run passed for $GITHUB_SHA."
+        run: ci/release-gate "$GITHUB_SHA"
 
   # Main's CI runs on Linux only; a release runs the Java unit suite on macOS itself and publishes
   # nothing unless it passes. It starts with the release and does not hold the app build.
