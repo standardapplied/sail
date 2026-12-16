@@ -47,7 +47,7 @@ import Testing
     /// A row's fill made solid on the surface is the colour the row shows there, opaque: the hover
     /// fill's 4.5 % and the chosen tile's 7.5 % of ink laid on the surface in light, 5 % and 9 % in
     /// dark; at rest, the surface.
-    @Test(arguments: [("light", Look.light, RGB(0xF5F5F5), RGB(0xEEEEEE)), ("dark", Look.dark, RGB(0x292929), RGB(0x323232))])
+    @Test(arguments: [("light", Look.light, RGB(0xF4F4F5), RGB(0xEDEDEE)), ("dark", Look.dark, RGB(0x202529), RGB(0x292D31))])
     func aRowsFillMadeSolidIsWhatItShowsOnItsGround(_ name: String, _ look: Look, _ hover: RGB, _ chosen: RGB) {
         #expect(RowPaint(RowState(hovered: true)).solid(look, on: look.surface) == hover, "\(name): hover")
         #expect(RowPaint(RowState(chosen: true, hovered: true)).solid(look, on: look.surface) == chosen, "\(name): chosen")
@@ -73,10 +73,10 @@ import Testing
         #expect([TilePaint.side, TilePaint.large, TilePaint.radius] == [20, 28, 7] && TilePaint.letter == TextStyle.code.weighted(.semibold))
     }
 
-    /// Every banner is the neutral well under the line, never a tint (F6F6F6 in light, 272727 in
+    /// Every banner is the neutral well under the line, never a tint (F5F6F6 in light, 1E2327 in
     /// dark): information and a warning say themselves by their glyph and words in ink; an error by
     /// its glyph and title in the danger colour, and nothing else of it.
-    @Test(arguments: [("light", Look.light, RGB(0xF6F6F6)), ("dark", Look.dark, RGB(0x272727))])
+    @Test(arguments: [("light", Look.light, RGB(0xF5F6F6)), ("dark", Look.dark, RGB(0x1E2327))])
     func eachBannerToneIsTheSheets(_ name: String, _ look: Look, _ well: RGB) {
         for tone in BannerTone.allCases {
             let paint = BannerPaint(tone, look: look), error = tone == .error
@@ -102,17 +102,17 @@ import Testing
 
     @Test func aTooltipGoesUnderItsAnchorCentred() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 500, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
-        #expect(place.side == .below && place.frame == CGRect(x: 356, y: 468, width: 120, height: 28))
+        #expect(place.side == .below && place.frame == CGRect(x: 356, y: 466, width: 120, height: 28))
     }
 
     @Test func aTooltipWithNoRoomBelowGoesAbove() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 10, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
-        #expect(place.side == .above && place.frame.minY == 46)
+        #expect(place.side == .above && place.frame.minY == 48)
     }
 
     /// Exactly enough room below the control is room: the chip goes below.
     @Test func exactlyEnoughRoomBelowIsRoom() {
-        let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 32, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
+        let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 34, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
         #expect(place.side == .below && place.frame.minY == 0)
     }
 
@@ -130,34 +130,34 @@ import Testing
         #expect(place.side == .above && place.frame == CGRect(x: 0, y: 100, width: 900, height: 700))
     }
 
-    /// The tooltip's look, value for value: the card turned over to ink in each look, its edge the
-    /// same ink, its words in the inverse's ink and its key in that ink at the dark look's secondary
-    /// strength; its shadow and its timing are the scales' (`TokenTests`).
+    /// The tooltip's look, value for value (DESIGN-SYSTEM.md section 5, Tooltip): the card turned over to ink, 24 pt tall with
+    /// 3 over and under its `small` words and 8 beside, its key 8 after them in `key` at 60% of its ink, 280 at most, 6 from its
+    /// control; its shadow and its timing are the scales' (`TokenTests`).
     @Test func theTooltipIsItsStyle() {
-        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap] == [7, 8, 11, 4])
-        #expect(TooltipStyle.words == .label && TooltipStyle.key == .key && TooltipStyle.hintGap == 10)
+        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap, TooltipStyle.height, TooltipStyle.widest] == [7, 3, 8, 6, 24, 280])
+        #expect(TooltipStyle.words == .small && TooltipStyle.key == .key && TooltipStyle.hintGap == 8)
         #expect(TooltipStyle.rise == 2)
         for look in [Look.light, .dark] {
             #expect(TooltipStyle.ground(look) == Tint(look.inverse))
-            #expect(TooltipStyle.ink(look) == Tint(look.onInverse) && TooltipStyle.keyInk(look) == Tint(look.onInverse, alpha: 0.72))
+            #expect(TooltipStyle.ink(look) == Tint(look.onInverse) && TooltipStyle.keyInk(look) == Tint(look.onInverse, alpha: 0.6))
         }
     }
 
     /// The toast's measures, value for value, as the mock draws it.
     @Test func theToastIsItsMeasures() {
         #expect([ToastMeasure.width, ToastMeasure.inset, ToastMeasure.between, ToastMeasure.beside, ToastMeasure.over, ToastMeasure.gap] == [340, 16, 8, 12, 10, 10])
-        #expect(ToastMeasure.most == 3 && ToastMeasure.rows == 4 && ToastMeasure.words == .label && ToastMeasure.detail == .small && ToastMeasure.rise == TooltipStyle.rise)
+        #expect(ToastMeasure.most == 3 && ToastMeasure.rows == 4 && ToastMeasure.words == .label && ToastMeasure.detail == .small && ToastMeasure.rise == 8)
     }
 
     @Test func aFoldedTilesTooltipGoesBesideIt() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 70, y: 600, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: true)
-        #expect(place.side == .right && place.frame == CGRect(x: 106, y: 602, width: 120, height: 28))
+        #expect(place.side == .right && place.frame == CGRect(x: 108, y: 602, width: 120, height: 28))
     }
 
     /// Right to left a rail item's chip goes to its left.
     @Test func aBesideTooltipGoesLeftRightToLeft() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 900, y: 600, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: true, rightToLeft: true)
-        #expect(place.side == .left && place.frame == CGRect(x: 776, y: 602, width: 120, height: 28))
+        #expect(place.side == .left && place.frame == CGRect(x: 774, y: 602, width: 120, height: 28))
     }
 
     /// Beside its anchor the chip still stays on the screen, across and up.
@@ -165,29 +165,29 @@ import Testing
         let across = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 950, y: 400, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: true)
         #expect(across.frame.maxX == 1000 && across.frame.minY == 402)
         let up = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 70, y: 785, width: 20, height: 20), window: Self.wide, screen: Self.screen, beside: true)
-        #expect(up.frame.maxY == 800 && up.frame.minX == 94)
+        #expect(up.frame.maxY == 800 && up.frame.minX == 96)
         let down = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 70, y: -10, width: 20, height: 20), window: Self.wide, screen: Self.screen, beside: true)
         #expect(down.frame.minY == 0)
     }
 
-    /// The chip stays 10 pt inside its window, as the design keeps it, before the screen's edge.
-    @Test func aTooltipStaysTenPointsInsideItsWindow() {
+    /// The chip stays 8 pt inside its window, as the design keeps it, before the screen's edge.
+    @Test func aTooltipStaysEightPointsInsideItsWindow() {
         let window = CGRect(x: 100, y: 100, width: 600, height: 500)
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 640, y: 400, width: 24, height: 24), window: window, screen: Self.screen, beside: false)
-        #expect(place.frame.maxX == 690)
+        #expect(place.frame.maxX == 692)
         let left = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 104, y: 400, width: 24, height: 24), window: window, screen: Self.screen, beside: false)
-        #expect(left.frame.minX == 110)
-        #expect(TooltipPlacement.windowInset == 10)
+        #expect(left.frame.minX == 108)
+        #expect(TooltipPlacement.windowInset == 8)
     }
 
     /// The conversation's own paints are the tokens, never a tint: a card that needs the person
     /// on the strong line with no ring round it, a failed card the well under the line, a card's
-    /// foot and a harness's chip the well, a link's underline the link's ink at a third.
+    /// foot and a harness's chip the well, a link's underline `line-3`.
     @Test(arguments: [Look.light, .dark])
     func theConversationsPaintsAreTheTokens(_ look: Look) {
         #expect(ConversationPaint.needsEdge(look) == look.separatorStrong && ConversationPaint.needsRing(look).alpha == 0)
         #expect(ConversationPaint.failedFill(look) == look.fillWell && ConversationPaint.failedEdge(look) == look.separator && ConversationPaint.foot(look) == look.fillWell)
-        #expect(ConversationPaint.chipFill(look) == look.fillWell && ConversationPaint.chipEdge(look) == look.separator && ConversationPaint.linkUnderline(look) == Tint(look.link, alpha: 0.35))
+        #expect(ConversationPaint.chipFill(look) == look.fillWell && ConversationPaint.chipEdge(look) == look.separator && ConversationPaint.linkUnderline(look) == look.separatorDashed)
     }
 
     /// The one state mark's table (clients/DESIGN.md, Marks): 8 pt, 2 pt corners, a hairline when

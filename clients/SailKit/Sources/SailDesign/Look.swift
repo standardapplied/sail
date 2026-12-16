@@ -30,13 +30,13 @@ public struct Tint: Hashable, Sendable {
     }
 }
 
-/// The Sail look's tokens, light and dark (`sail-plan/DESIGN-SYSTEM.md`, section 3): monochrome ink
-/// on neutral grounds. The chrome (the band and the rail) is the ground the card sits on; in the card the
-/// side panel is the panel's grey, the page is the main ground, and what floats is raised. Text is ink in three strengths; lines, wells and
-/// the row states are the same ink at a strength. The one colour that means something is the
-/// danger red: wrong, overdue or destroys. The primary action, a toast and a tooltip are turned over
-/// to ink (`inverse`); a link has its own blue ink, and the keyboard's focus ring its own, and
-/// neither is used for anything else. A state is a glyph and a word in ink, never a hue.
+/// The Sail look's tokens, light and dark (`sail-plan/DESIGN-SYSTEM.md`, section 3): cool paper grounds and warm ink. The chrome
+/// (the band and the rail) is the ground the card sits on; in the card the side panel is the panel's ground, the page is the main
+/// ground, and what floats is raised. Text is ink in three strengths; lines, wells and the row states are the same ink at a
+/// strength. One accent, flare, marks the one thing to act on (the primary action, where the keys are, what needs you) and
+/// nothing else (section 3.2); one alarm, the danger crimson, says wrong, overdue or destroys. A tooltip, a toast, the company's
+/// tile and a checked box are turned over to ink (`inverse`). A link is ink with a `separatorDashed` underline. A state is a glyph
+/// and a word in ink, never a hue. A token keeps the app's name; the design's is in its note.
 public struct Look: Equatable, Sendable {
     /// The dark appearance, the window's and its terminal's.
     public let isDark: Bool
@@ -48,49 +48,47 @@ public struct Look: Equatable, Sendable {
     public let panel: RGB
     /// The design's `main`: the page and the drawers beside it.
     public let surface: RGB
-    /// The design's `raised`: what floats, a popover, a menu, a sheet, the jump field's list.
+    /// The design's `raised`: what floats, a menu, a popover, a sheet, the jump field's list.
     public let surfacePop: RGB
-    /// The design's `field`: under what is typed in, the chat box and a secondary button.
+    /// The design's `field`: under what is typed in, the composer and a secondary button.
     public let field: Tint
+    /// The design's `ink`, `ink-2` and `ink-3`: what is read, its detail and icons at rest, counts, times and heads.
     public let text: Tint
     public let textSecondary: Tint
     public private(set) var textTertiary: Tint
     /// The design's `line`: every divider and a card's edge.
     public private(set) var separator: Tint
-    /// The design's `line-2`: the edge of a control and of a card that asks something of the person.
+    /// The design's `line-2`: the edge of a control and of what floats.
     public private(set) var separatorStrong: Tint
-    /// The design's `line-3`: a dashed edge, where something is missing or may be dropped.
+    /// The design's `line-3`: a dashed edge, a hovered control's edge, a divider under the pointer.
     public private(set) var separatorDashed: Tint
-    /// Under a control while it is pressed, and never at rest: a step over `fillChosen`, so pressing
-    /// a chosen row shows. No token of the design's table, which has no pressed state.
+    /// The design's `pressed`: under a control while it is pressed, and never at rest.
     public let fillPressed: Tint
-    /// The design's `selected`: under a chosen thing or where you are (the rail's item, a list's row,
-    /// a question's answer, the line a ⌘-click went to).
+    /// The design's `selected`: under a chosen thing or where you are, a menu's highlight, an icon button that is on.
     public let fillChosen: Tint
     /// The design's `hover`: under a control or a row while the pointer is over it.
     public let fillHover: Tint
-    /// The design's `well`: a callout, an agent's message, a code block, a checks or approval box, the
-    /// shapes drawn while something loads.
+    /// The design's `well`: a callout, an agent's message, a code block, the shapes drawn while something loads.
     public let fillWell: Tint
-    /// The design's `well-2`: a well inside a well, a meter's track.
+    /// The design's `well-2`: a well inside a well, a disabled primary's fill, an initial's disc.
     public let fillWellStrong: Tint
-    /// The design's `focus`, opaque: the ring round a button and the edge of a field that holds the
-    /// keys, and nothing else.
-    public let focusHalo: Tint
-    /// Under selected text in every text view and field, which draw it in `text`: the ink at a
-    /// strength, never a colour.
+    /// The design's `selection`: under selected text, the ink at a strength, never a colour.
     public let textSelection: Tint
-    /// The design's `link`: the words of a link, and nothing else.
-    public let link: RGB
-    /// The design's `danger`.
+    /// The design's `accent`, flare: the primary action's fill, the focus ring, the needs-you glyph, the Inbox's badge and the
+    /// folded channel's dot, and nothing else (section 3.2).
+    public let accent: RGB
+    /// The design's `accent-hover` and `accent-pressed`: the primary button's fill under the pointer and pressed, and nothing else.
+    public let accentHover: RGB
+    public let accentPressed: RGB
+    /// The design's `on-accent`: words and marks on the accent.
+    public let onAccent: RGB
+    /// The design's `danger`, crimson: wrong, refused, overdue, destroys.
     public let error: RGB
+    /// The design's `danger-hover`, `danger-pressed` and `on-danger`: the destructive primary button alone.
     public let errorHover: RGB
     public let errorPressed: RGB
     public let onError: RGB
-    /// The primary action's fill under the pointer and pressed: steps of `inverse` toward its ink.
-    public let inverseHover: RGB
-    public let inversePressed: RGB
-    /// The design's `pri-ink`: words and marks on `inverse`.
+    /// The design's `on-inverse`: words and marks on `inverse`.
     public let onInverse: RGB
     /// What every neutral strength is made of: the lines, the wells and the row states.
     public let ink: RGB
@@ -101,26 +99,47 @@ public struct Look: Equatable, Sendable {
     public private(set) var increasedContrast = false
 
     public static let light = Look(
-        isDark: false, palette: .light, chrome: RGB(0xECECEC), panel: RGB(0xF6F6F6), surface: RGB(0xFFFFFF), surfacePop: RGB(0xFFFFFF), field: Tint(0xFFFFFF),
-        text: Tint(0x191919), textSecondary: Tint(0x565656), textTertiary: Tint(0x6C6C6C),
-        separator: Tint(0x191919, alpha: 0.09), separatorStrong: Tint(0x191919, alpha: 0.15), separatorDashed: Tint(0x191919, alpha: 0.30),
-        fillPressed: Tint(0x191919, alpha: 0.13), fillChosen: Tint(0x191919, alpha: 0.075), fillHover: Tint(0x191919, alpha: 0.045),
-        fillWell: Tint(0x191919, alpha: 0.04), fillWellStrong: Tint(0x191919, alpha: 0.08), focusHalo: Tint(0x4482AD), textSelection: Tint(0x191919, alpha: 0.15),
-        link: RGB(0x2F6690), error: RGB(0xB3261E), errorHover: RGB(0xA1221B), errorPressed: RGB(0x8F1E18), onError: RGB(0xFFFFFF),
-        inverseHover: RGB(0x2F2F30), inversePressed: RGB(0x454547), onInverse: RGB(0xF5F7FF), ink: RGB(0x191919),
-        diffAdd: Tint(0x2E7D4F, alpha: 0.10), diffDel: Tint(0xB3261E, alpha: 0.10)
+        isDark: false, palette: .light, chrome: RGB(0xEAEDEF), panel: RGB(0xF8FAFC), surface: RGB(0xFFFFFF), surfacePop: RGB(0xFFFFFF), field: Tint(0xFFFFFF),
+        text: Tint(0x0E1217), textSecondary: Tint(0x4E5359), textTertiary: Tint(0x62676C),
+        separator: Tint(0x0E1217, alpha: 0.09), separatorStrong: Tint(0x0E1217, alpha: 0.15), separatorDashed: Tint(0x0E1217, alpha: 0.30),
+        fillPressed: Tint(0x0E1217, alpha: 0.13), fillChosen: Tint(0x0E1217, alpha: 0.075), fillHover: Tint(0x0E1217, alpha: 0.045),
+        fillWell: Tint(0x0E1217, alpha: 0.04), fillWellStrong: Tint(0x0E1217, alpha: 0.08), textSelection: Tint(0x0E1217, alpha: 0.15),
+        accent: RGB(0xD73626), accentHover: RGB(0xC52D1F), accentPressed: RGB(0xB32517), onAccent: RGB(0xFFFFFF),
+        error: RGB(0xB21F41), errorHover: RGB(0xA11738), errorPressed: RGB(0x900D30), onError: RGB(0xFFFFFF),
+        onInverse: RGB(0xF6F1E9), ink: RGB(0x0E1217),
+        diffAdd: Tint(0x0A7E3A, alpha: 0.10), diffDel: Tint(0xB21F41, alpha: 0.10)
     )
 
     public static let dark = Look(
-        isDark: true, palette: .dark, chrome: RGB(0x121212), panel: RGB(0x191919), surface: RGB(0x1E1E1E), surfacePop: RGB(0x262626), field: Tint(0xFFFFFF, alpha: 0.03),
-        text: Tint(0xF5F7FF), textSecondary: Tint(0xF5F7FF, alpha: 0.72), textTertiary: Tint(0xF5F7FF, alpha: 0.55),
-        separator: Tint(0xFFFFFF, alpha: 0.08), separatorStrong: Tint(0xFFFFFF, alpha: 0.14), separatorDashed: Tint(0xFFFFFF, alpha: 0.32),
-        fillPressed: Tint(0xFFFFFF, alpha: 0.14), fillChosen: Tint(0xFFFFFF, alpha: 0.09), fillHover: Tint(0xFFFFFF, alpha: 0.05),
-        fillWell: Tint(0xFFFFFF, alpha: 0.04), fillWellStrong: Tint(0xFFFFFF, alpha: 0.09), focusHalo: Tint(0x86B8D4), textSelection: Tint(0xFFFFFF, alpha: 0.20),
-        link: RGB(0x9CC7DF), error: RGB(0xF2938A), errorHover: RGB(0xDC877F), errorPressed: RGB(0xC77B73), onError: RGB(0x191919),
-        inverseHover: RGB(0xDFE1E8), inversePressed: RGB(0xC9CBD1), onInverse: RGB(0x191919), ink: RGB(0xFFFFFF),
-        diffAdd: Tint(0x7DBE93, alpha: 0.16), diffDel: Tint(0xF2938A, alpha: 0.16)
+        isDark: true, palette: .dark, chrome: RGB(0x0A0E11), panel: RGB(0x101419), surface: RGB(0x151A1F), surfacePop: RGB(0x1D2227), field: Tint(0xF6F1E9, alpha: 0.03),
+        text: Tint(0xF6F1E9), textSecondary: Tint(0xF6F1E9, alpha: 0.72), textTertiary: Tint(0xF6F1E9, alpha: 0.58),
+        separator: Tint(0xF6F1E9, alpha: 0.08), separatorStrong: Tint(0xF6F1E9, alpha: 0.14), separatorDashed: Tint(0xF6F1E9, alpha: 0.32),
+        fillPressed: Tint(0xF6F1E9, alpha: 0.14), fillChosen: Tint(0xF6F1E9, alpha: 0.09), fillHover: Tint(0xF6F1E9, alpha: 0.05),
+        fillWell: Tint(0xF6F1E9, alpha: 0.04), fillWellStrong: Tint(0xF6F1E9, alpha: 0.09), textSelection: Tint(0xF6F1E9, alpha: 0.20),
+        accent: RGB(0xFC4926), accentHover: RGB(0xFF6340), accentPressed: RGB(0xE94024), onAccent: RGB(0x0A0E11),
+        error: RGB(0xEA808A), errorHover: RGB(0xF39098), errorPressed: RGB(0xD9717B), onError: RGB(0x0A0E11),
+        onInverse: RGB(0x0E1217), ink: RGB(0xF6F1E9),
+        diffAdd: Tint(0x5BBD74, alpha: 0.16), diffDel: Tint(0xEA808A, alpha: 0.16)
     )
+
+    /// The design's `focus`: the accent, the 2 pt ring round a control and the 1 pt edge of a field holding the keys. The blue is
+    /// retired.
+    public var focus: Tint {
+        Tint(accent)
+    }
+
+    /// The 2 pt halo outside a field holding the keys: the accent at a fifth.
+    public var focusSoft: Tint {
+        Tint(accent, alpha: Self.halo)
+    }
+
+    /// The 2 pt halo outside a refused field holding the keys: the danger at a fifth.
+    public var errorSoft: Tint {
+        Tint(error, alpha: Self.halo)
+    }
+
+    /// How strongly a field's halo is drawn: a fifth.
+    public static let halo = 0.2
 
     /// The page's ground: the design's `main`, the same as `surface`.
     public var canvas: RGB {
@@ -143,8 +162,8 @@ public struct Look: Equatable, Sendable {
         Tint(textSelection.rgb, alpha: textSelection.alpha / 2)
     }
 
-    /// The design's `pri`, what is turned over to ink: the primary action, a toast, a tooltip, the
-    /// rail's count. The text's own ink as a ground.
+    /// The design's `inverse`, what is turned over to ink: a tooltip, a toast, the company's tile, a checked box. The text's own
+    /// ink as a ground; no longer the primary action, which is the accent.
     public var inverse: RGB {
         text.rgb
     }
@@ -236,6 +255,8 @@ public struct Look: Equatable, Sendable {
         /// What floats over a page: a popover, a picker, a menu, the jump field's list, a toast; and the top-leading corner of the
         /// card the window's work sits in on the chrome.
         public static let panel = 10.0
+        /// The segmented control's thumb, inset 2 pt in its track's 7.
+        public static let thumb = 5.0
         /// The company's tile at the top of the rail, as the shell's ruling draws it (DESIGN-SYSTEM.md section 4).
         public static let tile = 8.0
         /// A box in a page: a card, a banner, a code block, a list's frame, a detail box, an empty
@@ -322,21 +343,49 @@ public struct Look: Equatable, Sendable {
         public static let tileS = 20.0
         /// A letter or icon tile in a two-line row.
         public static let tileM = 28.0
+        /// The window's band, the rail's width and the main surface's header row (DESIGN-SYSTEM.md section 3.5).
+        public static let band = 40.0, rail = 52.0
+        /// A tile on the rail (the company's, a destination's) and the account's avatar at its foot.
+        public static let railTile = 32.0, avatar = 28.0
+        /// A section head in a side panel, a menu's section head, and a menu's separator with the 4 pt over and under it.
+        public static let head = 28.0, menuHead = 24.0, menuSeparator = 9.0
+        /// The main surface's one-line list row.
+        public static let rowLine = 32.0
 
         /// Every size under the name the design gives it.
         public static let named: [(name: String, value: Double)] = [
             ("control-row", controlRow), ("control-small", controlSmall), ("control-regular", controlRegular), ("control-large", controlLarge),
             ("row-tree", rowTree), ("row-side", rowSide), ("row-two-line", rowTwoLine), ("bar", bar), ("strip", strip),
-            ("tile-s", tileS), ("tile-m", tileM),
+            ("tile-s", tileS), ("tile-m", tileM), ("band", band), ("rail", rail), ("rail-tile", railTile), ("avatar", avatar), ("head", head),
+            ("menu-head", menuHead), ("menu-separator", menuSeparator), ("row-line", rowLine),
         ]
     }
 
-    /// Durations, in seconds, each by what it times. Hover and press repaint at once and take none.
+    /// Durations, in seconds, each by what it times (DESIGN-SYSTEM.md section 3.6). Hover, press and focus appear at once and
+    /// leave over `fade`; what moves into place takes the mechanical curve (``Look/Ease``), and an exit a short linear fade.
     public enum Timing {
-        /// A thing fading in or out: a row's actions, a tooltip.
+        /// A hover's fill, a press and a focus ring leaving; a row inserted or removed, fading.
         public static let fade = 0.12
-        /// A pane sliding in or out.
+        /// A tab's underline and a segmented thumb sliding to the new choice; a pane sliding in or out.
         public static let slide = 0.18
+        /// A row's hover actions leaving.
+        public static let actionsOut = 0.08
+        /// A tooltip coming and going.
+        public static let tooltipIn = 0.1, tooltipOut = 0.06
+        /// A menu or popover opening and closing.
+        public static let menuIn = 0.12, menuOut = 0.08
+        /// A submenu: the pointer rests this long on its row before it opens, then it comes in over `submenuIn`.
+        public static let submenuDelay = 0.15, submenuIn = 0.1
+        /// A section folding, and its chevron turning.
+        public static let fold = 0.16, chevron = 0.12
+        /// The side panel hiding or showing, a sheet and its scrim, Jump to latest.
+        public static let panel = 0.2
+        /// A drawer opening or closing.
+        public static let drawer = 0.22
+        /// A toast coming and going.
+        public static let toastIn = 0.18, toastOut = 0.12
+        /// How long typed letters gather into one jump in a menu.
+        public static let typeAhead = 1.0
         /// A spinner's turn.
         public static let turn = 0.7
         /// A working state glyph's turn: slower than a spinner's, as it says a state, not a wait.
@@ -375,6 +424,13 @@ public struct Look: Equatable, Sendable {
         public static let dropQuiet = 0.3, toastStays = 4.0
     }
 
+    /// The one curve everything that moves into place takes, the site's `--ease-mechanical`: `cubic-bezier(0.16, 1, 0.3, 1)`.
+    public enum Ease {
+        public static let mechanical = (x1: 0.16, y1: 1.0, x2: 0.3, y2: 1.0)
+        /// How far a menu or popover grows from as it opens, and how far a tooltip and a toast travel coming in.
+        public static let menuScale = 0.97, tooltipTravel = 2.0, toastRise = 8.0
+    }
+
     /// The two depths a thing floating over the window takes, each a stack of soft layers in the ink,
     /// deeper in the dark look, where a light one would not show. Only what floats casts one; a card,
     /// a pane or anything else in the flow of a page stays flat, on a hairline.
@@ -397,9 +453,9 @@ public struct Look: Equatable, Sendable {
 
         public func layers(_ look: Look) -> [Layer] {
             switch (self, look.isDark) {
-            case (.raised, false): [Layer(y: 6, blur: 18, color: Tint(0x191919, alpha: 0.14)), Layer(y: 1, blur: 2, color: Tint(0x191919, alpha: 0.10))]
+            case (.raised, false): [Layer(y: 6, blur: 18, color: Tint(0x0E1217, alpha: 0.14)), Layer(y: 1, blur: 2, color: Tint(0x0E1217, alpha: 0.10))]
             case (.raised, true): [Layer(y: 8, blur: 22, color: Tint(0x000000, alpha: 0.55)), Layer(y: 1, blur: 2, color: Tint(0x000000, alpha: 0.5))]
-            case (.floating, false): [Layer(y: 0, blur: 0, spread: 0.5, color: Tint(0x191919, alpha: 0.05)), Layer(y: 4, blur: 10, color: Tint(0x191919, alpha: 0.07)), Layer(y: 14, blur: 36, color: Tint(0x191919, alpha: 0.14))]
+            case (.floating, false): [Layer(y: 0, blur: 0, spread: 0.5, color: Tint(0x0E1217, alpha: 0.05)), Layer(y: 4, blur: 10, color: Tint(0x0E1217, alpha: 0.07)), Layer(y: 14, blur: 36, color: Tint(0x0E1217, alpha: 0.14))]
             case (.floating, true): [Layer(y: 0, blur: 0, spread: 1, color: Tint(0x000000, alpha: 0.5)), Layer(y: 6, blur: 14, color: Tint(0x000000, alpha: 0.35)), Layer(y: 18, blur: 44, color: Tint(0x000000, alpha: 0.5))]
             }
         }

@@ -45,11 +45,11 @@ public enum ShellWords {
 /// and the account's avatar at its foot, and the side panel's width and its two-line row.
 public enum ShellMeasure {
     /// The rail's width, icons only, and the company's tile at its top.
-    public static let rail = 52.0, tile = 32.0
+    public static let rail = Look.Size.rail, tile = Look.Size.railTile
     /// A destination's icon button on the rail, its hit target.
-    public static let destination = 30.0
+    public static let destination = Look.Size.railTile
     /// The account's avatar at the rail's foot.
-    public static let avatar = 28.0
+    public static let avatar = Look.Size.avatar
     /// The side panel's width until the person drags it.
     public static let sidePanel = 232.0
     /// A two-line row in the side panel: a terminal's title over where it is, an inbox item's words over its channel.

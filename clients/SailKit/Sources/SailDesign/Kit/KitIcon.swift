@@ -1,0 +1,44 @@
+/// An icon a kit control shows: one of the design's own line icons, or an SF Symbol from the kit's one list (``Symbol``), so no
+/// screen names a symbol of its own (DESIGN-SYSTEM.md section 5, IconButton: SF Symbols, one outline weight).
+public enum KitIcon: Equatable, Sendable {
+    case line(LineIcon)
+    case symbol(Symbol)
+}
+
+/// Every SF Symbol the app shows, by what it means, each an outline: the one place a symbol's name is written.
+public enum Symbol: String, CaseIterable, Sendable {
+    case home = "house"
+    case inbox = "tray"
+    case tasks = "checklist"
+    case terminals = "apple.terminal"
+    case configure = "slider.horizontal.3"
+    case compose = "square.and.pencil"
+    case person = "person"
+    case plus
+    case more = "ellipsis"
+    case close = "xmark"
+    case check = "checkmark"
+    case chevronTrailing = "chevron.right"
+    case chevronDown = "chevron.down"
+    case chevronBack = "chevron.left"
+    case lens = "magnifyingglass"
+    case sidebar = "sidebar.left"
+    case folder
+    case document = "doc"
+    case globe
+    case clock
+    case bell
+    case archive = "archivebox"
+    case leave = "rectangle.portrait.and.arrow.right"
+    case pencil
+    case pin
+    case info = "info.circle"
+    case error = "exclamationmark.circle"
+    case send = "arrow.up"
+    case hash = "number"
+
+    /// Points along the line, so it is mirrored right to left.
+    public var mirrors: Bool {
+        [.chevronTrailing, .chevronBack, .sidebar, .leave].contains(self)
+    }
+}

@@ -61,17 +61,17 @@ public extension TextStyle where Face == TextFace.Sans {
     static var panelTitle: Self { Self(15, .semibold, lineHeight: 22) }
     /// The conversation, a document's body: the design's `body`.
     static var body: Self { Self(13, .regular, lineHeight: 20) }
-    /// The interface's default: row names, button labels, menu items, banner words, inputs: `body`.
-    static var label: Self { Self(13, .regular, lineHeight: 20) }
-    /// The chosen row's name, a primary button's label, a banner's title, a section's head: the
-    /// design's `heading`.
+    /// The interface's default for what is pressed or chosen: row names, button labels, tabs, menu items, inputs: the design's
+    /// `label`, `body` at 500.
+    static var label: Self { Self(13, .medium, lineHeight: 20) }
+    /// A card's title, the header's place name, an unread row's title: the design's `heading`.
     static var labelStrong: Self { label.weighted(.semibold) }
     /// Detail lines, help under a field, small buttons, metadata: the design's `small`.
     static var small: Self { Self(12, .regular, lineHeight: 18) }
     /// Counts and times beside something else: `small`, as the design has nothing smaller in a page.
     static var micro: Self { Self(12, .regular, lineHeight: 18) }
     /// The Inbox's count in its badge on the rail, the one number the shell's ruling sets at 10 pt (DESIGN-SYSTEM.md section 4).
-    static var railLabel: Self { Self(10, .medium, lineHeight: 12) }
+    static var railLabel: Self { Self(10, .semibold, lineHeight: 12) }
     /// The rail's icons, system symbols drawn as one set at one size and weight.
     static var railSymbol: Self { Self(17, .medium, lineHeight: 20) }
 
@@ -82,8 +82,8 @@ public extension TextStyle where Face == TextFace.Sans {
 }
 
 public extension TextStyle where Face == TextFace.Mono {
-    /// A section's or a field's label, in capitals: the one eyebrow, the design's `eyebrow`.
-    static var eyebrow: Self { Self(12, .medium, lineHeight: 18, tracking: 0.2) }
+    /// A page's section head or a board column's head, in capitals: the design's `eyebrow`.
+    static var eyebrow: Self { Self(11, .medium, lineHeight: 16, tracking: 0.08) }
     /// Inline code, code blocks, commands, paths, git SHAs: the design's `code`.
     static var code: Self { Self(12, .regular, lineHeight: 18) }
     /// A key hint: in a keycap, after a button's label, in a tooltip; a step under `code`, as a

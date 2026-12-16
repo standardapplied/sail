@@ -49,6 +49,8 @@ public struct BannerPaint: Equatable, Sendable {
 /// empty and dashed in the dashed line when something is missing.
 public struct EmptyTilePaint: Equatable, Sendable {
     public static let size = 56.0, grid = 8.0
+    /// A dashed edge's dash and gap.
+    public static let dash: [Double] = [3, 2]
     /// How far inside its frame, over and under, an empty list's words stand.
     public static let around = 52.0
 
@@ -67,19 +69,19 @@ public struct EmptyTilePaint: Equatable, Sendable {
     }
 }
 
-/// How a tooltip looks and when it shows, in one place so its look can change in one place: a
-/// small card turned over to ink (`inverse`) in a control's corners, no line of its own, the
-/// raised shadow (`Look.Shadow.raised`); 8 pt over and under its line and 11 beside it; the words in the interface's face
-/// at the label's style in the inverse's ink, as every word of compact chrome (DESIGN.md, "Type": the serif is for titles alone), a key after them as a key hint in that ink at the dark look's secondary strength,
-/// 10 pt on, the capitals of both centred on the card's middle; 4 pt from its control. It shows
-/// after the pointer rests `Look.Timing.tooltipDelay`, at once for another control within
-/// `tooltipWarm` of the last going, fading in over `fade` as it rises 2 pt. Its paddings are its
-/// own and no steps of the layout scale: 11 beside the line and 10 before a key, as the design's
-/// card measures them.
+/// How a tooltip looks and when it shows, in one place (DESIGN-SYSTEM.md section 5, Tooltip): a card turned over to ink
+/// (`inverse`) at a control's corner with the raised shadow, 24 pt tall: its words in the interface's `small` with 3 pt over and
+/// under them and 8 beside, in `on-inverse`; a shortcut 8 pt after them in `key`, keys as glyphs, at 60% of that ink; at most 280 pt
+/// wide, then it wraps. It stands 6 pt from its control. It shows after the pointer rests `Look.Timing.tooltipDelay`, at once
+/// within `tooltipWarm` of the last one going, coming over `tooltipIn` as it travels 2 pt away from its control, and goes over
+/// `tooltipOut`.
 public enum TooltipStyle {
-    public static let radius = Look.Corner.control, vertical = 8.0, horizontal = 11.0, gap = 4.0
-    public static let words = TextStyle.label, key = TextStyle.key, hintGap = 10.0
-    public static let rise = 2.0
+    public static let radius = Look.Corner.control, vertical = 3.0, horizontal = Look.Space.s, gap = 6.0
+    public static let words = TextStyle.small, key = TextStyle.key, hintGap = Look.Space.s
+    public static let height = 24.0, widest = 280.0
+    public static let rise = Look.Ease.tooltipTravel
+    /// The shortcut's strength on the card's ink.
+    public static let keyStrength = 0.6
 
     public static func ground(_ look: Look) -> Tint {
         Tint(look.inverse)
@@ -90,7 +92,7 @@ public enum TooltipStyle {
     }
 
     public static func keyInk(_ look: Look) -> Tint {
-        Tint(look.onInverse, alpha: Look.dark.textSecondary.alpha)
+        Tint(look.onInverse, alpha: keyStrength)
     }
 }
 
@@ -106,11 +108,12 @@ public enum ToastMeasure {
     public static let inset = Look.Space.l, between = Look.Space.s
     public static let beside = Look.Space.m, over = 10.0, gap = 10.0
     public static let words: TextStyle<TextFace.Sans> = .label, detail: TextStyle<TextFace.Sans> = .small
-    public static let rise = TooltipStyle.rise
+    public static let rise = Look.Ease.toastRise
 }
 
-/// Where a tooltip shows: under its anchor, centred; above when the screen has no room below;
-/// beside it for a rail item. Always inside the screen's visible frame. Screen points, y up.
+/// Where a tooltip shows (DESIGN-SYSTEM.md section 5, Tooltip): a rail item's to its trailing side, centred on it; anywhere else
+/// under it, centred, and over it when under would leave the window; always `gap` from its control and shifted to stay 8 pt inside
+/// the window, then inside the screen. Screen points, y up.
 public struct TooltipPlacement: Equatable, Sendable {
     /// Where the chip stands from its control on screen.
     public enum Side: Sendable {
@@ -118,15 +121,11 @@ public struct TooltipPlacement: Equatable, Sendable {
     }
 
     /// The chip is kept this far inside the window.
-    public static let windowInset = 10.0
+    public static let windowInset = Look.Space.s
 
     public let frame: CGRect
     public let side: Side
 
-    /// The chip `chip` big for a control at `anchor`: below it, or above when the screen has no room
-    /// below; beside it (to its right, to its left right to left) for a rail item. It stays 10 pt
-    /// inside the window, as the design keeps it, and then inside the screen; a chip too tall for
-    /// the room on either side stays inside the screen over its control.
     public init(chip: CGSize, anchor: CGRect, window: CGRect, screen: CGRect, beside: Bool, rightToLeft: Bool = false, gap: Double = TooltipStyle.gap) {
         let width = Double(chip.width), height = Double(chip.height)
         let inside = window.insetBy(dx: Self.windowInset, dy: Self.windowInset)
@@ -141,23 +140,20 @@ public struct TooltipPlacement: Equatable, Sendable {
         }
         if beside {
             let x = rightToLeft ? Double(anchor.minX) - gap - width : Double(anchor.maxX) + gap
-            let y = up(Double(anchor.midY) - height / 2)
-            frame = CGRect(x: clamp(x, Double(screen.minX), Double(screen.maxX) - width), y: y, width: width, height: height)
+            frame = CGRect(x: clamp(x, Double(screen.minX), Double(screen.maxX) - width), y: up(Double(anchor.midY) - height / 2), width: width, height: height)
             side = rightToLeft ? .left : .right
             return
         }
         let below = Double(anchor.minY) - gap - height
-        side = below >= Double(screen.minY) ? .below : .above
+        side = below >= max(Double(inside.minY), Double(screen.minY)) ? .below : .above
         let y = clamp(side == .below ? below : Double(anchor.maxY) + gap, Double(screen.minY), Double(screen.maxY) - height)
-        let x = across(Double(anchor.midX) - width / 2)
-        frame = CGRect(x: x, y: y, width: width, height: height)
+        frame = CGRect(x: across(Double(anchor.midX) - width / 2), y: y, width: width, height: height)
     }
 }
 
 /// The conversation's paints that are a token in a role of its own: a card that needs the person
 /// on the strong line and no ring, a failed card a neutral well under the line that says so in
-/// danger words, a card's foot and a harness's chip in the well, and a link's underline in the
-/// link's ink.
+/// danger words, a card's foot and a harness's chip in the well, and a link's underline in `line-3`.
 public enum ConversationPaint {
     /// A card that needs the person: the full strong line, the design's approval card.
     public static func needsEdge(_ look: Look) -> Tint {
@@ -193,8 +189,8 @@ public enum ConversationPaint {
         look.separator
     }
 
-    /// A link's 1 pt underline: the link's ink at a third.
+    /// A link's 1 pt underline under its words in ink: `line-3`, the link's own blue being retired.
     public static func linkUnderline(_ look: Look) -> Tint {
-        Tint(look.link, alpha: 0.35)
+        look.separatorDashed
     }
 }

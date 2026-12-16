@@ -22,34 +22,39 @@ import Testing
             "text": said(look.text), "textSecondary": said(look.textSecondary), "textTertiary": said(look.textTertiary),
             "separator": said(look.separator), "separatorStrong": said(look.separatorStrong), "separatorDashed": said(look.separatorDashed),
             "gridLine": said(look.gridLine), "fillPressed": said(look.fillPressed), "fillChosen": said(look.fillChosen), "fillHover": said(look.fillHover),
-            "fillWell": said(look.fillWell), "fillWellStrong": said(look.fillWellStrong), "focusHalo": said(look.focusHalo),
-            "textSelection": said(look.textSelection), "textSelectionQuiet": said(look.textSelectionQuiet), "link": hex(look.link),
-            "error": hex(look.error), "errorHover": hex(look.errorHover), "errorPressed": hex(look.errorPressed), "onError": hex(look.onError),
-            "inverse": hex(look.inverse), "inverseHover": hex(look.inverseHover), "inversePressed": hex(look.inversePressed), "onInverse": hex(look.onInverse),
+            "fillWell": said(look.fillWell), "fillWellStrong": said(look.fillWellStrong), "focus": said(look.focus), "focusSoft": said(look.focusSoft),
+            "textSelection": said(look.textSelection), "textSelectionQuiet": said(look.textSelectionQuiet),
+            "accent": hex(look.accent), "accentHover": hex(look.accentHover), "accentPressed": hex(look.accentPressed), "onAccent": hex(look.onAccent),
+            "error": hex(look.error), "errorHover": hex(look.errorHover), "errorPressed": hex(look.errorPressed), "onError": hex(look.onError), "errorSoft": said(look.errorSoft),
+            "inverse": hex(look.inverse), "onInverse": hex(look.onInverse),
             "ink": hex(look.ink), "diffAdd": said(look.diffAdd), "diffDel": said(look.diffDel),
         ]
     }
 
+    /// DESIGN-SYSTEM.md section 3.1, the new column, light.
     static let light: [String: String] = [
-        "chrome": "ECECEC", "panel": "F6F6F6", "surface": "FFFFFF", "surfacePop": "FFFFFF", "field": "FFFFFF", "canvas": "FFFFFF", "terminal": "FFFFFF",
-        "text": "191919", "textSecondary": "565656", "textTertiary": "6C6C6C",
-        "separator": "191919@0.090", "separatorStrong": "191919@0.150", "separatorDashed": "191919@0.300", "gridLine": "191919@0.090",
-        "fillPressed": "191919@0.130", "fillChosen": "191919@0.075", "fillHover": "191919@0.045", "fillWell": "191919@0.040", "fillWellStrong": "191919@0.080",
-        "focusHalo": "4482AD", "textSelection": "191919@0.150", "textSelectionQuiet": "191919@0.075", "link": "2F6690",
-        "error": "B3261E", "errorHover": "A1221B", "errorPressed": "8F1E18", "onError": "FFFFFF",
-        "inverse": "191919", "inverseHover": "2F2F30", "inversePressed": "454547", "onInverse": "F5F7FF",
-        "ink": "191919", "diffAdd": "2E7D4F@0.100", "diffDel": "B3261E@0.100",
+        "chrome": "EAEDEF", "panel": "F8FAFC", "surface": "FFFFFF", "surfacePop": "FFFFFF", "field": "FFFFFF", "canvas": "FFFFFF", "terminal": "FFFFFF",
+        "text": "0E1217", "textSecondary": "4E5359", "textTertiary": "62676C",
+        "separator": "0E1217@0.090", "separatorStrong": "0E1217@0.150", "separatorDashed": "0E1217@0.300", "gridLine": "0E1217@0.090",
+        "fillPressed": "0E1217@0.130", "fillChosen": "0E1217@0.075", "fillHover": "0E1217@0.045", "fillWell": "0E1217@0.040", "fillWellStrong": "0E1217@0.080",
+        "focus": "D73626", "focusSoft": "D73626@0.200", "textSelection": "0E1217@0.150", "textSelectionQuiet": "0E1217@0.075",
+        "accent": "D73626", "accentHover": "C52D1F", "accentPressed": "B32517", "onAccent": "FFFFFF",
+        "error": "B21F41", "errorHover": "A11738", "errorPressed": "900D30", "onError": "FFFFFF", "errorSoft": "B21F41@0.200",
+        "inverse": "0E1217", "onInverse": "F6F1E9",
+        "ink": "0E1217", "diffAdd": "0A7E3A@0.100", "diffDel": "B21F41@0.100",
     ]
 
+    /// DESIGN-SYSTEM.md section 3.1, the new column, dark.
     static let dark: [String: String] = [
-        "chrome": "121212", "panel": "191919", "surface": "1E1E1E", "surfacePop": "262626", "field": "FFFFFF@0.030", "canvas": "1E1E1E", "terminal": "0E1216",
-        "text": "F5F7FF", "textSecondary": "F5F7FF@0.720", "textTertiary": "F5F7FF@0.550",
-        "separator": "FFFFFF@0.080", "separatorStrong": "FFFFFF@0.140", "separatorDashed": "FFFFFF@0.320", "gridLine": "FFFFFF@0.080",
-        "fillPressed": "FFFFFF@0.140", "fillChosen": "FFFFFF@0.090", "fillHover": "FFFFFF@0.050", "fillWell": "FFFFFF@0.040", "fillWellStrong": "FFFFFF@0.090",
-        "focusHalo": "86B8D4", "textSelection": "FFFFFF@0.200", "textSelectionQuiet": "FFFFFF@0.100", "link": "9CC7DF",
-        "error": "F2938A", "errorHover": "DC877F", "errorPressed": "C77B73", "onError": "191919",
-        "inverse": "F5F7FF", "inverseHover": "DFE1E8", "inversePressed": "C9CBD1", "onInverse": "191919",
-        "ink": "FFFFFF", "diffAdd": "7DBE93@0.160", "diffDel": "F2938A@0.160",
+        "chrome": "0A0E11", "panel": "101419", "surface": "151A1F", "surfacePop": "1D2227", "field": "F6F1E9@0.030", "canvas": "151A1F", "terminal": "0E1216",
+        "text": "F6F1E9", "textSecondary": "F6F1E9@0.720", "textTertiary": "F6F1E9@0.580",
+        "separator": "F6F1E9@0.080", "separatorStrong": "F6F1E9@0.140", "separatorDashed": "F6F1E9@0.320", "gridLine": "F6F1E9@0.080",
+        "fillPressed": "F6F1E9@0.140", "fillChosen": "F6F1E9@0.090", "fillHover": "F6F1E9@0.050", "fillWell": "F6F1E9@0.040", "fillWellStrong": "F6F1E9@0.090",
+        "focus": "FC4926", "focusSoft": "FC4926@0.200", "textSelection": "F6F1E9@0.200", "textSelectionQuiet": "F6F1E9@0.100",
+        "accent": "FC4926", "accentHover": "FF6340", "accentPressed": "E94024", "onAccent": "0A0E11",
+        "error": "EA808A", "errorHover": "F39098", "errorPressed": "D9717B", "onError": "0A0E11", "errorSoft": "EA808A@0.200",
+        "inverse": "F6F1E9", "onInverse": "0E1217",
+        "ink": "F6F1E9", "diffAdd": "5BBD74@0.160", "diffDel": "EA808A@0.160",
     ]
 
     @Test(arguments: [("light", Look.light, TokenTests.light, false), ("dark", Look.dark, TokenTests.dark, true)])
@@ -93,8 +98,8 @@ import Testing
     /// under `code` that a keycap is measured round.
     static let type = [
         "display serif 22/28 500", "page-title serif 22/28 500", "title serif 22/28 500", "heading serif 15/22 500",
-        "title sans 15/22 600", "body sans 13/20 400", "label sans 13/20 400", "label-strong sans 13/20 600", "small sans 12/18 400", "micro sans 12/18 400", "rail-label sans 10/12 500", "rail-symbol sans 17/20 500",
-        "eyebrow mono 12/18 500 0.2em", "code mono 12/18 400", "key mono 11/14 400",
+        "title sans 15/22 600", "body sans 13/20 400", "label sans 13/20 500", "label-strong sans 13/20 600", "small sans 12/18 400", "micro sans 12/18 400", "rail-label sans 10/12 600", "rail-symbol sans 17/20 500",
+        "eyebrow mono 11/16 500 0.08em", "code mono 12/18 400", "key mono 11/14 400",
     ]
 
     /// The design's spacing and size tables (`tokens.json`, and `clients/DESIGN.md` for the status
@@ -102,7 +107,7 @@ import Testing
     static let spaces = ["space-xs 4", "space-s 8", "space-m 12", "space-l 16", "space-xl 20", "space-xxl 24", "space-x3l 32"]
     static let sizes = [
         "control-row 20", "control-small 28", "control-regular 32", "control-large 36", "row-tree 24", "row-side 28", "row-two-line 52",
-        "bar 44", "strip 32", "tile-s 20", "tile-m 28",
+        "bar 44", "strip 32", "tile-s 20", "tile-m 28", "band 40", "rail 52", "rail-tile 32", "avatar 28", "head 28", "menu-head 24", "menu-separator 9", "row-line 32",
     ]
 
     @Test func everySpaceAndSizeIsTheTables() {
@@ -140,26 +145,25 @@ import Testing
             let heavier = TextStyle.eyebrow.weighted(weight)
             #expect(heavier.weight == weight && Self.said(heavier.weighted(.medium)) == Self.said(.eyebrow))
         }
-        #expect(abs(TextStyle.eyebrow.kern - 2.4) < 1e-9 && TextStyle.label.kern == 0 && TextStyle.label.weighted(.semibold) == .labelStrong)
+        #expect(abs(TextStyle.eyebrow.kern - 0.88) < 1e-9 && TextStyle.label.kern == 0 && TextStyle.label.weighted(.semibold) == .labelStrong)
     }
 
     /// The grounds are four and plain values, not blends: the chrome under the band and the rail, the panel under the side panel,
-    /// the main ground under the page, the raised one under what floats; the card's edge is the line
-    /// in both looks; and the ink reads at 14:1 and more on each.
+    /// the main ground under the page, the raised one under what floats, cool paper greys (blue a step over red); the card's edge is
+    /// the line in both looks; and the ink reads at 14:1 and more on each.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark), ("light contrasted", Look.light.contrasted()), ("dark contrasted", Look.dark.contrasted())])
     func theGroundsAreThePanelTheMainAndTheRaised(_ name: String, _ look: Look) {
         #expect(look.panel != look.surface && look.canvas == look.surface, "\(name): the panel is the page, or the canvas is not")
         #expect(look.cardEdge == look.separator && look.gridLine == look.separator, "\(name): the sheet's edge or a data row's line is not the line")
         for (groundName, ground) in [("chrome", look.chrome), ("panel", look.panel), ("surface", look.surface), ("surfacePop", look.surfacePop)] {
             #expect(Self.contrast(look.text.rgb, ground) >= 14, "\(name): text on the \(groundName) is \(Self.contrast(look.text.rgb, ground)):1")
-            let channels = [ground.red, ground.green, ground.blue].map(Int.init)
-            #expect(channels.max() == channels.min(), "\(name): the \(groundName) \(Self.hex(ground)) is tinted, not grey")
+            #expect(ground == RGB(0xFFFFFF) || ground.blue > ground.red, "\(name): the \(groundName) \(Self.hex(ground)) is not a cool grey")
         }
     }
 
     /// Paper and ink in the tokens: every neutral strength is the look's one ink, the lines three steps, the wells two; the wells
-    /// and a person's initial beside a handle are outlines and ink, never filled; and the one colour that is not ink, the danger,
-    /// is the only one with a hue among the tokens a page draws, the link's and the focus's apart, which are blue and nothing else.
+    /// and a person's initial beside a handle are outlines and ink, never filled; the focus is the accent, flare at hue 30 or so,
+    /// and the danger crimson stands apart from it by hue (section 3.1, "Why danger moves").
     @Test(arguments: [("light", Look.light), ("dark", Look.dark), ("light contrasted", Look.light.contrasted()), ("dark contrasted", Look.dark.contrasted())])
     func paperAndInkFillNothingAtRest(_ name: String, _ look: Look) {
         let neutral: [(String, Tint)] = [
@@ -176,13 +180,9 @@ import Testing
             #expect(Self.contrast(ink, look.surface) >= 4.5, "\(name): \(role)'s ink is \(Self.contrast(ink, look.surface)):1")
         }
         #expect(look.wellChosen.edge == look.text && look.well.edge == look.separatorStrong, "\(name): the chosen well is not told apart by its ink outline")
-        for (token, rgb) in [("text", look.text.rgb), ("inverse", look.inverse), ("onInverse", look.onInverse), ("panel", look.panel), ("surfacePop", look.surfacePop)] {
-            #expect(Self.saturation(rgb) < 0.1, "\(name) \(token) \(Self.hex(rgb)) is a colour")
-        }
-        #expect(Self.saturation(look.error) > 0.4 && abs(Self.hue(look.error) - 4) < 10, "\(name): the danger is \(Self.hex(look.error))")
-        for blue in [look.link, look.focusHalo.rgb] {
-            #expect(Self.hue(blue) > 190 && Self.hue(blue) < 215, "\(name): \(Self.hex(blue)) is not the link's and the focus's blue")
-        }
+        #expect(look.focus == Tint(look.accent) && look.focusSoft == Tint(look.accent, alpha: 0.2) && look.errorSoft == Tint(look.error, alpha: 0.2))
+        #expect(Self.saturation(look.accent) > 0.6 && Self.hue(look.accent) > 5 && Self.hue(look.accent) < 15, "\(name): the accent is \(Self.hex(look.accent))")
+        #expect(Self.saturation(look.error) > 0.4 && Self.hue(look.error) > 340, "\(name): the danger is \(Self.hex(look.error))")
     }
 
     /// Hover, chosen and pressed are three steps a person tells apart on every ground a chosen thing stands on (the chrome under
@@ -235,10 +235,9 @@ import Testing
         #expect(look.headerAvatar == InkMark(fill: look.fillHover, ink: look.text, edge: look.separator), "\(name): \(look.headerAvatar)")
     }
 
-    /// The user menu's turned-over marks (its highlight, its avatar, the chosen Appearance): the
-    /// design's `pri` under its `pri-ink`, at least 15:1; the rail's user button while its menu is
-    /// open is outlined in the secondary ink, never filled. A thing turned over is drawn in the other
-    /// look, whose ground is this one's `inverse`.
+    /// What is turned over to ink: `inverse` under `on-inverse`, at least 15:1; the rail's user button while its menu is open is
+    /// outlined in the secondary ink, never filled. A thing turned over is drawn in the other look, whose ground is this one's
+    /// `inverse`.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theMenusTurnedOverMarksAreInkAndPaper(_ name: String, _ look: Look) throws {
         let highlight = look.menuHighlight
@@ -278,15 +277,15 @@ import Testing
         let strong = look.contrasted()
         let dark = name == "dark"
         let changed = [
-            "separator": dark ? "FFFFFF@0.320" : "191919@0.300", "separatorStrong": dark ? "FFFFFF@0.500" : "191919@0.450",
-            "separatorDashed": dark ? "FFFFFF@0.500" : "191919@0.450", "gridLine": dark ? "FFFFFF@0.320" : "191919@0.300",
+            "separator": dark ? "F6F1E9@0.320" : "0E1217@0.300", "separatorStrong": dark ? "F6F1E9@0.500" : "0E1217@0.450",
+            "separatorDashed": dark ? "F6F1E9@0.500" : "0E1217@0.450", "gridLine": dark ? "F6F1E9@0.320" : "0E1217@0.300",
             "textTertiary": Self.said(look.textSecondary),
         ]
         let before = Self.table(look), after = Self.table(strong)
         for (token, value) in after {
             #expect(value == changed[token] ?? before[token], "\(name) contrasted \(token) is \(value)")
         }
-        #expect(strong.focusHalo.alpha == 1 && look.focusHalo.alpha == 1)
+        #expect(strong.focus == look.focus && look.focus.alpha == 1)
     }
 
     static func luminance(_ rgb: RGB) -> Double {
@@ -313,7 +312,7 @@ import Testing
     func everyTextOnEveryGroundIsFourAndAHalfToOne(_ name: String, _ look: Look) {
         let grounds: [(String, RGB)] = [("panel", look.panel), ("surface", look.surface), ("surfacePop", look.surfacePop)]
         let texts: [(String, Tint)] = [
-            ("text", look.text), ("textSecondary", look.textSecondary), ("textTertiary", look.textTertiary), ("error", Tint(look.error)), ("link", Tint(look.link)),
+            ("text", look.text), ("textSecondary", look.textSecondary), ("textTertiary", look.textTertiary), ("error", Tint(look.error)),
         ]
         for (groundName, ground) in grounds {
             for (textName, text) in texts {
@@ -323,43 +322,54 @@ import Testing
         }
         let pressed = Self.over(look.fillPressed, look.surface)
         #expect(Self.contrast(Self.over(look.text, pressed), pressed) >= 4.5, "\(name) a pressed button's label")
-        for fill in [look.inverse, look.inverseHover, look.inversePressed] {
-            #expect(Self.contrast(look.onInverse, fill) >= 4.5, "\(name) onInverse on \(Self.hex(fill))")
+        for fill in [look.accent, look.accentHover, look.accentPressed] {
+            #expect(Self.contrast(look.onAccent, fill) >= 4.5, "\(name) onAccent on \(Self.hex(fill))")
         }
+        #expect(Self.contrast(look.onInverse, look.inverse) >= 15, "\(name) onInverse on inverse")
         for fill in [look.error, look.errorHover, look.errorPressed] {
             #expect(Self.contrast(look.onError, fill) >= 4.5, "\(name) onError on \(Self.hex(fill))")
         }
         for (groundName, ground) in [("panel", look.panel), ("surface", look.surface)] {
-            #expect(Self.contrast(look.focusHalo.rgb, ground) >= 3, "\(name) the focus ring on the \(groundName) is \(Self.contrast(look.focusHalo.rgb, ground)):1")
+            #expect(Self.contrast(look.focus.rgb, ground) >= 3, "\(name) the focus ring on the \(groundName) is \(Self.contrast(look.focus.rgb, ground)):1")
         }
         let tooltip = Self.over(TooltipStyle.keyInk(look), look.inverse)
         #expect(Self.contrast(Self.over(TooltipStyle.ink(look), look.inverse), look.inverse) >= 4.5 && Self.contrast(tooltip, look.inverse) >= 4.5, "\(name): a tooltip's words")
     }
 
-    /// The table's own pairs, at the ratios its values give: they hold the AA bounds above, and these are their worth, so a
-    /// change of a value shows here first. The two under 4.5:1 are the tertiary ink on what the design lays under it most:
-    /// on the chosen tile over the page in light (4.53:1) it holds, on a well over the panel (4.49:1) it does not.
-    @Test func theTablesPairsAreTheirRatios() {
+    /// Section 3.1's contrast claims, recomputed from the tokens: each holds at least the ratio the spec states (rounded as it
+    /// rounds them), so a change of a value that breaks a claim fails here. On a selected row `ink-3` would be 4.68:1, which is why
+    /// such a row's tertiary words step up to `ink-2`.
+    @Test func theSpecsContrastClaimsHold() {
         func ratio(_ ink: Tint, on ground: RGB) -> Double {
             (Self.contrast(Self.over(ink, ground), ground) * 100).rounded() / 100
         }
         let light = Look.light, dark = Look.dark
-        #expect([ratio(light.text, on: light.surface), ratio(light.text, on: light.panel), ratio(light.textTertiary, on: light.surface), ratio(light.textTertiary, on: light.panel)] == [17.58, 16.27, 5.25, 4.86])
-        #expect([ratio(dark.text, on: dark.surface), ratio(dark.text, on: dark.panel), ratio(dark.textTertiary, on: dark.surface), ratio(dark.textTertiary, on: dark.panel)] == [15.58, 16.44, 5.58, 5.73])
-        #expect([ratio(Tint(light.onInverse), on: light.inverse), ratio(Tint(light.error), on: light.surface), ratio(Tint(light.link), on: light.surface)] == [16.44, 6.54, 6.13])
-        #expect([ratio(Tint(dark.onInverse), on: dark.inverse), ratio(Tint(dark.error), on: dark.surface), ratio(Tint(dark.link), on: dark.surface)] == [16.44, 7.4, 9.25])
-        #expect([ratio(light.focusHalo, on: light.surface), ratio(light.focusHalo, on: light.panel), ratio(dark.focusHalo, on: dark.surface), ratio(dark.focusHalo, on: dark.panel)] == [4.16, 3.85, 7.8, 8.22])
-        #expect(ratio(light.textTertiary, on: Self.over(light.fillWell, light.panel)) == 4.49)
+        let lightSelected = Self.over(light.fillChosen, light.panel), lightHover = Self.over(light.fillHover, light.panel)
+        #expect([light.accent, light.accentHover, light.accentPressed].map { ratio(Tint(light.onAccent), on: $0) } == [4.72, 5.57, 6.58])
+        #expect([dark.accent, dark.accentHover, dark.accentPressed].map { ratio(Tint(dark.onAccent), on: $0) } == [5.65, 6.56, 4.82])
+        #expect([light.chrome, light.panel, light.surface, lightSelected].map { ratio(light.focus, on: $0) } == [4.02, 4.52, 4.72, 3.87])
+        #expect([dark.chrome, dark.panel, dark.surface].allSatisfy { ratio(dark.focus, on: $0) >= 4.67 && ratio(dark.focus, on: $0) <= 5.65 })
+        #expect([light.chrome, light.panel, lightHover].map { ratio(light.textTertiary, on: $0) } == [4.86, 5.46, 4.99])
+        #expect(ratio(light.textTertiary, on: lightSelected) == 4.68 && ratio(light.textSecondary, on: lightSelected) >= 4.5)
+        #expect([dark.chrome, dark.panel, dark.surface, dark.surfacePop].allSatisfy { ratio(dark.textTertiary, on: $0) >= 5.16 })
+        #expect([light.chrome, light.panel, light.surface].allSatisfy { (5.6 ... 6.7).contains(ratio(Tint(light.error), on: $0)) })
+        #expect([dark.chrome, dark.panel, dark.surface].allSatisfy { (6.1 ... 7.4).contains(ratio(Tint(dark.error), on: $0)) })
+        for look in [light, dark] {
+            #expect([look.error, look.errorHover, look.errorPressed].allSatisfy { ratio(Tint(look.onError), on: $0) >= 4.5 })
+        }
     }
 
     /// The contract's opacity table, and its motion: one strength for what is dimmed, one for a
     /// scrim, which is ink in both looks; every duration a view takes, by what it times.
     @Test func dimmingAndMotionAreTheTables() {
         #expect(Look.dim == 0.45 && Look.scrim == 0.3)
-        #expect(Self.said(Look.light.scrim) == "191919@0.300" && Self.said(Look.dark.scrim) == "000000@0.300")
+        #expect(Self.said(Look.light.scrim) == "0E1217@0.300" && Self.said(Look.dark.scrim) == "000000@0.300")
         #expect([Look.Timing.fade, Look.Timing.slide, Look.Timing.turn, Look.Timing.pulse, Look.Timing.skeletonDelay, Look.Timing.tooltipDelay, Look.Timing.tooltipWarm, Look.Timing.said] == [0.12, 0.18, 0.7, 1.2, 0.15, 0.4, 1, 1.5])
         #expect([Look.Timing.stagger, Look.Timing.progress, Look.Timing.draw, Look.Timing.drawn, Look.Timing.held, Look.Timing.updated, Look.Timing.changed, Look.Timing.told] == [0.2, 3, 1.8, 0.45, 0.7, 3, 10, 10])
         #expect([Look.Timing.endingSaid, Look.Timing.keep, Look.Timing.second, Look.Timing.ages, Look.Timing.latency, Look.Timing.past] == [0.2, 0.3, 1, 15, 0.5, 0.01])
+        #expect([Look.Timing.actionsOut, Look.Timing.tooltipIn, Look.Timing.tooltipOut, Look.Timing.menuIn, Look.Timing.menuOut, Look.Timing.submenuDelay, Look.Timing.submenuIn] == [0.08, 0.1, 0.06, 0.12, 0.08, 0.15, 0.1])
+        #expect([Look.Timing.fold, Look.Timing.chevron, Look.Timing.panel, Look.Timing.drawer, Look.Timing.toastIn, Look.Timing.toastOut, Look.Timing.typeAhead] == [0.16, 0.12, 0.2, 0.22, 0.18, 0.12, 1])
+        #expect(Look.Ease.mechanical == (0.16, 1, 0.3, 1) && Look.Ease.menuScale == 0.97 && Look.Ease.tooltipTravel == 2 && Look.Ease.toastRise == 8)
     }
 
     /// The contract's shadow table, each layer as its CSS says it (y, blur, spread, colour), in the look's ink, and how far the
@@ -369,9 +379,9 @@ import Testing
             shadow.layers(look).map { "0 \(Int($0.y)) \(Int($0.blur)) \($0.spread) \(Self.said($0.color))" }
         }
         #expect(Look.Shadow.allCases == [.raised, .floating])
-        #expect(said(.raised, .light) == ["0 6 18 0.0 191919@0.140", "0 1 2 0.0 191919@0.100"])
+        #expect(said(.raised, .light) == ["0 6 18 0.0 0E1217@0.140", "0 1 2 0.0 0E1217@0.100"])
         #expect(said(.raised, .dark) == ["0 8 22 0.0 000000@0.550", "0 1 2 0.0 000000@0.500"])
-        #expect(said(.floating, .light) == ["0 0 0 0.5 191919@0.050", "0 4 10 0.0 191919@0.070", "0 14 36 0.0 191919@0.140"])
+        #expect(said(.floating, .light) == ["0 0 0 0.5 0E1217@0.050", "0 4 10 0.0 0E1217@0.070", "0 14 36 0.0 0E1217@0.140"])
         #expect(said(.floating, .dark) == ["0 0 0 1.0 000000@0.500", "0 6 14 0.0 000000@0.350", "0 18 44 0.0 000000@0.500"])
         #expect(Look.Shadow.raised.reach == 30 && Look.Shadow.floating.reach == 62)
     }
@@ -381,7 +391,7 @@ import Testing
     /// the box's corner less its inset and never less than its own step; farther in, its own. A ring round a box takes the
     /// box's corner and its reach.
     @Test func cornersComeFromOneFamily() {
-        #expect([Look.Corner.control, Look.Corner.panel, Look.Corner.box, Look.Corner.chatBox, Look.Corner.mark, Look.Corner.stateMark, Look.Corner.tile] == [7, 10, 12, 14, 4, 2, 8])
+        #expect([Look.Corner.control, Look.Corner.panel, Look.Corner.box, Look.Corner.chatBox, Look.Corner.mark, Look.Corner.stateMark, Look.Corner.tile, Look.Corner.thumb] == [7, 10, 12, 14, 4, 2, 8, 5])
         #expect([Look.Corner.full(6), Look.Corner.full(28)] == [3, 14])
         #expect([Look.Corner.inside(Look.Corner.panel, inset: Look.hairline), Look.Corner.inside(Look.Corner.box, inset: 8), Look.Corner.inside(Look.Corner.box, inset: 12)] == [9, 7, 7])
         #expect(Look.Corner.inside(Look.Corner.control, inset: 4, own: Look.Corner.mark) == 4)

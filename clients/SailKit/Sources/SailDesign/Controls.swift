@@ -1,10 +1,11 @@
 import SailAPI
 import SailVT
 
-/// The focus ring around a button's box: a 3 pt ring in `ring`, the look's focus, after a 1 pt gap
-/// in `gap` (the canvas, so the ring never touches a filled button's fill), following its corners.
+/// The focus ring around a control's box, shown for the keys only: a 2 pt ring in `ring`, the accent, after a 1 pt gap in `gap`
+/// (the ground, so the ring never touches a filled button's fill), following its corners (DESIGN-SYSTEM.md section 5, Button).
+/// Thinner than the 3 pt blue halo it replaces: flare at 3 pt reads as a fill.
 public struct Halo: Equatable, Sendable {
-    public static let width = 3.0
+    public static let width = 2.0
     public static let gapWidth = 1.0
     /// How far past the box the halo reaches.
     public static let reach = gapWidth + width
@@ -37,25 +38,29 @@ public struct SpinnerInk: Equatable, Sendable {
     }
 }
 
-/// The Sail look's button kinds, as the component sheet draws them.
+/// The Sail look's button kinds (DESIGN-SYSTEM.md section 5, Button): the one primary of a view on the accent, a secondary on the
+/// field's ground, a quiet one with no fill at rest, a destructive one as a secondary in danger words, and the destructive primary
+/// filled with the danger, only inside a sheet whose purpose is to destroy.
 public enum ButtonKind: CaseIterable, Sendable {
-    case primary, secondary, quiet, destructive, destructiveQuiet
+    case primary, secondary, quiet, destructive, destructivePrimary
 }
 
-/// Height, side padding and the label's style, small to large; every size in a control's corners.
-/// The side padding is the component's own and no step of the layout scale: it grows with the
-/// label, 10, 14 and 18 pt, so a button's sides stay in one proportion to its height (28, 32, 36)
-/// at every size.
+/// Height, side padding and the label's style, row to large; every size in a control's corners, its label at 500. The side
+/// padding is the component's own and no step of the layout scale: 6, 10, 14 and 18 pt, so a button's sides stay in one
+/// proportion to its height (20, 28, 32, 36).
 public struct ButtonSize: Equatable, Sendable {
     public let height: Double
     public let padding: Double
     public let label: TextStyle<TextFace.Sans>
 
-    public static let small = ButtonSize(height: Look.Size.controlSmall, padding: 10, label: .small)
+    public static let small = ButtonSize(height: Look.Size.controlSmall, padding: 10, label: TextStyle.small.weighted(.medium))
     public static let regular = ButtonSize(height: Look.Size.controlRegular, padding: 14, label: .label)
-    public static let large = ButtonSize(height: Look.Size.controlLarge, padding: 18, label: .body)
-    /// A tree row's ⋯: 20 pt inside its 24 pt row, as the mockup's `.act`.
-    public static let row = ButtonSize(height: Look.Size.controlRow, padding: Look.Space.xs, label: .small)
+    public static let large = ButtonSize(height: Look.Size.controlLarge, padding: 18, label: TextStyle.body.weighted(.medium))
+    /// Inside a row: 20 pt.
+    public static let row = ButtonSize(height: Look.Size.controlRow, padding: 6, label: TextStyle.small.weighted(.medium))
+
+    /// Every size, smallest first.
+    public static let all = [row, small, regular, large]
 
     /// A leading icon or the spinner, and the gaps after them and before a shortcut hint: a mark
     /// stands 6 pt before its label, nearer than two controls do, so the two read as one thing.
@@ -63,6 +68,8 @@ public struct ButtonSize: Equatable, Sendable {
 
     /// An icon-only button's SF Symbol, and the ⋯ drawn as three dots: their size and their pitch.
     public static let icon = 15.0
+    /// An icon button's sides and its icon's: in a row 20 and 14, in a bar or a panel 28 and 16, on the rail 32 and 17.
+    public static let iconRow = (side: Look.Size.controlRow, icon: 14.0), iconBar = (side: Look.Size.controlSmall, icon: 16.0), iconRail = (side: Look.Size.railTile, icon: 17.0)
     /// The shortcut hint's opacity.
     public static let hintOpacity = 0.7
     /// A pop-up's chevron after its label, in the hint's place.
@@ -97,68 +104,77 @@ public struct ButtonState: Equatable, Sendable {
     }
 }
 
-/// How a button of `kind` is drawn in `state`: the primary turned over to ink, its hover and press
-/// steps of that ink and never a colour; a secondary on the field's ground; no hover or press while
-/// disabled or in flight; hover on a bordered kind turns its edge to ink, or to the danger colour
-/// on a destructive-quiet one, which takes no pressed fill; a quiet one takes the hover fill, and
-/// every quiet control drawn by hand takes its fill from here.
+/// How a button of `kind` is drawn in `state` (DESIGN-SYSTEM.md section 5, Button): the primary on the accent and its steps, the
+/// destructive primary on the danger and its steps, both on `well-2` in `ink-3` when disabled and never a dimmed fill; a secondary
+/// on the field's ground under the control edge, the hover fill and `line-3` under the pointer, the pressed fill pressed; a quiet
+/// one bare in `ink-2`, the hover fill and full ink under the pointer; a destructive one a secondary in danger words whose edge
+/// turns danger under the pointer. Disabled, every other kind is dimmed; disabled or busy takes no hover or press. The focus ring
+/// is the accent, for the keys only.
 public struct ButtonPaint: Equatable, Sendable {
     public let fill: Tint?
     public let edge: Tint?
     public let label: Tint
-    public let strong: Bool
     public let opacity: Double
     public let halo: Halo?
     public let spinner: SpinnerInk
 
     public init(_ kind: ButtonKind, _ state: ButtonState, look: Look) {
-        let hovered = state.enabled && !state.busy && (state.hovered || state.pressed)
-        let pressed = state.enabled && state.pressed && !state.busy
+        let live = state.enabled && !state.busy
+        let hovered = live && (state.hovered || state.pressed), pressed = live && state.pressed
         func by(_ rest: RGB, _ hover: RGB, _ press: RGB) -> Tint {
             Tint(pressed ? press : hovered ? hover : rest)
         }
+        func filled(_ steps: (RGB, RGB, RGB), on ink: RGB) -> (Tint?, Tint?, Tint, SpinnerInk) {
+            guard state.enabled else { return (look.fillWellStrong, nil, look.textTertiary, .working(look)) }
+            return (by(steps.0, steps.1, steps.2), nil, Tint(ink), SpinnerInk(track: Tint(ink, alpha: Look.halo), arc: Tint(ink)))
+        }
+        let edged = pressed ? look.fillPressed : hovered ? look.fillHover : nil
         switch kind {
         case .primary:
-            (fill, edge, label, strong) = (by(look.inverse, look.inverseHover, look.inversePressed), nil, Tint(look.onInverse), true)
-            spinner = SpinnerInk(track: Tint(look.onInverse, alpha: 0.35), arc: Tint(look.onInverse))
-        case .destructive:
-            (fill, edge, label, strong) = (by(look.error, look.errorHover, look.errorPressed), nil, Tint(look.onError), true)
-            spinner = SpinnerInk(track: Tint(look.onError, alpha: 0.35), arc: Tint(look.onError))
+            (fill, edge, label, spinner) = filled((look.accent, look.accentHover, look.accentPressed), on: look.onAccent)
+        case .destructivePrimary:
+            (fill, edge, label, spinner) = filled((look.error, look.errorHover, look.errorPressed), on: look.onError)
         case .secondary:
-            (fill, edge, label, strong) = (pressed ? look.fillPressed : look.field, hovered ? look.text : look.separatorStrong, look.text, false)
-            spinner = .working(look)
+            (fill, edge, label, spinner) = (look.field.over(edged), hovered ? look.separatorDashed : look.separatorStrong, look.text, .working(look))
         case .quiet:
-            (fill, edge, label, strong) = (pressed ? look.fillPressed : hovered ? look.fillHover : nil, nil, hovered ? look.text : look.textSecondary, false)
-            spinner = .working(look)
-        case .destructiveQuiet:
-            (fill, edge, label, strong) = (look.field, hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), false)
-            spinner = .working(look)
+            (fill, edge, label, spinner) = (edged, nil, hovered ? look.text : look.textSecondary, .working(look))
+        case .destructive:
+            (fill, edge, label, spinner) = (look.field.over(edged), hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), .working(look))
         }
-        opacity = state.enabled ? 1 : Look.dim
-        halo = state.focused && state.enabled ? Halo(ring: look.focusHalo, gap: Tint(look.canvas)) : nil
+        opacity = state.enabled || kind == .primary || kind == .destructivePrimary ? 1 : Look.dim
+        halo = state.focused && state.enabled ? Halo(ring: look.focus, gap: Tint(look.canvas)) : nil
     }
 }
 
-/// A text field's sizes: the small one is the sidebar's search. The inset is the
-/// component's own and no step of the layout scale: 10 pt where the field stands in a form, and
-/// 6 pt in a row, where the name it holds must start where the row's name did.
+public extension Tint {
+    /// This ground with `layer` laid over it, where there is one: a hovered or pressed secondary's fill over the field's ground.
+    func over(_ layer: Tint?) -> Tint {
+        guard let layer, layer.alpha > 0 else { return self }
+        guard alpha < 1 else { return Tint(layer.rgb.blended(toward: rgb, by: 1 - layer.alpha)) }
+        return Tint(layer.rgb, alpha: min(1, alpha + layer.alpha))
+    }
+}
+
+/// A text field's sizes (DESIGN-SYSTEM.md section 5, TextField): row 20 / 6 / `label`, S 28 / 8 / `small`, M 32 / 10 / `label`,
+/// L 36 / 10 / `body`. The inset is the component's own and no step of the layout scale: in a row the name it holds starts where
+/// the row's name did.
 public struct FieldSize: Equatable, Sendable {
     public let height: Double
     public let inset: Double
     public let text: TextStyle<TextFace.Sans>
 
     public static let regular = FieldSize(height: Look.Size.controlRegular, inset: 10, text: .label)
-    public static let small = FieldSize(height: Look.Size.controlSmall, inset: Look.Space.s, text: .small)
+    public static let small = FieldSize(height: Look.Size.controlSmall, inset: Look.Space.s, text: TextStyle.small.weighted(.medium))
     /// The welcome's one field, as tall as a large button.
-    public static let large = FieldSize(height: Look.Size.controlLarge, inset: 10, text: .body)
+    public static let large = FieldSize(height: Look.Size.controlLarge, inset: 10, text: TextStyle.body.weighted(.medium))
     /// A tree row's name field, in the row's own place: a row's control in its row, the name's own style.
     public static let row = FieldSize(height: Look.Size.controlRow, inset: 6, text: .label)
 
     /// The gap between the eyebrow, the box and the line under it: nearer than two controls
     /// stand, so the three read as one field.
     public static let gap = 6.0
-    /// The glyph before the host in the welcome's chip: its room and the size it is drawn at.
-    public static let mark = 14.0
+    /// A leading icon, a trailing clear and the welcome's chip's glyph: their side; an error line's icon.
+    public static let mark = 14.0, errorMark = 12.0
 
     /// Where the text starts: the inset inside the 1 pt edge.
     public var textInset: Double {
@@ -166,43 +182,51 @@ public struct FieldSize: Equatable, Sendable {
     }
 }
 
-/// What a text field is doing; `failed` is a refusal shown under it.
+/// What a text field is doing; `failed` is a refusal shown under it; `readOnly` shows a value that may be selected, not changed.
 public struct FieldState: Equatable, Sendable {
     public var enabled = true
     public var hovered = false
     public var editing = false
     public var failed = false
+    public var readOnly = false
 
-    public init(enabled: Bool = true, hovered: Bool = false, editing: Bool = false, failed: Bool = false) {
+    public init(enabled: Bool = true, hovered: Bool = false, editing: Bool = false, failed: Bool = false, readOnly: Bool = false) {
         self.enabled = enabled
         self.hovered = hovered
         self.editing = editing
         self.failed = failed
+        self.readOnly = readOnly
     }
 }
 
-/// How a text field is drawn, every field the app has: on the field's ground, at rest the neutral
-/// hairline the chat box has, under the pointer the tertiary ink, while it holds the keys the
-/// focus's 1 pt edge inside the box and no halo; a refusal keeps the danger colour, edited or not.
-/// Disabled, only the box dims; the eyebrow and the line under it stay readable.
+/// How a text field is drawn, every field the app has (DESIGN-SYSTEM.md section 5, TextField): on the field's ground under the
+/// control edge at rest, `line-3` under the pointer; holding the keys a 1 pt accent edge and a 2 pt accent halo outside it; refused
+/// a danger edge, with the danger's halo while it holds the keys; read-only on the well with no edge. Disabled, only the box dims:
+/// the label and the line under it stay readable.
 public struct FieldPaint: Equatable, Sendable {
     public let fill: Tint
-    public let edge: Tint
-    public let eyebrow: Tint
+    public let edge: Tint?
+    /// The 2 pt ring outside the edge while the field holds the keys.
+    public let halo: Tint?
+    public let label: Tint
     public let boxOpacity: Double
 
     public init(_ size: FieldSize, _ state: FieldState, look: Look) {
-        fill = look.field
         let editing = state.enabled && state.editing
-        edge = state.failed ? Tint(look.error) : editing ? look.focusHalo : state.enabled && state.hovered ? look.textTertiary : look.separatorStrong
-        eyebrow = state.failed ? Tint(look.error) : editing ? look.text : look.textTertiary
+        fill = state.readOnly ? look.fillWell : look.field
+        edge = state.readOnly ? nil : state.failed ? Tint(look.error) : editing ? look.focus : state.enabled && state.hovered ? look.separatorDashed : look.separatorStrong
+        halo = editing && !state.readOnly ? (state.failed ? look.errorSoft : look.focusSoft) : nil
+        label = look.textSecondary
         boxOpacity = state.enabled ? 1 : Look.dim
     }
 
-    /// The chat box's edge, the one quiet field: it is the page's one place to type, so holding the
-    /// keys is no news there, and its edge stays a resting field's, focused or not.
+    /// How far the halo reaches outside the box.
+    public static let haloWidth = 2.0
+
+    /// The composer's edge, the one quiet field: it is the page's one place to type, so holding the keys is no news there, and its
+    /// edge stays a resting field's, focused or not.
     public static func quiet(look: Look) -> Tint {
-        FieldPaint(.regular, FieldState(), look: look).edge
+        look.separatorStrong
     }
 }
 
@@ -354,6 +378,8 @@ public enum ScrollerStyle {
 /// and after it inside a hairline, and a 2 pt foot that makes it a key.
 public enum KeycapSize {
     public static let height = 19.0, padding = 5.0 + Look.hairline, foot = 2.0
+    /// The kit's flat keycap (the band's ⌘K): 5 beside its key and 2 over and under it on `well-2`.
+    public static let side = 5.0, over = 2.0
 }
 
 /// A segment's room either side of its word: in a pane every segment is as wide as the longest
