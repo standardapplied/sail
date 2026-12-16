@@ -227,6 +227,14 @@ package final class InboxPanelModel {
         open.flatMap { open in rows.contains { $0.id == open.item } ? open.item : nil }
     }
 
+    /// Each row the keys walk by its words, which typing chooses by.
+    package var titles: [String: String] {
+        Dictionary(rows.map { ($0.id, $0.line.title) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Escape in the list: the keys given back to the main surface.
+    @ObservationIgnored var onLeave: @MainActor () -> Void = {}
+
     /// The rows the keys walk: every item but one whose write is under way.
     package var walked: [String] {
         rows.filter { !$0.pending }.map(\.id)

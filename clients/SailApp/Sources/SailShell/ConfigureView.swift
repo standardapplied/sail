@@ -20,7 +20,7 @@ struct ConfigurePanel: View {
                             .accessibilityIdentifier(ShellIDs.configurePage(page))
                     }
                 }
-                .listKeys(panel.pages.map(\.rawValue), chosen: panel.chosen.rawValue, asked: panel.keysAsked) { id in
+                .listKeys(panel.pages.map(\.rawValue), chosen: panel.chosen.rawValue, asked: panel.keysAsked, titles: panel.titles, leave: panel.onLeave) { id in
                     if let page = ConfigurePage(rawValue: id) { panel.choose(page) }
                 }
             }

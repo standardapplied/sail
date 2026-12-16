@@ -56,7 +56,7 @@ private struct InboxLines: View {
                     }
                 }
             }
-            .listKeys(walked, chosen: panel.keyed, asked: panel.keysAsked) { panel.key($0) }
+            .listKeys(walked, chosen: panel.keyed, asked: panel.keysAsked, titles: panel.titles, leave: panel.onLeave) { panel.key($0) }
             .onKeyPress(.return) {
                 panel.openKeyed()
                 return .handled

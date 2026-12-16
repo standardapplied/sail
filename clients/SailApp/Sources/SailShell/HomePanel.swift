@@ -18,7 +18,7 @@ struct ChannelsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Kit.PanelTitleRow(shell.company.name, identifier: ShellIDs.homeTitle) {
-                Kit.IconButton(.symbol(.compose), tip: ChannelWords.newThread, offBecause: panel.newThreadOff) { panel.onNewThread() }
+                Kit.IconButton(.symbol(.compose), tip: ChannelWords.newThread, shortcut: Keys.said(.newThread), offBecause: panel.newThreadOff) { panel.onNewThread() }
                     .accessibilityIdentifier(ShellIDs.newThread)
             }
             if shell.namesCompany {
@@ -59,7 +59,7 @@ private struct ChannelLines: View {
                 }
             }
         }
-        .listKeys(panel.walked, chosen: panel.keyed, asked: panel.keysAsked) { panel.choose($0) }
+        .listKeys(panel.walked, chosen: panel.keyed, asked: panel.keysAsked, titles: panel.titles, leave: panel.onLeave) { panel.choose($0) }
         .foldKeys { panel.fold($0) }
     }
 }

@@ -510,7 +510,7 @@ final class FilesPanel: NSView {
     /// The line as the tree, the connection and what holds the keys say at `now`, drawn again only
     /// when it changed.
     private func sayLine(at now: Double) {
-        let standing = FilesLine(tree: tree, phase: phase, workspace: workspace, at: now, treeHoldsKeys: list.holdsKeys) { [clock] at in Self.timeOfDay(at, now: clock()) }
+        let standing = FilesLine(tree: tree, phase: phase, workspace: workspace, at: now, newFileKey: list.holdsKeys ? Keys.chord(.newFile).said : nil) { [clock] at in Self.timeOfDay(at, now: clock()) }
         let refusal = refused.map { FilesLine(words: $0, mark: .bad) }
         let found = startRefusal.map { FilesLine(words: $0.joined(separator: " "), mark: .bad, action: .start) }
             ?? (FilesLine.state(of: phase, workspace: workspace) == nil ? refusal ?? standing : standing ?? refusal)
@@ -1148,8 +1148,6 @@ final class FilesLineView: NSView {
 // MARK: Making, renaming, moving and deleting
 
 extension FilesPanel {
-    static let renameKey = String(Character(UnicodeScalar(UInt16(NSF2FunctionKey)) ?? " "))
-    static let deleteKey = "\u{8}"
 
     /// What a row offers on its ⋯ and in its context menu, each the File menu's own with its key.
     func rowActions(_ path: FileName) -> [SailList.Action] {
@@ -1161,10 +1159,10 @@ extension FilesPanel {
     private func rowActions(_ path: FileName, folder: Bool) -> [SailList.Action] {
         let root = folder ? [SailList.Action("Open as root", onRow: false) { [weak self] in self?.reroot(path) }] : []
         return root + newActions(at: path, startsGroup: !root.isEmpty) + [
-            SailList.Action("Rename", key: Self.renameKey, onRow: false, startsGroup: true) { [weak self] in self?.beginRename(path) },
+            SailList.Action("Rename", key: Keys.chord(.rename).listKey, modifiers: Keys.chord(.rename).flags, onRow: false, startsGroup: true) { [weak self] in self?.beginRename(path) },
             revealAction(from: path),
             download(from: path),
-            SailList.Action("Delete", key: Self.deleteKey, modifiers: .command, onRow: false, startsGroup: true, destructive: true) { [weak self] in
+            SailList.Action("Delete", key: Keys.chord(.delete).listKey, modifiers: Keys.chord(.delete).flags, onRow: false, startsGroup: true, destructive: true) { [weak self] in
                 self?.askToDelete(from: path)
             },
         ]
@@ -1180,8 +1178,8 @@ extension FilesPanel {
     /// New File and New Folder, made in row `path`'s folder, or at the root for none.
     private func newActions(at path: FileName?, startsGroup: Bool) -> [SailList.Action] {
         [
-            SailList.Action("New file", key: "n", modifiers: [.option, .command], onRow: false, startsGroup: startsGroup) { [weak self] in self?.beginNew(folder: false, at: path) },
-            SailList.Action("New folder", key: "n", modifiers: [.shift, .command], onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },
+            SailList.Action("New file", key: Keys.chord(.newFile).listKey, modifiers: Keys.chord(.newFile).flags, onRow: false, startsGroup: startsGroup) { [weak self] in self?.beginNew(folder: false, at: path) },
+            SailList.Action("New folder", key: Keys.chord(.newFolder).listKey, modifiers: Keys.chord(.newFolder).flags, onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },
         ]
     }
 
@@ -1195,7 +1193,7 @@ extension FilesPanel {
     /// Download, a workspace's files brought to this Mac.
     private func download(from path: FileName) -> SailList.Action {
         SailList.Action(
-            Self.download, key: "s", modifiers: [.shift, .command], onRow: false, named: { [weak self] in self?.downloadTitle(from: path) ?? Self.download },
+            Self.download, key: Keys.chord(.download).listKey, modifiers: Keys.chord(.download).flags, onRow: false, named: { [weak self] in self?.downloadTitle(from: path) ?? Self.download },
             enabled: { [weak self] in self?.downloads(from: path) == true }
         ) { [weak self] in self?.bring(from: path) }
     }

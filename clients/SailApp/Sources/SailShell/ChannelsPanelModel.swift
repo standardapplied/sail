@@ -207,6 +207,20 @@ package final class ChannelsPanelModel {
         return lines.lazy.compactMap { line -> Note? in if case let .note(note) = line, note.id == wanted { note } else { nil } }.first
     }
 
+    /// Each row the keys walk by its words, which typing chooses by (``walked``).
+    package var titles: [String: String] {
+        Dictionary(lines.compactMap { line in
+            switch line {
+            case let .channel(id, row, _): (id, row.name)
+            case let .thread(facts, _): (facts.id, facts.row.title)
+            case .note: nil
+            }
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Escape in the list: the keys given back to the main surface.
+    @ObservationIgnored var onLeave: @MainActor () -> Void = {}
+
     /// The rows the keys walk: every channel the person has, not one being created, and every thread shown.
     package var walked: [String] {
         lines.compactMap { line in

@@ -16,7 +16,7 @@ import Testing
     }
 
     static func line(_ tree: FileTree, _ phase: FilesSession.Phase, at now: Double, treeHoldsKeys: Bool = false) -> FilesLine? {
-        FilesLine(tree: tree, phase: phase, workspace: "dock", at: now, treeHoldsKeys: treeHoldsKeys) { "\(Int($0))s" }
+        FilesLine(tree: tree, phase: phase, workspace: "dock", at: now, newFileKey: treeHoldsKeys ? "⌥⌘N" : nil) { "\(Int($0))s" }
     }
 
     /// R3-1: the connection's state in words a person reads, one source for the panel's line and a

@@ -31,7 +31,7 @@ struct TerminalsPanel: View {
                         .padding(.top, SectionMeasure.above)
                     }
                 }
-                .listKeys(panel.walked, chosen: panel.chosen, asked: panel.keysAsked) { panel.walk(to: $0) }
+                .listKeys(panel.walked, chosen: panel.chosen, asked: panel.keysAsked, titles: panel.titles, leave: panel.onLeave, editing: panel.renaming != nil) { panel.walk(to: $0) }
                 .onKeyPress(renameKey) {
                     guard let chosen = panel.chosen else { return .ignored }
                     panel.beginRename(chosen)
@@ -46,7 +46,7 @@ struct TerminalsPanel: View {
     }
 
     private var newTerminal: Kit.RowAction {
-        Kit.RowAction(.symbol(.plus), tip: TerminalsWords.newTerminal, shortcut: Command.newTerminal.said) { panel.onNewTerminal() }
+        Kit.RowAction(.symbol(.plus), tip: TerminalsWords.newTerminal, shortcut: Keys.said(.newTerminal)) { panel.onNewTerminal() }
     }
 
     private func folded(_ section: TerminalsPanelModel.Section) -> Binding<Bool> {
@@ -55,7 +55,7 @@ struct TerminalsPanel: View {
 }
 
 /// F2, which renames the row chosen.
-private let renameKey = KeyEquivalent("\u{F705}")
+private let renameKey = KeyEquivalent(Character(Keys.chord(.rename).key))
 
 /// One of this Mac's terminals (one line): its state's glyph, running or ended; its title; at its end its folder (`~/name`, none for
 /// the home) and how it ended; under the pointer Close and ⋯ (Rename, Close). Its title is a field while it is renamed.

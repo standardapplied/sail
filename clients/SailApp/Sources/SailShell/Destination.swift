@@ -19,6 +19,17 @@ package enum Destination: String, CaseIterable, Sendable {
         }
     }
 
+    /// Its key in the shortcut registry, ⌥⌘ and its place on the rail (``Keys/destinations``).
+    package var key: KeyAction {
+        switch self {
+        case .home: .home
+        case .inbox: .inbox
+        case .tasks: .tasks
+        case .terminals: .terminals
+        case .configure: .configure
+        }
+    }
+
     /// Its icon on the rail, the kit's SF Symbol at the rail's size.
     package var icon: KitIcon {
         switch self {

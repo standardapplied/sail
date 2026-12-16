@@ -86,7 +86,7 @@ package final class ComposerView: NSView {
         notice.isHidden = true
         send.target = self
         send.action = #selector(sendPressed)
-        send.hint("⏎", through: field, mono: ink.mono)
+        send.hint(Keys.chord(.send).key, through: field, mono: ink.mono)
         stop.target = self
         stop.action = #selector(stopPressed)
         agent.target = self
@@ -131,10 +131,10 @@ package final class ComposerView: NSView {
         sendAllowed = verb != nil
         offerSend()
         stop.isHidden = composer.stop == nil
-        stop.keyEquivalent = composer.stop == .stop ? "." : ""
-        stop.keyEquivalentModifierMask = .command
+        stop.keyEquivalent = composer.stop == .stop ? Keys.chord(.stop).key : ""
+        stop.keyEquivalentModifierMask = Keys.chord(.stop).flags
         if composer.stop == .stop, !stopKeyed {
-            stop.shortcut(".", modifiers: .command, mono: ink.mono)
+            stop.shortcut(Keys.chord(.stop).key, modifiers: Keys.chord(.stop).flags, mono: ink.mono)
             stopKeyed = true
         }
         stop.fly(composer.stop == .stopping ? "Stopping" : nil)

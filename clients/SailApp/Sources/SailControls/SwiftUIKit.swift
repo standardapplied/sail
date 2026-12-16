@@ -41,11 +41,16 @@ public struct Hairline: View {
 }
 
 public extension View {
-    /// A list's rows walked by the keys: holding them, ↑ and ↓ choose the row before or after `chosen` among `ids`, the first or
-    /// the last where none is chosen, and stop at its ends; each new `asked` gives the list the keys. The one way a SwiftUI list
-    /// takes the arrow keys, and is given them.
-    func listKeys(_ ids: [String], chosen: String?, asked: Int = 0, choose: @escaping @MainActor (String) -> Void) -> some View {
-        modifier(ListKeys(ids: ids, chosen: chosen, asked: asked, choose: choose))
+    /// A list's rows walked by the keys (DESIGN-SYSTEM.md section 6a, principle 3): holding them, ↑ and ↓ choose the row before or
+    /// after `chosen` among `ids`, the first or the last where none is chosen, and stop at its ends; Home and End the first and the
+    /// last; typing chooses the next row whose title in `titles` starts with what was typed; Escape gives the keys back to the main
+    /// surface (`leave`). While `editing` (a row renamed in place) only the arrows are the list's: Home, End, letters and Escape
+    /// are the field's. Each new `asked` gives the list the keys. The one way a SwiftUI list takes these keys, and is given them.
+    func listKeys(
+        _ ids: [String], chosen: String?, asked: Int = 0, titles: [String: String] = [:], leave: (@MainActor () -> Void)? = nil, editing: Bool = false,
+        choose: @escaping @MainActor (String) -> Void
+    ) -> some View {
+        modifier(ListKeys(ids: ids, chosen: chosen, asked: asked, titles: editing ? [:] : titles, leave: editing ? nil : leave, editing: editing, choose: choose))
     }
 
     /// A tree's rows folded by the keys: → opens the row the keys stand on (`fold(true)`), ← closes it (`fold(false)`), mirrored
@@ -75,8 +80,12 @@ package struct ListKeys: ViewModifier {
     let ids: [String]
     let chosen: String?
     let asked: Int
+    let titles: [String: String]
+    let leave: (@MainActor () -> Void)?
+    let editing: Bool
     let choose: @MainActor (String) -> Void
     @FocusState private var focused: Bool
+    @State private var typed = TypeAhead()
 
     package func body(content: Content) -> some View {
         content
@@ -86,6 +95,23 @@ package struct ListKeys: ViewModifier {
             .onChange(of: asked) { focused = true }
             .onKeyPress(.upArrow) { step(-1) }
             .onKeyPress(.downArrow) { step(1) }
+            .onKeyPress(.home) { editing ? .ignored : pick(ids.first) }
+            .onKeyPress(.end) { editing ? .ignored : pick(ids.last) }
+            .onKeyPress(.escape) {
+                guard let leave else { return .ignored }
+                leave()
+                return .handled
+            }
+            .onKeyPress(characters: .alphanumerics, phases: .down) { press in
+                guard !titles.isEmpty, press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+                return pick(typed.next(press.characters, after: chosen, in: ids, titles: titles, at: .now))
+            }
+    }
+
+    private func pick(_ id: String?) -> KeyPress.Result {
+        guard let id else { return .ignored }
+        choose(id)
+        return .handled
     }
 
     private func step(_ by: Int) -> KeyPress.Result {
@@ -99,5 +125,23 @@ package struct ListKeys: ViewModifier {
         guard !ids.isEmpty else { return nil }
         guard let at = chosen.flatMap(ids.firstIndex(of:)) else { return by > 0 ? ids.first : ids.last }
         return ids[min(max(at + by, 0), ids.count - 1)]
+    }
+}
+
+/// Typing in a list, as macOS lists take it: what was typed within a second of the key before it, and the row it chooses: the
+/// first, from the one chosen on, whose title starts with it, case and accents aside.
+package struct TypeAhead: Equatable {
+    package static let pause = 1.0
+    package private(set) var typed = ""
+    private var last = Date.distantPast
+
+    package init() {}
+
+    package mutating func next(_ characters: String, after chosen: String?, in ids: [String], titles: [String: String], at now: Date) -> String? {
+        typed = now.timeIntervalSince(last) > Self.pause ? characters : typed + characters
+        last = now
+        let start = chosen.flatMap(ids.firstIndex(of:)) ?? 0
+        let order = Array(ids[start...] + ids[..<start])
+        return order.first { titles[$0]?.range(of: typed, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil }
     }
 }

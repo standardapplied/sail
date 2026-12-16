@@ -21,7 +21,7 @@ cd "$(dirname "$0")/.."
 # the kit are restyled slice by slice, and each slice takes its files off the list, which only
 # shrinks. check fails on a file listed that is gone or that the rule finds nothing in.
 
-readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit"
+readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts"
 readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 readonly KIT_ALLOWLIST="ci/kit-allowlist"
@@ -218,6 +218,7 @@ BEGIN {
   SAY["kit"] = "A SwiftUI view outside the kit (" CONTROLS ") is built from the kit's controls (clients/DESIGN.md, sail-plan/DESIGN-SYSTEM.md section 5): no SwiftUI Menu, Picker, .pickerStyle, .contextMenu, .popover, TextField, SecureField, TextEditor or Toggle; .buttonStyle only with a kit style (SailButtonStyle, TileStyle); a colour only from a token (Color(look." ELLIPSIS ") and the kit's paints), never Color(red:/white:/hue:/.sRGB/nsColor:/a named asset) nor a system colour given to .foregroundColor, .foregroundStyle, .fill, .background, .tint, .stroke or .strokeBorder (.primary, .secondary, .red, .blue, .white, .black, .gray, .accentColor, Color.xxx, .tint itself); an SF Symbol only from the kit's Symbol enum (no Image(systemName: and no Label(" ELLIPSIS ", systemImage:)."
   KIT_TOOLS = "^clients/SailApp/Sources/(SailShots|SailGallery)/"
   SYSTEM_COLOURS = "primary|secondary|tertiary|quaternary|red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|white|black|gray|accentColor|tint"
+  SAY["shortcuts"] = "A keyboard shortcut is declared once, in the registry (clients/SailKit/Sources/SailDesign/Keys.swift, sail-plan/DESIGN-SYSTEM.md section 6a): outside it and the kit (" CONTROLS "), no key equivalent, keyboardShortcut, onKeyPress chord, menu or list key, Shortcut.said or tooltip key is typed as a literal; read Keys.chord(_:) and Keys.said(_:in:)."
   SAY["function-lines"] = "A function is at most 80 code lines (lines that are not blank and not only a comment): split it."
   SAY["parameters"] = "A func or subscript takes at most 6 parameters (an init takes its type's stored properties): pass a value that groups them."
   SAY["nesting"] = "A function's body nests at most 4 blocks deep: extract the inner ones."
@@ -252,6 +253,7 @@ function start(path) {
   scope_components = on["components"] && outside
   scope_lists = on["lists"] && outside
   scope_menus = on["menus"] && views
+  scope_shortcuts = on["shortcuts"] && views && index(path, CONTROLS) != 1 && path !~ KIT_TOOLS && path !~ /^clients\/SailApp\/Sources\/SailKitSheet\// && path != "clients/SailKit/Sources/SailAPI/Shortcut.swift"
   scope_kit = on["kit"] && outside && path ~ /^clients\/SailApp\/Sources\// && path !~ KIT_TOOLS
   scope_tooltips = on["tooltips"] && swift && sources
   scope_corners = on["corners"] && swift && sources && path !~ GLYPHS
@@ -261,7 +263,7 @@ function start(path) {
   scope_heights = on["sizes"] && swift && path ~ SCREENS
   scope_laid = on["spacing"] && swift && path ~ LAID
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
-  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes || scope_kit
+  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes || scope_kit || scope_shortcuts
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0; named = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
   tipping = 0; swiftui = 0
@@ -491,6 +493,22 @@ function subclasses(inherits, types, rule) {
 function makes(code, types, rule) {
   each(code, "(^|[^A-Za-z0-9_.])(AppKit[.])?(" types ")([.]init)?[ \t]*[(]", rule)
   each(code, "(^|[^A-Za-z0-9_.])(AppKit[.])?(" types ")[ \t]*=[ \t]*[.]init[ \t]*[(]", rule)
+}
+
+# A key typed as a literal outside the shortcut registry: a non-empty string given to a key equivalent, a key: or shortcut:
+# argument or a KeyEquivalent; a keyboardShortcut or Shortcut.said anywhere; a modifier mask set by hand; an onKeyPress on a
+# character; or a key's glyph (⌘ ⌥ ⇧ ⌃) inside a string, a tooltip's key.
+function shortcuts(code, raw,    before) {
+  if (code ~ /keyEquivalent[ \t]*=/ && code ~ /"[^"]+"/) finding("shortcuts", FNR, "keyEquivalent")
+  each(code, "keyEquivalentModifierMask[ \t]*=[ \t]*[.\[]", "shortcuts")
+  each(code, "(^|[^A-Za-z0-9_])(key|shortcut):[ \t]*\"[^\"]", "shortcuts")
+  each(code, "KeyEquivalent[ \t]*[(][ \t]*\"", "shortcuts")
+  each(code, "[.]keyboardShortcut[ \t]*[(]", "shortcuts")
+  each(code, "(^|[^A-Za-z0-9_])Shortcut[.]said[ \t]*[(]", "shortcuts")
+  each(code, "onKeyPress[ \t]*[(][ \t]*(\"|characters:)", "shortcuts")
+  before = raw
+  sub(/\/\/.*/, "", before)
+  if (code ~ /"[^"]+"/ && before ~ /"[^"]*(⌘|⌥|⇧|⌃)/) finding("shortcuts", FNR, "a key's glyph in a string")
 }
 
 function components(code, inherits) {
@@ -881,6 +899,7 @@ FNR == 1 {
   if (scope_heights) measured(code, HEIGHTS, "sizes", 1)
   if (scope_laid) laid(code)
   if (scope_sizes) structure(code)
+  if (scope_shortcuts) shortcuts(code, $0)
   if (scope_kit && code ~ /(^|[ \t])import[ \t]+SwiftUI([ \t;]|$)/) swiftui = 1
   if (scope_kit && swiftui) kit(code)
   if (scope_ellipsis) carry = calls(carry " " code)

@@ -164,13 +164,10 @@ import Testing
         case "terminals": shell.showTerminals(nil)
         case "account": shell.showAccount(nil)
         case "inbox": shell.showInbox(nil)
-        case "board":
-            let board = NSMenuItem()
-            board.tag = try #require(ChannelPart.allCases.firstIndex(of: .board))
-            shell.showChannelPart(board)
+        case "board": shell.showNextView(nil)
         case "sidebar": shell.toggleSidebar(nil)
-        case "previous": shell.showPreviousTerminal(nil)
-        case "next": shell.showNextTerminal(nil)
+        case "previous": shell.showPreviousView(nil)
+        case "next": shell.showNextView(nil)
         default: shell.flow.show(nil)
         }
         #expect(!shell.jumpField.isOpen && !shell.line.editing && !shell.terminals.keysElsewhere(), "\(move) left the jump field open")

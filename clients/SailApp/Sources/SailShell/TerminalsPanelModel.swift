@@ -151,6 +151,15 @@ package final class TerminalsPanelModel {
         defaults.set(Section.allCases.filter(folded.contains).map(\.rawValue), forKey: Self.foldedKey)
     }
 
+    /// Each row the keys walk by its words, which typing chooses by.
+    package var titles: [String: String] {
+        let cloudRows: [CloudRow] = if case let .listed(groups) = cloud { groups.flatMap(\.rows) } else { [] }
+        return Dictionary(rows.map { ($0.session, $0.title) } + cloudRows.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Escape in the list: the keys given back to the terminal shown.
+    @ObservationIgnored var onLeave: @MainActor () -> Void = {}
+
     /// The rows the arrow keys walk, in order: those of each section not folded.
     package var walked: [String] {
         let cloudRows: [String] = if case let .listed(groups) = cloud { groups.flatMap(\.rows).map(\.id) } else { [] }

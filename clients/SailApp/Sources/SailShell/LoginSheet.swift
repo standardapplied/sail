@@ -154,8 +154,8 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
         done.isHidden = naming == nil
         store.isEnabled = model.storable
         done.isEnabled = model.nameGiven
-        store.keyEquivalent = naming != nil ? "" : "\r"
-        done.keyEquivalent = naming == nil ? "" : "\r"
+        store.keyEquivalent = naming != nil ? "" : Keys.chord(.confirm).key
+        done.keyEquivalent = naming == nil ? "" : Keys.chord(.confirm).key
         store.setAccessibilityLabel(busy ? StoreLogin.storing : model.storeName)
         change?.isEnabled = !busy
         var trailing = width - SheetMeasure.footer

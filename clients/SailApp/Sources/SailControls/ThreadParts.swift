@@ -32,14 +32,13 @@ extension ThreadPart {
         }
     }
 
-    /// The key that opens or closes its drawer, View ▸ Show Terminal and Show Files: ⌥⌘T and ⌥⌘F; and how it is said.
-    package var keys: (key: String, modifiers: NSEvent.ModifierFlags, said: String)? {
-        let key: String
+    /// The registry's action that opens or closes its drawer, View ▸ Show Terminal and Show Files (``Keys``); none for the
+    /// conversation, which always shows.
+    package var key: KeyAction? {
         switch self {
-        case .conversation: return nil
-        case .terminal: key = "t"
-        case .files: key = "f"
+        case .conversation: nil
+        case .terminal: .terminal
+        case .files: .files
         }
-        return (key, [.option, .command], Shortcut.said(key, option: true, command: true) ?? "")
     }
 }

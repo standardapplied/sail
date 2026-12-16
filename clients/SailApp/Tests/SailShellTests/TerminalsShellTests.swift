@@ -48,6 +48,21 @@ import Testing
         return (on, item.state, item.toolTip)
     }
 
+    /// View ▸ Show `destination` as the menu validates it.
+    static func validated(_ shell: ShellApp, _ destination: Destination) -> (on: Bool, state: NSControl.StateValue, tip: String?) {
+        let item = NSMenuItem(title: "", action: #selector(ShellApp.showDestination(_:)), keyEquivalent: "")
+        item.representedObject = destination.rawValue
+        let on = shell.validateMenuItem(item)
+        return (on, item.state, item.toolTip)
+    }
+
+    /// File ▸ Close's title as the menu validates it: what ⌘W closes now.
+    static func closes(_ shell: ShellApp) -> String {
+        let item = NSMenuItem(title: "", action: #selector(ShellApp.closeTab(_:)), keyEquivalent: "")
+        _ = shell.validateMenuItem(item)
+        return item.title
+    }
+
     /// Signed out, the window can show Terminals again, which need no sign-in, and none of its other places; signed in, the
     /// Account always, the Inbox and a channel once the person is read and the channel is theirs, Terminals with none chosen only
     /// while there is no terminal, and a terminal while it is open.
@@ -103,29 +118,30 @@ import Testing
         checking.land()
         try #require(checking.waiting, "the launch's check is not out")
         for shell in [signedOut, checking] {
-            for action in [#selector(ShellApp.newTerminal(_:)), #selector(ShellApp.showTerminals(_:)), #selector(ShellApp.chooseTerminal(_:))] {
+            for action in [#selector(ShellApp.newTerminal(_:)), #selector(ShellApp.chooseTerminal(_:))] {
                 #expect(Self.validated(shell, action).on, "\(shell.waiting ? "checking" : "signed out"), \(action) is off")
             }
-            #expect(!Self.validated(shell, #selector(ShellApp.closeTerminal(_:))).on && !Self.validated(shell, #selector(ShellApp.showConfigure(_:))).on)
+            #expect(Self.validated(shell, .terminals).on)
+            #expect(Self.closes(shell) == "Close Window" && !Self.validated(shell, .configure).on)
         }
-        #expect(!Self.validated(signedOut, #selector(ShellApp.showInbox(_:))).on)
+        #expect(!Self.validated(signedOut, .inbox).on)
         let (shell, _, _) = try await Self.shell()
         #expect(Self.validated(shell, #selector(ShellApp.newTerminal(_:))).on && Self.validated(shell, #selector(ShellApp.chooseTerminal(_:))).on)
-        #expect(Self.validated(shell, #selector(ShellApp.showTerminals(_:))) == (true, .off, nil))
-        #expect(!Self.validated(shell, #selector(ShellApp.closeTerminal(_:))).on && !Self.validated(shell, #selector(ShellApp.toggleLatency(_:))).on)
-        #expect(Self.validated(shell, #selector(ShellApp.showConfigure(_:))) == (true, .off, nil))
+        #expect(Self.validated(shell, .terminals) == (true, .off, nil))
+        #expect(Self.closes(shell) == "Close Window" && !Self.validated(shell, #selector(ShellApp.toggleLatency(_:))).on)
+        #expect(Self.validated(shell, .configure) == (true, .off, nil))
         _ = try await Self.opened(shell)
-        #expect(Self.validated(shell, #selector(ShellApp.showTerminals(_:))) == (true, .on, nil))
-        #expect(Self.validated(shell, #selector(ShellApp.closeTerminal(_:))).on && Self.validated(shell, #selector(ShellApp.toggleLatency(_:))).on)
-        #expect(!Self.validated(shell, #selector(ShellApp.showNextTerminal(_:))).on && !Self.validated(shell, #selector(ShellApp.showPreviousTerminal(_:))).on)
+        #expect(Self.validated(shell, .terminals) == (true, .on, nil))
+        #expect(Self.closes(shell) == "Close Terminal" && Self.validated(shell, #selector(ShellApp.toggleLatency(_:))).on)
+        #expect(!Self.validated(shell, #selector(ShellApp.showNextView(_:))).on && !Self.validated(shell, #selector(ShellApp.showPreviousView(_:))).on)
         _ = try await Self.opened(shell)
-        #expect(Self.validated(shell, #selector(ShellApp.showNextTerminal(_:))).on && Self.validated(shell, #selector(ShellApp.showPreviousTerminal(_:))).on)
+        #expect(Self.validated(shell, #selector(ShellApp.showNextView(_:))).on && Self.validated(shell, #selector(ShellApp.showPreviousView(_:))).on)
         shell.show(.inbox)
-        #expect(Self.validated(shell, #selector(ShellApp.showTerminals(_:))) == (true, .off, nil) && !Self.validated(shell, #selector(ShellApp.closeTerminal(_:))).on)
+        #expect(Self.validated(shell, .terminals) == (true, .off, nil) && Self.closes(shell) == "Close Window")
         let noChannel = try ChannelsViewTests.shell().0
         noChannel.shown = { _ in true }
         noChannel.flow.show(AccountPaneTests.someone)
-        #expect(Self.validated(noChannel, #selector(ShellApp.showConfigure(_:))) == (false, .off, nil))
+        #expect(Self.validated(noChannel, .configure) == (false, .off, nil))
     }
 
     /// The Window menu lists the terminals after its own items: a separator, then each by its title on ⌘1 onward, the one chosen
@@ -134,13 +150,33 @@ import Testing
         let (shell, _, _) = try await Self.shell()
         let first = try await Self.opened(shell), second = try await Self.opened(shell)
         let window = try #require(shell.menu().items.last?.submenu)
-        let listed = Array(window.items.drop { $0.action != #selector(ShellApp.showNextTerminal(_:)) }.dropFirst())
+        let listed = Array(window.items.drop { $0.action != #selector(ShellApp.showNextView(_:)) }.dropFirst())
         #expect(listed.map(\.title) == ["", LocalWords.home, "\(LocalWords.home) 2", "\(LocalWords.home) 2"] && listed.first?.isSeparatorItem == true)
-        #expect(listed.map(\.keyEquivalent) == ["", "1", "2", "9"] && listed.map(\.isHidden) == [false, false, false, true])
+        #expect(listed.map(\.keyEquivalent) == ["", "1", "2", "9"], "keyed as the registry declares them")
+        #expect(listed.map(\.isHidden) == [false, false, false, true])
         #expect(listed.map(\.state) == [.off, .off, .on, .off] && listed.dropFirst().map { $0.representedObject as? String } == [first, second, second])
         shell.show(.inbox)
         shell.chooseTerminal(listed[1])
         #expect(shell.channels.terminalsChosen && shell.terminals.model.chosen == first && shell.currentPlace == .terminals(first))
+    }
+
+    /// ⌘1 to ⌘9 pick terminals only while Terminals shows (DESIGN-SYSTEM.md section 6a): there the listed item holds its key and
+    /// the place's sibling views are its terminals; in the Inbox it lets the key go, and ⇧⌘] steps the Inbox's tabs instead.
+    @Test func theTerminalsKeysFireOnlyInTerminals() async throws {
+        let (shell, _, _) = try await Self.shell()
+        _ = try await Self.opened(shell)
+        _ = try await Self.opened(shell)
+        let window = try #require(shell.menu().items.last?.submenu)
+        let first = try #require(window.items.first { SystemMenu.action(of: $0) == .pickTerminal(1) })
+        #expect(shell.keyContexts.isSuperset(of: [.everywhere, .terminals, .siblings]) && shell.siblings == .terminals)
+        _ = shell.validateMenuItem(first)
+        #expect(first.keyEquivalent == "1")
+        shell.show(.inbox)
+        _ = shell.validateMenuItem(first)
+        #expect(first.keyEquivalent.isEmpty && !shell.keyContexts.contains(.terminals) && shell.siblings == .inbox)
+        let tab = shell.channels.inboxPanel.tab
+        shell.showNextView(nil)
+        #expect(shell.channels.inboxPanel.tab == ShellApp.stepped(tab, by: 1) && shell.channels.inboxPanel.tab != tab)
     }
 
     /// The channel shown is kept as the last one open, for this person on this control plane; the Inbox and Terminals shown after it

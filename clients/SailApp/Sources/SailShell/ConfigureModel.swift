@@ -45,6 +45,13 @@ package enum ConfigurePage: String, CaseIterable, Sendable {
 package final class ConfigureModel {
     /// The pages listed, in the side panel's order.
     package let pages = ConfigurePage.allCases
+    /// Each page by its title, which typing chooses by.
+    package var titles: [String: String] {
+        Dictionary(uniqueKeysWithValues: pages.map { ($0.rawValue, $0.title) })
+    }
+
+    /// Escape in the list: the keys given to the page shown.
+    @ObservationIgnored var onLeave: @MainActor () -> Void = {}
     /// The page chosen, which the main surface shows.
     package private(set) var chosen: ConfigurePage
     /// How many times the list was given the keys: each time its list takes them.

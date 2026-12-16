@@ -22,7 +22,7 @@ import Testing
     @Test func theOwnersFilesAndTerminalAreOffered() {
         let actions = Self.actions()
         #expect(actions.controls.map(\.part) == [.files, .terminal] && actions.controls.allSatisfy { !$0.held && $0.why == nil })
-        #expect(ThreadPart.terminal.keys != nil && ThreadPart.files.keys != nil && ThreadPart.conversation.keys == nil)
+        #expect(ThreadPart.terminal.key == .terminal && ThreadPart.files.key == .files && ThreadPart.conversation.key == nil)
         actions.drawers = []
         #expect(actions.controls.isEmpty)
     }

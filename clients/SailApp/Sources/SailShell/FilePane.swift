@@ -886,7 +886,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// The one line: what a save said, ⌘S named in it only while the keys are in the pane
     /// (``KeyHolder``), the one place its Save reaches; else the file's note.
     private func sayNote() {
-        let words: String? = said.map { $0.saveAgain && KeyHolder.isIn(self) ? "\($0.words) ⌘S to save again." : $0.words } ?? {
+        let words: String? = said.map { $0.saveAgain && KeyHolder.isIn(self) ? "\($0.words) \(Keys.chord(.save).said) to save again." : $0.words } ?? {
             switch file.note {
             case .none: nil
             case .changed: "Changed on the workspace while you typed."

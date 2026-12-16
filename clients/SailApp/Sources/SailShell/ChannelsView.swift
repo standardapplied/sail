@@ -323,6 +323,10 @@ public final class ChannelsView: NSView {
         channelsPanel.onNewThread = { [weak self] in self?.newThread() }
         channelsPanel.onNewThreadIn = { [weak self] id in self?.newThread(in: id) }
         channelsPanel.onNewChannel = { [weak self] in self?.askNewChannel() }
+        channelsPanel.onLeave = { [weak self] in self?.leaveToMain() }
+        inboxPanel.onLeave = { [weak self] in self?.leaveToMain() }
+        terminalsPanel.onLeave = { [weak self] in self?.leaveToMain() }
+        configure.onLeave = { [weak self] in self?.leaveToMain() }
         channelsPanel.onAddPeople = { [weak self] id in self?.addPeople(to: id) }
         channelsPanel.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
         terminals.onChange = { [weak self] in
@@ -862,6 +866,13 @@ public final class ChannelsView: NSView {
         if configureChosen { return configure.takeKeys() }
         if !inboxChosen || inboxThreadShows, part == .threads, pane.focusComposer() { return }
         window?.makeFirstResponder(nil)
+    }
+
+    /// Escape in a side panel's list (DESIGN-SYSTEM.md section 6a, principle 3): the keys given to the main surface, Configure's
+    /// page where it shows, else as ``giveKeys()`` gives them.
+    func leaveToMain() {
+        if configureChosen { return _ = window?.makeFirstResponder(configurePane) }
+        giveKeys()
     }
 
     /// The view `part` chosen as a click on the header's tab chooses it: whether it shows now.

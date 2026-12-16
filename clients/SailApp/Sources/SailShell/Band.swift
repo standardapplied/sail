@@ -62,7 +62,7 @@ package struct SidebarToggle: View {
 
     package var body: some View {
         let command = shell.sidebarCommand
-        Kit.IconButton(.symbol(.sidebar), tip: command.hides ? ShellWords.hideSidePanel : ShellWords.showSidePanel, shortcut: ShellApp.sidebarKey, on: shell.showsSidePanel, offBecause: command.reason) {
+        Kit.IconButton(.symbol(.sidebar), tip: command.hides ? ShellWords.hideSidePanel : ShellWords.showSidePanel, shortcut: Keys.said(.sidebar), on: shell.showsSidePanel, offBecause: command.reason) {
             actions.sidebar()
         }
             .accessibilityIdentifier(ShellIDs.sidebar)
@@ -85,9 +85,9 @@ package struct BandPlaces: View {
 
     package var body: some View {
         HStack(spacing: BandMeasure.arrowGap) {
-            Kit.IconButton(.symbol(.chevronBack), tip: ShellWords.back, shortcut: ShellApp.backKey, offBecause: shell.canGoBack ? nil : ShellWords.nowhereBack) { actions.back() }
+            Kit.IconButton(.symbol(.chevronBack), tip: ShellWords.back, shortcut: Keys.said(.back), offBecause: shell.canGoBack ? nil : ShellWords.nowhereBack) { actions.back() }
                 .accessibilityIdentifier(ShellIDs.back)
-            Kit.IconButton(.symbol(.chevronTrailing), tip: ShellWords.forward, shortcut: ShellApp.forwardKey, offBecause: shell.canGoForward ? nil : ShellWords.nowhereForward) {
+            Kit.IconButton(.symbol(.chevronTrailing), tip: ShellWords.forward, shortcut: Keys.said(.forward), offBecause: shell.canGoForward ? nil : ShellWords.nowhereForward) {
                 actions.forward()
             }
             .accessibilityIdentifier(ShellIDs.forward)

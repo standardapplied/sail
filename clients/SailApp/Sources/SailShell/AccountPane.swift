@@ -450,7 +450,7 @@ public final class AccountPane: NSView {
 
     /// Remove in a row's ⋯ and on ⌘⌫: off while that row's removal is under way.
     private func removal(of id: String, asking ask: @escaping @MainActor () -> Void) -> SailList.Action {
-        SailList.Action("Remove", key: "\u{8}", modifiers: .command, onRow: false, destructive: true, enabled: { [weak self] in self?.removing.contains(id) == false }, run: ask)
+        SailList.Action("Remove", key: Keys.chord(.delete).listKey, modifiers: Keys.chord(.delete).flags, onRow: false, destructive: true, enabled: { [weak self] in self?.removing.contains(id) == false }, run: ask)
     }
 
     /// The lists' rows made again for the column's width, which their words wrap to.

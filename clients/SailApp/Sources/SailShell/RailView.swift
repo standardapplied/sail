@@ -91,7 +91,7 @@ private struct DestinationButton: View {
     let choose: () -> Void
 
     var body: some View {
-        Kit.IconButton(destination.icon, tip: destination.title, size: .rail, on: chosen, action: choose)
+        Kit.IconButton(destination.icon, tip: destination.title, shortcut: Keys.said(destination.key), size: .rail, on: chosen, action: choose)
             .kitBadge(count)
             .accessibilityValue(count > 0 ? ShellWords.open(count) : "")
             .accessibilityIdentifier(ShellIDs.destination(destination))
@@ -136,7 +136,7 @@ private struct AccountMenu: View {
 
     /// The menu's rows: the items that stay, a separator, then those that leave.
     static func items(_ content: UserMenuContent) -> [MenuItem] {
-        let row = { (item: UserMenuContent.Item) in MenuItem.row(MenuChoice(item.rawValue, item.rawValue, shortcut: item.key.map { "⌘\($0)" })) }
+        let row = { (item: UserMenuContent.Item) in MenuItem.row(MenuChoice(item.rawValue, item.rawValue, shortcut: item == .account ? Keys.said(.account) : nil)) }
         let leaving = content.items.filter(\.leaves).map(row)
         return content.items.filter { !$0.leaves }.map(row) + (leaving.isEmpty ? [] : [.separator] + leaving)
     }

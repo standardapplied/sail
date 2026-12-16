@@ -223,7 +223,7 @@ private struct ThreadControls: View {
     var body: some View {
         ForEach(actions.controls) { control in
             Kit.IconButton(
-                control.part.icon ?? .symbol(.more), tip: control.held ? PlaceWords.hide(control.part) : PlaceWords.show(control.part), shortcut: control.part.keys?.said,
+                control.part.icon ?? .symbol(.more), tip: control.held ? PlaceWords.hide(control.part) : PlaceWords.show(control.part), shortcut: control.part.key.flatMap { Keys.said($0, in: [.thread]) },
                 on: control.held, offBecause: control.why
             ) { actions.onOpen(control.part) }
                 .accessibilityIdentifier(HeaderIDs.drawer(control.part))
@@ -494,7 +494,7 @@ private struct TerminalsHeaderView: View {
             }
         } trail: {
             if let shown = model.files {
-                Kit.IconButton(.symbol(.folder), tip: shown ? PlaceWords.hide(.files) : PlaceWords.show(.files), shortcut: ThreadPart.files.keys?.said, on: shown) { act(.files) }
+                Kit.IconButton(.symbol(.folder), tip: shown ? PlaceWords.hide(.files) : PlaceWords.show(.files), shortcut: Keys.said(.files, in: [.terminals]), on: shown) { act(.files) }
                     .accessibilityIdentifier(HeaderIDs.terminalFiles)
                 Kit.Button(TerminalsWords.openThread, kind: .quiet, size: .small) { act(.openThread) }
                     .accessibilityIdentifier(HeaderIDs.openThread)
