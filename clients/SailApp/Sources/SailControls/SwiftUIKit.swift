@@ -145,3 +145,27 @@ package struct TypeAhead: Equatable {
         return order.first { titles[$0]?.range(of: typed, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil }
     }
 }
+
+public extension View {
+    /// `chord` of the shortcut registry pressed while this holds the keys: `perform` says whether it took it (DESIGN-SYSTEM.md
+    /// section 6a: a handler reads its key from the registry).
+    func onKey(_ chord: KeyChord, perform: @escaping @MainActor () -> Bool) -> some View {
+        let key = Character(chord.listKey)
+        return onKeyPress(keys: [KeyEquivalent(key), KeyEquivalent(Character(String(key).uppercased()))], phases: .down) { press in
+            guard press.modifiers.intersection([.command, .option, .control, .shift]) == chord.eventModifiers else { return .ignored }
+            return perform() ? .handled : .ignored
+        }
+    }
+}
+
+extension KeyChord {
+    /// Its modifiers as SwiftUI's key press says them.
+    var eventModifiers: EventModifiers {
+        var modifiers: EventModifiers = []
+        if command { modifiers.insert(.command) }
+        if option { modifiers.insert(.option) }
+        if shift { modifiers.insert(.shift) }
+        if control { modifiers.insert(.control) }
+        return modifiers
+    }
+}

@@ -51,6 +51,14 @@ package final class ChannelsPanelModel {
             /// Asks again the read of the person.
             case tryAgain
             case signInAgain
+            /// Sends again the person's write to the channel that is not known to have been taken.
+            case writeAgain(String)
+            /// Lets go of the person's write to the channel that failed.
+            case letGo(String)
+            /// Sends again the person's mark of the thread that is not known to have been taken.
+            case markAgain(String)
+            /// Lets go of the person's mark of the thread that failed.
+            case letGoMark(String)
         }
 
         package let id: String
@@ -59,25 +67,40 @@ package final class ChannelsPanelModel {
         package let press: Press?
         /// What pressing it is called, where its words are not.
         package let action: String?
+        /// The row level it stands at where it is not a channel's threads' (a channel's or a thread's own note).
+        package let level: Int?
 
-        init(_ id: String, _ words: String, failed: Bool = false, press: Press? = nil, action: String? = nil) {
+        init(_ id: String, _ words: String, failed: Bool = false, press: Press? = nil, action: String? = nil, level: Int? = nil) {
             self.id = id
             self.words = words
             self.failed = failed
             self.press = press
             self.action = action
+            self.level = level
         }
     }
 
-    /// What a channel's ⋯ menu offers (DESIGN-SYSTEM.md section 6, Home), each wired to what the app does today; the rest of the
-    /// approved menu (rename, mark all read, notifications, pin, archive, leave) waits for the server.
+    /// What a channel's ⋯ menu offers (DESIGN-SYSTEM.md section 6, Home; the gallery's S3.5), each a write the server takes (I20) or
+    /// what the app does: New thread, Rename, Mark all read, Notifications ▸ (all messages, needs you only, nothing); under Channel
+    /// settings Add people, Environment, Pin to top, Archive channel (an admin's); Leave channel.
     package enum ChannelItem: String, CaseIterable, Sendable {
-        case newThread, fold, addPeople, environment
+        case newThread, rename, readAll, notifications, notifyAll, notifyNeedsYou, notifyNone, addPeople, environment, pin, archive, leave
+
+        /// The level a Notifications row sets.
+        var level: Channel.Notifications? {
+            switch self {
+            case .notifyAll: .all
+            case .notifyNeedsYou: .needsYou
+            case .notifyNone: Channel.Notifications.none
+            default: nil
+            }
+        }
     }
 
-    /// What a thread row's ⋯ menu offers: a thread not started may be asked for again or let go.
+    /// What a thread row's ⋯ menu offers: a thread not started may be asked for again or let go; one the server holds marked done
+    /// for the person, or open again.
     package enum ThreadItem: String, Sendable {
-        case askAgain, discard
+        case askAgain, discard, markDone, reopen
     }
 
     /// The threads a channel shows open at first, and how many more Show more shows.
@@ -123,13 +146,30 @@ package final class ChannelsPanelModel {
     @ObservationIgnored var onAddPeople: @MainActor (String) -> Void = { _ in }
     /// Channel `id`'s Environment, from its row's menu.
     @ObservationIgnored var onEnvironment: @MainActor (String) -> Void = { _ in }
+    /// A write to a channel the person asked for: its kind and the channel's id.
+    @ObservationIgnored var onWrite: @MainActor (ChannelWrite.Kind, String) -> Void = { _, _ in }
+    /// Archive channel chosen: what the app asks first, for the channel's id.
+    @ObservationIgnored var onArchive: @MainActor (String) -> Void = { _ in }
+    /// A thread marked done for the person, or open again.
+    @ObservationIgnored var onMark: @MainActor (String, Bool) -> Void = { _, _ in }
+
+    /// Whether the person is an admin, who may archive a channel.
+    package var admin = false
+    /// The channel whose name is being edited in its row (F2, Rename).
+    package private(set) var renaming: String?
+
+    /// The channel the keys stand on, where they stand on a channel's row.
+    package var keyedChannel: String? {
+        guard let keyed else { return nil }
+        return entries.contains { if case let .channel(channel) = $0 { channel.id == keyed } else { false } } ? keyed : nil
+    }
 
     @ObservationIgnored private let defaults: UserDefaults?
     /// Which channels the person opened (true) or closed (false); one not here shows open while it is chosen.
     @ObservationIgnored private var kept: [String: Bool]
     /// How many threads each channel shows, once the person asked for more.
     @ObservationIgnored private var shown: [String: Int] = [:]
-    @ObservationIgnored private var entries: [SidebarEntry] = []
+    private var entries: [SidebarEntry] = []
     @ObservationIgnored private var threads: [String: ChannelThreads] = [:]
     @ObservationIgnored private var notice: Note?
 
@@ -272,17 +312,38 @@ package final class ChannelsPanelModel {
         }
     }
 
-    /// Channel `id`'s ⋯ menu: New thread, Show or Hide threads, Add people, Environment; New thread and Add people off, saying why,
-    /// while the store does not ask the server.
+    /// Channel `id`'s ⋯ menu: New thread, Rename (F2), Mark all read (⇧⌘A), Notifications ▸ with the level in force checked; under
+    /// Channel settings, Add people, Environment, Pin to top or Unpin, Archive channel for an admin alone (no one else ever may, so
+    /// it is not offered); Leave channel in the danger's ink. The writes, New thread and Add people are off, saying why, while the
+    /// store does not ask the server, and a write while one of the channel's is on its way. A key is named only where it fires:
+    /// while the list holds the keys.
     package func menu(_ id: String) -> [MenuItem] {
-        let off = rowActionOff
-        let open = opened.contains(id)
+        let channel = sidebarChannel(id)
+        let off = rowActionOff, writeOff = off ?? (channel?.outcome == .underWay ? PanelWords.writing : nil)
+        let level = channel?.notifications ?? .all
+        func row(_ item: ChannelItem, _ title: String, _ icon: Symbol?, key: KeyAction? = nil, off: String? = nil, checked: Bool = false, danger: Bool = false) -> MenuItem {
+            .row(MenuChoice(
+                item.rawValue, title, icon: icon.map { .symbol($0) }, shortcut: key.flatMap { Keys.said($0, in: [.list]) }, checked: checked, offBecause: off,
+                destructive: danger
+            ))
+        }
+        let levels: [MenuItem] = [(ChannelItem.notifyAll, PanelWords.allMessages), (.notifyNeedsYou, PanelWords.needsYouOnly), (.notifyNone, PanelWords.nothing)]
+            .map { item, title in row(item, title, nil, off: writeOff, checked: item.level == level) }
+        var notifications = MenuChoice(ChannelItem.notifications.rawValue, PanelWords.notifications, icon: .symbol(.bell))
+        notifications.submenu = levels
         return [
-            .row(MenuChoice(ChannelItem.newThread.rawValue, ChannelWords.newThread, icon: .symbol(.compose), offBecause: off)),
-            .row(MenuChoice(ChannelItem.fold.rawValue, open ? PanelWords.hideThreads : PanelWords.showThreads, icon: .symbol(open ? .chevronDown : .chevronTrailing))),
+            row(.newThread, ChannelWords.newThread, .compose, off: off),
+            row(.rename, PanelWords.rename, .pencil, key: .rename, off: writeOff),
+            row(.readAll, PanelWords.markAllRead, .check, key: .markAllRead, off: writeOff),
+            .row(notifications),
             .separator,
-            .row(MenuChoice(ChannelItem.addPeople.rawValue, ChannelWords.addPeople, icon: .symbol(.addPerson), offBecause: off)),
-            .row(MenuChoice(ChannelItem.environment.rawValue, ChannelPart.environment.said, icon: .symbol(.configure))),
+            .head(PanelWords.channelSettings),
+            row(.addPeople, ChannelWords.addPeople, .addPerson, off: off),
+            row(.environment, ChannelPart.environment.said, .configure),
+            row(.pin, channel?.pinned == true ? PanelWords.unpin : PanelWords.pin, .pin, off: writeOff),
+        ] + (admin ? [row(.archive, PanelWords.archive, .archive, off: writeOff)] : []) + [
+            .separator,
+            row(.leave, PanelWords.leave, .leave, off: writeOff, danger: true),
         ]
     }
 
@@ -291,19 +352,54 @@ package final class ChannelsPanelModel {
         createsChannels ? nil : PanelWords.notReached
     }
 
+    /// The channel `id` as the store lists it.
+    private func sidebarChannel(_ id: String) -> SidebarChannel? {
+        entries.lazy.compactMap { if case let .channel(channel) = $0, channel.id == id { channel } else { nil } }.first
+    }
+
     /// An item of channel `id`'s ⋯ menu chosen.
     package func act(_ item: ChannelItem, on id: String) {
+        if let level = item.level { return onWrite(.notify(level), id) }
         switch item {
         case .newThread: onNewThreadIn(id)
-        case .fold: setOpen(id, !opened.contains(id))
+        case .rename: beginRename(id)
+        case .readAll: onWrite(.readAll, id)
         case .addPeople: onAddPeople(id)
         case .environment: onEnvironment(id)
+        case .pin: onWrite(.pin(sidebarChannel(id)?.pinned != true), id)
+        case .archive: if admin { onArchive(id) }
+        case .leave: onWrite(.leave, id)
+        case .notifications, .notifyAll, .notifyNeedsYou, .notifyNone: break
         }
     }
 
-    /// A thread row's ⋯ menu: Ask again or Discard for a thread not started; nothing for one the server holds.
+    /// Channel `id`'s name edited in its row (F2, Rename), where the store asks the server and the channel is listed.
+    package func beginRename(_ id: String) {
+        guard rowActionOff == nil, let channel = sidebarChannel(id), channel.outcome != .underWay else { return }
+        renaming = id
+    }
+
+    /// The edit of channel `id`'s name ended: `name` asked for, trimmed, where it is a channel's name and not the one it holds;
+    /// nil, or a name that is no channel's, kept as it was.
+    package func endRename(_ id: String, _ name: String?) {
+        guard renaming == id else { return }
+        renaming = nil
+        guard let name, let channel = sidebarChannel(id) else { return }
+        let kept = ChannelName.kept(name)
+        guard !kept.isEmpty, ChannelName.broken(kept) == nil, kept != channel.name else { return }
+        onWrite(.rename(kept), id)
+    }
+
+    /// A thread row's ⋯ menu: Ask again or Discard for a thread not started; Mark done, or Reopen once done, for one the server
+    /// holds, off while a mark of it is on its way.
     package static func menu(_ facts: ThreadRowFacts) -> [MenuItem] {
-        guard let offer = facts.offer, case .starting = facts.key else { return [] }
+        guard case .starting = facts.key else {
+            let off = facts.marking == .underWay ? PanelWords.writing : nil
+            return [facts.done
+                ? .row(MenuChoice(ThreadItem.reopen.rawValue, PanelWords.reopen, icon: .symbol(.inbox), offBecause: off))
+                : .row(MenuChoice(ThreadItem.markDone.rawValue, PanelWords.markDone, icon: .symbol(.archive), offBecause: off))]
+        }
+        guard let offer = facts.offer else { return [] }
         return offer == .askAgain
             ? [.row(MenuChoice(ThreadItem.askAgain.rawValue, ThreadWords.askAgain))]
             : [.row(MenuChoice(ThreadItem.discard.rawValue, ThreadWords.discard, destructive: true))]
@@ -311,6 +407,10 @@ package final class ChannelsPanelModel {
 
     /// An item of a thread row's ⋯ menu chosen.
     package func act(_ item: ThreadItem, on facts: ThreadRowFacts) {
+        if case let .thread(id) = facts.key {
+            guard item == .markDone || item == .reopen, facts.marking != .underWay else { return }
+            return onMark(id, item == .markDone)
+        }
         guard let offer = facts.offer, case let .starting(sent) = facts.key, offer == (item == .askAgain ? .askAgain : .discard) else { return }
         onOffer(sent, offer)
     }
@@ -354,13 +454,32 @@ package final class ChannelsPanelModel {
 
     package static let noticeID = "panel.notice"
 
+    /// The id of the note under channel `id` that says how the person's write to it failed.
+    package static func writeID(_ id: String) -> String {
+        "panel.write.\(id)"
+    }
+
+    /// The id of the note under thread `id`'s row that says how the person's mark of it failed.
+    package static func markID(_ id: String) -> String {
+        "panel.mark.\(id)"
+    }
+
+    /// The note that says how a write failed, as other rows say it (``CommandOutcome``): refused, in the server's words with
+    /// Discard; not known, with Ask again; none while it is on its way or once it was taken.
+    static func outcomeNote(_ outcome: CommandOutcome?, id: String, level: Int, again: Note.Press, letGo: Note.Press) -> [Line] {
+        switch outcome {
+        case let .refused(words)?: [.note(Note(id, words, failed: true, press: letGo, action: ThreadWords.discard, level: level))]
+        case let .unconfirmed(words)?: [.note(Note(id, words, failed: false, press: again, action: ThreadWords.askAgain, level: level))]
+        default: []
+        }
+    }
+
     private func relay() {
         lines = (notice.map { [.note($0)] } ?? []) + entries.flatMap(lines(of:))
-        let folded = Set(lines.compactMap { line -> String? in if case let .channel(id, _, false) = line { id } else { nil } })
-        let flagged = folded.filter { id in
-            guard case let .rows(rows, _, _)? = threads[id] else { return false }
-            return rows.contains { $0.rank == 0 }
-        }
+        let flagged = Set(entries.compactMap { entry -> String? in
+            guard case let .channel(channel) = entry, channel.needsYou, !isOpen(channel.id) else { return nil }
+            return channel.id
+        })
         if flagged != needing { needing = flagged }
     }
 
@@ -369,9 +488,10 @@ package final class ChannelsPanelModel {
         case let .creating(clientID, name, unconfirmed):
             return [.channel(clientID.rawValue, ChannelRow(name: name, pending: true, unconfirmed: unconfirmed), open: false)]
         case let .channel(channel):
-            let row = ChannelRow(name: channel.name, unread: channel.unread, agentsPaused: channel.agentsPaused)
-            guard isOpen(channel.id) else { return [.channel(channel.id, row, open: false)] }
-            return [.channel(channel.id, row, open: true)] + (notice == nil ? nested(channel.id) : [])
+            let row = ChannelRow(name: channel.name, unread: channel.unread, agentsPaused: channel.agentsPaused, pending: channel.leaving)
+            let written = Self.outcomeNote(channel.outcome, id: Self.writeID(channel.id), level: 0, again: .writeAgain(channel.id), letGo: .letGo(channel.id))
+            guard isOpen(channel.id) else { return [.channel(channel.id, row, open: false)] + written }
+            return [.channel(channel.id, row, open: true)] + written + (notice == nil ? nested(channel.id) : [])
         }
     }
 
@@ -395,7 +515,10 @@ package final class ChannelsPanelModel {
             if rows.isEmpty, !more, failed == nil { return [note(PanelWords.noThreads, false, nil, nil)] }
             let ordered = Self.ordered(rows), urgent = rows.filter { $0.rank < 2 }.count
             let showing = max(count(id), urgent)
-            let shown = ordered.prefix(showing).map { Line.thread($0, channel: id) }
+            let shown = ordered.prefix(showing).flatMap { facts in
+                [Line.thread(facts, channel: id)]
+                    + Self.outcomeNote(facts.marking, id: Self.markID(facts.id), level: 1, again: .markAgain(facts.id), letGo: .letGoMark(facts.id))
+            }
             if failed != nil { return shown + [note(PanelWords.readFailed, true, .more(id), nil)] }
             let hidden = rows.count - shown.count
             guard hidden > 0 || more else { return shown }

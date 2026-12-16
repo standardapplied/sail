@@ -339,6 +339,17 @@ extension Endpoint where Response == ChannelThread {
         Self(.post, Route.thread(id), action: "read", body: try SailJSON.encode(ReadMark(seq: seq)))
     }
 
+    /// The thread marked done for the caller alone (a thread that is no task too): it stays done until reopened. Answers the
+    /// thread, `done` true.
+    public static func markDone(thread id: String) -> Self {
+        Self(.post, Route.thread(id), action: "done")
+    }
+
+    /// The thread the caller marked done open again. Answers the thread.
+    public static func reopen(thread id: String) -> Self {
+        Self(.post, Route.thread(id), action: "reopen")
+    }
+
     public static func addParticipant(_ id: String, thread threadID: String) throws(SailError) -> Self {
         Self(.post, Route.participants(thread: threadID), body: try SailJSON.encode(Addition(id: id)))
     }

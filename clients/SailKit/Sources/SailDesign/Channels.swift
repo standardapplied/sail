@@ -3,6 +3,13 @@ import SailAPI
 
 /// The words the channels' screens say, each once.
 public enum ChannelWords {
+    /// The sheet that asks before an admin archives a channel (I20).
+    public static func archiveTitle(_ name: String) -> String {
+        "Archive # \(name)?"
+    }
+
+    public static let archiveBody = "It leaves everyone’s channels, with its threads, and its name is free for a new channel. This cannot be undone here."
+
     /// A channel's row while anyone in it has paused its agents (`channel.agents_paused`).
     public static let agentsPaused = "Agents paused"
     /// The members button's tooltip.

@@ -42,6 +42,8 @@ private let stopped = "00000000-0000-7000-8000-000000000037"
 private let (ended, endedIn) = ("00000000-0000-7000-8000-000000000041", "00000000-0000-7000-8000-000000000042")
 /// The recorded thread whose computer runs the caller's terminal sessions, one of them titled.
 private let sessioned = "00000000-0000-7000-8000-000000000046"
+/// The channel and thread the channel menu's writes were recorded on (I20).
+private let (menued, menuThread) = ("00000000-0000-7000-8000-000000000059", "00000000-0000-7000-8000-000000000060")
 /// The recorded channels of an Environment: one set up, one not.
 private let (environed, unset) = ("00000000-0000-7000-8000-000000000038", "00000000-0000-7000-8000-000000000039")
 /// What the recorded request `name` sent under `key`: a note or a person the recording chose, which a call sends back as recorded.
@@ -90,6 +92,14 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-computer-holdings": { try wrote(try await $0.send(.computerHoldings(ended))) },
     "thread-computer-delete": { try wrote(try await $0.send(try .deleteComputer(ended, confirm: try sent("thread-computer-delete", "confirm")))) },
     "thread-terminal-ticket": { try wrote(try await $0.send(try .threadTerminalTicket(turned))) },
+    "channel-renamed": { try wrote(try await $0.send(try .renameChannel(menued, to: "platform"))) },
+    "channel-read-all": { try wrote(try await $0.send(try .readEveryThread(of: menued))) },
+    "channel-notifications": { try wrote(try await $0.send(try .notify(.needsYou, channel: menued))) },
+    "channel-pinned": { try wrote(try await $0.send(try .pin(true, channel: menued))) },
+    "channel-archived": { _ = try await $0.send(.archiveChannel(menued)); return Data() },
+    "channel-left": { _ = try await $0.send(.leaveChannel(menued)); return Data() },
+    "thread-done": { try wrote(try await $0.send(.markDone(thread: menuThread))) },
+    "thread-reopened": { try wrote(try await $0.send(.reopen(thread: menuThread))) },
     "thread-terminal-ticket-open": { try wrote(try await $0.send(try .threadTerminalTicket(sessioned, open: true))) },
     "thread-files-ticket": { try wrote(try await $0.send(.threadFilesTicket(turned))) },
     "thread-terminal-sessions": { try wrote(try await $0.send(.threadSessions(sessioned))) },
@@ -168,6 +178,7 @@ private func dropping(_ keys: [String], inEachOf list: String, from exchange: Ex
 
 private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) async throws -> Void)] = [
     "refusal-client-id-reused": (.conflict, { _ = try await $0.send(.postMessage("Different body.", thread: thread, clientID: ClientID(rawValue: "msg-2"), when: .now)) }),
+    "refusal-channel-rename-taken": (.conflict, { _ = try await $0.send(try .renameChannel(menued, to: "taken")) }),
     "refusal-not-found": (.notFound, { _ = try await $0.send(.members(channel: channel)) }),
     "refusal-thread-computer-not-owner": (.forbidden, { _ = try await $0.send(.threadComputer(turned)) }),
     "refusal-computer-start-not-owner": (.forbidden, { _ = try await $0.send(.startComputer(computing)) }),

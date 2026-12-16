@@ -100,6 +100,8 @@ struct Step: Decodable {
     var menuOffers: [String]?
     /// The row of this title of the kit menu that shows chosen, as a click on it chooses it.
     var menuChoose: String?
+    /// The menu shown's row of this title opens its submenu, as → on it does.
+    var menuSubmenu: String?
     /// Files beside the Cloud session Terminals shows, as its header's Files shows or hides them, within `seconds` (5 by default).
     var terminalsFiles: Bool?
     /// The window taken off screen or brought back as a person does it: "close" (its close button's action, which hides it),

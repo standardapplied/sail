@@ -81,7 +81,7 @@ public enum KeyAction: Hashable, Sendable {
     case bigger, biggerAlias, smaller, actualSize, latency
     case cut, copy, paste, selectAll
     case save, preview
-    case newFile, newFolder, rename, delete, download
+    case newFile, newFolder, rename, delete, download, markAllRead
     case stop, send, confirm
     /// Terminals' terminal at this place in its list, from 1; the ninth is the last.
     case pickTerminal(Int)
@@ -152,6 +152,7 @@ public enum Keys {
         bound(.newFile, "New File", KeyChord("n", option: true), .filesList),
         bound(.newFolder, "New Folder", KeyChord("N", shift: true), .filesList),
         bound(.rename, "Rename", KeyChord("\u{F705}", command: false), .list),
+        bound(.markAllRead, "Mark All Read", KeyChord("A", shift: true), .list),
         bound(.delete, "Delete", KeyChord("\u{8}"), .list),
         bound(.download, "Download", KeyChord("S", shift: true), .filesList),
         bound(.stop, "Stop", KeyChord("."), .composer),

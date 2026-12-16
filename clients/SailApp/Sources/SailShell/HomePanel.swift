@@ -55,12 +55,16 @@ private struct ChannelLines: View {
                 case let .thread(facts, _):
                     ThreadRowView(facts: facts, panel: panel)
                 case let .note(note):
-                    Kit.RowNote(note.words, level: note.id == ChannelsPanelModel.noticeID ? 0 : 1, failed: note.failed, action: note.action, identifier: note.id, press: note.press == nil ? nil : { panel.press(note) })
+                    Kit.RowNote(note.words, level: note.level ?? (note.id == ChannelsPanelModel.noticeID ? 0 : 1), failed: note.failed, action: note.action, identifier: note.id, press: note.press == nil ? nil : { panel.press(note) })
                 }
             }
         }
-        .listKeys(panel.walked, chosen: panel.keyed, asked: panel.keysAsked, titles: panel.titles, leave: panel.onLeave) { panel.choose($0) }
+        .listKeys(panel.walked, chosen: panel.keyed, asked: panel.keysAsked, titles: panel.titles, leave: panel.onLeave, editing: panel.renaming != nil) {
+            panel.choose($0)
+        }
         .foldKeys { panel.fold($0) }
+        .onKey(Keys.chord(.rename)) { panel.renaming == nil && panel.keyedChannel.map { panel.beginRename($0) } != nil }
+        .onKey(Keys.chord(.markAllRead)) { panel.renaming == nil && panel.keyedChannel.map { panel.act(.readAll, on: $0) } != nil }
     }
 }
 
@@ -76,7 +80,7 @@ private struct ChannelRowView: View {
     var body: some View {
         Kit.ListRow(
             row.name, glyph: .icon(.symbol(.hash)), accessory: accessory, actions: row.pending ? [] : actions, selected: panel.keyed == id, emphasised: row.unread, off: row.pending,
-            mark: row.status.map { ($0.glyph, $0.said) }, press: { panel.choose(id) }
+            rename: panel.renaming == id ? { panel.endRename(id, $0) } : nil, mark: row.status.map { ($0.glyph, $0.said) }, press: { panel.choose(id) }
         )
             .accessibilityLabel(row.said)
             .accessibilityValue(row.pending ? "" : open ? PanelWords.expanded : PanelWords.collapsed)
@@ -109,9 +113,9 @@ private struct ThreadRowView: View {
         let menu = ChannelsPanelModel.menu(facts)
         Kit.ListRow(
             facts.row.title, glyph: glyph, accessory: starting ? .word(facts.row.detail) : .none,
-            actions: menu.isEmpty ? [] : [.more(menu, tip: PanelWords.threadActions) { chosen in
+            actions: (starting ? [] : [done]) + (menu.isEmpty ? [] : [.more(menu, tip: PanelWords.threadActions) { chosen in
                 if let item = ChannelsPanelModel.ThreadItem(rawValue: chosen) { panel.act(item, on: facts) }
-            }],
+            }]),
             level: 1, selected: panel.keyed == facts.id, emphasised: facts.row.new || facts.rank == 0,
             press: { panel.choose(facts.id) }
         )
@@ -121,6 +125,15 @@ private struct ThreadRowView: View {
 
     private var glyph: Kit.RowGlyph {
         facts.row.status.map { .status($0.glyph, said: $0.said) } ?? .none
+    }
+
+    /// Mark done at its end on hover, or Reopen once done: its icon and tooltip change together (section 5, rule 4).
+    private var done: Kit.RowAction {
+        let item: ChannelsPanelModel.ThreadItem = facts.done ? .reopen : .markDone
+        return Kit.RowAction(
+            .symbol(facts.done ? .inbox : .archive), tip: facts.done ? PanelWords.reopen : PanelWords.markDone,
+            offBecause: facts.marking == .underWay ? PanelWords.writing : nil
+        ) { panel.act(item, on: facts) }
     }
 
     private var starting: Bool {

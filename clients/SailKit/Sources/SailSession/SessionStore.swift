@@ -211,6 +211,11 @@ public final class SessionStore {
     public internal(set) var inbox: Inbox?
     /// The person's writes to inbox items not answered yet, or not taken, by item: one an item at a time.
     public internal(set) var inboxWrites: [String: InboxWrite] = [:]
+    /// The person's writes to their channels (rename, read, notifications, pin, archive, leave) not answered yet, or not taken, by
+    /// channel: one a channel at a time.
+    public internal(set) var channelWrites: [String: ChannelWrite] = [:]
+    /// The person's marks of threads done or open again not answered yet, or not taken, by thread.
+    public internal(set) var threadDoneWrites: [String: ThreadDoneWrite] = [:]
     /// The channel's Environment a screen shows (``open(environment:)``).
     public internal(set) var environment: HeldEnvironment?
     /// The person's change of an Environment, until its screen lets it go: one at a time.
@@ -358,6 +363,7 @@ public final class SessionStore {
         moveOn()
         for task in tasks.values { task.cancel() }
         (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite, templateWrite) = (nil, [:], nil, [:], [:], nil, nil, nil)
+        (channelWrites, threadDoneWrites) = ([:], [:])
         (computerEnds, computerLook) = ([:], nil)
         set(.stopped)
     }

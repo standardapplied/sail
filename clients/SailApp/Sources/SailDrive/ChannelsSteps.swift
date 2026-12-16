@@ -219,7 +219,8 @@ extension Driver {
 
     /// The row titled `title` of the kit menu that shows chosen, once it shows; the menu then gone.
     func chooseInMenu(_ title: String, within seconds: Double, of trigger: String) async -> (Bool, String) {
-        guard await waitUntil(seconds, { MenuPresenter.shown?.isOpen == true }), let menu = MenuPresenter.shown else { return (false, "\(trigger) opened no menu") }
+        guard await waitUntil(seconds, { MenuPresenter.shown?.isOpen == true }), let shown = MenuPresenter.shown else { return (false, "\(trigger) opened no menu") }
+        let menu = shown.submenu ?? shown
         guard let row = menu.items.compactMap(\.choice).first(where: { $0.title == title }) else {
             return (false, "\(trigger)'s menu offers \(menu.items.compactMap(\.choice?.title)), not \(title)")
         }

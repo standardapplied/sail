@@ -271,6 +271,58 @@ extension Endpoint where Response == Channel {
     }
 }
 
+/// The body of a channel's rename (I20).
+struct ChannelRename: Encodable {
+    let name: String
+}
+
+/// The body of a channel's notifications for the caller (I20).
+struct ChannelNotifications: Encodable {
+    let level: String
+}
+
+/// The body of a channel pinned or not for the caller (I20).
+struct ChannelPin: Encodable {
+    let pinned: Bool
+}
+
+/// The empty body of a channel read whole (I20).
+struct EveryThread: Encodable {}
+
+extension Endpoint where Response == Channel {
+    /// The channel renamed `name` for everyone in it: `409` while another channel holds the name. Answers the caller's channel.
+    public static func renameChannel(_ id: String, to name: String) throws(SailError) -> Self {
+        Self(.patch, Route.channel(id), body: try SailJSON.encode(ChannelRename(name: name)))
+    }
+
+    /// Every thread of the channel the caller sees read up to now (Mark all read): answers the caller's channel, `unread` false.
+    public static func readEveryThread(of id: String) throws(SailError) -> Self {
+        Self(.post, Route.channel(id), action: "read", body: try SailJSON.encode(EveryThread()))
+    }
+
+    /// What of the channel notifies the caller: everything, what needs them, or nothing. Answers the caller's channel.
+    public static func notify(_ level: Channel.Notifications, channel id: String) throws(SailError) -> Self {
+        Self(.put, Route.channel(id) + ["notifications"], body: try SailJSON.encode(ChannelNotifications(level: level.rawValue)))
+    }
+
+    /// The channel pinned, or not, to the top of the caller's channels. Answers the caller's channel.
+    public static func pin(_ pinned: Bool, channel id: String) throws(SailError) -> Self {
+        Self(.put, Route.channel(id) + ["pin"], body: try SailJSON.encode(ChannelPin(pinned: pinned)))
+    }
+}
+
+extension Endpoint where Response == NoContent {
+    /// The channel archived, an admin's act: it leaves everyone's channels, its name free again.
+    public static func archiveChannel(_ id: String) -> Self {
+        Self(.post, Route.channel(id), action: "archive")
+    }
+
+    /// The caller leaves the channel; `409` while they are its last member.
+    public static func leaveChannel(_ id: String) -> Self {
+        Self(.post, Route.channel(id), action: "leave")
+    }
+}
+
 extension Endpoint where Response == MemberList {
     public static func members(channel id: String) -> Self {
         Self(.get, Route.members(channel: id))

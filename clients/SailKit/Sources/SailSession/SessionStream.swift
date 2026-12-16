@@ -264,21 +264,14 @@ extension SessionStore {
             if !joined.isEmpty { readEveryChannelAgain(joined: change.id) }
             read(threadsOf: channel, at: change.id)
             guard fresh(&meAt, change.id) else { return (channel.readUpTo == nil ? Changed() : .threads).union(joined) }
-            place(answeredAt[.me(channel.id)].map { change.id <= $0 } == true ? channel.marked(nil) : channel)
+            let behind = answeredAt[.me(channel.id)].map { change.id <= $0 } == true
+            place(behind ? channel.behind(me?.channels.first { $0.id == channel.id }) : channel)
             return (channel.readUpTo == nil ? Changed.me : .held).union(joined)
         case "channel.removed":
             let held = board
             if let id = change.channelID, board?.scope == .everyChannel, board?.at.map({ change.id > $0 }) ?? true { board?.remove(channel: id) }
             guard let id = change.channelID, fresh(&meAt, change.id) else { return board == held ? [] : .board }
-            me = me?.replacing(me?.channels.filter { $0.id != id } ?? [])
-            letGo(channel: id)
-            pending.removeAll { $0.into.channel == id }
-            recent = recent.filter { $0.value.thread.channelID != id }
-            if openChannel == id { openChannel = nil }
-            listed.remove(id)
-            if thread?.channelID == id { show(thread: nil) }
-            if board?.scope == .channel(id) { letGoBoard() }
-            if environment?.channel == id { letGoEnvironment() }
+            forget(channel: id)
             return Changed.held.union(.agents)
         case "thread.added", "thread.changed", "thread.read":
             place(try change.object(ChannelThread.self), at: change.id, adds: change.type == "thread.added")
@@ -322,6 +315,22 @@ extension SessionStore {
         if let floor = object.flatMap({ answeredAt[$0] }), answer ? cursor < floor : cursor <= floor { return false }
         if answer, let object { answeredAt[object] = cursor }
         return true
+    }
+
+    /// Channel `id` gone from the person's channels (removed, archived, or left), and all the store held of it.
+    func forget(channel id: String) {
+        let held = Set((threads[id] ?? []).map(\.id))
+        threadDoneWrites = threadDoneWrites.filter { !held.contains($0.key) }
+        me = me?.replacing(me?.channels.filter { $0.id != id } ?? [])
+        letGo(channel: id)
+        pending.removeAll { $0.into.channel == id }
+        recent = recent.filter { $0.value.thread.channelID != id }
+        if openChannel == id { openChannel = nil }
+        listed.remove(id)
+        channelWrites[id] = nil
+        if thread?.channelID == id { show(thread: nil) }
+        if board?.scope == .channel(id) { letGoBoard() }
+        if environment?.channel == id { letGoEnvironment() }
     }
 
     func place(_ channel: Channel) {

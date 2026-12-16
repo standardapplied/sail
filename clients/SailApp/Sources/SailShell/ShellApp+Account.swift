@@ -20,14 +20,16 @@ extension ShellApp {
     }
 
     /// The company where it is said: the rail's tile, its logo where the server names one, Home's title, the search line and
-    /// Configure's Company; whether the person is an admin, who names it; who is signed in and the Inbox's count.
+    /// Configure's Company; whether the person is an admin, who names it and archives a channel; who is signed in and the Inbox's
+    /// count, what needs the person (I19).
     func showTheCompany() {
         model.admin = (flow.standing.flatMap { try? $0.whoami.get() })?.capabilities.contains(.known(.admin)) == true
         model.company = companies.company
         logo.show(companies.server)
         model.logoSet = companies.server?.logo != nil
         model.signedIn = flow.standing != nil && !welcoming
-        model.inboxCount = channels.store?.me?.inboxOpen ?? 0
+        model.inboxCount = channels.store?.me?.inboxNeedsYou ?? 0
+        channels.channelsPanel.admin = model.admin
     }
 
     /// Sign In where a lapsed sign-in offers it (a thread's terminal, the channels): the passkey ceremony at once, as Account's

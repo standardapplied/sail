@@ -157,7 +157,7 @@ import Testing
         let quiet = { () -> Bool in
             let asked = desk.requests.withLock { $0.filter { !$0.hasPrefix("OPEN ") }.count }
             guard let store = shell.sessions, handled.times == asked else { return false }
-            return store.threads[agents] != nil && store.members[agents] != nil && store.thread?.id == turn && shell.model.inboxCount == store.me?.inboxOpen
+            return store.threads[agents] != nil && store.members[agents] != nil && store.thread?.id == turn && shell.model.inboxCount == store.me?.inboxNeedsYou ?? 0
         }
         try #require(await Support.until(10) { quiet() }, "a read the shell observes was never answered")
         shell.settle()

@@ -35,6 +35,14 @@ extension Driver {
             let says = await waitUntil(step.seconds ?? 5) { offered() == titles }
             return (says, "the menu offers \(offered()); \(titles) wanted")
         }
+        if let title = step.menuSubmenu {
+            guard await waitUntil(step.seconds ?? 5, { MenuPresenter.shown?.isOpen == true }), let menu = MenuPresenter.shown,
+                  let row = menu.items.compactMap(\.choice).first(where: { $0.title == title })
+            else { return (false, "the menu shown has no \(title)") }
+            menu.openSubmenu(of: row.id)
+            let open = await waitUntil(step.seconds ?? 5) { menu.submenu != nil }
+            return (open, "\(title)'s submenu \(open ? "opened" : "did not open"): \(menu.submenu?.items.compactMap(\.choice?.title) ?? [])")
+        }
         if let title = step.menuChoose {
             return await chooseInMenu(title, within: step.seconds ?? 5, of: "the menu shown")
         }

@@ -121,6 +121,17 @@ public final class MenuPresenter {
         }
     }
 
+    /// Row `id`'s submenu opened, as → opens it on that row.
+    package func openSubmenu(of id: String) {
+        guard let choice = items.compactMap(\.choice).first(where: { $0.id == id && $0.submenu != nil }) else { return }
+        openSubmenu(choice, byKeys: true)
+    }
+
+    /// The submenu open over it, where one is.
+    package var submenu: MenuPresenter? {
+        child?.isOpen == true ? child : nil
+    }
+
     private func openSubmenu(_ choice: MenuChoice, byKeys: Bool) {
         guard let items = choice.submenu, let window, let content = window.contentView, state.opened != choice.id else { return }
         child?.close()

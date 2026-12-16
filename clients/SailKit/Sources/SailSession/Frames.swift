@@ -117,6 +117,16 @@ extension Channel {
         )
     }
 
+    /// This channel as an event older than the person's own answer for it tells it: the person's mark (`unread`) and what only
+    /// they set of it (its notifications and pin) are the answer's, held, not the event's; what anyone sets (its name) is the event's.
+    func behind(_ held: Channel?) -> Channel {
+        guard let held else { return marked(nil) }
+        return Channel(
+            id: id, name: name, agentsPaused: agentsPaused, defaultAgent: defaultAgent, unread: nil, readUpTo: readUpTo, needsYou: needsYou,
+            notifications: held.notifications, pinned: held.pinned
+        )
+    }
+
     /// This channel keeping any caller-only fields (`unread`, `needsYou`, `notifications`, `pinned`) a shared event leaves out.
     func keeping(_ held: Channel?) -> Channel {
         Channel(

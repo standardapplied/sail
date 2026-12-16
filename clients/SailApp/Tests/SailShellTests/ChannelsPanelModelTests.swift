@@ -157,37 +157,90 @@ import Testing
         #expect(model.said(of: Self.app).count == 5, "nothing hidden, nothing more to read: no line")
     }
 
-    /// A channel's ⋯ offers New thread, Show or Hide threads, Add people and Environment, each telling what it does to that channel;
-    /// New thread and Add people are off with why while Sail does not reach the server.
+    /// A channel's ⋯ is the approved menu (the gallery's S3.5): New thread, Rename, Mark all read, Notifications ▸ with the level
+    /// in force checked; under Channel settings Add people, Environment, Pin to top or Unpin, Archive channel for an admin alone;
+    /// Leave channel in the danger's ink; each telling what it does to that channel, the writes as the store's kinds.
     @Test func aChannelsMenuActsOnItsChannel() throws {
         let (model, _) = Self.model()
         var told: [String] = []
         model.onNewThreadIn = { told.append("new \($0)") }
         model.onAddPeople = { told.append("add \($0)") }
         model.onEnvironment = { told.append("environment \($0)") }
+        model.onWrite = { kind, id in told.append("\(kind) \(id)") }
+        model.onArchive = { told.append("archive? \($0)") }
         model.offer(newThreadOff: nil, createsChannels: true)
-        model.show(Self.entries, chosen: Self.app, open: nil, threads: [Self.app: Self.rows(1), Self.web: Self.rows(1)])
+        let pinned = SidebarChannel(id: Self.web, name: "web", unread: false, agentsPaused: false, notifications: .needsYou, pinned: true)
+        model.show([Self.entries[0], .channel(pinned)], chosen: Self.app, open: nil, threads: [Self.app: Self.rows(1), Self.web: Self.rows(1)])
         let web = model.menu(Self.web).compactMap(\.choice)
-        #expect(web.map(\.id) == ChannelsPanelModel.ChannelItem.allCases.map(\.rawValue) && web[1].title == PanelWords.showThreads && web.allSatisfy(\.enabled))
-        #expect(model.menu(Self.app).compactMap(\.choice?.title)[1] == PanelWords.hideThreads)
+        #expect(web.map(\.id) == ["newThread", "rename", "readAll", "notifications", "addPeople", "environment", "pin", "leave"] && web.allSatisfy(\.enabled))
+        #expect(web[6].title == PanelWords.unpin && web[7].destructive && web[1].shortcut == "F2" && web[2].shortcut == "⇧⌘A")
+        #expect(web[3].submenu?.compactMap(\.choice).map(\.checked) == [false, true, false] && model.menu(Self.app).compactMap(\.choice)[6].title == PanelWords.pin)
         for item in ChannelsPanelModel.ChannelItem.allCases { model.act(item, on: Self.web) }
-        #expect(told == ["new \(Self.web)", "add \(Self.web)", "environment \(Self.web)"] && model.opened == [Self.app, Self.web])
+        #expect(told == [
+            "new \(Self.web)", "readAll \(Self.web)", "notify(SailAPI.Channel.Notifications.all) \(Self.web)", "notify(SailAPI.Channel.Notifications.needsYou) \(Self.web)",
+            "notify(SailAPI.Channel.Notifications.none) \(Self.web)", "add \(Self.web)", "environment \(Self.web)", "pin(false) \(Self.web)", "leave \(Self.web)",
+        ], "Archive does nothing for one who is no admin")
+        #expect(model.renaming == Self.web)
+        model.admin = true
+        #expect(model.menu(Self.web).compactMap(\.choice?.id).contains("archive"))
+        told = []
+        model.act(.archive, on: Self.web)
+        #expect(told == ["archive? \(Self.web)"], "an admin is asked first")
         model.offer(newThreadOff: PanelWords.notReached, createsChannels: false)
         let off = model.menu(Self.web).compactMap(\.choice)
-        #expect(off[0].offBecause == PanelWords.notReached && off[2].offBecause == PanelWords.notReached && off[1].enabled && off[3].enabled)
-        model.offer(newThreadOff: PanelWords.chooseAChannel, createsChannels: true)
-        #expect(model.menu(Self.web).compactMap(\.choice)[0].enabled && model.rowActionOff == nil, "New thread in a channel chooses that channel itself")
+        #expect(off.filter { $0.id != "environment" && $0.id != "notifications" }.allSatisfy { $0.offBecause == PanelWords.notReached } && off[5].enabled)
+    }
+
+    /// Rename edits the name in its row: a name kept as it was, empty or no channel's asks nothing; another, trimmed, is asked.
+    @Test func aRenameIsEditedInTheRowAndAskedOnlyForANewName() {
+        let (model, _) = Self.model()
+        var told: [ChannelWrite.Kind] = []
+        model.onWrite = { kind, _ in told.append(kind) }
+        model.offer(newThreadOff: nil, createsChannels: true)
+        model.show(Self.entries, chosen: Self.app, open: nil, threads: [:])
+        model.beginRename(Self.web)
+        #expect(model.renaming == Self.web)
+        model.endRename(Self.web, "web")
+        model.beginRename(Self.web)
+        model.endRename(Self.web, nil)
+        model.beginRename(Self.web)
+        model.endRename(Self.web, "  ")
+        model.beginRename(Self.web)
+        model.endRename(Self.web, " platform ")
+        #expect(told == [.rename("platform")] && model.renaming == nil)
+        model.offer(newThreadOff: nil, createsChannels: false)
+        model.beginRename(Self.web)
+        #expect(model.renaming == nil, "nothing is renamed while Sail does not reach the server")
+    }
+
+    /// A write that failed is said under its channel as other rows say it: refused with Discard, not known with Ask again.
+    @Test func aWriteThatFailedIsSaidUnderItsChannel() {
+        let (model, _) = Self.model()
+        let refused = SidebarChannel(id: Self.web, name: "web", unread: false, agentsPaused: false, outcome: .refused("Channel name 'taken' is already taken."))
+        model.show([Self.entries[0], .channel(refused)], chosen: Self.app, open: nil, threads: [:])
+        let note = model.lines.compactMap { if case let .note(note) = $0, note.id == ChannelsPanelModel.writeID(Self.web) { note } else { nil } }.first
+        #expect(note?.words == "Channel name 'taken' is already taken." && note?.failed == true && note?.press == .letGo(Self.web) && note?.level == 0)
+        let unknown = SidebarChannel(id: Self.web, name: "web", unread: false, agentsPaused: false, outcome: .unconfirmed("Not known"))
+        model.show([Self.entries[0], .channel(unknown)], chosen: Self.app, open: nil, threads: [:])
+        #expect(model.lines.contains { if case let .note(note) = $0 { note.press == .writeAgain(Self.web) } else { false } })
     }
 
     /// A thread not started offers Ask again, or Discard where nothing was made, each passed on under its client id; a thread the
-    /// server holds offers nothing.
+    /// server holds offers Mark done, or Reopen once done, off while a mark of it is on its way.
     @Test func aThreadNotStartedOffersAskAgainOrDiscard() {
         let (model, _) = Self.model()
         var told: [ThreadRowFacts.Offer] = []
         model.onOffer = { _, offer in told.append(offer) }
         let sent = ClientID(rawValue: "s1"), row = TwoLineRow(title: "Draft", time: "", detail: "Not started", keepsGlyphSlot: true)
         let ask = ThreadRowFacts(key: .starting(sent), row: row, offer: .askAgain), drop = ThreadRowFacts(key: .starting(sent), row: row, offer: .discard)
-        #expect(ChannelsPanelModel.menu(Self.thread("t1")).isEmpty)
+        #expect(ChannelsPanelModel.menu(Self.thread("t1")).compactMap(\.choice?.id) == ["markDone"])
+        var marked: [Bool] = []
+        model.onMark = { _, done in marked.append(done) }
+        model.act(.markDone, on: Self.thread("t1"))
+        let done = ThreadRowFacts(key: .thread("t1"), row: Self.thread("t1").row, done: true), marking = ThreadRowFacts(key: .thread("t1"), row: Self.thread("t1").row, marking: .underWay)
+        model.act(.reopen, on: done)
+        model.act(.markDone, on: marking)
+        #expect(marked == [true, false] && ChannelsPanelModel.menu(done).compactMap(\.choice?.id) == ["reopen"] && ChannelsPanelModel.menu(marking).first?.choice?.enabled == false)
         #expect(ChannelsPanelModel.menu(ask).compactMap(\.choice?.title) == [ThreadWords.askAgain] && ChannelsPanelModel.menu(drop).compactMap(\.choice).map(\.destructive) == [true])
         model.act(.askAgain, on: ask)
         model.act(.discard, on: ask)
@@ -195,16 +248,17 @@ import Testing
         #expect(told == [.askAgain, .discard], "an item the row does not offer does nothing")
     }
 
-    /// A folded channel holding a thread that needs the person carries the dot; open, or holding none, it does not.
+    /// A folded channel the server says needs the person (I19) carries the dot, whatever of its threads were read; open, or not
+    /// needing, it does not.
     @Test func aFoldedChannelSaysItNeedsYou() {
         let (model, _) = Self.model()
-        let needs = ThreadRowFacts(key: .thread("n"), row: TwoLineRow(title: "n", time: "", detail: "", status: Status(.needsYou, said: ""), keepsGlyphSlot: true))
-        let threads: [String: ChannelThreads] = [Self.app: .rows([needs], more: false, failed: nil), Self.web: .rows([needs], more: false, failed: nil)]
-        model.show(Self.entries, chosen: Self.app, open: nil, threads: threads)
+        let needing = SidebarChannel(id: Self.web, name: "web", unread: false, agentsPaused: false, needsYou: true)
+        model.show([Self.entries[0], .channel(needing)], chosen: Self.app, open: nil, threads: [:])
         #expect(model.needing == [Self.web])
         model.setOpen(Self.web, true)
         #expect(model.needing.isEmpty)
-        model.show(Self.entries, chosen: Self.web, open: nil, threads: [Self.app: Self.rows(1), Self.web: .rows([needs], more: false, failed: nil)])
+        model.setOpen(Self.web, false)
+        model.show(Self.entries, chosen: Self.app, open: nil, threads: [:])
         #expect(model.needing.isEmpty)
     }
 

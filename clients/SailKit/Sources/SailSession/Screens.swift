@@ -28,12 +28,49 @@ public struct SidebarChannel: Equatable, Sendable {
     public let name: String
     public let unread: Bool
     public let agentsPaused: Bool
+    /// A thread of it is in the state needs-you for the person (I19).
+    public let needsYou: Bool
+    /// What of it notifies the person (I20); all messages where the server says nothing.
+    public let notifications: Channel.Notifications
+    /// Pinned to the top of the person's channels (I20).
+    public let pinned: Bool
+    /// The person's archive or leave of it is on its way.
+    public let leaving: Bool
+    /// Where the person's last write to it stands; nil when none is under way or failed.
+    public let outcome: CommandOutcome?
 
-    public init(id: String, name: String, unread: Bool, agentsPaused: Bool) {
+    public init(
+        id: String, name: String, unread: Bool, agentsPaused: Bool, needsYou: Bool = false, notifications: Channel.Notifications = .all, pinned: Bool = false,
+        leaving: Bool = false, outcome: CommandOutcome? = nil
+    ) {
         self.id = id
         self.name = name
         self.unread = unread
         self.agentsPaused = agentsPaused
+        self.needsYou = needsYou
+        self.notifications = notifications
+        self.pinned = pinned
+        self.leaving = leaving
+        self.outcome = outcome
+    }
+
+    /// `channel` as the person sees it, with `write` of it shown as it asks while it is on its way.
+    init(_ channel: Channel, write: ChannelWrite?, outcome: CommandOutcome?) {
+        var level = Channel.Notifications.all
+        if case let .known(held)? = channel.notifications { level = held }
+        var (name, unread, pinned) = (channel.name, channel.unread ?? false, channel.pinned ?? false)
+        let asked = write?.underWay == true ? write?.kind : nil
+        switch asked {
+        case let .rename(given)?: name = given
+        case .readAll?: unread = false
+        case let .notify(given)?: level = given
+        case let .pin(given)?: pinned = given
+        case .archive?, .leave?, nil: break
+        }
+        self.init(
+            id: channel.id, name: name, unread: unread, agentsPaused: channel.agentsPaused, needsYou: channel.needsYou ?? false, notifications: level,
+            pinned: pinned, leaving: asked == .archive || asked == .leave, outcome: outcome
+        )
     }
 }
 
@@ -75,11 +112,17 @@ public struct ThreadRowFacts: Equatable, Sendable {
     public let key: Key
     public let row: TwoLineRow
     public let offer: Offer?
+    /// The person marked it done for themselves (I20), or asked to; a mark of it under way or failed is said by `marking`.
+    public let done: Bool
+    /// Where the person's mark of it done or open again stands; nil when none is under way or failed.
+    public let marking: CommandOutcome?
 
-    public init(key: Key, row: TwoLineRow, offer: Offer? = nil) {
+    public init(key: Key, row: TwoLineRow, offer: Offer? = nil, done: Bool = false, marking: CommandOutcome? = nil) {
         self.key = key
         self.row = row
         self.offer = offer
+        self.done = done
+        self.marking = marking
     }
 
     public var id: String {
@@ -105,13 +148,16 @@ extension SessionStore {
         pending.filter { if case .channel(channel, _) = $0.into { true } else { false } }
     }
 
-    /// A channel being created is not listed once the person's channels hold its name, which the server's `channel.added` for it,
-    /// heard before its answer, puts there: a name is the server's alone.
+    /// The person's channels, those pinned first, each in the server's order (which a read of the person sorts by name), each shown
+    /// as a write of it under way asks; then a
+    /// channel being created, which is not listed once the person's channels hold its name, which the server's `channel.added`
+    /// for it, heard before its answer, puts there: a name is the server's alone.
     public func sidebar() -> [SidebarEntry] {
         let channels = me?.channels ?? []
         let held = Set(channels.map(\.name))
         let creating = asks ? pending.filter { $0.into == .channels && $0.made == nil && ($0.failed == nil || $0.mayBeTaken) && !held.contains($0.text) } : []
-        return channels.map { .channel(SidebarChannel(id: $0.id, name: $0.name, unread: $0.unread ?? false, agentsPaused: $0.agentsPaused)) }
+        let shown = channels.map { SidebarChannel($0, write: channelWrites[$0.id], outcome: outcome(ofChannel: $0.id)) }
+        return (shown.filter(\.pinned) + shown.filter { !$0.pinned }).map { .channel($0) }
             + creating.map { .creating($0.clientID, name: $0.text, unconfirmed: $0.failed != nil) }
     }
 
@@ -151,7 +197,9 @@ extension SessionStore {
         let rows = threads[id].map { threads in
             starting + threads.map { thread in
                 let row = TwoLineRow.thread(thread, author: named(thread.last.author), state: state(of: thread, named: named), now: now)
-                return ThreadRowFacts(key: .thread(thread.id), row: row)
+                let write = threadDoneWrites[thread.id]
+                let done = write.map { $0.failed == nil ? $0.done : thread.done == true } ?? (thread.done == true)
+                return ThreadRowFacts(key: .thread(thread.id), row: row, done: done, marking: outcome(ofDone: thread.id))
             }
         }
         let people = members[id]?.filter { $0.kind == .known(.person) && !$0.left }.count ?? 0

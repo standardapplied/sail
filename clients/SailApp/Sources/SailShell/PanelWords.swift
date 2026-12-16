@@ -8,6 +8,11 @@ package enum PanelWords {
     package static let expand = "Expand", collapse = "Collapse", expanded = "Expanded", collapsed = "Collapsed"
     package static let showThreads = "Show threads", hideThreads = "Hide threads"
     package static let newThreadIn = "New thread in this channel", channelActions = "Channel actions", threadActions = "Thread actions"
+    /// A channel's ⋯ menu (the gallery's S3.5) and a thread row's done.
+    package static let rename = "Rename", markAllRead = "Mark all read", notifications = "Notifications", channelSettings = "Channel settings"
+    package static let allMessages = "All messages", needsYouOnly = "Needs you only", nothing = "Nothing"
+    package static let pin = "Pin to top", unpin = "Unpin", archive = "Archive channel", leave = "Leave channel"
+    package static let markDone = "Mark done", reopen = "Reopen", writing = "Sail is saving the last change."
 
     /// Show more, where how many more is known: "Show 3 more".
     package static func showMore(_ count: Int) -> String {

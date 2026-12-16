@@ -360,9 +360,16 @@ public final class ChannelsView: NSView {
             case .signInAgain: onSignInAgain()
             case .tryAgain: store.retry(.me)
             case let .again(id): store.retry(.channel(id))
+            case let .writeAgain(id): store.retry(channel: id)
+            case let .letGo(id): store.discard(channel: id)
+            case let .markAgain(id): store.retry(done: id)
+            case let .letGoMark(id): store.discard(done: id)
             case .more: break
             }
         }
+        channelsPanel.onWrite = { [weak self] kind, id in self?.store?.write(kind, channel: id) }
+        channelsPanel.onMark = { [weak self] id, done in self?.store?.mark(thread: id, done: done) }
+        channelsPanel.onArchive = { [weak self] id in self?.askArchive(id) }
         channelsPanel.onOpened = { [weak self] in self?.drawPanels() }
         changed([.me, .threads, .connection])
     }
@@ -1169,6 +1176,24 @@ public final class ChannelsView: NSView {
         addSubview(state, positioned: .below, relativeTo: terminals)
         noChannels = state
         needsLayout = true
+    }
+
+    /// The sheet that asks before a channel is archived, while it is up.
+    private(set) var archiving: Sheet?
+
+    /// Archive channel, an admin's: asked first in a sheet whose purpose is to archive it (DESIGN-SYSTEM.md section 5, Button:
+    /// a destructive primary only inside a confirming sheet), then sent.
+    private func askArchive(_ id: String) {
+        guard let window, window.attachedSheet == nil, let channel = store?.me?.channels.first(where: { $0.id == id }) else { return }
+        let sheet = Sheet(
+            title: ChannelWords.archiveTitle(channel.name), body: ChannelWords.archiveBody, confirm: PanelWords.archive, kind: .destructivePrimary, look: look,
+            titleFont: titleFont
+        )
+        archiving = sheet
+        sheet.ask(on: window) { [weak self] confirmed in
+            self?.archiving = nil
+            if confirmed { self?.store?.write(.archive, channel: id) }
+        }
     }
 
     @objc private func createAChannel(_: Any?) {

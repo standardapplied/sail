@@ -34,7 +34,8 @@ import Testing
             var server: [String: Any] = ["id": "00000000000000000000000000000001"]
             if let name { server["name"] = name }
             me["server"] = server
-            me["inbox_open"] = inbox
+            me["inbox_open"] = inbox + 1
+            me["inbox_needs_you"] = inbox
         })
         let store = try #require(shell.sessions)
         for _ in 0 ..< 10000 where store.me == nil {
@@ -45,7 +46,8 @@ import Testing
     }
 
     /// Signed out, the rail offers no company, no Configure and Terminals alone; signed in, the company the server names, its
-    /// monogram, every destination, the Inbox's count and the person's initial; signed out again, all of it goes.
+    /// monogram, every destination, the Inbox's count of what needs the person (I19, not every open item) and the person's initial;
+    /// signed out again, all of it goes.
     @Test func theCompanyIsTheServersAndShowsOnlyWhileSomeoneIsSignedIn() async throws {
         let shell = try await Self.read(as: AccountPaneTests.someone, server: "Harbor Works", inbox: 3)
         let model = shell.model
@@ -149,7 +151,9 @@ import Testing
         page.rename("Harbor Works")
         #expect(writes.requests.withLock { $0.count } == 2, "the name it has was sent again")
         let opened = try #require(await desk.opened.next())
-        opened.write(Wire.hello(), Wire.live(cursor: 0), try Wire.frame("inbox-removed", id: 1) { $0["object"] = ["id": "00000000-0000-7000-8000-000000000031", "inbox_open": 2] })
+        opened.write(Wire.hello(), Wire.live(cursor: 0), try Wire.frame("inbox-removed", id: 1) {
+            $0["object"] = ["id": "00000000-0000-7000-8000-000000000031", "inbox_open": 2, "inbox_needs_you": 2]
+        })
         let store = try #require(shell.sessions)
         for _ in 0 ..< 10000 where store.me?.inboxOpen != 2 {
             await Task.yield()
