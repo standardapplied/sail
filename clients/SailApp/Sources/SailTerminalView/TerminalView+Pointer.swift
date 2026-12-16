@@ -142,6 +142,7 @@ extension TerminalView {
     /// and asked first where it could run commands in one that did not.
     public func paste(text: String) {
         guard let link, !text.isEmpty else { return }
+        onInput()
         input.async { [weak self] in
             link.screen.scrollToBottom()
             let outcome = link.paste(text, confirmed: false)

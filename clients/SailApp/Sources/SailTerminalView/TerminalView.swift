@@ -84,6 +84,8 @@ public final class TerminalView: NSView {
     /// The program's output changed the screen, drawn or not: what reads its text as it changes,
     /// a sign-in's link.
     package var onOutput: @MainActor () -> Void = {}
+    /// The person typed a key into it (a press, not a release or a modifier alone), or pasted text.
+    package var onInput: @MainActor () -> Void = {}
     /// The link underlined now, ⌘ held over it.
     public internal(set) var shownLink: OverlayLink?
     /// The cell the link was last looked for under, to look again when the text there changes.
@@ -688,6 +690,7 @@ public final class TerminalView: NSView {
             input.async { link.send(key) }
             return
         }
+        onInput()
         updateBlink(restart: true)
         let marks = marks
         let interval = marks.keyBegan()

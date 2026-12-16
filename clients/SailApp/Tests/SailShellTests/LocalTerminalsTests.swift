@@ -94,7 +94,8 @@ import Testing
     }
 
     /// A row is titled by its program, else by its folder's name, the home's "Home", numbered after the first of the same
-    /// title; under it its folder as a path from `~`, nothing for the home itself, and how its session ended.
+    /// title; under it, and as its mark, its folder written one way: from `~` only when truly under the home, else its real path;
+    /// nothing for the home itself; and how its session ended.
     @Test func eachRowIsTitledAndSaysWhereItIsAndHowItEnded() {
         var terminals = LocalTerminals()
         terminals.open("mac-1", in: Self.home)
@@ -103,10 +104,16 @@ import Testing
         terminals.open("mac-4", in: "/tmp")
         terminals.title("npm run dev", of: "mac-4")
         terminals.ended("Ended 11:02 · exit 1", of: "mac-4")
+        terminals.open("mac-5", in: "/private/tmp/sail-explore")
+        terminals.open("mac-6", in: "/Users/ada/src/app")
+        terminals.open("mac-7", in: "/Users/adam/notes")
         #expect(Self.rows(terminals) == [
             LocalTerminals.Row(session: "mac-1", title: "Home", detail: ""), LocalTerminals.Row(session: "mac-2", title: "Home 2", detail: ""),
             LocalTerminals.Row(session: "mac-3", title: "sail", detail: "~/sail", mark: "~/sail"),
             LocalTerminals.Row(session: "mac-4", title: "npm run dev", detail: "/tmp · Ended 11:02 · exit 1", ended: true, mark: TerminalsWords.ended),
+            LocalTerminals.Row(session: "mac-5", title: "sail-explore", detail: "/private/tmp/sail-explore", mark: "/private/tmp/sail-explore"),
+            LocalTerminals.Row(session: "mac-6", title: "app", detail: "~/src/app", mark: "~/src/app"),
+            LocalTerminals.Row(session: "mac-7", title: "notes", detail: "/Users/adam/notes", mark: "/Users/adam/notes"),
         ])
     }
 

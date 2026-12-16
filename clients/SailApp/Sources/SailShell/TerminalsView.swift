@@ -59,6 +59,12 @@ package final class TerminalsView: NSView {
     }
     /// Makes a terminal's pane in place of ``TerminalPane``'s own: a test's, to refuse one.
     var makePane: (@MainActor (Pane, TerminalPane.Start, Double) throws(ShellError) -> TerminalPane)?
+    /// Where a terminal's shell is, read from the system where it reports nothing itself, and how that read waits for output to
+    /// go quiet: a test's own.
+    var shellFolders: any ShellFolderReading = SystemShellFolders()
+    var folderWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// Each terminal's watch of its shell's folder (``ShellFolderWatch``), by its session.
+    private var folderWatches: [String: ShellFolderWatch] = [:]
     /// How a told sentence waits out its ten seconds: a test's to hold.
     var toldWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
@@ -356,6 +362,7 @@ package final class TerminalsView: NSView {
         pane.detach()
         pane.removeFromSuperview()
         panes[pane.name] = nil
+        folderWatches.removeValue(forKey: pane.name)?.end()
         model.close(pane.name)
         changed()
         if wasChosen { giveKeys() }
@@ -634,6 +641,8 @@ package final class TerminalsView: NSView {
     func detachAll() {
         write()
         panes.values.forEach { $0.detach() }
+        folderWatches.values.forEach { $0.end() }
+        folderWatches = [:]
         cloudTerminals.values.forEach { $0.end() }
         macFiles?.end()
     }
@@ -663,6 +672,19 @@ package final class TerminalsView: NSView {
     override package func viewDidUnhide() {
         super.viewDidUnhide()
         sayHeld()
+        watchFolders()
+    }
+
+    override package func viewDidHide() {
+        super.viewDidHide()
+        watchFolders()
+    }
+
+    /// Each terminal's folder watch told whether it is in sight: only the one shown, while the place shows, reads.
+    private func watchFolders() {
+        for (session, watch) in folderWatches {
+            watch.shows(panes[session].map { !$0.isHiddenOrHasHiddenAncestor } ?? false)
+        }
     }
 
     override package func viewDidMoveToWindow() {
@@ -700,6 +722,15 @@ package final class TerminalsView: NSView {
         pane.onRefused = { [weak pane] words in _ = pane?.tell(words) }
         pane.terminal.contextMenu = { [weak self, session = terminal.session] in self?.menu(for: session) }
         pane.terminal.whileHidden.wait = hiddenWait
+        let watch = ShellFolderWatch(session: terminal.session, reader: shellFolders)
+        watch.wait = folderWait
+        watch.onFolder = { [weak self, weak pane] folder in
+            guard let self, let pane else { return }
+            report(folder, of: pane)
+        }
+        folderWatches[terminal.session] = watch
+        pane.terminal.onInput = { [weak watch] in watch?.typedIn() }
+        pane.terminal.onOutput = { [weak watch] in watch?.output() }
         pane.isHidden = true
         pane.frame = canvas
         addSubview(pane, positioned: .below, relativeTo: banner.superview === self ? banner : nil)
@@ -716,8 +747,8 @@ package final class TerminalsView: NSView {
         case let .screen(.title(title)):
             model.title(title, of: pane.name)
         case let .screen(.workingDirectory(folder)):
-            if let path = ReportedFolder.path(folder, hostNames: hostNames) { folders[path] = nil }
-            model.report(folder, of: pane.name)
+            folderWatches[pane.name]?.reported()
+            return report(folder, of: pane)
         case let .phase(.ended(.ended(reason))) where Ending.closesPane(reason: reason, lived: ContinuousClock.now - pane.opened):
             return remove(pane)
         case let .phase(.ended(end)) where end != .closed:
@@ -727,6 +758,15 @@ package final class TerminalsView: NSView {
         default:
             break
         }
+        if model != before { changed() }
+    }
+
+    /// Terminal `pane`'s shell is in `folder`, as it said (OSC 7) or the system says (``ShellFolderWatch``): what is listed and the
+    /// Files beside it follow.
+    private func report(_ folder: String, of pane: TerminalPane) {
+        let before = model
+        if let path = ReportedFolder.path(folder, hostNames: hostNames) { folders[path] = nil }
+        model.report(folder, of: pane.name)
         if model != before { changed() }
     }
 
@@ -811,6 +851,7 @@ package final class TerminalsView: NSView {
         for (session, pane) in panes {
             pane.isHidden = cloud != nil || session != model.chosen
         }
+        watchFolders()
         let cloudShown = cloudTerminal.map { !$0.isHidden } ?? false
         for (thread, terminal) in cloudTerminals {
             terminal.isHidden = cloud?.thread != thread

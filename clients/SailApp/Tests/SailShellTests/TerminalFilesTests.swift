@@ -102,4 +102,31 @@ import Testing
         #expect(files.stage?.panel.map { ($0.tree.rooting ?? $0.tree.root).shown } == b)
         files.end()
     }
+
+    /// A shell that says nothing of its folder is followed as the system says it, once output goes quiet after typing, rows and
+    /// Files alike; once it says its folder itself (OSC 7), that wins.
+    @Test func aShellThatSaysNothingIsFollowedAsTheSystemSays() async throws {
+        let disk = Scratch(), bench = try Bench(), clock = HeldClock(), reader = ShellFolderTests.Reader()
+        let a = disk.folder("a"), b = disk.folder("b"), c = disk.folder("c")
+        bench.view.shellFolders = reader
+        bench.view.folderWait = { try await clock.sleep($0) }
+        reader.folder = a
+        let session = try await TerminalsLifeTests.opened(1, in: bench)[0]
+        let pane = try #require(bench.view.panes[session])
+        #expect(await Support.until(10) { bench.view.rows.first?.detail == a }, "the folder in sight was not read: \(bench.view.rows)")
+        if !bench.view.filesShown { bench.view.toggleFiles() }
+        #expect(Self.root(bench.view) == a)
+        reader.folder = b
+        pane.terminal.onInput()
+        pane.terminal.onOutput()
+        _ = await clock.sleeps.next()
+        clock.advance(by: ShellFolderWatch.settle)
+        #expect(await Support.until(10) { Self.root(bench.view) == b && bench.view.rows.first?.detail == b })
+        Self.cd(pane, c)
+        #expect(await Support.until(10) { Self.root(bench.view) == c })
+        reader.folder = a
+        pane.terminal.onInput()
+        pane.terminal.onOutput()
+        #expect(clock.sleeping == 0 && Self.root(bench.view) == c, "the system was read after the shell said its folder")
+    }
 }

@@ -166,7 +166,7 @@ package struct LocalTerminals: Equatable, Sendable {
             let folder = Self.folder(of: terminal, hostNames: hostNames, isFolder: isFolder)
             let detail = [Self.said(folder, home: home), terminal.ended].compactMap(\.self).joined(separator: " · ")
             let ended = terminal.ended != nil
-            let mark = ended ? TerminalsWords.ended : folder == home ? "" : "~/" + (folder as NSString).lastPathComponent
+            let mark = ended ? TerminalsWords.ended : Self.said(folder, home: home) ?? ""
             if let name = terminal.name { return Row(session: terminal.session, title: name, detail: detail, ended: ended, mark: mark) }
             let named = terminal.title.isEmpty ? Self.name(of: folder, home: home) : terminal.title
             let count = (seen[named] ?? 0) + 1
@@ -180,10 +180,9 @@ package struct LocalTerminals: Equatable, Sendable {
         folder == home ? LocalWords.home : URL(filePath: folder).lastPathComponent
     }
 
-    /// A folder as a row says it: its path with the home written `~` at its start; nothing for the home itself, which its title
-    /// already says.
+    /// A folder as a row and the header say it (``LocalPlaces/shown(_:home:)``): `~` only for a folder truly under the home, the
+    /// real path otherwise; nothing for the home itself, which its title already says.
     package static func said(_ folder: String, home: String) -> String? {
-        if folder == home { return nil }
-        return folder.hasPrefix(home + "/") ? "~" + folder.dropFirst(home.count) : folder
+        folder == home ? nil : LocalPlaces.shown(folder, home: home)
     }
 }

@@ -7,6 +7,7 @@ public enum LocalPlaces {
     static let guarded = ["Desktop", "Documents", "Downloads"]
 
     /// `path` under `home` from it as `~/…`, else whole, the home itself too: a `~` alone is no place a person reads at a glance.
+    /// The one way a folder is written, wherever a terminal's folder or a tree's root is said.
     public static func shown(_ path: String, home: String) -> String {
         path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
