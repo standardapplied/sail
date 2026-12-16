@@ -209,7 +209,7 @@ package final class ThreadPane: NSView {
         composer = ComposerView(ink: ChatInk(look: look, mono: mono))
         agents = ComposerAgents(look: look, mono: mono, memory: AgentMemory(defaults: defaults))
         title = SailTextField(label: nil, placeholder: ThreadWords.title, look: look, mono: mono)
-        actions = ThreadActions(look: look, mono: mono)
+        actions = ThreadActions()
         var headers: [ThreadPart: DrawerHeader] = [:], dividers: [ThreadPart: PaneDivider] = [:], chosen: [ThreadPart: Double] = [:]
         for part in ThreadDrawers.order {
             guard let span = part.drawer, let key = Self.remembered[part] else { continue }
@@ -368,7 +368,7 @@ package final class ThreadPane: NSView {
         if header?.facts != facts {
             let reopens = header == nil
             header?.removeFromSuperview()
-            let made = ThreadHeader(facts, look: look, mono: mono)
+            let made = ThreadHeader(facts, look: look, mono: mono, actions: actions)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made, positioned: .below, relativeTo: drawerHeaders[.files])
             header = made
@@ -386,20 +386,14 @@ package final class ThreadPane: NSView {
         actions.off = partsOff
         actions.task = task
         actions.computer = computerItems(screen)
-        header?.controls = actions.buttons
-        header?.needsLayout = true
         note(noted(screen.id))
         showLook()
     }
-
-    /// The accessibility identifier of the thread header's channel, which the drive presses.
-    package static let channelID = "thread.channel"
 
     /// `header` led by channel `id`, `# app`, which goes to the channel's page; none where the person's channels do not name it.
     private func crumb(_ header: ThreadHeader, _ id: String) {
         header.channel = store?.me?.channels.first { $0.id == id }.map { "\(ChannelRow.sign) \($0.name)" }
         header.onChannel = { [weak self] in self?.onChannel(id) }
-        header.crumb.setAccessibilityIdentifier(Self.channelID)
     }
 
     /// The header's controls say nothing of the thread shown before.
@@ -1475,7 +1469,6 @@ package final class ThreadPane: NSView {
         files?.look = look
         title.look = look
         header?.look = look
-        actions.look = look
         for part in ThreadDrawers.order {
             drawerHeaders[part]?.look = look
             dividers[part]?.look = look
@@ -1521,7 +1514,7 @@ package final class ThreadPane: NSView {
     override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let laid = self.laid, height = Double(bounds.height), top = ThreadHeaderMeasure.height
+        let laid = self.laid, height = Double(bounds.height), top = HeaderMeasure.height
         let talk = reading(NSRect(x: 0, y: 0, width: conversationShows ? laid.conversation : Double(bounds.width), height: height))
         let start = Double(talk.minX), width = Double(talk.width)
         header?.frame = NSRect(x: start, y: 0, width: width, height: top)
@@ -1559,7 +1552,7 @@ package final class ThreadPane: NSView {
     package func drawerFrame(_ part: ThreadPart) -> NSRect? {
         let laid = self.laid
         guard let span = laid.span(of: part) else { return nil }
-        let height = Double(bounds.height), top = ThreadHeaderMeasure.height
+        let height = Double(bounds.height), top = HeaderMeasure.height
         let under = laid.inPlace == nil ? 0 : taskNote.map { Double($0.frame.maxY) + Look.Space.m } ?? top
         return reading(NSRect(x: span.start, y: under, width: span.width, height: max(0, height - under)))
     }
@@ -1567,7 +1560,7 @@ package final class ThreadPane: NSView {
     /// Where `part`'s terminal or files, or what its drawer says in their place, stand: its drawer under its header.
     func body(of part: ThreadPart) -> NSRect? {
         guard let drawer = drawerFrame(part) else { return nil }
-        let top = ThreadHeaderMeasure.height
+        let top = HeaderMeasure.height
         return NSRect(x: Double(drawer.minX), y: Double(drawer.minY) + top, width: Double(drawer.width), height: max(0, Double(drawer.height) - top))
     }
 

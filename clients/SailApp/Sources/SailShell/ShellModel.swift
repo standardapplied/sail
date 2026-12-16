@@ -56,6 +56,8 @@ package final class ShellModel {
     package var account = UserMenuContent.signedOut
     /// The Appearance chosen.
     package var theme = Appearance.auto
+    /// The band's search field is the jump field (⌘K, or a press on it).
+    package var searching = false
     /// A sheet asks over the window: ⌘\ does nothing meanwhile.
     package var sheetUp = false
     /// Whether Back and Forward lead somewhere the window can still show.

@@ -1,0 +1,96 @@
+import SailLook
+import SwiftUI
+
+extension Kit {
+    /// A quiet line among a side panel's rows (DESIGN-SYSTEM.md section 6, Home: `Show N more`), a row's height, its words at the
+    /// title column of a row of its `level`: `small` `ink-3`, in the danger's ink where something failed. One that acts is pressed
+    /// on its words where it names no action of its own, else on its action after them (`Try again`), in `ink` with the link's
+    /// underline.
+    public struct RowNote: View {
+        let words: String
+        let level: Int
+        let failed: Bool
+        let action: String?
+        let identifier: String
+        let press: (() -> Void)?
+        @State private var hovering = false
+        @Environment(\.look) private var look
+
+        public init(_ words: String, level: Int, failed: Bool = false, action: String? = nil, identifier: String, press: (() -> Void)? = nil) {
+            self.words = words
+            self.level = min(level, ListRowMeasure.levels)
+            self.failed = failed
+            self.action = action
+            self.identifier = identifier
+            self.press = press
+        }
+
+        public var body: some View {
+            HStack(spacing: ButtonSize.markGap) {
+                if let press, action == nil {
+                    link(words, ink: hovering ? look.text : look.textTertiary, underline: false, press: press)
+                } else {
+                    Text(words).foregroundStyle(failed ? Color(look.error) : Color(look.textTertiary)).lineLimit(1)
+                    if let action, let press { link(action, ink: look.text, underline: true, press: press) }
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.interface(.small))
+            .padding(.leading, titleColumn)
+            .padding(.trailing, ListRowMeasure.tileInset + ListRowMeasure.contentInset)
+            .frame(minHeight: ListRowMeasure.oneLine)
+        }
+
+        /// Where a row of its level starts its title.
+        private var titleColumn: Double {
+            let row = ListRowMeasure.tileInset + ListRowMeasure.contentInset
+            let glyph = ListRowMeasure.glyph + ListRowMeasure.glyphGap
+            return row + Double(level) * ListRowMeasure.level + glyph
+        }
+
+        private func link(_ words: String, ink: Tint, underline: Bool, press: @escaping () -> Void) -> some View {
+            SwiftUI.Button(action: press) {
+                Text(words).foregroundStyle(Color(ink)).underline(underline, color: Color(look.separatorDashed)).lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .onHover { hovering = $0 }
+            .accessibilityIdentifier(identifier)
+        }
+    }
+
+    /// A side panel's one quiet line under its title row (DESIGN-SYSTEM.md section 4, item 5: Home's `Name this company ›`): `small`
+    /// `ink-2` at the content inset with a 10 chevron after it, a row's height, pulled 8 up under the title and 4 over what follows;
+    /// `ink` under the pointer.
+    public struct PanelLine: View {
+        let words: String
+        let press: () -> Void
+        @State private var hovering = false
+        @Environment(\.look) private var look
+
+        public init(_ words: String, press: @escaping () -> Void) {
+            self.words = words
+            self.press = press
+        }
+
+        public var body: some View {
+            SwiftUI.Button(action: press) {
+                HStack(spacing: SectionMeasure.chevronGap) {
+                    Text(words).lineLimit(1)
+                    Kit.Icon(.symbol(.chevronTrailing), side: SectionMeasure.chevron)
+                    Spacer(minLength: 0)
+                }
+                .font(.interface(.small))
+                .foregroundStyle(Color(hovering ? look.text : look.textSecondary))
+                .padding(.horizontal, SectionMeasure.inset)
+                .frame(height: ListRowMeasure.oneLine)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .padding(.top, PanelLineMeasure.underTitle)
+            .padding(.bottom, PanelLineMeasure.below)
+            .accessibilityLabel(words)
+        }
+    }
+}

@@ -30,6 +30,7 @@ enum Shots {
         func back() {}
         func forward() {}
         func sidebar() {}
+        func search() {}
     }
 
     struct Scene {
@@ -284,7 +285,7 @@ enum Shots {
                 Color.clear.frame(width: Look.Space.x3l * 2)
                 SidebarToggle(shell: shell, actions: actions)
                 Spacer(minLength: 0)
-                BandPlaces(shell: shell, actions: actions, line: SearchLine(look: look, mono: labels))
+                BandPlaces(shell: shell, actions: actions, line: SearchLine(look: look))
                 Spacer(minLength: 0)
             }
             .frame(height: NSWindow.titleRow)

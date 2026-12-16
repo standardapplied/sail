@@ -96,6 +96,10 @@ struct Step: Decodable {
     /// app's card, saying the destination's name, is up within `seconds` (5 by default); "" takes it off every icon and puts the
     /// card away.
     var railTip: String?
+    /// The kit menu that shows offers rows of these titles, in order, within `seconds`.
+    var menuOffers: [String]?
+    /// The row of this title of the kit menu that shows chosen, as a click on it chooses it.
+    var menuChoose: String?
     /// Files beside the Cloud session Terminals shows, as its header's Files shows or hides them, within `seconds` (5 by default).
     var terminalsFiles: Bool?
     /// The window taken off screen or brought back as a person does it: "close" (its close button's action, which hides it),

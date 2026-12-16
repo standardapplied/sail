@@ -53,6 +53,19 @@ private struct ShowsKey: EnvironmentKey {
     static let defaultValue = KitShows()
 }
 
+private struct InRowKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// A row's or a head's own actions: inside a list that holds the keys as a whole, they read its focus as their own
+    /// (`isFocused` is the nearest focusable ancestor's), so they draw no focus ring of the list's.
+    var kitInRow: Bool {
+        get { self[InRowKey.self] }
+        set { self[InRowKey.self] = newValue }
+    }
+}
+
 public extension EnvironmentValues {
     /// The state a kit sheet shows the controls under it in.
     var kitShows: KitShows {

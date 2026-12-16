@@ -41,9 +41,8 @@ final class Floating {
     /// Opens it in `window`, against `trigger` (in the window's content, y down) as `kind` rules; `anchor`'s clicks are its own.
     func open(in window: NSWindow, anchor: NSView?, trigger: CGRect, _ kind: MenuPlacement.Trigger, byKeys: Bool) {
         guard let content = window.contentView else { return }
-        let height = Double(content.bounds.height)
         let placed = MenuPlacement(size: size, trigger: trigger, kind, window: CGRect(origin: .zero, size: content.bounds.size), rightToLeft: content.userInterfaceLayoutDirection == .rightToLeft)
-        let inWindow = NSRect(x: Double(placed.frame.minX), y: height - Double(placed.frame.maxY), width: Double(placed.frame.width), height: Double(placed.frame.height))
+        let inWindow = MenuPresenter.downward(placed.frame, in: content)
         popover.open(over: window, anchor: anchor, at: window.convertToScreen(content.convert(inWindow, to: nil)), withKeys: byKeys)
         appear(from: placed.corner)
     }

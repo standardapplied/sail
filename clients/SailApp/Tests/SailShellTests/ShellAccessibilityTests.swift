@@ -26,7 +26,7 @@ import Testing
         #expect(Self.found(shell, rail + band) == [ShellIDs.destination(.terminals), ShellIDs.account] + band)
         shell.flow.show(AccountPaneTests.someone)
         shell.show(.home)
-        #expect(Self.found(shell, rail + [ShellIDs.newThread, ShellIDs.newChannel, ShellIDs.sidePanelDivider]) == rail + [ShellIDs.newThread, ShellIDs.newChannel, ShellIDs.sidePanelDivider])
+        #expect(Self.found(shell, rail + [ShellIDs.newThread, ShellIDs.channelsHead, ShellIDs.sidePanelDivider]) == rail + [ShellIDs.newThread, ShellIDs.channelsHead, ShellIDs.sidePanelDivider])
     }
 
     /// Home's title is the company's name as plain text, Sail while it has none, and New thread beside it; Name this company is a

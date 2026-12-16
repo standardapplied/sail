@@ -3,11 +3,13 @@ import Foundation
 /// The words the window's band says, each once: its buttons' tooltips, the place line's and the jump
 /// field's.
 public enum ShellWords {
-    /// The sidebar toggle's tooltip, as it will act; and View ▸ ⌘\'s title, in the menu bar's title case.
-    public static let showSidebar = "Show sidebar", hideSidebar = "Hide sidebar"
+    /// The sidebar toggle's tooltip, as it will act (DESIGN-SYSTEM.md section 6a: "Hide / show side panel"); and View ▸ ⌘\'s title,
+    /// in the menu bar's title case.
+    public static let showSidePanel = "Show side panel", hideSidePanel = "Hide side panel"
     public static let showSidebarItem = "Show Sidebar", hideSidebarItem = "Hide Sidebar"
-    /// Back and Forward through the places the window showed; their menu's name.
+    /// Back and Forward through the places the window showed; their menu's name; why each is off where it leads nowhere.
     public static let back = "Back", forward = "Forward", go = "Go"
+    public static let nowhereBack = "Nothing to go back to", nowhereForward = "Nothing to go forward to"
     /// The tooltip of the search line, which ⌘K turns into the jump field; and its menu item, in the menu bar's title case.
     public static let jump = "Jump to place", jumpItem = "Jump to Place"
     /// Between the parts of a place: "# app › Fix the flaky upload test".

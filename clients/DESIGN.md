@@ -42,9 +42,14 @@ A screen composes the kit and adds no colour, size, corner, font or control of i
 - `Kit.Tabs`, `Kit.Segmented` (a setting's value only), `Kit.TextField`, `Kit.SearchField`, `Kit.RenameField`.
 - `.kitMenu(isPresented:from:items:head:choose:)`, `.kitContextMenu(items:choose:)`; `MenuPresenter` opens the same
   menu from AppKit. Items are `MenuItem`s (`.row(MenuChoice)`, `.head`, `.separator`); placement is `MenuPlacement`.
-- `Kit.ListRow`, `Kit.Section`, `Kit.SubHead`, `Kit.PanelTitleRow`, `Kit.Count`, `Kit.Badge`, `Kit.StatusGlyph`,
-  `Kit.Card`, `Kit.EmptyState`, `Kit.Banner`, `Kit.InlineError`, `Kit.Avatar`, `Kit.CompanyTile`, `Kit.Toast`,
+- `Kit.ListRow`, `Kit.Section`, `Kit.SubHead`, `Kit.PanelTitleRow`, `Kit.PanelLine` (a panel's one quiet line under its
+  title), `Kit.RowNote` (`Show N more`, a list's loading or failure at a row's title column), `Kit.Count`, `Kit.Badge` and
+  `.kitBadge(count)` (the rail's badge at its place), `Kit.StatusGlyph`, `Kit.Card`, `Kit.EmptyState`, `Kit.Banner`,
+  `Kit.InlineError`, `Kit.Avatar`, `Kit.CompanyTile`, `Kit.Pressed` (an avatar or a tile that opens something), `Kit.Toast`,
   `Hairline`.
+- `Kit.HeaderBar` (the main surface's one 44 pt header row) and `Kit.PlaceLine` (its place: glyph, `# channel` button, `›`,
+  title, secondary line, mark). An AppKit pane hosts it at its top (`PlaceHeaders.swift`).
+- `MenuPresenter.shown` is the menu showing now, which the drive reads and picks from.
 - `TileStyle` is the one hover, chosen and pressed tile; `listKeys` and `foldKeys` walk a list with the keys.
 
 Every component reads `\.kitShows`, the state the kit's sheet shows it in; the app never sets it.
@@ -67,9 +72,11 @@ prints what it should hold).
 
 ## What the restyle slices replace
 
-The screens still draw these with views of their own, each to be replaced by the kit in its slice: the side panels'
-rows, heads and title rows (`SidePanels.swift`, `InboxPanel.swift`: `Kit.ListRow`, `Kit.Section`, `Kit.SubHead`,
-`Kit.PanelTitleRow`) and their `.contextMenu`s (`.kitContextMenu`); the rail's tile, destinations and symbols
-(`RailView.swift`: `Kit.CompanyTile`, `Kit.IconButton(.rail)`); Tasks' cards (`TasksBoard.swift`: `Kit.Card`); a
-page's rows and notice (`PageKit.swift`: `Kit.ListRow` with `main`, `Kit.EmptyState`, `Kit.Banner`); the band's
-AppKit search line (`Kit.SearchField`); and the sheets' Newsreader titles (`title` in SF Pro).
+The rail (`RailView.swift`), the band (`Band.swift`; the AppKit `SearchLine` is only the jump field under `Kit.SearchField`),
+Home's side panel (`HomePanel.swift`) and the main surface's thread and channel headers (`PlaceHeaders.swift`) are the kit's.
+The screens still draw these with views of their own, each to be replaced by the kit in its slice: Terminals' and the Inbox's
+side panels' rows, heads and title rows (`SidePanels.swift`, `InboxPanel.swift`: `Kit.ListRow`, `Kit.Section`,
+`Kit.SubHead`, `Kit.PanelTitleRow`) and their `.contextMenu`s (`.kitContextMenu`); Tasks' cards (`TasksBoard.swift`:
+`Kit.Card`); a page's rows and notice (`PageKit.swift`: `Kit.ListRow` with `main`, `Kit.EmptyState`, `Kit.Banner`); the
+AppKit panes (a thread's conversation and composer, its drawers' headers, Terminals' header, the empty states in the main
+surface); and the sheets' Newsreader titles (`title` in SF Pro).

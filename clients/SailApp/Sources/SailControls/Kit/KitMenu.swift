@@ -50,9 +50,31 @@ public final class MenuPresenter {
         state.keys.highlighted
     }
 
+    /// The top-level menu open now, as an assistive app or the drive reads it; nil while none is.
+    public private(set) static weak var shown: MenuPresenter?
+
+    /// Its rows' items, as it lists them.
+    public var items: [MenuItem] {
+        state.keys.items
+    }
+
+    /// Its box against what it opened from: where it stands in its window's content, with y down.
+    public var placed: CGRect? {
+        window.map { Self.local(floating.frame, in: $0) }
+    }
+
+    /// The row `id` chosen as a click on it chooses it: every level closed, then the choice told; nothing for a row that is off or
+    /// not there.
+    public func pick(_ id: String) {
+        guard items.contains(where: { $0.choice?.id == id && $0.choice?.enabled == true }) else { return }
+        close()
+        choose(id)
+    }
+
     /// Opens it over `window` against `trigger`, in its content's points with y down.
     public func open(in window: NSWindow, anchor: NSView?, trigger: CGRect, _ kind: MenuPlacement.Trigger) {
         self.window = window
+        if !isSubmenu { Self.shown = self }
         floating.open(in: window, anchor: anchor, trigger: trigger, kind, byKeys: state.keys.highlighted != nil)
     }
 
@@ -63,6 +85,7 @@ public final class MenuPresenter {
 
     private func closed() {
         resting?.cancel()
+        if Self.shown === self { Self.shown = nil }
         onClose()
     }
 
@@ -135,11 +158,17 @@ public final class MenuPresenter {
         return Double(box.fittingSize.height) - (MenuMeasure.height(state.keys.items) - 2 * MenuMeasure.padding)
     }
 
+    /// `rect` in `content`'s own points turned to y down, or back: the same flip both ways, none where `content` is flipped already
+    /// (a SwiftUI shell's hosting view is; a plain view is not).
+    public static func downward(_ rect: NSRect, in content: NSView) -> CGRect {
+        guard !content.isFlipped else { return rect }
+        return CGRect(x: Double(rect.minX), y: Double(content.bounds.height) - Double(rect.maxY), width: Double(rect.width), height: Double(rect.height))
+    }
+
     /// `rect` on screen in `window`'s content, y down.
     public static func local(_ rect: NSRect, in window: NSWindow) -> CGRect {
         guard let content = window.contentView else { return .zero }
-        let inContent = content.convert(window.convertFromScreen(rect), from: nil)
-        return CGRect(x: Double(inContent.minX), y: Double(content.bounds.height) - Double(inContent.maxY), width: Double(inContent.width), height: Double(inContent.height))
+        return downward(content.convert(window.convertFromScreen(rect), from: nil), in: content)
     }
 }
 
@@ -188,25 +217,66 @@ private struct MenuAnchor: NSViewRepresentable {
         Coordinator()
     }
 
-    func makeNSView(context _: Context) -> PassThroughView {
-        PassThroughView()
+    func makeNSView(context _: Context) -> WindowedView {
+        WindowedView()
     }
 
-    static func dismantleNSView(_: PassThroughView, coordinator: Coordinator) {
+    static func dismantleNSView(_: WindowedView, coordinator: Coordinator) {
         coordinator.menu?.close()
     }
 
-    func updateNSView(_ view: PassThroughView, context: Context) {
+    /// Asked to show before its trigger is in a window and laid (a row's ⋯ that appears with its menu asked open), it opens once it
+    /// is.
+    func updateNSView(_ view: WindowedView, context: Context) {
         let open = context.coordinator.menu?.isOpen == true
-        if isPresented, !open, let window = view.window {
-            let byKeys = NSApp.currentEvent?.type == .keyDown || kind == .popUp
-            let menu = MenuPresenter(items, head: head, look: Look.of(view.effectiveAppearance), byKeys: byKeys, choose: choose)
-            menu.onClose = { [binding = $isPresented] in binding.wrappedValue = false }
-            context.coordinator.menu = menu
-            menu.open(in: window, anchor: view, trigger: MenuPresenter.local(window.convertToScreen(view.convert(view.bounds, to: nil)), in: window), kind)
+        view.leaving = { [coordinator = context.coordinator] in coordinator.menu?.close() }
+        view.inWindow = nil
+        if isPresented, !open, view.window == nil || view.bounds.isEmpty {
+            view.inWindow = { [weak view] in if let view { present(from: view, context.coordinator) } }
+        } else if isPresented, !open {
+            present(from: view, context.coordinator)
         } else if !isPresented, open {
             context.coordinator.menu?.close()
         }
+    }
+
+    private func present(from view: NSView, _ coordinator: Coordinator) {
+        guard isPresented, let window = view.window, coordinator.menu?.isOpen != true else { return }
+        let byKeys = NSApp.currentEvent?.type == .keyDown || kind == .popUp
+        let menu = MenuPresenter(items, head: head, look: Look.of(view.effectiveAppearance), byKeys: byKeys, choose: choose)
+        menu.onClose = { [binding = $isPresented] in binding.wrappedValue = false }
+        coordinator.menu = menu
+        view.layoutSubtreeIfNeeded()
+        menu.open(in: window, anchor: view, trigger: MenuPresenter.local(window.convertToScreen(view.convert(view.bounds, to: nil)), in: window), kind)
+    }
+}
+
+/// A view no click reaches that tells, once, that it stands in a window with its frame laid: where a menu hangs from it; and
+/// that it left its window or was hidden, as its trigger did, when the menu hanging from it goes.
+final class WindowedView: PassThroughView {
+    var inWindow: (() -> Void)?
+    var leaving: (() -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { leaving?() }
+        tellOnceLaid()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        leaving?()
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        tellOnceLaid()
+    }
+
+    private func tellOnceLaid() {
+        guard window != nil, !bounds.isEmpty, let told = inWindow else { return }
+        inWindow = nil
+        DispatchQueue.main.async(execute: told)
     }
 }
 

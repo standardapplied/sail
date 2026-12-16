@@ -1,0 +1,388 @@
+import AppKit
+import Observation
+import SailAPI
+import SailControls
+import SailLook
+import SwiftUI
+
+/// The open thread's controls at the trailing end of its header (DESIGN-SYSTEM.md section 4, item 6): its owner's Files and Terminal,
+/// each opening or closing its drawer (``onOpen``), on while its drawer shows (``shown``), both off with why while Sail does not ask
+/// the server (``off``) but one that shows, which closes; and, for a thread read, ⋯, whose menu is what the person may do with the
+/// thread's task (``TaskOffer``) and then, its owner, with its computer (``ComputerItem``), a group of its own; ⋯ is off while that is
+/// nothing, and while a write of the task is under way, its words saying so.
+@Observable
+@MainActor
+package final class ThreadActions {
+    /// A drawer's button as the header shows it: on while its drawer shows; off, why.
+    package struct Control: Equatable, Identifiable {
+        package let part: ThreadPart
+        package let held: Bool
+        package let why: String?
+
+        package var id: String {
+            part.said
+        }
+    }
+
+    /// The drawers the person is offered, their owner's Files and Terminal; none for anyone else.
+    package var drawers: [ThreadPart] = []
+    /// Why Files and Terminal cannot be opened now; nil, they can.
+    package var off: ThreadPartsOff?
+    /// The drawers that show, whose buttons are on.
+    package var shown: Set<ThreadPart> = []
+    /// The thread's task as ⋯ offers it; nil, a thread not yet read: no ⋯.
+    package var task: ThreadTask?
+    /// What its owner may do with the thread's computer from ⋯; none for anyone else.
+    package var computer: [ComputerItem] = []
+    /// ⋯'s menu shows.
+    package var menuOpen = false
+
+    @ObservationIgnored package var onOpen: @MainActor (ThreadPart) -> Void = { _ in }
+    @ObservationIgnored package var onTask: @MainActor (TaskOffer) -> Void = { _ in }
+    @ObservationIgnored package var onComputer: @MainActor (ComputerOffer) -> Void = { _ in }
+
+    package init() {}
+
+    /// Files then Terminal, where the person is offered them.
+    package var controls: [Control] {
+        [ThreadPart.files, .terminal].filter(drawers.contains).map { part in
+            let held = shown.contains(part)
+            return Control(part: part, held: held, why: off == nil || held ? nil : off?.said(part))
+        }
+    }
+
+    /// ⋯'s rows: what the person may do with the task, then the computer's items under a separator; none while a write of the task
+    /// is under way.
+    package var menu: [MenuItem] {
+        guard let task, task.busy == nil else { return [] }
+        return TaskOffer.items(task.offers) + ComputerItem.items(computer, after: !task.offers.isEmpty)
+    }
+
+    /// Why ⋯ is off: a write of the task under way, in its words, or nothing to offer.
+    package var moreOff: String? {
+        task?.busy ?? (menu.isEmpty ? PlaceWords.nothingToDo : nil)
+    }
+
+    /// The titles of ⋯'s rows, as the drive reads them.
+    package var offered: [String] {
+        menu.compactMap(\.choice?.title)
+    }
+
+    /// The row `id` of ⋯'s menu chosen.
+    package func choose(_ id: String) {
+        if let offer = task?.offers.first(where: { $0.id == id }) { return onTask(offer) }
+        if let item = computer.first(where: { $0.id == id && $0.enabled }) { onComputer(item.offer) }
+    }
+}
+
+/// A thread's header row over its conversation (DESIGN-SYSTEM.md section 4, item 6), the kit's: its state's glyph, its channel as a
+/// quiet button to the channel's page and `›` (``channel``), its title, and in the small style what it is doing (``said``); a
+/// restricted thread's lock after them; at its trailing end the thread's controls (``ThreadActions``). Hosted in the thread's pane,
+/// which lays it at its top.
+@MainActor
+package final class ThreadHeader: NSView {
+    @Observable
+    @MainActor
+    fileprivate final class Model {
+        var status: Status?
+        var said = ""
+        var channel: String?
+        var look: Look
+        var rightToLeft = false
+
+        init(status: Status?, look: Look) {
+            self.status = status
+            self.look = look
+        }
+    }
+
+    package let facts: ThreadHeaderFacts
+    fileprivate let model: Model
+    private let actions: ThreadActions?
+    private let hosting: NSHostingView<ThreadHeaderView>
+
+    /// The state its glyph says; nil, none.
+    package var status: Status? {
+        get { model.status }
+        set { if model.status != newValue { model.status = newValue } }
+    }
+
+    /// What the thread is doing, in words; none, nothing said after the title.
+    package var said: String {
+        get { model.said }
+        set { if model.said != newValue { model.said = newValue } }
+    }
+
+    /// Its channel as the row says it before the title, `# app`; nil, none. Pressed, ``onChannel``.
+    package var channel: String? {
+        get { model.channel }
+        set { if model.channel != newValue { model.channel = newValue } }
+    }
+
+    package var onChannel: @MainActor () -> Void = {}
+
+    package var look: Look {
+        get { model.look }
+        set { if model.look != newValue { model.look = newValue } }
+    }
+
+    override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet { model.rightToLeft = userInterfaceLayoutDirection == .rightToLeft }
+    }
+
+    /// `actions`, the thread's controls at its end; none, a header with no controls (a new thread written).
+    package init(_ facts: ThreadHeaderFacts, status: Status? = nil, look: Look, mono: LabelFont, actions: ThreadActions? = nil) {
+        self.facts = facts
+        let model = Model(status: status, look: look)
+        self.model = model
+        self.actions = actions
+        actions?.menuOpen = false
+        hosting = NSHostingView(rootView: ThreadHeaderView(facts: facts, model: model, actions: actions, mono: MonoFaces(mono), onChannel: {}))
+        super.init(frame: .zero)
+        hosting.sizingOptions = []
+        hosting.rootView = ThreadHeaderView(facts: facts, model: model, actions: actions, mono: MonoFaces(mono)) { [weak self] in self?.onChannel() }
+        pin(hosting)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override package var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: HeaderMeasure.height)
+    }
+
+
+    /// ⋯'s menu floats over the header: hidden, or out of its window, the header lets it go.
+    override package func viewDidHide() {
+        super.viewDidHide()
+        actions?.menuOpen = false
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { actions?.menuOpen = false }
+    }
+}
+
+extension NSView {
+    /// `hosted` filling this view by constraints, so the window's layout engine takes it in as it comes into the window, as its own
+    /// views come and go, never in the middle of the engine taking in the window's other views.
+    fileprivate func pin(_ hosted: NSView) {
+        hosted.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(hosted)
+        NSLayoutConstraint.activate([
+            hosted.leadingAnchor.constraint(equalTo: leadingAnchor), hosted.trailingAnchor.constraint(equalTo: trailingAnchor),
+            hosted.topAnchor.constraint(equalTo: topAnchor), hosted.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+}
+
+/// The accessibility identifiers the drive finds a place's header's controls by.
+package enum HeaderIDs {
+    package static let channel = "thread.channel", more = "thread.more", members = "channel.members"
+
+    package static func drawer(_ part: ThreadPart) -> String {
+        "thread.\(part.said.lowercased())"
+    }
+
+    package static func view(_ part: ChannelPart) -> String {
+        "channel.view.\(part.said.lowercased())"
+    }
+}
+
+private struct ThreadHeaderView: View {
+    let facts: ThreadHeaderFacts
+    fileprivate let model: ThreadHeader.Model
+    let actions: ThreadActions?
+    let mono: MonoFaces
+    let onChannel: () -> Void
+
+    var body: some View {
+        Kit.HeaderBar {
+            Kit.PlaceLine(
+                glyph: model.status.map { .status($0.glyph, said: $0.said) } ?? .none,
+                crumb: model.channel.map { Kit.PlaceLine.Crumb($0, identifier: HeaderIDs.channel, press: onChannel) },
+                title: facts.title, detail: model.said, mark: facts.restricted ? (.symbol(.lock), ThreadWords.restricted) : nil
+            )
+        } trail: {
+            if let actions { ThreadControls(actions: actions) }
+        }
+        .environment(\.look, model.look)
+        .environment(\.mono, mono)
+        .environment(\.layoutDirection, model.rightToLeft ? .rightToLeft : .leftToRight)
+    }
+}
+
+/// Files and Terminal as the kit's IconButtons, their keys on their tooltips; then ⋯ and its menu, hung under it.
+private struct ThreadControls: View {
+    @Bindable var actions: ThreadActions
+
+    var body: some View {
+        ForEach(actions.controls) { control in
+            Kit.IconButton(
+                control.part.icon ?? .symbol(.more), tip: control.held ? PlaceWords.hide(control.part) : PlaceWords.show(control.part), shortcut: control.part.keys?.said,
+                on: control.held, offBecause: control.why
+            ) { actions.onOpen(control.part) }
+                .accessibilityIdentifier(HeaderIDs.drawer(control.part))
+                .accessibilityValue(control.held ? PlaceWords.on : PlaceWords.off)
+        }
+        if actions.task != nil {
+            Kit.IconButton(.symbol(.more), tip: ThreadWords.more, on: actions.menuOpen, offBecause: actions.moreOff) { actions.menuOpen.toggle() }
+                .kitMenu(isPresented: $actions.menuOpen, from: .header, items: actions.menu) { actions.choose($0) }
+                .accessibilityIdentifier(HeaderIDs.more)
+        }
+    }
+}
+
+/// A channel's header over its views (DESIGN-SYSTEM.md section 4, item 6), the kit's: the channel's `#` and its name, cut at its end,
+/// the connection's word after it while it is not live (the working mark after Reconnecting); at its trailing end the channel's
+/// views as the kit's underline tabs on the header's hairline, then its members, a quiet button with their count whose menu lists
+/// them and offers Add people. Hosted in the channel's place, which lays it at its top.
+@MainActor
+package final class ChannelHeader: NSView {
+    @Observable
+    @MainActor
+    package final class Model {
+        package var members: ChannelMembers
+        package var adds = false
+        package var connection: ChannelConnection
+        package var chosen: ChannelPart
+        package var membersOpen = false
+        var look: Look
+        var rightToLeft = false
+
+        init(members: ChannelMembers, connection: ChannelConnection, chosen: ChannelPart, look: Look) {
+            self.members = members
+            self.connection = connection
+            self.chosen = chosen
+            self.look = look
+        }
+    }
+
+    package let model: Model
+    private let hosting: NSHostingView<ChannelHeaderView>
+
+    package var connection: ChannelConnection {
+        get { model.connection }
+        set { if model.connection != newValue { model.connection = newValue } }
+    }
+
+    package var look: Look {
+        get { model.look }
+        set { if model.look != newValue { model.look = newValue } }
+    }
+
+    /// Add people chosen in the members' menu.
+    package var onAddPeople: @MainActor () -> Void = {}
+
+    override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet { model.rightToLeft = userInterfaceLayoutDirection == .rightToLeft }
+    }
+
+    /// The header of channel `name`, switching between `parts` with `chosen` chosen, telling `onPart` of a part chosen.
+    package init(
+        name: String, members: ChannelMembers, connection: ChannelConnection = .live, parts: [ChannelPart] = [], chosen: ChannelPart = .threads, look: Look, mono: LabelFont,
+        onPart: @escaping @MainActor (ChannelPart) -> Void = { _ in }
+    ) {
+        let model = Model(members: members, connection: connection, chosen: chosen, look: look)
+        self.model = model
+        hosting = NSHostingView(rootView: ChannelHeaderView(name: name, parts: parts, model: model, mono: MonoFaces(mono), onPart: onPart, onAddPeople: {}))
+        super.init(frame: .zero)
+        hosting.sizingOptions = []
+        hosting.rootView = ChannelHeaderView(name: name, parts: parts, model: model, mono: MonoFaces(mono), onPart: onPart) { [weak self] in self?.onAddPeople() }
+        pin(hosting)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override package var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: HeaderMeasure.height)
+    }
+
+
+    /// The members' menu floats over the header: hidden, or out of its window, the header lets it go.
+    override package func viewDidHide() {
+        super.viewDidHide()
+        model.membersOpen = false
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { model.membersOpen = false }
+    }
+
+    /// The members' menu's rows: the people under their head, the person themself first and said to be them, then the agents under
+    /// theirs, each for the person it acts for; then, while people can be added, Add people, apart.
+    package static func items(_ members: ChannelMembers, adds: Bool) -> [MenuItem] {
+        let people = members.people.enumerated().map { index, person in
+            MenuItem.row(MenuChoice("person.\(index)", person.you ? PlaceWords.you(person.name) : person.name))
+        }
+        let agents = members.agents.enumerated().map { index, agent in MenuItem.row(MenuChoice("agent.\(index)", agent)) }
+        return (people.isEmpty ? [] : [.head(ChannelWords.people)] + people) + (agents.isEmpty ? [] : [.head(ChannelWords.agents)] + agents)
+            + (adds ? [.separator, .row(MenuChoice(addPeople, ChannelWords.addPeople, icon: .symbol(.addPerson)))] : [])
+    }
+
+    package static let addPeople = "addPeople"
+}
+
+private struct ChannelHeaderView: View {
+    let name: String
+    let parts: [ChannelPart]
+    @Bindable var model: ChannelHeader.Model
+    let mono: MonoFaces
+    let onPart: (ChannelPart) -> Void
+    let onAddPeople: () -> Void
+
+    var body: some View {
+        Kit.HeaderBar {
+            HStack(spacing: HeaderMeasure.glyphGap) {
+                Kit.PlaceLine(glyph: .icon(.symbol(.hash)), title: name, detail: model.connection.said ?? "")
+                if model.connection.working { Kit.Spinner() }
+            }
+        } trail: {
+            if parts.count > 1 {
+                Kit.Tabs(parts.map { Kit.Tabs.Tab($0.said, $0.said, identifier: HeaderIDs.view($0)) }, chosen: chosen, height: TabsMeasure.header)
+                    .padding(.trailing, HeaderMeasure.gap - HeaderMeasure.controlGap)
+            }
+            Kit.Button(model.members.said, kind: .quiet, size: .small, icon: .symbol(.people), on: model.membersOpen) { model.membersOpen.toggle() }
+                .tip(ChannelWords.members)
+                .kitMenu(isPresented: $model.membersOpen, from: .header, items: ChannelHeader.items(model.members, adds: model.adds)) { id in
+                    if id == ChannelHeader.addPeople { onAddPeople() }
+                }
+                .accessibilityIdentifier(HeaderIDs.members)
+        }
+        .environment(\.look, model.look)
+        .environment(\.mono, mono)
+        .environment(\.layoutDirection, model.rightToLeft ? .rightToLeft : .leftToRight)
+    }
+
+    private var chosen: Binding<String> {
+        Binding(get: { model.chosen.said }, set: { said in
+            guard let part = parts.first(where: { $0.said == said }), part != model.chosen else { return }
+            onPart(part)
+        })
+    }
+}
+
+/// What a place's header says beyond its places' own words, each once.
+package enum PlaceWords {
+    package static let nothingToDo = "Nothing to do with this thread now", on = "On", off = "Off"
+
+    package static func show(_ part: ThreadPart) -> String {
+        "Show \(part.said.lowercased())"
+    }
+
+    package static func hide(_ part: ThreadPart) -> String {
+        "Hide \(part.said.lowercased())"
+    }
+
+    /// A member who is the person reading: "Ada (you)".
+    package static func you(_ name: String) -> String {
+        "\(name) (\(ChannelWords.you.lowercased()))"
+    }
+}

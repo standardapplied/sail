@@ -26,9 +26,9 @@ import Testing
         let bench = try ChannelsViewTests.Bench()
         let stream = try await bench.launch()
         try await bench.answerChannel()
-        let members = try #require(bench.view.header?.members)
-        #expect(members.adds && members.button.title == "2")
-        members.onAddPeople()
+        let header = try #require(bench.view.header)
+        #expect(header.model.adds && header.model.members.said == "2")
+        header.onAddPeople()
         let asking = try #require(bench.view.addPeople)
         #expect(bench.window.attachedSheet === asking.sheet.window)
         return (bench, asking, try await bench.asked(candidates), stream)
@@ -70,15 +70,15 @@ import Testing
     @Test func addPeopleEndsTheMembersListOnlyWhileTheyAreKnownAndTheStoreAsks() async throws {
         let bench = try ChannelsViewTests.Bench()
         try await bench.launch()
-        #expect(bench.view.header?.members.adds == false, "not before the members are read")
+        #expect(bench.view.header?.model.adds == false, "not before the members are read")
         try await bench.answerChannel()
-        let members = try #require(bench.view.header?.members)
-        let offered = MembersButton.items(members.members, adds: members.adds)
-        #expect(members.adds && offered.last == Picker.Item(MenuRow.Content("Add people", lead: .icon(.plus)), divided: true))
-        #expect(offered.dropLast() == MembersButton.items(members.members)[...] && MembersButton.items(members.members).allSatisfy { $0.row.title != "Add people" })
+        let header = try #require(bench.view.header), model = header.model
+        let offered = ChannelHeader.items(model.members, adds: model.adds)
+        #expect(model.adds && offered.last?.choice?.id == ChannelHeader.addPeople && offered.last?.choice?.title == "Add people" && offered.dropLast().last == .separator)
+        #expect(offered.dropLast(2) == ChannelHeader.items(model.members, adds: false)[...] && ChannelHeader.items(model.members, adds: false).allSatisfy { $0.choice?.title != "Add people" })
         bench.store.stop()
-        #expect(!members.adds)
-        members.onAddPeople()
+        #expect(!model.adds)
+        header.onAddPeople()
         #expect(bench.view.addPeople == nil && bench.window.attachedSheet == nil && bench.desk.asked.count == 0)
     }
 
@@ -88,7 +88,7 @@ import Testing
         let (bench, asking, read, _) = try await Self.opened()
         let sheet = asking.sheet, field = try #require(sheet.field)
         #expect(asking.facts.place == .reading && !asking.people.spinner.isHidden && !sheet.confirm.isEnabled && sheet.cancel.isEnabled && field.isEnabled)
-        try #require(bench.view.header?.members).onAddPeople()
+        try #require(bench.view.header).onAddPeople()
         read.answer(try Wire.answer("channel-candidates", seq: 1) { $0["candidates"] = Self.people })
         await bench.until { asking.facts.place == .rows }
         #expect(Self.names(asking) == ["Amy", "Carol", "dave"] && asking.people.spinner.isHidden && asking.people.state == nil && !sheet.confirm.isEnabled)
@@ -114,9 +114,9 @@ import Testing
         add.answer(try Wire.answer("channel-member-added", seq: 5) { $0["id"] = Self.carol; $0["name"] = "Carol" })
         await bench.until { bench.view.addPeople == nil }
         #expect(bench.window.attachedSheet == nil && bench.store.pending.isEmpty && bench.store.candidates == nil)
-        #expect(bench.view.header?.members.button.title == "3" && bench.view.header?.members.members.people.map(\.name).contains("Carol") == true)
+        #expect(bench.view.header?.model.members.said == "3" && bench.view.header?.model.members.people.map(\.name).contains("Carol") == true)
         #expect(bench.desk.asked.count == 0, "added with one request")
-        try #require(bench.view.header?.members).onAddPeople()
+        try #require(bench.view.header).onAddPeople()
         let again = try #require(bench.view.addPeople)
         try await bench.asked(Self.candidates).answer(try Wire.answer("channel-candidates", seq: 5) { $0["candidates"] = Self.people })
         await bench.until { again.facts.place == .rows }
@@ -147,7 +147,7 @@ import Testing
         let field = try #require(asking.sheet.field)
         #expect(bench.window.attachedSheet === asking.sheet.window && asking.people.chosen == Self.carol)
         #expect(asking.sheet.said == Sheet.Said(error: "Channel members must not exceed 1000 active members.") && field.isEnabled && asking.sheet.confirm.isEnabled && asking.sheet.cancel.isEnabled)
-        #expect(bench.view.header?.members.button.title == "2")
+        #expect(bench.view.header?.model.members.said == "2")
         Support.press(asking.sheet.confirm)
         let again = try await bench.asked(Self.add)
         #expect(again.request.body == first.request.body && bench.store.pending.count == 1)
@@ -190,7 +190,7 @@ import Testing
         Support.press(asking.sheet.cancel)
         #expect(bench.window.attachedSheet == nil && bench.view.addPeople == nil && bench.store.pending.isEmpty)
         await Self.settled()
-        #expect(bench.view.header?.members.button.title == "2" && bench.desk.asked.count == 0, "let go, it is never sent again")
+        #expect(bench.view.header?.model.members.said == "2" && bench.desk.asked.count == 0, "let go, it is never sent again")
     }
 
     /// The members say an add not known was made: the sheet ends as on an answer, the person counted, and nothing more is sent.
@@ -202,7 +202,7 @@ import Testing
         await bench.until { asking.facts.stage == .unconfirmed }
         stream.write(try Wire.frame("member-added", id: 4) { $0["object"] = ["channel_id": Wire.channel, "id": Self.carol, "kind": "person", "left": false, "name": "Carol"] })
         await bench.until { bench.view.addPeople == nil }
-        #expect(bench.window.attachedSheet == nil && bench.store.pending.isEmpty && bench.view.header?.members.button.title == "3")
+        #expect(bench.window.attachedSheet == nil && bench.store.pending.isEmpty && bench.view.header?.model.members.said == "3")
         await Self.settled()
         #expect(bench.desk.asked.count == 0)
     }

@@ -354,7 +354,7 @@ import Testing
             page["threads"] = [try? Self.row("t-old", "Old", activity: 3), try? Self.row("t-new", "New", activity: 9, seq: 3)].compactMap(\.self)
         }
         #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["New, new", "Old"])
-        #expect(bench.view.header?.members.members.count == 2 && bench.view.channelsPanel.newThreadOff == nil)
+        #expect(bench.view.header?.model.members.count == 2 && bench.view.channelsPanel.newThreadOff == nil)
     }
 
     @Test func anEmptyChannelSaysSo() async throws {
@@ -370,7 +370,7 @@ import Testing
         try await bench.launch()
         try await bench.asked(Self.threads).reply(.failure(.unreachable("gone")))
         await bench.until { bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == [PanelWords.cannotList] }
-        #expect(bench.view.header?.members.members == .unknown && bench.view.header?.members.button.title == "", "a count of members never read")
+        #expect(bench.view.header?.model.members == .unknown && bench.view.header?.model.members.said == "", "a count of members never read")
         let again = try #require(bench.view.channelsPanel.note(Wire.channel))
         #expect(again.action == "Try again")
         bench.view.channelsPanel.press(again)
@@ -392,6 +392,17 @@ import Testing
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0))
         try await bench.answerChannel()
         #expect(bench.view.channelsPanel.said(of: bench.view.chosen ?? "") == ["Launch checklist, new"] && bench.view.channelsPanel.note() == nil)
+    }
+
+    /// A channel's row writes a new thread in it, and its menu's Environment shows the channel's Environment.
+    @Test func aChannelsRowWritesANewThreadAndOpensItsEnvironment() async throws {
+        let bench = try Bench()
+        try await bench.launch()
+        try await bench.answerChannel()
+        bench.view.channelsPanel.onNewThreadIn(Wire.channel)
+        #expect(bench.view.pane.showing == .composing(channel: Wire.channel, sent: nil) && bench.view.part == .threads)
+        bench.view.channelsPanel.act(.environment, on: Wire.channel)
+        #expect(bench.view.part == .environment && bench.view.chosen == Wire.channel)
     }
 
     /// A person with no channel is told so in the one empty state. Regression cover: the first read tells the panel too, so this

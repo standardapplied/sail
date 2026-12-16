@@ -199,7 +199,7 @@ extension Driver {
             return (says, "the thread's ⋯ and header line say “\(said())” of its task; “\(words)” wanted")
         }
         if let wanted = step.threadOffers {
-            let offered = { view.pane.actions.more.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? [] }
+            let offered = { view.pane.actions.offered }
             let same = await waitUntil(step.seconds ?? 10) { offered() == wanted }
             return (same, "the thread's ⋯ offers \(offered()); \(wanted) wanted")
         }
@@ -209,22 +209,23 @@ extension Driver {
         return nil
     }
 
-    /// The open thread's ⋯ in the band opened by a real click on it, and its item `item` chosen once the menu itself says AppKit
-    /// tracks it (``MenuTracked``), every menu then ended (``MenuBalance/even``).
+    /// The open thread's ⋯ in its header pressed as VoiceOver presses it, and its item `item` chosen in the kit's menu once it shows.
     private func openThreadMenu(choosing item: String, within seconds: Double) async -> (Bool, String) {
         let actions = shell.channels.pane.actions
-        let more = { actions.more.isHiddenOrHasHiddenAncestor || actions.more.menu?.items.contains(where: { $0.title == item }) != true ? nil : actions.more }
-        guard await waitUntil(seconds, { more() != nil }), let button = more() else {
-            return (false, "the thread's ⋯ offers no \(item): \(actions.more.menu?.items.map(\.title) ?? [])")
+        guard await waitUntil(seconds, { actions.offered.contains(item) }) else { return (false, "the thread's ⋯ offers no \(item): \(actions.offered)") }
+        guard await press(HeaderIDs.more, within: seconds).0 else { return (false, "the thread's ⋯ could not be pressed") }
+        return await chooseInMenu(item, within: seconds, of: "the thread's ⋯")
+    }
+
+    /// The row titled `title` of the kit menu that shows chosen, once it shows; the menu then gone.
+    func chooseInMenu(_ title: String, within seconds: Double, of trigger: String) async -> (Bool, String) {
+        guard await waitUntil(seconds, { MenuPresenter.shown?.isOpen == true }), let menu = MenuPresenter.shown else { return (false, "\(trigger) opened no menu") }
+        guard let row = menu.items.compactMap(\.choice).first(where: { $0.title == title }) else {
+            return (false, "\(trigger)'s menu offers \(menu.items.compactMap(\.choice?.title)), not \(title)")
         }
-        let tracked = MenuTracked(titled: item)
-        guard await click(button) else {
-            tracked.abandon()
-            return (false, "the thread's ⋯ could not be clicked")
-        }
-        guard await tracked.chosen(within: seconds, by: self) else { return (false, "the click on the thread's ⋯ opened no menu; \(MenuBalance.shared.said)") }
-        guard MenuBalance.shared.even else { return (false, "chose \(item) from the thread's ⋯, but a menu is left tracking: \(MenuBalance.shared.said)") }
-        return (true, "chose \(item) from the thread's ⋯")
+        menu.pick(row.id)
+        let gone = await waitUntil(seconds) { MenuPresenter.shown == nil }
+        return (gone, "chose \(title) from \(trigger)'s menu" + (gone ? "" : ", which stayed open"))
     }
 
     /// The menu of the card titled `title` opened by a real click on its ⋯, the pointer put over the card first, or by a right-click
@@ -376,13 +377,10 @@ extension Driver {
         let view = shell.channels
         let asking = { view.addPeople.flatMap { $0.sheet.window.sheetParent == nil ? nil : $0 } }
         if step.addPeopleOpen == true {
-            guard let members = view.header?.members, await click(members.button), await waitUntil(step.seconds ?? 5, { members.picker.isOpen }) else {
-                return (false, "the members' list did not open")
-            }
-            guard let row = members.picker.list.rows.last, row.content.title == ChannelWords.addPeople, await click(row) else {
-                return (false, "the members' list offers no \(ChannelWords.addPeople): \(members.picker.list.words)")
-            }
-            let up = await waitUntil(step.seconds ?? 5) { asking() != nil && !members.picker.isOpen }
+            guard await press(HeaderIDs.members, within: step.seconds ?? 5).0 else { return (false, "the members' button could not be pressed") }
+            let chose = await chooseInMenu(ChannelWords.addPeople, within: step.seconds ?? 5, of: "the members' button")
+            guard chose.0 else { return chose }
+            let up = await waitUntil(step.seconds ?? 5) { asking() != nil }
             return (up, up ? "\(ChannelWords.addPeople) is up" : "\(ChannelWords.addPeople) did not come up")
         }
         if let words = step.addPeopleType {
@@ -409,17 +407,18 @@ extension Driver {
             return (found, "Add people: " + facts().joined(separator: ", "))
         }
         if let count = step.membersSay {
-            let said = { view.header?.members.button.title }
+            let said = { view.header?.model.members.said }
             let says = await waitUntil(step.seconds ?? 10) { said() == count }
             return (says, "the members' button says \(said() ?? "nothing, as there is no header"); \(count) wanted")
         }
         if let how = step.membersListLetGo {
-            guard let header = view.header, await click(header.members.button), await waitUntil(step.seconds ?? 5, { header.members.picker.isOpen }) else {
+            let open: @MainActor @Sendable () -> Bool = { MenuPresenter.shown?.isOpen == true }
+            guard let header = view.header, await press(HeaderIDs.members, within: step.seconds ?? 5).0, await waitUntil(step.seconds ?? 5, open) else {
                 return (false, "the members' list did not open")
             }
             let place = header.superview, siblings = place?.subviews ?? [], below = siblings.firstIndex(of: header).flatMap { $0 > 0 ? siblings[$0 - 1] : nil }
             if how == "removed" { header.removeFromSuperview() } else { shell.show(.account) }
-            let closed = await waitUntil(step.seconds ?? 5) { !header.members.picker.isOpen }
+            let closed = await waitUntil(step.seconds ?? 5) { !open() && !header.model.membersOpen }
             if how == "removed" {
                 place?.addSubview(header, positioned: below == nil ? .below : .above, relativeTo: below)
             } else {
@@ -547,9 +546,12 @@ extension Driver {
     /// The open thread's buttons in its header as a step says them, in order: each its words, `on` or `off`, `held` while its drawer
     /// shows, and why it is off: "Terminal off: Terminal: signed out", "More on".
     static func buttons(_ pane: ThreadPane) -> [String] {
-        (pane.header?.controls ?? []).filter { !$0.isHidden }.map { button in
-            "\(button.title) \(button.isEnabled ? "on" : "off")" + (button.held ? " held" : "") + (button.why.map { ": \($0)" } ?? "")
+        guard pane.header != nil else { return [] }
+        let actions = pane.actions
+        let drawers = actions.controls.map { control in
+            "\(control.part.said) \(control.why == nil ? "on" : "off")" + (control.held ? " held" : "") + (control.why.map { ": \($0)" } ?? "")
         }
+        return drawers + (actions.task == nil ? [] : ["\(ThreadWords.more) \(actions.moreOff == nil ? "on" : "off")" + (actions.moreOff.map { ": \($0)" } ?? "")])
     }
 
     /// View's items for the thread's parts in the live menu bar, as the menu bar would show them now: each its title, `on` with
@@ -575,14 +577,14 @@ extension Driver {
         if let named {
             guard let part = ThreadPart.allCases.first(where: { "\($0)" == named }), part != .conversation else { return (false, "no drawer \(named)") }
             if step.threadTab != nil, pane.shows(part) { return (true, "\(part.said) shows already; the drawers are \(Self.side(pane))") }
-            let button = { part == .files ? pane.actions.files : pane.actions.terminal }
-            guard await waitUntil(step.seconds ?? 10, { !button().isHiddenOrHasHiddenAncestor && button().isEnabled }) else {
-                return (false, "the band offers no \(part.said) to click: \(Self.buttons(pane))")
+            let offered: @MainActor @Sendable () -> Bool = { pane.header != nil && pane.actions.controls.contains { $0.part == part && $0.why == nil } }
+            guard await waitUntil(step.seconds ?? 10, offered) else {
+                return (false, "the header offers no \(part.said) to press: \(Self.buttons(pane))")
             }
             let was = Self.side(pane)
-            guard await click(button()) else { return (false, "the thread's \(part.said) could not be clicked") }
+            guard await press(HeaderIDs.drawer(part), within: step.seconds ?? 5).0 else { return (false, "the thread's \(part.said) could not be pressed") }
             let moved = await waitUntil(step.seconds ?? 5) { Self.side(pane) != was }
-            return (moved, "clicked \(part.said) in the band; the drawers are \(Self.side(pane))")
+            return (moved, "pressed \(part.said) in the header; the drawers are \(Self.side(pane))")
         }
         if let way = step.threadSideClose {
             shell.channels.layoutSubtreeIfNeeded()

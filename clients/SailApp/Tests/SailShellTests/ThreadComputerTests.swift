@@ -53,9 +53,9 @@ import Testing
 
     /// The band's button of `part` clicked: its drawer opens, or closes where it shows, or comes forward where it is set aside.
     static func press(_ bench: Bench, _ part: ThreadPart) throws {
-        let button = part == .files ? bench.view.pane.actions.files : bench.view.pane.actions.terminal
-        try #require(!button.isHidden, "the band offers no \(part.said)")
-        button.performClick(nil)
+        let actions = bench.view.pane.actions
+        try #require(actions.controls.contains { $0.part == part }, "the header offers no \(part.said)")
+        actions.onOpen(part)
     }
 
     /// `part`'s drawer brought into sight by its button in the band, where it does not show already.
@@ -241,7 +241,7 @@ import Testing
         let (bench, _, _) = try await Self.opened()
         try await Self.turn(bench, computer: ["kind": "none", "state": "none"])
         let before = Self.requests(bench).count, pane = bench.view.pane, actions = pane.actions
-        #expect(actions.off == nil && [actions.files, actions.terminal].map { "\($0.isEnabled) \($0.why ?? "")" } == ["true ", "true "])
+        #expect(actions.off == nil && actions.controls.map { "\($0.part.said) \($0.why ?? "")" } == ["Files ", "Terminal "])
         #expect(pane.offers(.terminal) == (true, false, nil) && pane.offers(.files) == (true, false, nil))
         try Self.press(bench, .terminal)
         #expect(try pane.front == .terminal && Self.stated(bench) == ThreadWords.noComputer && Self.offered(bench).title == ThreadWords.startComputer)
@@ -317,7 +317,7 @@ import Testing
     @Test func aNonOwnerHasNoPartsAndAsksNoTicket() async throws {
         let (bench, _, _) = try await Self.opened(as: ThreadPaneTests.bob)
         let screen = try #require(bench.store.threadScreen(now: ChannelsViewTests.now))
-        #expect(bench.store.thread?.computer.kind == .known(.workspace) && screen.computer == nil && bench.view.pane.actions.drawers.isEmpty && bench.view.pane.header?.controls == [bench.view.pane.actions.more])
+        #expect(bench.store.thread?.computer.kind == .known(.workspace) && screen.computer == nil && bench.view.pane.actions.drawers.isEmpty && bench.view.pane.actions.controls.isEmpty && bench.view.pane.actions.task != nil)
         #expect(!bench.view.pane.toggle(.terminal) && bench.view.pane.offers(.files) == (false, false, nil) && bench.view.pane.drawers.isEmpty)
         #expect(!Self.requests(bench).contains { $0.hasSuffix("/terminal:ticket") || $0.hasSuffix("/files:ticket") || $0.hasSuffix("/computer") || $0.contains("/terminal/") })
     }
@@ -565,7 +565,7 @@ import Testing
         #expect(near(header.frame.width, laid.conversation) && near(rightToLeft ? header.frame.minX : header.frame.maxX, rightToLeft ? side.maxX : side.minX) && drawer.frame == side.divided(atDistance: top, from: .minYEdge).slice)
         #expect(terminal.frame == side.divided(atDistance: top, from: .minYEdge).remainder && !terminal.isHidden)
         #expect(!divider.isHidden && near(divider.frame.midX, rightToLeft ? side.maxX - 0.5 : side.minX + 0.5) && near(divider.frame.width, DividerMeasure.hit))
-        #expect(!drawer.inPlace && !drawer.close.isHidden && drawer.back.isHidden && drawer.expand?.isHidden == false && pane.actions.terminal.held && pane.actions.shown == [.terminal])
+        #expect(!drawer.inPlace && !drawer.close.isHidden && drawer.back.isHidden && drawer.expand?.isHidden == false && pane.actions.controls.first { $0.part == .terminal }?.held == true && pane.actions.shown == [.terminal])
         bench.window.setContentSize(NSSize(width: ChannelsViewTests.card, height: 640))
         bench.view.layoutSubtreeIfNeeded()
         #expect(Self.inPlace(bench) && pane.conversation.isHidden && pane.composer.isHidden && drawer.inPlace && !drawer.back.isHidden && drawer.close.isHidden && divider.isHidden)
@@ -665,8 +665,8 @@ import Testing
         let (bench, door, _) = try await Self.opened()
         let pane = bench.view.pane
         let terminal = try await Self.attached(bench, door)
-        let menu = try #require(pane.actions.more.menu)
-        menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Add to Board" }))
+        try #require(pane.actions.offered.contains("Add to Board"))
+        pane.actions.choose(TaskOffer.addToBoard.id)
         try await bench.asked("PUT /v1/threads/\(ThreadPaneTests.asking)/task").answer(try Wire.answer("refusal-read-only-credential", in: "http", seq: 24) { body in
             body["error"] = ["code": "read_only_credential", "field_errors": [], "message": "This credential is read-only."]
         })
@@ -795,7 +795,7 @@ import Testing
         })
         await bench.until { pane.actions.drawers.isEmpty }
         bench.view.layoutSubtreeIfNeeded()
-        #expect(pane.drawers.isEmpty && Self.side(bench) == nil && side.isHidden && pane.actions.files.isHidden)
+        #expect(pane.drawers.isEmpty && Self.side(bench) == nil && side.isHidden && pane.actions.controls.isEmpty)
         #expect(pane.offers(.files) == (false, false, nil))
         #expect(!pane.expanded && pane.conversationShows && !pane.conversation.isHidden && !pane.composer.isHidden && bench.view.header?.isHidden == true && pane.header?.isHidden == false)
     }
@@ -829,7 +829,7 @@ import Testing
         let (bench, _, _) = try await Self.opened(width: Self.wide)
         bench.store.stop()
         let actions = bench.view.pane.actions
-        #expect(actions.off == .notConnected(nil) && actions.terminal.why == "Terminal: not connected")
+        #expect(actions.off == .notConnected(nil) && actions.controls.first { $0.part == .terminal }?.why == "Terminal: not connected")
         try Self.press(bench, .terminal)
         #expect(bench.view.pane.front == nil)
     }
@@ -1238,8 +1238,9 @@ import Testing
 
     /// The band's ⋯ item titled `title` chosen, as the menu does when it is picked.
     static func choose(_ bench: Bench, _ title: String) throws {
-        let menu = try #require(bench.view.pane.actions.more.menu)
-        menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == title }))
+        let actions = bench.view.pane.actions
+        let row = try #require(actions.menu.compactMap(\.choice).first { $0.title == title && $0.enabled })
+        actions.choose(row.id)
     }
 
     /// The titles of the computer's items on the band's ⋯, each with whether it is on.
@@ -1260,7 +1261,7 @@ import Testing
         stop.answer(try Wire.answer("thread-computer-stop", seq: 30))
         stream.write(try Self.changed("stopped", id: 31))
         await bench.until { Self.items(bench) == ["Delete computer on"] }
-        #expect(bench.view.pane.actions.more.menu?.items.last?.title == "Delete computer")
+        #expect(bench.view.pane.actions.offered.last == "Delete computer")
     }
 
     /// Delete computer asks first in a sheet over the look at what the stopped computer holds: Delete computer is off until it
@@ -1401,7 +1402,7 @@ import Testing
         })
         try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)/messages?limit=50").answer(try Wire.answer("thread-messages-turn", seq: 23, ThreadPaneTests.turnOpen))
         await bench.until { bench.store.thread?.id == ThreadPaneTests.turn && bench.view.pane.header != nil }
-        #expect(Self.items(bench).isEmpty && bench.view.pane.actions.more.menu?.items.contains { $0.title.hasSuffix("computer") } != true)
+        #expect(Self.items(bench).isEmpty && !bench.view.pane.actions.offered.contains { $0.hasSuffix("computer") })
     }
 
     /// The header line says what the thread is doing: its agent's state and its agent, as the store holds them.

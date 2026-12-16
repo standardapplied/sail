@@ -204,7 +204,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         terminals = TerminalsView(host: local, fonts: mono, look: look, mono: labels, titleFont: title, defaults: defaults, home: home)
         companies = CompanyServer()
         channels = ChannelsView(shell: model, look: look, mono: labels, titleFont: title, terminals: terminals, defaults: defaults, company: companies)
-        line = SearchLine(look: look, mono: labels)
+        line = SearchLine(look: look)
         jumpField = JumpField(line: line, look: look, mono: labels)
         self.labels = labels
         news = ToastStack(look: look)
@@ -546,8 +546,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         channels.onSignInAgain = { [weak self] in self?.signInAgain() }
         channels.onPlace = { [weak self] in self?.placeChanged() }
         terminals.keysElsewhere = { [weak self] in self?.jumpField.isOpen == true }
-        line.onPress = { [weak self] in self?.jump(nil) }
-        line.setAccessibilityIdentifier(ShellIDs.search)
+        line.onEditing = { [weak self] editing in self?.model.searching = editing }
         jumpField.targets = { [weak self] in self?.jumpTargets() ?? [] }
         jumpField.recent = { [weak self] in self?.recentTargets() ?? [] }
         jumpField.age = { [weak self] place in self?.history.age(of: place) }

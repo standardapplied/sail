@@ -6,8 +6,8 @@ import SwiftUI
 /// The band across the window's top (DESIGN-SYSTEM.md section 4), global only: the window's toolbar in the compact unified style,
 /// so AppKit lays it in the title bar's row beside the window buttons, its empty part the title bar's (a drag moves the window, a
 /// double-click does what System Settings says), in full screen too, mirrored right to left. Its items are SwiftUI: the sidebar
-/// toggle at its leading end; Back, Forward and the search line (``SearchLine``, which ⌘K turns into the jump field, AppKit's)
-/// centred on the window. Nothing contextual stands in it and it does not say the place.
+/// toggle at its leading end; Back, Forward and the kit's search field centred on the window, which ⌘K or a press turns into the jump
+/// field (``SearchLine``, AppKit's, under it). Nothing contextual stands in it and it does not say the place.
 @MainActor
 final class Band: NSObject, NSToolbarDelegate {
     static let sidebarItem = NSToolbarItem.Identifier("sail.band.sidebar"), placesItem = NSToolbarItem.Identifier("sail.band.places")
@@ -49,7 +49,8 @@ final class Band: NSObject, NSToolbarDelegate {
     }
 }
 
-/// The band's leading control: the sidebar toggle (⌘\), saying what it will do, and why it is off where it does nothing.
+/// The band's leading control: the sidebar toggle (⌘\), the kit's IconButton, on while the side panel shows, saying what it will do,
+/// and why it is off where it does nothing.
 package struct SidebarToggle: View {
     let shell: ShellModel
     let actions: any ShellActions
@@ -61,14 +62,16 @@ package struct SidebarToggle: View {
 
     package var body: some View {
         let command = shell.sidebarCommand
-        Kit.IconButton(.line(.sidebar), tip: command.hides ? ShellWords.hideSidebar : ShellWords.showSidebar, shortcut: ShellApp.sidebarKey, offBecause: command.reason) { actions.sidebar() }
+        Kit.IconButton(.symbol(.sidebar), tip: command.hides ? ShellWords.hideSidePanel : ShellWords.showSidePanel, shortcut: ShellApp.sidebarKey, on: shell.showsSidePanel, offBecause: command.reason) {
+            actions.sidebar()
+        }
             .accessibilityIdentifier(ShellIDs.sidebar)
             .environment(\.look, shell.look)
     }
 }
 
-/// Back and Forward, on where they lead somewhere, then the search line, as wide as reads well and giving way where the window is
-/// narrow.
+/// Back and Forward, the kit's IconButtons, on where they lead somewhere, then the kit's search field (``Kit/SearchField``), as wide
+/// as reads well and giving way where the window is narrow, centred on the window as the same room is kept after it; while it is the jump field, the AppKit field under it shows in its place.
 package struct BandPlaces: View {
     let shell: ShellModel
     let actions: any ShellActions
@@ -81,32 +84,38 @@ package struct BandPlaces: View {
     }
 
     package var body: some View {
-        HStack(spacing: Look.Space.xs) {
-            Kit.IconButton(.line(.back), tip: ShellWords.back, shortcut: ShellApp.backKey, offBecause: shell.canGoBack ? nil : ShellWords.back) { actions.back() }
+        HStack(spacing: BandMeasure.arrowGap) {
+            Kit.IconButton(.symbol(.chevronBack), tip: ShellWords.back, shortcut: ShellApp.backKey, offBecause: shell.canGoBack ? nil : ShellWords.nowhereBack) { actions.back() }
                 .accessibilityIdentifier(ShellIDs.back)
-            Kit.IconButton(.line(.right), tip: ShellWords.forward, shortcut: ShellApp.forwardKey, offBecause: shell.canGoForward ? nil : ShellWords.forward) { actions.forward() }
-                .accessibilityIdentifier(ShellIDs.forward)
-            SearchLineHost(line: line, company: shell.company.name, look: shell.look)
-                .frame(minWidth: SearchLine.least, idealWidth: Look.readableWidth, maxWidth: Look.readableWidth)
-                .frame(height: SearchLine.height)
-                .padding(.leading, Look.Space.xs)
+            Kit.IconButton(.symbol(.chevronTrailing), tip: ShellWords.forward, shortcut: ShellApp.forwardKey, offBecause: shell.canGoForward ? nil : ShellWords.nowhereForward) {
+                actions.forward()
+            }
+            .accessibilityIdentifier(ShellIDs.forward)
+            ZStack {
+                JumpFieldHost(line: line, company: shell.company.name)
+                if !shell.searching {
+                    Kit.SearchField(ShellWords.search(shell.company.name)) { actions.search() }
+                        .tip(ShellWords.jump, key: KitWords.searchKey)
+                        .accessibilityIdentifier(ShellIDs.search)
+                }
+            }
+            .frame(minWidth: SearchLine.least, idealWidth: Look.readableWidth, maxWidth: Look.readableWidth)
+            .frame(height: SearchLine.height)
+            .padding(.leading, BandMeasure.beforeField - BandMeasure.arrowGap)
+            Color.clear.frame(width: BandMeasure.arrows, height: SearchLine.height).accessibilityHidden(true)
         }
         .environment(\.look, shell.look)
     }
 }
 
-/// The search line, AppKit's, hosted in the band: it says the company it searches. Drawn offscreen, where no AppKit view draws, its
-/// tile alone stands in its place.
-private struct SearchLineHost: View {
+/// The jump field, AppKit's, hosted in the band under the kit's search field; drawn offscreen, where no AppKit view draws, nothing.
+private struct JumpFieldHost: View {
     let line: SearchLine
     let company: String
-    let look: Look
     @Environment(\.drawsOffscreen) private var offscreen
 
     var body: some View {
-        if offscreen {
-            RoundedRectangle(cornerRadius: Look.Corner.control).fill(Color(look.fillHover))
-        } else {
+        if !offscreen {
             Line(line: line, company: company)
         }
     }

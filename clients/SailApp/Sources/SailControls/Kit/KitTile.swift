@@ -28,6 +28,7 @@ public struct TileStyle: ButtonStyle {
         @Environment(\.isFocused) private var focused
         @Environment(\.controlActiveState) private var active
         @Environment(\.kitShows) private var shows
+        @Environment(\.kitInRow) private var inRow
         @State private var hovering = false
 
         var body: some View {
@@ -38,7 +39,7 @@ public struct TileStyle: ButtonStyle {
                 .animation(KitMotion.leaving(hovering || pressed), value: tile.fill)
                 .contentShape(RoundedRectangle(cornerRadius: radius))
                 .opacity(enabled ? 1 : Look.dim)
-                .focusRing((focused || shows.focused) && enabled, radius: radius)
+                .focusRing((focused && !inRow || shows.focused) && enabled, radius: radius)
                 .onHover { hovering = $0 }
         }
     }

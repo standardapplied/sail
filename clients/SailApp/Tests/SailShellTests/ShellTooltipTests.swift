@@ -39,7 +39,8 @@ import Testing
         #expect(header.allSatisfy(said.contains), "the shell's tooltips say \(said); \(header) wanted among them")
         let band = Self.said(hosting: HStack { SidebarToggle(shell: shell.model, actions: shell); BandPlaces(shell: shell.model, actions: shell, line: shell.line) }, in: shell)
         let toggle = shell.model.sidebarCommand
-        #expect(band == [toggle.reason ?? (toggle.hides ? ShellWords.hideSidebar : ShellWords.showSidebar), ShellWords.back, ShellWords.forward, ShellWords.jump])
+        let back = shell.model.canGoBack ? ShellWords.back : ShellWords.nowhereBack, forward = shell.model.canGoForward ? ShellWords.forward : ShellWords.nowhereForward
+        #expect(band == [toggle.reason ?? (toggle.hides ? ShellWords.hideSidePanel : ShellWords.showSidePanel), back, forward, ShellWords.jump])
     }
 
     /// A SwiftUI view's tooltip, on its anchor behind the view: told the pointer is over the view, it rests and its card is due;

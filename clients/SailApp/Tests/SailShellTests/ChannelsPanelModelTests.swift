@@ -5,9 +5,9 @@ import SailSession
 @testable import SailShell
 import Testing
 
-/// Home's side panel's model alone, with no window and no store: each channel a disclosure row and its threads nested under it while
-/// it shows open, as many as the person asked for and Show more, the notes in place of rows, which channels show open and how that
-/// is kept, and what a click, the arrow keys and a note do.
+/// Home's side panel's model alone, with no window and no store: each channel's row and its threads nested under it while it shows
+/// open, as many as the person asked for and Show N more, the notes in place of rows, which channels show open and how that is kept,
+/// what a click, the arrow keys, a note and a row's menu do, and which folded channels carry the needs-you dot.
 @MainActor
 @Suite struct ChannelsPanelModelTests {
     static let app = "c-app", web = "c-web"
@@ -80,10 +80,10 @@ import Testing
         }
         let rows = [thread("a", nil), thread("b", .working), thread("c", .waiting), thread("d", .needsYou), thread("e", .working), thread("f", nil)]
         model.show(Self.entries, chosen: Self.app, open: nil, threads: [Self.app: .rows(rows, more: false, failed: nil)])
-        #expect(model.said(of: Self.app) == ["d", "b", "e", "a", "c", PanelWords.showMore])
+        #expect(model.said(of: Self.app) == ["d", "b", "e", "a", "c", PanelWords.showMore(1)])
         let urgent = (1 ... 7).map { thread("w\($0)", .working) } + [thread("n", .needsYou), thread("q", nil)]
         model.show(Self.entries, chosen: Self.app, open: nil, threads: [Self.app: .rows(urgent, more: false, failed: nil)])
-        #expect(model.said(of: Self.app) == ["n"] + (1 ... 7).map { "w\($0)" } + [PanelWords.showMore])
+        #expect(model.said(of: Self.app) == ["n"] + (1 ... 7).map { "w\($0)" } + [PanelWords.showMore(1)])
     }
 
     /// In place of rows: loading, none, the read failed (Try Again asks it again), or a later page failed, rows kept, which asks again.
@@ -143,5 +143,77 @@ import Testing
         #expect(model.rows.last == ChannelsPanelModel.Row(id: "new", row: ChannelRow(name: "launch", pending: true)) && !model.walked.contains("new"))
         model.choose("new")
         #expect(told.chosen.isEmpty)
+    }
+
+    /// Show more says how many more it shows where the threads held are all the channel has, and no number where the server has
+    /// older ones.
+    @Test func showMoreSaysHowManyWhereItIsKnown() {
+        let (model, _) = Self.model()
+        model.show(Self.entries, chosen: Self.app, open: nil, threads: [Self.app: Self.rows(8)])
+        #expect(model.said(of: Self.app).last == PanelWords.showMore(3) && PanelWords.showMore(3) != PanelWords.showMore(2))
+        model.show(Self.entries, chosen: Self.app, open: nil, threads: [Self.app: Self.rows(8, more: true)])
+        #expect(model.said(of: Self.app).last == PanelWords.showMore)
+        model.show(Self.entries, chosen: Self.app, open: nil, threads: [Self.app: Self.rows(5)])
+        #expect(model.said(of: Self.app).count == 5, "nothing hidden, nothing more to read: no line")
+    }
+
+    /// A channel's ⋯ offers New thread, Show or Hide threads, Add people and Environment, each telling what it does to that channel;
+    /// New thread and Add people are off with why while Sail does not reach the server.
+    @Test func aChannelsMenuActsOnItsChannel() throws {
+        let (model, _) = Self.model()
+        var told: [String] = []
+        model.onNewThreadIn = { told.append("new \($0)") }
+        model.onAddPeople = { told.append("add \($0)") }
+        model.onEnvironment = { told.append("environment \($0)") }
+        model.offer(newThreadOff: nil, createsChannels: true)
+        model.show(Self.entries, chosen: Self.app, open: nil, threads: [Self.app: Self.rows(1), Self.web: Self.rows(1)])
+        let web = model.menu(Self.web).compactMap(\.choice)
+        #expect(web.map(\.id) == ChannelsPanelModel.ChannelItem.allCases.map(\.rawValue) && web[1].title == PanelWords.showThreads && web.allSatisfy(\.enabled))
+        #expect(model.menu(Self.app).compactMap(\.choice?.title)[1] == PanelWords.hideThreads)
+        for item in ChannelsPanelModel.ChannelItem.allCases { model.act(item, on: Self.web) }
+        #expect(told == ["new \(Self.web)", "add \(Self.web)", "environment \(Self.web)"] && model.opened == [Self.app, Self.web])
+        model.offer(newThreadOff: PanelWords.notReached, createsChannels: false)
+        let off = model.menu(Self.web).compactMap(\.choice)
+        #expect(off[0].offBecause == PanelWords.notReached && off[2].offBecause == PanelWords.notReached && off[1].enabled && off[3].enabled)
+        model.offer(newThreadOff: PanelWords.chooseAChannel, createsChannels: true)
+        #expect(model.menu(Self.web).compactMap(\.choice)[0].enabled && model.rowActionOff == nil, "New thread in a channel chooses that channel itself")
+    }
+
+    /// A thread not started offers Ask again, or Discard where nothing was made, each passed on under its client id; a thread the
+    /// server holds offers nothing.
+    @Test func aThreadNotStartedOffersAskAgainOrDiscard() {
+        let (model, _) = Self.model()
+        var told: [ThreadRowFacts.Offer] = []
+        model.onOffer = { _, offer in told.append(offer) }
+        let sent = ClientID(rawValue: "s1"), row = TwoLineRow(title: "Draft", time: "", detail: "Not started", keepsGlyphSlot: true)
+        let ask = ThreadRowFacts(key: .starting(sent), row: row, offer: .askAgain), drop = ThreadRowFacts(key: .starting(sent), row: row, offer: .discard)
+        #expect(ChannelsPanelModel.menu(Self.thread("t1")).isEmpty)
+        #expect(ChannelsPanelModel.menu(ask).compactMap(\.choice?.title) == [ThreadWords.askAgain] && ChannelsPanelModel.menu(drop).compactMap(\.choice).map(\.destructive) == [true])
+        model.act(.askAgain, on: ask)
+        model.act(.discard, on: ask)
+        model.act(.discard, on: drop)
+        #expect(told == [.askAgain, .discard], "an item the row does not offer does nothing")
+    }
+
+    /// A folded channel holding a thread that needs the person carries the dot; open, or holding none, it does not.
+    @Test func aFoldedChannelSaysItNeedsYou() {
+        let (model, _) = Self.model()
+        let needs = ThreadRowFacts(key: .thread("n"), row: TwoLineRow(title: "n", time: "", detail: "", status: Status(.needsYou, said: ""), keepsGlyphSlot: true))
+        let threads: [String: ChannelThreads] = [Self.app: .rows([needs], more: false, failed: nil), Self.web: .rows([needs], more: false, failed: nil)]
+        model.show(Self.entries, chosen: Self.app, open: nil, threads: threads)
+        #expect(model.needing == [Self.web])
+        model.setOpen(Self.web, true)
+        #expect(model.needing.isEmpty)
+        model.show(Self.entries, chosen: Self.web, open: nil, threads: [Self.app: Self.rows(1), Self.web: .rows([needs], more: false, failed: nil)])
+        #expect(model.needing.isEmpty)
+    }
+
+    /// The Channels section folded stays so, kept on this Mac.
+    @Test func theChannelsSectionsFoldIsKept() {
+        let defaults = Support.defaults()
+        let (model, _) = Self.model(defaults)
+        #expect(!model.channelsFolded)
+        model.channelsFolded = true
+        #expect(Self.model(defaults).0.channelsFolded)
     }
 }

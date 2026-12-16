@@ -110,19 +110,23 @@ extension Kit {
     }
 
     /// A person's disc (DESIGN-SYSTEM.md section 5, Avatar): 16, 20 or 28; initials on `well-2` in `small` 500 `ink-2` (one letter
-    /// under 28, two at 28); a `hover` ring 2 pt outside it under the pointer where it opens something; the focus ring.
+    /// under 28, two at 28), or no one's (signed out): a person's outline in `ink-2` inside a `line-2` ring; a `hover` ring 2 pt
+    /// outside it under the pointer where it opens something, a `selected` one while what it opens shows; the focus ring.
     public struct Avatar: View {
-        let name: String
+        let name: String?
         let side: Double
         let opens: Bool
+        let on: Bool
         @State private var hovering = false
         @Environment(\.look) private var look
         @Environment(\.kitShows) private var shows
 
-        public init(_ name: String, side: Double = AvatarMeasure.large, opens: Bool = false) {
+        /// `name` nil: no one is signed in.
+        public init(_ name: String?, side: Double = AvatarMeasure.large, opens: Bool = false, on: Bool = false) {
             self.name = name
             self.side = side
             self.opens = opens
+            self.on = on
         }
 
         public static func initials(_ name: String, two: Bool) -> String {
@@ -132,15 +136,49 @@ extension Kit {
         }
 
         public var body: some View {
-            Text(Self.initials(name, two: side >= AvatarMeasure.large))
-                .font(.interface(TextStyle.small.weighted(.medium)))
-                .foregroundStyle(Color(look.textSecondary))
-                .frame(width: side, height: side)
-                .background(Circle().fill(Color(look.fillWellStrong)))
-                .background(Circle().strokeBorder(opens && (hovering || shows.hovered) ? Color(look.fillHover) : .clear, lineWidth: AvatarMeasure.ring).padding(-AvatarMeasure.ring))
-                .focusRing(shows.focused, radius: Look.Corner.full(side))
-                .onHover { hovering = $0 }
-                .accessibilityLabel(name)
+            Group {
+                if let name {
+                    Text(Self.initials(name, two: side >= AvatarMeasure.large))
+                        .font(.interface(TextStyle.small.weighted(.medium)))
+                        .background(Circle().fill(Color(look.fillWellStrong)).frame(width: side, height: side))
+                } else {
+                    Kit.Icon(.symbol(.person), side: ButtonSize.mark)
+                        .background(Circle().strokeBorder(Color(look.separatorStrong), lineWidth: Look.hairline).frame(width: side, height: side))
+                }
+            }
+            .foregroundStyle(Color(look.textSecondary))
+            .frame(width: side, height: side)
+            .background(Circle().strokeBorder(ring, lineWidth: AvatarMeasure.ring).padding(-AvatarMeasure.ring))
+            .focusRing(shows.focused, radius: Look.Corner.full(side))
+            .onHover { hovering = $0 }
+            .accessibilityLabel(name ?? "")
+        }
+
+        private var ring: Color {
+            guard opens else { return .clear }
+            return on ? Color(look.fillChosen) : hovering || shows.hovered ? Color(look.fillHover) : .clear
+        }
+    }
+
+    /// What a press on an avatar or the company's tile does: it is then a button, its tooltip `tip` beside it on the rail.
+    public struct Pressed<Face: View>: View {
+        let face: Face
+        let tip: String
+        let beside: Bool
+        let press: () -> Void
+
+        public init(tip: String, beside: Bool = false, press: @escaping () -> Void, @ViewBuilder face: () -> Face) {
+            self.face = face()
+            self.tip = tip
+            self.beside = beside
+            self.press = press
+        }
+
+        public var body: some View {
+            SwiftUI.Button(action: press) { face }
+                .buttonStyle(.plain)
+                .tip(tip, beside: beside)
+                .accessibilityLabel(tip)
         }
     }
 
@@ -185,7 +223,6 @@ extension Kit {
             }
             .focusRing(shows.focused, radius: Look.Corner.tile)
             .onHover { hovering = $0 }
-            .tip(name, beside: true)
             .accessibilityLabel(name)
         }
     }

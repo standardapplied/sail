@@ -1,18 +1,23 @@
 import AppKit
 import Foundation
 import SailControls
+import SailShell
 import SailLook
 
 /// The gallery's components, one entry each: a new component is one more entry here.
 @MainActor
 extension GalleryEntry {
-    static let all: [GalleryEntry] = [threadRow, boardCard, board, boardMenus, askCard, channelRow, membersButton, channelHeader, channelHeader3, newChannel, addPeople, threadHeader, threadComputer, threadFiles, messageRow, markdownPreview, lineIcons, statusGlyphs, family, environment, templateCard, buildCard, templateEdit, changeEnvironment]
+    static let all: [GalleryEntry] = [threadRow, boardCard, board, boardMenus, askCard, channelRow, newChannel, addPeople, threadComputer, threadFiles, messageRow, markdownPreview, lineIcons, statusGlyphs, family, environment, templateCard, buildCard, templateEdit, changeEnvironment]
 
     /// The instant every specimen's times are said from.
     static let now = Date.distantFuture
     static let me = "ada"
     static let names = ["ada": "Ada", "grace": "Grace", "maxi": "Maximiliana Featherstonehaugh-Okonkwo of the Platform Reliability Guild"]
     static let wide = 440.0, narrow = 280.0
+    static let headerThreeLeast = ChannelsView.least
+    static let longChannel = "billing-and-invoicing-platform-reliability-and-on-call-rotation"
+    static let threadWide = 640.0, threadNarrow = 380.0
+    static let upload = "Fix the flaky upload test"
 
     static func name(_ id: String) -> String {
         names[id] ?? id

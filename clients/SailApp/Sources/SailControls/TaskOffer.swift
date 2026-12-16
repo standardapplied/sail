@@ -77,6 +77,19 @@ public enum TaskOffer: CaseIterable, Equatable, Sendable {
         return offers
     }
 
+    /// The id its row in a kit menu goes by.
+    public var id: String {
+        "task.\(self)"
+    }
+
+    /// `offers` as the kit menu's rows, each group under a separator, those that take the task away in the danger's ink.
+    public static func items(_ offers: [TaskOffer]) -> [MenuItem] {
+        offers.enumerated().flatMap { index, offer in
+            let starts = index > 0 && offers[index - 1].group != offer.group
+            return (starts ? [MenuItem.separator] : []) + [.row(MenuChoice(offer.id, offer.title, destructive: offer.group == .away))]
+        }
+    }
+
     /// `offers` as a menu's actions, each group under a separator, those that take the task away in the error's ink; each runs
     /// `run`.
     public static func actions(_ offers: [TaskOffer], run: @escaping @MainActor (TaskOffer) -> Void) -> [SailList.Action] {

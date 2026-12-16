@@ -19,18 +19,20 @@ extension Kit {
     }
 
     /// A row's own action at its trailing end, shown on hover or with the keys in place of its accessory: an IconButton 20 named by
-    /// its tooltip; ⋯ is one whose menu is `menu`.
+    /// its tooltip; ⋯ is one whose menu is `menu`. One that applies but not now is off, its reason its tooltip.
     public struct RowAction {
         let icon: KitIcon
         let tip: String
         let shortcut: String?
+        let offBecause: String?
         let menu: [MenuItem]?
         let press: (String) -> Void
 
-        public init(_ icon: KitIcon, tip: String, shortcut: String? = nil, press: @escaping () -> Void) {
+        public init(_ icon: KitIcon, tip: String, shortcut: String? = nil, offBecause: String? = nil, press: @escaping () -> Void) {
             self.icon = icon
             self.tip = tip
             self.shortcut = shortcut
+            self.offBecause = offBecause
             menu = nil
             self.press = { _ in press() }
         }
@@ -44,8 +46,14 @@ extension Kit {
             self.icon = icon
             self.tip = tip
             shortcut = nil
+            offBecause = nil
             self.menu = menu
             self.press = press
+        }
+
+        /// The action as the kit's IconButton 20.
+        @MainActor func button(on: Bool = false, press: @escaping () -> Void) -> Kit.IconButton {
+            Kit.IconButton(icon, tip: tip, shortcut: shortcut, size: .row, on: on, offBecause: offBecause, action: press)
         }
     }
 
@@ -69,6 +77,7 @@ extension Kit {
         let main: Bool
         let block: RowBlock
         let rename: ((String?) -> Void)?
+        let mark: (glyph: SailDesign.StatusGlyph, said: String)?
         let press: () -> Void
         @State private var hovering = false
         @State private var pressed = false
@@ -77,11 +86,12 @@ extension Kit {
         @Environment(\.controlActiveState) private var active
         @Environment(\.kitShows) private var shows
 
-        /// `rename`, while the row is being renamed: told what was typed, or nil when it was reverted.
+        /// `rename`, while the row is being renamed: told what was typed, or nil when it was reverted. `mark`: a state's glyph right
+        /// after the title (a channel whose agents are paused), its word its tooltip; hover actions never take its place.
         public init(
             _ title: String, detail: String? = nil, glyph: RowGlyph = .none, accessory: RowAccessory = .none, actions: [RowAction] = [], level: Int = 0,
             selected: Bool = false, emphasised: Bool = false, off: Bool = false, main: Bool = false, block: RowBlock = .alone, rename: ((String?) -> Void)? = nil,
-            press: @escaping () -> Void = {}
+            mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, press: @escaping () -> Void = {}
         ) {
             self.title = title
             self.detail = detail
@@ -95,6 +105,7 @@ extension Kit {
             self.main = main
             self.block = block
             self.rename = rename
+            self.mark = mark
             self.press = press
         }
 
@@ -134,6 +145,14 @@ extension Kit {
             .accessibilityElement(children: .contain)
             .accessibilityLabel([title, detail].compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+            .accessibilityAction { if !off { press() } }
+            .accessibilityActions {
+                ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
+                    if !off, action.offBecause == nil {
+                        SwiftUI.Button(action.tip) { if action.menu != nil { menuOpen = true } else { action.press("") } }
+                    }
+                }
+            }
         }
 
         private var contextMenu: [MenuItem] {
@@ -160,6 +179,12 @@ extension Kit {
         @ViewBuilder private func titleView(_ paint: RowLook) -> some View {
             if let rename {
                 Kit.RenameField(title, end: rename).padding(.leading, -FieldSize.row.inset)
+            } else if let mark {
+                HStack(spacing: ButtonSize.markGap) {
+                    CutText(title, font: .interface(TextStyle.label.weighted(paint.weight)), ink: paint.title, fills: false)
+                    Kit.StatusGlyph(mark.glyph, said: mark.said, ink: paint.detail)
+                    Spacer(minLength: 0)
+                }
             } else {
                 CutText(title, font: .interface(TextStyle.label.weighted(paint.weight)), ink: paint.title)
             }
@@ -174,6 +199,7 @@ extension Kit {
                             ForEach(Array(actions.enumerated()), id: \.offset) { _, action in actionButton(action) }
                         }
                         .environment(\.kitShows, KitShows())
+                        .environment(\.kitInRow, true)
                         .transition(.opacity.animation(.linear(duration: Look.Timing.actionsOut)))
                     }
                 }
@@ -183,10 +209,10 @@ extension Kit {
 
         @ViewBuilder private func actionButton(_ action: RowAction) -> some View {
             if let menu = action.menu {
-                Kit.IconButton(action.icon, tip: action.tip, size: .row, on: menuOpen) { menuOpen.toggle() }
+                action.button(on: menuOpen) { menuOpen.toggle() }
                     .kitMenu(isPresented: $menuOpen, from: .side, items: menu) { action.press($0) }
             } else {
-                Kit.IconButton(action.icon, tip: action.tip, shortcut: action.shortcut, size: .row) { action.press("") }
+                action.button { action.press("") }
             }
         }
 
@@ -205,12 +231,15 @@ extension Kit {
         let words: String
         let font: Font
         let ink: Tint
+        let fills: Bool
         @State private var cut = false
 
-        init(_ words: String, font: Font, ink: Tint) {
+        /// `fills`: it takes all the room its line offers, else only what its words need.
+        init(_ words: String, font: Font, ink: Tint, fills: Bool = true) {
             self.words = words
             self.font = font
             self.ink = ink
+            self.fills = fills
         }
 
         var body: some View {
@@ -219,7 +248,7 @@ extension Kit {
                 .foregroundStyle(Color(ink))
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: fills ? .infinity : nil, alignment: .leading)
                 .background {
                     ViewThatFits(in: .horizontal) {
                         Text(words).font(font).fixedSize().hidden().onAppear { cut = false }

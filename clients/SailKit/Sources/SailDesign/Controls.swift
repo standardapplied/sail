@@ -94,20 +94,23 @@ public struct ButtonState: Equatable, Sendable {
     public var pressed = false
     public var focused = false
     public var busy = false
+    /// Its menu or popover is open (DESIGN-SYSTEM.md section 5, Menu: "the trigger shows On while its menu is open").
+    public var on = false
 
-    public init(enabled: Bool = true, hovered: Bool = false, pressed: Bool = false, focused: Bool = false, busy: Bool = false) {
+    public init(enabled: Bool = true, hovered: Bool = false, pressed: Bool = false, focused: Bool = false, busy: Bool = false, on: Bool = false) {
         self.enabled = enabled
         self.hovered = hovered
         self.pressed = pressed
         self.focused = focused
         self.busy = busy
+        self.on = on
     }
 }
 
 /// How a button of `kind` is drawn in `state` (DESIGN-SYSTEM.md section 5, Button): the primary on the accent and its steps, the
 /// destructive primary on the danger and its steps, both on `well-2` in `ink-3` when disabled and never a dimmed fill; a secondary
 /// on the field's ground under the control edge, the hover fill and `line-3` under the pointer, the pressed fill pressed; a quiet
-/// one bare in `ink-2`, the hover fill and full ink under the pointer; a destructive one a secondary in danger words whose edge
+/// one bare in `ink-2`, the hover fill and full ink under the pointer, `selected` and full ink while on; a destructive one a secondary in danger words whose edge
 /// turns danger under the pointer. Disabled, every other kind is dimmed; disabled or busy takes no hover or press. The focus ring
 /// is the accent, for the keys only.
 public struct ButtonPaint: Equatable, Sendable {
@@ -137,7 +140,8 @@ public struct ButtonPaint: Equatable, Sendable {
         case .secondary:
             (fill, edge, label, spinner) = (look.field.over(edged), hovered ? look.separatorDashed : look.separatorStrong, look.text, .working(look))
         case .quiet:
-            (fill, edge, label, spinner) = (edged, nil, hovered ? look.text : look.textSecondary, .working(look))
+            let on = state.on && state.enabled && !pressed
+            (fill, edge, label, spinner) = (on ? look.fillChosen : edged, nil, hovered || on ? look.text : look.textSecondary, .working(look))
         case .destructive:
             (fill, edge, label, spinner) = (look.field.over(edged), hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), .working(look))
         }

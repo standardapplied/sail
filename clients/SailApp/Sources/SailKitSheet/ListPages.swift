@@ -78,6 +78,19 @@ struct HeadPage: View {
                 line("Panel title row · 44, title at 12, its action 6 in") {
                     Kit.PanelTitleRow("Standard Applied") { Kit.IconButton(.symbol(.compose), tip: "New thread", shortcut: "⌘N") {} }
                 }
+                line("Panel line · under the title, small ink-2 and its chevron") {
+                    VStack(spacing: 0) {
+                        Kit.PanelTitleRow("Sail")
+                        Kit.PanelLine("Name this company") {}
+                    }
+                }
+                line("Row notes · Show N more at the title column, a failure in danger with its remedy") {
+                    VStack(spacing: 0) {
+                        Kit.ListRow("Release notes 0.9", glyph: .status(.ready, said: "Ready"), level: 1)
+                        Kit.RowNote("Show 3 more", level: 1, identifier: "more") {}
+                        Kit.RowNote("Sail can’t list the threads", level: 1, failed: true, action: "Try again", identifier: "again") {}
+                    }
+                }
             }
         }
     }
@@ -104,7 +117,7 @@ struct BadgePage: View {
                 ForEach([3, 12, 120, 0], id: \.self) { count in
                     Specimen(count == 0 ? "0 · hidden" : Kit.Badge.said(count)) {
                         Kit.IconButton(.symbol(.inbox), tip: "Inbox", size: .rail) {}
-                            .overlay(alignment: .topLeading) { Kit.Badge(count).offset(x: BadgeSpot.x, y: BadgeSpot.y) }
+                            .kitBadge(count)
                             .padding(Look.Space.m)
                             .background(RoundedRectangle(cornerRadius: Look.Corner.panel).fill(Color(look.chrome)))
                     }
@@ -131,10 +144,5 @@ struct BadgePage: View {
             }
             .padding(.top, Look.Space.xxl)
         }
-    }
-
-    /// Where the badge stands on the rail's tile: at its top-trailing corner, as the gallery puts it (22 across, 3 over).
-    enum BadgeSpot {
-        static let x = 22.0, y = -3.0
     }
 }

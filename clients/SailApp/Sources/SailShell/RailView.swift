@@ -18,13 +18,14 @@ package struct RailView: View {
     }
 
     package var body: some View {
-        VStack(spacing: Look.Space.s) {
+        VStack(spacing: RailMeasure.gap) {
             CompanyTile(shell: shell, actions: actions)
             Destinations(shell: shell, actions: actions)
             Spacer(minLength: 0)
             RailFoot(shell: shell, actions: actions)
         }
-        .padding(.vertical, Look.Space.s)
+        .padding(.top, RailMeasure.top)
+        .padding(.bottom, RailMeasure.bottom)
         .frame(width: ShellMeasure.rail)
         .frame(maxHeight: .infinity)
         .accessibilityElement(children: .contain)
@@ -32,66 +33,38 @@ package struct RailView: View {
     }
 }
 
-/// A rail icon: a system symbol's outline, every one at the same size and weight so they read as one set, in the ink given. It is
-/// not hidden from VoiceOver: a menu whose label is hidden is no element at all; the control it labels names it.
-struct RailSymbol: View {
-    let name: String
-    let ink: Tint
-
-    var body: some View {
-        Image(systemName: name)
-            .font(Font(NSFont.interface(.railSymbol) as CTFont))
-            .symbolRenderingMode(.monochrome)
-            .foregroundStyle(Color(ink))
-            .frame(width: ShellMeasure.destination, height: ShellMeasure.destination)
-    }
-}
-
-/// The company's tile: its logo, else its monogram turned over to ink, at the tile's corner, its name on hover; none while no one is
-/// signed in.
+/// The company's tile, the kit's: its logo, else its monogram on `inverse`, its name on hover beside it; a press shows the work.
+/// None while no one is signed in.
 private struct CompanyTile: View {
     let shell: ShellModel
     let actions: any ShellActions
 
     var body: some View {
         if let company = shell.railCompany {
-            Button { actions.showCompany() } label: {
-                CompanyFace(company: company, logo: shell.logo)
+            Kit.Pressed(tip: company.name, beside: true, press: { actions.showCompany() }) {
+                Kit.CompanyTile(company.name, logo: shell.logo.map(LogoFace.init))
             }
-            .buttonStyle(.plain)
-            .tip(company.name, beside: true)
-            .accessibilityLabel(company.name)
             .accessibilityIdentifier(ShellIDs.company)
-            .padding(.bottom, Look.Space.xs)
         }
     }
 }
 
-/// The company's face, wherever it is shown (the rail's tile, Configure's Company): its logo, else its monogram turned over to ink, a
-/// tile's side square at the tile's corner.
+/// A company's logo inside its tile, filling it.
+private struct LogoFace: View {
+    let logo: NSImage
+
+    var body: some View {
+        Image(nsImage: logo).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+    }
+}
+
+/// The company's face where Configure's Company shows it: the rail's tile, still.
 struct CompanyFace: View {
     let company: Company
     let logo: NSImage?
-    @Environment(\.look) private var look
 
     var body: some View {
-        Group {
-            if let logo {
-                Image(nsImage: logo)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fill)
-            } else {
-                Text(company.monogram)
-                    .font(.interface(.labelStrong))
-                    .foregroundStyle(Color(look.onInverse))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(look.inverse))
-            }
-        }
-        .frame(width: ShellMeasure.tile, height: ShellMeasure.tile)
-        .clipShape(RoundedRectangle(cornerRadius: Look.Corner.tile))
-        .accessibilityHidden(true)
+        Kit.CompanyTile(company.name, logo: logo.map(LogoFace.init)).accessibilityHidden(true)
     }
 }
 
@@ -108,27 +81,20 @@ private struct Destinations: View {
     }
 }
 
-/// A destination's icon button, on the chosen fill while chosen; the Inbox's open count in a badge turned over to ink at its corner.
+/// A destination's rail IconButton, the kit's: on its `selected` fill while chosen, its name on its tooltip beside it (its key joins it
+/// with the shortcut registry); the
+/// Inbox's count in the kit's badge at its corner.
 private struct DestinationButton: View {
     let destination: Destination
     let chosen: Bool
     let count: Int
     let choose: () -> Void
-    @Environment(\.look) private var look
 
     var body: some View {
-        Button(action: choose) {
-            RailSymbol(name: destination.symbol, ink: chosen ? look.text : look.textSecondary)
-        }
-        .buttonStyle(TileStyle(chosen: chosen))
-        .overlay(alignment: .topTrailing) {
-            Kit.Badge(count).allowsHitTesting(false)
-        }
-        .tip(destination.title, beside: true)
-        .accessibilityLabel(destination.title)
-        .accessibilityValue(count > 0 ? ShellWords.open(count) : "")
-        .accessibilityAddTraits(chosen ? .isSelected : [])
-        .accessibilityIdentifier(ShellIDs.destination(destination))
+        Kit.IconButton(destination.icon, tip: destination.title, size: .rail, on: chosen, action: choose)
+            .kitBadge(count)
+            .accessibilityValue(count > 0 ? ShellWords.open(count) : "")
+            .accessibilityIdentifier(ShellIDs.destination(destination))
     }
 }
 
@@ -157,17 +123,15 @@ private struct AccountMenu: View {
 
     var body: some View {
         let content = shell.account
-        Button { open.toggle() } label: { Avatar(disc: content.disc) }
-            .buttonStyle(TileStyle(chosen: open))
-            .fixedSize()
-            .kitMenu(isPresented: $open, from: .side, items: Self.items(content), head: AccountHead(shell: shell, actions: actions)) { id in
-                guard let item = UserMenuContent.Item(rawValue: id) else { return }
-                actions.account(item)
-            }
-            .tip(RailWords.account, beside: true)
-            .accessibilityLabel(RailWords.account)
-            .accessibilityValue(content.name)
-            .accessibilityIdentifier(ShellIDs.account)
+        Kit.Pressed(tip: RailWords.account, beside: true, press: { open.toggle() }) {
+            Kit.Avatar(content.face, opens: true, on: open).frame(width: ShellMeasure.destination, height: ShellMeasure.destination)
+        }
+        .kitMenu(isPresented: $open, from: .side, items: Self.items(content), head: AccountHead(shell: shell, actions: actions)) { id in
+            guard let item = UserMenuContent.Item(rawValue: id) else { return }
+            actions.account(item)
+        }
+        .accessibilityValue(content.name)
+        .accessibilityIdentifier(ShellIDs.account)
     }
 
     /// The menu's rows: the items that stay, a separator, then those that leave.
@@ -189,7 +153,7 @@ private struct AccountHead: View {
         let content = shell.account
         VStack(alignment: .leading, spacing: Look.Space.s) {
             HStack(spacing: Look.Space.s) {
-                Avatar(disc: content.disc)
+                Kit.Avatar(content.face)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(content.name).font(.interface(.labelStrong)).foregroundStyle(Color(look.text))
                     ForEach([content.detail, content.server].compactMap(\.self), id: \.self) { line in
@@ -209,29 +173,14 @@ private struct AccountHead: View {
     }
 }
 
-/// The account's 28 pt avatar, the kit's: the person's initial on `well-2`; signed out, a person's outline in the strong line.
-private struct Avatar: View {
-    let disc: UserMenuContent.Disc?
-    @Environment(\.look) private var look
-
-    var body: some View {
-        Group {
-            switch disc {
-            case let .initial(initial)?:
-                Kit.Avatar(initial)
-            case .person?, nil:
-                Kit.Icon(.symbol(.person), side: ButtonSize.mark)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .frame(width: ShellMeasure.avatar, height: ShellMeasure.avatar)
-                    .overlay(Circle().stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
-            }
-        }
-        .frame(width: ShellMeasure.destination, height: ShellMeasure.destination)
-        .contentShape(Rectangle())
-    }
-}
-
 /// What the rail says beyond its destinations, each once.
 enum RailWords {
     static let account = "Account", theme = "Theme"
+}
+
+extension UserMenuContent {
+    /// The name the avatar draws the initials of; nil while no one is signed in, whose avatar is a person's outline.
+    var face: String? {
+        if case .initial = disc { name } else { nil }
+    }
 }

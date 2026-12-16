@@ -3,35 +3,33 @@ import SailAPI
 import SailControls
 import SailLook
 
-/// The band's middle: a quiet tile on the hover fill at a control's corner, a lens before its words and the ⌘K keycap at its end,
-/// its words "Search" and the company's name in the tertiary ink, as a field's placeholder, cut at their end where the tile is
-/// short. A click on it (or ⌘K, the menu's) asks for the jump field (``onPress``): while ``editing`` the same tile holds a field in
-/// the words' place, the same words its placeholder, and no keycap. It never moves the window, standing in the title bar.
+/// The band's search field while it is the jump field (DESIGN-SYSTEM.md section 5, SearchField: "Click or ⌘K: becomes a field"): the
+/// same 28 pt box at a control's corner on the `field` ground, its edge the focus's 1 pt with its 2 pt halo outside, the lens where
+/// it stood and a field in the words' place, "Search" and the company's name its placeholder. At rest it draws nothing and is no
+/// element of its own: the kit's ``Kit/SearchField`` stands over it (``BandPlaces``), which ⌘K and a press turn into this. It
+/// never moves the window, standing in the title bar.
 @MainActor
 package final class SearchLine: NSView {
     /// Its height, a small control's; its least width.
     package static let height = Look.Size.controlSmall, least = 160.0
-    /// Its lens's side, and the room each side of the lens and of the keycap.
-    static let lens = ButtonSize.mark, inset = Look.Space.s
+    /// Its lens's side, and the room each side of the lens.
+    static let lens = FieldSize.mark, inset = FieldSize.small.inset
 
     /// The company it searches, by its name.
     package var company = Company.unnamed.name {
         didSet {
             guard company != oldValue else { return }
             paintField()
-            setAccessibilityValue(words)
-            needsDisplay = true
         }
     }
 
-    /// Its words: "Search Harbor Works".
+    /// Its placeholder: "Search Harbor Works".
     package var words: String {
         ShellWords.search(company)
     }
 
     package var look: Look {
         didSet {
-            key.look = look
             paintField()
             needsDisplay = true
         }
@@ -43,34 +41,26 @@ package final class SearchLine: NSView {
         field.placeholderAttributedString = Draw.text(words, .interface(.label), look.textTertiary)
     }
 
-    package let key: Keycap
-    /// The jump field, shown in the words' place while ``editing``.
+    /// The jump field, shown while ``editing``.
     package let field = NSTextField()
-    package var onPress: @MainActor () -> Void = {}
+    /// It became the jump field, or stopped being it: the band shows the kit's search field over it while it is not.
+    package var onEditing: @MainActor (Bool) -> Void = { _ in }
 
-    /// It is the jump field: the field shown and the words and keycap not, the line no element of its own to VoiceOver, which
-    /// reads the field, and saying nothing on hover.
+    /// It is the jump field: drawn and its field shown.
     package var editing = false {
         didSet {
             guard editing != oldValue else { return }
             field.isHidden = !editing
-            key.isHidden = editing
-            setAccessibilityElement(!editing)
-            tip = editing ? nil : ShellWords.jump
             needsLayout = true
             needsDisplay = true
+            onEditing(editing)
         }
     }
-    private var hover: Hover?
-    package var hovered: Bool {
-        hover?.inside == true
-    }
 
-    package init(look: Look, mono: LabelFont) {
+    package init(look: Look) {
         self.look = look
-        key = Keycap("⌘K", look: look, mono: mono)
         super.init(frame: .zero)
-        addSubview(key)
+        clipsToBounds = false
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
@@ -82,14 +72,7 @@ package final class SearchLine: NSView {
         field.setAccessibilityLabel(ShellWords.jump)
         addSubview(field)
         paintField()
-        hover = Hover(over: self) { [weak self] in self?.needsDisplay = true }
-        tip = ShellWords.jump
-        tooltip?.hint("⌘K", mono: mono)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(ShellWords.searchLine)
-        setAccessibilityValue(words)
-        setAccessibilityHelp(ShellWords.jump)
+        setAccessibilityElement(false)
     }
 
     @available(*, unavailable)
@@ -110,59 +93,36 @@ package final class SearchLine: NSView {
         didSet { needsLayout = true }
     }
 
-    private var rightToLeft: Bool {
-        userInterfaceLayoutDirection == .rightToLeft
-    }
-
     /// `rect`, measured from the leading edge, where it stands in the reading direction.
     private func reading(_ rect: NSRect) -> NSRect {
-        guard rightToLeft else { return rect }
+        guard userInterfaceLayoutDirection == .rightToLeft else { return rect }
         return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
     override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let size = key.intrinsicContentSize
-        key.frame = reading(NSRect(x: Double(bounds.width) - Self.inset - Double(size.width), y: ((Double(bounds.height) - Double(size.height)) / 2).rounded(), width: Double(size.width), height: Double(size.height)))
-        let start = 2 * Self.inset + Self.lens, tall = Double(field.intrinsicContentSize.height)
+        let start = Self.inset + Self.lens + FieldSize.gap, tall = Double(field.intrinsicContentSize.height)
         field.frame = reading(NSRect(x: start, y: ((Double(bounds.height) - tall) / 2).rounded(), width: max(0, Double(bounds.width) - start - Self.inset), height: tall))
     }
 
-    /// The words it draws: its own, in the tertiary ink, cut at their end.
-    package var said: NSAttributedString {
-        let words = NSMutableAttributedString(attributedString: Draw.text(self.words, .interface(.label), look.textTertiary))
-        let lines = NSMutableParagraphStyle()
-        lines.lineBreakMode = .byTruncatingTail
-        lines.baseWritingDirection = .natural
-        lines.alignment = rightToLeft ? .right : .left
-        words.addAttribute(.paragraphStyle, value: lines, range: NSRange(location: 0, length: words.length))
-        return words
-    }
-
     override package func draw(_: NSRect) {
-        Draw.box(bounds, radius: Look.Corner.control, fill: hovered ? look.fillChosen : look.fillHover, edge: nil)
+        guard editing else { return }
+        let paint = FieldPaint(.small, FieldState(editing: true), look: look)
+        if let halo = paint.halo {
+            NSColor(halo).setStroke()
+            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: -FieldPaint.haloWidth / 2, dy: -FieldPaint.haloWidth / 2), xRadius: Look.Corner.control + FieldPaint.haloWidth / 2, yRadius: Look.Corner.control + FieldPaint.haloWidth / 2)
+            ring.lineWidth = FieldPaint.haloWidth
+            ring.stroke()
+        }
+        Draw.box(bounds.insetBy(dx: Look.hairline / 2, dy: Look.hairline / 2), radius: Look.Corner.control, fill: paint.fill, edge: paint.edge)
         let height = Double(bounds.height), lens = Self.lens
         Draw.icon(.search, in: reading(NSRect(x: Self.inset, y: (height - lens) / 2, width: lens, height: lens)), ink: look.textTertiary)
-        guard !editing else { return }
-        let wordsStart = 2 * Self.inset + lens, wordsEnd = Double(bounds.width) - 2 * Self.inset - Double(key.intrinsicContentSize.width)
-        let words = said, tall = Double(words.size().height)
-        words.draw(with: reading(NSRect(x: wordsStart, y: (height - tall) / 2, width: max(0, wordsEnd - wordsStart), height: tall)), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
-    /// The whole tile is its own, its keycap too: only the field, while it shows, takes its clicks.
+    /// While it is the jump field, only its field takes clicks; at rest, none.
     override package func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = super.hitTest(point) else { return nil }
-        return editing && hit.isDescendant(of: field) ? hit : self
-    }
-
-    override package func mouseDown(with event: NSEvent) {
-        guard !editing else { return super.mouseDown(with: event) }
-        onPress()
-    }
-
-    override package func accessibilityPerformPress() -> Bool {
-        onPress()
-        return true
+        guard editing, let hit = super.hitTest(point) else { return nil }
+        return hit.isDescendant(of: field) ? hit : self
     }
 }

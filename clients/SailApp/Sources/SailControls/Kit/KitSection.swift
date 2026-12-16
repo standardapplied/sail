@@ -7,12 +7,14 @@ extension Kit {
     /// chevron 4 after the words, shown on hover, on keyboard focus and always while folded, pointing trailing folded and down open,
     /// turning over `Look.Timing.chevron`; at its end an optional count, then the action's 20 slot, always kept so nothing shifts,
     /// its action shown on hover or keyboard focus anywhere in the section. A click on the head but the action folds it; the rows'
-    /// height and opacity follow over `Look.Timing.fold`. VoiceOver hears a header with its expanded state.
+    /// height and opacity follow over `Look.Timing.fold`. VoiceOver hears a header with its expanded state, and its action as one of
+    /// the head's, under the action's words (DESIGN-SYSTEM.md section 5, "Actions are context-aware", 5).
     public struct Section<Rows: View>: View {
         let title: String
         let count: Int?
         let action: RowAction?
         @Binding var folded: Bool
+        let identifier: String?
         let rows: Rows
         @State private var hovering = false
         @FocusState private var focusedHead: Bool
@@ -28,11 +30,13 @@ extension Kit {
             focusedHead || shows.focused
         }
 
-        public init(_ title: String, count: Int? = nil, action: RowAction? = nil, folded: Binding<Bool>, @ViewBuilder rows: () -> Rows) {
+        /// `identifier`: what the drive and VoiceOver find its head by.
+        public init(_ title: String, count: Int? = nil, action: RowAction? = nil, folded: Binding<Bool>, identifier: String? = nil, @ViewBuilder rows: () -> Rows) {
             self.title = title
             self.count = count
             self.action = action
             _folded = folded
+            self.identifier = identifier
             self.rows = rows()
         }
 
@@ -62,7 +66,7 @@ extension Kit {
                 if let count { Kit.Count(count) }
                 ZStack {
                     if let action, hovered || focused {
-                        Kit.IconButton(action.icon, tip: action.tip, shortcut: action.shortcut, size: .row) { action.press("") }.environment(\.kitShows, KitShows())
+                        action.button { action.press("") }.environment(\.kitShows, KitShows()).environment(\.kitInRow, true)
                     }
                 }
                 .frame(width: SectionMeasure.slot, height: SectionMeasure.slot)
@@ -83,6 +87,12 @@ extension Kit {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(folded ? KitWords.folded : KitWords.open)
+            .accessibilityActions {
+                if let action, action.offBecause == nil {
+                    SwiftUI.Button(action.tip) { action.press("") }
+                }
+            }
+            .accessibilityIdentifier(identifier ?? title)
         }
     }
 
@@ -130,7 +140,7 @@ extension Kit {
                 Spacer(minLength: 0)
                 ZStack {
                     if let action, hovering {
-                        Kit.IconButton(action.icon, tip: action.tip, size: .row) { action.press("") }.environment(\.kitShows, KitShows())
+                        action.button { action.press("") }.environment(\.kitShows, KitShows()).environment(\.kitInRow, true)
                     }
                 }
                 .frame(width: SectionMeasure.slot, height: SectionMeasure.slot)
@@ -150,17 +160,21 @@ extension Kit {
     /// (12), the destination's one action (an IconButton 28) 6 in from its end, or none; no line under it.
     public struct PanelTitleRow<Action: View>: View {
         let title: String
+        let identifier: String?
         let action: Action
         @Environment(\.look) private var look
 
-        public init(_ title: String, @ViewBuilder action: () -> Action) {
+        /// `identifier`: what the drive and VoiceOver find its title by.
+        public init(_ title: String, identifier: String? = nil, @ViewBuilder action: () -> Action) {
             self.title = title
+            self.identifier = identifier
             self.action = action()
         }
 
         public var body: some View {
             HStack(spacing: Look.Space.s) {
                 Text(title).font(.interface(.panelTitle)).foregroundStyle(Color(look.text)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier(identifier ?? title)
                 Spacer(minLength: 0)
                 action
             }
@@ -172,8 +186,8 @@ extension Kit {
 }
 
 public extension Kit.PanelTitleRow where Action == EmptyView {
-    init(_ title: String) {
-        self.init(title) { EmptyView() }
+    init(_ title: String, identifier: String? = nil) {
+        self.init(title, identifier: identifier) { EmptyView() }
     }
 }
 

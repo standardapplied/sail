@@ -20,6 +20,8 @@ package protocol ShellActions: AnyObject {
     func back()
     func forward()
     func sidebar()
+    /// The band's search field pressed: it becomes the jump field.
+    func search()
 }
 
 /// The app's actions as the views it owns hold them: weakly, so the window's SwiftUI views keep no app alive that owns the window.
@@ -62,13 +64,17 @@ final class WeakActions: ShellActions {
     func sidebar() {
         target?.sidebar()
     }
+
+    func search() {
+        target?.search()
+    }
 }
 
 /// The accessibility identifiers the drive finds the shell's controls by: never their place or their words.
 package enum ShellIDs {
     package static let company = "rail.company", account = "rail.account"
     package static let sidebar = "band.sidebar", back = "band.back", forward = "band.forward", search = "band.search"
-    package static let channelsPanel = "panel.channels", terminalsPanel = "panel.terminals", inboxPanel = "panel.inbox", sidePanelDivider = "panel.divider"
+    package static let channelsPanel = "panel.channels", channelsHead = "panel.channels.head", terminalsPanel = "panel.terminals", inboxPanel = "panel.inbox", sidePanelDivider = "panel.divider"
     /// Home's side panel's title, the company's name.
     package static let homeTitle = "panel.home.title"
     package static let configurePanel = "panel.configure", configureSurface = "configure.page"
@@ -79,7 +85,7 @@ package enum ShellIDs {
     package static let inboxNote = "panel.inbox.note"
     /// Tasks' board, its line saying a later read failed, and its Show more.
     package static let tasks = "tasks.board", tasksNote = "tasks.note", tasksMore = "tasks.more"
-    package static let newThread = "panel.newThread", newChannel = "panel.newChannel", newTerminal = "panel.newTerminal", nameCompany = "panel.nameCompany"
+    package static let newThread = "panel.newThread", newTerminal = "panel.newTerminal", nameCompany = "panel.nameCompany"
 
     package static func destination(_ destination: Destination) -> String {
         "rail.\(destination.rawValue)"

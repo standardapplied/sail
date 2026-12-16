@@ -30,6 +30,14 @@ extension Driver {
         if let name = step.railTip {
             return await railTip(name, within: step.seconds ?? 5)
         }
+        if let titles = step.menuOffers {
+            let offered = { MenuPresenter.shown?.isOpen == true ? MenuPresenter.shown?.items.compactMap(\.choice?.title) ?? [] : [] }
+            let says = await waitUntil(step.seconds ?? 5) { offered() == titles }
+            return (says, "the menu offers \(offered()); \(titles) wanted")
+        }
+        if let title = step.menuChoose {
+            return await chooseInMenu(title, within: step.seconds ?? 5, of: "the menu shown")
+        }
         if let id = step.axFinds {
             let found = await waitUntil(step.seconds ?? 5) { self.element(id) != nil }
             return (found, "the window \(found ? "holds" : "holds no") \(id); it shows \(placeSaid)")

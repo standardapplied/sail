@@ -20,6 +20,12 @@ import Testing
         #expect(opened.frame == CGRect(x: 224, y: 96, width: 220, height: 200) && opened.corner == .topLeft)
     }
 
+    /// A channel row's ⋯ halfway down a side panel in a short window: beside it, its first row level with it, growing down.
+    @Test func aRowsMenuMidPanelHangsLevelWithItsRow() {
+        let opened = MenuPlacement(size: CGSize(width: 200, height: 129), trigger: CGRect(x: 252, y: 138, width: 20, height: 20), .side, window: CGRect(x: 0, y: 0, width: 1024, height: 646))
+        #expect(opened.frame == CGRect(x: 276, y: 134, width: 200, height: 129) && opened.corner == .topLeft)
+    }
+
     @Test func withNoRoomBelowItGrowsUpFromTheTriggersBottom() {
         let opened = place(CGRect(x: 200, y: 600, width: 20, height: 20), .side)
         #expect(opened.frame == CGRect(x: 224, y: 424, width: 220, height: 200) && opened.corner == .bottomLeft)

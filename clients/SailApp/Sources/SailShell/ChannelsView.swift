@@ -310,7 +310,10 @@ public final class ChannelsView: NSView {
         }
         terminalsPanel.channelName = { [weak self] id in self?.store?.me?.channels.first { $0.id == id }?.name }
         channelsPanel.onNewThread = { [weak self] in self?.newThread() }
+        channelsPanel.onNewThreadIn = { [weak self] id in self?.newThread(in: id) }
         channelsPanel.onNewChannel = { [weak self] in self?.askNewChannel() }
+        channelsPanel.onAddPeople = { [weak self] id in self?.addPeople(to: id) }
+        channelsPanel.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
         terminals.onChange = { [weak self] in
             guard let self else { return }
             drawPanels()
@@ -582,7 +585,7 @@ public final class ChannelsView: NSView {
         guard let chosen else { return }
         destination = inbox ? .inbox : .home
         parts[chosen] = part == .threads ? nil : part
-        header?.parts?.chosen = part
+        header?.model.chosen = part
         showThePart()
         drawPanels()
         drawHeader()
@@ -818,7 +821,7 @@ public final class ChannelsView: NSView {
         guard let chosen, part != self.part else { return }
         let moves = keysInThePlace
         parts[chosen] = part == .threads ? nil : part
-        header?.parts?.chosen = part
+        header?.model.chosen = part
         showThePart()
         drawHeader()
         if part == .threads { pane.cameIntoSight() }
@@ -850,10 +853,10 @@ public final class ChannelsView: NSView {
         window?.makeFirstResponder(nil)
     }
 
-    /// The view `part` chosen as a click on the header's switch chooses it: whether it shows now.
+    /// The view `part` chosen as a click on the header's tab chooses it: whether it shows now.
     package func pick(_ part: ChannelPart) -> Bool {
-        guard let parts = header?.parts, let at = ChannelPart.allCases.firstIndex(of: part), let now = ChannelPart.allCases.firstIndex(of: self.part) else { return false }
-        parts.step(at - now)
+        guard header != nil else { return false }
+        choose(part: part)
         return self.part == part
     }
 
@@ -976,7 +979,7 @@ public final class ChannelsView: NSView {
         draws.panels += 1
         let entries = store?.sidebar() ?? [], shown = channelsPanel.opened.union([chosen].compactMap(\.self))
         let held = Dictionary(entries.compactMap { entry -> (String, ChannelThreads)? in
-            guard case let .channel(channel) = entry, shown.contains(channel.id) else { return nil }
+            guard case let .channel(channel) = entry, shown.contains(channel.id) || store?.threads[channel.id] != nil else { return nil }
             return (channel.id, threads(of: channel.id))
         }, uniquingKeysWith: { first, _ in first })
         channelsPanel.show(entries, chosen: chosen, open: chosenRow, threads: held, notice: notice)
@@ -1038,19 +1041,18 @@ public final class ChannelsView: NSView {
                     name: head.name, members: head.members, connection: head.connection, parts: ChannelPart.allCases, chosen: head.part, look: look, mono: mono,
                     onPart: { [weak self] part in self?.choose(part: part) }
                 )
-                made.members.onAddPeople = { [weak self] in self?.askAddPeople() }
+                made.onAddPeople = { [weak self] in self?.askAddPeople() }
                 made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
                 made.isHidden = elsewhere || expanded || threadHeads
                 addSubview(made, positioned: .below, relativeTo: terminals)
                 return made
             }
         } else if let head {
-            header?.members.members = head.members
+            header?.model.members = head.members
             header?.connection = head.connection
-            header?.parts?.chosen = head.part
-            header?.needsLayout = true
+            header?.model.chosen = head.part
         }
-        header?.members.adds = head?.adds == true
+        header?.model.adds = head?.adds == true
         showCompose()
         self.head = head
         needsLayout = true
@@ -1156,6 +1158,28 @@ public final class ChannelsView: NSView {
         leaving(unless: false, { [weak self] in self?.writeNewThread() })
     }
 
+    /// New thread in this channel, on channel `id`'s row: the channel chosen, then a new thread written in it.
+    private func newThread(in id: String) {
+        leaving(unless: false, { [weak self] in
+            guard let self else { return }
+            if elsewhere || chosen != id {
+                made = nil
+                choose(id)
+            }
+            writeNewThread()
+        })
+    }
+
+    /// Add people, from channel `id`'s row: the channel shown, then Add People asked for it.
+    private func addPeople(to id: String) {
+        guard elsewhere || chosen != id else { return askAddPeople() }
+        leaving(unless: false, { [weak self] in
+            self?.made = nil
+            self?.choose(id)
+            self?.askAddPeople()
+        })
+    }
+
     /// A new thread written in the thread's place, the threads shown.
     private func writeNewThread() {
         guard let chosen else { return }
@@ -1167,7 +1191,8 @@ public final class ChannelsView: NSView {
     }
 
     /// What Home's side panel says in place of every channel's threads: the sign-in the server ended, with Sign In Again, or the
-    /// person's read failed, with Try Again where asking again may mend it; nil otherwise.
+    /// person's read failed, with Try Again where asking again may mend it; nil otherwise. No channel is said once, by the main
+    /// surface's empty state.
     private var notice: ChannelsPanelModel.Note? {
         guard let store else { return nil }
         let failure: SailError? = store.connection == .signedOut ? .signIn(.ended) : store.me == nil ? store.failed[.me] : nil
@@ -1252,7 +1277,7 @@ public final class ChannelsView: NSView {
         super.layout()
         LayoutPasses.ran(in: self)
         let width = Double(bounds.width), height = Double(bounds.height)
-        let top = ChannelHeaderMeasure.height, under = max(height - top, 0)
+        let top = HeaderMeasure.height, under = max(height - top, 0)
         header?.frame = NSRect(x: 0, y: 0, width: width, height: top)
         pane.frame = expanded || inboxThreadShows || threadHeads ? bounds : NSRect(x: 0, y: top, width: width, height: under)
         board.frame = NSRect(x: 0, y: top, width: width, height: under)

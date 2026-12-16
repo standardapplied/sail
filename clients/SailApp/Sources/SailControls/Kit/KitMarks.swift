@@ -49,14 +49,15 @@ extension Kit {
     }
 
     /// A state's glyph (DESIGN-SYSTEM.md section 5, StatusGlyph), drawn by the one `Draw.status`: 16 pt, in `ink-2`, `Needs you` in
-    /// the accent, `Failed` in the danger, what waits on you in `ink`; working turns once in `Look.Timing.glyphTurn` while it shows,
-    /// still where motion is reduced. Where it stands alone its word is its tooltip and is spoken with its row.
+    /// the accent, `Failed` in the danger, what waits on you in `ink`; working turns once in `Look.Timing.glyphTurn` while it can be
+    /// seen, still where motion is reduced, on a layer of its own (``StatusGlyphView``), so a turning glyph costs the main thread
+    /// nothing. Where it stands alone its word is its tooltip and is spoken with its row.
     public struct StatusGlyph: View {
         let glyph: SailDesign.StatusGlyph
         let said: String
         let ink: Tint?
-        @State private var turned = false
-        @Environment(\.accessibilityReduceMotion) private var reduced
+        @Environment(\.look) private var look
+        @Environment(\.drawsOffscreen) private var offscreen
 
         public init(_ glyph: SailDesign.StatusGlyph, said: String, ink: Tint? = nil) {
             self.glyph = glyph
@@ -65,13 +66,41 @@ extension Kit {
         }
 
         public var body: some View {
-            GlyphView(glyph, side: SailDesign.StatusGlyph.side, ink: ink)
-                .rotationEffect(.degrees(turned ? 360 : 0))
-                .animation(glyph == .working && !reduced ? .linear(duration: Look.Timing.glyphTurn).repeatForever(autoreverses: false) : nil, value: turned)
-                .onAppear { turned = glyph == .working && !reduced }
-                .onDisappear { turned = false }
-                .tip(said)
-                .accessibilityLabel(said)
+            Group {
+                if glyph.turns, ink == nil, !offscreen {
+                    Turning(status: Status(glyph, said: said), look: look)
+                } else {
+                    GlyphView(glyph, side: SailDesign.StatusGlyph.side, ink: ink).tip(said)
+                }
+            }
+            .frame(width: SailDesign.StatusGlyph.side, height: SailDesign.StatusGlyph.side)
+            .accessibilityLabel(said)
+        }
+
+        private struct Turning: NSViewRepresentable {
+            let status: Status
+            let look: Look
+
+            func makeNSView(context _: Context) -> StatusGlyphView {
+                StatusGlyphView(status, named: nil, look: look)
+            }
+
+            func updateNSView(_ view: StatusGlyphView, context _: Context) {
+                view.status = status
+                view.look = look
+            }
+        }
+    }
+}
+
+public extension View {
+    /// The rail's Inbox badge on this icon's tile (``Kit/Badge``), where ``BadgePlace`` puts it; nothing at nought.
+    func kitBadge(_ count: Int) -> some View {
+        overlay(alignment: .topTrailing) {
+            Kit.Badge(count)
+                .alignmentGuide(.trailing) { $0[.leading] + BadgePlace.fromTrailing }
+                .alignmentGuide(.top) { $0[.top] + BadgePlace.over }
+                .allowsHitTesting(false)
         }
     }
 }

@@ -106,6 +106,7 @@ extension Driver {
             return (shown, "the file pane shows \(pane()?.text.debugDescription ?? "nothing")\(pane()?.editable == true ? "" : ", not yet typed in")")
         }
         if let typed = step.fileType {
+            guard await waitForState(step.seconds ?? 10, { pane()?.settled == true }) else { return (false, "the file's first read never settled") }
             guard let editor = pane()?.editor, editor.isEditable else { return (false, "no file pane to type in") }
             shell.window.makeFirstResponder(editor)
             let end = (editor.string as NSString).length

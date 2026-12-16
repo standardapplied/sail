@@ -210,4 +210,8 @@ extension ShellApp: ShellActions {
     package func sidebar() {
         toggleSidebar(nil)
     }
+
+    package func search() {
+        jump(nil)
+    }
 }

@@ -107,14 +107,14 @@ import Testing
         try await Self.open(bench)
         let thread = try #require(view.pane.header)
         #expect(view.header?.isHidden == true && view.pane.frame == view.bounds, "a second header row stands over the thread's")
-        #expect(thread.channel == "# app" && !thread.crumb.isHidden && thread.crumb.title == "# app")
-        thread.crumb.performClick(nil)
+        #expect(thread.channel == "# app")
+        thread.onChannel()
         await bench.until { view.pane.header == nil }
         #expect(view.place == .channel(Wire.channel, part: .threads, thread: nil) && view.header?.isHidden == false)
         view.channelsPanel.onNewThread()
         let writing = try #require(view.pane.header)
         #expect(view.header?.isHidden == true && writing.channel == "# app", "a new thread stands under its own header too")
-        writing.crumb.performClick(nil)
+        writing.onChannel()
         #expect(view.pane.showing == .none && view.header?.isHidden == false, "the channel's button does nothing while a new thread is written")
     }
 
@@ -137,7 +137,7 @@ import Testing
             guard case let .message(facts) = line.facts else { continue }
             #expect(try Self.view(bench, line.key, as: MessageRow.self).facts == facts)
         }
-        #expect(pane.header?.facts == screen.head && pane.actions.drawers.isEmpty && pane.header?.controls == [pane.actions.more] && pane.state == nil)
+        #expect(pane.header?.facts == screen.head && pane.actions.drawers.isEmpty && pane.actions.controls.isEmpty && pane.actions.task != nil && pane.state == nil)
     }
 
     /// A reply shows at once in the pending strength, the composer emptied, and is the person's own message once the server has it.
@@ -920,7 +920,7 @@ import Testing
             bench.view.layoutSubtreeIfNeeded()
             let pane = bench.view.pane, header = try #require(pane.header)
             #expect(Double(pane.frame.width) >= ThreadPane.least - 0.5 && near(header.frame.width, pane.frame.width), "\(width) pt: the thread is \(pane.frame.width) pt")
-            #expect(pane.bounds.contains(pane.composer.frame) && header.bounds.contains(header.words.frame) && !pane.actions.more.isHidden, "\(width) pt")
+            #expect(pane.bounds.contains(pane.composer.frame) && pane.actions.task != nil, "\(width) pt")
             let passes = LayoutPasses.ran
             bench.view.layoutSubtreeIfNeeded()
             #expect(LayoutPasses.said(since: passes) == nil, "\(width) pt: \(LayoutPasses.said(since: passes) ?? "")")

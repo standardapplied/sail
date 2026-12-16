@@ -36,6 +36,9 @@ public enum Symbol: String, CaseIterable, Sendable {
     case error = "exclamationmark.circle"
     case send = "arrow.up"
     case hash = "number"
+    case people = "person.2"
+    case lock
+    case addPerson = "person.badge.plus"
 
     /// Points along the line, so it is mirrored right to left.
     public var mirrors: Bool {

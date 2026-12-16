@@ -29,26 +29,29 @@ import Testing
         return (shell, terminals.model.terminals.map(\.session))
     }
 
-    /// The search line says Search and the company, as a field's placeholder in the tertiary ink, and says it to VoiceOver; the
-    /// jump field it turns into has the same words as its placeholder.
-    @Test func theSearchLineSaysTheCompany() throws {
-        let line = SearchLine(look: .light, mono: try LabelFont(directory: LookTests.fonts))
-        #expect(line.words == "Search Sail" && line.accessibilityLabel() == ShellWords.searchLine)
+    /// The jump field's placeholder says Search and the company, in the tertiary ink.
+    @Test func theJumpFieldSaysTheCompany() {
+        let line = SearchLine(look: .light)
+        #expect(line.words == "Search Sail" && line.field.placeholderAttributedString?.string == "Search Sail")
         line.company = "Harbor Works"
-        #expect(line.said.string == "Search Harbor Works" && line.accessibilityValue() as? String == "Search Harbor Works")
-        let ink = line.said.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-        #expect(ink == NSColor(Look.light.textTertiary) && line.field.placeholderAttributedString?.string == "Search Harbor Works")
+        let placeholder = line.field.placeholderAttributedString
+        #expect(placeholder?.string == "Search Harbor Works" && placeholder?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textTertiary))
     }
 
-    /// While it is the jump field the search line is no element of its own to VoiceOver, which reads the field, and says nothing on
-    /// hover; back, it is the button saying Jump to Place again.
-    @Test func theSearchLineStandsAsideWhileItIsTheField() throws {
-        let line = SearchLine(look: .light, mono: try LabelFont(directory: LookTests.fonts))
-        #expect(line.isAccessibilityElement() && line.tip == ShellWords.jump)
+    /// At rest the line under the band's search field is nothing of its own, to the pointer or VoiceOver; while it is the jump field
+    /// its field shows and takes the clicks, and each change is told, which puts the kit's search field away and back.
+    @Test func theJumpFieldStandsUnderTheSearchFieldUntilItIsAsked() {
+        let line = SearchLine(look: .light)
+        var told: [Bool] = []
+        line.onEditing = { told.append($0) }
+        line.frame = NSRect(x: 0, y: 0, width: 320, height: SearchLine.height)
+        line.layoutSubtreeIfNeeded()
+        #expect(!line.isAccessibilityElement() && line.field.isHidden && line.hitTest(NSPoint(x: Double(line.bounds.midX), y: Double(line.bounds.midY))) == nil)
         line.editing = true
-        #expect(!line.isAccessibilityElement() && line.tip == nil, "the line stands as a button over the field being typed in")
+        #expect(!line.field.isHidden && line.hitTest(NSPoint(x: Double(line.field.frame.midX), y: Double(line.field.frame.midY))) === line.field)
+        line.editing = true
         line.editing = false
-        #expect(line.isAccessibilityElement() && line.tip == ShellWords.jump && line.accessibilityHelp() == ShellWords.jump)
+        #expect(told == [true, false] && line.field.isHidden)
     }
 
     /// Places visited, settled, are the history: Terminals with each terminal chosen, then the Account; Back and Forward walk them

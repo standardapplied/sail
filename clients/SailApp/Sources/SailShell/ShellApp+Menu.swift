@@ -256,7 +256,7 @@ extension ShellApp: NSMenuItemValidation {
         case #selector(showChannelPart(_:)):
             let part = Self.channelPart(of: item)
             item.state = !channels.elsewhere && channels.part == part ? .on : .off
-            return section == .work && signedIn && shown(window) && !channels.elsewhere && channels.header?.parts != nil && free
+            return section == .work && signedIn && shown(window) && !channels.elsewhere && channels.header != nil && free
         case #selector(showThreadPart(_:)):
             guard let part = Self.threadPart(of: item), let keys = part.keys else { return false }
             if part == .files, filesInTerminals {

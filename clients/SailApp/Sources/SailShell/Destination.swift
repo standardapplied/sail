@@ -19,15 +19,14 @@ package enum Destination: String, CaseIterable, Sendable {
         }
     }
 
-    /// Its icon on the rail, a system symbol's outline: the rail's icons are one set, drawn at one size and weight
-    /// (``RailSymbol``).
-    package var symbol: String {
+    /// Its icon on the rail, the kit's SF Symbol at the rail's size.
+    package var icon: KitIcon {
         switch self {
-        case .home: "house"
-        case .inbox: "tray"
-        case .tasks: "checklist"
-        case .terminals: "apple.terminal"
-        case .configure: "slider.horizontal.3"
+        case .home: .symbol(.home)
+        case .inbox: .symbol(.inbox)
+        case .tasks: .symbol(.tasks)
+        case .terminals: .symbol(.terminals)
+        case .configure: .symbol(.configure)
         }
     }
 

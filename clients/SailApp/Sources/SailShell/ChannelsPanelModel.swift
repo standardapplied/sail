@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SailAPI
+import SailControls
 import SailDesign
 import SailSession
 
@@ -68,10 +69,23 @@ package final class ChannelsPanelModel {
         }
     }
 
+    /// What a channel's ⋯ menu offers (DESIGN-SYSTEM.md section 6, Home), each wired to what the app does today; the rest of the
+    /// approved menu (rename, mark all read, notifications, pin, archive, leave) waits for the server.
+    package enum ChannelItem: String, CaseIterable, Sendable {
+        case newThread, fold, addPeople, environment
+    }
+
+    /// What a thread row's ⋯ menu offers: a thread not started may be asked for again or let go.
+    package enum ThreadItem: String, Sendable {
+        case askAgain, discard
+    }
+
     /// The threads a channel shows open at first, and how many more Show more shows.
     package static let cap = 5
     /// The defaults key which channels the person opened or closed is kept under.
     package static let openKey = "home.channels.open"
+    /// The defaults key whether the Channels section is folded is kept under.
+    package static let foldedKey = "home.channels.folded"
 
     package private(set) var lines: [Line] = []
     /// The channel chosen, whose place the main surface shows.
@@ -82,8 +96,15 @@ package final class ChannelsPanelModel {
     package private(set) var keysAsked = 0
     /// Why New thread does nothing now; nil while it writes one.
     package private(set) var newThreadOff: String? = PanelWords.chooseAChannel
-    /// Whether New channel asks for one: while the store asks the server.
+    /// Whether the store asks the server: New channel asks for one, and a channel's row writes a new thread in it and adds
+    /// people to it.
     package private(set) var createsChannels = false
+    /// The channels shown folded that hold a thread needing the person: their rows carry the accent's dot.
+    package private(set) var needing: Set<String> = []
+    /// The Channels section folded under its head, kept on this Mac.
+    package var channelsFolded: Bool {
+        didSet { if channelsFolded != oldValue { defaults?.set(channelsFolded, forKey: Self.foldedKey) } }
+    }
 
     @ObservationIgnored var onChoose: @MainActor (String) -> Void = { _ in }
     /// A thread's row chosen, with its channel's id.
@@ -95,7 +116,13 @@ package final class ChannelsPanelModel {
     /// The channels shown open changed: their threads are to be read.
     @ObservationIgnored var onOpened: @MainActor () -> Void = {}
     @ObservationIgnored var onNewThread: @MainActor () -> Void = {}
+    /// New thread in this channel, from a channel's row: that channel chosen and a new thread written in it.
+    @ObservationIgnored var onNewThreadIn: @MainActor (String) -> Void = { _ in }
     @ObservationIgnored var onNewChannel: @MainActor () -> Void = {}
+    /// Add people to channel `id`, from its row's menu.
+    @ObservationIgnored var onAddPeople: @MainActor (String) -> Void = { _ in }
+    /// Channel `id`'s Environment, from its row's menu.
+    @ObservationIgnored var onEnvironment: @MainActor (String) -> Void = { _ in }
 
     @ObservationIgnored private let defaults: UserDefaults?
     /// Which channels the person opened (true) or closed (false); one not here shows open while it is chosen.
@@ -110,6 +137,7 @@ package final class ChannelsPanelModel {
     package init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
         kept = defaults?.dictionary(forKey: Self.openKey) as? [String: Bool] ?? [:]
+        channelsFolded = defaults?.bool(forKey: Self.foldedKey) ?? false
     }
 
     /// Home entered by the person: its list takes the keys.
@@ -230,6 +258,49 @@ package final class ChannelsPanelModel {
         }
     }
 
+    /// Channel `id`'s ⋯ menu: New thread, Show or Hide threads, Add people, Environment; New thread and Add people off, saying why,
+    /// while the store does not ask the server.
+    package func menu(_ id: String) -> [MenuItem] {
+        let off = rowActionOff
+        let open = opened.contains(id)
+        return [
+            .row(MenuChoice(ChannelItem.newThread.rawValue, ChannelWords.newThread, icon: .symbol(.compose), offBecause: off)),
+            .row(MenuChoice(ChannelItem.fold.rawValue, open ? PanelWords.hideThreads : PanelWords.showThreads, icon: .symbol(open ? .chevronDown : .chevronTrailing))),
+            .separator,
+            .row(MenuChoice(ChannelItem.addPeople.rawValue, ChannelWords.addPeople, icon: .symbol(.addPerson), offBecause: off)),
+            .row(MenuChoice(ChannelItem.environment.rawValue, ChannelPart.environment.said, icon: .symbol(.configure))),
+        ]
+    }
+
+    /// Why a channel row's New thread and Add people do nothing now: the store does not ask the server.
+    package var rowActionOff: String? {
+        createsChannels ? nil : PanelWords.notReached
+    }
+
+    /// An item of channel `id`'s ⋯ menu chosen.
+    package func act(_ item: ChannelItem, on id: String) {
+        switch item {
+        case .newThread: onNewThreadIn(id)
+        case .fold: setOpen(id, !opened.contains(id))
+        case .addPeople: onAddPeople(id)
+        case .environment: onEnvironment(id)
+        }
+    }
+
+    /// A thread row's ⋯ menu: Ask again or Discard for a thread not started; nothing for one the server holds.
+    package static func menu(_ facts: ThreadRowFacts) -> [MenuItem] {
+        guard let offer = facts.offer, case .starting = facts.key else { return [] }
+        return offer == .askAgain
+            ? [.row(MenuChoice(ThreadItem.askAgain.rawValue, ThreadWords.askAgain))]
+            : [.row(MenuChoice(ThreadItem.discard.rawValue, ThreadWords.discard, destructive: true))]
+    }
+
+    /// An item of a thread row's ⋯ menu chosen.
+    package func act(_ item: ThreadItem, on facts: ThreadRowFacts) {
+        guard let offer = facts.offer, case let .starting(sent) = facts.key, offer == (item == .askAgain ? .askAgain : .discard) else { return }
+        onOffer(sent, offer)
+    }
+
     /// A note pressed.
     package func press(_ note: Note) {
         guard let press = note.press else { return }
@@ -271,6 +342,12 @@ package final class ChannelsPanelModel {
 
     private func relay() {
         lines = (notice.map { [.note($0)] } ?? []) + entries.flatMap(lines(of:))
+        let folded = Set(lines.compactMap { line -> String? in if case let .channel(id, _, false) = line { id } else { nil } })
+        let flagged = folded.filter { id in
+            guard case let .rows(rows, _, _)? = threads[id] else { return false }
+            return rows.contains { $0.rank == 0 }
+        }
+        if flagged != needing { needing = flagged }
     }
 
     private func lines(of entry: SidebarEntry) -> [Line] {
@@ -306,14 +383,16 @@ package final class ChannelsPanelModel {
             let showing = max(count(id), urgent)
             let shown = ordered.prefix(showing).map { Line.thread($0, channel: id) }
             if failed != nil { return shown + [note(PanelWords.readFailed, true, .more(id), nil)] }
-            return rows.count > showing || more ? shown + [note(PanelWords.showMore, false, .more(id), nil)] : shown
+            let hidden = rows.count - shown.count
+            guard hidden > 0 || more else { return shown }
+            return shown + [note(more ? PanelWords.showMore : PanelWords.showMore(hidden), false, .more(id), nil)]
         }
     }
 }
 
 extension ThreadRowFacts {
     /// Where it stands among its channel's rows in Home's side panel: 0 it needs the person, 1 its agent is working, 2 the rest.
-    fileprivate var rank: Int {
+    var rank: Int {
         switch row.status?.glyph {
         case .needsYou?: 0
         case .working?: 1

@@ -17,13 +17,15 @@ extension Kit {
         let shortcut: String?
         let chevron: Bool
         let busy: Bool
+        let on: Bool
         let role: Role
         let action: () -> Void
         @Environment(\.mono) private var mono
 
+        /// `on`: its menu or popover is open (a quiet button's `selected` fill).
         public init(
             _ title: String, kind: ButtonKind = .secondary, size: ButtonSize = .regular, icon: KitIcon? = nil, shortcut: String? = nil, chevron: Bool = false,
-            busy: Bool = false, role: Role = .plain, action: @escaping () -> Void
+            busy: Bool = false, on: Bool = false, role: Role = .plain, action: @escaping () -> Void
         ) {
             self.title = title
             self.kind = kind
@@ -32,6 +34,7 @@ extension Kit {
             self.shortcut = shortcut
             self.chevron = chevron
             self.busy = busy
+            self.on = on
             self.role = role
             self.action = action
         }
@@ -48,7 +51,7 @@ extension Kit {
                     }
                 }
             }
-            .buttonStyle(SailButtonStyle(kind, size: size, busy: busy))
+            .buttonStyle(SailButtonStyle(kind, size: size, busy: busy, on: on))
             .accessibilityLabel(title)
             switch role {
             case .plain: button
@@ -74,15 +77,17 @@ public struct SailButtonStyle: ButtonStyle {
     let kind: ButtonKind
     let size: ButtonSize
     let busy: Bool
+    let on: Bool
 
-    public init(_ kind: ButtonKind, size: ButtonSize = .small, busy: Bool = false) {
+    public init(_ kind: ButtonKind, size: ButtonSize = .small, busy: Bool = false, on: Bool = false) {
         self.kind = kind
         self.size = size
         self.busy = busy
+        self.on = on
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        Painted(label: configuration.label, kind: kind, size: size, pressed: configuration.isPressed, busy: busy)
+        Painted(label: configuration.label, kind: kind, size: size, pressed: configuration.isPressed, busy: busy, on: on)
     }
 
     private struct Painted<Label: View>: View {
@@ -91,6 +96,7 @@ public struct SailButtonStyle: ButtonStyle {
         let size: ButtonSize
         let pressed: Bool
         let busy: Bool
+        let on: Bool
         @Environment(\.look) private var look
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
@@ -98,7 +104,7 @@ public struct SailButtonStyle: ButtonStyle {
         @State private var hovering = false
 
         var body: some View {
-            let state = ButtonState(enabled: enabled, hovered: hovering || shows.hovered, pressed: pressed || shows.pressed, focused: focused || shows.focused, busy: busy)
+            let state = ButtonState(enabled: enabled, hovered: hovering || shows.hovered, pressed: pressed || shows.pressed, focused: focused || shows.focused, busy: busy, on: on)
             let paint = ButtonPaint(kind, state, look: look)
             let box = RoundedRectangle(cornerRadius: size.radius)
             label

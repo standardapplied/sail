@@ -308,45 +308,4 @@ import Testing
         view.layoutSubtreeIfNeeded()
         #expect(LayoutPasses.said(since: passes) == nil, "\(LayoutPasses.said(since: passes) ?? "")")
     }
-
-    // MARK: The headers
-
-    /// With the switch's three views, from 540 pt (under the 673 pt the threads and the thread are laid in at the least, where three
-    /// views fit with room; under 540 pt the name gives up its least and then the views meet, as the V5 sheets' question 1 found and
-    /// its ruling kept) up, in both directions and whatever the connection says,
-    /// nothing in the channel's bar overlaps or leaves it, the name keeps its least, and the switch follows the name a gap after it,
-    /// whole; choosing on it tells the bar's owner.
-    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func theSwitchFollowsTheNameAndNothingOverlaps(_ direction: NSUserInterfaceLayoutDirection) throws {
-        let long = String(repeating: "billing-and-invoicing-", count: 6), rightToLeft = direction == .rightToLeft
-        for width in stride(from: 540.0, through: 900, by: 8) {
-            for name in ["app", long] {
-                var chose: [ChannelPart] = []
-                let header = ChannelHeader(
-                    name: name, members: ChannelComponentsTests.members, parts: ChannelPart.allCases, chosen: .board, look: .light, mono: try ControlsTests.mono(), onPart: { chose.append($0) }
-                )
-                header.userInterfaceLayoutDirection = direction
-                header.frame = NSRect(x: 0, y: 0, width: width, height: ChannelHeaderMeasure.height)
-                for connection in ChannelConnection.allCases {
-                    header.connection = connection
-                    header.layoutSubtreeIfNeeded()
-                    let parts = try #require(header.parts)
-                    let shown: [(String, NSView)] = [("sign", header.sign), ("name", header.title), ("switch", parts), ("word", header.word), ("mark", header.spinner), ("members", header.members.button)].filter { !$0.1.isHidden }
-                    for (index, (one, view)) in shown.enumerated() {
-                        #expect(header.bounds.contains(view.frame), "\(width) pt \(direction) \(connection): \(one) \(view.frame) leaves the bar")
-                        for (other, beside) in shown.dropFirst(index + 1) {
-                            #expect(view.frame.intersection(beside.frame).width < 0.5, "\(width) pt \(direction) \(connection): \(one) \(view.frame) overlaps \(other) \(beside.frame)")
-                        }
-                    }
-                    #expect(Double(header.title.frame.width) >= min(ChannelHeaderMeasure.nameLeast, Double(header.title.cell?.cellSize.width ?? 0)) - 0.5, "\(width) pt \(direction) \(connection): the name is cut to \(header.title.frame.width)")
-                    #expect(near(parts.frame.width, parts.fittingSize.width))
-                    #expect(near(rightToLeft ? header.title.frame.minX - parts.frame.maxX : parts.frame.minX - header.title.frame.maxX, ChannelHeaderMeasure.gap), "\(width) pt \(direction): the switch at \(parts.frame), the name at \(header.title.frame)")
-                }
-                header.parts?.step(-1)
-                #expect(chose == [.threads] && header.parts?.chosen == .threads)
-            }
-        }
-        let without = ChannelHeader(name: "app", members: ChannelComponentsTests.members, look: .light, mono: try ControlsTests.mono())
-        #expect(without.parts == nil)
-    }
 }

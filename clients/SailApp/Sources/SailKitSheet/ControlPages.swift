@@ -86,16 +86,24 @@ struct TabsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.m) {
             VStack(spacing: 0) {
-                HStack {
-                    Kit.Icon(.symbol(.hash), side: ListRowMeasure.glyph).foregroundStyle(Color(look.textSecondary))
-                    Text("sail").font(.interface(.labelStrong)).foregroundStyle(Color(look.text))
-                    Text("12 threads").font(.interface(.small)).foregroundStyle(Color(look.textTertiary))
-                    Spacer()
+                Kit.HeaderBar {
+                    Kit.PlaceLine(glyph: .icon(.symbol(.hash)), title: "sail", detail: "Reconnecting")
+                } trail: {
                     Kit.Tabs([.init("threads", "Threads"), .init("board", "Board"), .init("environment", "Environment")], chosen: $header, height: TabsMeasure.header)
+                    Kit.Button("3", kind: .quiet, size: .small, icon: .symbol(.people)) {}
                 }
-                .padding(.horizontal, Look.Space.xl)
-                Hairline(.across)
-                Caption("44 in a header: the underline lies on the header's hairline").padding(Look.Space.l).frame(maxWidth: .infinity, alignment: .leading)
+                Kit.HeaderBar {
+                    Kit.PlaceLine(
+                        glyph: .status(.working, said: "Working"), crumb: .init("# sail", identifier: "crumb") {}, title: "V8c shell polish", detail: "Claude Code · Cloud · 12m",
+                        mark: (.symbol(.lock), "Only its participants can read this thread")
+                    )
+                } trail: {
+                    Kit.IconButton(.symbol(.folder), tip: "Show files", shortcut: "⌥⌘F") {}
+                    Kit.IconButton(.symbol(.terminals), tip: "Hide terminal", shortcut: "⌥⌘T", on: true) {}
+                    Kit.IconButton(.symbol(.more), tip: "More") {}
+                }
+                Caption("The main surface's header, 44 over its hairline, words from 20 in: a channel page's tabs on the hairline and its members; a thread's place and its controls, on while their drawer shows")
+                    .padding(Look.Space.l).frame(maxWidth: .infinity, alignment: .leading)
             }
             .overlay(RoundedRectangle(cornerRadius: Look.Corner.box).strokeBorder(Color(look.separator), lineWidth: Look.hairline))
             Stage(.panel) {

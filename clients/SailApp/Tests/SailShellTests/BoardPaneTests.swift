@@ -94,9 +94,9 @@ import Testing
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, as: Self.bob)
         let view = bench.view
-        #expect(view.part == .threads && view.header?.parts?.chosen == .threads && view.board.isHidden && bench.store.board == nil)
+        #expect(view.part == .threads && view.header?.model.chosen == .threads && view.board.isHidden && bench.store.board == nil)
         #expect(view.pick(.board))
-        #expect(view.header?.parts?.chosen == .board && view.pane.isHidden && !view.board.isHidden && Self.said(bench) == ["reading"])
+        #expect(view.header?.model.chosen == .board && view.pane.isHidden && !view.board.isHidden && Self.said(bench) == ["reading"])
         #expect(view.board.shows == .reading([Status(.ready), Status(.inProgress), Status(.inReview), Status(.done)]), "the heads read lead with their stages' glyphs")
         view.layoutSubtreeIfNeeded()
         #expect(view.board.frame == NSRect(x: 0, y: ChannelHeaderMeasure.height, width: view.pane.frame.width, height: view.pane.frame.height))
@@ -131,10 +131,10 @@ import Testing
         })
         await bench.until { Self.said(bench) == [BoardWords.empty] }
         bench.view.channelsPanel.onChoose("00000000-0000-7000-8000-000000000010")
-        #expect(bench.view.part == .threads && bench.store.board == nil && bench.view.header?.parts?.chosen == .threads)
+        #expect(bench.view.part == .threads && bench.store.board == nil && bench.view.header?.model.chosen == .threads)
         _ = try await bench.asked("GET /v1/channels/00000000-0000-7000-8000-000000000010/threads?limit=50")
         bench.view.channelsPanel.onChoose(Wire.channel)
-        #expect(bench.view.part == .board && bench.store.board?.scope == .channel(Wire.channel) && bench.view.header?.parts?.chosen == .board)
+        #expect(bench.view.part == .board && bench.store.board?.scope == .channel(Wire.channel) && bench.view.header?.model.chosen == .board)
         _ = try await bench.asked(Self.board)
     }
 
@@ -266,11 +266,11 @@ import Testing
         let bench = try Bench()
         try await Self.onTheBoard(bench, [try Self.card(Wire.thread, "Launch checklist", "ready")])
         try Self.tile(bench, Wire.thread).card.performClick(nil)
-        #expect(bench.view.part == .threads && bench.store.board == nil && bench.view.header?.parts?.chosen == .threads && bench.store.openThread == Wire.thread)
+        #expect(bench.view.part == .threads && bench.store.board == nil && bench.view.header?.model.chosen == .threads && bench.store.openThread == Wire.thread)
         try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 7) { $0["task"] = Self.task("ready") })
         try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 7))
         await bench.until { bench.view.pane.actions.task != nil }
-        #expect(bench.view.pane.actions.task == ThreadTask(said: "Ready", offers: [.claim]) && bench.view.pane.header?.words.stringValue == "Ready")
+        #expect(bench.view.pane.actions.task == ThreadTask(said: "Ready", offers: [.claim]) && bench.view.pane.header?.said == "Ready")
         #expect(bench.view.pane.header?.status == Status(.ready, said: "Ready"))
         #expect(bench.view.pick(.board))
         _ = try await bench.asked(Self.board)
@@ -283,31 +283,30 @@ import Testing
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, as: Self.bob)
         try await ThreadPaneTests.open(bench)
-        let header = try #require(bench.view.pane.header), actions = bench.view.pane.actions, more = actions.more
+        let header = try #require(bench.view.pane.header), actions = bench.view.pane.actions
         #expect(actions.task == ThreadTask(said: nil, offers: [.addToBoard]) && header.said.isEmpty && header.status == nil)
-        let add = try #require(more.menu)
-        #expect(add.items.map(\.title) == ["Add to Board"])
-        add.performActionForItem(at: 0)
+        #expect(actions.offered == ["Add to Board"] && actions.moreOff == nil)
+        actions.choose(TaskOffer.addToBoard.id)
         let put = try await bench.asked("PUT /v1/threads/\(Wire.thread)/task")
         #expect((try JSONSerialization.jsonObject(with: put.request.body ?? Data()) as? [String: Any])?.isEmpty == true)
         await bench.until { actions.task?.busy == TaskOffer.addToBoard.busy }
-        #expect(more.busyWord == TaskOffer.addToBoard.busy && more.menu == nil && header.said == TaskOffer.addToBoard.busy)
+        #expect(actions.moreOff == TaskOffer.addToBoard.busy && actions.menu.isEmpty && header.said == TaskOffer.addToBoard.busy)
         put.answer(try Self.thread("task-put", Wire.thread, "Launch checklist", task: Self.task("ready", accountable: Self.bob, waitsFor: [Self.shipBoard]), seq: 8))
         await bench.until { actions.task?.said == "Ready" }
         #expect(actions.task == ThreadTask(said: "Ready", offers: [.claim, .moveToDone, .drop, .takeOff]), "what its own fields allow: whether what it waits for is done, the server says")
         #expect(header.said == "Ready")
         #expect(header.status == Status(.ready, said: "Ready"))
-        let menu = try #require(more.menu)
-        menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Move to Done" }))
+        #expect(actions.offered.contains("Move to Done"))
+        actions.choose(TaskOffer.moveToDone.id)
         await bench.until { actions.task?.busy != nil }
-        #expect(more.menu == nil, "a write under way offers nothing more")
+        #expect(actions.menu.isEmpty, "a write under way offers nothing more")
         try await bench.asked("PUT /v1/threads/\(Wire.thread)/task").answer(try Wire.answer("refusal-read-only-credential", in: "http", seq: 9) { body in
             body["error"] = ["code": "read_only_credential", "field_errors": [], "message": "This credential is read-only."]
         })
         await bench.until { bench.view.pane.taskNote != nil }
         bench.view.layoutSubtreeIfNeeded()
         let note = try #require(bench.view.pane.taskNote)
-        #expect(note.tone == .error && note.action?.title == ThreadWords.discard && note.frame.minY >= ThreadHeaderMeasure.height)
+        #expect(note.tone == .error && note.action?.title == ThreadWords.discard && note.frame.minY >= HeaderMeasure.height)
         note.action?.performClick(nil)
         await bench.until { bench.view.pane.taskNote == nil }
     }

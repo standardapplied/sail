@@ -2,6 +2,5 @@
 # one repo-relative path a line. Each slice that restyles a screen takes its files off; the list only
 # shrinks, and ci/rules check fails on a file listed that is gone or that the rule finds nothing in.
 clients/SailApp/Sources/SailShell/InboxPanel.swift
-clients/SailApp/Sources/SailShell/RailView.swift
 clients/SailApp/Sources/SailShell/SidePanels.swift
 clients/SailApp/Sources/SailShell/TasksBoard.swift
