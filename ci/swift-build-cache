@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# What lets a restored SwiftPM build directory be used without being trusted: ci/swift-build-cache
+# hash DIR... prints the sha256 of the content of every tracked file of the folders (the cache key's
+# part for sources), and ci/swift-build-cache prepare BUILD_DIR DIR... makes the checkout's files
+# agree with the build BUILD_DIR holds, by content, before `swift build` runs.
+#
+# SwiftPM (Swift 6.4's build system, as measured: a fixed older mtime on every source rebuilt all of
+# it, new inodes at the same mtimes rebuilt nothing) decides what to compile again by each input's
+# modification time, and a checkout makes every file new, so a restored build would rebuild all of
+# it. `prepare` gives a file the one fixed time FIXED only when its content is the content of the
+# file the restored build was made from, as the manifest the last run left in BUILD_DIR
+# (BUILD_DIR/source-manifest, saved with the build) says it was: those files are then equal to what
+# the build saw and are not compiled again. A file whose content differs, a new file and any file
+# of a build with no manifest keep the checkout's own time, which is not FIXED, so SwiftPM compiles
+# it, and everything that depends on it, again; a compile error in it is found, never masked. With
+# no manifest the build is cold and every file is given FIXED, so that the build it makes records
+# FIXED and the next run can match it. A file the build was made from that is gone leaves nothing
+# for a stale object to hide: SwiftPM drops its target's old object when the target's file list
+# changes. The new manifest is written last, describing exactly the content this run builds.
+# A tool or a dependency that changed is the cache key's affair, not the sources': the key names the
+# OS, the architecture, the toolchain and Package.resolved.
+
+readonly FIXED=202601010000
+readonly MANIFEST=source-manifest
+
+sums() {
+  local sum
+  if command -v sha256sum > /dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+  git ls-files -z -- "$@" | xargs -0 $sum | LC_ALL=C sort
+}
+
+usage() {
+  echo "Usage: ci/swift-build-cache hash DIR... | prepare BUILD_DIR DIR..." >&2
+  exit 2
+}
+
+[[ $# -ge 2 ]] || usage
+command=$1
+shift
+case $command in
+  hash)
+    sums "$@" | { if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi; } | cut -d' ' -f1
+    ;;
+  prepare)
+    [[ $# -ge 2 ]] || usage
+    build=$1
+    shift
+    now=$(mktemp)
+    trap 'rm -f "$now"' EXIT
+    sums "$@" > "$now"
+    mkdir -p "$build"
+    if [[ -f $build/$MANIFEST ]]; then
+      same=$(LC_ALL=C comm -12 "$build/$MANIFEST" "$now" | sed 's/^[0-9a-f]\{64\}  //')
+      state=warm
+    else
+      same=$(sed 's/^[0-9a-f]\{64\}  //' "$now")
+      state=cold
+    fi
+    total=$(wc -l < "$now" | tr -d ' ')
+    kept=0
+    if [[ -n $same ]]; then
+      kept=$(printf '%s\n' "$same" | wc -l | tr -d ' ')
+      printf '%s\n' "$same" | tr '\n' '\0' | xargs -0 touch -t "$FIXED"
+    fi
+    cp "$now" "$build/$MANIFEST"
+    if [[ $state == cold ]]; then
+      echo "ci/swift-build-cache: cold, no build of earlier sources restored; all $total files are given the fixed time, so the build made now can be matched next time."
+    else
+      echo "ci/swift-build-cache: warm; $kept of $total files hold the content the restored build was made from and are at the fixed time, $((total - kept)) are new or changed and keep their own time, so they are built."
+    fi
+    ;;
+  *)
+    usage
+    ;;
+esac

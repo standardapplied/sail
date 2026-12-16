@@ -20,7 +20,7 @@ jobs:
 
   clients-full:
     permissions:
-      actions: read
+      actions: write
       contents: read
       statuses: read
     uses: ./.github/workflows/clients.yml

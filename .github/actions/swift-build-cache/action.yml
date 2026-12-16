@@ -1,0 +1,154 @@
+name: Swift build cache
+description: >
+  Keeps a Swift package's `.build` between runs on main and gives a run the part of it that is
+  still true. `mode: restore` takes the newest build made by this runner OS and architecture, this
+  toolchain and these resolved packages (an exact hit when the sources are the same too), then runs
+  ci/swift-build-cache prepare, which leaves a file at the fixed time only when its content is what
+  that build was made from, so SwiftPM compiles again every file that changed or is new and what
+  depends on it, and a compile error cannot be masked by a restored object. `mode: save` keeps the
+  build, once, from a push to main whose job passed, unless it is over the size limit, and removes
+  the family's older entries so the cache holds one build a family, not one a push.
+
+inputs:
+  mode:
+    description: '`restore`, or `save` after the build and its tests passed.'
+    required: true
+  family:
+    description: The build's name in the cache key and the family it prunes, e.g. `sailkit-linux`.
+    required: true
+  package:
+    description: The package whose `.build` is kept, e.g. `clients/SailKit`.
+    required: true
+  sources:
+    description: >
+      The folders the package is built from, one a line (SailApp's one dependency, SailKit, is by
+      path), whose tracked files the key and the manifest cover.
+    required: true
+  extra:
+    description: >
+      Anything else the build depends on that is not a source, put in the key before the sources, e.g.
+      the hash of the script that pins a system library.
+    required: false
+    default: ''
+  exclude:
+    description: >
+      Paths of `.build` the cache leaves out, one a line with their `!`, beyond the index store: the
+      products another job's configuration made, which this one does not need.
+    required: false
+    default: ''
+  clean:
+    description: '`true` for a run that must build from nothing (the nightly, a full drive): restore does nothing.'
+    required: false
+    default: 'false'
+  key:
+    description: The key `restore` named, for `save`.
+    required: false
+    default: ''
+  limit-mb:
+    description: A build larger than this is not kept, with a warning that says its size.
+    required: false
+    default: '1800'
+
+outputs:
+  key:
+    description: The key a save keeps the build under.
+    value: ${{ steps.name.outputs.key }}
+  hit:
+    description: Whether the cache held a build of exactly these sources.
+    value: ${{ steps.restore.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # The toolchain, as the compiler names itself (and Xcode, where there is one), so a build is
+    # never taken by another compiler: the key and the restore key both hold it.
+    - name: Name the build
+      id: name
+      if: inputs.mode == 'restore' && inputs.clean != 'true'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        FAMILY: ${{ inputs.family }}
+        PACKAGE: ${{ inputs.package }}
+        SOURCES: ${{ inputs.sources }}
+        EXTRA: ${{ inputs.extra }}
+        RUNNER_NAME: ${{ runner.os }}-${{ runner.arch }}
+      run: |
+        toolchain=$( { swift --version 2>&1; xcodebuild -version 2>&1 || true; } | cksum | cut -d' ' -f1)
+        resolved=$(for dir in $SOURCES; do cat "$dir/Package.resolved" 2> /dev/null || true; done | cksum | cut -d' ' -f1)
+        # shellcheck disable=SC2086
+        sources=$(ci/swift-build-cache hash $SOURCES)
+        prefix="swift-build-$FAMILY-$RUNNER_NAME-$toolchain-$resolved-${EXTRA:+$EXTRA-}"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=$prefix$sources" >> "$GITHUB_OUTPUT"
+        echo "Swift build cache of $PACKAGE: $prefix$sources"
+
+    - name: Take the newest build of these tools and packages
+      id: restore
+      if: inputs.mode == 'restore' && inputs.clean != 'true'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          ${{ inputs.package }}/.build
+          !${{ inputs.package }}/.build/**/index/**
+          !${{ inputs.package }}/.build/**/*.dSYM/**
+          ${{ inputs.exclude }}
+        key: ${{ steps.name.outputs.key }}
+        restore-keys: |
+          ${{ steps.name.outputs.prefix }}
+
+    # SwiftPM then compiles what the sources it is given differ in, and nothing else.
+    - name: Make the files agree with that build by content
+      if: inputs.mode == 'restore' && inputs.clean != 'true'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        PACKAGE: ${{ inputs.package }}
+        SOURCES: ${{ inputs.sources }}
+      run: |
+        # shellcheck disable=SC2086
+        ci/swift-build-cache prepare "$PACKAGE/.build" $SOURCES
+
+    - name: Is the build small enough to keep
+      id: size
+      if: inputs.mode == 'save' && inputs.key != ''
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+        LIMIT: ${{ inputs.limit-mb }}
+      run: |
+        megabytes=$(du -sm "$PACKAGE/.build" | cut -f1)
+        if (( megabytes > LIMIT )); then
+          echo "::warning::The build of $PACKAGE is $megabytes MB, over the $LIMIT MB a kept build may be, so it is not kept."
+          echo "keep=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "The build of $PACKAGE is $megabytes MB."
+          echo "keep=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Keep this build
+      if: inputs.mode == 'save' && inputs.key != '' && steps.size.outputs.keep == 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          ${{ inputs.package }}/.build
+          !${{ inputs.package }}/.build/**/index/**
+          !${{ inputs.package }}/.build/**/*.dSYM/**
+          ${{ inputs.exclude }}
+        key: ${{ inputs.key }}
+
+    # One build a family: the cache is 10 GB for every lane of the repository, and a build is
+    # large. Best effort, and only this family's: an entry of another toolchain is of no use, and
+    # one that could not be deleted costs space until GitHub evicts it.
+    - name: Remove the family's older builds
+      if: inputs.mode == 'save' && inputs.key != '' && steps.size.outputs.keep == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FAMILY: ${{ inputs.family }}
+        KEY: ${{ inputs.key }}
+      run: |
+        gh cache list --repo "$GITHUB_REPOSITORY" --key "swift-build-$FAMILY-" --limit 100 --json id,key \
+          --jq ".[] | select(.key != \"$KEY\") | .id" \
+          | while read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || true; done \
+          || echo "::warning::The older builds of $FAMILY could not be listed, so none was removed."

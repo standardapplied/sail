@@ -10,7 +10,8 @@ set -euo pipefail
 # repository of the working directory.
 #
 # The client lanes read clients/ (SailApp's one dependency is ../SailKit by path), the Clients
-# workflow, the action that resolves their packages (swift-packages), this script, and what the
+# workflow, the actions that resolve their packages (swift-packages) and keep their build
+# (swift-build-cache), this script, ci/linux-quick, ci/swift-build-cache, and what the
 # darwin sail they test against and bundle is built from: the build files, the Java modules' main
 # sources, and the Maven cache action its build job uses. A pull request waits for no Mac on the
 # server's account: its macOS lanes run only when it touches
@@ -43,7 +44,7 @@ set -euo pipefail
 # says) and bump.
 
 readonly SAIL='^(pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
-readonly MAC='^(clients/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
+readonly MAC='^(clients/|\.github/workflows/clients\.yml$|\.github/actions/swift-(packages|build-cache)/|ci/(changes|linux-quick|swift-build-cache)$)'
 readonly NO_CI_LANE='^(clients/SailApp/|clients/DESIGN\.md$|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
 readonly TERMINAL_ALONE='^(clients/SailKit/|\.github/actions/swift-packages/)'
 readonly GOLDENS='^clients/SailKit/Tests/Goldens/'

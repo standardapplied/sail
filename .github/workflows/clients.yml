@@ -283,6 +283,10 @@ jobs:
     if: needs.changes.outputs.clients == 'true' && needs.changes.outputs.swift == 'true' && !inputs.release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # actions: write, to remove the family's older builds from the cache after a push to main saves one.
+    permissions:
+      actions: write
+      contents: read
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -303,8 +307,31 @@ jobs:
         with:
           package: clients/SailKit
 
+      # The build main kept of the nearest sources, so what changed is all that compiles. This job
+      # keeps it, as the first to build SailKit on Linux; `sailkit-linux` after it takes it.
+      - name: Take SailKit's build from the cache
+        id: cache
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: restore
+          family: sailkit-linux
+          package: clients/SailKit
+          sources: clients/SailKit
+          extra: ${{ hashFiles('clients/SailKit/scripts/libghostty-vt') }}
+          clean: ${{ inputs.full-drive && 'true' || 'false' }}
+
       - name: Rules under mawk, and SailKit built with its tests
         run: ci/linux-quick
+
+      - name: Keep SailKit's build on Linux
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.full-drive && steps.cache.outputs.hit != 'true'
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: save
+          family: sailkit-linux
+          package: clients/SailKit
+          sources: clients/SailKit
+          key: ${{ steps.cache.outputs.key }}
 
   # SailKit builds and tests on both platforms, as two jobs, so Linux never waits for the darwin
   # sail only macOS uses. Linux builds libghostty-vt from its release tarballs
@@ -351,6 +378,17 @@ jobs:
         with:
           package: clients/SailKit
 
+      # Exactly what `linux-quick` built and kept on main; on a branch, main's newest of these tools.
+      - name: Take SailKit's build from the cache
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: restore
+          family: sailkit-linux
+          package: clients/SailKit
+          sources: clients/SailKit
+          extra: ${{ hashFiles('clients/SailKit/scripts/libghostty-vt') }}
+          clean: ${{ inputs.full-drive && 'true' || 'false' }}
+
       - name: Build
         run: swift build --build-tests
 
@@ -368,6 +406,9 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.run-mac == 'true' && needs.changes.outputs.swift == 'true' && !inputs.release && needs.host.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 20
+    permissions:
+      actions: write
+      contents: read
     defaults:
       run:
         working-directory: clients/SailKit
@@ -405,6 +446,16 @@ jobs:
           chmod +x "$RUNNER_TEMP/sail/sail"
           echo "SAIL_BINARY=$RUNNER_TEMP/sail/sail" >> "$GITHUB_ENV"
 
+      - name: Take SailKit's build from the cache
+        id: cache
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: restore
+          family: sailkit-macos
+          package: clients/SailKit
+          sources: clients/SailKit
+          clean: ${{ inputs.full-drive && 'true' || 'false' }}
+
       - name: Build
         run: swift build --build-tests
 
@@ -421,6 +472,17 @@ jobs:
 
       - name: Exhaustive and seeded suites
         run: scripts/suites exhaustive "$RUNNER_TEMP/exhaustive-suites.log"
+
+      # Before the release build below, which no job after this one reuses.
+      - name: Keep SailKit's build on macOS
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.full-drive && steps.cache.outputs.hit != 'true'
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: save
+          family: sailkit-macos
+          package: clients/SailKit
+          sources: clients/SailKit
+          key: ${{ steps.cache.outputs.key }}
 
       # The scenarios ran in the Test step; this measures, on the machine the renderer will run on,
       # the screen's own overhead (release, as the app ships) and the echo through this machine's
@@ -567,6 +629,9 @@ jobs:
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' && needs.changes.outputs.swift == 'true' }}
     runs-on: macos-15
     timeout-minutes: 30
+    permissions:
+      actions: write
+      contents: read
     # The shard count is in the name above and in the Test step: change all three together.
     strategy:
       fail-fast: false
@@ -611,6 +676,20 @@ jobs:
         with:
           package: clients/SailApp
 
+      # Every shard takes the build main kept of the nearest sources (SailApp's and SailKit's); the
+      # first shard keeps one after its suites passed, so three jobs never save one key.
+      - name: Take the app's build from the cache
+        id: cache
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: restore
+          family: sailapp-debug
+          package: clients/SailApp
+          sources: |
+            clients/SailApp
+            clients/SailKit
+          clean: ${{ inputs.full-drive && 'true' || 'false' }}
+
       - name: Build
         run: swift build --build-tests
 
@@ -622,6 +701,18 @@ jobs:
         env:
           SAIL_FRAMES_OUT: ${{ runner.temp }}/frames
         run: ci/test-suites "$RUNNER_TEMP/test-logs" ${{ matrix.shard }}/3
+
+      - name: Keep the app's build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.full-drive && matrix.shard == 1 && steps.cache.outputs.hit != 'true'
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: save
+          family: sailapp-debug
+          package: clients/SailApp
+          sources: |
+            clients/SailApp
+            clients/SailKit
+          key: ${{ steps.cache.outputs.key }}
 
       - name: What asked the system for an alert, when a step failed
         if: ${{ failure() }}
@@ -653,6 +744,9 @@ jobs:
     if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' && needs.host.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 30
+    permissions:
+      actions: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -727,6 +821,22 @@ jobs:
           chmod +x "$RUNNER_TEMP/sail/sail"
           echo "SAIL_BINARY=$RUNNER_TEMP/sail/sail" >> "$GITHUB_ENV"
 
+      # The release build is what the cache keeps here (the debug build is `tests`'), and only the
+      # smoke drive's on main keeps one: the full drive and a release build clean.
+      - name: Take the app's release build from the cache
+        id: cache
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: restore
+          family: sailapp-release
+          package: clients/SailApp
+          sources: |
+            clients/SailApp
+            clients/SailKit
+          exclude: |
+            !clients/SailApp/.build/**/debug/**
+          clean: ${{ inputs.full-drive && 'true' || 'false' }}
+
       - name: Release build and the drive build
         run: |
           swift build -c release
@@ -787,6 +897,20 @@ jobs:
           again=0
           PATH="$stand_in:$PATH" ci/drive "$RUNNER_TEMP/drive/Sail.app" "$RUNNER_TEMP/drive-again" || again=$?
           [[ $again == 3 ]] || { echo "a second ci/drive on this account did not start (exit $again)" >&2; exit 1; }
+
+      - name: Keep the app's release build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.full-drive && matrix.part == 'smoke' && steps.cache.outputs.hit != 'true'
+        uses: ./.github/actions/swift-build-cache
+        with:
+          mode: save
+          family: sailapp-release
+          package: clients/SailApp
+          sources: |
+            clients/SailApp
+            clients/SailKit
+          exclude: |
+            !clients/SailApp/.build/**/debug/**
+          key: ${{ steps.cache.outputs.key }}
 
       - name: What asked the system for an alert, when a step failed
         if: ${{ failure() }}
