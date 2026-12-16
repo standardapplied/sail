@@ -58,8 +58,8 @@ extension Driver {
         return await waitUntil(2) { done.withLock { $0 } }
     }
 
-    /// A kit menu opened by the keys beside a side panel's trigger: its box 4 pt off the trigger's trailing edge, its first row level
-    /// with the trigger's top; ↓ moves its highlight to the next enabled row; Escape closes it.
+    /// A kit menu opened by the keys beside a side panel's trigger: its box 4 pt off the trigger's trailing edge (its left right to
+    /// left), its first row level with the trigger's top; ↓ moves its highlight to the next enabled row; Escape closes it.
     private func realMenu(look: Look) async -> (ok: Bool, said: String) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = NSView()
@@ -70,11 +70,12 @@ extension Driver {
         let items: [MenuItem] = [.row(MenuChoice("new", "New thread", shortcut: "⌘N")), .row(MenuChoice("off", "Archive", offBecause: "Only an admin")), .row(MenuChoice("leave", "Leave"))]
         var chosen: String?
         let menu = MenuPresenter(items, look: look, byKeys: true) { chosen = $0 }
-        let trigger = CGRect(x: 100, y: 100, width: 20, height: 20)
+        let trigger = CGRect(x: 300, y: 100, width: 20, height: 20)
         menu.open(in: window, anchor: nil, trigger: trigger, .side)
         guard await waitUntil(2, { menu.isOpen }) else { return (false, "the menu never opened") }
-        let box = MenuPresenter.local(menu.frame, in: window)
-        guard abs(Double(box.minX) - (Double(trigger.maxX) + MenuMeasure.gap)) < 1, abs(Double(box.minY) - (Double(trigger.minY) - MenuMeasure.padding)) < 1 else {
+        let box = MenuPresenter.local(menu.frame, in: window), rightToLeft = window.contentView?.userInterfaceLayoutDirection == .rightToLeft
+        let beside = rightToLeft ? Double(trigger.minX) - MenuMeasure.gap - Double(box.width) : Double(trigger.maxX) + MenuMeasure.gap
+        guard abs(Double(box.minX) - beside) < 1, abs(Double(box.minY) - (Double(trigger.minY) - MenuMeasure.padding)) < 1 else {
             return (false, "the menu stands at \(box), not beside its trigger at \(trigger)")
         }
         guard menu.highlighted == "new" else { return (false, "opened by the keys, \(menu.highlighted ?? "no row") is highlighted, not New thread") }
