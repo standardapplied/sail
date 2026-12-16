@@ -49,7 +49,7 @@ import Testing
         #expect(bench.store.outcome(ofChannel: channelID).map { if case .unconfirmed = $0 { true } else { false } } == true && channel(bench)?.pinned == false)
         bench.store.retry(channel: channelID)
         let again = try await bench.asked("PUT /v1/channels/\(channelID)/pin")
-        #expect(try object(again.request.body) == ["pinned": true] && channel(bench)?.pinned == true)
+        #expect(try JSONDecoder().decode(Pinned.self, from: again.request.body ?? Data()) == Pinned(pinned: true) && channel(bench)?.pinned == true)
         again.answer(HTTPResponse(status: 502, headers: [:], body: Data()))
         await bench.until { bench.store.channelWrites[channelID]?.failed != nil }
         bench.store.discard(channel: channelID)
@@ -156,6 +156,12 @@ import Testing
         })
         await bench.until { channel(bench)?.needsYou == true }
         #expect(channel(bench)?.pinned == true && channel(bench)?.notifications == .needsYou)
+    }
+
+    /// A pin's body as the server reads it: decoded, not compared as `JSONSerialization`'s objects, whose `true` is an `NSNumber`
+    /// that Linux Foundation does not hold equal to a Swift `Bool`.
+    private struct Pinned: Decodable, Equatable {
+        let pinned: Bool
     }
 
     private func row(_ bench: Bench) -> ThreadRowFacts? {
