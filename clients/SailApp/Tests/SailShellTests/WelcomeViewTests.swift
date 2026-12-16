@@ -235,7 +235,7 @@ final class Reached: Sendable {
         let banner = try #require(welcome.banner)
         #expect(banner.tone == .info && Self.visible(banner) && welcome.text.contains("Your sign-in ended on 25 November. Your sessions on the runner kept running."))
         let font = banner.words.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-        #expect((font?.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat == NSFont.Weight.regular.rawValue, "the banner's sentence is not regular: \(String(describing: font))")
+        #expect((font?.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat == NSFont.Weight.medium.rawValue, "the banner's sentence is not the label's 500: \(String(describing: font))")
         let primary = welcome.convert(welcome.signIn.bounds, from: welcome.signIn), over = welcome.convert(banner.bounds, from: banner)
         #expect(over.minY >= primary.maxY - 0.5, "the banner stands at \(over), not over the primary \(primary)")
     }

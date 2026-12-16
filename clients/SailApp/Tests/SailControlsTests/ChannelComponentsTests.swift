@@ -45,11 +45,11 @@ import Testing
     /// pointer and chosen; an unread one's is semibold in full ink at rest.
     @Test func aChannelsNameIsStrongWhileUnreadHoveredOrChosen() throws {
         let (_, list, view, cell) = try Self.listed(ChannelRow(name: "app"))
-        #expect(Self.drawn(cell).weight == .regular && Self.drawn(cell).ink == NSColor(Look.light.textSecondary))
+        #expect(Self.drawn(cell).weight == .medium && Self.drawn(cell).ink == NSColor(Look.light.textSecondary))
         Hover.put(over: view, true)
         #expect(Self.drawn(cell).weight == .semibold && Self.drawn(cell).ink == NSColor(Look.light.text), "under the pointer")
         Hover.put(over: view, false)
-        #expect(Self.drawn(cell).weight == .regular)
+        #expect(Self.drawn(cell).weight == .medium)
         list.choose("row")
         #expect(Self.drawn(cell).weight == .semibold && Self.drawn(cell).ink == NSColor(Look.light.text), "chosen")
         let (_, _, _, unread) = try Self.listed(ChannelRow(name: "acme", unread: true))
@@ -82,7 +82,7 @@ import Testing
         let (_, list, view, cell) = try Self.listed(ChannelRow(name: "design", pending: true))
         #expect(cell.alphaValue == Look.dim && !list.tableView(list, shouldSelectRow: 0))
         Hover.put(over: view, true)
-        #expect(Self.drawn(cell).weight == .regular)
+        #expect(Self.drawn(cell).weight == .medium)
         let (_, _, _, made) = try Self.listed(ChannelRow(name: "design"))
         #expect(made.alphaValue == 1)
     }

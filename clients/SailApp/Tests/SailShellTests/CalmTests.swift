@@ -15,7 +15,7 @@ import Testing
     }
 
     struct Count: Equatable, CustomStringConvertible {
-        var focus = 0, error = 0, accent = 0, inverse = 0, chosen = 0
+        var focus = 0, error = 0, accent = 0, offPrimary = 0, inverse = 0, chosen = 0
         var neutral = 0.0
 
         init(_ marks: [Mark]) {
@@ -24,6 +24,7 @@ import Testing
                 case .focusLine: focus += 1
                 case .errorFill, .errorInk: error += 1
                 case .accentFill: accent += 1
+                case .offPrimary: offPrimary += 1
                 case .inverseFill: inverse += 1
                 case let .neutralFill(area): neutral += area
                 case .chosenTile: chosen += 1
@@ -32,7 +33,7 @@ import Testing
         }
 
         var description: String {
-            "\(focus) focus lines, \(error) error marks, \(accent) accent fills, \(inverse) turned over to ink, \(chosen) chosen tiles, \(neutral) pt² of neutral fill"
+            "\(focus) focus lines, \(error) error marks, \(accent) accent fills, \(offPrimary) off primaries, \(inverse) turned over to ink, \(chosen) chosen tiles, \(neutral) pt² of neutral fill"
         }
     }
 
@@ -127,7 +128,7 @@ extension CalmTests {
             card.frame = NSRect(x: 0, y: 0, width: Card.width, height: 80)
             card.show(words, tone: tone, button: button)
             let count = Count(marks(in: card))
-            #expect(count.neutral == 0 && count.inverse == (button == nil ? 0 : 1), "\(words): \(count)")
+            #expect(count.neutral == 0 && count.accent == (button == nil ? 0 : 1), "\(words): \(count)")
             #expect(count.error == (tone == .error ? 1 : 0), "\(words): \(count)")
             if tone == .info { #expect(card.bannerPaint.fill == look.surface && card.bannerPaint.edge == look.separator, "\(words) is not quiet on the paper") }
         }
@@ -140,6 +141,9 @@ extension CalmTests.Count {
         sum.focus += other.focus
         sum.error += other.error
         sum.inverse += other.inverse
+        sum.accent += other.accent
+        sum.offPrimary += other.offPrimary
+        sum.chosen += other.chosen
         sum.neutral += other.neutral
         return sum
     }

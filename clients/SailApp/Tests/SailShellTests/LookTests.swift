@@ -209,14 +209,14 @@ import Testing
         let interface: (TextStyle<TextFace.Sans>) -> NSFont = NSFont.interface, digits: (TextStyle<TextFace.Sans>) -> NSFont = NSFont.digits
         let code: (TextStyle<TextFace.Mono>) -> CTFont = mono.font, serif: (TextStyle<TextFace.Serif>) -> CTFont = title.font
         #expect(TextStyle<TextFace.Sans>.named.map { Double(interface($0.style).pointSize) } == [15, 13, 13, 13, 12, 12, 10, 17] && TextStyle<TextFace.Sans>.named.map { Double(digits($0.style).pointSize) } == [15, 13, 13, 13, 12, 12, 10, 17])
-        #expect(TextStyle<TextFace.Serif>.named.map { Double((serif($0.style) as NSFont).pointSize) } == [22, 22, 22, 15] && TextStyle<TextFace.Mono>.named.map { Double((code($0.style) as NSFont).pointSize) } == [12, 12, 11])
+        #expect(TextStyle<TextFace.Serif>.named.map { Double((serif($0.style) as NSFont).pointSize) } == [22, 22, 22, 15] && TextStyle<TextFace.Mono>.named.map { Double((code($0.style) as NSFont).pointSize) } == [11, 12, 11])
         #expect(TextStyle<TextFace.Serif>.named.allSatisfy { (serif($0.style) as NSFont).familyName == TitleFont.family })
-        #expect(NSFont.interface(.label) == NSFont.systemFont(ofSize: 13, weight: .regular) && NSFont.interface(.labelStrong) == NSFont.systemFont(ofSize: 13, weight: .semibold))
+        #expect(NSFont.interface(.label) == NSFont.systemFont(ofSize: 13, weight: .medium) && NSFont.interface(.labelStrong) == NSFont.systemFont(ofSize: 13, weight: .semibold))
         #expect(NSFont.interface(.small.weighted(.medium)) == NSFont.systemFont(ofSize: 12, weight: .medium) && NSFont.interface(.body) == NSFont.systemFont(ofSize: 13, weight: .regular))
         #expect(NSFont.digits(.micro) == NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular) && NSFont.digits(.labelStrong) == NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold))
         #expect(NSFont.spacer.pointSize == 1)
         let faces: [(TextStyle<TextFace.Mono>, String, Double)] = [
-            (.code, "JetBrainsMono-Regular", 12), (.key, "JetBrainsMono-Regular", 11), (.eyebrow, "JetBrainsMono-Medium", 12), (TilePaint.letter, "JetBrainsMono-SemiBold", 12),
+            (.code, "JetBrainsMono-Regular", 12), (.key, "JetBrainsMono-Regular", 11), (.eyebrow, "JetBrainsMono-Medium", 11), (TilePaint.letter, "JetBrainsMono-SemiBold", 12),
         ]
         for (style, face, points) in faces {
             let font = mono.font(style) as NSFont
@@ -248,7 +248,7 @@ import Testing
             let said = TextSetting.mono(style, mono).said("a", Look.light.text)
             #expect(line(said) == style.lineHeight && kern(said) == (style.tracking == 0 ? nil : style.kern), "\(name)")
         }
-        #expect(kern(TextSetting.mono(.eyebrow, mono).said("a", Look.light.text)).map { abs($0 - 2.4) < 0.001 } == true, "the eyebrow's letters are 0.2 em apart")
+        #expect(kern(TextSetting.mono(.eyebrow, mono).said("a", Look.light.text)).map { abs($0 - 0.88) < 0.001 } == true, "the eyebrow's letters are 0.08 em apart")
         #expect(line(ink.inline("said `code` so", .interface(.body), ink: Look.light.text)) == 20 && line(ink.inline("`code` first", .interface(.small), ink: Look.light.text)) == 18)
         #expect(line(Paragraph(.heading(level: 2, text: "Berths"), ink: ink).text.textStorage) == 20 && line(Paragraph(.paragraph("Berths"), ink: ink).text.textStorage) == 20)
         #expect(line(ink.code.said("let a = 1", Look.light.text)) == 18)

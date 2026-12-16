@@ -243,7 +243,7 @@ extension ControlsTests {
         defer { middle.close() }
         try middle.shown(clock)
         let anchor = middle.onScreen, under = try #require(middle.tooltip.placed)
-        #expect(under.side == .below && abs(Double(under.frame.maxY) - (Double(anchor.minY) - TooltipStyle.gap)) < 0.5 && abs(Double(under.frame.midX - anchor.midX)) < 0.5, "\(under.frame) under \(anchor)")
+        #expect(under.side == .below && abs(Double(under.frame.maxY) - (Double(anchor.minY) - TooltipStyle.gap)) <= 0.5 && abs(Double(under.frame.midX - anchor.midX)) <= 0.5, "\(under.frame) under \(anchor)")
         let shown = try #require(middle.tooltip.chip.window).frame.insetBy(dx: TooltipChip.room, dy: TooltipChip.room)
         #expect(abs(Double(shown.minX - under.frame.minX)) < 0.5, "the panel stands at \(shown), not \(under.frame)")
         middle.close()
@@ -252,7 +252,7 @@ extension ControlsTests {
         clock.now += Look.Timing.tooltipWarm
         try foot.shown(clock)
         let past = try #require(foot.tooltip.placed)
-        #expect(past.side == .below && past.frame.minY < foot.window.frame.minY, "near its window's foot it stays inside at \(past.frame)")
+        #expect(past.side == .above && past.frame.minY >= foot.window.frame.minY, "near its window's foot it goes over its control, inside the window, at \(past.frame)")
         foot.close()
         let low = try Stage(at: NSPoint(x: 356, y: 2)) { NSPoint(x: $0.maxX - 400, y: $0.minY) }
         defer { low.close() }
@@ -333,8 +333,8 @@ extension ControlsTests {
         try stage.shown(clock)
         let panel = try #require(stage.tooltip.chip.window), place = try #require(stage.tooltip.placed)
         #expect(panel.alphaValue == 1 && panel.frame == place.frame.insetBy(dx: -TooltipChip.room, dy: -TooltipChip.room), "\(panel.alphaValue) at \(panel.frame)")
-        let fades = stage.tooltip.chip.layer?.animation(forKey: Tooltip.appearKey) != nil
-        #expect(fades != reduced, "reduced \(reduced): it fades in \(fades)")
+        let appear = stage.tooltip.chip.layer?.animation(forKey: Tooltip.appearKey) as? CAAnimationGroup
+        #expect(appear?.animations?.count == (reduced ? 1 : 2), "reduced \(reduced): it fades in, and travels only where motion is not reduced: \(String(describing: appear?.animations))")
     }
 
     /// Shown, it fades in no more: its words told again leave it where it stands; new words are said

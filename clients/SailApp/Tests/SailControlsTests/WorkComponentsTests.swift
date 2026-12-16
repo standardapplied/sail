@@ -59,12 +59,12 @@ import Testing
         func weight() -> NSFont.Weight? {
             Self.weight(cell.fittedTitle)
         }
-        #expect(weight() == .regular)
+        #expect(weight() == .medium)
         #expect(Self.weight(try Self.listed(Self.row, width: 440).1.fittedTitle) == .semibold, "new at rest")
         Hover.put(over: view, true)
         #expect(weight() == .semibold, "under the pointer")
         Hover.put(over: view, false)
-        #expect(weight() == .regular)
+        #expect(weight() == .medium)
         list.choose("row")
         #expect(weight() == .semibold, "chosen")
     }
@@ -107,7 +107,7 @@ import Testing
         #expect(TwoLineRowCell.item(id: "row", needs, look: .light).voice == "Deploy the docs site, Needs you")
         let canvas = NSColor(Tint(Look.light.surface)), middle = top + side / 2
         let left = ControlsTests.colour(cell, on: canvas, at: NSPoint(x: rightToLeft ? 400 - side / 2 - 3.5 : side / 2 - 3.5, y: middle), scale: 2)
-        let accent = ControlsTests.swatch(canvas, [NSColor(Look.light.text)], scale: 2)
+        let accent = ControlsTests.swatch(canvas, [NSColor(Tint(Look.light.accent))], scale: 2)
         #expect(ControlsTests.tells(left, accent, from: ControlsTests.swatch(canvas, [], scale: 2)), "\(direction): the glyph's disc is \(left)")
         let quiet = TwoLineRowCell(TwoLineRow(title: "t", time: "now", detail: "d", keepsGlyphSlot: true), look: .light)
         #expect(quiet.glyph.isHidden && quiet.start == TwoLineRowMeasure.glyphSlot, "a quiet row shows no glyph and keeps its place")

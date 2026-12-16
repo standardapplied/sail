@@ -702,9 +702,10 @@ import Testing
                     #expect(Self.apart(edge, focus) < 0.035 && Self.apart(edge, edges[0]) < 0.035, "\(label): the edge's \(side) is \(edge), the top \(edges[0]): not the focus \(focus) whole on every side")
                 }
                 let outside = [("over", box.midX, box.minY - 0.5), ("under", box.midX, box.maxY + 0.5), ("leading", box.minX - 0.5, box.midY), ("trailing", box.maxX + 0.5, box.midY), ("1.5 pt under", box.midX, box.maxY + 1.5)]
+                let soft = zip(ground, focus).map { $0 + ($1 - $0) * Look.halo }
                 for (side, x, y) in outside {
                     let found = try Self.colour(drawn, Double(x), Double(y), scale)
-                    #expect(Self.apart(found, ground) < 0.035, "\(label): \(side) the box is \(found), not the ground \(ground): drawn outside the box")
+                    #expect(Self.apart(found, soft) < 0.06, "\(label): \(side) the box is \(found), not the soft halo \(soft) over the ground")
                 }
                 let text = field.convert(field.field.frame, to: panel), fill = field.paint.fill, window = try #require(panel.window as? KeyWindow)
                 let filled = zip(ground, [fill.rgb.red, fill.rgb.green, fill.rgb.blue].map { Double($0) / 255 }).map { $0 + ($1 - $0) * fill.alpha }

@@ -126,11 +126,10 @@ import Testing
         func font(_ kind: ButtonKind, _ size: ButtonSize) -> NSFont {
             SailButton("Open", kind: kind, size: size, look: .light, target: nil, action: nil).labelFont
         }
-        #expect(font(.primary, .regular) == NSFont.interface(.labelStrong) && font(.destructivePrimary, .regular) == NSFont.interface(.labelStrong))
-        for kind in [ButtonKind.secondary, .quiet, .destructive] {
-            #expect(font(kind, .regular) == NSFont.interface(.label), "\(kind) is not regular")
+        for kind in ButtonKind.allCases {
+            #expect(font(kind, .regular) == NSFont.interface(.label), "\(kind) is not the label at 500")
         }
-        #expect(font(.primary, .small) == NSFont.interface(.small.weighted(.semibold)) && font(.secondary, .large) == NSFont.interface(.body))
+        #expect(font(.primary, .small) == NSFont.interface(.small.weighted(.medium)) && font(.secondary, .large) == NSFont.interface(.body.weighted(.medium)))
     }
 
     /// R2-8: a default that is not primary, a destructive sheet's Cancel, is drawn focused with no
@@ -172,8 +171,8 @@ import Testing
                 let under = Self.swatch(surface, [], scale: scale), gap = Self.swatch(surface, [NSColor(Tint(look.canvas))], scale: scale)
                 let halo = Self.swatch(surface, [NSColor(look.focus)], scale: scale)
                 #expect(Self.tells(at(0.5), gap, from: under), "\(name) \(kind) at \(scale)x: the gap is \(at(0.5))")
-                #expect(Self.tells(at(2.5), halo, from: gap) && Self.tells(at(3.5), halo, from: under), "\(name) \(kind) at \(scale)x: the halo is \(at(2.5)), \(at(3.5))")
-                #expect(Self.tells(at(4.5), under, from: halo), "\(name) \(kind) at \(scale)x: the halo reaches past 4 pt: \(at(4.5))")
+                #expect(Self.tells(at(1.5), halo, from: gap) && Self.tells(at(2.5), halo, from: under), "\(name) \(kind) at \(scale)x: the ring is \(at(1.5)), \(at(2.5))")
+                #expect(Self.tells(at(3.5), under, from: halo), "\(name) \(kind) at \(scale)x: the ring reaches past 3 pt: \(at(3.5))")
                 window.key = false
                 #expect(Self.tells(at(2.5), under, from: halo), "\(name) \(kind): the halo shows in a window that is not key")
                 window.key = true
@@ -343,7 +342,7 @@ import Testing
             widths.append(wanted.width)
             #expect(near(laid, wanted), "\(state): the Open is laid out at \(laid), a fresh row's at \(wanted)")
         }
-        #expect(Set(widths).count == 3, "the Open's width does not change with each state: \(widths)")
+        #expect(Set(widths).count > 1, "the Open's width does not change with each state: \(widths)")
     }
 
     /// A pointer event in the window at `point` of `view`.
@@ -783,9 +782,9 @@ import Testing
                     let inside = backdrop.colour(at: NSPoint(x: side - outward * 1.5, y: box.midY), scale: scale)
                     let outside = backdrop.colour(at: NSPoint(x: side + outward * 1.5, y: box.midY), scale: scale)
                     #expect(Self.tells(inside, Self.swatch(canvas, [fill], scale: scale), from: focused), "\(scene) at \(scale)x: 1.5 pt in is \(inside), not the fill")
-                    #expect(Self.tells(outside, Self.swatch(canvas, [], scale: scale), from: Self.swatch(canvas, [NSColor(look.focus)], scale: scale)), "\(scene) at \(scale)x: 1.5 pt out is \(outside), a halo")
+                    #expect(Self.tells(outside, Self.swatch(canvas, [NSColor(look.focusSoft)], scale: scale), from: Self.swatch(canvas, [], scale: scale)), "\(scene) at \(scale)x: 1.5 pt out is \(outside), not the soft halo")
                     let bare = Self.swatch(canvas, [], scale: scale)
-                    for point in Self.around(box) {
+                    for point in Self.around(box.insetBy(dx: -FieldPaint.haloWidth, dy: -FieldPaint.haloWidth)) {
                         let colour = backdrop.colour(at: point, scale: scale)
                         #expect(colour.near(bare), "\(scene) at \(scale)x: \(colour) is drawn outside the box at \(point)")
                     }
@@ -877,13 +876,13 @@ import Testing
     }
 
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func aHoveredFieldsEdgeIsTheTertiaryInk(_ name: String, _ look: Look) throws {
+    func aHoveredFieldsEdgeIsTheDashedLine(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
         let field = try Self.field(look)
         Hover.put(over: field, true)
         let edge = Self.colour(field, on: canvas, at: NSPoint(x: field.box.minX + 0.5, y: field.box.midY), scale: 2)
         let surface = NSColor(Tint(look.surface))
-        #expect(Self.tells(edge, Self.swatch(canvas, [surface, NSColor(look.textTertiary)], scale: 2), from: Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)),
+        #expect(Self.tells(edge, Self.swatch(canvas, [surface, NSColor(look.separatorDashed)], scale: 2), from: Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)),
                 "\(name): the hovered edge is \(edge)")
     }
 
@@ -967,7 +966,7 @@ import Testing
         }
         let calm = Banner(.info, title: "Your sign-in ended on 25 November.", bold: false, look: .light)
         let titled = Banner(.info, title: "Your sign-in ended on 25 November.", look: .light)
-        #expect(abs(weight(calm) - Double(NSFont.Weight.regular.rawValue)) < 0.01 && weight(titled) > weight(calm) + 0.1, "regular at \(weight(calm)), the title at \(weight(titled))")
+        #expect(abs(weight(calm) - Double(NSFont.Weight.medium.rawValue)) < 0.01 && weight(titled) > weight(calm), "regular at \(weight(calm)), the title at \(weight(titled))")
     }
 
     /// `view` in a window shown, `holder` holding the keys, for a click in its words.

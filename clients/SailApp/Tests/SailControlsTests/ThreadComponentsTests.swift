@@ -223,9 +223,9 @@ import Testing
             view.frame = NSRect(x: 0, y: 0, width: StatusGlyph.side, height: StatusGlyph.side)
             return ControlsTests.colour(view, on: base, at: point, scale: 2)
         }
-        let white = [255.0, 255, 255], accent = ControlsTests.swatch(base, [NSColor(look.text)], scale: 2), ink = ControlsTests.swatch(base, [NSColor(look.textSecondary)], scale: 2)
+        let white = [255.0, 255, 255], accent = ControlsTests.swatch(base, [NSColor(Tint(look.accent))], scale: 2), ink = ControlsTests.swatch(base, [NSColor(look.textSecondary)], scale: 2)
         #expect(ControlsTests.tells(colour(.needsYou, at: NSPoint(x: middle, y: 5.8)), white, from: accent), "the bar is not cut out")
-        #expect(ControlsTests.tells(colour(.needsYou, at: NSPoint(x: middle - 3.5, y: middle)), accent, from: white), "the disc is not the full ink")
+        #expect(ControlsTests.tells(colour(.needsYou, at: NSPoint(x: middle - 3.5, y: middle)), accent, from: white), "the disc is not the accent")
         #expect(colour(.ready, at: NSPoint(x: middle, y: middle)).near(white), "a ring's middle is filled")
         #expect(ControlsTests.tells(colour(.inProgress, at: NSPoint(x: middle + 1.5, y: middle + 0.5)), ink, from: white), "in progress is not filled on its right")
         #expect(colour(.inProgress, at: NSPoint(x: middle - 1.5, y: middle + 0.5)).near(white), "in progress is filled on its left")
@@ -348,10 +348,10 @@ import Testing
             return ControlsTests.colour(view, on: base, at: point, scale: 2)
         }
         let white = [255.0, 255, 255], error = ControlsTests.swatch(base, [NSColor(Tint(look.error))], scale: 2)
-        let accent = ControlsTests.swatch(base, [NSColor(look.text)], scale: 2), ink = ControlsTests.swatch(base, [NSColor(look.textSecondary)], scale: 2)
+        let full = ControlsTests.swatch(base, [NSColor(look.text)], scale: 2), ink = ControlsTests.swatch(base, [NSColor(look.textSecondary)], scale: 2)
         #expect(ControlsTests.tells(colour(.failed, at: NSPoint(x: middle, y: middle)), error, from: white), "the cross is not the error's")
         #expect(ControlsTests.tells(colour(.failed, at: NSPoint(x: middle, y: 1.25)), error, from: white), "the ring is not the error's")
-        #expect(ControlsTests.tells(colour(.waitsOnYou, at: NSPoint(x: middle, y: middle)), accent, from: white), "the dot is not the full ink")
+        #expect(ControlsTests.tells(colour(.waitsOnYou, at: NSPoint(x: middle, y: middle)), full, from: white), "the dot is not the full ink")
         #expect(ControlsTests.tells(colour(.running, at: NSPoint(x: middle, y: middle)), ink, from: white), "running's dot")
         #expect(colour(.stopped, at: NSPoint(x: middle, y: middle - 3.5)).near(white) && ControlsTests.tells(colour(.stopped, at: NSPoint(x: middle, y: middle)), ink, from: white))
     }

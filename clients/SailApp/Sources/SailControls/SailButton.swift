@@ -444,6 +444,7 @@ extension SailButton: Marked {
     package var drawnMarks: [Mark] {
         let paint = paint
         let area = Double(box.width * box.height)
+        if !isEnabled, kind == .primary || kind == .destructivePrimary { return [.offPrimary] }
         return look.marks(fill: paint.fill, area: area) + look.marks(line: paint.edge) + look.marks(line: paint.label) + look.marks(line: paint.halo?.ring)
     }
 }

@@ -113,7 +113,7 @@ public enum ToastMeasure {
 
 /// Where a tooltip shows (DESIGN-SYSTEM.md section 5, Tooltip): a rail item's to its trailing side, centred on it; anywhere else
 /// under it, centred, and over it when under would leave the window; always `gap` from its control and shifted to stay 8 pt inside
-/// the window, then inside the screen. Screen points, y up.
+/// the window, then inside the screen, on whole points as a window stands. Screen points, y up.
 public struct TooltipPlacement: Equatable, Sendable {
     /// Where the chip stands from its control on screen.
     public enum Side: Sendable {
@@ -140,14 +140,14 @@ public struct TooltipPlacement: Equatable, Sendable {
         }
         if beside {
             let x = rightToLeft ? Double(anchor.minX) - gap - width : Double(anchor.maxX) + gap
-            frame = CGRect(x: clamp(x, Double(screen.minX), Double(screen.maxX) - width), y: up(Double(anchor.midY) - height / 2), width: width, height: height)
+            frame = CGRect(x: clamp(x, Double(screen.minX), Double(screen.maxX) - width).rounded(), y: up(Double(anchor.midY) - height / 2).rounded(), width: width, height: height)
             side = rightToLeft ? .left : .right
             return
         }
         let below = Double(anchor.minY) - gap - height
         side = below >= max(Double(inside.minY), Double(screen.minY)) ? .below : .above
         let y = clamp(side == .below ? below : Double(anchor.maxY) + gap, Double(screen.minY), Double(screen.maxY) - height)
-        frame = CGRect(x: across(Double(anchor.midX) - width / 2), y: y, width: width, height: height)
+        frame = CGRect(x: across(Double(anchor.midX) - width / 2).rounded(), y: y.rounded(), width: width, height: height)
     }
 }
 

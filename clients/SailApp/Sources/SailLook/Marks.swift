@@ -10,6 +10,8 @@ package enum Mark: Equatable, Sendable {
     case errorInk
     /// A fill in the accent, flare: the primary action, at most one in a pane (DESIGN-SYSTEM.md section 3.2).
     case accentFill
+    /// The primary action while it is off: `well-2` under `ink-3`, no flare, still the view's one primary.
+    case offPrimary
     /// A fill turned over to ink: a checked mark, the company's tile, a tooltip.
     case inverseFill
     /// A neutral fill and its area in points: grey on paper, which paper and ink draws nowhere at rest.
