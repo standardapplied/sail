@@ -10,19 +10,19 @@ import Testing
 
     @Test func signedInAndConnectedItSaysWhoAndWhereAndOffersAccountChangeServerAndSignOut() {
         let menu = UserMenuContent.signedIn(handle: "uday", whoami: Self.uday, server: Self.server, unreachable: false, refreshing: false)
-        #expect(menu.name == "Uday Chandra" && menu.disc == .initial("U") && menu.detail == "@uday · Admin" && menu.plane == .connected)
+        #expect(menu.name == "Uday Chandra" && menu.disc == .initial("U") && menu.role == "Admin" && menu.plane == .connected)
         #expect(menu.server == Self.server && menu.items == [.account, .changeServer, .signOut])
     }
 
     @Test func withNoNameFromTheServerTheHandleIsTheName() {
         let ana = Whoami(fde: "ana", role: .known(.member), capabilities: [])
         let menu = UserMenuContent.signedIn(handle: "ana", whoami: ana, server: Self.server, unreachable: false, refreshing: false)
-        #expect(menu.name == "ana" && menu.disc == .initial("A") && menu.detail == "@ana · Member")
+        #expect(menu.name == "ana" && menu.disc == .initial("A") && menu.role == "Member")
         let blank = Whoami(fde: "ana", name: "", displayName: "", role: .known(.member), capabilities: [])
         let empty = UserMenuContent.signedIn(handle: "ana", whoami: blank, server: Self.server, unreachable: false, refreshing: false)
         #expect(empty.name == "ana" && empty.disc == .initial("A"), "an empty name from the server is no name: \(empty.name)")
         let unknown = UserMenuContent.signedIn(handle: "ana", whoami: nil, server: Self.server, unreachable: false, refreshing: false)
-        #expect(unknown.name == "ana" && unknown.detail == "@ana")
+        #expect(unknown.name == "ana" && unknown.role == nil)
     }
 
     @Test func theControlPlanesStateIsWhatItLastAnswered() {
@@ -36,7 +36,7 @@ import Testing
     /// Signed out: a person's disc, "Not signed in" alone, and Sign In.
     @Test func signedOutItOffersSignIn() {
         let menu = UserMenuContent.signedOut
-        #expect(menu.name == "Not signed in" && menu.disc == .person && menu.detail == nil && menu.plane == nil)
+        #expect(menu.name == "Not signed in" && menu.disc == .person && menu.role == nil && menu.plane == nil)
         #expect(menu.items == [.signIn])
     }
 
@@ -45,7 +45,7 @@ import Testing
     /// Account, which shows what the pane knows.
     @Test func whileCheckingItSaysSo() {
         let menu = UserMenuContent.checking
-        #expect(menu.name == "Checking" && menu.disc == nil && menu.detail == nil && menu.plane == nil)
+        #expect(menu.name == "Checking" && menu.disc == nil && menu.role == nil && menu.plane == nil)
         #expect(menu.items == [.changeServer, .signOut])
     }
 
@@ -64,9 +64,9 @@ import Testing
     /// known; Account alone has a key.
     @Test func theMenuSaysTheHandleAndTheRole() {
         let menu = UserMenuContent.signedIn(handle: "uday", whoami: Self.uday, server: Self.server, unreachable: false, refreshing: false)
-        #expect(menu.detail == "@uday · Admin")
+        #expect(menu.role == "Admin")
         let unknown = UserMenuContent.signedIn(handle: "ana", whoami: nil, server: Self.server, unreachable: false, refreshing: false)
-        #expect(unknown.detail == "@ana")
+        #expect(unknown.role == nil)
         #expect(UserMenuContent.Item.allCases.map(\.key) == [",", nil, nil, nil])
     }
 

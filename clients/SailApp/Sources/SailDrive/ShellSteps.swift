@@ -23,7 +23,7 @@ extension Driver {
             return await press(id, within: step.seconds ?? 5)
         }
         if let id = step.axClick {
-            guard let point = await middle(of: id, within: step.seconds ?? 5), let content = shell.window.contentView else { return (false, "no control \(id) in the window") }
+            guard let (content, point) = await middle(of: id, within: step.seconds ?? 5) else { return (false, "no control \(id) is shown") }
             return (await click(content, at: point), "clicked \(id); the window shows \(placeSaid)")
         }
         if let id = step.axRightClick {
@@ -194,16 +194,21 @@ extension Driver {
         return (performed, "performed \(name) on \(id); the window shows \(placeSaid)")
     }
 
-    /// The middle of the frame of the element whose accessibility identifier is `id`, in the window's content view, once the
-    /// window's accessibility tree holds it within `seconds`.
-    func middle(of id: String, within seconds: Double) async -> NSPoint? {
-        var found: AnyObject?
+    /// The middle of the frame of the element whose accessibility identifier is `id`, in the content view of the window shown that
+    /// holds it (the main one first, then a kit menu's box floating over it, whose rows a person clicks too), once a window's accessibility
+    /// tree holds it within `seconds`.
+    func middle(of id: String, within seconds: Double) async -> (content: NSView, point: NSPoint)? {
+        NSApp.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
+        var found: (window: NSWindow, frame: NSRect)?
         guard await waitUntil(seconds, {
-            found = self.element(id)
+            found = ([shell.window] + NSApp.windows.filter { $0 !== self.shell.window }).lazy.filter(\.isVisible).compactMap { window -> (window: NSWindow, frame: NSRect)? in
+                guard let frame = ShellIDs.element(id, in: window)?.accessibilityFrame?(), !frame.isEmpty else { return nil }
+                return (window, frame)
+            }.first
             return found != nil
-        }), let frame = found?.accessibilityFrame?(), let content = shell.window.contentView else { return nil }
-        let local = content.convert(shell.window.convertFromScreen(frame), from: nil)
-        return NSPoint(x: local.midX, y: local.midY)
+        }), let found, let content = found.window.contentView else { return nil }
+        let local = content.convert(found.window.convertFromScreen(found.frame), from: nil)
+        return (content, NSPoint(x: local.midX, y: local.midY))
     }
 
     /// Where a person clicks the row whose accessibility identifier is `id`, in the window's content view: 24 pt in from its leading

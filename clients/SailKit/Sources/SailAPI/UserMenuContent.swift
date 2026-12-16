@@ -39,18 +39,19 @@ public struct UserMenuContent: Equatable, Sendable {
 
     public let name: String
     public let disc: Disc?
-    /// `@handle` and the role when someone is signed in.
-    public let detail: String?
+    /// The person's role in the company ("Admin", "Member") when someone is signed in and the server names one: under the name,
+    /// the menu's head says nothing else (the handle and the address are the Account page's).
+    public let role: String?
     /// The control plane signed in to, as the person knows it.
     public let server: String?
     public let plane: Plane?
     public let items: [Item]
 
     /// No one signed in.
-    public static let signedOut = Self(name: "Not signed in", disc: .person, detail: nil, server: nil, plane: nil, items: [.signIn])
+    public static let signedOut = Self(name: "Not signed in", disc: .person, role: nil, server: nil, plane: nil, items: [.signIn])
 
     /// Who is signed in not yet known: the app is asking, and the ways out are offered meanwhile.
-    public static let checking = Self(name: "Checking", disc: nil, detail: nil, server: nil, plane: nil, items: [.changeServer, .signOut])
+    public static let checking = Self(name: "Checking", disc: nil, role: nil, server: nil, plane: nil, items: [.changeServer, .signOut])
 
     /// Signed in as `handle` to control plane `server`; `whoami` as it last answered, `unreachable` when the control plane last did
     /// not answer, `refreshing` while it is asked again.
@@ -63,7 +64,7 @@ public struct UserMenuContent: Equatable, Sendable {
         let plane = Plane(unreachable: unreachable, refreshing: refreshing)
         return Self(
             name: name, disc: name.first.map { .initial(String($0).uppercased()) },
-            detail: "@\(handle)" + (role.map { " · \($0)" } ?? ""), server: server, plane: plane, items: [.account, .changeServer, .signOut]
+            role: role, server: server, plane: plane, items: [.account, .changeServer, .signOut]
         )
     }
 }

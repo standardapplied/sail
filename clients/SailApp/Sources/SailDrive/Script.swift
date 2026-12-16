@@ -70,8 +70,9 @@ struct Step: Decodable {
     /// The control of the rail, the band or a side panel whose accessibility identifier this is (`ShellIDs`: "rail.inbox",
     /// "band.back", "panel.channel.c1") pressed as VoiceOver presses it, once the window holds it within `seconds` (5 by default).
     var axPress: String?
-    /// The control whose accessibility identifier this is clicked as a person clicks it, at the middle of its frame, once the window
-    /// holds it within `seconds` (5 by default): the click goes where the window's hit test sends it.
+    /// The control whose accessibility identifier this is clicked as a person clicks it, at the middle of its frame, once a window
+    /// shown holds it within `seconds` (5 by default), the main one or a kit menu's box (a menu row by its id): the click goes where
+    /// that window's hit test sends it.
     var axClick: String?
     /// The row whose accessibility identifier this is right-clicked as a person right-clicks it, 24 pt in from its leading edge and
     /// half a one-line row down from its top.

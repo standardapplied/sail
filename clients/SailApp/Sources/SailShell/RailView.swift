@@ -142,8 +142,8 @@ private struct AccountMenu: View {
     }
 }
 
-/// The account menu's head: the avatar, the name, the handle and the control plane's address, then Theme as the kit's segmented
-/// control.
+/// The account menu's head: the avatar, the name and the role under it, then the theme as the kit's segmented control across the
+/// menu's width, which names itself to VoiceOver (no label beside it: its values say what it is).
 private struct AccountHead: View {
     let shell: ShellModel
     let actions: any ShellActions
@@ -156,16 +156,14 @@ private struct AccountHead: View {
                 Kit.Avatar(content.face)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(content.name).font(.interface(.labelStrong)).foregroundStyle(Color(look.text))
-                    ForEach([content.detail, content.server].compactMap(\.self), id: \.self) { line in
-                        Text(line).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).lineLimit(1)
+                    if let role = content.role {
+                        Text(role).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).lineLimit(1)
                     }
                 }
             }
-            HStack {
-                Text(RailWords.theme).font(.interface(.label)).foregroundStyle(Color(look.text))
-                Spacer(minLength: Look.Space.l)
-                Kit.Segmented(RailWords.theme, Appearance.allCases.map { ($0, $0.said) }, chosen: Binding(get: { shell.theme }, set: { actions.theme($0) }))
-            }
+            Kit.Segmented(
+                RailWords.theme, Appearance.allCases.map { ($0, $0.said) }, chosen: Binding(get: { shell.theme }, set: { actions.theme($0) }), fills: true
+            )
         }
         .padding(.horizontal, MenuMeasure.edge)
         .padding(.vertical, Look.Space.s)

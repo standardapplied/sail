@@ -121,53 +121,100 @@ extension Kit {
         let values: [(value: Value, title: String)]
         @Binding var chosen: Value
         let name: String
-        @Namespace private var thumb
+        let fills: Bool
         @FocusState private var focused: Bool
         @Environment(\.look) private var look
         @Environment(\.kitShows) private var shows
         @Environment(\.isEnabled) private var enabled
-        @Environment(\.layoutDirection) private var direction
         @Environment(\.accessibilityReduceMotion) private var reduced
 
-        public init(_ name: String, _ values: [(value: Value, title: String)], chosen: Binding<Value>) {
+        /// `fills`: as wide as it is given (a menu's width), its segments sharing it equally; else as wide as its widest value
+        /// needs, each segment that wide.
+        public init(_ name: String, _ values: [(value: Value, title: String)], chosen: Binding<Value>, fills: Bool = false) {
             self.name = name
             self.values = values
+            self.fills = fills
             _chosen = chosen
         }
 
+        private var index: Int {
+            values.firstIndex { $0.value == chosen } ?? 0
+        }
+
+        /// The track (`well`, a control's corner, its `line` edge), its segments of equal width, and one thumb that fills the
+        /// chosen segment inside the track's inset on every side and slides to the next chosen over `Look.Timing.slide` on the
+        /// mechanical curve, however the choice changes (a click, the keys, the app's own setting), at once under Reduce Motion.
         public var body: some View {
             let track = RoundedRectangle(cornerRadius: Look.Corner.control)
-            EqualWidths(spare: SegmentedMeasure.around) {
+            segments
+                .padding(SegmentedMeasure.inset)
+                .frame(height: SegmentedMeasure.height)
+                .frame(maxWidth: fills ? .infinity : nil)
+                .background(track.fill(Color(look.fillWell)))
+                .overlay(track.strokeBorder(Color(look.separator), lineWidth: Look.hairline))
+                .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.slide), value: index)
+                .opacity(enabled ? 1 : Look.dim)
+                .modifier(Keyed(focused: $focused, shown: shows.focused, step: step))
+                .accessibilityRepresentation { radios }
+        }
+
+        /// The segments side by side over the one thumb.
+        private var segments: some View {
+            EqualWidths(spare: SegmentedMeasure.around, fills: fills) {
                 ForEach(values, id: \.value) { value, title in
-                    Segment(title: title, chosen: value == chosen, thumb: thumb) { chosen = value }
+                    Segment(title: title, chosen: value == chosen) { chosen = value }
                 }
             }
-            .padding(SegmentedMeasure.inset)
-            .frame(height: SegmentedMeasure.height)
-            .background(track.fill(Color(look.fillWell)))
-            .overlay(track.strokeBorder(Color(look.separator), lineWidth: Look.hairline))
-            .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.slide), value: chosen)
-            .opacity(enabled ? 1 : Look.dim)
-            .focusable(interactions: .activate)
-            .focusEffectDisabled()
-            .focused($focused)
-            .focusRing(focused || shows.focused, radius: Look.Corner.control)
-            .onKeyPress(.rightArrow) { step(direction == .leftToRight ? 1 : -1) }
-            .onKeyPress(.leftArrow) { step(direction == .leftToRight ? -1 : 1) }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(name)
+            .background { GeometryReader { room in thumb(in: room.size) } }
+        }
+
+        /// The thumb, the chosen segment's width and the track's height inside its inset, at the chosen segment's place.
+        private func thumb(in room: CGSize) -> some View {
+            let shape = RoundedRectangle(cornerRadius: Look.Corner.thumb)
+            let width = Double(room.width) / Double(max(values.count, 1))
+            return shape.fill(Color(look.surfacePop))
+                .overlay(shape.strokeBorder(Color(look.separatorStrong), lineWidth: Look.hairline))
+                .frame(width: width, height: Double(room.height))
+                .padding(.leading, width * Double(index))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+
+        /// What VoiceOver reads it as: a radio group named `name`, one radio a value.
+        private var radios: some View {
+            SwiftUI.Picker(name, selection: $chosen) {
+                ForEach(values, id: \.value) { value, title in Text(title).tag(value) }
+            }
+            .pickerStyle(.radioGroup)
+        }
+
+        /// The keys: focusable by the keyboard alone, its ring while it holds them, ← and → stepping the choice (mirrored).
+        private struct Keyed: ViewModifier {
+            let focused: FocusState<Bool>.Binding
+            let shown: Bool
+            let step: (Int) -> KeyPress.Result
+            @Environment(\.layoutDirection) private var direction
+
+            func body(content: Content) -> some View {
+                content
+                    .focusable(interactions: .activate)
+                    .focusEffectDisabled()
+                    .focused(focused)
+                    .focusRing(focused.wrappedValue || shown, radius: Look.Corner.control)
+                    .onKeyPress(.rightArrow) { step(direction == .leftToRight ? 1 : -1) }
+                    .onKeyPress(.leftArrow) { step(direction == .leftToRight ? -1 : 1) }
+            }
         }
 
         private func step(_ by: Int) -> KeyPress.Result {
-            guard let at = values.firstIndex(where: { $0.value == chosen }) else { return .ignored }
-            chosen = values[min(max(at + by, 0), values.count - 1)].value
+            chosen = values[min(max(index + by, 0), values.count - 1)].value
             return .handled
         }
 
+        /// A segment's words over the thumb, in ink while chosen or under the pointer, else the secondary ink; a radio's one choice
+        /// to VoiceOver, selected while chosen.
         private struct Segment: View {
             let title: String
             let chosen: Bool
-            let thumb: Namespace.ID
             let choose: () -> Void
             @State private var hovering = false
             @Environment(\.look) private var look
@@ -180,33 +227,29 @@ extension Kit {
                         .foregroundStyle(Color(chosen || hovering || shows.hovered && !chosen ? look.text : look.textSecondary))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background {
-                            if chosen {
-                                RoundedRectangle(cornerRadius: Look.Corner.thumb)
-                                    .fill(Color(look.surfacePop))
-                                    .overlay(RoundedRectangle(cornerRadius: Look.Corner.thumb).strokeBorder(Color(look.separatorStrong), lineWidth: Look.hairline))
-                                    .matchedGeometryEffect(id: "thumb", in: thumb)
-                            }
-                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
                 .onHover { hovering = $0 }
-                .accessibilityAddTraits(chosen ? [.isSelected, .isButton] : .isButton)
+                .accessibilityRemoveTraits(.isButton)
+                .accessibilityAddTraits(chosen ? [.isSelected] : [])
             }
         }
     }
 }
 
-/// Lays its children side by side, each as wide as the widest of them and `spare`.
+/// Lays its children side by side, each as wide as the widest of them and `spare`, or, where it `fills`, sharing the width it is
+/// given equally; as tall as it is given (a segmented control's track less its inset), so a child fills that height.
 struct EqualWidths: Layout {
     let spare: Double
+    var fills = false
 
-    func sizeThatFits(proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        let widest = (sizes.map { Double($0.width) }.max() ?? 0) + spare
-        return CGSize(width: widest * Double(subviews.count), height: sizes.map { Double($0.height) }.max() ?? 0)
+        let widest = (sizes.map { Double($0.width) }.max() ?? 0) + spare, needed = widest * Double(subviews.count)
+        let width = fills ? max(needed, Double(proposal.width ?? needed)) : needed
+        return CGSize(width: width, height: Double(proposal.height ?? sizes.map(\.height).max() ?? 0))
     }
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
