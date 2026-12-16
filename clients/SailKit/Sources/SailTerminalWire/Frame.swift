@@ -4,6 +4,10 @@ import SailAPI
 /// The client sends the requests and receives the notifications; both are modelled so every frame
 /// round-trips through ``FrameCodec``.
 public enum Frame: Equatable, Sendable {
+    /// No offset of the session's output: an attach that asks for the whole replay, and a replay that names no point to resume
+    /// from (a host from before resuming writes none).
+    public static let noResume: Int64 = -1
+
     case hello(token: String)
     /// The host's answer to an admitted hello: the boot id of this run of the host, which tells a
     /// session that died from one the host lost by restarting.
@@ -15,7 +19,7 @@ public enum Frame: Equatable, Sendable {
     /// theirs, and watches. `shown` says whether the attachment is actively displayed (`true`) or
     /// parked warm in the background (`false`); `resumeFrom` asks for a byte-offset delta from that
     /// offset (`-1` for a full ring replay).
-    case attach(session: String, write: Bool, client: String = "", takes: Bool = true, shown: Bool = true, resumeFrom: Int64 = -1)
+    case attach(session: String, write: Bool, client: String = "", takes: Bool = true, shown: Bool = true, resumeFrom: Int64 = Frame.noResume)
     /// Updates whether this attached connection is actively shown (`true`) or parked (`false`).
     case presence(shown: Bool)
     /// Input toward the pty; `sequence` is echoed back on output as the last input the host applied.

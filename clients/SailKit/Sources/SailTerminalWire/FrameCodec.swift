@@ -17,9 +17,11 @@ public enum FrameCodec {
         return bigEndian(Int32(payload.count)) + payload
     }
 
-    /// The frame `payload` holds, the length that framed it already read. Bytes past the frame's
-    /// last field are left unread, as the host leaves them, so a field a newer peer appends is not
-    /// an error.
+    /// The frame `payload` holds, the length that framed it already read. Fields are only ever
+    /// appended to a frame, never moved or changed, and both sides read them so (the host's
+    /// `PtyWire` too): bytes past the last field this build knows are left unread, so what a newer
+    /// peer appends is no error, and a field an older peer never wrote is absent and reads as its
+    /// default, the one the host reads it as.
     public static func decode(payload: some Collection<UInt8>) throws(TerminalWireError) -> Frame {
         var cursor = Cursor(Array(payload))
         return try cursor.frame()
@@ -307,7 +309,7 @@ private struct Cursor {
         case 2:
             .attach(
                 session: try string(), write: try bool(), client: try string(), takes: try bool(),
-                shown: try bool(), resumeFrom: try int64()
+                shown: try appendedBool(true), resumeFrom: try appendedInt64(Frame.noResume)
             )
         case 17: .presence(shown: try bool())
         case 3: .input(sequence: try int64(), bytes: try blob())
@@ -333,7 +335,7 @@ private struct Cursor {
                 remedy: try list { (cursor: inout Cursor) throws(TerminalWireError) in try cursor.part() }
             )
         case 20: .output(lastInputSequence: try int64(), bytes: try blob())
-        case 21: .replayBegin(safe: try bool(), resumed: try bool(), offset: try int64())
+        case 21: .replayBegin(safe: try bool(), resumed: try appendedBool(false), offset: try appendedInt64(Frame.noResume))
         case 22: .replayEnd
         case 23: .writerChanged(fde: try string(), yours: try bool())
         case 24: .resized(try size())
@@ -545,6 +547,15 @@ private struct Cursor {
         let length = try int32()
         guard length >= 0 else { throw .malformed("a field claims \(length) bytes") }
         return Array(try take(Int(length)))
+    }
+
+    /// A field appended after an older peer's last: `absent` where the frame ends before it.
+    private mutating func appendedBool(_ absent: Bool) throws(TerminalWireError) -> Bool {
+        remaining == 0 ? absent : try bool()
+    }
+
+    private mutating func appendedInt64(_ absent: Int64) throws(TerminalWireError) -> Int64 {
+        remaining == 0 ? absent : try int64()
     }
 
     private mutating func bool() throws(TerminalWireError) -> Bool {

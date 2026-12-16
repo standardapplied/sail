@@ -67,4 +67,24 @@ import Testing
         again.close()
         session.close()
     }
+
+    /// A host from before resuming ignores what an attach asks to resume from and answers in its own layout, a replay naming no
+    /// point: the whole replay is drawn on a screen cleared for it, and every later attach asks for the whole replay again, never
+    /// a delta from a point that host never named.
+    @Test func aHostFromBeforeResumingIsAskedForTheWholeReplayEveryTime() async throws {
+        let (host, session, peer, watch) = try await attachedLocally()
+        try peer.send(output("abc"))
+        try await watch.text("abc")
+        let (second, attach) = try await Self.reattach(host, after: peer)
+        #expect(attach == .attach(session: "work", write: true, takes: false, shown: true, resumeFrom: 3))
+        try second.send(.accepted)
+        try second.send(raw: [0, 0, 0, 2, 21, 1] + FrameCodec.encode(output("whole")) + FrameCodec.encode(.replayEnd))
+        try second.send(output(" live"))
+        try await watch.text("whole live")
+        #expect(try !session.screen.text().contains("abc"), "a replay with no resuming was drawn over the screen")
+        let (third, again) = try await Self.reattach(host, after: second)
+        #expect(again == .attach(session: "work", write: true, takes: false, shown: true, resumeFrom: Frame.noResume))
+        third.close()
+        session.close()
+    }
 }

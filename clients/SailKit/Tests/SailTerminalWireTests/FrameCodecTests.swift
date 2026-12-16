@@ -14,6 +14,24 @@ import Testing
         }
     }
 
+    /// Fields are only appended: every frame as a host from before resuming wrote it (the goldens as they stood before Attach gained
+    /// `shown` and `resumeFrom`, and ReplayBegin `resumed` and `offset`) decodes as its type, a field it never wrote read as its
+    /// default: shown, the whole replay asked; a replay not resumed, at no known point.
+    @Test func everyFrameOfAHostFromBeforeResumingDecodesItsAbsentFieldsAsTheirDefaults() throws {
+        let frames = try Goldens.frames("frames-legacy/before-resume.json")
+        #expect(frames.count == 64)
+        var decoded: [String: Frame] = [:]
+        for (name, wire) in frames {
+            let frame = try FrameCodec.decode(payload: wire.dropFirst(4))
+            #expect(messageName(of: frame) == name)
+            decoded[name] = frame
+        }
+        #expect(decoded["Attach"] == .attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: true, resumeFrom: Frame.noResume))
+        #expect(decoded["ReplayBegin"] == .replayBegin(safe: true, resumed: false, offset: Frame.noResume))
+        let attach = try #require(frames.first { $0.name == "Attach" }).wire
+        #expect(try FrameCodec.decode(payload: attach.dropFirst(4) + [0]) == .attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: false, resumeFrom: Frame.noResume), "an Attach with shown alone")
+    }
+
     /// A session of a harness's own sign-in says so as the host reads it: the agent's fourth field,
     /// after whether it signs in inside, as the golden's agent carries it false.
     @Test func aSignInSessionCarriesItsSignInAfterItsInside() throws {
@@ -212,13 +230,17 @@ import Testing
         #expect(try decoded(replay) == .replayBegin(safe: false, resumed: true, offset: 4096))
     }
 
+    /// A frame cut short is truncated, unless it ends where an older peer's ended, before a field appended since (its first, its
+    /// bool, then the int64 after it), which is a frame of that peer's, its absent fields read as their defaults.
     @Test func everyFrameCutShortIsTruncatedNeverAFrame() throws {
+        let older = Dictionary(try Goldens.frames("frames-legacy/before-resume.json").map { ($0.name, $0.wire.count - 4) }, uniquingKeysWith: { first, _ in first })
         for (name, wire) in try Goldens.frames() {
             let payload = Array(wire.dropFirst(4))
+            let olderEnds = older[name].map { $0 < payload.count ? [$0, $0 + 1] : [] } ?? []
             let ends = payload.count <= 1024
                 ? Array(0 ..< payload.count)
                 : Array(0 ..< 512) + Array(stride(from: 512, to: payload.count - 512, by: 4093)) + Array(payload.count - 512 ..< payload.count)
-            for end in ends {
+            for end in ends where !olderEnds.contains(end) {
                 #expect(throws: TerminalWireError.truncated, "\(name) cut at \(end)") {
                     try FrameCodec.decode(payload: payload[..<end])
                 }
