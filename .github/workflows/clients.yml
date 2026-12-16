@@ -264,6 +264,39 @@ jobs:
           path: sail-darwin-arm64
           key: ${{ needs.host-lookup.outputs.key }}
 
+  # The fast Linux guard, ci/linux-quick, which anyone can run on a Mac as the same script: ci/rules
+  # under mawk and SailKit's build with its tests built, on Linux, with the same libghostty-vt cache
+  # and SwiftPM downloads as `sailkit-linux`. The heavier Linux job waits for it, so a change that
+  # does not compile or breaks a rule stops there, in minutes, without the suites' time spent.
+  linux-quick:
+    name: Linux quick guard
+    needs: changes
+    if: needs.changes.outputs.clients == 'true' && !inputs.release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Keep libghostty-vt built from its pins
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/sailkit/libghostty-vt
+          key: libghostty-vt-install-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/SailKit/scripts/libghostty-vt') }}
+
+      - name: Keep SwiftPM's downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/org.swift.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
+
+      - name: Resolve the packages, in three tries at most
+        uses: ./.github/actions/swift-packages
+        with:
+          package: clients/SailKit
+
+      - name: Rules under mawk, and SailKit built with its tests
+        run: ci/linux-quick
+
   # SailKit builds and tests on both platforms, as two jobs, so Linux never waits for the darwin
   # sail only macOS uses. Linux builds libghostty-vt from its release tarballs
   # (scripts/libghostty-vt, cached under the script, which holds every pin); macOS takes the pinned
@@ -274,7 +307,7 @@ jobs:
   # Linux too, whenever its cache is not restored, and one timed-out download must not fail a lane.
   sailkit-linux:
     name: SailKit on Linux
-    needs: changes
+    needs: [changes, linux-quick]
     if: needs.changes.outputs.clients == 'true' && !inputs.release
     runs-on: ubuntu-24.04
     timeout-minutes: 20

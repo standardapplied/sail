@@ -13,6 +13,9 @@ and contracts: `ARCHITECTURE.md`. Build, gates, migrations, releases: `CONTRIBUT
   does not run the coverage gates, the `*IT` suites, the macOS suite or the native build, and it
   does not `clean`: a deleted or renamed class leaves its compiled `.class` in `target`, so after
   one, run the gate.
+- `ci/linux-quick` is the Linux guard for any change to `clients/` or `ci/rules`: `ci/rules check` under mawk, then
+  `swift build --build-tests` of SailKit on Linux, in a container it starts itself (docker; about two minutes warm, 3 cold).
+  It is Clients' first Linux job, which SailKit on Linux waits for, so run it before pushing a Swift change from a Mac.
 - `mvn clean verify` is the gate CI runs: every unit test, JaCoCo coverage gates, spotless and
   the quality gate (see "Quality gate"; two and a half to three minutes). `mvn spotless:apply`
   formats. Build offline with `-o` when the repository is warm.

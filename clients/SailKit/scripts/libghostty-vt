@@ -8,8 +8,23 @@ readonly SOURCE=libghostty-vt-$VERSION.tar.gz
 readonly SOURCE_SHA256=333dfce97641ef9b536bb9e08907ad86abaaada50e8f7417b70d9284adef37aa
 readonly DEPS=libghostty-vt-$VERSION-deps.tar.gz
 readonly DEPS_SHA256=91a4e10960a52bf5bf4b15aa2a2cddaff8a89d6cd903d3055bda4fd17de3356d
-readonly ZIG=zig-x86_64-linux-$ZIG_VERSION.tar.xz
-readonly ZIG_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+# Zig's own sha256 for each Linux architecture, as ziglang.org/download/index.json lists them: CI's
+# runners are x86_64; an arm64 Linux (a Mac's container, ci/linux-quick) takes the aarch64 release.
+case $(uname -m) in
+  x86_64 | amd64)
+    readonly ZIG_ARCH=x86_64
+    readonly ZIG_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+    ;;
+  aarch64 | arm64)
+    readonly ZIG_ARCH=aarch64
+    readonly ZIG_SHA256=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+    ;;
+  *)
+    readonly ZIG_ARCH=""
+    readonly ZIG_SHA256=""
+    ;;
+esac
+readonly ZIG=zig-$ZIG_ARCH-linux-$ZIG_VERSION.tar.xz
 readonly STAMP="libghostty-vt $VERSION ($SOURCE_SHA256 $DEPS_SHA256) zig $ZIG_VERSION ($ZIG_SHA256) static baseline"
 
 usage() {
@@ -17,7 +32,8 @@ usage() {
 Usage: scripts/libghostty-vt INSTALL_DIR [DOWNLOAD_DIR]
 
 Builds libghostty-vt from its release tarballs with the pinned Zig, offline, for the baseline
-x86_64 CPU (a cache built on one runner then runs on any), and installs its
+CPU of the machine's architecture, x86_64 or aarch64 (a cache built on one runner then runs on any
+of its architecture), and installs its
 static library, headers and pkg-config file into INSTALL_DIR. Every download, kept in
 DOWNLOAD_DIR (default INSTALL_DIR/downloads) and fetched only when absent, is checked against its
 pinned sha256 before it is used. Then build SailKit with PKG_CONFIG_PATH=INSTALL_DIR/lib/pkgconfig.
@@ -47,8 +63,8 @@ fetch() {
 }
 
 [[ $# -ge 1 && $# -le 2 ]] || usage
-[[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] \
-  || fail "this builds for Linux x86_64 only; Apple platforms take the xcframework through SwiftPM."
+[[ $(uname -s) == Linux && -n $ZIG_ARCH ]] \
+  || fail "this builds for Linux x86_64 and aarch64 only; Apple platforms take the xcframework through SwiftPM."
 PREFIX=$(absolute "$1")
 DOWNLOADS=$(absolute "${2:-$PREFIX/downloads}")
 readonly PREFIX DOWNLOADS
@@ -73,7 +89,7 @@ mkdir "$WORK/cache"
 rm -rf "$PREFIX/include" "$PREFIX/lib" "$PREFIX/.built"
 (
   cd "$WORK/libghostty-vt-$VERSION"
-  ZIG_GLOBAL_CACHE_DIR=$WORK/cache "$WORK/zig-x86_64-linux-$ZIG_VERSION/zig" build \
+  ZIG_GLOBAL_CACHE_DIR=$WORK/cache "$WORK/zig-$ZIG_ARCH-linux-$ZIG_VERSION/zig" build \
     --prefix "$PREFIX" --system "$WORK/libghostty-vt-$VERSION-deps" -Doptimize=ReleaseFast -Dcpu=baseline
 )
 rm -rf "$PREFIX"/lib/libghostty-vt.so* "$PREFIX/lib/cmake" "$PREFIX/lib/pkgconfig/libghostty-vt-static.pc"

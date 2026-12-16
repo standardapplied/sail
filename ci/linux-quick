@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# The fast Linux guard: what CI's Linux jobs would each find first, in one script, in about two
+# minutes warm. It runs ci/rules under mawk, as CI's runner does (ci/rules reads this tree in 2 s
+# under mawk and 14 s under gawk), then `swift build --build-tests` of clients/SailKit on Linux,
+# libghostty-vt built from its pins first (clients/SailKit/scripts/libghostty-vt, the one script CI's
+# Linux jobs run, so the pins live in one place).
+#
+#   ci/linux-quick         on a Mac, or anywhere not Linux: starts the swift:6.4.3-noble image
+#                          (natively: Rosetta cannot run Zig; the script picks the aarch64 Zig) with this
+#                          checkout mounted, and runs `ci/linux-quick here` in it. The image is the
+#                          swift one with curl and xz added, built once. Warm state lives in the
+#                          ignored target/linux-quick (libghostty-vt and its downloads) and in the
+#                          docker volume sail-linux-quick (SwiftPM's build and downloads), so the
+#                          checkout's own .build, which a Mac's builds use, is never touched.
+#   ci/linux-quick here    in this Linux: the same two checks. CI's job runs this. The libghostty-vt
+#                          install and SwiftPM's build live where SAIL_LINUX_QUICK_LIBGHOSTTY and
+#                          SAIL_LINUX_QUICK_SCRATCH name them (CI: the paths its caches keep).
+#
+# It fails on a finding of ci/rules or an error of the build; it runs no test.
+
+readonly IMAGE=swift:6.4.3-noble
+readonly DOCKERFILE="FROM $IMAGE
+RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils ca-certificates && rm -rf /var/lib/apt/lists/*"
+
+here() {
+  command -v mawk > /dev/null || { echo "ci/linux-quick: no mawk here, which ci/rules reads the tree with in CI." >&2; exit 1; }
+  echo "== ci/rules (mawk $(mawk -W version 2>&1 | head -1))"
+  ci/rules check
+
+  local libghostty=${SAIL_LINUX_QUICK_LIBGHOSTTY:-$HOME/.cache/sailkit/libghostty-vt}
+  local scratch=${SAIL_LINUX_QUICK_SCRATCH:-clients/SailKit/.build}
+  echo "== libghostty-vt"
+  clients/SailKit/scripts/libghostty-vt "$libghostty" "${SAIL_LINUX_QUICK_DOWNLOADS:-$libghostty-downloads}"
+  export PKG_CONFIG_PATH=$libghostty/lib/pkgconfig
+  echo "== swift build --build-tests (clients/SailKit)"
+  [[ $scratch == /* ]] || scratch=$PWD/$scratch
+  (cd clients/SailKit && swift build --build-tests --scratch-path "$scratch")
+  echo "ci/linux-quick: passed."
+}
+
+container() {
+  command -v docker > /dev/null || { echo "ci/linux-quick: docker is not installed; run it on a Linux with swift 6.4 as 'ci/linux-quick here'." >&2; exit 1; }
+  local root common tag
+  root=$(pwd -P)
+  common=$(git rev-parse --path-format=absolute --git-common-dir)
+  tag=sail-linux-quick:$(uname -m)-$(printf '%s' "$DOCKERFILE" | cksum | cut -d' ' -f1)
+  if ! docker image inspect "$tag" > /dev/null 2>&1; then
+    printf '%s\n' "$DOCKERFILE" | docker build -t "$tag" - > /dev/null
+  fi
+  mkdir -p target/linux-quick
+  local mounts=(-v "$root:$root" -v sail-linux-quick:/cache)
+  # A linked worktree's .git is a file naming a folder of the main checkout's; git needs it here.
+  [[ $common == "$root"/* ]] || mounts+=(-v "$common:$common:ro")
+  exec docker run --rm "${mounts[@]}" -w "$root" \
+    -e HOME=/cache/home \
+    -e SAIL_LINUX_QUICK_LIBGHOSTTY="$root/target/linux-quick/libghostty-vt" \
+    -e SAIL_LINUX_QUICK_DOWNLOADS="$root/target/linux-quick/downloads" \
+    -e SAIL_LINUX_QUICK_SCRATCH=/cache/build \
+    -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+    "$tag" ci/linux-quick here
+}
+
+case ${1:-} in
+  here)
+    here
+    ;;
+  "")
+    if [[ $(uname -s) == Linux ]] && command -v swift > /dev/null; then
+      here
+    else
+      container
+    fi
+    ;;
+  *)
+    echo "Usage: ci/linux-quick [here]" >&2
+    exit 2
+    ;;
+esac
