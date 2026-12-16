@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.84.8
+
+- **Files beside a Cloud terminal in Terminals.** The header's Files (⌥⌘F) shows the session's thread's files beside its terminal, the same tree and file pane a thread's Files drawer has: open and edit a file, drop files in, download, Reveal in terminal. Whether they show, and their width, are kept on this Mac, and nothing in Terminals leaves for the thread but Open thread.
+- **The terminal follows the theme.** In the light look a terminal is dark words on white, in the dark look light words on obsidian, this Mac's, Cloud sessions and a thread's Terminal alike, switching as you choose Light, Dark or System and as macOS changes with System; its sixteen colours are each readable on its ground.
+- **Back skips the Inbox's own moves.** When the item open is done or answered and the next one opens by itself, that move takes the place of the one before in Back and Forward, so Back returns to where you last chose to go; a click or Return on an item still adds one.
+
 ## 0.84.7
 
 - **Tooltips are back on the rail, the band and the side panels.** Every icon on the rail, the band's sidebar toggle, Back and Forward, each side panel's header action and a row's state glyph again say what they are when the pointer rests on them, on the app's own tooltip card (with the key after the name where there is one), as every other control does.
