@@ -147,6 +147,7 @@ public final class TerminalPane: NSView {
             TerminalSession(attach: name, write: true, takes: false, door: door, screen: screen, wait: reconnectWait)
         }
         session = next
+        if place.onRunner { next.setShown(!isHiddenOrHasHiddenAncestor) }
         banner.show(place.label(titled: nil).map(RunnerLine.connecting) ?? "Connecting to this Mac's terminals", working: true)
         terminal.onEvent = { [weak self] event in self?.handle(event) }
         terminal.recolour(look.palette)
@@ -232,6 +233,23 @@ public final class TerminalPane: NSView {
     func reconnect() {
         guard let session else { return }
         DispatchQueue.global(qos: .userInitiated).async { session.reconnectNow() }
+    }
+
+    /// Out of sight, a runner's session is parked at its host (SAILPT10 `Presence`): it keeps its output coming but holds off no
+    /// idle stop and is open on none of the person's other devices; back in sight, it is shown again.
+    override public func viewDidHide() {
+        super.viewDidHide()
+        tellShown()
+    }
+
+    override public func viewDidUnhide() {
+        super.viewDidUnhide()
+        tellShown()
+    }
+
+    private func tellShown() {
+        guard place.onRunner else { return }
+        session?.setShown(!isHiddenOrHasHiddenAncestor)
     }
 
     /// Ends this client's part only; the session lives on at the host. Nothing it planned for while hidden runs after.

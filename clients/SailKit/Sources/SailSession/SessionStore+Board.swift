@@ -197,10 +197,12 @@ extension SessionStore {
         let failed: @MainActor (SailError) -> Void = { [self] _ in
             if board?.scope.covers(channel) == true { board?.failedReads[id, default: 0] += 1 }
         }
-        fetch(.card(id), failure: failed, { [client] () async throws(SailError) in try await client.read(.thread(id)) }, still: { [self] in
+        fetch(.card(id), failure: failed, { [client] () async throws(SailError) in try await client.read(.card(id)) }, still: { [self] in
             board?.scope.covers(channel) == true
-        }) { [self] thread, at in
+        }) { [self] read, at in
+            let thread = read.thread
             guard var board, let held = board.at, let task = thread.task else { return }
+            board.learn(read.people)
             board.hear(task, of: id, at: at)
             let card = board.threads.first { $0.id == id }
             let joins = (card != nil || Board.Place(task, of: id).map(board.holds) == true) && !answered(.card(id), after: at)

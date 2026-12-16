@@ -69,6 +69,8 @@ public final class TerminalSession: Sendable {
     private let screenListener = Relay<ContinuousClock.Instant>()
     private let reader = Mutex<QualityOfService?>(nil)
     private let now: @Sendable () -> ContinuousClock.Instant
+    /// Held while a `Presence` is decided and sent, so the host hears the last word last.
+    private let presenceOrder = Mutex(())
 
     private struct Core {
         var state: SessionState
@@ -120,6 +122,16 @@ public final class TerminalSession: Sendable {
         var unpresented: (request: TicketRequest, entry: (address: HostAddress, token: String), asked: ContinuousClock.Instant)?
         /// Whether a ticket the host refused was asked again since the host last welcomed this session.
         var reissued = false
+        /// Whether the person sees this session now: parked (false), it is attached but holds off no idle stop and is open
+        /// nowhere (SAILPT10 `Presence`).
+        var shown = true
+        /// The host's count of the session's output bytes this screen holds through, which an attach after a drop resumes from;
+        /// -1 until a replay names it, which asks for the whole replay, and again while one is under way: a connection lost inside
+        /// it holds only part of what the offset says.
+        var resumeFrom: Int64 = -1
+        /// The offset the replay under way named, the screen's once it ends; and whether it is a delta drawn on the screen as it stands.
+        var replayOffset: Int64 = -1
+        var replayResumed = false
     }
 
     private enum Outcome: Sendable {
@@ -267,6 +279,19 @@ public final class TerminalSession: Sendable {
         let (connection, size) = core.withLock { ($0.connection, $0.ptySize) }
         guard let connection, let size else { return }
         send(.resize(size), on: connection)
+    }
+
+    /// Whether the person sees this session now, told the host at once while attached and with every attach: parked, it keeps
+    /// receiving output but holds off no idle stop and shows as open nowhere, and the host takes the keyboard from it.
+    public func setShown(_ shown: Bool) {
+        presenceOrder.withLock { _ in
+            let connection = core.withLock { core -> Connection? in
+                guard core.shown != shown else { return nil }
+                core.shown = shown
+                return core.connection
+            }
+            if let connection { send(.presence(shown: shown), on: connection) }
+        }
     }
 
     /// Detaches, leaving the session running at its host.
@@ -569,6 +594,7 @@ public final class TerminalSession: Sendable {
             return .finished(.hostRestarted)
         }
         let write: Bool
+        var attachedShown = true
         do throws(TerminalError) {
             if case let .open(create) = core.withLock({ $0.intent }) {
                 if let standDown = current(generation, creating: true) {
@@ -592,24 +618,29 @@ public final class TerminalSession: Sendable {
                 connection.close()
                 return standDown
             }
-            let takes = core.withLock { $0.takes }
-            try connection.request(.attach(session: session, write: write, client: client, takes: takes))
+            let (takes, shown, resumeFrom) = core.withLock { ($0.takes, $0.shown, $0.resumeFrom) }
+            attachedShown = shown
+            try connection.request(.attach(session: session, write: write, client: client, takes: takes, shown: shown, resumeFrom: resumeFrom))
         } catch {
             connection.close()
             return Self.outcome(of: error, at: door)
         }
         connection.stream()
-        let standDown: Outcome? = core.withLock { core in
-            guard !core.closed else { return .finished(.closed) }
-            guard !core.detaching, core.generation == generation else { return .detached }
-            core.connection = connection
-            core.inFlight = nil
-            core.state.paused = false
-            core.writing = write
-            core.takes = false
-            core.accounting = !core.unconfirmed.isEmpty
-            core.numbered = false
-            return nil
+        let standDown: Outcome? = presenceOrder.withLock { _ in
+            let (standDown, shown) = core.withLock { core -> (Outcome?, Bool) in
+                guard !core.closed else { return (.finished(.closed), core.shown) }
+                guard !core.detaching, core.generation == generation else { return (.detached, core.shown) }
+                core.connection = connection
+                core.inFlight = nil
+                core.state.paused = false
+                core.writing = write
+                core.takes = false
+                core.accounting = !core.unconfirmed.isEmpty
+                core.numbered = false
+                return (nil, core.shown)
+            }
+            if standDown == nil, shown != attachedShown { send(.presence(shown: shown), on: connection) }
+            return standDown
         }
         if let standDown {
             connection.close()
@@ -716,6 +747,9 @@ public final class TerminalSession: Sendable {
                 return .finished(.protocolViolation("it named input \(applied) applied, outside -1 through \(Self.largestApplied)"))
             }
             account(applied)
+            core.withLock { core in
+                if !core.replaying, core.resumeFrom >= 0 { core.resumeFrom += Int64(bytes.count) }
+            }
             tap(bytes)
             let effects = Signposts.outputToScreen { screen.feed(bytes) }
             let updated = now()
@@ -725,14 +759,18 @@ public final class TerminalSession: Sendable {
             effects.events.filter { writing || !$0.writesTheClipboard }.forEach { emit(.screen($0)) }
             screenChanged(at: updated)
             armHoldTick()
-        case let .replayBegin(safe, _, _):
-            screen.beginReplay()
-            core.withLock { $0.replaying = true }
+        case let .replayBegin(safe, resumed, offset):
+            screen.beginReplay(resumed: resumed)
+            core.withLock { core in
+                core.replaying = true
+                (core.resumeFrom, core.replayOffset, core.replayResumed) = (-1, max(offset, -1), resumed)
+            }
             emit(.replay(safe: safe))
         case .replayEnd:
-            screen.endReplay()
+            screen.endReplay(scrolling: !core.withLock { $0.replayResumed })
             let (focused, refit) = core.withLock { core in
                 core.replaying = false
+                core.resumeFrom = core.replayOffset
                 core.replays += 1
                 if core.accounting {
                     core.state.possiblyLostInputs += core.unconfirmed.count

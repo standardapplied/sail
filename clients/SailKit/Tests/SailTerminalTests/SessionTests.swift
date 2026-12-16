@@ -70,7 +70,7 @@ import Testing
         first.close()
         let second = try await host.accept()
         #expect(try await second.welcome() == "ticket-2")
-        #expect(try await second.read().unnamed == .attach(session: "work", write: true, takes: false), "a reconnect never takes the keyboard from another live client")
+        #expect(try await second.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 0), "a reconnect never takes the keyboard from another live client")
         #expect(desk.requests == [.open(project: "", workspace: ""), .attach(session: "work")])
         session.close()
     }
@@ -171,7 +171,7 @@ import Testing
         peer.close()
         let again = try await host.accept()
         try await again.welcome()
-        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false))
+        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 13))
         try again.send(.accepted)
         try again.send(raw: Goldens.frames("replay/modes-restored.json").flatMap(\.wire))
         try await watch.until("replayed") { session.replays == 2 }
@@ -274,7 +274,7 @@ import Testing
         session.reconnectNow()
         let again = try await host.accept()
         try await again.welcome()
-        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false), "a reconnect never takes the keyboard from another live client")
+        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 0), "a reconnect never takes the keyboard from another live client")
         #expect(naps.durations == TerminalSession.retryWaits)
         session.close()
     }
@@ -607,7 +607,7 @@ import Testing
         session.attach()
         let again = try await host.accept()
         try await again.welcome()
-        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false), "a reconnect never takes the keyboard from another live client")
+        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 0), "a reconnect never takes the keyboard from another live client")
         session.close()
     }
 

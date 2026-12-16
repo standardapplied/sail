@@ -34,6 +34,34 @@ public struct BoardPage: Codable, Equatable, Sendable {
     }
 }
 
+/// A thread read alone for its card on the board (`GET /v1/threads/{t}`): the thread, and, while it has a task, the people its task
+/// and its open ask name, one who left too (WIRE.md 4n), so the card names them with no page of the board.
+public struct CardThread: Decodable, Equatable, Sendable {
+    public let thread: ChannelThread
+    public let people: [Me.Person]?
+
+    public init(thread: ChannelThread, people: [Me.Person]? = nil) {
+        self.thread = thread
+        self.people = people
+    }
+
+    public init(from decoder: any Decoder) throws {
+        thread = try ChannelThread(from: decoder)
+        people = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent([Me.Person].self, forKey: .people)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case people
+    }
+}
+
+extension Endpoint where Response == CardThread {
+    /// Thread `id` read alone for its card, with the people its task names.
+    public static func card(_ id: String) -> Self {
+        Self(.get, Route.thread(id))
+    }
+}
+
 /// What a change to a thread's task asks, each field left out when nil: the stage it moves to, who is accountable for it, whom it
 /// waits on (a person's id, or ``ChannelThread/BoardTask/nobody``), the tasks of its channel it waits for, and its limit. Asked of a
 /// thread not on the board, it puts it there, as ready, with the caller accountable unless it names someone.

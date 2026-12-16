@@ -192,8 +192,7 @@ package final class ConfigurePages {
         readAgain()
     }
 
-    /// What tells that the list page `page` shows changed, and its read again; none for a page that lists nothing of the server's. No
-    /// event tells the agents changed (BACKEND-GAPS.md I16): they are read as their page shows and after a break.
+    /// What tells that the list page `page` shows changed, and its read again; none for a page that lists nothing of the server's.
     private func list(_ page: ConfigurePage) -> (SessionStore.Changed, () -> Void)? {
         switch page {
         case .routines: (.routines, routines.changed)
@@ -201,7 +200,7 @@ package final class ConfigurePages {
         case .integrations: (.integrations, integrations.changed)
         case .computers: (.runners, computers.changed)
         case .company: (.people, people.changed)
-        case .agents: ([], agents.changed)
+        case .agents: (.agents, agents.changed)
         case .environments: nil
         }
     }

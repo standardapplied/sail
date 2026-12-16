@@ -119,9 +119,8 @@ import Testing
     @Test func aRefusedReopenIsSaidAndTheItemStays() async throws {
         let (bench, _) = try await held()
         bench.store.reopen(item: mentionItem)
-        let words = "This item cannot be reopened: its cause has ended."
-        let body = #"{"error":{"code":"conflict","message":"\#(words)"},"schema_version":1}"#
-        try await bench.asked("POST /v1/inbox/\(mentionItem):reopen").answer(HTTPResponse(status: 409, body: Data(body.utf8)))
+        let refusal = try Exchange("refusal-inbox-reopen-ended", in: "wire"), words = "This task is no longer waiting on you."
+        try await bench.asked("POST /v1/inbox/\(mentionItem):reopen").answer(HTTPResponse(status: refusal.status, body: refusal.body))
         await bench.until { bench.store.outcome(ofItem: mentionItem) != .underWay }
         #expect(bench.store.outcome(ofItem: mentionItem) == .refused(words) && bench.store.inboxItems()?.map(\.id) == [mentionItem])
     }

@@ -86,7 +86,10 @@ private func served(_ name: String, first list: String, _ change: (inout [String
     /// `foundations.changed` names the kind that changed and which one (WIRE.md 4p); a kind a newer server sends is kept as it came.
     @Test func aFoundationsChangeNamesItsKind() throws {
         let decode = { (json: String) in try SailJSON.decode(FoundationChange.self, from: Data(json.utf8), route: "foundations.changed") }
-        #expect(try decode(#"{"kind":"skill","id":"s1"}"#) == FoundationChange(kind: .known(.skill), id: "s1"))
+        let recorded = try #require(try Goldens.object("wire/stream-foundations-changed.json")["data"] as? [String: Any])
+        let object = try JSONSerialization.data(withJSONObject: try #require(recorded["object"]))
+        #expect(try SailJSON.decode(FoundationChange.self, from: object, route: "foundations.changed") == FoundationChange(kind: .known(.skill), id: "00000000-0000-7000-8000-000000000057"))
+        #expect(try decode(#"{"kind":"agent","id":"claude-code"}"#) == FoundationChange(kind: .known(.agent), id: "claude-code"))
         #expect(try decode(#"{"kind":"portal","id":"p1"}"#).kind == .unknown("portal"))
     }
 }

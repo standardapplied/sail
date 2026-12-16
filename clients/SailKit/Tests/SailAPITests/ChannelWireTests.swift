@@ -159,9 +159,6 @@ private let unkeptInEach: [String: (list: String, keys: [String])] = [
     "runners": ("runners", ["owner_id", "os", "arch", "capabilities_json", "created_by", "created_at"]),
 ]
 
-/// The answers recorded with no `Seq`, though WIRE.md 4p says they carry it (BACKEND-GAPS.md I13).
-private let unsequenced: Set<String> = ["routines", "routines-empty", "skills", "skills-empty", "integrations", "integrations-empty"]
-
 /// `exchange` with `keys` taken out of each object of its answer's `list`.
 private func dropping(_ keys: [String], inEachOf list: String, from exchange: Exchange) throws -> Exchange {
     let objects = try #require(try json(exchange.body)?[list] as? [[String: Any]])
@@ -184,6 +181,7 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-task-move": (.conflict, { _ = try await $0.send(try .changeTask(tasked, TaskChange(stage: .inReview))) }),
     "refusal-inbox-not-yours": (.notFound, { _ = try await $0.send(.done(item: mentioned)) }),
     "refusal-inbox-done-ask": (.conflict, { _ = try await $0.send(.done(item: approval)) }),
+    "refusal-inbox-reopen-ended": (.conflict, { _ = try await $0.send(.reopen(item: waitsOnBob)) }),
     "refusal-environment-stale": (.preconditionFailed, { _ = try await $0.send(try .changeEnvironment(channel: environed, withWeb, tag: "9774e4831b84")) }),
     "refusal-environment-invalid": (.invalidRequest, { _ = try await $0.send(try .changeEnvironment(channel: environed, withWeb, tag: "9774e4831b84")) }),
     "refusal-environment-not-yours": (.forbidden, { _ = try await $0.send(try .changeEnvironment(channel: environed, EnvironmentChange(repositories: []), tag: "9774e4831b84")) }),
@@ -223,7 +221,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     /// Draft 11: every answer carries `Seq`, a command's too. The examples are recorded before the server sends it on
     /// a command's answer (server item S36), so this cannot pass until they are recorded again.
     @Test func everyRecordedAnswerCarriesItsSeqACommandsToo() throws {
-        for name in wireCalls.keys.sorted() where !unsequenced.contains(name) {
+        for name in wireCalls.keys.sorted() {
             let exchange = try recorded(name)
             guard !exchange.body.isEmpty else { continue }
             #expect(exchange.headers["seq"] != nil, "\(name) has no Seq")

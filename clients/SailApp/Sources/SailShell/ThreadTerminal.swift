@@ -64,8 +64,9 @@ struct SessionMemory {
 /// and their sessions live on at the host.
 ///
 /// Each session it attached keeps its pane, hidden while another shows (``panes``): choosing it again shows it, its screen and
-/// scrollback as they were, asking nothing, while ``KeptCloudPanes`` keeps it; one let go meanwhile (the least recent, memory short,
-/// hidden too long) is attached again as a choice does, and the one shown, let go while out of sight, as it comes back into sight. Its reconnects wait for its computer to run (``ComputerWatch``), and its computer told
+/// scrollback as they were, asking nothing, while ``KeptCloudPanes`` keeps it, parked at the host while hidden (``TerminalPane``);
+/// one let go meanwhile (the least recent, memory short) is attached again as a choice does, and the one shown, let go while out
+/// of sight, as it comes back into sight. Its reconnects wait for its computer to run (``ComputerWatch``), and its computer told
 /// newly running has a waiting one try at once. A person's press for it (Try again, Open again, a session chosen) keeps the keys
 /// for it; coming into sight it takes only keys no view holds (``arrived()``), so a store change takes none from where the person
 /// left them.
@@ -302,10 +303,6 @@ final class ThreadTerminal: NSView {
             pane.onEvent = { [weak self] pane, event in self?.heard(event, from: pane) }
             pane.frame = bounds
             pane.terminal.whileHidden.wait = machine.hiddenWait
-            HiddenCloudLetGo.arm(pane) { [weak self, weak pane] in
-                guard let self, let pane, panes[pane.name] === pane else { return }
-                letGo(pane.name)
-            }
             unsay()
             addSubview(pane)
             self.pane = pane
@@ -512,7 +509,7 @@ final class ThreadTerminal: NSView {
         onSessions()
     }
 
-    /// Its pane of `session` let go, unasked (``KeptCloudPanes``, ``HiddenCloudLetGo``): detached, its session living on at the host.
+    /// Its pane of `session` let go, unasked (``KeptCloudPanes``): detached, its session living on at the host.
     /// The one shown, let go out of sight, is attached again as the terminal comes back into sight, unless another terminal of this
     /// Mac took it (`takenHere`), which it then says, attaching nothing back.
     func letGo(_ session: String, takenHere: Bool = false) {

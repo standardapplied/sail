@@ -68,6 +68,24 @@ private func openTasks(_ bench: Bench, at cursor: Int = 9, cards: [[String: Any]
         #expect(bench.store.board?.cards.first { $0.thread.id == shipAPI }?.thread.task?.accountable == dee && bench.store.board?.name(of: ada) == "Ada Lovelace")
     }
 
+    /// A card read alone names the people its task and its open ask name, as the thread's read now carries them (WIRE.md 4n): the
+    /// person an agent's ask waits on is named on the card though no page named them.
+    @Test func aCardReadAloneNamesWhomItsAskWaitsOn() async throws {
+        let asked = "fde_00000000000000000000000000000001"
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await openTasks(bench, cards: [try card(higher, in: channelID) { $0["stage_at"] = minute(3) }])
+        #expect(bench.store.board?.name(of: asked) == nil)
+        stream.write(try taskChanged(sideTask, at: 12) { ($0["stage_at"], $0["people"]) = (minute(6), nil) })
+        let task = try card(sideTask) { $0["stage_at"] = minute(6) }["thread"] as? [String: Any]
+        try await bench.asked("GET /v1/threads/\(sideTask)").answer(try Wire.answer("thread-ask-open", seq: 12) { thread in
+            (thread["id"], thread["channel_id"], thread["task"]) = (sideTask, boardChannel, task?["task"])
+            thread["people"] = [["id": asked, "name": "Ada Lovelace"]]
+        })
+        await bench.until { ids(bench) == [sideTask, higher] }
+        #expect(bench.store.board?.name(of: asked) == "Ada Lovelace" && bench.store.board?.cards.first?.thread.ask?.to == asked)
+    }
+
     /// A channel the person leaves takes its cards off the board of every channel, and one they join has it read again, for the
     /// tasks no event told of.
     @Test func aChannelLeftTakesItsCardsAndOneJoinedReadsTheBoardAgain() async throws {

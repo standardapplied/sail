@@ -85,15 +85,3 @@ final class KeptCloudPanes {
         pressure?.cancel()
     }
 }
-
-/// The stopgap for BACKEND-GAPS I17 (a kept, hidden attachment counts as attached at the server): a Cloud pane hidden for
-/// ``KeptTerminals/cloudAttachedHidden`` lets go, so a computer nobody looks at reaches its 2 h idle stop (WIRE 4i rule 12) and the
-/// session stops showing as open elsewhere on the person's other devices. Once the server tells a parked attachment from a shown
-/// one, this type and its one use go.
-enum HiddenCloudLetGo {
-    /// `pane`, kept hidden by a thread's terminal, lets go by `letGo` once it has stayed hidden that long.
-    @MainActor
-    static func arm(_ pane: TerminalPane, letGo: @escaping @MainActor () -> Void) {
-        pane.terminal.whileHidden.after(KeptTerminals.cloudAttachedHidden, letGo)
-    }
-}

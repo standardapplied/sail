@@ -155,8 +155,8 @@ import Testing
     }
 
     /// Agents lists the agents the company offers, each by name with its harness and the channels that offer it by the person's
-    /// names for them (one not theirs left out), Asks first where it asks before it acts; read as the page shows and again after a
-    /// break, no event telling a change (BACKEND-GAPS.md I16).
+    /// names for them (one not theirs left out), Asks first where it asks before it acts; read as the page shows, again when an
+    /// agent's offer changes (`foundations.changed` of kind `agent`) and again after a break.
     @Test func agentsListsWhatTheCompanyOffersAndWhere() async throws {
         let desk = StreamDesk()
         let pages = ConfigurePages(company: CompanyPageModel(server: CompanyServer()))
@@ -174,10 +174,17 @@ import Testing
         ])
         pages.told([.routines, .skills, .integrations, .runners, .people, .me], shown: .agents)
         #expect(pages.agents.reading == nil && desk.requests.withLock { $0 }.count == 1)
-        pages.told(.connection, shown: .agents)
+        pages.told(.agents, shown: .routines)
+        #expect(pages.agents.reading == nil && desk.requests.withLock { $0 }.count == 1, "a page not shown reads nothing")
+        pages.told(.agents, shown: .agents)
         asked = try #require(await desk.asked.next())
         #expect(asked.line == "GET /v1/company/agents")
         asked.answer(try Wire.answer("company-agents", seq: 5))
+        await pages.agents.reading?.value
+        pages.told(.connection, shown: .agents)
+        asked = try #require(await desk.asked.next())
+        #expect(asked.line == "GET /v1/company/agents")
+        asked.answer(try Wire.answer("company-agents", seq: 6))
         await pages.agents.reading?.value
     }
 

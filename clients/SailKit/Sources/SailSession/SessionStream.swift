@@ -260,11 +260,12 @@ extension SessionStore {
         switch change.type {
         case "channel.added", "channel.changed":
             let channel = try change.object(Channel.self)
-            if change.type == "channel.added", me?.channels.contains(where: { $0.id == channel.id }) == false { readEveryChannelAgain(joined: change.id) }
+            let joined: Changed = change.type == "channel.added" && me?.channels.contains(where: { $0.id == channel.id }) == false ? .agents : []
+            if !joined.isEmpty { readEveryChannelAgain(joined: change.id) }
             read(threadsOf: channel, at: change.id)
-            guard fresh(&meAt, change.id) else { return channel.readUpTo == nil ? [] : .threads }
+            guard fresh(&meAt, change.id) else { return (channel.readUpTo == nil ? Changed() : .threads).union(joined) }
             place(answeredAt[.me(channel.id)].map { change.id <= $0 } == true ? channel.marked(nil) : channel)
-            return channel.readUpTo == nil ? .me : .held
+            return (channel.readUpTo == nil ? Changed.me : .held).union(joined)
         case "channel.removed":
             let held = board
             if let id = change.channelID, board?.scope == .everyChannel, board?.at.map({ change.id > $0 }) ?? true { board?.remove(channel: id) }
@@ -278,6 +279,7 @@ extension SessionStore {
             if thread?.channelID == id { show(thread: nil) }
             if board?.scope == .channel(id) { letGoBoard() }
             if environment?.channel == id { letGoEnvironment() }
+            return Changed.held.union(.agents)
         case "thread.added", "thread.changed", "thread.read":
             place(try change.object(ChannelThread.self), at: change.id, adds: change.type == "thread.added")
         case "thread.removed": remove(try change.object(ChannelThread.self), at: change.id)
@@ -301,6 +303,7 @@ extension SessionStore {
             case .known(.routine): .routines
             case .known(.skill): .skills
             case .known(.integration): .integrations
+            case .known(.agent): .agents
             case .unknown: []
             }
         case "runner.changed": return .runners

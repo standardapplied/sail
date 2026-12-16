@@ -5,8 +5,6 @@ public enum KeptTerminals {
     public static let cloudPanes = 6
     /// How long a hidden terminal keeps its glyph atlases and drawables; it makes them again as it shows.
     public static let drawingKept = Duration.seconds(60)
-    /// How long a hidden Cloud pane stays attached before it lets go (`HiddenCloudLetGo`, the stopgap for BACKEND-GAPS I17).
-    public static let cloudAttachedHidden = Duration.seconds(30 * 60)
 }
 
 /// What a view does once it has stayed hidden a while, hidden itself or under a hidden ancestor: each plan once, its own length

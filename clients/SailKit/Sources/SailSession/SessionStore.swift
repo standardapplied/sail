@@ -105,8 +105,10 @@ public final class SessionStore {
     /// which a list of the person's running computers reads again. The rest are lists the store does not hold, each told changed by
     /// its event so a screen that lists it reads it again: `terminals` a running computer's terminal sessions
     /// (`terminal.sessions.changed`, WIRE.md 4n), `routines`, `skills` and `integrations` the company's foundations of that kind
-    /// (`foundations.changed`, 4p), `runners` a runner (`runner.changed`, 4o), and `people` the company's people, one who joined,
-    /// left or changed role (`person.changed`, 4n).
+    /// (`foundations.changed`, 4p), `agents` the agents the person's channels offer (`foundations.changed` of kind `agent`, and a
+    /// channel joined or left, 4n),
+    /// `runners` a runner (`runner.changed`, 4o), and `people` the company's people, one who joined, left or changed role
+    /// (`person.changed`, 4n).
     public struct Changed: OptionSet, Sendable {
         public let rawValue: Int
 
@@ -118,7 +120,7 @@ public final class SessionStore {
         public static let spoken = Self(rawValue: 16), connection = Self(rawValue: 32), board = Self(rawValue: 64), inbox = Self(rawValue: 128)
         public static let environment = Self(rawValue: 256), computers = Self(rawValue: 512), terminals = Self(rawValue: 1024)
         public static let routines = Self(rawValue: 2048), skills = Self(rawValue: 4096), integrations = Self(rawValue: 8192)
-        public static let runners = Self(rawValue: 16384), people = Self(rawValue: 32768)
+        public static let runners = Self(rawValue: 16384), people = Self(rawValue: 32768), agents = Self(rawValue: 65536)
         static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment]
     }
 

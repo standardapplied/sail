@@ -80,7 +80,7 @@ import Testing
         try session.setPalette(.paper)
         let again = try await host.accept()
         try await again.welcome()
-        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false), "a reconnect never takes the keyboard from another live client")
+        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 5), "a reconnect never takes the keyboard from another live client")
         try again.send([.accepted, .replayBegin(safe: true), output((subscribed ? "\u{1b}[?2031h" : "") + "history"), .replayEnd, output(" live")])
         try await watch.text("history live")
         session.send(KeyInput(key: .k, text: "k"))

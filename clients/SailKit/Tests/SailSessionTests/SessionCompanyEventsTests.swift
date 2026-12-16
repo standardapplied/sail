@@ -35,30 +35,45 @@ import Testing
         #expect(bench.store.me?.server.name == nil)
     }
 
+    /// Each recorded frame, a foundation of each kind told by the recorded `foundations.changed` with its kind changed.
     @Test func eachListTheStoreDoesNotHoldIsSaidChangedByItsEvent() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
         let told: [(kind: String?, frame: String, said: SessionStore.Changed)] = [
-            (nil, "terminal-sessions-changed", .terminals), ("routine", "foundations-changed", .routines), ("skill", "foundations-changed", .skills),
-            ("integration", "foundations-changed", .integrations), (nil, "runner-changed", .runners), (nil, "person-changed", .people),
+            (nil, "terminal-sessions-changed", .terminals), (nil, "foundations-changed", .skills), ("routine", "foundations-changed", .routines),
+            ("integration", "foundations-changed", .integrations), ("agent", "foundations-changed", .agents), (nil, "runner-changed", .runners),
+            (nil, "person-changed", .people),
         ]
         for (index, told) in told.enumerated() {
             let (kind, frame, said, event) = (told.kind, told.frame, told.said, 10 + index)
-            let bytes = if frame == "terminal-sessions-changed" {
-                try Wire.frame(frame, id: event)
-            } else {
-                try Wire.frame("server-changed", id: event) { data in
-                    data["type"] = frame.replacingOccurrences(of: "-", with: ".")
-                    let person: [String: Any] = ["person": ["id": "fde_9", "name": "Dee", "handle": "dee", "role": "member", "active": false]]
-                    data["object"] = kind.map { ["kind": $0, "id": "f\(event)"] } ?? (frame == "runner-changed" ? ["runner": ["id": "r1", "name": "cloud-eu-1"]] : person)
-                }
-            }
-            stream.write(bytes)
+            stream.write(try Wire.frame(frame, id: event) { data in
+                guard let kind else { return }
+                data["object"] = ["kind": kind, "id": "f\(event)"]
+            })
             await bench.until { bench.store.cursor == Cursor(event) }
             #expect(bench.said.last == said, "\(frame) \(kind ?? "")")
         }
-        stream.write(try Wire.frame("server-changed", id: 20) { $0["type"] = "foundations.changed"; $0["object"] = ["kind": "portal", "id": "p1"] })
+        stream.write(try Wire.frame("foundations-changed", id: 20) { $0["object"] = ["kind": "portal", "id": "p1"] })
         await bench.until { bench.store.cursor == Cursor(20) }
         #expect(bench.said.last == [], "a kind this app does not know touches nothing")
+    }
+
+    /// A channel joined or left changes which agents the person's channels offer (WIRE.md 4n): each is said to touch them.
+    @Test func aChannelJoinedOrLeftTouchesTheAgents() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        stream.write(try Wire.frame("channel-removed", id: 30))
+        await bench.until { bench.store.cursor == Cursor(30) }
+        #expect(bench.said.last?.contains(.agents) == true && bench.store.me?.channels.isEmpty == true)
+        let joined = "00000000-0000-7000-8000-000000000099"
+        stream.write(try Wire.frame("channel-added", id: 31) { data in
+            data["channel_id"] = joined
+            data["object"] = ["id": joined, "name": "ops", "agents_paused": false, "unread": false]
+        })
+        await bench.until { bench.store.cursor == Cursor(31) }
+        #expect(bench.said.last?.contains(.agents) == true)
+        stream.write(try Wire.frame("channel-changed", id: 32) { $0["object"] = ["id": joined, "name": "ops2", "agents_paused": false] })
+        await bench.until { bench.store.cursor == Cursor(32) }
+        #expect(bench.said.last?.contains(.agents) == false, "a channel renamed changes no agent")
     }
 }

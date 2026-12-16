@@ -64,7 +64,10 @@ import Testing
             await bench.until { bench.store.environment?.isRead == true }
         }
         let before = Seen(bench.store)
-        let ignored: Set<String> = ["stream-hello", "stream-live", "stream-words", "stream-terminal-sessions-changed"]
+        let ignored: Set<String> = [
+            "stream-hello", "stream-live", "stream-words", "stream-terminal-sessions-changed", "stream-foundations-changed", "stream-runner-changed",
+            "stream-person-changed",
+        ]
         opened.write(try Wire.frame(String(name.dropFirst(Goldens.streamFramePrefix.count))))
         if name == "stream-reset" {
             await bench.until { bench.store.connection == .reconnecting }

@@ -104,22 +104,25 @@ public final class Screen: Sendable {
         }
     }
 
-    /// A replay of the session's history follows: the terminal starts again from nothing, the
-    /// colours a program set included, and what the replay provokes is history, so nothing is
-    /// answered, rung or written for it.
-    public func beginReplay() {
+    /// A replay of the session's history follows: unless `resumed`, the terminal starts again from
+    /// nothing, the colours a program set included; resumed, what follows is only what the screen
+    /// missed, drawn on it as it stands. What the replay provokes is history either way, so nothing
+    /// is answered, rung or written for it.
+    public func beginReplay(resumed: Bool = false) {
         parts.withLock { parts in
             parts.core.sink.replaying = true
+            guard !resumed else { return }
             parts.core.restart()
             _ = parts.core.drain()
         }
     }
 
-    /// The replay is over: what follows is live, and the view returns to the bottom.
-    public func endReplay() {
+    /// The replay is over: what follows is live, and the view returns to the bottom unless not `scrolling` (a resumed replay, which
+    /// leaves a person reading the scrollback where they are).
+    public func endReplay(scrolling: Bool = true) {
         parts.withLock { parts in
             parts.core.sink.replaying = false
-            parts.core.scrollToBottom()
+            if scrolling { parts.core.scrollToBottom() }
         }
     }
 

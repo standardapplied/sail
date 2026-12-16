@@ -205,7 +205,7 @@ import Testing
         peer.close()
         let again = try await host.accept()
         try await again.welcome()
-        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false), "a reconnect never takes the keyboard from another live client")
+        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 0), "a reconnect never takes the keyboard from another live client")
         try again.send([.accepted, .replayBegin(safe: true), output("history", applied: applied), .replayEnd])
         try await watch.text("history")
         #expect(session.state.possiblyLostInputs == dropped)
@@ -224,7 +224,7 @@ import Testing
         peer.close()
         let again = try await host.accept()
         try await again.welcome()
-        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false), "a reconnect never takes the keyboard from another live client")
+        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 10), "a reconnect never takes the keyboard from another live client")
         let replays = session.replays
         try again.send([.accepted, .replayBegin(safe: true), .replayEnd])
         try await watch.until("finished the replay") { session.replays > replays }

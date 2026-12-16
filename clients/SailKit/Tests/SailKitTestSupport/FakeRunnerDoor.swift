@@ -71,6 +71,8 @@ public final class FakeRunnerDoor: Sendable {
         /// How many connections attached to each session the door saw go.
         var left: [String: Int] = [:]
         var resizes: [String: [TerminalSize]] = [:]
+        /// Whether each session's attachments said they are shown, in order: each attach's `shown`, then each `Presence`.
+        var shown: [String: [Bool]] = [:]
         /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
         var listingRefused: HostRefusal?
         /// Whether a ListSessions waits, unanswered, and those waiting.
@@ -992,6 +994,11 @@ public final class FakeRunnerDoor: Sendable {
         state.withLock { $0.left[session] ?? 0 }
     }
 
+    /// Whether `session`'s attachments said they are shown, in order: each attach's word, then each `Presence`.
+    public func shown(_ session: String) -> [Bool] {
+        state.withLock { $0.shown[session] ?? [] }
+    }
+
     /// Every size the connections of `session` told the door, in order.
     public func resizes(of session: String) -> [TerminalSize] {
         state.withLock { $0.resizes[session] ?? [] }
@@ -1150,7 +1157,8 @@ public final class FakeRunnerDoor: Sendable {
                 if creates.withLock({ $0.losing }) { return }
                 opened = create.session
                 answer(.accepted, on: connection)
-            case let .attach(session, write, _, takes, _, _):
+            case let .attach(session, write, _, takes, shown, _):
+                state.withLock { $0.shown[session, default: []].append(shown) }
                 if !attach(session, write: write, takes: takes, on: connection, number) {
                     answer(.refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
                 }
@@ -1188,6 +1196,9 @@ public final class FakeRunnerDoor: Sendable {
             case let .resize(size):
                 guard let session = opened ?? Self.session(of: ticket) else { continue }
                 state.withLock { $0.resizes[session, default: []].append(size) }
+            case let .presence(shown):
+                guard let session = opened ?? Self.session(of: ticket) else { continue }
+                state.withLock { $0.shown[session, default: []].append(shown) }
             default:
                 continue
             }

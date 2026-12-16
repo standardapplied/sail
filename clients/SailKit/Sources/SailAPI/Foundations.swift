@@ -227,7 +227,7 @@ public struct CompanyRunner: Codable, Equatable, Sendable, Identifiable {
 /// one, so a list of that kind is read again.
 public struct FoundationChange: Codable, Equatable, Sendable {
     public enum Kind: String, Sendable {
-        case routine, skill, integration
+        case routine, skill, integration, agent
     }
 
     public let kind: Open<Kind>

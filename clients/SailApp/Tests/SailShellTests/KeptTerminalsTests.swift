@@ -12,9 +12,9 @@ import Testing
 
 /// Terminals kept attached while hidden, over the store and a runner's door a test plays, in no window: a Cloud session shown again
 /// asks nothing and is the same session and screen; at most six Cloud panes are kept, the least recent let go; a memory warning lets
-/// every hidden one go; a hidden terminal lets its drawing go after a minute and a hidden Cloud pane its attachment after thirty
-/// (BACKEND-GAPS I17), each on a clock the test holds; signing out lets every Cloud pane go; one that ended or whose computer stopped
-/// meanwhile is never attached by a ticket that would start it.
+/// every hidden one go; a hidden Cloud pane is parked at its host; a hidden terminal lets its drawing go after a minute, on a clock
+/// the test holds; signing out lets every Cloud pane go; one that ended or whose computer stopped meanwhile is never attached by a
+/// ticket that would start it.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct KeptTerminalsTests {
     typealias Bench = ChannelsViewTests.Bench
@@ -147,27 +147,6 @@ import Testing
         #expect(!view.drawingLetGo && view.metalLayer?.drawableSize == size)
     }
 
-    /// A Cloud pane hidden thirty minutes lets go (I17's stopgap), not a second before; the one shown, its terminal out of sight
-    /// that long, too, attached again as the terminal comes back into sight.
-    @Test func aCloudPaneHiddenThirtyMinutesLetsGo() async throws {
-        let kept = try await Self.kept(holding: ["app-a", "app-b"])
-        try await Self.show("app-a", kept)
-        try await Self.show("app-b", kept)
-        let waits = [await kept.clock.sleeps.next(), await kept.clock.sleeps.next()]
-        #expect(Set(waits) == [KeptTerminals.drawingKept, .seconds(30 * 60)])
-        kept.clock.advance(by: .seconds(30 * 60 - 1))
-        #expect(kept.terminal.panes["app-a"] != nil && kept.door.left("app-a") == 0)
-        kept.clock.advance(by: .seconds(1))
-        #expect(await Support.until { kept.door.left("app-a") == 1 } && kept.terminal.panes["app-a"] == nil)
-        #expect(kept.kept.sessions.map(\.session) == ["app-b"] && kept.terminal.pane?.name == "app-b")
-        kept.holder.isHidden = true
-        _ = [await kept.clock.sleeps.next(), await kept.clock.sleeps.next()]
-        kept.clock.advance(by: .seconds(30 * 60))
-        #expect(await Support.until { kept.door.left("app-b") == 1 } && kept.terminal.pane == nil)
-        kept.holder.isHidden = false
-        try await Self.attaches("app-b", kept)
-    }
-
     /// A session that ended while hidden shows its end as it is chosen, offering Open again, and nothing is asked.
     @Test func aSessionEndedWhileHiddenShowsItsEnd() async throws {
         let kept = try await Self.kept(holding: ["app-a", "app-b"])
@@ -223,9 +202,22 @@ import Testing
         drawer.end()
     }
 
-    /// A pane whose ticket is answered after its terminal went out of sight is told it hides: it lets go after thirty minutes as
-    /// one hidden after it showed does.
-    @Test func aPaneOpenedOutOfSightLetsGoToo() async throws {
+    /// A hidden Cloud pane is parked at the door and shown again as it shows; one whose ticket is answered after its terminal
+    /// went out of sight attaches parked.
+    @Test func aHiddenPaneIsParkedAtTheDoor() async throws {
+        let kept = try await Self.kept(holding: ["app-a", "app-b"])
+        try await Self.show("app-a", kept)
+        try await Self.show("app-b", kept)
+        #expect(await Support.until { kept.door.shown("app-a") == [true, false] })
+        kept.terminal.attach("app-a")
+        #expect(await Support.until { kept.door.shown("app-a") == [true, false, true] && kept.door.shown("app-b") == [true, false] })
+        kept.holder.isHidden = true
+        #expect(await Support.until { kept.door.shown("app-a") == [true, false, true, false] })
+        kept.holder.isHidden = false
+        #expect(await Support.until { kept.door.shown("app-a") == [true, false, true, false, true] && kept.door.shown("app-b") == [true, false] })
+    }
+
+    @Test func aPaneOpenedOutOfSightAttachesParked() async throws {
         let kept = try await Self.kept(holding: ["app-a"])
         kept.terminal.attach("app-a")
         Computer.list(try await kept.bench.asked(Computer.sessions), [Computer.row("app-a")])
@@ -233,10 +225,7 @@ import Testing
         kept.holder.isHidden = true
         Computer.answer(asked, at: kept.door, attach: "app-a")
         #expect(await Support.until { kept.door.attached("app-a") })
-        let waits = [await kept.clock.sleeps.next(), await kept.clock.sleeps.next()]
-        #expect(Set(waits) == [KeptTerminals.drawingKept, KeptTerminals.cloudAttachedHidden])
-        kept.clock.advance(by: KeptTerminals.cloudAttachedHidden)
-        #expect(await Support.until { kept.door.left("app-a") == 1 } && kept.terminal.panes.isEmpty)
+        #expect(kept.door.shown("app-a") == [false])
     }
 
     /// Terminals keeps each thread's terminal it showed: back to the first thread's session asks no ticket and shows its pane as it
