@@ -367,6 +367,93 @@ public final class ThreadMessages {
         });
   }
 
+  static long announceFirstMessage(
+      StreamLog streamLog,
+      StreamLog.Audience audience,
+      String threadId,
+      String clientId,
+      String authorId,
+      Instant now,
+      boolean note,
+      String text,
+      List<String> mentions) {
+    var first =
+        new Message(
+            new MessageId(threadId, 1L),
+            clientId,
+            threadId,
+            1L,
+            authorId,
+            now,
+            note ? MessageKind.NOTE : MessageKind.TEXT,
+            text,
+            mentions,
+            null,
+            null,
+            null,
+            null,
+            null,
+            0L);
+    return streamLog.appendMoving(
+        audience,
+        StreamLog.EventType.MESSAGE_ADDED,
+        event -> MessagingObjects.messageObject(first.at(event)),
+        now);
+  }
+
+  static void insertFirstMessage(
+      Sqlite db,
+      StreamLog streamLog,
+      String channelId,
+      String threadId,
+      String clientId,
+      String authorId,
+      Instant now,
+      long activity,
+      boolean note,
+      String text,
+      List<String> mentions,
+      List<String> targetAgents) {
+    var kind = note ? MessageKind.NOTE : MessageKind.TEXT;
+    db.execute(
+        INSERT_MESSAGE_SQL,
+        threadId,
+        1L,
+        authorId,
+        kind.wire(),
+        text,
+        clientId,
+        null,
+        now,
+        activity,
+        note ? null : Mentions.encode(mentions),
+        null,
+        null,
+        null,
+        null,
+        note ? null : Mentions.encode(targetAgents));
+    if (!note) {
+      var first =
+          new Message(
+              new MessageId(threadId, 1L),
+              clientId,
+              threadId,
+              1L,
+              authorId,
+              now,
+              kind,
+              text,
+              mentions,
+              null,
+              null,
+              null,
+              null,
+              null,
+              activity);
+      InboxItems.mentioned(db, streamLog, first, channelId);
+    }
+  }
+
   static Message mapMessage(Sqlite.Row row) {
     var threadId = row.text(0);
     var seq = row.integer(1);

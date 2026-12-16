@@ -204,7 +204,9 @@ private func the(_ thread: ChannelThread.Last, read: Int, participants: [String]
 
 private let ready = ChannelThread.Last(seq: 1, author: ada, text: "Ready to ship.", at: instant)
 private let green = ChannelThread.Last(seq: 2, author: ada, text: "Tests are green.", at: instant)
-private let app = Channel(id: channel, name: "app", agentsPaused: false, unread: false)
+private let app = Channel(
+    id: channel, name: "app", agentsPaused: false, unread: false, needsYou: false, notifications: .known(.all), pinned: false
+)
 
 private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMessage {
     ChannelMessage(
@@ -283,7 +285,8 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (me, cursor) = try await client.read(.me)
         #expect(me == Me(
             person: .init(id: bob, name: "Bob"), server: .init(id: "00000000000000000000000000000001"),
-            channels: [Channel(id: channel, name: "app", agentsPaused: false, unread: true)], inboxOpen: 0, tasksOpen: 0, running: 0
+            channels: [Channel(id: channel, name: "app", agentsPaused: false, unread: true, needsYou: false, notifications: .known(.all), pinned: false)],
+            inboxOpen: 0, tasksOpen: 0, running: 0, inboxNeedsYou: 0
         ))
         #expect(cursor == Cursor(7))
     }
@@ -294,7 +297,9 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
             let made = try await name == "channel-created"
                 ? client.send(.createChannel("app", clientID: ClientID(rawValue: "ch-app")))
                 : client.send(.readChannel(channel, upTo: Cursor(8)))
-            #expect(made == (name == "channel-read" ? Channel(id: channel, name: "app", agentsPaused: false, unread: false, readUpTo: 8) : app), "\(name)")
+            #expect(made == (name == "channel-read"
+                ? Channel(id: channel, name: "app", agentsPaused: false, unread: false, readUpTo: 8, needsYou: false, notifications: .known(.all), pinned: false)
+                : app), "\(name)")
         }
     }
 

@@ -245,7 +245,7 @@ class SchemaManagerTest {
     assertEquals(Optional.empty(), schema.migrate(), "a database at this release is not copied");
 
     assertEquals(
-        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L),
+        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -380,7 +380,8 @@ class SchemaManagerTest {
             Map.entry(1026, "d67f8304dea057c611d5733a2c4858496d6e9c4b282a9f476fb9bc95889b8e13"),
             Map.entry(1027, "b433d154bbe92484ee929a6a6270a8be78c3560b056e594727095c6fe814007e"),
             Map.entry(1028, "795defeddeb5f543fc10d2b216ac27eadca2903b7ce722fa128e604b26a752c9"),
-            Map.entry(1029, "a4b59ce4f0157bb50d6f2adeba291922712328026383cc34b74cfe540bb43a0d")),
+            Map.entry(1029, "a4b59ce4f0157bb50d6f2adeba291922712328026383cc34b74cfe540bb43a0d"),
+            Map.entry(1030, "7dc2a6405454b2c65380e8c2d66cefe6cdc50ef3f16a6b866d7bf4f804ffcc8f")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -775,7 +776,7 @@ class SchemaManagerTest {
 
     new SchemaManager(db).migrate();
 
-    assertEquals(1029, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertEquals(
         List.of("i-open|open|1|", "i-snoozed|snoozed|0|"),
         db.query(

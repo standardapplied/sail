@@ -68,9 +68,15 @@ final class InboxItems {
   /** An inbox item loaded with its owning person id. */
   record Loaded(String personId, InboxItem item) {}
 
+  /** Open and needs-you counts for one person's inbox, read in a single snapshot query. */
+  record Counts(long open, long needsYou) {
+    static final Counts ZERO = new Counts(0L, 0L);
+  }
+
   /**
-   * One thing a person is told of their inbox, without the count it is sent with, and what it did
-   * to that count: {@code opened} is the open items it added, or less one for each it took away.
+   * One thing a person is told of their inbox, without the counts it is sent with, and what it did
+   * to those counts: {@code opened} is the open items it added (or -1 taken away), and {@code
+   * needsYouOpened} is the same delta for needs-you items ({@link InboxItem.Kind#needsYou}).
    */
   record Told(
       String personId,
@@ -78,19 +84,23 @@ final class InboxItems {
       String channelId,
       String threadId,
       Map<String, Object> object,
-      long opened) {
+      long opened,
+      long needsYouOpened) {
 
     static Told added(String personId, InboxItem item) {
-      return about(personId, StreamLog.EventType.INBOX_ADDED, item, 1L);
+      return about(
+          personId, StreamLog.EventType.INBOX_ADDED, item, 1L, item.kind().needsYou() ? 1L : 0L);
     }
 
     /** {@code item} as it is now, which was open before when {@code wasOpen}. */
     static Told changed(String personId, InboxItem item, boolean wasOpen) {
+      var delta = (item.open() ? 1L : 0L) - (wasOpen ? 1L : 0L);
       return about(
           personId,
           StreamLog.EventType.INBOX_CHANGED,
           item,
-          (item.open() ? 1L : 0L) - (wasOpen ? 1L : 0L));
+          delta,
+          item.kind().needsYou() ? delta : 0L);
     }
 
     /**
@@ -99,29 +109,40 @@ final class InboxItems {
      * another to the same person follows in the same call, and a mention is its person's only one.
      */
     static Told replaced(String personId, InboxItem item) {
-      return about(personId, StreamLog.EventType.INBOX_CHANGED, item, 0L);
+      return about(personId, StreamLog.EventType.INBOX_CHANGED, item, 0L, 0L);
     }
 
     static Told removed(
-        String personId, String id, String channelId, String threadId, boolean wasOpen) {
+        String personId,
+        String id,
+        String channelId,
+        String threadId,
+        boolean wasOpen,
+        boolean wasNeedsYou) {
       return new Told(
           personId,
           StreamLog.EventType.INBOX_REMOVED,
           channelId,
           threadId,
           MessagingObjects.inboxRemovedObject(id),
-          wasOpen ? -1L : 0L);
+          wasOpen ? -1L : 0L,
+          wasOpen && wasNeedsYou ? -1L : 0L);
     }
 
     private static Told about(
-        String personId, StreamLog.EventType type, InboxItem item, long opened) {
+        String personId,
+        StreamLog.EventType type,
+        InboxItem item,
+        long opened,
+        long needsYouOpened) {
       return new Told(
           personId,
           type,
           item.channelId(),
           item.threadId(),
           MessagingObjects.inboxObject(item),
-          opened);
+          opened,
+          needsYouOpened);
     }
   }
 
@@ -173,6 +194,16 @@ final class InboxItems {
 
   static final String OPEN_COUNT_SQL =
       "SELECT COUNT(*) FROM inbox_items i " + SEEN + " AND i.state != 'done' AND i.open = 1";
+
+  static final String NEEDS_YOU_COUNT_SQL =
+      OPEN_COUNT_SQL + " AND i.kind != '" + InboxItem.Kind.REVIEW.wire() + "'";
+
+  static final String COUNTS_SQL =
+      "SELECT COUNT(*), COALESCE(SUM(CASE WHEN i.kind != '"
+          + InboxItem.Kind.REVIEW.wire()
+          + "' THEN 1 ELSE 0 END), 0) FROM inbox_items i "
+          + SEEN
+          + " AND i.state != 'done' AND i.open = 1";
 
   private static final String BY_ID_SQL =
       "SELECT "
@@ -320,7 +351,7 @@ final class InboxItems {
       "DELETE FROM inbox_items"
           + " WHERE person_id = ?1 AND thread_id = ?2 AND cause = ?3 AND ask_seq = ?4"
           + " AND state != 'done'"
-          + " RETURNING id, channel_id, open";
+          + " RETURNING id, channel_id, open, kind";
 
   /**
    * The person {@code ?1}'s active mention in thread {@code ?2} that their read to seq {@code ?3}
@@ -332,7 +363,7 @@ final class InboxItems {
           + Cause.MENTION.wire()
           + "' AND ask_seq = 0 AND state != 'done'"
           + " AND message_seq <= ?3"
-          + " RETURNING id, channel_id, open";
+          + " RETURNING id, channel_id, open, kind";
 
   /**
    * The person {@code ?1}'s active mentions in channel {@code ?2} that their read of it up to
@@ -345,16 +376,20 @@ final class InboxItems {
         AND (SELECT m.event
              FROM messages m
              WHERE m.thread_id = inbox_items.thread_id AND m.seq = inbox_items.message_seq) <= ?3
-      RETURNING id, thread_id, open"""
+      RETURNING id, thread_id, open, kind"""
           .formatted(Cause.MENTION.wire());
 
   static final String LOST_CHANNEL_SQL =
       "DELETE FROM inbox_items WHERE person_id = ?1 AND channel_id = ?2"
-          + " RETURNING id, thread_id, open, state";
+          + " RETURNING id, thread_id, open, state, kind";
 
   static final String LOST_THREAD_SQL =
       "DELETE FROM inbox_items WHERE person_id = ?1 AND channel_id = ?2 AND thread_id = ?3"
-          + " RETURNING id, channel_id, open, state";
+          + " RETURNING id, channel_id, open, state, kind";
+
+  static final String LOST_ARCHIVED_CHANNEL_SQL =
+      "DELETE FROM inbox_items WHERE channel_id = ?1"
+          + " RETURNING person_id, id, thread_id, open, state, kind";
 
   /** Opens every item of thread {@code ?1} snoozed to the next reply of anyone but its person. */
   static final String REPLIED_SQL =
@@ -467,7 +502,14 @@ final class InboxItems {
     var told =
         db.query(
             READ_SQL,
-            row -> Told.removed(personId, row.text(0), row.text(1), threadId, row.integer(2) != 0),
+            row ->
+                Told.removed(
+                    personId,
+                    row.text(0),
+                    row.text(1),
+                    threadId,
+                    row.integer(2) != 0,
+                    isNeedsYouKind(row.text(3))),
             personId,
             threadId,
             seq);
@@ -480,7 +522,14 @@ final class InboxItems {
     var told =
         db.query(
             CHANNEL_READ_SQL,
-            row -> Told.removed(personId, row.text(0), channelId, row.text(1), row.integer(2) != 0),
+            row ->
+                Told.removed(
+                    personId,
+                    row.text(0),
+                    channelId,
+                    row.text(1),
+                    row.integer(2) != 0,
+                    isNeedsYouKind(row.text(3))),
             personId,
             channelId,
             upTo);
@@ -504,7 +553,12 @@ final class InboxItems {
                         InboxItem.State.DONE.wire().equals(row.text(3))
                             ? null
                             : Told.removed(
-                                personId, row.text(0), channelId, row.text(1), row.integer(2) != 0),
+                                personId,
+                                row.text(0),
+                                channelId,
+                                row.text(1),
+                                row.integer(2) != 0,
+                                isNeedsYouKind(row.text(4))),
                     personId,
                     channelId)
                 : db.query(
@@ -513,11 +567,42 @@ final class InboxItems {
                         InboxItem.State.DONE.wire().equals(row.text(3))
                             ? null
                             : Told.removed(
-                                personId, row.text(0), row.text(1), threadId, row.integer(2) != 0),
+                                personId,
+                                row.text(0),
+                                row.text(1),
+                                threadId,
+                                row.integer(2) != 0,
+                                isNeedsYouKind(row.text(4))),
                     personId,
                     channelId,
                     threadId))
             .stream().filter(Objects::nonNull).toList();
+    tell(db, log, told, at);
+  }
+
+  /**
+   * Channel {@code channelId} was archived: every member's inbox items in it are removed, emitting
+   * {@code inbox.removed} for each non-done item with updated counts.
+   */
+  static void lostChannel(Sqlite db, StreamLog log, String channelId, Instant at) {
+    var told =
+        db
+            .query(
+                LOST_ARCHIVED_CHANNEL_SQL,
+                row ->
+                    InboxItem.State.DONE.wire().equals(row.text(4))
+                        ? null
+                        : Told.removed(
+                            row.text(0),
+                            row.text(1),
+                            channelId,
+                            row.text(2),
+                            row.integer(3) != 0,
+                            isNeedsYouKind(row.text(5))),
+                channelId)
+            .stream()
+            .filter(Objects::nonNull)
+            .toList();
     tell(db, log, told, at);
   }
 
@@ -552,32 +637,48 @@ final class InboxItems {
    * stepped back through what each later event opened. Answers each person's count as it now
    * stands.
    */
-  static Map<String, Long> tell(Sqlite db, StreamLog log, List<Told> told, Instant at) {
-    var counts = new HashMap<String, Long>();
+  static Map<String, Counts> tell(Sqlite db, StreamLog log, List<Told> told, Instant at) {
+    var counts = new HashMap<String, Counts>();
     for (var each : told) {
-      counts.computeIfAbsent(each.personId(), person -> openCount(db, person));
+      counts.computeIfAbsent(each.personId(), person -> counts(db, person));
     }
     var stepping = new HashMap<>(counts);
-    var leaves = new long[told.size()];
+    var leaves = new Counts[told.size()];
     for (var i = told.size() - 1; i >= 0; i--) {
       var each = told.get(i);
-      leaves[i] = stepping.get(each.personId());
-      stepping.put(each.personId(), leaves[i] - each.opened());
+      var current = stepping.get(each.personId());
+      leaves[i] = current;
+      stepping.put(
+          each.personId(),
+          new Counts(current.open() - each.opened(), current.needsYou() - each.needsYouOpened()));
     }
     for (var i = 0; i < told.size(); i++) {
       var each = told.get(i);
       log.append(
           StreamLog.Audience.person(each.channelId(), each.threadId(), each.personId()),
           each.type(),
-          MessagingObjects.withInboxOpen(each.object(), leaves[i]),
+          MessagingObjects.withInboxCounts(each.object(), leaves[i].open(), leaves[i].needsYou()),
           at);
     }
     return counts;
   }
 
+  /**
+   * How many of {@code personId}'s items are open (and needs-you), of those whose thread they see
+   * now.
+   */
+  static Counts counts(Sqlite db, String personId) {
+    return db.queryOne(COUNTS_SQL, row -> new Counts(row.integer(0), row.integer(1)), personId)
+        .orElseThrow();
+  }
+
   /** How many of {@code personId}'s items are open, of those whose thread they see now. */
   static long openCount(Sqlite db, String personId) {
     return db.queryOne(OPEN_COUNT_SQL, row -> row.integer(0), personId).orElseThrow();
+  }
+
+  private static boolean isNeedsYouKind(String wire) {
+    return !InboxItem.Kind.REVIEW.wire().equals(wire);
   }
 
   /** Loads one inbox item by id with its thread title and per-person unread state. */
@@ -693,7 +794,14 @@ final class InboxItems {
     var told =
         db.query(
             DELETE_CAUSE_SQL,
-            row -> Told.removed(personId, row.text(0), row.text(1), threadId, row.integer(2) != 0),
+            row ->
+                Told.removed(
+                    personId,
+                    row.text(0),
+                    row.text(1),
+                    threadId,
+                    row.integer(2) != 0,
+                    isNeedsYouKind(row.text(3))),
             personId,
             threadId,
             cause.wire(),

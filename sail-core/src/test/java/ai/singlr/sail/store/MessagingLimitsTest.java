@@ -433,7 +433,8 @@ class MessagingLimitsTest {
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             0L,
             42L,
-            at);
+            at,
+            false);
     var encodedThread =
         YamlUtil.parseMap(YamlUtil.dumpJson(MessagingObjects.threadObject(threadNoClient, false)));
     assertEquals(false, encodedThread.containsKey("client_id"));
@@ -468,7 +469,8 @@ class MessagingLimitsTest {
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             1L,
             99L,
-            at);
+            at,
+            false);
     var codexMap = MessagingObjects.threadObject(threadWithCodex, true);
     var codexKeys = List.copyOf(codexMap.keySet());
     assertEquals(codexKeys.indexOf("agent") + 1, codexKeys.indexOf("turn"), "turn follows agent");

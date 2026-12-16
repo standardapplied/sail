@@ -240,7 +240,7 @@ public final class TaskBoard {
 
   private static Placed mapCard(Sqlite.Row row) {
     return new Placed(
-        new Card(ThreadStore.mapThread(row), MessagingAccess.parseParticipants(row.text(38))),
-        row.integer(39));
+        new Card(ThreadStore.mapThread(row), MessagingAccess.parseParticipants(row.text(39))),
+        row.integer(40));
   }
 }

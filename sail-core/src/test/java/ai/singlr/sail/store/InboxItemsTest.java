@@ -79,7 +79,8 @@ class InboxItemsTest extends InboxWorld {
             Map.entry("options", List.of("allow", "deny")),
             Map.entry("at", DateTimeUtils.format(AT)),
             Map.entry("state", "open"),
-            Map.entry("inbox_open", 1)),
+            Map.entry("inbox_open", 1),
+            Map.entry("inbox_needs_you", 1)),
         wire);
     assertEquals(2, InboxHeard.object(told.inbox(ada).getLast()).get("inbox_open"));
     assertTrue(told.inbox(bob).isEmpty() && told.inbox(carol).isEmpty());

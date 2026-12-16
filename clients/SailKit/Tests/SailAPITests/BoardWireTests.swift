@@ -57,7 +57,7 @@ private func served(_ name: String) throws -> SailClient {
     /// the page after names its own (WIRE.md 4n).
     @Test func thePagesOfEveryChannelsTasksNameEveryoneTheirCardsName() async throws {
         let (page, at) = try await served("tasks").read(.tasks(limit: 2))
-        #expect(page.cards.map(\.thread.channelID) == ["00000000-0000-7000-8000-000000000048", "00000000-0000-7000-8000-000000000050"] && at == Cursor(18))
+        #expect(page.cards.map(\.thread.channelID) == ["00000000-0000-7000-8000-000000000048", "00000000-0000-7000-8000-000000000050"] && at == Cursor(19))
         #expect(page.people == [.init(id: ada, name: "Ada Lovelace"), .init(id: bob, name: "Bob"), .init(id: "fde_00000000000000000000000000000003", name: "Carol")])
         let named = Set(page.people?.map(\.id) ?? [])
         #expect(page.cards.compactMap(\.thread.task).allSatisfy { named.contains($0.accountable) && $0.claimant.map(named.contains) != false })

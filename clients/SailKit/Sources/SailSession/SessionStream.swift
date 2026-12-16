@@ -327,7 +327,7 @@ extension SessionStore {
     func place(_ channel: Channel) {
         guard let me else { return }
         let held = me.channels.first { $0.id == channel.id }
-        self.me = me.replacing(held == nil ? me.channels + [channel] : me.channels.map { $0.id == channel.id ? channel.marked(channel.unread ?? held?.unread) : $0 })
+        self.me = me.replacing(held == nil ? me.channels + [channel] : me.channels.map { $0.id == channel.id ? channel.keeping(held) : $0 })
     }
 
     /// A thread as the server tells it now: a row held is replaced, and a new one is added only when the thread was added, in place of

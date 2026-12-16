@@ -187,7 +187,7 @@ public final class DefaultCompanyTemplate {
   /** Whether at least one channel currently falls back to the default company template. */
   static boolean hasUnlinkedChannel(Sqlite db) {
     return db.queryOne(
-            "SELECT 1 FROM channels c WHERE NOT EXISTS"
+            "SELECT 1 FROM channels c WHERE c.archived_at IS NULL AND NOT EXISTS"
                 + " (SELECT 1 FROM channel_environments e WHERE e.channel_id = c.id)"
                 + " LIMIT 1",
             row -> row.integer(0))

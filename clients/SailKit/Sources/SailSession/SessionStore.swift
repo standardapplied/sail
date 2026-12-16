@@ -637,7 +637,9 @@ public final class SessionStore {
         let placed = self.me?.channels.filter { answered(.me($0.id), after: at) } ?? []
         let read = me.channels.map { channel in placed.first { $0.id == channel.id }.map { channel.marked($0.unread) } ?? channel }
         let counted = inboxOpenAt.map { $0 > at } == true ? self.me?.inboxOpen : nil
-        self.me = me.replacing(read + placed.filter { held in !me.channels.contains { $0.id == held.id } }).counting(counted ?? me.inboxOpen)
+        let countedNeedsYou = inboxOpenAt.map { $0 > at } == true ? self.me?.inboxNeedsYou : nil
+        self.me = me.replacing(read + placed.filter { held in !me.channels.contains { $0.id == held.id } })
+            .counting(counted ?? me.inboxOpen, needsYou: countedNeedsYou ?? me.inboxNeedsYou)
         if counted == nil { inboxOpenAt = at }
     }
 

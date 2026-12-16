@@ -49,6 +49,48 @@ final class ChannelAgents {
 
   private ChannelAgents() {}
 
+  /**
+   * Resolves the ordered initial participating agents for a new thread from an explicit {@code
+   * agent} override, {@code @agent} mentions, or the channel's default agent.
+   */
+  static List<String> resolveInitialAgents(
+      Sqlite db, String channelId, String channelDefault, List<String> mentions, String explicit) {
+    var mentionedAgents = Mentions.resolveAgents(db, channelId, mentions);
+    if (NONE.equals(explicit)) {
+      if (!mentionedAgents.isEmpty()) {
+        throw new IllegalArgumentException(
+            "Cannot specify agent \"none\" while also mentioning an agent.");
+      }
+      return List.of();
+    }
+    if (explicit != null) {
+      if (!offered(db, channelId).contains(explicit)) {
+        throw new IllegalArgumentException(
+            "Agent '" + explicit + "' is not offered in this channel.");
+      }
+      var combined = new ArrayList<String>(mentionedAgents.size() + 1);
+      combined.add(explicit);
+      for (var mentioned : mentionedAgents) {
+        if (!combined.contains(mentioned)) {
+          combined.add(mentioned);
+        }
+      }
+      return List.copyOf(combined);
+    }
+    if (!mentionedAgents.isEmpty()) {
+      return mentionedAgents;
+    }
+    if (channelDefault != null && offered(db, channelId).contains(channelDefault)) {
+      return List.of(channelDefault);
+    }
+    return List.of();
+  }
+
+  /** Returns {@code existing} with {@code added} inserted in sorted order. */
+  static List<String> addSorted(List<String> existing, String added) {
+    return Stream.concat(existing.stream(), Stream.of(added)).sorted().toList();
+  }
+
   /** Channel {@code channelId}'s people together with its offered agents as channel members. */
   static List<ChannelStore.Member> members(
       Sqlite db, String channelId, List<ChannelStore.Member> people) {

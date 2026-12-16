@@ -36,12 +36,14 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     public let ask: Ask?
     /// The thread's task on its channel's board, present only while it is on the board.
     public let task: BoardTask?
+    /// Whether the caller marked this thread done (person-level); omitted on the wire when false.
+    public let done: Bool?
 
     public init(
         id: String, clientID: ClientID? = nil, channelID: String, title: String, visibility: Open<Visibility>, owner: String,
         participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int?, computer: Computer, createdAt: Date,
         direct: Open<Agent.Direct>? = nil, agent: Agent? = nil, agents: [Agent]? = nil, channel: ChannelUnread? = nil,
-        turn: Turn? = nil, ask: Ask? = nil, task: BoardTask? = nil
+        turn: Turn? = nil, ask: Ask? = nil, task: BoardTask? = nil, done: Bool? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -62,6 +64,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         self.turn = turn
         self.ask = ask
         self.task = task
+        self.done = done
     }
 
     /// Whether the caller has not read the newest message. A thread with no mark of theirs counts
@@ -254,7 +257,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, visibility, owner, participants, last, activity, computer, direct, agent, agents, channel, turn, ask, task
+        case id, title, visibility, owner, participants, last, activity, computer, direct, agent, agents, channel, turn, ask, task, done
         case clientID = "client_id"
         case channelID = "channel_id"
         case lastReadSeq = "last_read_seq"

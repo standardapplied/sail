@@ -41,6 +41,9 @@ public final class MessagingObjects {
   public static Map<String, Object> channelObject(ChannelStore.Channel channel) {
     var map = sharedChannelObject(channel);
     map.put("unread", channel.unread());
+    map.put("needs_you", channel.needsYou());
+    map.put("notifications", channel.notifications().wire());
+    map.put("pinned", channel.pinned());
     return map;
   }
 
@@ -186,6 +189,9 @@ public final class MessagingObjects {
     map.put("activity", thread.activity());
     if (includeLastReadSeq) {
       map.put("last_read_seq", thread.lastReadSeq());
+      if (thread.done()) {
+        map.put("done", true);
+      }
     }
     if (thread.task() != null) {
       map.put("task", taskObject(thread.task()));
@@ -355,6 +361,18 @@ public final class MessagingObjects {
     var map = new LinkedHashMap<String, Object>();
     map.put("id", id);
     return map;
+  }
+
+  /**
+   * {@code object}, an item of a person's inbox or what is told of one gone, with {@code
+   * inbox_open} and {@code inbox_needs_you}: how many of their items are open and how many need
+   * them directly, which they cannot work out from the items they hold.
+   */
+  public static Map<String, Object> withInboxCounts(
+      Map<String, Object> object, long open, long needsYou) {
+    object.put("inbox_open", open);
+    object.put("inbox_needs_you", needsYou);
+    return object;
   }
 
   /**

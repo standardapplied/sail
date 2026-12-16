@@ -49,7 +49,10 @@ extension ChannelThread {
     /// channel read reaches it with that first message, the next event.
     func keeping(_ held: ChannelThread?, met person: String?) -> ChannelThread {
         guard lastReadSeq == nil else { return self }
-        return marked(held.map(\.lastReadSeq) ?? (last.author == person ? last.seq : 0))
+        return with(
+            last: last, activity: activity, lastReadSeq: held.map(\.lastReadSeq) ?? (last.author == person ? last.seq : 0),
+            computer: computer, task: task, done: held?.done
+        )
     }
 
     /// This thread with `message` heard: `last` moves to a newer message, cut as the server cuts a preview (WIRE.md section 2),
@@ -96,11 +99,11 @@ extension ChannelThread {
         with(last: last, activity: activity, lastReadSeq: mark, computer: computer, task: task)
     }
 
-    private func with(last: Last, activity: Int?, lastReadSeq: Int?, computer: Computer, task: BoardTask?) -> ChannelThread {
+    private func with(last: Last, activity: Int?, lastReadSeq: Int?, computer: Computer, task: BoardTask?, done: Bool? = nil) -> ChannelThread {
         ChannelThread(
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants,
-            last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, agent: agent, channel: channel, turn: turn,
-            ask: ask, task: task
+            last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent,
+            agents: agents, channel: channel, turn: turn, ask: ask, task: task, done: done ?? self.done
         )
     }
 }
@@ -108,23 +111,36 @@ extension ChannelThread {
 extension Channel {
     /// This channel with the caller's own `unread`, which a shared event leaves out.
     func marked(_ unread: Bool?) -> Channel {
-        Channel(id: id, name: name, agentsPaused: agentsPaused, unread: unread, readUpTo: readUpTo)
+        Channel(
+            id: id, name: name, agentsPaused: agentsPaused, defaultAgent: defaultAgent, unread: unread, readUpTo: readUpTo,
+            needsYou: needsYou, notifications: notifications, pinned: pinned
+        )
+    }
+
+    /// This channel keeping any caller-only fields (`unread`, `needsYou`, `notifications`, `pinned`) a shared event leaves out.
+    func keeping(_ held: Channel?) -> Channel {
+        Channel(
+            id: id, name: name, agentsPaused: agentsPaused, defaultAgent: defaultAgent, unread: unread ?? held?.unread, readUpTo: readUpTo,
+            needsYou: needsYou ?? held?.needsYou, notifications: notifications ?? held?.notifications, pinned: pinned ?? held?.pinned
+        )
     }
 }
 
 extension Me {
     func replacing(_ channels: [Channel]) -> Me { with(channels: channels) }
 
-    /// The person with `open` items open in their inbox.
-    func counting(_ open: Int) -> Me { with(inboxOpen: open) }
+    /// The person with `open` items open in their inbox (and `needsYou` when told).
+    func counting(_ open: Int, needsYou: Int? = nil) -> Me {
+        with(inboxOpen: open, inboxNeedsYou: needsYou)
+    }
 
     /// The person on `server` as a `server.changed` tells it (WIRE.md 4n): its name and logo now.
     func serving(_ server: Server) -> Me { with(server: server) }
 
-    private func with(server: Server? = nil, channels: [Channel]? = nil, inboxOpen: Int? = nil) -> Me {
+    private func with(server: Server? = nil, channels: [Channel]? = nil, inboxOpen: Int? = nil, inboxNeedsYou: Int? = nil) -> Me {
         Me(
             person: person, server: server ?? self.server, channels: channels ?? self.channels, inboxOpen: inboxOpen ?? self.inboxOpen,
-            tasksOpen: tasksOpen, running: running
+            tasksOpen: tasksOpen, running: running, inboxNeedsYou: inboxNeedsYou ?? self.inboxNeedsYou
         )
     }
 }

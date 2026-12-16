@@ -243,13 +243,13 @@ public final class SwitchStore {
       VALUES (?1, ?2, ?3, ?4, 1, ?5)""";
 
   private final Sqlite db;
-  private final ChannelStore channels;
+  private final StreamLog streamLog;
   private final ThreadStore threads;
   private final InstantSource clock;
 
   public SwitchStore(Sqlite db, StreamLog streamLog, InstantSource clock) {
     this.db = Objects.requireNonNull(db, "db");
-    this.channels = new ChannelStore(db, Objects.requireNonNull(streamLog, "streamLog"));
+    this.streamLog = Objects.requireNonNull(streamLog, "streamLog");
     this.threads = new ThreadStore(db, streamLog);
     this.clock = Objects.requireNonNull(clock, "clock");
   }
@@ -335,12 +335,13 @@ public final class SwitchStore {
           if (!held.channel()) {
             return held;
           }
-          var defaultAgent =
+          record ChannelProps(String defaultAgent, boolean agentsPaused) {}
+          var props =
               db.queryOne(
-                      "SELECT default_agent FROM channels WHERE id = ?1 AND default_agent IS NOT NULL",
-                      row -> row.text(0),
+                      "SELECT default_agent, agents_paused FROM channels WHERE id = ?1",
+                      row -> new ChannelProps(row.text(0), row.integer(1) != 0),
                       held.channelId())
-                  .orElse(null);
+                  .orElse(new ChannelProps(null, false));
           var joined = 0;
           var unjoined = 0;
           var now = clock.instant();
@@ -350,8 +351,15 @@ public final class SwitchStore {
               continue;
             }
             try {
-              if (channels
-                  .admit(held.channelId(), held.name(), defaultAgent, person.get(), now)
+              if (ChannelMembership.admit(
+                      db,
+                      streamLog,
+                      held.channelId(),
+                      held.name(),
+                      props.agentsPaused(),
+                      props.defaultAgent(),
+                      person.get(),
+                      now)
                   .created()) {
                 joined++;
               }
@@ -384,7 +392,9 @@ public final class SwitchStore {
           return new Channeled(project, Way.NO_CREATOR, null, null, 0, 0);
         }
         var made =
-            channels.open(
+            ChannelMembership.open(
+                db,
+                streamLog,
                 creator.get(),
                 Ids.named("switch:" + project).toString(),
                 MessagingLimits.requireChannelName(name),

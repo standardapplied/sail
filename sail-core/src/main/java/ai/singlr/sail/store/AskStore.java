@@ -10,6 +10,7 @@ import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.harness.Harnesses;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,13 +45,18 @@ public final class AskStore {
       String ownerId,
       String channelId,
       long lastSeq,
-      List<String> restrictedTo) {}
+      List<String> restrictedTo,
+      String openAskTo,
+      String taskNeeds) {}
 
   private record TurnScope(long handedTo, String channelId, List<String> restrictedTo) {}
 
   private record AskRow(String detail, String session, String ownerName) {}
 
-  private record AskMessageRow(ThreadMessages.Message message, String ownerName) {}
+  private record AskMessageRow(
+      ThreadMessages.Message message, String ownerName, String openAskTo, String taskNeeds) {}
+
+  private record ThreadAskNeeds(String openAskTo, String taskNeeds) {}
 
   static final String OPEN_TURN_BY_SESSION_SQL =
       """
@@ -58,7 +64,9 @@ public final class AskStore {
              CASE WHEN t.visibility = 'restricted'
                   THEN COALESCE((SELECT group_concat(p.member_id)
                          FROM thread_participants p
-                         WHERE p.thread_id = t.id), '') END
+                         WHERE p.thread_id = t.id), '') END,
+             t.open_ask_to,
+             (SELECT k.needs FROM thread_tasks k WHERE k.thread_id = t.id)
       FROM thread_turns u
       JOIN threads t ON t.id = u.thread_id
       WHERE u.session = ?1 AND u.ended_at IS NULL""";
@@ -115,13 +123,33 @@ public final class AskStore {
       """
       SELECT m.thread_id, m.seq, m.author_id, m.kind, m.text, m.client_id, m.reply_when,
              m.at, m.mentions, m.turn, m.steps, m.seconds, m.detail, m.event,
-             COALESCE(NULLIF(f.display_name, ''), f.handle, om.name, t.owner_id)
+             COALESCE(NULLIF(f.display_name, ''), f.handle, om.name, t.owner_id),
+             t.open_ask_to,
+             (SELECT k.needs FROM thread_tasks k WHERE k.thread_id = t.id)
       FROM messages m
       JOIN threads t ON t.id = m.thread_id
       LEFT JOIN fdes f ON f.id = t.owner_id
       LEFT JOIN channel_members om
         ON om.channel_id = t.channel_id AND om.member_id = t.owner_id
       WHERE m.thread_id = ?1 AND m.seq = ?2 AND m.kind = 'ask'""";
+
+  private static final String OPEN_ASK_TO_SQL =
+      """
+      SELECT json_extract(o.detail, '$.ask.to')
+      FROM thread_turns u
+      JOIN messages o
+        ON o.thread_id = u.thread_id AND o.seq > u.handed_to AND o.turn = u.turn
+      WHERE u.thread_id = ?1 AND u.ended_at IS NULL AND %s
+      ORDER BY o.seq ASC
+      LIMIT 1"""
+          .formatted(AskDetail.open("o"));
+
+  private static final String UPDATE_OPEN_ASK_TO_SQL =
+      "UPDATE threads SET open_ask_to = ?1 WHERE id = ?2";
+
+  private static final String THREAD_ASK_NEEDS_SQL =
+      "SELECT t.open_ask_to, k.needs FROM threads t"
+          + " LEFT JOIN thread_tasks k ON k.thread_id = t.id WHERE t.id = ?1";
 
   private static final String NOTE_SCOPE_SQL =
       """
@@ -214,6 +242,11 @@ public final class AskStore {
           }
           var audience =
               StreamLog.Audience.thread(open.channelId(), open.threadId(), open.restrictedTo());
+          var beforeNeedsYou =
+              open.openAskTo() == null
+                  ? ChannelNeedsYou.snapshot(
+                      db, open.channelId(), Arrays.asList(open.ownerId(), open.taskNeeds()))
+                  : Map.<String, Boolean>of();
           withdrawAsked(open, requestId, audience, at);
           var nextSeq = open.lastSeq() + 1L;
           var detail =
@@ -236,9 +269,15 @@ public final class AskStore {
                   detail,
                   0L);
           var written = MessageWrite.into(db, streamLog, audience, message, List.of());
+          if (open.openAskTo() == null) {
+            db.execute(UPDATE_OPEN_ASK_TO_SQL, open.ownerId(), open.threadId());
+          }
           TurnStore.announceThreadChanged(db, streamLog, open.threadId(), at);
           InboxItems.asked(
               db, streamLog, written, open.channelId(), open.ownerId(), question, options);
+          if (!beforeNeedsYou.isEmpty()) {
+            ChannelNeedsYou.announceFlips(db, streamLog, open.channelId(), beforeNeedsYou, at);
+          }
           return Optional.of(written);
         });
   }
@@ -270,9 +309,18 @@ public final class AskStore {
                   open.handedTo(),
                   open.turn(),
                   requestId);
+          var beforeNeedsYou =
+              !asked.isEmpty() && open.openAskTo() != null
+                  ? ChannelNeedsYou.snapshot(
+                      db, open.channelId(), Arrays.asList(open.openAskTo(), open.taskNeeds()))
+                  : Map.<String, Boolean>of();
           asked.forEach(ask -> withdrawOne(ask, audience, words, at));
           if (!asked.isEmpty()) {
+            syncOpenAskTo(open.threadId(), open.openAskTo());
             TurnStore.announceThreadChanged(db, streamLog, open.threadId(), at);
+            if (!beforeNeedsYou.isEmpty()) {
+              ChannelNeedsYou.announceFlips(db, streamLog, open.channelId(), beforeNeedsYou, at);
+            }
           }
           return asked.size();
         });
@@ -358,8 +406,23 @@ public final class AskStore {
       Instant at) {
     var openAsks =
         db.query(OPEN_ASKS_OF_TURN_SQL, ThreadMessages::mapMessage, threadId, handedTo, turn);
+    if (openAsks.isEmpty()) {
+      return 0;
+    }
+    var state =
+        db.queryOne(THREAD_ASK_NEEDS_SQL, r -> new ThreadAskNeeds(r.text(0), r.text(1)), threadId)
+            .orElse(new ThreadAskNeeds(null, null));
+    var beforeNeedsYou =
+        state.openAskTo() != null
+            ? ChannelNeedsYou.snapshot(
+                db, audience.channelId(), Arrays.asList(state.openAskTo(), state.taskNeeds()))
+            : Map.<String, Boolean>of();
     for (var ask : openAsks) {
       withdrawOne(ask, audience, words, at);
+    }
+    db.execute(UPDATE_OPEN_ASK_TO_SQL, null, threadId);
+    if (!beforeNeedsYou.isEmpty()) {
+      ChannelNeedsYou.announceFlips(db, streamLog, audience.channelId(), beforeNeedsYou, at);
     }
     return openAsks.size();
   }
@@ -446,7 +509,9 @@ public final class AskStore {
           var row =
               db.queryOne(
                       ASK_FOR_ANSWER_SQL,
-                      r -> new AskMessageRow(ThreadMessages.mapMessage(r), r.text(14)),
+                      r ->
+                          new AskMessageRow(
+                              ThreadMessages.mapMessage(r), r.text(14), r.text(15), r.text(16)),
                       threadId,
                       askSeq)
                   .orElseThrow(MessagingNotFoundException::ask);
@@ -482,11 +547,17 @@ public final class AskStore {
           var audience =
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
+          var beforeNeedsYou =
+              row.openAskTo() != null
+                  ? ChannelNeedsYou.snapshot(
+                      db, threadAccess.channelId(), Arrays.asList(row.openAskTo(), row.taskNeeds()))
+                  : Map.<String, Boolean>of();
           var written = MessageWrite.into(db, streamLog, audience, answerMessage, List.of());
           MessageWrite.markReadByAuthor(db, streamLog, threadAccess.channelId(), written);
           var updatedDetail =
               AskDetail.withAnswered(row.message().detail(), personId, reply, answerId);
           db.execute(UPDATE_DETAIL_SQL, updatedDetail, threadId, askSeq);
+          syncOpenAskTo(threadId, row.openAskTo());
           var updatedAsk = AskDetail.withDetail(row.message(), updatedDetail);
           streamLog.append(
               audience,
@@ -498,6 +569,10 @@ public final class AskStore {
             MessageWrite.tellAuthorsDevicesTheyRead(access, streamLog, personId, threadId, at);
           }
           InboxItems.askClosed(db, streamLog, personId, threadId, askSeq, at);
+          if (!beforeNeedsYou.isEmpty()) {
+            ChannelNeedsYou.announceFlips(
+                db, streamLog, threadAccess.channelId(), beforeNeedsYou, at);
+          }
           return new Created<>(written, true, streamLog.position());
         });
   }
@@ -523,6 +598,13 @@ public final class AskStore {
         "Client id '" + clientId + "' was already used for another message.");
   }
 
+  private void syncOpenAskTo(String threadId, String previous) {
+    var next = db.queryOne(OPEN_ASK_TO_SQL, r -> r.text(0), threadId).orElse(null);
+    if (!Objects.equals(previous, next)) {
+      db.execute(UPDATE_OPEN_ASK_TO_SQL, next, threadId);
+    }
+  }
+
   private OpenTurn findOpenTurn(String session) {
     return db.queryOne(
             OPEN_TURN_BY_SESSION_SQL,
@@ -535,7 +617,9 @@ public final class AskStore {
                     row.text(4),
                     row.text(5),
                     row.integer(6),
-                    row.isNull(7) ? null : MessagingAccess.parseParticipants(row.text(7))),
+                    row.isNull(7) ? null : MessagingAccess.parseParticipants(row.text(7)),
+                    row.text(8),
+                    row.text(9)),
             session)
         .orElse(null);
   }

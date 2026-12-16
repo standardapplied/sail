@@ -25,7 +25,8 @@ final class MessagingRequest {
 
   private static final Set<String> CREATE_CHANNEL_FIELDS =
       Set.of("client_id", "name", "default_agent");
-  private static final Set<String> UPDATE_CHANNEL_FIELDS = Set.of("default_agent", "agents_paused");
+  private static final Set<String> UPDATE_CHANNEL_FIELDS =
+      Set.of("name", "default_agent", "agents_paused");
   private static final Set<String> UPDATE_SERVER_FIELDS = Set.of("name");
   private static final Set<String> ID_FIELDS = Set.of("id");
   private static final Set<String> CREATE_THREAD_FIELDS =
@@ -48,7 +49,8 @@ final class MessagingRequest {
 
   record CreateChannel(String clientId, String name, String defaultAgent) {}
 
-  record UpdateChannel(boolean hasDefaultAgent, String defaultAgent, Boolean agentsPaused) {}
+  record UpdateChannel(
+      String name, boolean hasDefaultAgent, String defaultAgent, Boolean agentsPaused) {}
 
   record MemberId(String id) {}
 
@@ -60,7 +62,7 @@ final class MessagingRequest {
       List<String> mentions,
       String agent) {}
 
-  record ReadChannel(long upTo) {}
+  record ReadChannel(Long upTo) {}
 
   record ReadThread(long seq) {}
 
@@ -84,16 +86,19 @@ final class MessagingRequest {
 
   static UpdateChannel updateChannel(Map<String, Object> body) {
     rejectUnknown(body, UPDATE_CHANNEL_FIELDS);
+    var hasName = body.containsKey("name");
     var hasAgent = body.containsKey("default_agent");
     var hasPaused = body.containsKey("agents_paused");
-    if (!hasAgent && !hasPaused) {
-      throw new IllegalArgumentException("default_agent or agents_paused is required.");
+    if (!hasName && !hasAgent && !hasPaused) {
+      throw new IllegalArgumentException("name, default_agent or agents_paused is required.");
     }
+    var name = hasName ? requireString(body, "name") : null;
     var pausedRaw = body.get("agents_paused");
     if (hasPaused && !(pausedRaw instanceof Boolean)) {
       throw new IllegalArgumentException("agents_paused must be true or false.");
     }
-    return new UpdateChannel(hasAgent, optionalString(body, "default_agent"), (Boolean) pausedRaw);
+    return new UpdateChannel(
+        name, hasAgent, optionalString(body, "default_agent"), (Boolean) pausedRaw);
   }
 
   static String updateServer(Map<String, Object> body) {
@@ -118,7 +123,7 @@ final class MessagingRequest {
 
   static ReadChannel readChannel(Map<String, Object> body) {
     rejectUnknown(body, READ_CHANNEL_FIELDS);
-    return new ReadChannel(requireLong(body, "up_to"));
+    return new ReadChannel(body.containsKey("up_to") ? requireLong(body, "up_to") : null);
   }
 
   static MemberId memberId(Map<String, Object> body) {

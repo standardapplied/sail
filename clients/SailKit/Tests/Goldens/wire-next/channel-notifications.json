@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {
+      "level": "needs_you"
+    },
+    "method": "PUT",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000059/notifications"
+  },
+  "response": {
+    "body": {
+      "agents_paused": false,
+      "id": "00000000-0000-7000-8000-000000000059",
+      "name": "platform",
+      "needs_you": false,
+      "notifications": "needs_you",
+      "pinned": false,
+      "schema_version": 1,
+      "unread": false
+    },
+    "headers": {
+      "seq": "9"
+    },
+    "status": 200
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000059:archive"
+  },
+  "response": {
+    "headers": {
+      "seq": "19"
+    },
+    "status": 204
+  }
+}

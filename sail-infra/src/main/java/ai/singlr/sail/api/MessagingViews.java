@@ -40,6 +40,7 @@ final class MessagingViews {
             value.serverId(), value.serverName(), value.serverLogoEtag()));
     body.put("channels", value.channels().stream().map(MessagingObjects::channelObject).toList());
     body.put("inbox_open", value.inboxOpen());
+    body.put("inbox_needs_you", value.inboxNeedsYou());
     body.put("tasks_open", value.tasksOpen());
     body.put("running", value.running());
     return positioned(body, positioned.seq());

@@ -105,6 +105,7 @@ final class MessagingEndpoints {
         channels.updateChannel(
             personId,
             params.get("channel"),
+            body.name(),
             body.hasDefaultAgent(),
             body.defaultAgent(),
             body.agentsPaused());

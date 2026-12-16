@@ -81,7 +81,7 @@ extension SessionStore {
                 let (counted, at) = try await answered(try Self.endpoint(of: write.kind, on: id))
                 inboxWrites[id] = nil
                 place(counted.item, at: at)
-                count(counted.inboxOpen, at: at)
+                count(counted.inboxOpen, needsYou: counted.inboxNeedsYou, at: at)
                 onChange(.inbox)
             } catch {
                 guard !Task.isCancelled, !ends(error), var failing = inboxWrites[id] else { return }

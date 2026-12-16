@@ -232,6 +232,7 @@ class WireGoldensTest {
       ComputerWireGoldens.recordTerminals(turnDir.resolve("terminals"), recorder, ADA_ID, BOB_ID);
       recordServerChanged(recorder, ADA_ID);
       CompanyAndFoundationsWireGoldens.record(recorder, ADA_ID, BOB_ID);
+      ChannelMenuWireGoldens.record(recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

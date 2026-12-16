@@ -6,9 +6,6 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.common.Ids;
-import ai.singlr.sail.common.Strings;
-import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -45,10 +42,52 @@ public final class ChannelStore {
     }
   }
 
+  public enum Notifications {
+    ALL("all"),
+    NEEDS_YOU("needs_you"),
+    NONE("none");
+
+    private final String wire;
+
+    Notifications(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<Notifications> of(String wire) {
+      for (var level : values()) {
+        if (level.wire.equals(wire)) {
+          return Optional.of(level);
+        }
+      }
+      return Optional.empty();
+    }
+  }
+
   public record Person(String id, String name, String handle) {}
 
   public record Channel(
-      String id, String name, boolean agentsPaused, boolean unread, String defaultAgent) {}
+      String id,
+      String name,
+      boolean agentsPaused,
+      boolean unread,
+      String defaultAgent,
+      boolean needsYou,
+      Notifications notifications,
+      boolean pinned) {
+
+    public Channel {
+      notifications = notifications == null ? Notifications.ALL : notifications;
+    }
+
+    public Channel(
+        String id, String name, boolean agentsPaused, boolean unread, String defaultAgent) {
+      this(id, name, agentsPaused, unread, defaultAgent, false, Notifications.ALL, false);
+    }
+  }
 
   public record Member(
       String channelId, MemberKind kind, String id, String name, String handle, boolean left) {}
@@ -63,103 +102,30 @@ public final class ChannelStore {
       String serverLogoEtag,
       List<Channel> channels,
       long inboxOpen,
+      long inboxNeedsYou,
       long tasksOpen,
       long running) {}
-
-  private record MeSummary(
-      String serverName, String serverLogoEtag, long inboxOpen, long tasksOpen, long running) {}
-
-  private record ExistingMember(
-      MemberKind kind, String name, String handle, long readThrough, boolean left) {}
 
   static final String ACTIVE_PERSON_SQL =
       "SELECT id, handle, display_name FROM fdes WHERE id = ?1 AND status = 'active'";
 
-  static final String ME_CHANNELS_SQL =
-      """
-      SELECT c.id, c.name,
-             EXISTS (
-                 SELECT 1
-                 FROM threads t
-                 WHERE t.channel_id = m.channel_id AND t.activity > m.unread_above AND
-      """
-          + MessagingAccess.unread("m.member_id", "m.read_through")
-          + """
-             ) AS unread,
-             c.default_agent,
-             c.agents_paused
-      FROM channel_members m
-      JOIN channels c ON c.id = m.channel_id
-      WHERE m.member_id = ?1 AND m.left_at IS NULL
-      ORDER BY c.name""";
+  static final String ME_CHANNELS_SQL = ChannelMe.ME_CHANNELS_SQL;
 
-  static final String CHANNEL_UNREAD_SQL = "SELECT " + unreadIn("?1");
+  static final String CHANNEL_UNREAD_SQL = "SELECT " + ChannelNeedsYou.unreadIn("?1");
 
   /** The channel of thread {@code ?1}, and whether it is unread for the member {@code ?2} names. */
   static final String THREADS_CHANNEL_UNREAD_SQL =
-      "SELECT o.channel_id, " + unreadIn("o.channel_id") + " FROM threads o WHERE o.id = ?1";
+      "SELECT o.channel_id, "
+          + ChannelNeedsYou.unreadIn("o.channel_id")
+          + " FROM threads o WHERE o.id = ?1";
 
-  /**
-   * Whether the channel {@code channel} names holds a thread the member {@code ?2} names sees and
-   * has not read to its end, searched from their bound ({@code unread_above}).
-   */
-  private static String unreadIn(String channel) {
-    return """
-        EXISTS (
-            SELECT 1
-            FROM threads t
-            JOIN channel_members m ON m.channel_id = t.channel_id AND m.member_id = ?2
-            WHERE t.channel_id = %s AND t.activity > m.unread_above AND
-        """
-            .formatted(channel)
-        + MessagingAccess.unread("?2", "m.read_through")
-        + ")";
-  }
+  static final String KEEP_READS_OF_RESTRICTED_SQL = ChannelMembership.KEEP_READS_OF_RESTRICTED_SQL;
 
-  /**
-   * Writes down how far the member {@code ?2} names has read each restricted thread of the channel
-   * they take part in, before their participations end: what their mark covered of those threads it
-   * covered through their {@code since}, which goes with the participation.
-   */
-  static final String KEEP_READS_OF_RESTRICTED_SQL =
-      MessagingAccess.keepReads(
-          "t.channel_id = ?1 AND t.visibility = 'restricted' AND t.id IN"
-              + " (SELECT thread_id FROM thread_participants WHERE member_id = ?2)");
+  static final String LIST_MEMBERS_SQL = ChannelMembership.LIST_MEMBERS_SQL;
 
-  /** A person still on the roster is named as it names them now; one removed, as it last did. */
-  static final String LIST_MEMBERS_SQL =
-      """
-      SELECT m.channel_id, m.kind, m.member_id,
-             COALESCE(NULLIF(f.display_name, ''), f.handle, m.name), m.left_at, f.handle
-      FROM channel_members m
-      LEFT JOIN fdes f ON f.id = m.member_id
-      WHERE m.channel_id = ?1
-      ORDER BY m.member_id ASC""";
+  static final String ACTIVE_MEMBERSHIPS_SQL = ChannelMembership.ACTIVE_MEMBERSHIPS_SQL;
 
-  /** The active memberships of the person {@code ?1}, each named as the roster names them now. */
-  static final String ACTIVE_MEMBERSHIPS_SQL =
-      """
-      SELECT m.channel_id, m.kind, COALESCE(NULLIF(f.display_name, ''), f.handle), f.handle
-      FROM channel_members m
-      JOIN fdes f ON f.id = m.member_id
-      WHERE m.member_id = ?1 AND m.left_at IS NULL
-      ORDER BY m.channel_id ASC""";
-
-  /**
-   * Single-statement scalar summary for {@link #me(String)}: server name plus open/running counts.
-   */
-  static final String ME_SUMMARY_SQL =
-      "SELECT (SELECT name FROM catalog),"
-          + " (SELECT logo_etag FROM catalog),"
-          + " ("
-          + InboxItems.OPEN_COUNT_SQL
-          + "),"
-          + " ("
-          + TaskBoard.OPEN_COUNT_SQL
-          + "),"
-          + " ("
-          + ThreadStore.RUNNING_COUNT_SQL
-          + ")";
+  static final String ME_SUMMARY_SQL = ChannelMe.ME_SUMMARY_SQL;
 
   /**
    * Raises the member's mark to {@code ?3}, and their search bound with it: the unread check takes
@@ -198,7 +164,7 @@ public final class ChannelStore {
     this.db = Objects.requireNonNull(db, "db");
     this.streamLog = Objects.requireNonNull(streamLog, "streamLog");
     this.access = new MessagingAccess(db);
-    this.serverId = new DatabaseCatalog(db).id();
+    this.serverId = ChannelMe.serverId(db);
   }
 
   public String serverId() {
@@ -207,52 +173,11 @@ public final class ChannelStore {
 
   /** Optional display name of this company/box, or {@code null} until set. */
   public String serverName() {
-    return new DatabaseCatalog(db).name().orElse(null);
+    return ChannelMe.serverName(db);
   }
 
   public Positioned<Me> me(String personId) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    return db.read(
-        () -> {
-          var position = streamLog.position();
-          var person =
-              db.queryOne(ACTIVE_PERSON_SQL, ChannelStore::mapPerson, personId)
-                  .orElseThrow(MessagingNotFoundException::person);
-          var channels =
-              db.query(
-                  ME_CHANNELS_SQL,
-                  row ->
-                      new Channel(
-                          row.text(0),
-                          row.text(1),
-                          row.integer(4) != 0,
-                          row.integer(2) != 0,
-                          row.text(3)),
-                  personId);
-          var summary =
-              db.queryOne(
-                      ME_SUMMARY_SQL,
-                      row ->
-                          new MeSummary(
-                              Strings.isBlank(row.text(0)) ? null : row.text(0),
-                              Strings.isBlank(row.text(1)) ? null : row.text(1),
-                              row.integer(2),
-                              row.integer(3),
-                              row.integer(4)),
-                      personId)
-                  .orElseThrow();
-          return new Positioned<>(
-              new Me(
-                  person,
-                  serverId,
-                  summary.serverName(),
-                  summary.serverLogoEtag(),
-                  channels,
-                  summary.inboxOpen(),
-                  summary.tasksOpen(),
-                  summary.running()),
-              position);
-        });
+    return ChannelMe.read(db, streamLog, serverId, personId);
   }
 
   public Created<Channel> createChannel(String personId, String clientId, String name) {
@@ -280,21 +205,24 @@ public final class ChannelStore {
             if (existing.name().equals(name)
                 && Objects.equals(existing.defaultAgent(), normalizedDefault)) {
               access.requireChannelMember(personId, existing.id());
-              var unread = access.channelUnread(existing.id(), personId);
               return new Created<>(
-                  new Channel(existing.id(), name, false, unread, existing.defaultAgent()),
+                  ChannelNeedsYou.channelFor(db, existing.id(), personId),
                   false,
                   streamLog.position());
             }
             throw new MessagingConflictException(
                 "Client id '" + clientId + "' was already used for another channel.");
           }
-          if (db.queryOne("SELECT id FROM channels WHERE name = ?1", row -> row.text(0), name)
+          if (db.queryOne(
+                  "SELECT id FROM channels WHERE name = ?1 AND archived_at IS NULL",
+                  row -> row.text(0),
+                  name)
               .isPresent()) {
             throw new MessagingConflictException("Channel name '" + name + "' is already taken.");
           }
           return new Created<>(
-              open(creator, clientId, name, normalizedDefault, DateTimeUtils.now()),
+              ChannelMembership.open(
+                  db, streamLog, creator, clientId, name, normalizedDefault, DateTimeUtils.now()),
               true,
               streamLog.position());
         });
@@ -305,13 +233,13 @@ public final class ChannelStore {
    * event, while a change emits one shared {@code channel.changed} without {@code unread}.
    */
   public Positioned<Channel> updateChannel(String personId, String channelId, String defaultAgent) {
-    return updateChannel(personId, channelId, true, defaultAgent, null);
+    return updateChannel(personId, channelId, null, true, defaultAgent, null);
   }
 
   /**
    * Updates mutable channel properties ({@code default_agent} when {@code setDefaultAgent} is true,
    * and {@code agents_paused} when non-null); a no-op writes nothing and emits no event, while a
-   * change emits one shared {@code channel.changed} without {@code unread}.
+   * change emits one shared {@code channel.changed} without personal fields.
    */
   public Positioned<Channel> updateChannel(
       String personId,
@@ -319,86 +247,144 @@ public final class ChannelStore {
       boolean setDefaultAgent,
       String defaultAgent,
       Boolean agentsPaused) {
+    return updateChannel(personId, channelId, null, setDefaultAgent, defaultAgent, agentsPaused);
+  }
+
+  /**
+   * Updates mutable channel properties ({@code name} when non-null, {@code default_agent} when
+   * {@code setDefaultAgent} is true, and {@code agents_paused} when non-null); a no-op writes
+   * nothing and emits no event, while a change emits one shared {@code channel.changed} without
+   * personal fields.
+   */
+  public Positioned<Channel> updateChannel(
+      String personId,
+      String channelId,
+      String name,
+      boolean setDefaultAgent,
+      String defaultAgent,
+      Boolean agentsPaused) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
+    var normalizedName = name == null ? null : MessagingLimits.requireChannelName(name);
     return db.transaction(
         () -> {
           var channelAccess = access.requireChannelMember(personId, channelId);
+          var nextName = normalizedName != null ? normalizedName : channelAccess.channelName();
           var nextAgent =
               setDefaultAgent
                   ? ChannelAgents.normalizeDefaultAgent(db, channelId, defaultAgent)
                   : channelAccess.defaultAgent();
           var nextPaused = agentsPaused != null ? agentsPaused : channelAccess.agentsPaused();
-          var unread = access.channelUnread(channelId, personId);
-          if (Objects.equals(channelAccess.defaultAgent(), nextAgent)
-              && channelAccess.agentsPaused() == nextPaused) {
+          var unchanged =
+              nextName.equals(channelAccess.channelName())
+                  && Objects.equals(channelAccess.defaultAgent(), nextAgent)
+                  && channelAccess.agentsPaused() == nextPaused;
+          if (unchanged) {
             return new Positioned<>(
-                new Channel(channelId, channelAccess.channelName(), nextPaused, unread, nextAgent),
-                streamLog.position());
+                ChannelNeedsYou.channelFor(db, channelId, personId), streamLog.position());
+          }
+          if (!nextName.equals(channelAccess.channelName())
+              && db.queryOne(
+                      "SELECT id FROM channels WHERE name = ?1 AND archived_at IS NULL AND id <> ?2",
+                      row -> row.text(0),
+                      nextName,
+                      channelId)
+                  .isPresent()) {
+            throw new MessagingConflictException(
+                "Channel name '" + nextName + "' is already taken.");
           }
           db.execute(
-              "UPDATE channels SET default_agent = ?1, agents_paused = ?2 WHERE id = ?3",
+              "UPDATE channels SET name = ?1, default_agent = ?2, agents_paused = ?3 WHERE id = ?4",
+              nextName,
               nextAgent,
               nextPaused ? 1 : 0,
               channelId);
-          var updated =
-              new Channel(channelId, channelAccess.channelName(), nextPaused, unread, nextAgent);
+          var channel = ChannelNeedsYou.channelFor(db, channelId, personId);
           streamLog.append(
               StreamLog.Audience.channel(channelId),
               StreamLog.EventType.CHANNEL_CHANGED,
-              MessagingObjects.sharedChannelObject(updated),
+              MessagingObjects.sharedChannelObject(channel),
               DateTimeUtils.now());
-          return new Positioned<>(updated, streamLog.position());
+          return new Positioned<>(channel, streamLog.position());
         });
   }
 
   /**
-   * Makes channel {@code name}, {@code creator}'s at {@code now}, in the caller's transaction: told
-   * to its creator alone ({@code channel.added}), who joins it with what it holds read.
+   * Updates the caller's notification preference for {@code channelId}; a no-op writes nothing and
+   * emits no event, while a change emits a personal {@code channel.changed}.
    */
-  Channel open(Person creator, String clientId, String name, String defaultAgent, Instant now) {
-    var channelId = Ids.newId().toString();
-    db.execute(
-        "INSERT INTO channels (id, name, created_by, client_id, created_at, default_agent)"
-            + " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        channelId,
-        name,
-        creator.id(),
-        clientId,
-        now,
-        defaultAgent);
-    var channel = new Channel(channelId, name, false, false, defaultAgent);
-    var created =
-        streamLog.append(
-            StreamLog.Audience.person(channelId, null, creator.id()),
-            StreamLog.EventType.CHANNEL_ADDED,
-            MessagingObjects.channelObject(channel),
-            now);
-    join(channelId, creator.id(), creator.name(), now, created);
-    return channel;
+  public Positioned<Channel> setNotifications(
+      String personId, String channelId, Notifications level) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireChannelId(channelId);
+    Objects.requireNonNull(level, "level");
+    return db.transaction(
+        () -> {
+          var channelAccess = access.requireChannelMember(personId, channelId);
+          if (channelAccess.notifications() == level) {
+            return new Positioned<>(
+                ChannelNeedsYou.channelFor(db, channelId, personId), streamLog.position());
+          }
+          db.execute(
+              "UPDATE channel_members SET notifications = ?3"
+                  + " WHERE channel_id = ?1 AND member_id = ?2",
+              channelId,
+              personId,
+              level.wire());
+          var channel = ChannelNeedsYou.channelFor(db, channelId, personId);
+          streamLog.append(
+              StreamLog.Audience.person(channelId, null, personId),
+              StreamLog.EventType.CHANNEL_CHANGED,
+              MessagingObjects.channelObject(channel),
+              DateTimeUtils.now());
+          return new Positioned<>(channel, streamLog.position());
+        });
+  }
+
+  /**
+   * Pins or unpins {@code channelId} for the caller; a no-op writes nothing and emits no event,
+   * while a change emits a personal {@code channel.changed}.
+   */
+  public Positioned<Channel> setPinned(String personId, String channelId, boolean pinned) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireChannelId(channelId);
+    return db.transaction(
+        () -> {
+          var channelAccess = access.requireChannelMember(personId, channelId);
+          if (channelAccess.pinned() == pinned) {
+            return new Positioned<>(
+                ChannelNeedsYou.channelFor(db, channelId, personId), streamLog.position());
+          }
+          var now = DateTimeUtils.now();
+          db.execute(
+              "UPDATE channel_members SET pinned = ?3, pinned_at = ?4"
+                  + " WHERE channel_id = ?1 AND member_id = ?2",
+              channelId,
+              personId,
+              pinned ? 1 : 0,
+              pinned ? now : null);
+          var channel = ChannelNeedsYou.channelFor(db, channelId, personId);
+          streamLog.append(
+              StreamLog.Audience.person(channelId, null, personId),
+              StreamLog.EventType.CHANNEL_CHANGED,
+              MessagingObjects.channelObject(channel),
+              now);
+          return new Positioned<>(channel, streamLog.position());
+        });
+  }
+
+  /**
+   * Archives an active channel (admin action): marks {@code archived_at}, ends active memberships
+   * and routines, removes all inbox items in the channel, and emits {@code channel.removed} (and
+   * {@code inbox.removed}) to every active member. Throws {@link MessagingNotFoundException} when
+   * unknown or already archived.
+   */
+  public long archiveChannel(String personId, String channelId) {
+    return ChannelMembership.archive(db, streamLog, personId, channelId);
   }
 
   public Positioned<List<Member>> members(String personId, String channelId) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    MessagingLimits.requireChannelId(channelId);
-    return db.read(
-        () -> {
-          access.requireChannelMember(personId, channelId);
-          var position = streamLog.position();
-          var people =
-              db.query(
-                  LIST_MEMBERS_SQL,
-                  row ->
-                      new Member(
-                          row.text(0),
-                          MemberKind.of(row.text(1)).orElseThrow(),
-                          row.text(2),
-                          row.text(3),
-                          row.text(5),
-                          !row.isNull(4)),
-                  channelId);
-          return new Positioned<>(ChannelAgents.members(db, channelId, people), position);
-        });
+    return ChannelMembership.members(db, streamLog, access, personId, channelId);
   }
 
   public Created<Member> addMember(String personId, String channelId, String personToAddId) {
@@ -409,177 +395,59 @@ public final class ChannelStore {
         () -> {
           var channelAccess = access.requireChannelMember(personId, channelId);
           var target = requireActivePerson(personToAddId, "Person to add");
-          return admit(
+          return ChannelMembership.admit(
+              db,
+              streamLog,
               channelId,
               channelAccess.channelName(),
+              channelAccess.agentsPaused(),
               channelAccess.defaultAgent(),
               target,
               DateTimeUtils.now());
         });
   }
 
-  /**
-   * Makes active person {@code target} a member of channel {@code channelId}, named {@code
-   * channelName}, at {@code now}, in the caller's transaction, with what it holds read: told to
-   * them ({@code channel.added}) and to the channel ({@code member.added}, or {@code
-   * member.changed} for one who left and comes back). One who is a member already is answered as
-   * they are, nothing written; a full channel is refused.
-   */
-  Created<Member> admit(
-      String channelId, String channelName, String defaultAgent, Person target, Instant now) {
-    var existing = memberRow(channelId, target.id());
-    if (existing.isPresent() && !existing.get().left()) {
-      return new Created<>(
-          new Member(
-              channelId, existing.get().kind(), target.id(), target.name(), target.handle(), false),
-          false,
-          streamLog.position());
-    }
-    MessagingLimits.requireMemberCapacity(activeMembers(channelId));
-    var member =
-        new Member(
-            channelId, MemberKind.PERSON, target.id(), target.name(), target.handle(), false);
-    streamLog.append(
-        StreamLog.Audience.person(channelId, null, target.id()),
-        StreamLog.EventType.CHANNEL_ADDED,
-        MessagingObjects.channelObject(
-            new Channel(channelId, channelName, false, false, defaultAgent)),
-        now);
-    var joined =
-        streamLog.append(
-            StreamLog.Audience.channel(channelId),
-            existing.isPresent()
-                ? StreamLog.EventType.MEMBER_CHANGED
-                : StreamLog.EventType.MEMBER_ADDED,
-            MessagingObjects.memberObject(member),
-            now);
-    if (existing.isPresent()) {
-      db.execute(
-          "UPDATE channel_members"
-              + " SET left_at = NULL, name = ?3, read_through = ?4, unread_above = ?4"
-              + " WHERE channel_id = ?1 AND member_id = ?2",
-          channelId,
-          target.id(),
-          target.name(),
-          joined);
-    } else {
-      join(channelId, target.id(), target.name(), now, joined);
-    }
-    return new Created<>(member, true, streamLog.position());
-  }
-
   /** Answers the stream position the removal left. */
   public long removeMember(String personId, String channelId, String memberToRemoveId) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    MessagingLimits.requireChannelId(channelId);
-    MessagingLimits.requirePersonId(memberToRemoveId, "Member id");
-    return db.transaction(
-        () -> {
-          var channelAccess = access.requireChannelMember(personId, channelId);
-          if (!memberToRemoveId.equals(personId) && !personId.equals(channelAccess.createdBy())) {
-            throw new MessagingRefusedException(
-                "Only the channel's creator removes someone else: a member removes themself.");
-          }
-          var existing = memberRow(channelId, memberToRemoveId);
-          if (existing.isEmpty() || existing.get().left()) {
-            return streamLog.position();
-          }
-          if (activeMembers(channelId) <= 1) {
-            throw new MessagingConflictException(
-                "Cannot remove the last remaining member of a channel.");
-          }
-          var now = DateTimeUtils.now();
-          db.execute(KEEP_READS_OF_RESTRICTED_SQL, channelId, memberToRemoveId);
-          db.execute(
-              "UPDATE channel_members SET left_at = ?3 WHERE channel_id = ?1 AND member_id = ?2",
-              channelId,
-              memberToRemoveId,
-              now);
-          db.execute(
-              "DELETE FROM thread_participants WHERE member_id = ?1 AND EXISTS ("
-                  + "SELECT 1 FROM threads t"
-                  + " WHERE t.id = thread_participants.thread_id AND t.channel_id = ?2)",
-              memberToRemoveId,
-              channelId);
-          var leftMember =
-              new Member(
-                  channelId,
-                  existing.get().kind(),
-                  memberToRemoveId,
-                  existing.get().name(),
-                  existing.get().handle(),
-                  true);
-          streamLog.append(
-              StreamLog.Audience.person(channelId, null, memberToRemoveId),
-              StreamLog.EventType.CHANNEL_REMOVED,
-              MessagingObjects.channelObject(
-                  new Channel(
-                      channelId,
-                      channelAccess.channelName(),
-                      false,
-                      false,
-                      channelAccess.defaultAgent())),
-              now);
-          streamLog.append(
-              StreamLog.Audience.channel(channelId),
-              StreamLog.EventType.MEMBER_CHANGED,
-              MessagingObjects.memberObject(leftMember),
-              now);
-          InboxItems.lost(db, streamLog, memberToRemoveId, channelId, null, now);
-          return streamLog.position();
-        });
+    return ChannelMembership.removeMember(
+        db, streamLog, access, personId, channelId, memberToRemoveId);
   }
 
   /**
-   * Reads everything in the channel that {@code personId} sees up to the stream position {@code
-   * upTo}, what they had seen when they read it, and nothing after it: a read sent late, or after
-   * one that named a later position, reads no more than they saw. The mark only rises, so a read at
-   * or below it writes nothing and answers the channel as it is; so does a read of a channel that
-   * holds nothing unread, where every message told by {@code upTo} is read already.
+   * Reads everything in the channel that {@code personId} sees up to {@code upTo} (or the current
+   * stream position when {@code upTo} is null), what they had seen when they read it, and nothing
+   * after it. The mark only rises, so a read at or below it (or of an already-read channel) writes
+   * nothing and answers the channel as it is.
    */
-  public Positioned<ChannelRead> readChannel(String personId, String channelId, long upTo) {
+  public Positioned<ChannelRead> readChannel(String personId, String channelId, Long upTo) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
-    MessagingLimits.requirePositiveSeq(upTo, "up_to");
+    if (upTo != null) {
+      MessagingLimits.requirePositiveSeq(upTo, "up_to");
+    }
     return db.transaction(
         () -> {
           var channelAccess = access.requireChannelMember(personId, channelId);
           var position = streamLog.position();
-          if (upTo > position) {
+          if (upTo != null && upTo > position) {
             throw new IllegalArgumentException(
                 "up_to must be at most " + position + ", where the stream stands.");
           }
+          var target = upTo != null ? upTo : position;
           var held = channelAccess.readThrough();
-          var unread = access.channelUnread(channelId, personId);
-          if (upTo <= held || !unread) {
-            return new Positioned<>(
-                new ChannelRead(
-                    new Channel(
-                        channelId,
-                        channelAccess.channelName(),
-                        channelAccess.agentsPaused(),
-                        unread,
-                        channelAccess.defaultAgent()),
-                    Math.max(held, upTo)),
-                position);
+          var before = ChannelNeedsYou.channelFor(db, channelId, personId);
+          if (target <= held || !before.unread()) {
+            return new Positioned<>(new ChannelRead(before, Math.max(held, target)), position);
           }
-          db.execute(UPDATE_READ_THROUGH_SQL, channelId, personId, upTo);
-          var read =
-              new ChannelRead(
-                  new Channel(
-                      channelId,
-                      channelAccess.channelName(),
-                      channelAccess.agentsPaused(),
-                      access.channelUnread(channelId, personId),
-                      channelAccess.defaultAgent()),
-                  upTo);
+          db.execute(UPDATE_READ_THROUGH_SQL, channelId, personId, target);
+          var read = new ChannelRead(ChannelNeedsYou.channelFor(db, channelId, personId), target);
           var now = DateTimeUtils.now();
           streamLog.append(
               StreamLog.Audience.person(channelId, null, personId),
               StreamLog.EventType.CHANNEL_CHANGED,
               MessagingObjects.channelReadObject(read.channel(), read.upTo()),
               now);
-          InboxItems.channelRead(db, streamLog, personId, channelId, upTo, now);
+          InboxItems.channelRead(db, streamLog, personId, channelId, target, now);
           return new Positioned<>(read, streamLog.position());
         });
   }
@@ -659,67 +527,7 @@ public final class ChannelStore {
    * append a channel, whatever the channels hold.
    */
   static void announceLeavingEveryChannel(Sqlite db, String personId) {
-    var log = new StreamLog(db, db.streamListener());
-    var now = DateTimeUtils.now();
-    db.query(
-            ACTIVE_MEMBERSHIPS_SQL,
-            row ->
-                new Member(
-                    row.text(0),
-                    MemberKind.of(row.text(1)).orElseThrow(),
-                    personId,
-                    row.text(2),
-                    row.text(3),
-                    true),
-            personId)
-        .forEach(
-            member ->
-                log.append(
-                    StreamLog.Audience.channel(member.channelId()),
-                    StreamLog.EventType.MEMBER_CHANGED,
-                    MessagingObjects.memberObject(member),
-                    now));
-  }
-
-  private Optional<ExistingMember> memberRow(String channelId, String memberId) {
-    return db.queryOne(
-        "SELECT m.kind, m.name, f.handle, m.read_through, m.left_at FROM channel_members m"
-            + " LEFT JOIN fdes f ON f.id = m.member_id"
-            + " WHERE m.channel_id = ?1 AND m.member_id = ?2",
-        row ->
-            new ExistingMember(
-                MemberKind.of(row.text(0)).orElseThrow(),
-                row.text(1),
-                row.text(2),
-                row.integer(3),
-                !row.isNull(4)),
-        channelId,
-        memberId);
-  }
-
-  private long activeMembers(String channelId) {
-    return db.queryOne(
-            "SELECT COUNT(*) FROM channel_members WHERE channel_id = ?1 AND left_at IS NULL",
-            row -> row.integer(0),
-            channelId)
-        .orElseThrow();
-  }
-
-  /**
-   * Makes {@code personId} a member whose mark is {@code mark}, the position at which they joined:
-   * what the channel already holds is read for them.
-   */
-  private void join(String channelId, String personId, String name, Instant now, long mark) {
-    db.execute(
-        "INSERT INTO channel_members"
-            + " (channel_id, member_id, kind, name, joined_at, read_through, unread_above)"
-            + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-        channelId,
-        personId,
-        MemberKind.PERSON.wire(),
-        name,
-        now,
-        mark);
+    ChannelMembership.announceLeavingEveryChannel(db, personId);
   }
 
   private Person requireActivePerson(String personId, String role) {
@@ -733,6 +541,6 @@ public final class ChannelStore {
 
   /** What a person is called: their display name, or their handle when they have none. */
   static String nameOf(String displayName, String handle) {
-    return Strings.isNotBlank(displayName) ? displayName : handle;
+    return displayName != null && !displayName.isBlank() ? displayName : handle;
   }
 }

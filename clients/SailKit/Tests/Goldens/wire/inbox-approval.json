@@ -5,6 +5,7 @@
   },
   "response": {
     "body": {
+      "inbox_needs_you": 1,
       "inbox_open": 1,
       "items": [
         {
@@ -27,7 +28,7 @@
       "schema_version": 1
     },
     "headers": {
-      "seq": "23"
+      "seq": "24"
     },
     "status": 200
   }

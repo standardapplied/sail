@@ -31,6 +31,7 @@ final class MessagingRoutes {
       Optional<TerminalTickets> terminal) {
     var server = new ServerEndpoints(stores.db(), stores.streamLog(), stores.clock());
     var company = new CompanyEndpoints(stores.fdes(), stores.channels(), stores.streamLog());
+    var menu = new ChannelMenuEndpoints(stores.channels(), stores.threads(), turns);
     var computer = new ComputerEndpoints(stores, turns, terminal);
     var task = new TaskEndpoints(stores.tasks(), stores.board());
     var inbox = new InboxEndpoints(stores.inbox());
@@ -52,11 +53,24 @@ final class MessagingRoutes {
         route(GET, "/v1/terminals", membership, computer::terminals),
         route(POST, "/v1/channels", writes, endpoints::createChannel),
         route(POST, CHANNEL + ":read", membership, endpoints::readChannel),
+        route(
+            POST,
+            CHANNEL + ":archive",
+            Gate.PEOPLE,
+            afterMemberChange(menu::archiveChannel, environments)),
+        route(
+            POST, CHANNEL + ":leave", writes, afterMemberChange(menu::leaveChannel, environments)),
         route(PATCH, CHANNEL, writes, endpoints::updateChannel),
+        route(PUT, CHANNEL + "/notifications", writes, menu::setChannelNotifications),
+        route(PUT, CHANNEL + "/pin", writes, menu::setChannelPin),
         route(GET, CHANNEL + "/members", membership, endpoints::members),
         route(GET, CHANNEL + "/candidates", writes, endpoints::candidates),
         route(POST, CHANNEL + "/members", writes, endpoints::addMember),
-        route(DELETE, CHANNEL + "/members/{id}", writes, removingMember(endpoints, environments)),
+        route(
+            DELETE,
+            CHANNEL + "/members/{id}",
+            writes,
+            afterMemberChange(endpoints::removeMember, environments)),
         route(GET, CHANNEL + "/threads", membership, endpoints::threads),
         route(POST, CHANNEL + "/threads", writes, endpoints::createThread),
         route(GET, CHANNEL + "/board", membership, task::board),
@@ -79,6 +93,8 @@ final class MessagingRoutes {
         route(POST, THREAD + "/task:renew", writes, task::renew),
         route(POST, THREAD + "/task:release", writes, task::release),
         route(POST, THREAD + ":read", membership, endpoints::readThread),
+        route(POST, THREAD + ":done", writes, menu::doneThread),
+        route(POST, THREAD + ":reopen", writes, menu::reopenThread),
         route(POST, THREAD + ":interrupt", writes, endpoints::interrupt),
         route(GET, THREAD, membership, endpoints::thread),
         route(GET, THREAD + "/messages", membership, endpoints::messages),
@@ -104,12 +120,12 @@ final class MessagingRoutes {
         route(POST, INBOX + "/{item}:reopen", writes, inbox::reopen));
   }
 
-  private static MessagingEndpoints.Endpoint removingMember(
-      MessagingEndpoints endpoints, Environments environments) {
+  private static MessagingEndpoints.Endpoint afterMemberChange(
+      MessagingEndpoints.Endpoint delegate, Environments environments) {
     return (personId, exchange, params) -> {
-      var removed = endpoints.removeMember(personId, exchange, params);
+      var answer = delegate.run(personId, exchange, params);
       environments.membersChanged();
-      return removed;
+      return answer;
     };
   }
 

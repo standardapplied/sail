@@ -105,6 +105,9 @@ class TasksCompanyFoundationsTest {
                 fixture.send("GET", "/v1/channels/" + ch1 + "/board", ada.token(), null).body());
         assertFalse(boardBody.containsKey("people"));
 
+        // Consume the personal channel.changed emitted when t2 set needs = ada.
+        assertEquals("channel.changed", stream.nextFrame(WAIT).json().get("type"));
+
         // Verify agent claim lapse emits task.changed with people.
         fixture.stores().tasks().claim(ada.id(), t2, "agent-claim", false, TaskStore.Claimer.AGENT);
         assertEquals("task.changed", stream.nextFrame(WAIT).json().get("type"));
@@ -113,6 +116,7 @@ class TasksCompanyFoundationsTest {
             "PUT", "/v1/threads/" + t2 + "/task", carol.token(), Map.of("needs", "nobody"));
         assertEquals("task.changed", stream.nextFrame(WAIT).json().get("type"));
         assertEquals("inbox.removed", stream.nextFrame(WAIT).json().get("type"));
+        assertEquals("channel.changed", stream.nextFrame(WAIT).json().get("type"));
         clock.advance(MessagingLimits.TASK_CLAIM_LAPSE);
         assertEquals(1, fixture.stores().tasks().lapse());
         assertEquals("message.added", stream.nextFrame(WAIT).json().get("type"));

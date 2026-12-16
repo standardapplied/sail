@@ -429,9 +429,10 @@ class MessagingRouterTest {
     assert422(
         "Unknown field 'extra'.",
         fixture.send("POST", "/v1/channels/" + chId + ":read", ada.token(), Map.of("extra", 1)));
-    assert422(
-        "up_to must be an integer.",
-        fixture.send("POST", "/v1/channels/" + chId + ":read", ada.token(), null));
+    assertEquals(
+        200,
+        fixture.send("POST", "/v1/channels/" + chId + ":read", ada.token(), null).statusCode(),
+        "empty body marks all threads in the channel read up to the current cursor");
     assert422(
         "up_to must be an integer.",
         fixture.send("POST", "/v1/channels/" + chId + ":read", ada.token(), Map.of("up_to", "9")));
@@ -967,8 +968,38 @@ class MessagingRouterTest {
         thread + "/participants/" + bob.id(),
         ada,
         null);
+    positioned(asked, "POST", inThread + ":done", thread + ":done", ada, null);
+    positioned(asked, "POST", inThread + ":reopen", thread + ":reopen", ada, null);
     positioned(asked, "DELETE", inChannel + "/members/{id}", members + "/" + bob.id(), ada, null);
     positioned(asked, "PATCH", inChannel, channel, ada, Map.of("default_agent", "claude-code"));
+    positioned(
+        asked,
+        "PUT",
+        inChannel + "/notifications",
+        channel + "/notifications",
+        ada,
+        Map.of("level", "needs_you"));
+    positioned(asked, "PUT", inChannel + "/pin", channel + "/pin", ada, Map.of("pinned", true));
+    var throwawayChannel =
+        "/v1/channels/"
+            + YamlUtil.parseMap(
+                    fixture
+                        .send(
+                            "POST",
+                            "/v1/channels",
+                            ada.token(),
+                            Map.of("client_id", "ch-menu-seq", "name", "menu-seq"))
+                        .body())
+                .get("id");
+    fixture.send("POST", throwawayChannel + "/members", ada.token(), Map.of("id", bob.id()));
+    var left = fixture.send("POST", throwawayChannel + ":leave", bob.token(), null);
+    assertEquals(204, left.statusCode());
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(left));
+    asked.add("POST " + inChannel + ":leave");
+    var archived = fixture.send("POST", throwawayChannel + ":archive", admin.token(), null);
+    assertEquals(204, archived.statusCode());
+    assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(archived));
+    asked.add("POST " + inChannel + ":archive");
     var renamed = fixture.send("PATCH", "/v1/server", admin.token(), Map.of("name", "Acme"));
     assertEquals(200, renamed.statusCode());
     assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(renamed));

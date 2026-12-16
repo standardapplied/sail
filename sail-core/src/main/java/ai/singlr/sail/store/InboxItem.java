@@ -108,6 +108,14 @@ public record InboxItem(
       return this == ASK || this == APPROVAL;
     }
 
+    /**
+     * Whether an open item of this kind needs the person directly (everything except a task review,
+     * which sits under "For review").
+     */
+    public boolean needsYou() {
+      return this != REVIEW;
+    }
+
     public static Optional<Kind> of(String wire) {
       return Arrays.stream(values()).filter(value -> value.wire.equals(wire)).findFirst();
     }

@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {
+      "pinned": true
+    },
+    "method": "PUT",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000059/pin"
+  },
+  "response": {
+    "body": {
+      "agents_paused": false,
+      "id": "00000000-0000-7000-8000-000000000059",
+      "name": "platform",
+      "needs_you": false,
+      "notifications": "needs_you",
+      "pinned": true,
+      "schema_version": 1,
+      "unread": false
+    },
+    "headers": {
+      "seq": "10"
+    },
+    "status": 200
+  }
+}

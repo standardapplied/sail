@@ -10,9 +10,13 @@
           "agents_paused": false,
           "id": "00000000-0000-7000-8000-000000000001",
           "name": "app",
+          "needs_you": false,
+          "notifications": "all",
+          "pinned": false,
           "unread": true
         }
       ],
+      "inbox_needs_you": 0,
       "inbox_open": 0,
       "person": {
         "id": "fde_00000000000000000000000000000002",

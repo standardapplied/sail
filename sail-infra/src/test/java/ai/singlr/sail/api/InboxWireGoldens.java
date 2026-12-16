@@ -75,6 +75,7 @@ final class InboxWireGoldens {
             "PUT", "/v1/threads/" + copy + "/task", ada.token(), Map.of("needs", bob.id()));
         assertEquals("task.changed", bobs.nextFrame(WAIT).json().get("type"));
         recorder.recordFrame("stream-inbox-added-waits", next(bobs, "inbox.added"));
+        next(bobs, "channel.changed");
 
         var firstPage =
             YamlUtil.parseMap(fixture.send("GET", "/v1/inbox?limit=1", bob.token(), null).body());

@@ -72,15 +72,26 @@ class MessagingCeilingsTest {
   static final long TURN_STEPS_OF_STATEMENTS = 5L;
 
   /**
-   * An ask opening, answered and withdrawn while its turn goes on each end with the thread's {@code
-   * thread.changed}: the thread read as it now stands and its event, two statements.
+   * What flipping a person's {@code channel.needs_you} costs: snapshot before, load channel after,
+   * and append personal {@code channel.changed}.
    */
-  static final long ASK_ASKED_STATEMENTS = 12L + INBOX_TOLD_STATEMENTS;
+  static final long CHANNEL_NEEDS_YOU_FLIP_STATEMENTS = 3L;
 
-  static final long ASK_WITHDRAWN_STATEMENTS = 8L + INBOX_TOLD_STATEMENTS;
-  static final long ASK_WITHDRAW_OPEN_STATEMENTS = 6L + INBOX_TOLD_STATEMENTS;
+  /**
+   * An ask opening, answered and withdrawn while its turn goes on each end with the thread's {@code
+   * thread.changed} (plus maintaining {@code threads.open_ask_to} and emitting personal {@code
+   * channel.changed} when {@code channel.needs_you} flips).
+   */
+  static final long ASK_ASKED_STATEMENTS =
+      13L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
+
+  static final long ASK_WITHDRAWN_STATEMENTS =
+      10L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
+  static final long ASK_WITHDRAW_OPEN_STATEMENTS =
+      8L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
   static final long ASK_READ_STATEMENTS = 4L;
-  static final long ASK_ANSWERED_STATEMENTS = 21L + INBOX_TOLD_STATEMENTS;
+  static final long ASK_ANSWERED_STATEMENTS =
+      23L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
   static final long TASK_PUT_ON_BOARD_STATEMENTS = 7L;
   static final long TASK_CHANGE_STATEMENTS = 8L;
   static final long TASK_CLAIM_STATEMENTS = 7L;
@@ -1242,9 +1253,9 @@ class MessagingCeilingsTest {
     var beforeChange = db.statements();
     tasks.put(ada, t1.id(), new TaskStore.Change(null, null, bob, null, null, null));
     assertEquals(
-        TASK_CHANGE_STATEMENTS + INBOX_TOLD_STATEMENTS + 1L,
+        TASK_CHANGE_STATEMENTS + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS + 1L,
         db.statements() - beforeChange,
-        "a task that comes to wait on someone is in their inbox");
+        "a task that comes to wait on someone is in their inbox and flips channel.needs_you");
     tasks.put(
         ada,
         t1.id(),
@@ -1278,14 +1289,14 @@ class MessagingCeilingsTest {
     var beforeChangeOfAWaiter = db.statements();
     tasks.put(ada, t1.id(), new TaskStore.Change(null, null, bob, null, null, null));
     assertEquals(
-        TASK_CHANGE_STATEMENTS + INBOX_TOLD_STATEMENTS + 1L,
+        TASK_CHANGE_STATEMENTS + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS + 1L,
         db.statements() - beforeChangeOfAWaiter,
         "a change that leaves what the task waits for alone rewrites none of it");
 
     var beforeRemove = db.statements();
     tasks.remove(ada, t1.id());
     assertEquals(
-        TASK_REMOVE_STATEMENTS + INBOX_TOLD_STATEMENTS,
+        TASK_REMOVE_STATEMENTS + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS,
         db.statements() - beforeRemove,
         "a task taken off the board is in the inbox of nobody it waited on");
 

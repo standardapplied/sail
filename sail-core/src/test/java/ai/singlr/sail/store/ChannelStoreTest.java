@@ -140,7 +140,21 @@ class ChannelStoreTest {
             "channel_id",
             created.id(),
             "object",
-            Map.of("id", created.id(), "name", "app", "agents_paused", false, "unread", false)),
+            Map.of(
+                "id",
+                created.id(),
+                "name",
+                "app",
+                "agents_paused",
+                false,
+                "unread",
+                false,
+                "needs_you",
+                false,
+                "notifications",
+                "all",
+                "pinned",
+                false)),
         YamlUtil.parseMap((String) events.getFirst().get("payload")));
   }
 
@@ -283,7 +297,21 @@ class ChannelStoreTest {
             "channel_id",
             channel.id(),
             "object",
-            Map.of("id", channel.id(), "name", "app", "agents_paused", false, "unread", false)),
+            Map.of(
+                "id",
+                channel.id(),
+                "name",
+                "app",
+                "agents_paused",
+                false,
+                "unread",
+                false,
+                "needs_you",
+                false,
+                "notifications",
+                "all",
+                "pinned",
+                false)),
         YamlUtil.parseMap((String) channelAdded.get("payload")));
 
     channels.removeMember(bob, channel.id(), bob);
@@ -307,7 +335,21 @@ class ChannelStoreTest {
             "channel_id",
             channel.id(),
             "object",
-            Map.of("id", channel.id(), "name", "app", "agents_paused", false, "unread", false)),
+            Map.of(
+                "id",
+                channel.id(),
+                "name",
+                "app",
+                "agents_paused",
+                false,
+                "unread",
+                false,
+                "needs_you",
+                false,
+                "notifications",
+                "all",
+                "pinned",
+                false)),
         YamlUtil.parseMap((String) afterReAdd.get(afterReAdd.size() - 2).get("payload")));
   }
 
@@ -504,6 +546,12 @@ class ChannelStoreTest {
                 "agents_paused",
                 false,
                 "unread",
+                false,
+                "needs_you",
+                false,
+                "notifications",
+                "all",
+                "pinned",
                 false,
                 "read_up_to",
                 (int) marked.value().upTo())),

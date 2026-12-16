@@ -1,0 +1,24 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000059:read"
+  },
+  "response": {
+    "body": {
+      "agents_paused": false,
+      "id": "00000000-0000-7000-8000-000000000059",
+      "name": "platform",
+      "needs_you": false,
+      "notifications": "all",
+      "pinned": false,
+      "read_up_to": 7,
+      "schema_version": 1,
+      "unread": false
+    },
+    "headers": {
+      "seq": "8"
+    },
+    "status": 200
+  }
+}

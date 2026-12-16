@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {
+      "name": "platform"
+    },
+    "method": "PATCH",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000059"
+  },
+  "response": {
+    "body": {
+      "agents_paused": false,
+      "id": "00000000-0000-7000-8000-000000000059",
+      "name": "platform",
+      "needs_you": false,
+      "notifications": "all",
+      "pinned": false,
+      "schema_version": 1,
+      "unread": false
+    },
+    "headers": {
+      "seq": "7"
+    },
+    "status": 200
+  }
+}

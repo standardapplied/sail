@@ -7,16 +7,19 @@ public struct Me: Codable, Equatable, Sendable {
     public let server: Server
     public let channels: [Channel]
     public let inboxOpen: Int
+    public let inboxNeedsYou: Int?
     public let tasksOpen: Int?
     public let running: Int?
 
     public init(
-        person: Person, server: Server, channels: [Channel], inboxOpen: Int, tasksOpen: Int? = nil, running: Int? = nil
+        person: Person, server: Server, channels: [Channel], inboxOpen: Int, tasksOpen: Int? = nil, running: Int? = nil,
+        inboxNeedsYou: Int? = nil
     ) {
         self.person = person
         self.server = server
         self.channels = channels
         self.inboxOpen = inboxOpen
+        self.inboxNeedsYou = inboxNeedsYou
         self.tasksOpen = tasksOpen
         self.running = running
     }
@@ -60,6 +63,7 @@ public struct Me: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case person, server, channels, running
         case inboxOpen = "inbox_open"
+        case inboxNeedsYou = "inbox_needs_you"
         case tasksOpen = "tasks_open"
     }
 }
@@ -67,6 +71,12 @@ public struct Me: Codable, Equatable, Sendable {
 /// A channel as the caller sees it: `unread` is theirs alone, true when any thread of it is. An
 /// object an event sent to everyone carries has none, so it is nil there and only there.
 public struct Channel: Codable, Equatable, Sendable, Identifiable {
+    public enum Notifications: String, CaseIterable, Sendable {
+        case all
+        case needsYou = "needs_you"
+        case none
+    }
+
     public let id: String
     public let name: String
     public let agentsPaused: Bool
@@ -74,9 +84,13 @@ public struct Channel: Codable, Equatable, Sendable, Identifiable {
     public let unread: Bool?
     /// The cursor the caller's own read mark of the channel stands at, in what is told to them alone and absent from what goes to everyone.
     public let readUpTo: Int?
+    public let needsYou: Bool?
+    public let notifications: Open<Notifications>?
+    public let pinned: Bool?
 
     public init(
-        id: String, name: String, agentsPaused: Bool, defaultAgent: String? = nil, unread: Bool?, readUpTo: Int? = nil
+        id: String, name: String, agentsPaused: Bool, defaultAgent: String? = nil, unread: Bool?, readUpTo: Int? = nil,
+        needsYou: Bool? = nil, notifications: Open<Notifications>? = nil, pinned: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -84,13 +98,17 @@ public struct Channel: Codable, Equatable, Sendable, Identifiable {
         self.defaultAgent = defaultAgent
         self.unread = unread
         self.readUpTo = readUpTo
+        self.needsYou = needsYou
+        self.notifications = notifications
+        self.pinned = pinned
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, unread
+        case id, name, unread, notifications, pinned
         case agentsPaused = "agents_paused"
         case defaultAgent = "default_agent"
         case readUpTo = "read_up_to"
+        case needsYou = "needs_you"
     }
 }
 

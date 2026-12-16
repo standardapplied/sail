@@ -35,16 +35,23 @@ public final class InboxStore {
     DONE
   }
 
-  /** A page of the inbox and how many of the person's items are open, read in one snapshot. */
-  public record InboxPage(List<InboxItem> items, Optional<String> nextToken, long open) {
+  /**
+   * A page of the inbox and how many of the person's items are open and need them, read in one
+   * snapshot.
+   */
+  public record InboxPage(
+      List<InboxItem> items, Optional<String> nextToken, long open, long needsYou) {
 
     public InboxPage {
       items = List.copyOf(items);
     }
   }
 
-  /** An item as it is after a change, and how many of its person's items are then open. */
-  public record Counted(InboxItem item, long open) {}
+  /**
+   * An item as it is after a change, and how many of its person's items are then open and need
+   * them.
+   */
+  public record Counted(InboxItem item, long open, long needsYou) {}
 
   /** Why {@link #done} refuses an agent's ask. */
   static final String ANSWERED_IN_THREAD = "Answer this in the thread, or snooze it.";
@@ -205,8 +212,9 @@ public final class InboxStore {
           var page = hasMore ? rows.subList(0, pageLimit) : rows;
           var next =
               hasMore ? Optional.of(tokenAfter(filter, page.getLast())) : Optional.<String>empty();
+          var counts = InboxItems.counts(db, personId);
           return new Positioned<>(
-              new InboxPage(page, next, InboxItems.openCount(db, personId)), position);
+              new InboxPage(page, next, counts.open(), counts.needsYou()), position);
         });
   }
 
@@ -229,8 +237,9 @@ public final class InboxStore {
             throw MessagingNotFoundException.inboxItem();
           }
           if (until.equals(item.snoozed())) {
+            var counts = InboxItems.counts(db, personId);
             return new Positioned<>(
-                new Counted(item, InboxItems.openCount(db, personId)), streamLog.position());
+                new Counted(item, counts.open(), counts.needsYou()), streamLog.position());
           }
           db.execute(
               SNOOZE_SQL,
@@ -244,7 +253,10 @@ public final class InboxStore {
                   streamLog,
                   List.of(InboxItems.Told.changed(personId, snoozed, item.open())),
                   now());
-          return new Positioned<>(new Counted(snoozed, counts.get(personId)), streamLog.position());
+          var personCounts = counts.get(personId);
+          return new Positioned<>(
+              new Counted(snoozed, personCounts.open(), personCounts.needsYou()),
+              streamLog.position());
         });
   }
 
@@ -262,8 +274,9 @@ public final class InboxStore {
           var now = now();
           var item = requireItem(personId, itemId, now);
           if (item.done()) {
+            var counts = InboxItems.counts(db, personId);
             return new Positioned<>(
-                new Counted(item, InboxItems.openCount(db, personId)), streamLog.position());
+                new Counted(item, counts.open(), counts.needsYou()), streamLog.position());
           }
           if (item.kind().asks()) {
             throw new MessagingConflictException(ANSWERED_IN_THREAD);
@@ -278,8 +291,10 @@ public final class InboxStore {
                   streamLog,
                   List.of(InboxItems.Told.changed(personId, doneItem, item.open())),
                   now);
+          var personCounts = counts.get(personId);
           return new Positioned<>(
-              new Counted(doneItem, counts.get(personId)), streamLog.position());
+              new Counted(doneItem, personCounts.open(), personCounts.needsYou()),
+              streamLog.position());
         });
   }
 
@@ -296,8 +311,9 @@ public final class InboxStore {
           var now = now();
           var item = requireItem(personId, itemId, now);
           if (item.open()) {
+            var counts = InboxItems.counts(db, personId);
             return new Positioned<>(
-                new Counted(item, InboxItems.openCount(db, personId)), streamLog.position());
+                new Counted(item, counts.open(), counts.needsYou()), streamLog.position());
           }
           if (item.done()) {
             verifyCauseAlive(personId, item);
@@ -307,8 +323,10 @@ public final class InboxStore {
           var counts =
               InboxItems.tell(
                   db, streamLog, List.of(InboxItems.Told.changed(personId, reopened, false)), now);
+          var personCounts = counts.get(personId);
           return new Positioned<>(
-              new Counted(reopened, counts.get(personId)), streamLog.position());
+              new Counted(reopened, personCounts.open(), personCounts.needsYou()),
+              streamLog.position());
         });
   }
 

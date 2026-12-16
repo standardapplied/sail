@@ -1078,6 +1078,7 @@ class TurnStoreTest {
         List.of(
             StreamLog.EventType.MESSAGE_CHANGED,
             StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.CHANNEL_CHANGED,
             StreamLog.EventType.THREAD_CHANGED),
         published.stream().map(StreamLog.Event::type).toList());
     assertEquals(
@@ -1108,6 +1109,7 @@ class TurnStoreTest {
         List.of(
             StreamLog.EventType.MESSAGE_CHANGED,
             StreamLog.EventType.INBOX_REMOVED,
+            StreamLog.EventType.CHANNEL_CHANGED,
             StreamLog.EventType.THREAD_CHANGED),
         published.stream().map(StreamLog.Event::type).toList());
     assertEquals(

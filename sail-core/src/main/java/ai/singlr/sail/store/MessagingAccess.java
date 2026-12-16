@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.store;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -24,7 +25,9 @@ public final class MessagingAccess {
       long readThrough,
       String createdBy,
       String defaultAgent,
-      boolean agentsPaused) {}
+      boolean agentsPaused,
+      ChannelStore.Notifications notifications,
+      boolean pinned) {}
 
   /**
    * What a post needs of the thread it is made in. {@code unread} is whether the caller has yet to
@@ -184,6 +187,8 @@ public final class MessagingAccess {
           ON k.thread_id = t.id
         LEFT JOIN thread_computers h
           ON h.thread_id = t.id
+        LEFT JOIN thread_reads r
+          ON r.thread_id = t.id AND r.person_id = ?2
         """
             + TemplateCurrent.OF_A_COMPUTER,
         "",
@@ -237,6 +242,8 @@ public final class MessagingAccess {
               ON k.thread_id = t.id
             LEFT JOIN thread_computers h
               ON h.thread_id = t.id
+            LEFT JOIN thread_reads r
+              ON r.thread_id = t.id AND r.person_id = ?2
             """
             + TemplateCurrent.OF_A_COMPUTER,
         ", s.agents_paused",
@@ -263,6 +270,8 @@ public final class MessagingAccess {
           ON u.thread_id = t.id AND u.ended_at IS NULL
         LEFT JOIN thread_computers h
           ON h.thread_id = t.id
+        LEFT JOIN thread_reads r
+          ON r.thread_id = t.id AND r.person_id = ?2
         """
             + TemplateCurrent.OF_A_COMPUTER,
         ", s.task_blocked_by, s.task_board_order",
@@ -300,14 +309,14 @@ public final class MessagingAccess {
                s.computer_template_current,
                s.task_stage, s.task_stage_at, s.task_accountable, s.task_needs, s.task_claimant,
                s.task_claimed_at, s.task_limit_cents, s.task_limit_seconds, s.task_waits_for,
-               s.agents%s
+               s.agents, s.done%s
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
                      (SELECT group_concat(p.member_id)
                       FROM thread_participants p
                       WHERE p.thread_id = t.id) AS participants,
-                     %s AS own,
+                     COALESCE(r.seq, 0) AS own,
                      CASE WHEN t.visibility = 'channel' THEN m.read_through
                           ELSE COALESCE(
                               (SELECT CASE WHEN m.read_through >= p.since
@@ -332,14 +341,14 @@ public final class MessagingAccess {
                       WHERE w.thread_id = t.id) AS task_waits_for,
                      (SELECT group_concat(ta.agent || ':' || ta.joined_at)
                       FROM thread_agents ta
-                      WHERE ta.thread_id = t.id) AS agents%s
+                      WHERE ta.thread_id = t.id) AS agents,
+                     (r.done_at IS NOT NULL) AS done%s
               %s
               %s
               WHERE %s AND %s
               %s) s"""
         .formatted(
             extraOuter,
-            ownRead("?2"),
             OPEN_ASK_COLUMNS,
             TemplateCurrent.COLUMN,
             extraInner,
@@ -375,10 +384,11 @@ public final class MessagingAccess {
 
   static final String CHANNEL_ACCESS_SQL =
       """
-      SELECT c.id, c.name, m.read_through, c.created_by, c.default_agent, c.agents_paused
+      SELECT c.id, c.name, m.read_through, c.created_by, c.default_agent, c.agents_paused,
+             m.notifications, m.pinned
       FROM channel_members m
       JOIN channels c ON c.id = m.channel_id
-      WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL""";
+      WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL AND c.archived_at IS NULL""";
 
   /**
    * Whom a restricted thread {@code t} is told to, NULL for one its whole channel sees. A
@@ -460,7 +470,8 @@ public final class MessagingAccess {
               WHERE w.thread_id = t.id),
              (SELECT group_concat(ta.agent || ':' || ta.joined_at)
               FROM thread_agents ta
-              WHERE ta.thread_id = t.id)
+              WHERE ta.thread_id = t.id),
+             0 AS done
       FROM threads t
       LEFT JOIN thread_turns u
         ON u.thread_id = t.id AND u.ended_at IS NULL
@@ -493,7 +504,9 @@ public final class MessagingAccess {
                     row.integer(2),
                     row.text(3),
                     row.text(4),
-                    row.integer(5) != 0),
+                    row.integer(5) != 0,
+                    ChannelStore.Notifications.of(row.text(6)).orElseThrow(),
+                    row.integer(7) != 0),
             channelId,
             personId)
         .orElseThrow(MessagingNotFoundException::channel);
@@ -580,6 +593,17 @@ public final class MessagingAccess {
     return db.queryOne(ChannelStore.CHANNEL_UNREAD_SQL, row -> row.integer(0), channelId, personId)
             .orElse(0L)
         != 0;
+  }
+
+  boolean channelNeedsYou(String channelId, String personId) {
+    requireInScope();
+    return ChannelNeedsYou.of(db, channelId, personId);
+  }
+
+  void announceNeedsYouFlip(
+      StreamLog streamLog, String channelId, String personId, boolean was, Instant now) {
+    requireInScope();
+    ChannelNeedsYou.announceFlip(db, streamLog, channelId, personId, was, now);
   }
 
   ThreadStore.Thread requireThread(String personId, String threadId) {

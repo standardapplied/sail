@@ -207,6 +207,15 @@ class MigrateCommandTest {
     var path = Files.createDirectories(tempDir.resolve("before")).resolve("sail.db");
     try (var before = Sqlite.open(path)) {
       new SchemaManager(before).migrate();
+      before.execute("DROP INDEX idx_thread_tasks_needs");
+      before.execute("DROP INDEX idx_threads_open_ask");
+      before.execute("ALTER TABLE threads DROP COLUMN open_ask_to");
+      before.execute("ALTER TABLE thread_reads DROP COLUMN done_at");
+      before.execute("ALTER TABLE channel_members DROP COLUMN pinned_at");
+      before.execute("ALTER TABLE channel_members DROP COLUMN pinned");
+      before.execute("ALTER TABLE channel_members DROP COLUMN notifications");
+      before.execute("DROP INDEX idx_channels_active_name");
+      before.execute("ALTER TABLE channels DROP COLUMN archived_at");
       before.execute("DROP TABLE terminal_session_titles");
       before.execute("ALTER TABLE catalog DROP COLUMN logo_etag");
       before.execute("ALTER TABLE catalog DROP COLUMN logo");

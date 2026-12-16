@@ -53,7 +53,7 @@ extension SessionStore {
             }
             inbox.at = min(inbox.at ?? at, at)
             self.inbox = inbox
-            count(page.inboxOpen, at: at)
+            count(page.inboxOpen, needsYou: page.inboxNeedsYou, at: at)
         }
     }
 
@@ -80,7 +80,7 @@ extension SessionStore {
         for item in page.items where !answered(.item(item.id), after: at) { inbox.place(item) }
         inbox.at = at
         self.inbox = inbox
-        count(page.inboxOpen, at: at)
+        count(page.inboxOpen, needsYou: page.inboxNeedsYou, at: at)
     }
 
     /// An `inbox.added`, `inbox.changed` or `inbox.removed`, told to the person alone (WIRE.md section 4h): the count of open items it
@@ -90,13 +90,13 @@ extension SessionStore {
     func apply(inbox change: Change) throws(SailError) -> Changed {
         if change.type == "inbox.removed" {
             let gone = try change.object(InboxItem.Gone.self)
-            count(gone.inboxOpen, at: change.id)
+            count(gone.inboxOpen, needsYou: gone.inboxNeedsYou, at: change.id)
             guard var inbox else { return .inbox }
             if fresh(&inbox.at, change.id, .item(gone.id)) { inbox.remove(gone.id) }
             self.inbox = inbox
         } else {
             let told = try change.object(InboxItem.Counted.self)
-            count(told.inboxOpen, at: change.id)
+            count(told.inboxOpen, needsYou: told.inboxNeedsYou, at: change.id)
             guard var inbox else { return .inbox }
             if fresh(&inbox.at, change.id, .item(told.item.id)) { inbox.place(told.item) }
             self.inbox = inbox
@@ -125,9 +125,9 @@ extension SessionStore {
 
     /// The person's count of open items as an answer or an event at `at` tells it, unless one told later is held: each count is true at
     /// its own cursor, and a read of the person taken before it does not take it back.
-    func count(_ open: Int, at: Cursor) {
+    func count(_ open: Int, needsYou: Int? = nil, at: Cursor) {
         guard let me, inboxOpenAt.map({ at > $0 }) ?? true else { return }
         inboxOpenAt = at
-        self.me = me.counting(open)
+        self.me = me.counting(open, needsYou: needsYou)
     }
 }

@@ -167,6 +167,10 @@ public final class TaskStore {
           }
           TaskWaits.requireNoWaiters(db, threadId);
           var settledWaiters = TaskWaits.waiters(db, threadId);
+          var beforeNeedsYou =
+              thread.ask() == null && task.needs() != null
+                  ? ChannelNeedsYou.snapshot(db, thread.channelId(), List.of(task.needs()))
+                  : java.util.Map.<String, Boolean>of();
           db.execute("DELETE FROM thread_tasks WHERE thread_id = ?1", threadId);
           streamLog.append(
               audienceOf(thread),
@@ -178,6 +182,9 @@ public final class TaskStore {
                 .ifPresent(waiting -> appendChanged(waiting, waiting.task(), now));
           }
           InboxItems.task(db, streamLog, thread, task, null, personId, now);
+          if (!beforeNeedsYou.isEmpty()) {
+            ChannelNeedsYou.announceFlips(db, streamLog, thread.channelId(), beforeNeedsYou, now);
+          }
           var updated =
               active.lapsed() ? access.requireThread(personId, threadId) : thread.withTask(null);
           return new Positioned<>(updated, streamLog.position());
@@ -300,6 +307,10 @@ public final class TaskStore {
     }
     var waits = sortedWaits == null ? List.<String>of() : sortedWaits;
     TaskWaits.validateForThread(db, thread, waits, false);
+    var beforeNeedsYou =
+        thread.ask() == null && needs != null
+            ? ChannelNeedsYou.snapshot(db, thread.channelId(), List.of(needs))
+            : java.util.Map.<String, Boolean>of();
     var limit = change.limit();
     db.execute(
         INSERT_TASK_SQL,
@@ -314,6 +325,9 @@ public final class TaskStore {
     var created = new Task(Task.Stage.READY, now, accountable, needs, null, null, waits, limit);
     appendChanged(thread, created, now);
     InboxItems.task(db, streamLog, thread, null, created, personId, now);
+    if (!beforeNeedsYou.isEmpty()) {
+      ChannelNeedsYou.announceFlips(db, streamLog, thread.channelId(), beforeNeedsYou, now);
+    }
     return new Created<>(thread.withTask(created), true, streamLog.position());
   }
 
@@ -334,9 +348,18 @@ public final class TaskStore {
     var by = new TaskChange.Authority(asClaimant, personId.equals(task.accountable()));
     var next = rules.next(thread, task, change, sortedWaits, by, now);
     if (!next.equals(task)) {
+      var needsChanged = thread.ask() == null && !Objects.equals(task.needs(), next.needs());
+      var beforeNeedsYou =
+          needsChanged
+              ? ChannelNeedsYou.snapshot(
+                  db, thread.channelId(), java.util.Arrays.asList(task.needs(), next.needs()))
+              : java.util.Map.<String, Boolean>of();
       store(thread.id(), task, next, active.claim(), now);
       appendChanged(thread, next, now);
       InboxItems.task(db, streamLog, thread, task, next, personId, now);
+      if (!beforeNeedsYou.isEmpty()) {
+        ChannelNeedsYou.announceFlips(db, streamLog, thread.channelId(), beforeNeedsYou, now);
+      }
     }
     var result =
         active.lapsed() ? access.requireThread(personId, thread.id()) : thread.withTask(next);

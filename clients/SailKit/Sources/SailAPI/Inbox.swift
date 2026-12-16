@@ -37,21 +37,26 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
     public struct Counted: Codable, Equatable, Sendable {
         public let item: InboxItem
         public let inboxOpen: Int
+        public let inboxNeedsYou: Int?
 
-        public init(item: InboxItem, inboxOpen: Int) {
+        public init(item: InboxItem, inboxOpen: Int, inboxNeedsYou: Int? = nil) {
             self.item = item
             self.inboxOpen = inboxOpen
+            self.inboxNeedsYou = inboxNeedsYou
         }
 
         public init(from decoder: any Decoder) throws {
             item = try InboxItem(from: decoder)
-            inboxOpen = try decoder.container(keyedBy: OpenKey.self).decode(Int.self, forKey: .inboxOpen)
+            let container = try decoder.container(keyedBy: OpenKey.self)
+            inboxOpen = try container.decode(Int.self, forKey: .inboxOpen)
+            inboxNeedsYou = try container.decodeIfPresent(Int.self, forKey: .inboxNeedsYou)
         }
 
         public func encode(to encoder: any Encoder) throws {
             try item.encode(to: encoder)
             var container = encoder.container(keyedBy: OpenKey.self)
             try container.encode(inboxOpen, forKey: .inboxOpen)
+            try container.encodeIfPresent(inboxNeedsYou, forKey: .inboxNeedsYou)
         }
     }
 
@@ -59,15 +64,18 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
     public struct Gone: Codable, Equatable, Sendable {
         public let id: String
         public let inboxOpen: Int
+        public let inboxNeedsYou: Int?
 
-        public init(id: String, inboxOpen: Int) {
+        public init(id: String, inboxOpen: Int, inboxNeedsYou: Int? = nil) {
             self.id = id
             self.inboxOpen = inboxOpen
+            self.inboxNeedsYou = inboxNeedsYou
         }
 
         private enum CodingKeys: String, CodingKey {
             case id
             case inboxOpen = "inbox_open"
+            case inboxNeedsYou = "inbox_needs_you"
         }
     }
 
@@ -116,6 +124,7 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
 
     private enum OpenKey: String, CodingKey {
         case inboxOpen = "inbox_open"
+        case inboxNeedsYou = "inbox_needs_you"
     }
 }
 
@@ -133,16 +142,19 @@ public struct InboxPage: Codable, Equatable, Sendable {
     public let items: [InboxItem]
     public let next: String?
     public let inboxOpen: Int
+    public let inboxNeedsYou: Int?
 
-    public init(items: [InboxItem], next: String? = nil, inboxOpen: Int) {
+    public init(items: [InboxItem], next: String? = nil, inboxOpen: Int, inboxNeedsYou: Int? = nil) {
         self.items = items
         self.next = next
         self.inboxOpen = inboxOpen
+        self.inboxNeedsYou = inboxNeedsYou
     }
 
     private enum CodingKeys: String, CodingKey {
         case items, next
         case inboxOpen = "inbox_open"
+        case inboxNeedsYou = "inbox_needs_you"
     }
 }
 

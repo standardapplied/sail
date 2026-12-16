@@ -25,14 +25,15 @@ final class InboxViews {
     body.put("items", page.items().stream().map(MessagingObjects::inboxObject).toList());
     page.nextToken().ifPresent(next -> body.put("next", next));
     body.put("inbox_open", page.open());
+    body.put("inbox_needs_you", page.needsYou());
     return MessagingViews.positioned(body, positioned.seq());
   }
 
   static ApiResponse item(Positioned<InboxStore.Counted> positioned) {
     var counted = positioned.value();
     return MessagingViews.positioned(
-        MessagingObjects.withInboxOpen(
-            MessagingObjects.inboxObject(counted.item()), counted.open()),
+        MessagingObjects.withInboxCounts(
+            MessagingObjects.inboxObject(counted.item()), counted.open(), counted.needsYou()),
         positioned.seq());
   }
 }

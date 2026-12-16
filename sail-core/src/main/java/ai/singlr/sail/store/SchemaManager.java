@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1029;
+  public static final int CURRENT_VERSION = 1030;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1356,7 +1356,63 @@ public final class SchemaManager {
                   "CREATE INDEX idx_inbox_items_wake ON inbox_items(snoozed_until, id)"
                       + " WHERE snoozed_until IS NOT NULL",
                   "CREATE INDEX idx_inbox_items_reply ON inbox_items(thread_id)"
-                      + " WHERE snoozed_to_reply = 1")));
+                      + " WHERE snoozed_to_reply = 1")),
+          new Migration(
+              1030,
+              List.of(
+                  """
+                  CREATE TABLE channels_v1030 (
+                      id TEXT PRIMARY KEY,
+                      name TEXT NOT NULL,
+                      created_by TEXT NOT NULL,
+                      client_id TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      default_agent TEXT,
+                      agents_paused INTEGER NOT NULL DEFAULT 0 CHECK (agents_paused IN (0, 1)),
+                      archived_at INTEGER
+                  )""",
+                  """
+                  INSERT INTO channels_v1030
+                      (id, name, created_by, client_id, created_at, default_agent, agents_paused,
+                       archived_at)
+                  SELECT id, name, created_by, client_id, created_at, default_agent, agents_paused,
+                         NULL
+                  FROM channels""",
+                  "DROP TABLE channels",
+                  "ALTER TABLE channels_v1030 RENAME TO channels",
+                  "CREATE UNIQUE INDEX idx_channels_creator_client"
+                      + " ON channels(created_by, client_id)",
+                  "CREATE UNIQUE INDEX idx_channels_active_name"
+                      + " ON channels(name) WHERE archived_at IS NULL",
+                  "ALTER TABLE channel_members ADD COLUMN notifications TEXT NOT NULL DEFAULT 'all'"
+                      + " CHECK (notifications IN ('all', 'needs_you', 'none'))",
+                  "ALTER TABLE channel_members ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (pinned IN (0, 1))",
+                  "ALTER TABLE channel_members ADD COLUMN pinned_at INTEGER",
+                  "ALTER TABLE thread_reads ADD COLUMN done_at INTEGER",
+                  "ALTER TABLE threads ADD COLUMN open_ask_to TEXT",
+                  """
+                  UPDATE threads
+                  SET open_ask_to = (
+                      SELECT json_extract(o.detail, '$.ask.to')
+                      FROM thread_turns u
+                      JOIN messages o
+                        ON o.thread_id = u.thread_id AND o.seq > u.handed_to AND o.turn = u.turn
+                      WHERE u.thread_id = threads.id AND u.ended_at IS NULL AND %s
+                      ORDER BY o.seq ASC
+                      LIMIT 1
+                  )
+                  WHERE EXISTS (
+                      SELECT 1 FROM thread_turns u
+                      WHERE u.thread_id = threads.id AND u.ended_at IS NULL
+                  )"""
+                      .formatted(AskDetail.open("o")),
+                  "CREATE INDEX idx_threads_open_ask"
+                      + " ON threads(channel_id, open_ask_to, id)"
+                      + " WHERE open_ask_to IS NOT NULL",
+                  "CREATE INDEX idx_thread_tasks_needs"
+                      + " ON thread_tasks(channel_id, needs, thread_id)"
+                      + " WHERE needs IS NOT NULL")));
 
   private final Sqlite db;
 
@@ -1389,19 +1445,53 @@ public final class SchemaManager {
     if (db.path() != null && before >= FLOOR_VERSION && before < 1023) {
       LegacyArchive.archive(db);
     }
-    db.transaction(
-        () -> {
-          var current = currentVersion();
-          if (current == CURRENT_VERSION) return;
-          if (current == 0) {
+    if (before == 0) {
+      runWithForeignKeysOff(
+          () -> {
+            var current = currentVersion();
+            if (current == CURRENT_VERSION) return;
             if (holdsOtherTables()) throw unversioned();
             createBaseline();
-            return;
-          }
-          if (current < FLOOR_VERSION || current > CURRENT_VERSION) throw refused(current);
-          walkFrom(current);
-        });
+          });
+      return copy;
+    }
+    if (before > CURRENT_VERSION) {
+      throw refused(before);
+    }
+    if (before < 1030) {
+      db.transaction(
+          () -> {
+            var current = currentVersion();
+            if (current < FLOOR_VERSION || current > CURRENT_VERSION) throw refused(current);
+            walkUpTo(current, 1029);
+          });
+    }
+    if (currentVersion() < CURRENT_VERSION) {
+      runWithForeignKeysOff(
+          () -> {
+            var current = currentVersion();
+            if (current == CURRENT_VERSION) return;
+            walkFrom(current);
+          });
+    }
     return copy;
+  }
+
+  private void runWithForeignKeysOff(Runnable body) {
+    db.execute("PRAGMA foreign_keys = OFF");
+    try {
+      db.transaction(
+          () -> {
+            body.run();
+            var violations = db.query("PRAGMA foreign_key_check", row -> row.text(0));
+            if (!violations.isEmpty()) {
+              throw new IllegalStateException(
+                  "Foreign key check failed after schema migration: " + violations);
+            }
+          });
+    } finally {
+      db.execute("PRAGMA foreign_keys = ON");
+    }
   }
 
   /** Creates this release's schema in a fresh database and stamps it. */
@@ -1413,16 +1503,24 @@ public final class SchemaManager {
   }
 
   /**
-   * Runs each migration after {@code version}, in order, stamping each as it lands, so the database
-   * a release before made ends as a fresh one of this release is made.
+   * Runs each migration after {@code version} up to {@code maxVersion} inclusive, in order,
+   * stamping each as it lands.
    */
-  private void walkFrom(int version) {
+  private void walkUpTo(int version, int maxVersion) {
     for (var migration : MIGRATIONS) {
-      if (migration.version() > version) {
+      if (migration.version() > version && migration.version() <= maxVersion) {
         migration.statements().forEach(db::execute);
         stamp(migration.version());
       }
     }
+  }
+
+  /**
+   * Runs each migration after {@code version}, in order, stamping each as it lands, so the database
+   * a release before made ends as a fresh one of this release is made.
+   */
+  private void walkFrom(int version) {
+    walkUpTo(version, CURRENT_VERSION);
   }
 
   private boolean holdsOtherTables() {

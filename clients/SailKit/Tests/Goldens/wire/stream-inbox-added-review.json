@@ -5,6 +5,7 @@
       "at": "2026-11-11T09:00:00.656Z",
       "channel_id": "00000000-0000-7000-8000-000000000026",
       "id": "00000000-0000-7000-8000-000000000031",
+      "inbox_needs_you": 0,
       "inbox_open": 1,
       "kind": "review",
       "state": "open",
@@ -18,5 +19,5 @@
     "type": "inbox.added"
   },
   "event": "change",
-  "id": 23
+  "id": 24
 }
