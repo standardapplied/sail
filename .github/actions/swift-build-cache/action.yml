@@ -72,13 +72,13 @@ runs:
         PACKAGE: ${{ inputs.package }}
         SOURCES: ${{ inputs.sources }}
         EXTRA: ${{ inputs.extra }}
-        RUNNER_NAME: ${{ runner.os }}-${{ runner.arch }}
+        RUNNER_KIND: ${{ runner.os }}-${{ runner.arch }}
       run: |
         toolchain=$( { swift --version 2>&1; xcodebuild -version 2>&1 || true; } | cksum | cut -d' ' -f1)
         resolved=$(for dir in $SOURCES; do cat "$dir/Package.resolved" 2> /dev/null || true; done | cksum | cut -d' ' -f1)
         # shellcheck disable=SC2086
         sources=$(ci/swift-build-cache hash $SOURCES)
-        prefix="swift-build-$FAMILY-$RUNNER_NAME-$toolchain-$resolved-${EXTRA:+$EXTRA-}"
+        prefix="swift-build-$FAMILY-$RUNNER_KIND-$toolchain-$resolved-${EXTRA:+$EXTRA-}"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
         echo "key=$prefix$sources" >> "$GITHUB_OUTPUT"
         echo "Swift build cache of $PACKAGE: $prefix$sources"
