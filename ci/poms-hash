@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# One hash of every pom.xml of the tree, as the darwin sail's cache key (clients.yml, host-lookup)
+# takes it: the root pom's own version, wherever a pom writes it as a <version> line (the root's, each
+# module's parent, a module's dependency on a sibling), is replaced by a fixed word first. A version
+# bump therefore keeps the key and the binary built before it is found; a change of a dependency's or
+# a plugin's version, of a module or of any other line of a pom is another hash. What the binary says
+# of itself (`sail -V`) is the poms' version, so a restored binary says the version it was built at:
+# it serves the drive alone, and a release builds its own (release.yml) and checks its `-V` against
+# its tag before the app bundles it (clients.yml, the shipped job).
+
+version=$(sed -n 's|^[[:space:]]*<version>\(.*\)</version>[[:space:]]*$|\1|p' pom.xml | head -1)
+[[ -n $version ]] || { echo "ci/poms-hash: pom.xml names no version." >&2; exit 1; }
+escaped=$(printf '%s' "$version" | sed 's|[][\.*^$/|]|\\&|g')
+
+hash() {
+  if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi
+}
+
+git ls-files -z -- pom.xml '*/pom.xml' | sort -z | while IFS= read -r -d '' pom; do
+  printf '== %s\n' "$pom"
+  sed "s|<version>$escaped</version>|<version>@project@</version>|g" "$pom"
+done | hash | cut -d' ' -f1

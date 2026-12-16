@@ -56,8 +56,10 @@ jobs:
   #
   # `host-lookup`, on Linux, names the key, which is everything the binary is built from: the
   # runner that builds it and the build command (both named in that job alone), the GraalVM build,
-  # the poms, the Java modules' main sources and resources, and the app's Info.plist, whose minimum
-  # macOS the build is checked against. It asks whether the cache holds a binary under that key.
+  # the poms (with their own version aside: a version bump keeps the key, and the binary it finds
+  # prints the version it was built at, which only the drive and the nightly's app see; a release
+  # builds its own and checks its `-V` against the tag), the Java modules' main sources and
+  # resources, and the app's Info.plist, whose minimum macOS the build is checked against. It asks whether the cache holds a binary under that key.
   # `host-build` builds it on macOS, smoke-tests it and uploads it with its sha256, as before, only
   # when the cache holds none: the change touches one of those inputs, or main has not built them
   # yet. `host`, on Linux, ends with the artifact sail-darwin-arm64 in place either way: on a hit
@@ -107,12 +109,19 @@ jobs:
           echo "graalvm=$(java -version 2>&1 | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
           echo "command=$(sha256sum <<< "$DARWIN_SAIL_BUILD" | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
+      # The poms with the root's own version replaced (ci/poms-hash), so a version bump, which changes
+      # no line of the binary but the version it prints, finds the binary built before it. Any other
+      # change of a pom is another hash.
+      - name: Hash the poms, their own version aside
+        id: poms
+        run: echo "poms=$(ci/poms-hash)" >> "$GITHUB_OUTPUT"
+
       - name: Look for the binary built from the same inputs
         id: cached
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: sail-darwin-arm64
-          key: darwin-sail-${{ env.DARWIN_SAIL_RUNNER }}-${{ steps.inputs.outputs.graalvm }}-${{ steps.inputs.outputs.command }}-${{ hashFiles('**/pom.xml', 'sail-*/src/main/**', 'clients/SailApp/ci/Info.plist') }}
+          key: darwin-sail-${{ env.DARWIN_SAIL_RUNNER }}-${{ steps.inputs.outputs.graalvm }}-${{ steps.inputs.outputs.command }}-${{ steps.poms.outputs.poms }}-${{ hashFiles('sail-*/src/main/**', 'clients/SailApp/ci/Info.plist') }}
           lookup-only: true
 
       - name: Found or to build
