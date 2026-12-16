@@ -217,15 +217,15 @@ package enum ConfigureRows {
         }
     }
 
-    /// A person of the company: their name, their handle, and their role, Admin or Member.
+    /// A person of the company: their name, their handle, and their role as one capitalised word (``ConfigureWords/role(_:)``),
+    /// one the app does not know of too.
     package static func people(_ body: People) -> [PageRowFacts] {
         body.people.map { person in
             let role = switch person.role {
-            case .known(.admin): ConfigureWords.admin
-            case .known(.member): ConfigureWords.member
+            case let .known(role): role.rawValue
             case let .unknown(word): word
             }
-            return PageRowFacts(id: person.id, title: person.name, detail: person.handle, note: role)
+            return PageRowFacts(id: person.id, title: person.name, detail: person.handle, note: ConfigureWords.role(role))
         }
     }
 
@@ -254,7 +254,12 @@ extension ConfigureWords {
         "\(active) of \(most) computers running"
     }
 
-    static let admin = "Admin", member = "Member", people = "People", asksFirst = "Asks first"
+    static let people = "People", asksFirst = "Asks first"
+
+    /// A role as a person's row says it, whatever the server calls it: one word, capitalised ("admin", "VIEWER": Admin, Viewer).
+    static func role(_ word: String) -> String {
+        word.prefix(1).uppercased() + word.dropFirst().lowercased()
+    }
     static let noAgents = (title: "No agents yet", words: "The agents a channel's Environment offers show here, with the channels that offer them.")
     static let noPeople = (title: "No one here yet", words: "Everyone signed in to this company shows here.")
 

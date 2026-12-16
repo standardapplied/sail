@@ -8,15 +8,18 @@ public enum Kit {}
 
 extension Kit {
     /// An icon `side` points square in the foreground's ink: a line icon drawn as the design draws it, or an SF Symbol at the one
-    /// outline weight, mirrored right to left where it points along the line.
+    /// outline weight, mirrored right to left where it points along the line. `even`: a symbol drawn wider or taller than a
+    /// symbol's usual box at `side` is set smaller to fit it (``SymbolFit``), so a column of them stands even.
     public struct Icon: View {
         let icon: KitIcon
         let side: Double
+        let even: Bool
         @Environment(\.layoutDirection) private var direction
 
-        public init(_ icon: KitIcon, side: Double) {
+        public init(_ icon: KitIcon, side: Double, even: Bool = false) {
             self.icon = icon
             self.side = side
+            self.even = even
         }
 
         public var body: some View {
@@ -25,13 +28,34 @@ extension Kit {
                 LineIconView(line, side: side)
             case let .symbol(symbol):
                 Image(systemName: symbol.rawValue)
-                    .font(Font(NSFont.symbol(side) as CTFont))
+                    .font(Font(NSFont.symbol(even ? SymbolFit.size(symbol.rawValue, side: side) : side) as CTFont))
                     .symbolRenderingMode(.monochrome)
                     .frame(width: side, height: side)
                     .scaleEffect(x: symbol.mirrors && direction == .rightToLeft ? -1 : 1)
                     .accessibilityHidden(true)
             }
         }
+    }
+}
+
+/// The point size an SF Symbol is set at to stand in the box most symbols draw in at `side` (`side` and a quarter, AppKit's room
+/// round the glyph): `side`, less where the symbol drawn at `side` is wider or taller than that box, each measured once.
+@MainActor
+package enum SymbolFit {
+    /// The box most symbols draw in, for each point of their size.
+    package static let box = 1.25
+
+    private static var sizes: [String: Double] = [:]
+
+    package static func size(_ name: String, side: Double) -> Double {
+        let key = "\(name) \(side)"
+        if let size = sizes[key] { return size }
+        let drawn = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: side, weight: .regular))?.size ?? .zero
+        let widest = max(Double(drawn.width), Double(drawn.height))
+        let room = side * box, size = widest > room ? (side * room / widest * 2).rounded(.down) / 2 : side
+        sizes[key] = size
+        return size
     }
 }
 

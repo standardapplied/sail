@@ -52,9 +52,10 @@ public enum ConversationMeasure {
     /// chosen one's dot 4.5 pt inside it; a folded line's words start 14 pt in, after its 10 pt
     /// chevron and a cluster's gap.
     public static let cardHead = (top: 10.0, gap: 6.0), choice = (drop: 2.5, dot: 4.5, lead: 1.0), fold = (chevron: 10.0, indent: 14.0)
-    /// The composer, from the approved chat: 3 pt of room round its box, where its shadow starts; 14 pt under it over the pane's
-    /// foot; Send and Stop 6 pt apart, nearer than two controls stand.
-    public static let composer = (room: 3.0, foot: 14.0, buttonGap: 6.0)
+    /// The composer (DESIGN-SYSTEM.md section 5, Composer): 3 pt of room round its box, where its shadow starts; 14 pt under it
+    /// over the pane's foot; its words and its toolbar 12 pt inside its edge, 8 pt apart; its toolbar 28 tall; Send and Stop 6 pt
+    /// apart, nearer than two controls stand; it grows to 40% of its pane's height, then scrolls.
+    public static let composer = (room: 3.0, foot: 14.0, padding: Look.Space.m, barGap: Look.Space.s, bar: 28.0, buttonGap: 6.0, tallest: 0.4)
     /// An empty chat: the harness's chip 14 pt over the title, its letters 3 pt inside it.
     public static let harness = (gap: 14.0, pad: 3.0)
     /// The room round a code block's words.

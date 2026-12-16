@@ -25,6 +25,11 @@ public enum ThreadWords {
 
     /// What a thread's composer says before the person writes.
     public static let reply = "Reply", firstMessage = "Write the first message"
+
+    /// The composer's placeholder in a thread of the channel named `channel`: "Message # sail".
+    public static func message(_ channel: String) -> String {
+        "Message # " + channel
+    }
     /// Over the composer of a thread whose agent the person may not direct: why it offers no Queue and no Stop, and that the
     /// server hands the agent nothing they write.
     public static let commentsOnly = "Only this thread’s owner directs its agent. Your reply is a comment, and the agent does not see it."

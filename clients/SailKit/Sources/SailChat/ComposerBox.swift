@@ -7,9 +7,10 @@ public enum ComposerBox {
         !draft.allSatisfy(\.isWhitespace)
     }
 
-    /// Whether Send is the one primary: it has words to send and no card waits for the person, whose answer is then the action to
-    /// take.
-    public static func primary(sends: Bool, answering: Bool) -> Bool {
-        sends && !answering
+    /// Whether Send is drawn as the primary: always, its fill shown only while it has words to send and drawn as the disabled
+    /// primary's neutral well while not, unless a card waits for the person, whose answer is then the one primary and Send a
+    /// secondary.
+    public static func primary(answering: Bool) -> Bool {
+        !answering
     }
 }

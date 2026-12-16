@@ -8,8 +8,8 @@ import Testing
         #expect(ComposerBox.hasWords("go") && ComposerBox.hasWords(" go\n") && !ComposerBox.hasWords(" \n") && !ComposerBox.hasWords(""))
     }
 
-    /// Send is the one primary only with words to send and no card waiting.
+    /// Send is drawn as the primary (its fill only with words to send) unless a card waits, whose button is then the one primary.
     @Test func whatSendWeighs() {
-        #expect(ComposerBox.primary(sends: true, answering: false) && !ComposerBox.primary(sends: false, answering: false) && !ComposerBox.primary(sends: true, answering: true))
+        #expect(ComposerBox.primary(answering: false) && !ComposerBox.primary(answering: true))
     }
 }

@@ -188,7 +188,7 @@ extension Kit {
                 switch glyph {
                 case .none: Color.clear
                 case let .status(status, said): Kit.StatusGlyph(status, said: said)
-                case let .icon(icon): Kit.Icon(icon, side: ListRowMeasure.glyph).foregroundStyle(Color(paint.glyph))
+                case let .icon(icon): Kit.Icon(icon, side: ListRowMeasure.glyph, even: true).foregroundStyle(Color(paint.glyph))
                 }
             }
             .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)

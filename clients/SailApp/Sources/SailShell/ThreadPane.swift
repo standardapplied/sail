@@ -537,7 +537,8 @@ package final class ThreadPane: NSView {
         let line = composer.refused.flatMap(ChatWords.refusal).map { (words: $0, tone: Tint(look.error), tip: String?.none) }
             ?? (composer.commentsOnly ? (words: ThreadWords.commentsOnly, tone: look.textSecondary, tip: String?.none) : nil)
         let asked = screen.lines.contains { if case let .ask(ask) = $0.facts { ask.state.open && !ask.buttons.isEmpty } else { false } }
-        self.composer.show(offers, placeholder: ThreadWords.reply, answering: asked, line: line)
+        let channel = store?.thread.flatMap { thread in store?.me?.channels.first { $0.id == thread.channelID } }
+        self.composer.show(offers, placeholder: channel.map { ThreadWords.message($0.name) } ?? ThreadWords.reply, answering: asked, line: line)
     }
 
     /// The person sent `text`, naming whom its mentions and the agent chip name (``ComposerAgents/mentions(in:)``): a reply, queued
@@ -1519,6 +1520,7 @@ package final class ThreadPane: NSView {
         let start = Double(talk.minX), width = Double(talk.width)
         header?.frame = NSRect(x: start, y: 0, width: width, height: top)
         let column = ChatColumn(pane: width), room = ComposerView.room
+        composer.pane = height
         let composerHeight = composer.isHidden ? 0 : composer.fit(column.width + 2 * room)
         composer.frame = NSRect(x: start + column.start - room, y: height - composerHeight, width: column.width + 2 * room, height: composerHeight)
         var body = NSRect(x: start, y: top, width: width, height: max(0, height - top - composerHeight))

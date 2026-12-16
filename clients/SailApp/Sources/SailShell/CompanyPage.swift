@@ -185,10 +185,11 @@ private struct CompanyNameRow: View {
             }
         } trailing: {
             if shell.admin, !model.renaming {
-                Button(model.naming != nil ? CompanyWords.naming : company.named ? CompanyWords.rename : CompanyWords.nameCompany) { model.beginRename() }
-                    .buttonStyle(SailButtonStyle(.secondary))
-                    .disabled(model.naming != nil || model.logoWrite != nil)
-                    .accessibilityIdentifier(ShellIDs.companyRename)
+                Kit.Button(model.naming != nil ? CompanyWords.naming : company.named ? CompanyWords.rename : CompanyWords.nameCompany, size: .small, busy: model.naming != nil) {
+                    model.beginRename()
+                }
+                .disabled(model.naming != nil || model.logoWrite != nil)
+                .accessibilityIdentifier(ShellIDs.companyRename)
             }
         }
     }
@@ -212,13 +213,15 @@ private struct CompanyLogoRow: View {
             if shell.admin {
                 HStack(spacing: Look.Space.s) {
                     if shell.logoSet {
-                        Button(model.logoWrite == .removing ? CompanyWords.removing : CompanyWords.remove) { model.removeLogo() }
-                            .buttonStyle(SailButtonStyle(.destructive))
-                            .accessibilityIdentifier(ShellIDs.companyRemoveLogo)
+                        Kit.Button(model.logoWrite == .removing ? CompanyWords.removing : CompanyWords.remove, kind: .destructive, size: .small, busy: model.logoWrite == .removing) {
+                            model.removeLogo()
+                        }
+                        .accessibilityIdentifier(ShellIDs.companyRemoveLogo)
                     }
-                    Button(model.logoWrite == .setting ? CompanyWords.uploading : CompanyWords.chooseImage) { model.chooseLogo() }
-                        .buttonStyle(SailButtonStyle(.secondary))
-                        .accessibilityIdentifier(ShellIDs.companyChooseLogo)
+                    Kit.Button(model.logoWrite == .setting ? CompanyWords.uploading : CompanyWords.chooseImage, size: .small, busy: model.logoWrite == .setting) {
+                        model.chooseLogo()
+                    }
+                    .accessibilityIdentifier(ShellIDs.companyChooseLogo)
                 }
                 .disabled(model.logoWrite != nil || model.naming != nil)
             }

@@ -140,7 +140,7 @@ import Testing
         #expect(ConfigureRows.people(body) == [
             PageRowFacts(id: "fde_00000000000000000000000000000001", title: "Ada Lovelace", detail: "ada", note: "Admin"),
             PageRowFacts(id: "fde_00000000000000000000000000000002", title: "Bob", detail: "bob", note: "Member"),
-            PageRowFacts(id: "fde_00000000000000000000000000000003", title: "Carol", detail: "carol", note: "viewer"),
+            PageRowFacts(id: "fde_00000000000000000000000000000003", title: "Carol", detail: "carol", note: "Viewer"),
         ])
         pages.told(.people, shown: .company)
         asked = try #require(await desk.asked.next())

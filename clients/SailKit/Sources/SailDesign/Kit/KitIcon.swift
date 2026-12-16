@@ -43,7 +43,7 @@ public enum Symbol: String, CaseIterable, Sendable {
     case agent = "cpu"
     case routine = "clock.arrow.circlepath"
     case skill = "book"
-    case integration = "puzzlepiece"
+    case integration = "puzzlepiece.extension"
     case environment = "shippingbox"
     case computer = "desktopcomputer"
 

@@ -3,23 +3,22 @@ import SailChat
 import SailControls
 import SailLook
 
-/// A thread's composer at the conversation's foot: a box on the page in the quiet field's hairline (`FieldPaint.quiet`) with round
-/// corners and the raised shadow, never the accent's edge or a halo, focused or not (the caret keeps the accent); a field of plain
-/// words, a paste taken as plain text, that grows to eight lines and then scrolls, ⏎ sending and ⇧⏎ a new line (never while an
-/// input method is composing), a mention standing in its text in the medium weight. Along its foot, at the start where a thread
-/// offers one, the agent chip (``AgentChoice``): the agent a send brings in or the thread's own, a quiet control that opens the
-/// channel's agents where the person may choose one, dimmed with why where not; at the end Send, an arrow up: the one primary
-/// while there is something to send, neutral and dimmed while there is not, Queue while the agent's turn is open, secondary while
-/// a card waits, whose button is then the one primary; Stop (⌘.), a neutral square of Send's size, before it while a turn the
-/// person may stop is open, turning once asked; mirrored right to left. Above the box, one quiet line for what went wrong or why
-/// the person's words are a comment.
+/// A thread's composer at the conversation's foot (DESIGN-SYSTEM.md section 5, Composer): a card on the `field` ground in the
+/// `line-2` hairline (`FieldPaint.quiet`), the composer's corner and the raised shadow, its edge the same focused or not (the caret
+/// is the mark), its words and its toolbar 12 pt inside it; a field of plain words, a paste taken as plain text, that grows to 40%
+/// of its pane and then scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method is composing), a mention standing in
+/// its text in the medium weight. Its toolbar, 28 tall at its foot: at the start where a thread offers one, the agent chip
+/// (``AgentChoice``), a quiet small button with its chevron: the agent a send brings in or the thread's own, opening the channel's
+/// agents where the person may choose one, dimmed with why where not; at the end Send, a 28 square with an arrow up: the primary,
+/// its fill shown while there is something to send and the disabled primary's neutral well while not, Queue while the agent's
+/// turn is open, secondary while a card waits, whose button is then the one primary; Stop (⌘.), a neutral square of Send's size,
+/// before it while a turn the person may stop is open, turning once asked; mirrored right to left. Above the card, one quiet line
+/// for what went wrong or why the person's words are a comment. No attach and no voice: nothing behind them yet.
 @MainActor
 package final class ComposerView: NSView {
-    static let foot = ConversationMeasure.composer.foot, lineHeight = TextStyle.body.lineHeight, most = 8, inset = (x: Look.Space.l, top: Look.Space.m, bottom: Look.Space.xs), least = 40.0
-    /// The room its foot's controls keep from its sides and its bottom.
-    static let edge = Look.Space.s
-    /// Its foot: the controls, their room under them and a cluster's over them.
-    static let bar = edge + ButtonSize.small.height + Look.Space.xs
+    static let foot = ConversationMeasure.composer.foot, lineHeight = TextStyle.body.lineHeight, padding = ConversationMeasure.composer.padding
+    /// Its toolbar: the controls' row, and the room over it.
+    static let bar = ConversationMeasure.composer.bar, barGap = ConversationMeasure.composer.barGap
     /// Its foot's buttons: small, in a control's corners like every button, `edge` inside the box's.
     static let control = ButtonSize.small
     /// The margin the composer keeps around its box.
@@ -43,6 +42,8 @@ package final class ComposerView: NSView {
     private let ink: ChatInk
     /// A card waits on the person: its button is the one primary.
     private var answering = false
+    /// The pane's height it may grow to a share of (``ConversationMeasure/composer``); none, one line's.
+    package var pane = 0.0
 
     var onSend: @MainActor (String) -> Void = { _ in }
     var onStop: @MainActor () -> Void = {}
@@ -67,7 +68,7 @@ package final class ComposerView: NSView {
         box.layer?.cornerRadius = Look.Corner.chatBox
         box.layer?.borderWidth = Look.hairline
         box.layer?.borderColor = NSColor(FieldPaint.quiet(look: ink.look)).cgColor
-        box.layer?.backgroundColor = NSColor(ink.look.surface).cgColor
+        box.layer?.backgroundColor = NSColor(Tint(ink.look.surface).over(ink.look.field)).cgColor
         raised.radius = Look.Corner.chatBox
         field.composer = self
         field.font = ink.bodyFont
@@ -171,8 +172,8 @@ package final class ComposerView: NSView {
         field.typingAttributes[.font] = ink.bodyFont
     }
 
-    /// Its height `width` wide: the line above, its words at the box's edge, the field at its lines (at least 40 pt), the bar; its
-    /// margin around the box.
+    /// Its height `width` wide: the line above, its words at the box's edge, the field at its lines (one at least, at most as many as
+    /// 40% of its pane holds), the toolbar; its margin around the box.
     package func fit(_ width: Double) -> Double {
         let boxWidth = max(0, width - 2 * Self.room), start = Self.room
         var y = Self.room
@@ -181,38 +182,39 @@ package final class ComposerView: NSView {
             notice.frame = NSRect(x: start - NSTextField.labelPadding, y: y, width: boxWidth + 2 * NSTextField.labelPadding, height: Double(size.height))
             y += Double(size.height) + Self.lineFoot
         }
-        let inner = boxWidth - 2 * Self.inset.x
-        let lines = min(Double(Self.most), max(1, (field.textHeight(inner) / Self.lineHeight).rounded()))
+        let inner = boxWidth - 2 * (Self.padding + Look.hairline), chrome = 2 * (Self.padding + Look.hairline) + Self.barGap + Self.bar
+        let most = max(1, ((pane * ConversationMeasure.composer.tallest - chrome) / Self.lineHeight).rounded(.down))
+        let lines = min(most, max(1, (field.textHeight(inner) / Self.lineHeight).rounded()))
         let hint = placeholder.isHidden ? 0 : Double(placeholder.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inner + 2 * NSTextField.labelPadding, height: 1000)).height ?? 0)
-        let fieldHeight = max(Self.least, lines * Self.lineHeight, hint)
-        let top = Self.inset.top + Look.hairline
-        let boxHeight = top + fieldHeight + Self.inset.bottom + Self.bar + Look.hairline
+        let fieldHeight = max(lines * Self.lineHeight, hint)
+        let top = Self.padding + Look.hairline
+        let boxHeight = top + fieldHeight + Self.barGap + Self.bar + top
         box.frame = NSRect(x: start, y: y, width: boxWidth, height: boxHeight)
         raised.frame = box.frame
-        fieldScroll.frame = NSRect(x: Self.inset.x, y: top, width: inner, height: fieldHeight)
+        fieldScroll.frame = NSRect(x: top, y: top, width: inner, height: fieldHeight)
         field.frame.size.width = inner
         field.textContainer?.size = NSSize(width: inner, height: CGFloat.greatestFiniteMagnitude)
-        placeholder.frame = NSRect(x: Self.inset.x - NSTextField.labelPadding, y: top, width: inner + 2 * NSTextField.labelPadding, height: max(Self.lineHeight, hint))
-        layoutBar(width: boxWidth, top: boxHeight - Self.bar - Look.hairline)
+        placeholder.frame = NSRect(x: top - NSTextField.labelPadding, y: top, width: inner + 2 * NSTextField.labelPadding, height: max(Self.lineHeight, hint))
+        layoutBar(width: boxWidth, top: top + fieldHeight + Self.barGap)
         return y + boxHeight + Self.foot
     }
 
-    /// The foot's buttons, Send at the end and Stop before it, the agent chip at the start, its words where the field's start: a
-    /// small quiet button's words sit its padding inside its edge; its name is cut to the room Send and Stop leave it.
+    /// The toolbar's buttons in their 28 row from `top`, `padding` inside the card's sides: Send at the end and Stop before it,
+    /// the agent chip at the start; its name is cut to the room Send and Stop leave it.
     private func layoutBar(width: Double, top: Double) {
-        let middle = top + Self.bar + Look.hairline - Self.edge - ButtonSize.small.height / 2
+        let middle = top + Self.bar / 2, edge = Self.padding + Look.hairline
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         func place(_ button: SailButton, at x: Double) {
             let size = button.intrinsicContentSize, start = rightToLeft ? width - x - Double(size.width) : x
             button.frame = button.frame(forAlignmentRect: NSRect(x: start, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height)))
         }
-        var trailing = width - Self.edge
+        var trailing = width - edge
         for button in [send, stop] where !button.isHidden {
             trailing -= Double(button.intrinsicContentSize.width)
             place(button, at: trailing)
             trailing -= ConversationMeasure.composer.buttonGap
         }
-        let leading = Self.inset.x - ButtonSize.small.padding - Look.hairline
+        let leading = edge
         if !agent.isHidden {
             agent.widest = max(0, trailing - leading - Look.Space.s)
             place(agent, at: leading)
@@ -252,11 +254,11 @@ package final class ComposerView: NSView {
 
     /// Whether the composer's verb lets a message go now.
     var sendAllowed = true
-    /// Send takes a message only when the verb lets one go and the field holds words: then it is the
-    /// one fill turned over to ink in the box, unless a card waits; else it is neutral, dimmed.
+    /// Send takes a message only when the verb lets one go and the field holds words: then the primary's fill, unless a card
+    /// waits; else the disabled primary's neutral well.
     private func offerSend() {
         send.isEnabled = sendAllowed && ComposerBox.hasWords(field.string)
-        send.kind = ComposerBox.primary(sends: send.isEnabled, answering: answering) ? .primary : .secondary
+        send.kind = ComposerBox.primary(answering: answering) ? .primary : .secondary
     }
 
     override package func layout() {
