@@ -96,7 +96,8 @@ final class ThreadTerminal: NSView {
     private var resumes: String?
     /// Told when a pane was let go without being asked (``letGo(_:)``).
     var onLetGo: @MainActor () -> Void = {}
-    /// What each pane's shell last said its folder is (OSC 7), by session.
+    /// What each pane's shell last said its folder is (OSC 7), or its host read it to be (SAILPT10 `Cwd`), by session: the later
+    /// of the two. A host from before `Cwd` tells none, so a shell that says none is not followed.
     private var reported: [String: String] = [:]
     /// Told when the folder of the session shown may have changed: its shell said one, or another session shows.
     var onFolder: @MainActor () -> Void = {}
@@ -330,13 +331,15 @@ final class ThreadTerminal: NSView {
 
     /// The pane shown heard its session end, or its new shell attach: the sessions are listed again.
     private func heard(_ event: SessionEvent, from shown: TerminalPane) {
-        if case let .screen(.workingDirectory(folder)) = event {
-            guard reported[shown.name] != folder else { return }
+        if let folder = SessionFolder.told(by: event) {
+            let path = { (said: String) in ReportedFolder.path(said, hostNames: nil) ?? said }
+            guard reported[shown.name].map(path) != path(folder) else { return }
             reported[shown.name] = folder
+            if shown === pane { onFolder() }
+            return
         }
         guard shown === pane else { return }
         switch event {
-        case .screen(.workingDirectory): onFolder()
         case .phase(.attached) where shown === unlisted:
             unlisted = nil
             relist()

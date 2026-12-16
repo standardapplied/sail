@@ -3,6 +3,14 @@ import SailAPI
 /// The `SAILPT10` framing, byte for byte as the host's `PtyWire` writes it: a big-endian `Int32`
 /// length, then the payload, a type byte and its fields. Integers are big-endian; strings and byte
 /// blobs are an `Int32` length and the bytes; a list is an `Int32` count and its entries.
+///
+/// The wire changes by two rules, so two releases apart still talk (WIRE.md, SAILPT10):
+/// 1. A frame's fields are only ever appended. Bytes past the last field this build knows are left
+///    unread, and a field an older peer never wrote is absent and reads as its default (``decode(payload:)``).
+/// 2. A frame of a type this build does not know, which a newer peer may send, is skipped whole: its
+///    length framed it, so exactly its payload is passed over and the next frame read
+///    (``known(payload:)``, ``FrameReader``). A frame of a known type that does not decode is still an
+///    error that ends the connection.
 public enum FrameCodec {
     /// The largest payload either side accepts; anything larger is a protocol violation.
     public static let maxPayload = 1 << 20
@@ -17,11 +25,20 @@ public enum FrameCodec {
         return bigEndian(Int32(payload.count)) + payload
     }
 
-    /// The frame `payload` holds, the length that framed it already read. Fields are only ever
-    /// appended to a frame, never moved or changed, and both sides read them so (the host's
-    /// `PtyWire` too): bytes past the last field this build knows are left unread, so what a newer
-    /// peer appends is no error, and a field an older peer never wrote is absent and reads as its
-    /// default, the one the host reads it as.
+    /// The frame `payload` holds, as ``decode(payload:)`` reads it; nil for a type this build does not know, to be skipped.
+    public static func known(payload: some Collection<UInt8>) throws(TerminalWireError) -> Frame? {
+        do {
+            return try decode(payload: payload)
+        } catch {
+            if case .unknownType = error { return nil }
+            throw error
+        }
+    }
+
+    /// The frame `payload` holds, the length that framed it already read, by the first rule: bytes
+    /// past the last field this build knows are left unread, and a field an older peer never wrote
+    /// reads as its default, the one the host reads it as. A type this build does not know is
+    /// ``TerminalWireError/unknownType(_:)``.
     public static func decode(payload: some Collection<UInt8>) throws(TerminalWireError) -> Frame {
         var cursor = Cursor(Array(payload))
         return try cursor.frame()

@@ -166,6 +166,48 @@ import Testing
         #expect(told == 3 && kept.terminal.shownFolder == "file://t-1/home/dev/workspace/z")
     }
 
+    /// The folder a Cloud host reads its shell to be in (SAILPT10 `Cwd`) is told as the shell's own word is, for the Files beside
+    /// it to follow: the later of the two stands; the same folder again, as either says it, tells nothing (so a folder the person
+    /// opened by hand stays); a hidden session's is kept for when it shows.
+    @Test func theFolderTheHostReadsIsToldAsTheShellsOwn() async throws {
+        let kept = try await Self.kept(holding: ["app-a", "app-b"])
+        try await Self.show("app-a", kept)
+        var told = 0
+        kept.terminal.onFolder = { told += 1 }
+        kept.door.cwd("app-a", "/home/dev/workspace/x")
+        #expect(await Support.until { told == 1 && kept.terminal.shownFolder == "/home/dev/workspace/x" })
+        let a = try #require(kept.terminal.pane)
+        a.onEvent(a, .screen(.workingDirectory("file://t-1/home/dev/workspace/y")))
+        #expect(told == 2 && kept.terminal.shownFolder == "file://t-1/home/dev/workspace/y")
+        kept.door.cwd("app-a", "/home/dev/workspace/y")
+        kept.door.cwd("app-a", "/home/dev/workspace/y")
+        a.onEvent(a, .screen(.workingDirectory("file://t-1/home/dev/workspace/y")))
+        kept.door.print("app-a", "after\r\n")
+        #expect(await Support.until { (try? a.session?.screen.text())?.contains("after") == true })
+        #expect(told == 2, "the same folder again was told")
+        kept.door.cwd("app-a", "/home/dev/workspace")
+        #expect(await Support.until { told == 3 && kept.terminal.shownFolder == "/home/dev/workspace" })
+        try await Self.show("app-b", kept)
+        kept.door.cwd("app-a", "/home/dev/workspace/z")
+        kept.door.print("app-a", "hidden\r\n")
+        #expect(await Support.until { (try? a.session?.screen.text())?.contains("hidden") == true })
+        #expect(kept.terminal.shownFolder == nil && told == 3, "a hidden session's folder was told")
+        kept.terminal.attach("app-a")
+        #expect(told == 4 && kept.terminal.shownFolder == "/home/dev/workspace/z")
+    }
+
+    /// A Cloud host from before `Cwd` tells no folder: a shell that says none is followed nowhere, and what it prints changes nothing.
+    @Test func aHostThatTellsNoFolderLeavesItWhereItOpened() async throws {
+        let kept = try await Self.kept(holding: ["app-a"])
+        try await Self.show("app-a", kept)
+        var told = 0
+        kept.terminal.onFolder = { told += 1 }
+        let a = try #require(kept.terminal.pane)
+        kept.door.print("app-a", "cd elsewhere\r\n")
+        #expect(await Support.until { (try? a.session?.screen.text())?.contains("cd elsewhere") == true })
+        #expect(told == 0 && kept.terminal.shownFolder == nil && a.session?.state.cwd == nil)
+    }
+
     /// A session that ended while hidden shows its end as it is chosen, offering Open again, and nothing is asked.
     @Test func aSessionEndedWhileHiddenShowsItsEnd() async throws {
         let kept = try await Self.kept(holding: ["app-a", "app-b"])

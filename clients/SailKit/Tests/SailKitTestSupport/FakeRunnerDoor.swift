@@ -219,6 +219,12 @@ public final class FakeRunnerDoor: Sendable {
         connections.forEach { answer(.output(lastInputSequence: 0, bytes: Array(text.utf8)), on: $0) }
     }
 
+    /// Session `session`'s shell is in `path`, as a host that reads it tells every connection attached (SAILPT10 `Cwd`).
+    public func cwd(_ session: String, _ path: String) {
+        let connections = state.withLock { $0.attached[session] ?? [] }
+        connections.forEach { answer(.cwd(path), on: $0) }
+    }
+
     // MARK: Files
 
     /// Folder `path` of a files ticket's workspace now holds `entries` (more than 50,000 when

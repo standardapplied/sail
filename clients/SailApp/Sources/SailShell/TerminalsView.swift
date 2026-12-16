@@ -742,13 +742,14 @@ package final class TerminalsView: NSView {
     /// What a terminal's session said: a title or a folder that changes what is listed, an end, an attach after one. One that
     /// changes nothing (a program setting the same title again) draws nothing.
     private func handle(_ event: SessionEvent, from pane: TerminalPane) {
+        if let folder = SessionFolder.told(by: event) {
+            if case .screen(.workingDirectory) = event { folderWatches[pane.name]?.reported() }
+            return report(folder, of: pane)
+        }
         let before = model
         switch event {
         case let .screen(.title(title)):
             model.title(title, of: pane.name)
-        case let .screen(.workingDirectory(folder)):
-            folderWatches[pane.name]?.reported()
-            return report(folder, of: pane)
         case let .phase(.ended(.ended(reason))) where Ending.closesPane(reason: reason, lived: ContinuousClock.now - pane.opened):
             return remove(pane)
         case let .phase(.ended(end)) where end != .closed:
@@ -761,8 +762,8 @@ package final class TerminalsView: NSView {
         if model != before { changed() }
     }
 
-    /// Terminal `pane`'s shell is in `folder`, as it said (OSC 7) or the system says (``ShellFolderWatch``): what is listed and the
-    /// Files beside it follow.
+    /// Terminal `pane`'s shell is in `folder`, as it said (OSC 7), its host read it (`Cwd`) or the system says
+    /// (``ShellFolderWatch``): what is listed and the Files beside it follow.
     private func report(_ folder: String, of pane: TerminalPane) {
         let before = model
         if let path = ReportedFolder.path(folder, hostNames: hostNames) { folders[path] = nil }

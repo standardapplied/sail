@@ -153,6 +153,7 @@ import Testing
     @Test(arguments: [
         (Frame.sessions(SessionPage(sessions: [], next: "")), "it sent Sessions to an attached client"),
         (Frame.resized(TerminalSize(columns: 5000, rows: 24)), "it resized the session to 5000x24, beyond 1000x500"),
+        (Frame.resized(TerminalSize(columns: 80, rows: 501)), "it resized the session to 80x501, beyond 1000x500"),
     ])
     func aFrameAnAttachedClientCannotTakeEndsTheSessionNamingIt(_ frame: Frame, _ reason: String) async throws {
         let (host, session, peer, watch) = try await attachedLocally()
@@ -160,6 +161,22 @@ import Testing
         try await watch.phase(.ended(.protocolViolation(reason)))
         #expect(SessionEnd.protocolViolation(reason).description == "the terminal host broke the protocol: \(reason)")
         _ = (host, session)
+    }
+
+    /// A size of no columns or no rows, as a host from before I25 took from a CLI with no terminal and announces, is ignored: the
+    /// session keeps its size and stays attached, the writer gives the pty its size back, and what comes after it is drawn.
+    @Test(arguments: [TerminalSize(columns: 0, rows: 0), TerminalSize(columns: 0, rows: 24), TerminalSize(columns: 80, rows: 0)])
+    func aSizeOfNoCellsIsIgnoredAndTheSessionStaysAttached(_ size: TerminalSize) async throws {
+        let (host, session, peer, watch) = try await attachedLocally(columns: 90, rows: 20)
+        try peer.send([.resized(size), output("still here")])
+        #expect(try await peer.read() == .resize(TerminalSize(columns: 90, rows: 20)), "the writer gave the pty its size back")
+        try await watch.text("still here")
+        #expect(session.state.phase == .attached && !watch.seen.contains(.resized(size)))
+        #expect(try session.screen.frame().size == GridSize(columns: 90, rows: 20))
+        session.reconnectNow()
+        #expect(try await peer.read() == .resize(TerminalSize(columns: 90, rows: 20)), "the size the session kept")
+        session.close()
+        _ = host
     }
 
     @Test func aLengthBeyondTheFrameLimitEndsTheSession() async throws {

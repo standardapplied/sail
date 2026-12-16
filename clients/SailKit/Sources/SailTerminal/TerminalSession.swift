@@ -620,7 +620,7 @@ public final class TerminalSession: Sendable {
             }
             let (takes, shown, resumeFrom) = core.withLock { ($0.takes, $0.shown, $0.resumeFrom) }
             attachedShown = shown
-            try connection.request(.attach(session: session, write: write, client: client, takes: takes, shown: shown, resumeFrom: resumeFrom, reads: [Frame.readCwd]))
+            try connection.request(.attach(session: session, write: write, client: client, takes: takes, shown: shown, resumeFrom: resumeFrom, reads: SessionFolder.reads))
         } catch {
             connection.close()
             return Self.outcome(of: error, at: door)
@@ -794,6 +794,15 @@ public final class TerminalSession: Sendable {
             }
             screenChanged(at: now())
         case let .resized(size):
+            if Self.sizeless(size) {
+                let fit = core.withLock { core -> TerminalSize? in
+                    guard core.writing, let view = core.viewSize else { return nil }
+                    core.ptySize = view
+                    return view
+                }
+                if let fit { send(.resize(fit), on: connection) }
+                break
+            }
             let grid = GridSize(columns: Int(size.columns), rows: Int(size.rows))
             guard Self.fits(grid), let effects = try? screen.resize(grid) else {
                 return .finished(.protocolViolation("it resized the session to \(size.columns)x\(size.rows), beyond \(Self.largestGrid)"))
@@ -945,6 +954,13 @@ public final class TerminalSession: Sendable {
 
     private func emit(_ event: SessionEvent) {
         eventSink.yield(event)
+    }
+
+    /// A size of no columns or no rows, which a host from before I25 took from a client with no terminal (a CLI under `script`)
+    /// and announces: ignored, the screen kept at its size and the session attached; a writer gives the pty its own size back,
+    /// as that host takes it. Any other size beyond ``largestGrid`` still ends the session.
+    static func sizeless(_ size: TerminalSize) -> Bool {
+        size.columns == 0 || size.rows == 0
     }
 
     private static func fits(_ size: GridSize) -> Bool {

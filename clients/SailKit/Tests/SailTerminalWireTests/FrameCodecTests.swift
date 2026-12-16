@@ -349,8 +349,11 @@ import Testing
         }
     }
 
-    @Test func aTypeTheHostNeverWritesIsUnknown() {
+    @Test func aTypeTheHostNeverWritesIsUnknown() throws {
         #expect(throws: TerminalWireError.unknownType(99)) { try FrameCodec.decode(payload: [99]) }
+        #expect(try FrameCodec.known(payload: [99, 1, 2]) == nil, "a type this build does not know is skipped")
+        #expect(try FrameCodec.known(payload: [22]) == .replayEnd)
+        #expect(throws: TerminalWireError.truncated) { try FrameCodec.known(payload: [20, 0]) }
         for retired: UInt8 in [12, 36, 37] {
             #expect(throws: TerminalWireError.unknownType(retired), "the terminal upload's frame \(retired) is no frame") {
                 try FrameCodec.decode(payload: [retired, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])

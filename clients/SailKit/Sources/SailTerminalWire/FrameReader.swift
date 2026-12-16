@@ -3,10 +3,13 @@
 /// anything waits for, or allocates, the bytes it claims. What the stream's reader is told never
 /// depends on the chunking: the frames before a bad one are answered first, and the error is
 /// raised by the read after them and by every read from then on. After an error the stream's
-/// framing is lost and its connection should be closed.
+/// framing is lost and its connection should be closed. A frame of a type this build does not know is
+/// skipped whole, as ``FrameCodec/known(payload:)`` says, and counted in ``skipped``.
 public struct FrameReader: Sendable {
     private var buffer: [UInt8] = []
     private var failure: TerminalWireError?
+    /// Each type of frame skipped as unknown to this build, and how many of it: its type byte only, never its payload.
+    public private(set) var skipped: [UInt8: Int] = [:]
 
     public init() {}
 
@@ -23,7 +26,11 @@ public struct FrameReader: Sendable {
         var start = 0
         do throws(TerminalWireError) {
             while let payload = try payload(at: start) {
-                frames.append(try FrameCodec.decode(payload: payload))
+                if let frame = try FrameCodec.known(payload: payload) {
+                    frames.append(frame)
+                } else {
+                    skipped[payload[payload.startIndex], default: 0] += 1
+                }
                 start = payload.endIndex
             }
             buffer.removeFirst(start)

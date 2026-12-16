@@ -66,8 +66,39 @@ import Testing
     @Test func aFrameThatDoesNotDecodeAfterGoodOnesIsRaisedOnTheNextReadToo() throws {
         let ended = try golden("SessionEnded")
         var reader = FrameReader()
-        #expect(try reader.read(ended + lengthPrefixed([99])) == [try decoded(ended)])
-        #expect(throws: TerminalWireError.unknownType(99)) { try reader.read([]) }
+        #expect(try reader.read(ended + lengthPrefixed([20, 0, 0])) == [try decoded(ended)])
+        #expect(throws: TerminalWireError.truncated) { try reader.read([]) }
+    }
+
+    /// The codec's second rule: a frame of a type this build does not know, as a newer host may send, is skipped whole, exactly its
+    /// payload, between two known frames or as the last, however the stream is chunked; it is counted by its type, never kept.
+    @Test func aFrameOfATypeThisBuildDoesNotKnowIsSkippedWhole() throws {
+        let ended = try golden("SessionEnded"), output = try golden("Output")
+        let unknown = lengthPrefixed([99] + Array(try golden("Output").dropFirst(5))), last = lengthPrefixed([98])
+        let stream = ended + unknown + output + last
+        let frames = [try decoded(ended), try decoded(output)]
+        var whole = FrameReader()
+        #expect(try whole.read(stream) == frames)
+        #expect(whole.skipped == [99: 1, 98: 1] && whole.buffered == 0)
+        #expect(try whole.read(unknown + ended) == [frames[0]], "a skip ended nothing")
+        #expect(whole.skipped == [99: 2, 98: 1])
+        for size in [1, 3, 7, 64] {
+            var reader = FrameReader(), read: [Frame] = []
+            for start in stride(from: 0, to: stream.count, by: size) {
+                read += try reader.read(stream[start ..< min(start + size, stream.count)])
+            }
+            #expect(read == frames && reader.skipped == [99: 1, 98: 1], "chunks of \(size)")
+        }
+    }
+
+    /// A frame of a type this build knows that does not decode is never skipped: it ends the stream.
+    @Test func aKnownFrameCutShortIsNeverSkipped() throws {
+        let output = Array(try golden("Output"))
+        let cut = lengthPrefixed(Array(output.dropFirst(4).dropLast(1)))
+        var reader = FrameReader()
+        #expect(throws: TerminalWireError.truncated) { try reader.read(cut) }
+        #expect(reader.skipped.isEmpty)
+        #expect(throws: TerminalWireError.truncated) { try reader.read(try golden("SessionEnded")) }
     }
 
     @Test func aFrameAtTheLimitIsRead() throws {
