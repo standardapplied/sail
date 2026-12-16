@@ -795,6 +795,17 @@ public sealed interface PtyMessage {
   record ReplayEnd() implements PtyMessage {}
 
   /**
+   * The session shell's current working directory, as an absolute POSIX path. Sent by the host
+   * during replay (after replayed output, right before {@link ReplayEnd}) when known, and broadcast
+   * on each subsequent change.
+   */
+  record Cwd(String path) implements PtyMessage {
+    public Cwd {
+      path = Objects.toString(path, "");
+    }
+  }
+
+  /**
    * {@code fde} holds the keyboard now; {@code yours} when it is the receiving connection that
    * holds it, so two clients of one person each know which of them types.
    */

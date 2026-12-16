@@ -695,4 +695,33 @@ import Testing
         try peer.send(.refused(HostRefusal(message: "That token is not this machine's person.", remedy: [])))
         try await watch.phase(.ended(.refused(HostRefusal(message: "That token is not this machine's person.", remedy: []))))
     }
+
+    @Test func aHostCwdFrameUpdatesStateAndEmitsEventAfterReplayBeginAndOnChange() async throws {
+        let host = try FakeHost()
+        let session = TerminalSession(open: create, door: .local(host.address), screen: try screen(), timeout: Patience.answer, sleep: Naps().sleep)
+        let watch = Watch(session)
+        session.start()
+        let peer = try await host.accept()
+        _ = try await peer.welcome()
+        _ = try await peer.read()
+        try peer.send(.accepted)
+        _ = try await peer.read()
+        try peer.send([
+            .accepted,
+            .resized(TerminalSize(columns: 80, rows: 24)),
+            .replayBegin(safe: true),
+            .output(lastInputSequence: -1, bytes: Array("$ ".utf8)),
+            .cwd("/home/dev/workspace"),
+            .replayEnd,
+            .writerChanged(fde: "uday", yours: true),
+        ])
+        try await watch.until("heard initial cwd") { watch.seen.contains(.cwd("/home/dev/workspace")) }
+        #expect(session.state.cwd == "/home/dev/workspace")
+
+        try peer.send([.cwd(""), .cwd("/home/dev/workspace/app")])
+        try await watch.until("heard updated cwd") { watch.seen.contains(.cwd("/home/dev/workspace/app")) }
+        #expect(session.state.cwd == "/home/dev/workspace/app")
+        #expect(!watch.seen.contains(.cwd("")))
+        session.close()
+    }
 }

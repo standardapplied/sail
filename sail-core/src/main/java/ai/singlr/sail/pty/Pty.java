@@ -442,6 +442,24 @@ public final class Pty implements AutoCloseable {
     }
   }
 
+  /**
+   * The foreground process group leader on the slave side of this terminal, or {@code -1} when
+   * closed or unavailable (before the child claims the terminal, or after it exits).
+   */
+  public int foregroundPgrp() {
+    if (closed) {
+      return -1;
+    }
+    try (var local = Arena.ofConfined()) {
+      var pgrp = local.allocate(ValueLayout.JAVA_INT);
+      Native.ioctl(
+          masterFd, Native.PLATFORM.tiocgpgrp(), pgrp, "TIOCGPGRP failed on the pty master");
+      return pgrp.get(ValueLayout.JAVA_INT, 0L);
+    } catch (IOException unavailable) {
+      return -1;
+    }
+  }
+
   public String slavePath() {
     return slavePath;
   }

@@ -281,10 +281,12 @@ class PtyAgentsTest {
       assertEquals(List.of("claude", "--permission-mode", "bypassPermissions"), info.command());
       assertEquals(full, info.agent());
       var run = awaitArgv();
+      var expectedEnv = PtySessionHost.childEnv("", "0.0.0-test");
+      expectedEnv.put(ContainerCwdProbe.SESSION_ID_ENV, info.instanceId());
       assertEquals(
           ContainerExec.asDevUserTty(
               "acme-dock",
-              PtySessionHost.childEnv("", "0.0.0-test"),
+              expectedEnv,
               SessionLogin.command(
                   Harnesses.of("claude-code"), "bypassPermissions", Optional.of(LOGIN), file)),
           run);

@@ -40,6 +40,7 @@ final class Native {
       int oNoctty,
       long tiocswinsz,
       long tiocsctty,
+      long tiocgpgrp,
       ValueLayout nfdsT,
       boolean descriptorStore,
       long pwDir,
@@ -53,7 +54,8 @@ final class Native {
    * 0; {@code O_CREAT} and {@code EWOULDBLOCK} as {@code asm-generic} has them.
    */
   static final Platform LINUX =
-      new Platform(0x100, 0x5414L, 0x540EL, ValueLayout.JAVA_LONG, true, 32, 40, 1, 0x40, 11);
+      new Platform(
+          0x100, 0x5414L, 0x540EL, 0x540FL, ValueLayout.JAVA_LONG, true, 32, 40, 1, 0x40, 11);
 
   /**
    * XNU's {@code fcntl.h} and {@code ttycom.h}: {@code _IOW('t', 103, struct winsize)}; Apple's
@@ -62,7 +64,17 @@ final class Native {
    */
   static final Platform DARWIN =
       new Platform(
-          0x20000, 0x80087467L, 0x20007461L, ValueLayout.JAVA_INT, false, 48, 56, 2, 0x200, 35);
+          0x20000,
+          0x80087467L,
+          0x20007461L,
+          0x40047477L,
+          ValueLayout.JAVA_INT,
+          false,
+          48,
+          56,
+          2,
+          0x200,
+          35);
 
   /** {@code SIGHUP}, the same number on every system the pty layer runs on. */
   static final int SIGHUP = 1;

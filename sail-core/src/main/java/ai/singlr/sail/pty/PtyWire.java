@@ -183,6 +183,7 @@ public final class PtyWire {
         out.bool(m.safe()).bool(m.resumed()).i64(m.offset());
       }
       case PtyMessage.ReplayEnd m -> out.type(22);
+      case PtyMessage.Cwd m -> out.type(38).string(m.path());
       case PtyMessage.WriterChanged m -> out.type(23).string(m.fde()).bool(m.yours());
       case PtyMessage.Resized m -> {
         out.type(24);
@@ -529,6 +530,7 @@ public final class PtyWire {
       case 20 -> new PtyMessage.Output(in.getLong(), bytes(in));
       case 21 -> decodeReplayBegin(in);
       case 22 -> new PtyMessage.ReplayEnd();
+      case 38 -> new PtyMessage.Cwd(string(in));
       case 23 -> new PtyMessage.WriterChanged(string(in), in.get() == 1);
       case 24 -> new PtyMessage.Resized(in.getInt(), in.getInt());
       case 25 -> new PtyMessage.Paused();

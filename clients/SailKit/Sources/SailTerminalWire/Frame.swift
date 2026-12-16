@@ -144,6 +144,9 @@ public enum Frame: Equatable, Sendable {
     /// (keep screen), and `offset` is the exact monotonic output byte count at replay end.
     case replayBegin(safe: Bool, resumed: Bool = false, offset: Int64 = 0)
     case replayEnd
+    /// The session shell's current working directory, as an absolute POSIX path. Sent by the host
+    /// after ``replayBegin(safe:resumed:offset:)`` when known and on each subsequent change.
+    case cwd(String)
     /// `fde` holds the keyboard now; `yours` when it is this connection that holds it.
     case writerChanged(fde: String, yours: Bool)
     case resized(TerminalSize)

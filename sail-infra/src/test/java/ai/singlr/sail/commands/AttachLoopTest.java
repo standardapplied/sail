@@ -80,8 +80,10 @@ class AttachLoopTest {
     var frames = new ByteArrayOutputStream();
     var sink = java.nio.channels.Channels.newChannel(frames);
     PtyWire.write(sink, new PtyMessage.ReplayBegin(false));
+    PtyWire.write(sink, new PtyMessage.Cwd("/home/dev/workspace/app"));
     PtyWire.write(sink, new PtyMessage.Output(-1, "old\n".getBytes(StandardCharsets.UTF_8)));
     PtyWire.write(sink, new PtyMessage.ReplayEnd());
+    PtyWire.write(sink, new PtyMessage.Cwd("/home/dev/workspace/next"));
     PtyWire.write(sink, new PtyMessage.WriterChanged("mady", false));
     PtyWire.write(sink, new PtyMessage.WriterChanged("", false));
     PtyWire.write(sink, new PtyMessage.WriterChanged("uday", true));

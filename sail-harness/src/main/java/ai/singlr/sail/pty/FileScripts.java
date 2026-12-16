@@ -983,8 +983,8 @@ final class FileScripts {
     Process start(List<String> command) throws IOException;
   }
 
-  private final Processes processes;
-  private final Place place;
+  final Processes processes;
+  final Place place;
   private final String home;
 
   FileScripts(Processes processes, Place place, String home) {

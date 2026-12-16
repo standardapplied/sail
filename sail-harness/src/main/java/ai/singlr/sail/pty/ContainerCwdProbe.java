@@ -1,0 +1,192 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.pty;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Reads the current working directory of a shell running inside an Incus container without shell
+ * integration. Each non-sign-in container session exports {@link #SESSION_ID_ENV} with its unique
+ * {@code instanceId}; when output quiets after input, a bounded one-shot {@code sh} probe over
+ * {@link FileScripts} locates that session leader in {@code /proc}, extracts {@code tpgid} past the
+ * last {@code ')'} of {@code /proc/$sid/stat}, and reads {@code /proc/$tpgid/cwd}.
+ */
+final class ContainerCwdProbe {
+
+  static final String SESSION_ID_ENV = "SAIL_SESSION_ID";
+  static final Duration TIMEOUT = Duration.ofSeconds(2);
+  static final int MAX_OUTPUT_BYTES = 8192;
+  private static final long KILL_REAP_MILLIS = 200L;
+
+  static final String SCRIPT =
+      """
+      PATH=/usr/bin:/bin
+      LC_ALL=C
+      export PATH LC_ALL
+      nl='
+      '
+      target="SAIL_SESSION_ID=$1"
+      sid=""
+      tpgid=""
+      fb_pid=""
+      fb_tpgid=""
+      for p in /proc/[0-9]*; do
+        pid=${p#/proc/}
+        [ -r "$p/environ" ] || continue
+        if { tr '\\n\\0' ' \\n' < "$p/environ"; } 2>/dev/null | grep -Fqx -- "$target"; then
+          IFS= read -r stat 2>/dev/null < "$p/stat" || continue
+          rest=${stat##*) }
+          set -f
+          set -- $rest
+          set +f
+          if [ "$4" = "$pid" ] && [ "$5" != "0" ]; then
+            sid=$pid
+            tpgid=$6
+            break
+          fi
+          if [ -z "$fb_pid" ] && [ "$5" != "0" ]; then
+            fb_pid=$pid
+            fb_tpgid=$6
+          fi
+        fi
+      done
+      if [ -z "$sid" ]; then
+        sid=$fb_pid
+        tpgid=$fb_tpgid
+      fi
+      [ -n "$sid" ] || exit 1
+      front=1
+      if [ -n "$tpgid" ] && [ "$tpgid" -gt 0 ] 2>/dev/null; then
+        [ "$tpgid" = "$sid" ] || front=0
+        if cwd=$(readlink "/proc/$tpgid/cwd" 2>/dev/null && printf x); then
+          printf '%s\\n%s' "$front" "${cwd%"${nl}x"}"
+          exit 0
+        fi
+      fi
+      cwd=$(readlink "/proc/$sid/cwd" 2>/dev/null && printf x) || exit 1
+      printf '%s\\n%s' "$front" "${cwd%"${nl}x"}"
+      """;
+
+  private ContainerCwdProbe() {}
+
+  /** Whether {@code sessionId} is safe to carry in {@link #SESSION_ID_ENV} and probe for. */
+  static boolean isValidSessionId(String sessionId) {
+    if (sessionId == null || sessionId.isEmpty()) {
+      return false;
+    }
+    for (var i = 0; i < sessionId.length(); i++) {
+      var ch = sessionId.charAt(i);
+      if (ch == '\0' || ch == '\n' || ch == '\r' || ch == '=') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Creates a container CWD probe for {@code sessionId} inside {@code container}. */
+  static CwdProbe of(FileScripts files, String container, String sessionId) {
+    return of(files, container, sessionId, TIMEOUT);
+  }
+
+  static CwdProbe of(FileScripts files, String container, String sessionId, Duration timeout) {
+    if (files == null || container == null || container.isBlank() || !isValidSessionId(sessionId)) {
+      return CwdProbe.NONE;
+    }
+    var command = List.of("sh", "-c", SCRIPT, "sail-cwd", sessionId);
+    return () -> run(files, container, command, timeout);
+  }
+
+  private static Optional<CwdProbe.Reading> run(
+      FileScripts files, String container, List<String> command, Duration timeout) {
+    Process process;
+    try {
+      var full = new ArrayList<>(files.place.asDev().apply(container));
+      full.addAll(command);
+      process = files.processes.start(full);
+    } catch (IOException unreachable) {
+      return Optional.empty();
+    }
+    var deadlineNanos = System.nanoTime() + timeout.toNanos();
+    var killer =
+        CompletableFuture.runAsync(
+            () -> killTree(process),
+            CompletableFuture.delayedExecutor(timeout.toMillis(), TimeUnit.MILLISECONDS));
+    try {
+      closeQuietly(process.getOutputStream());
+      var bytes = process.getInputStream().readNBytes(MAX_OUTPUT_BYTES);
+      if (bytes.length == MAX_OUTPUT_BYTES) {
+        killTree(process);
+        return Optional.empty();
+      }
+      var remainingNanos = Math.max(1L, deadlineNanos - System.nanoTime());
+      if (!process.waitFor(remainingNanos, TimeUnit.NANOSECONDS)) {
+        killTree(process);
+        return Optional.empty();
+      }
+      if (process.exitValue() != 0) {
+        return Optional.empty();
+      }
+      return parse(new String(bytes, StandardCharsets.UTF_8));
+    } catch (InterruptedException interrupted) {
+      killTree(process);
+      Thread.currentThread().interrupt();
+      return Optional.empty();
+    } catch (IOException failed) {
+      killTree(process);
+      return Optional.empty();
+    } finally {
+      killer.cancel(false);
+      closeQuietly(process.getOutputStream());
+      closeQuietly(process.getInputStream());
+      closeQuietly(process.getErrorStream());
+      if (process.isAlive()) {
+        killTree(process);
+      }
+    }
+  }
+
+  private static void killTree(Process process) {
+    process.descendants().forEach(ProcessHandle::destroyForcibly);
+    process.destroyForcibly();
+    try {
+      var unused = process.waitFor(KILL_REAP_MILLIS, TimeUnit.MILLISECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static void closeQuietly(Closeable pipe) {
+    try {
+      pipe.close();
+    } catch (IOException alreadyGone) {
+      var unused = alreadyGone;
+    }
+  }
+
+  /** Parses {@code "<0|1>\n<abs-path>"} produced by {@link #SCRIPT}. */
+  static Optional<CwdProbe.Reading> parse(String output) {
+    if (output == null || output.length() < 3) {
+      return Optional.empty();
+    }
+    var front = output.charAt(0);
+    if ((front != '0' && front != '1') || output.charAt(1) != '\n') {
+      return Optional.empty();
+    }
+    var path = output.substring(2);
+    if (!CwdProbe.isValidPath(path)) {
+      return Optional.empty();
+    }
+    return Optional.of(new CwdProbe.Reading(path, front == '1'));
+  }
+}

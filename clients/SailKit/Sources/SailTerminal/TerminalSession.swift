@@ -766,6 +766,10 @@ public final class TerminalSession: Sendable {
                 (core.resumeFrom, core.replayOffset, core.replayResumed) = (-1, max(offset, -1), resumed)
             }
             emit(.replay(safe: safe))
+        case let .cwd(path):
+            guard !path.isEmpty else { break }
+            core.withLock { $0.state.cwd = path }
+            emit(.cwd(path))
         case .replayEnd:
             screen.endReplay(scrolling: !core.withLock { $0.replayResumed })
             let (focused, refit) = core.withLock { core in

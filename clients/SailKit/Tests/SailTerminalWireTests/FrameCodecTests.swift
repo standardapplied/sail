@@ -6,7 +6,7 @@ import Testing
 @Suite struct FrameCodecTests {
     @Test func everyFrameTheHostWritesDecodesAsItsTypeAndEncodesToTheSameBytes() throws {
         let frames = try Goldens.frames()
-        #expect(frames.count == 65)
+        #expect(frames.count == 66)
         for (name, wire) in frames {
             let frame = try FrameCodec.decode(payload: wire.dropFirst(4))
             #expect(messageName(of: frame) == name)
@@ -61,6 +61,7 @@ import Testing
         #expect(frames["Output"] == .output(lastInputSequence: 42, bytes: Array("héllo ✅\u{1b}[0m\r\n".utf8)))
         #expect(frames["Resize"] == .resize(TerminalSize(columns: 100, rows: 30)))
         #expect(frames["ReplayBegin"] == .replayBegin(safe: true, resumed: true, offset: 4096))
+        #expect(frames["Cwd"] == .cwd("/home/dev/workspace/app"))
         #expect(frames["ListSessions"] == .listSessions(after: "", limit: 16))
         #expect(frames["Sessions"] == .sessions(SessionPage(sessions: [lounge, shell], next: "shell")))
         #expect(frames["SessionInfo"] == .sessionInfo(lounge))

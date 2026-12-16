@@ -157,6 +157,7 @@ public final class AttachLoop {
           }
           case PtyMessage.Err(var reason, var remedy, _) ->
               narrate(stdout, Remedied.joined(reason, reader.render(remedy)));
+          case PtyMessage.Cwd _ -> {}
           default -> {}
         }
       }

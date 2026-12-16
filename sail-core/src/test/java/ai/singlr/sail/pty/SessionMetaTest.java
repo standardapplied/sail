@@ -117,4 +117,30 @@ class SessionMetaTest {
 
     assertThrows(IOException.class, () -> SessionMeta.read(dir.resolve("absent.meta")));
   }
+
+  @Test
+  void lastCwdRoundTripsAndDefaultsBlankForPreExistingSidecars() throws Exception {
+    var path = dir.resolve("cwd.meta");
+    var withCwd =
+        new SessionMeta(
+            sample().origin(),
+            "/",
+            80,
+            24,
+            "uday",
+            1L,
+            4242L,
+            1L,
+            "0.84.9",
+            true,
+            "/home/dev/workspace/app");
+    withCwd.write(path);
+    assertEquals("/home/dev/workspace/app", SessionMeta.read(path).lastCwd());
+    assertEquals(withCwd, SessionMeta.read(path));
+
+    var without = Files.readString(path).replaceAll(",\\s*\"last_cwd\"\\s*:\\s*\"[^\"]*\"", "");
+    assertFalse(without.contains("last_cwd"), without);
+    Files.writeString(path, without);
+    assertEquals("", SessionMeta.read(path).lastCwd());
+  }
 }

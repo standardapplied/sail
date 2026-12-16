@@ -625,7 +625,10 @@ public final class PtySessionHost implements AutoCloseable {
       closeQuietly(journal, name);
       return e.getMessage();
     }
-    sessions.put(name, PtySession.resume(meta, events, pty, journal, files, handoff.store()));
+    sessions.put(
+        name,
+        PtySession.resume(
+            meta, events, pty, journal, files, handoff.store(), cwdTracking(meta.origin())));
     if (!meta.origin().workspace().isBlank()) {
       droppedInto.add(meta.origin().instance() + "/" + name);
     }
@@ -1826,6 +1829,9 @@ public final class PtySessionHost implements AutoCloseable {
               m.agent());
       var env = childEnv(room, version);
       env.putAll(folder.env());
+      if (!Strings.isBlank(origin.project()) && !origin.agent().signIn()) {
+        env.put(ContainerCwdProbe.SESSION_ID_ENV, origin.instanceId());
+      }
       var argv = new ArrayList<>(handoff.shim().apply(files.exit()));
       argv.addAll(
           started == null
@@ -1844,7 +1850,8 @@ public final class PtySessionHost implements AutoCloseable {
               m.cols(),
               m.rows(),
               version,
-              handoff.store());
+              handoff.store(),
+              cwdTracking(origin));
       sessions.put(m.session(), session);
       return new PtyMessage.Ok();
     } catch (IOException e) {
@@ -1862,6 +1869,18 @@ public final class PtySessionHost implements AutoCloseable {
   PtyAdmission.Folder folderOf(String project, Path cwd, PtyIdentity.Person who)
       throws IOException {
     return Strings.isBlank(project) ? admission.folder(cwd, who) : PtyAdmission.Folder.INSTANCE;
+  }
+
+  private CwdProbe.Tracking cwdTracking(PtySession.Origin origin) {
+    if (Strings.isBlank(origin.project())) {
+      return CwdProbe.Tracking.LOCAL;
+    }
+    if (origin.agent().signIn()) {
+      return CwdProbe.Tracking.NONE;
+    }
+    return CwdProbe.Tracking.of(
+        ContainerCwdProbe.of(files, origin.instance(), origin.instanceId()),
+        ai.singlr.sail.engine.ContainerExec.DEV_WORKSPACE);
   }
 
   /**

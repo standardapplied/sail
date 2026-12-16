@@ -90,6 +90,7 @@ private extension Frame {
         case .output: 20
         case .replayBegin: 21
         case .replayEnd: 22
+        case .cwd: 38
         case .writerChanged: 23
         case .resized: 24
         case .paused: 25
@@ -170,6 +171,7 @@ private extension Frame {
         case let .putAck(id, received): [.int32(id), .int64(received)]
         case let .output(lastInputSequence, bytes): [.int64(lastInputSequence), .blob(bytes)]
         case let .replayBegin(safe, resumed, offset): [.bool(safe), .bool(resumed), .int64(offset)]
+        case let .cwd(path): [.string(path)]
         case let .writerChanged(fde, yours): [.string(fde), .bool(yours)]
         case let .sessionEnded(reason): [.string(reason)]
         case let .sessionInfo(info): info.fields + info.place
@@ -337,6 +339,7 @@ private struct Cursor {
         case 20: .output(lastInputSequence: try int64(), bytes: try blob())
         case 21: .replayBegin(safe: try bool(), resumed: try appendedBool(false), offset: try appendedInt64(Frame.noResume))
         case 22: .replayEnd
+        case 38: .cwd(try string())
         case 23: .writerChanged(fde: try string(), yours: try bool())
         case 24: .resized(try size())
         case 25: .paused

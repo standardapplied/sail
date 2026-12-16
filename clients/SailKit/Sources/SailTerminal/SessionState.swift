@@ -24,10 +24,13 @@ public struct SessionState: Equatable, Sendable {
     /// The host stopped sending live output to this client, which fell behind; it catches up with
     /// a replay.
     public var paused: Bool
+    /// The session shell's current working directory as the host last reported it (`SAILPT10`
+    /// `Cwd`), nil before any report.
+    public var cwd: String?
 
     public init(
         phase: SessionPhase, session: String, droppedInputs: Int = 0, possiblyLostInputs: Int = 0, hostBootID: String? = nil,
-        writer: String? = nil, paused: Bool = false
+        writer: String? = nil, paused: Bool = false, cwd: String? = nil
     ) {
         self.phase = phase
         self.session = session
@@ -36,6 +39,7 @@ public struct SessionState: Equatable, Sendable {
         self.hostBootID = hostBootID
         self.writer = writer
         self.paused = paused
+        self.cwd = cwd
     }
 }
 
@@ -106,6 +110,8 @@ public enum SessionEvent: Equatable, Sendable {
     /// A replay of the session's history began; `safe` is false when it starts inside an escape
     /// sequence, so the screen may be wrong until the program next redraws.
     case replay(safe: Bool)
+    /// The host reported the session shell's current working directory, as an absolute POSIX path.
+    case cwd(String)
     /// The host refused a frame of this client's while attached (input without the write token, say).
     case refused(HostRefusal)
     case screen(ScreenEvent)

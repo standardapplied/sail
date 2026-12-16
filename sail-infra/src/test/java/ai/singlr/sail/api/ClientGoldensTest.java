@@ -625,6 +625,7 @@ class ClientGoldensTest {
         new PtyMessage.Output(42, "héllo ✅\u001b[0m\r\n".getBytes(StandardCharsets.UTF_8)),
         new PtyMessage.ReplayBegin(true, true, 4096L),
         new PtyMessage.ReplayEnd(),
+        new PtyMessage.Cwd("/home/dev/workspace/app"),
         new PtyMessage.WriterChanged("uday", true),
         new PtyMessage.Resized(100, 30),
         new PtyMessage.Paused(),

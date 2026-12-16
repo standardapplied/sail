@@ -30,12 +30,14 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
@@ -2316,6 +2318,236 @@ class PtySessionTest {
                   3,
                   null)),
           "capped attach refuses when at subscriber capacity");
+    }
+  }
+
+  @Test
+  void localPtyTracksCdEmitsCwdOnChangeAndAfterReplayBeginAndAcrossHandoff() throws Exception {
+    org.junit.jupiter.api.Assumptions.assumeTrue(
+        Native.PLATFORM == Native.LINUX, "local /proc/<pgrp>/cwd probe runs on Linux");
+    var subA = Files.createDirectory(dir.resolve("sub-a")).toRealPath();
+    var subB = Files.createDirectory(dir.resolve("sub-b")).toRealPath();
+    var files = SessionFiles.in(dir, "cwd-local");
+    var origin =
+        new PtySession.Origin("cwd-local", "inst-cwd-local", "uday", "", "", List.of("sh"));
+    var argv = new ArrayList<>(PtyChildShim.onClassPath(files.exit()));
+    argv.addAll(List.of("sh"));
+    var tracking = new CwdProbe.Tracking(null, "", Duration.ofMillis(80), Duration.ofMillis(120));
+    var session =
+        PtySession.start(
+            origin,
+            PtyEvents.NONE,
+            argv,
+            Map.of("TERM", "xterm-256color"),
+            dir.toRealPath(),
+            files.ring(),
+            64 * 1024,
+            80,
+            24,
+            tracking);
+    try {
+      var writer = new Collector();
+      var writerId = session.attach(writer, true, "uday");
+      writer.awaitFrame(PtyMessage.WriterChanged.class);
+
+      session.input(
+          writerId, 1, ("cd '" + subA + "' && echo IN_A\n").getBytes(StandardCharsets.UTF_8));
+      writer.awaitOutput("IN_A");
+      awaitCondition(
+          () ->
+              writer.messages.stream()
+                  .anyMatch(m -> m instanceof PtyMessage.Cwd(var p) && p.equals(subA.toString())),
+          "writer receives Cwd(" + subA + ")");
+
+      // Same directory after another command must NOT emit a duplicate Cwd frame.
+      var cwdCountBeforeEcho =
+          writer.messages.stream().filter(PtyMessage.Cwd.class::isInstance).count();
+      session.input(writerId, 2, "echo STILL_A\n".getBytes(StandardCharsets.UTF_8));
+      writer.awaitOutput("STILL_A");
+      Thread.sleep(200);
+      assertEquals(
+          cwdCountBeforeEcho,
+          writer.messages.stream().filter(PtyMessage.Cwd.class::isInstance).count(),
+          "unchanged folder must not emit duplicate Cwd frames");
+
+      // Second cd emits a new Cwd frame and persists lastCwd in SessionMeta.
+      session.input(
+          writerId, 3, ("cd '" + subB + "' && echo IN_B\n").getBytes(StandardCharsets.UTF_8));
+      writer.awaitOutput("IN_B");
+      awaitCondition(
+          () ->
+              writer.messages.stream()
+                  .anyMatch(m -> m instanceof PtyMessage.Cwd(var p) && p.equals(subB.toString())),
+          "writer receives Cwd(" + subB + ")");
+      assertEquals(subB.toString(), session.lastCwd());
+      awaitCondition(
+          () -> {
+            try {
+              return subB.toString().equals(SessionMeta.read(files.meta()).lastCwd());
+            } catch (IOException ignored) {
+              return false;
+            }
+          },
+          "SessionMeta persists lastCwd=" + subB);
+
+      // Late observer receives Cwd inside the replay bracket, right before ReplayEnd (after
+      // Outputs).
+      var observer = new Collector();
+      session.attach(observer, false, "uday");
+      observer.awaitFrame(PtyMessage.WriterChanged.class);
+      var frames = List.copyOf(observer.messages);
+      var replayBeginIdx = -1;
+      var cwdIdx = -1;
+      var replayEndIdx = -1;
+      for (var i = 0; i < frames.size(); i++) {
+        if (frames.get(i) instanceof PtyMessage.ReplayBegin && replayBeginIdx < 0) {
+          replayBeginIdx = i;
+        } else if (frames.get(i) instanceof PtyMessage.Cwd(var p)
+            && p.equals(subB.toString())
+            && cwdIdx < 0) {
+          cwdIdx = i;
+        } else if (frames.get(i) instanceof PtyMessage.ReplayEnd && replayEndIdx < 0) {
+          replayEndIdx = i;
+        }
+      }
+      assertTrue(
+          replayBeginIdx >= 0 && cwdIdx > replayBeginIdx && cwdIdx == replayEndIdx - 1,
+          "expected Cwd after replay Outputs and right before ReplayEnd: " + frames);
+
+      // Handoff preserves lastCwd via SessionMeta so the resumed host sends it on attach.
+      var masterFd = session.handoff();
+      session = null;
+      var meta = SessionMeta.read(files.meta());
+      assertEquals(subB.toString(), meta.lastCwd());
+      try (var resumed =
+          PtySession.resume(
+              meta,
+              PtyEvents.NONE,
+              Pty.adopt(masterFd),
+              RingJournal.open(files.ring(), 64 * 1024),
+              files,
+              SdNotify.NONE,
+              4096,
+              tracking)) {
+        var afterHandoff = new Collector();
+        resumed.attach(afterHandoff, true, "uday");
+        afterHandoff.awaitFrame(PtyMessage.WriterChanged.class);
+        assertTrue(
+            afterHandoff.messages.contains(new PtyMessage.Cwd(subB.toString())),
+            "resumed session sends persisted Cwd after ReplayBegin: " + afterHandoff.messages);
+      }
+    } finally {
+      if (session != null) {
+        session.close();
+      }
+    }
+  }
+
+  @Test
+  void seededContainerCwdIsSentAfterReplayBeginAndUpdatedByMockProbe() throws Exception {
+    var probed = new AtomicReference<>(new CwdProbe.Reading("/home/dev/workspace", true));
+    var files = SessionFiles.in(dir, "cwd-mock");
+    var origin =
+        new PtySession.Origin("cwd-mock", "inst-cwd-mock", "uday", "acme", "", List.of("sh"));
+    var argv = new ArrayList<>(PtyChildShim.onClassPath(files.exit()));
+    argv.addAll(List.of("sh", "-c", "printf READY; read a; printf DONE; read b"));
+    var tracking =
+        new CwdProbe.Tracking(
+            () -> Optional.of(probed.get()),
+            "/home/dev/workspace",
+            Duration.ofMillis(40),
+            Duration.ofMillis(80));
+    try (var session =
+        PtySession.start(
+            origin,
+            PtyEvents.NONE,
+            argv,
+            Map.of("TERM", "xterm-256color"),
+            dir,
+            files.ring(),
+            64 * 1024,
+            80,
+            24,
+            tracking)) {
+      var client = new Collector();
+      var id = session.attach(client, true, "uday");
+      client.awaitFrame(PtyMessage.WriterChanged.class);
+      var initial = List.copyOf(client.messages);
+      var endIdx = initial.indexOf(new PtyMessage.ReplayEnd());
+      assertTrue(endIdx > 1, initial.toString());
+      assertEquals(
+          new PtyMessage.Cwd("/home/dev/workspace"), initial.get(endIdx - 1), initial.toString());
+
+      probed.set(new CwdProbe.Reading("/home/dev/workspace/packages/web", true));
+      session.input(id, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      client.awaitOutput("DONE");
+      awaitCondition(
+          () -> client.messages.contains(new PtyMessage.Cwd("/home/dev/workspace/packages/web")),
+          "mocked container probe broadcasts updated Cwd");
+    }
+  }
+
+  @Test
+  void detachedSessionNeverProbesDuringStreamingOutputAndProbesOnReattach() throws Exception {
+    var probeCalls = new java.util.concurrent.atomic.AtomicInteger();
+    var files = SessionFiles.in(dir, "cwd-detached");
+    var origin =
+        new PtySession.Origin(
+            "cwd-detached", "inst-cwd-detached", "uday", "acme", "", List.of("sh"));
+    var argv = new ArrayList<>(PtyChildShim.onClassPath(files.exit()));
+    argv.addAll(
+        List.of(
+            "sh",
+            "-c",
+            "printf READY; read a; i=0; while [ $i -lt 8 ]; do printf 'tick\\n'; sleep 0.04; i=$((i+1)); done; printf FIN; read b"));
+    var tracking =
+        new CwdProbe.Tracking(
+            () -> {
+              probeCalls.incrementAndGet();
+              return Optional.of(new CwdProbe.Reading("/home/dev/workspace/after-detach", true));
+            },
+            "/home/dev/workspace",
+            Duration.ofMillis(30),
+            Duration.ofMillis(40));
+    try (var session =
+        PtySession.start(
+            origin,
+            PtyEvents.NONE,
+            argv,
+            Map.of("TERM", "xterm-256color"),
+            dir,
+            files.ring(),
+            64 * 1024,
+            80,
+            24,
+            tracking)) {
+      var first = new Collector();
+      var firstId = session.attach(first, true, "uday");
+      first.awaitOutput("READY");
+      // Send input and detach immediately so the session streams while detached.
+      session.input(firstId, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      session.detach(firstId);
+      Thread.sleep(450);
+      assertEquals(0, probeCalls.get(), "detached session must invoke probe.read() 0 times");
+
+      var reattached = new Collector();
+      session.attach(reattached, true, "uday");
+      awaitCondition(
+          () ->
+              reattached.messages.contains(new PtyMessage.Cwd("/home/dev/workspace/after-detach")),
+          "reattaching probes armed watcher and delivers updated Cwd");
+      assertTrue(probeCalls.get() >= 1);
+    }
+  }
+
+  private static void awaitCondition(java.util.function.BooleanSupplier check, String what)
+      throws InterruptedException {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (!check.getAsBoolean()) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("timed out waiting for: " + what);
+      }
+      Thread.sleep(20);
     }
   }
 }

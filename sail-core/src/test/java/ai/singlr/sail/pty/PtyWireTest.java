@@ -972,5 +972,13 @@ class PtyWireTest {
     // Legacy 1-byte ReplayBegin decodes cleanly with resumed=false, offset=0.
     var oldReplay = ByteBuffer.allocate(8).put((byte) 21).put((byte) 1);
     assertEquals(new PtyMessage.ReplayBegin(true, false, 0L), readPayload(oldReplay));
+
+    var cwd = new PtyMessage.Cwd("/home/dev/workspace/app");
+    assertEquals(cwd, roundTrip(cwd));
+    var unicodeCwd = new PtyMessage.Cwd("/home/dev/café/sub dir");
+    assertEquals(unicodeCwd, roundTrip(unicodeCwd));
+    var emptyCwd = new PtyMessage.Cwd("");
+    assertEquals(emptyCwd, roundTrip(emptyCwd));
+    assertEquals("", new PtyMessage.Cwd(null).path());
   }
 }

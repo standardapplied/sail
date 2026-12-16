@@ -33,9 +33,39 @@ public record SessionMeta(
     long childPid,
     long createdAt,
     String hostVersion,
-    boolean everAttached) {
+    boolean everAttached,
+    String lastCwd) {
 
   private static final int VERSION = 1;
+
+  public SessionMeta {
+    lastCwd = Objects.toString(lastCwd, "");
+  }
+
+  public SessionMeta(
+      PtySession.Origin origin,
+      String cwd,
+      int cols,
+      int rows,
+      String writerFde,
+      long writerId,
+      long childPid,
+      long createdAt,
+      String hostVersion,
+      boolean everAttached) {
+    this(
+        origin,
+        cwd,
+        cols,
+        rows,
+        writerFde,
+        writerId,
+        childPid,
+        createdAt,
+        hostVersion,
+        everAttached,
+        "");
+  }
 
   public void write(Path path) throws IOException {
     var map = new LinkedHashMap<String, Object>();
@@ -60,6 +90,9 @@ public record SessionMeta(
     map.put("created_at", createdAt);
     map.put("host_version", hostVersion);
     map.put("ever_attached", everAttached);
+    if (!lastCwd.isEmpty()) {
+      map.put("last_cwd", lastCwd);
+    }
     var temp = path.resolveSibling(path.getFileName() + ".tmp");
     Files.deleteIfExists(temp);
     try {
@@ -101,7 +134,8 @@ public record SessionMeta(
           number(map, "child_pid"),
           number(map, "created_at"),
           string(map, "host_version"),
-          Boolean.TRUE.equals(map.get("ever_attached")));
+          Boolean.TRUE.equals(map.get("ever_attached")),
+          map.get("last_cwd") instanceof String value ? value : "");
     } catch (IOException e) {
       throw new IOException("Session sidecar " + path + " is unreadable: " + e.getMessage(), e);
     } catch (RuntimeException e) {
