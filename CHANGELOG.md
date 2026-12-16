@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.84.7
+
+- **Tooltips are back on the rail, the band and the side panels.** Every icon on the rail, the band's sidebar toggle, Back and Forward, each side panel's header action and a row's state glyph again say what they are when the pointer rests on them, on the app's own tooltip card (with the key after the name where there is one), as every other control does.
+- **Terminals marks one row only: the terminal the main surface shows.** Opening a Cloud terminal no longer leaves its row marked beside this Mac's terminal when you come back to Terminals.
+- **A thread started without a title is named "Untitled thread".** Its row under its channel in Home's side panel, its header, its card on a board, the jump field and its computer in Terminals say so, instead of a blank row with only its state's glyph.
+- **Cloud terminals open right in Terminals.** Choosing a Cloud session shows its terminal in Terminals' main surface, on the same terminal a thread's Terminal drawer uses, with Terminals still chosen and its row the one selected; its header says `# channel › thread · session` with Open thread, which goes to the thread in Home. A Cloud session can now be renamed by a double-click, F2 or its menu, and Back and Forward step to it.
+- **Terminals' side panel reads at a glance.** Two sections, This Mac (the Mac's own name on hover) and Cloud, fold from their heads and stay folded on this Mac; each Cloud computer is a quiet head, `# channel › thread`, over its sessions, which sit in from it behind a terminal glyph. A row's second line shows only what informs: a folder as `~/path` and nothing for your home folder, a session's harness or Open elsewhere. No Cloud terminals running is a quiet line; a failed read keeps its reason with Try again.
+- **Tooltips are set in the app's own face.** A tooltip's words were in the titles' serif; they are now in the interface's, as every other word of the window's chrome.
+- **Home's title is the company's name, never a link.** It reads Sail while the company has no name; an admin of an unnamed company is offered Name this company on one quiet line under it, which opens Configure's Company with its name ready to type and goes once the company is named. New thread keeps its pencil beside the title.
+- **A thread has one header row.** A thread open in a channel stands under its own header, `# channel › title`, its agent beside it and its Files, Terminal and ⋯ at its end; `# channel` opens the channel's page, where Threads, Board, Environment and the members stand over it.
+- **Terminals' rows line up.** This Mac's terminals sit in from their head behind a terminal glyph as the Cloud's sessions do; a Cloud session chosen in Terminals that has ended says so and offers a new terminal in its thread, beside Open thread.
+- **The source rules run on Linux again.** `ci/rules` parses under mawk, as CI's Linux runners read it, once more.
+
 ## 0.84.6
 
 - **Live company metadata and terminal session stream events (I5, I6)** Emit company-wide `server.changed` events whenever `PATCH /v1/server`, `PUT /v1/server/logo`, or `DELETE /v1/server/logo` mutates catalog metadata (skipping no-ops), and emit person-only `terminal.sessions.changed` events strictly to the thread owner when renaming/clearing a terminal session title or opening a new terminal session via `POST /v1/threads/{t}/terminal:ticket`.
