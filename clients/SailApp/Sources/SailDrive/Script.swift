@@ -259,8 +259,13 @@ struct Step: Decodable {
     /// ended nothing and said nothing, the host lists the session and replays its bytes). Of one
     /// that hands over: "handed" (no client: asked, it became this build's copy without a word, the
     /// only host, and the app started none), "carried" (so handed over, it still lists its live
-    /// session, whose bytes replay).
+    /// session, whose bytes replay). Of the previous release's, staged from before the handover (the released-host runs):
+    /// "released" (the app kept it, the only host, and it lists the session `ci/drive` made on it live).
     var otherHost: String?
+    /// The chosen terminal's session detached and attached again, as a terminal put away and shown again is, and then the
+    /// screen it draws holds each of these lines exactly once: a host that names no point to resume from replays the session
+    /// whole, drawn on a cleared screen, never on top of the one kept.
+    var reattach: [String]?
     /// The app's window as the screen shows it (`screencapture -l`, so what AppKit draws in the
     /// title bar and the Metal layers are in it), in the light look and the dark, saved as
     /// `window/<this>-light.png` and `-dark.png` beside the runs' folders.

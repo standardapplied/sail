@@ -19,7 +19,12 @@
 # session that printed a marker, for Tests/Drive/host-handed.json: the app asks nothing while the
 # client holds it, then has it become this build's copy in place, the session and its bytes with
 # it. The other copy is the bundled sail's bytes at another path, so both copies know `session
-# handover`. Then, with no host, once more for Tests/Drive/channels.json, the channels, their
+# handover`. Then the previous release's sail (ci/released-sail: pinned, fetched, checked), its host
+# staged as one from before the handover with a live session of this Mac's that printed a marker,
+# for Tests/Drive/released-host.json: this build's app keeps that host, attaches across the two
+# releases' wire, sees the replay, types, detaches and attaches again to a whole replay; then the app
+# is quit and opened again, its settings kept, for Tests/Drive/released-host-relaunched.json, which
+# finds the terminal kept on that host. That host is ended and its copy removed after. Then, with no host, once more for Tests/Drive/channels.json, the channels, their
 # stream written with recorded frames; then, with keyboard navigation on, for Tests/Drive/kit.json,
 # the controls' gallery, left to right and once more right to left (kit-rtl).
 # Each run's texts and report land in OUT, and a step's image only when it failed; SAIL_DRIVE_FRAMES=all
@@ -50,7 +55,7 @@ set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: ci/drive DRIVE_APP OUT" >&2; exit 2; }
 readonly app=$1 out=$2
-readonly every_run="shell terminals terminals-relaunched host-held host-used host-handed channels kit kit-rtl"
+readonly every_run="shell terminals terminals-relaunched host-held host-used host-handed released-host released-host-relaunched channels kit kit-rtl"
 readonly chosen_runs=${SAIL_DRIVE_RUNS:-$every_run}
 # What SAIL_DRIVE_RUNS chose of RUN: "all" its steps, its prefixes, or nothing when it does not run.
 chosen() {
@@ -67,6 +72,8 @@ for item in $chosen_runs; do
 done
 [[ -z $(chosen terminals-relaunched) || -n $(chosen terminals) ]] \
   || { echo "ci/drive: SAIL_DRIVE_RUNS names the terminals-relaunched run without the terminals run, whose settings, host and terminal it stands on" >&2; exit 2; }
+[[ -z $(chosen released-host-relaunched) || -n $(chosen released-host) ]] \
+  || { echo "ci/drive: SAIL_DRIVE_RUNS names the released-host-relaunched run without the released-host run, whose settings, host and terminal it stands on" >&2; exit 2; }
 codesign --verify --deep --strict "$app" \
   || { echo "ci/drive: $app is not soundly signed (codesign --verify --deep --strict failed above); the drive runs no half-signed app" >&2; exit 1; }
 cd "$(dirname "$0")/.."
@@ -190,7 +197,7 @@ stop_drive() {
     { kill -0 "$pid" 2> /dev/null && kill -KILL "$pid" 2> /dev/null; } || true
   done
 }
-trap 'stop_drive; restore_settings; end_hosts || true; [[ ! -s $feeder ]] || kill "$(< "$feeder")" 2> /dev/null || true; declare -F stop_shots > /dev/null && stop_shots; rm -rf "$private_dir"; restore_keyboard' EXIT
+trap 'stop_drive; restore_settings; end_hosts || true; [[ -z ${released_copy:-} ]] || rm -rf "$released_copy"; [[ ! -s $feeder ]] || kill "$(< "$feeder")" 2> /dev/null || true; declare -F stop_shots > /dev/null && stop_shots; rm -rf "$private_dir"; restore_keyboard' EXIT
 export SAIL_DRIVE_PASSKEY=$out_dir/software-passkey.json SAIL_DRIVE_PRIVATE=$private_dir
 rm -f "$SAIL_DRIVE_PASSKEY"
 
@@ -399,6 +406,21 @@ for run in $every_run; do
       rm -f "$asked"
     fi
   fi
+  if [[ $run == released-host ]]; then
+    echo "ci/drive: the previous release's host for the $run run, as one from before the handover"
+    end_hosts
+    other="$HOME/Library/Application Support/Sail/Host/other-build"
+    socket=$HOME/.sail/local/pty.sock
+    released_copy=$other
+    mkdir -p "$other" && ci/released-sail "$other/sail"
+    ("$other/sail" _pty-host --local > "$out/released-host.log" 2>&1 &)
+    perl -e 'alarm shift; exec @ARGV' 30 bash -c 'until "$1" session ls --socket "$2" > /dev/null 2>&1; do :; done' _ "$other/sail" "$socket"
+    rm -f "${socket%/*}/new.sock"
+    # Made at 80x24, as no terminal of this shell's gives it a size; never attached from here, whose terminal under `script` with
+    # no terminal of its own is 0x0, a size that host takes. Its new.sock is removed, as host-used's is: the run drives a host this
+    # build keeps and talks to across the two releases' wire, not one it hands over (host-handed drives that).
+    "$other/sail" session new mac-released --socket "$socket" --command sh -c 'echo p9-released-marker; exec sh' > /dev/null
+  fi
   if [[ $run == host-used ]]; then
     "$other/sail" session new kept --socket "$socket" --command sh -c 'echo p7-kept-marker; exec cat' > /dev/null
     printf '\035' | perl -e 'alarm shift; exec @ARGV' 20 script -q /dev/null "$other/sail" session attach kept --socket "$socket" > /dev/null 2>&1 || true
@@ -415,7 +437,7 @@ for run in $every_run; do
     echo "ci/drive: a fresh start for the $run: no host"
     end_hosts
   fi
-  if [[ $run != terminals-relaunched ]]; then
+  if [[ $run != *-relaunched ]]; then
     echo "ci/drive: none of the app's settings for the $run"
     defaults delete "$bundle_id" 2> /dev/null || true
   fi
@@ -458,6 +480,11 @@ for run in $every_run; do
     report_figures
     exit "$status"
   }
+  if [[ $run == released-host-relaunched || ($run == released-host && -z $(chosen released-host-relaunched)) ]]; then
+    echo "ci/drive: the previous release's host ended and its copy removed, as the drive found this Mac"
+    end_hosts
+    rm -rf "$other"
+  fi
 done
 report_figures
 (( failed_run == 0 )) || exit "$failed_run"

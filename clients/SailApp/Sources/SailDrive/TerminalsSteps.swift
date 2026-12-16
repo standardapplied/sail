@@ -58,6 +58,9 @@ extension Driver {
         if let state = step.otherHost {
             return await otherHost(state)
         }
+        if let lines = step.reattach {
+            return await reattach(holding: lines, within: step.seconds ?? 20)
+        }
         if let pattern = step.kill {
             let pkill = Process()
             pkill.executableURL = URL(filePath: "/usr/bin/pkill")
@@ -168,7 +171,8 @@ extension Driver {
     /// the app started none), "carried" (so handed over, it still lists its live session, whose
     /// bytes replay). A host handed over is told from one ended and started again by who started
     /// it: this build's copy serves, the only host, and the app started none of them, where it
-    /// started the one that replaced a host it ended.
+    /// started the one that replaced a host it ended. Of the previous release's, staged from before the handover: "released"
+    /// (the app kept it, the only host, and it lists the session `ci/drive` made on it, ``releasedSession``, live).
     private func otherHost(_ state: String) async -> (Bool, String) {
         let place = shell.terminals, host = place.host
         func serving() -> String { host.servingProcess()?.executable ?? "none" }
@@ -196,7 +200,7 @@ extension Driver {
         }
         let reached: Bool
         switch state {
-        case "used": reached = await waitUntil(20) { listed() && other() }
+        case "used", "released": reached = await waitUntil(20) { listed() && other() }
         case "kept":
             reached = await waitUntil(20) {
                 guard case let .failed(why, _) = place.listing else { return false }
@@ -211,6 +215,10 @@ extension Driver {
             kept = await keptSession(of: host, printed: "p7-kept-marker")
         } else if state == "carried" {
             kept = await keptSession(of: host, printed: "p8-kept-marker")
+        } else if state == "released" {
+            let listed = (try? await SessionListing.sessions(at: host.address, timeout: 1)) ?? []
+            let live = listed.contains { $0.name == Self.releasedSession && $0.live }
+            kept = (live, "; the host lists \(listed.map { "\($0.name) live \($0.live) attached \($0.attached)" }.joined(separator: ", "))")
         }
         var hosts = await Self.processes(matching: "_pty-host --local")
         let settled = ContinuousClock.now + .seconds(10)
@@ -222,6 +230,25 @@ extension Driver {
             reached && hosts.count == 1 && kept.0,
             "serving: \(serving()), \(host.startedPID == nil ? "which the app did not start" : "which the app started"); the place tells: \(place.tells ?? "nothing"); "
                 + "the listing: \(place.listing); the place says: \(place.saying?.title ?? "nothing"); hosts: \(hosts)\(kept.1)"
+        )
+    }
+
+    /// The session `ci/drive` makes on the previous release's host for the released-host runs: one of this Mac's, so the app
+    /// opens it as a terminal.
+    static let releasedSession = "mac-released"
+
+    /// The chosen terminal's session detached and attached again (``Step/reattach``); then each of `lines` drawn exactly once.
+    private func reattach(holding lines: [String], within seconds: Double) async -> (Bool, String) {
+        guard let session = pane?.session else { return (false, "no terminal is chosen") }
+        session.detach()
+        let detached = await waitUntil(10) { session.state.phase == .detached }
+        session.attach()
+        let attached = await waitUntil(seconds) { session.state.phase == .attached }
+        let drawn = await waitUntil(10) { lines.allSatisfy { line in self.drawnLines.count { $0 == line } == 1 } }
+        let counts = lines.map { line in "\(line) \(drawnLines.count { $0 == line }) times" }.joined(separator: ", ")
+        return (
+            detached && attached && drawn,
+            "detached \(detached), attached again \(attached) (\(session.state.phase)); the screen draws \(counts)"
         )
     }
 

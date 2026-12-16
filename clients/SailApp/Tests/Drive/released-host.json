@@ -1,0 +1,21 @@
+{"opening": "o-landed-on-the-inbox", "steps": [
+  {"name": "v-the-previous-releases-host-with-a-live-session-is-kept-without-a-word", "otherHost": "released"},
+  {"name": "o-the-inbox", "wireAnswers": {"route": "GET /v1/inbox?limit=50", "name": "inbox"}},
+  {"name": "o-address", "address": "http://127.0.0.1:7979"},
+  {"name": "o-continue", "clickButton": "Continue"},
+  {"name": "o-enroll", "exactly": ["Enroll this Mac", "127.0.0.1:7979"]},
+  {"name": "o-a-passkey", "passkey": "credential"},
+  {"name": "o-a-ticket", "typeTicket": "enr_golden0123456789abcdef"},
+  {"name": "o-create-passkey", "clickButton": "Create passkey"},
+  {"name": "o-signed-in", "pane": "Uday"},
+  {"name": "o-landed-on-the-inbox", "place": ["Inbox"]},
+  {"name": "v-terminals", "select": "terminals"},
+  {"name": "v-its-session-is-a-terminal", "terminalRows": ["Home"], "seconds": 20},
+  {"name": "v-attached", "attached": true, "seconds": 30},
+  {"name": "v-its-bytes-replay", "line": "p9-released-marker", "seconds": 20},
+  {"name": "v-it-works", "type": "echo p9-$((4+5))\r"},
+  {"name": "v-echoed", "line": "p9-9", "seconds": 20},
+  {"name": "v-detached-and-attached-again-it-replays-whole-each-line-once", "reattach": ["p9-released-marker", "p9-9"], "seconds": 30},
+  {"name": "v-still-live", "type": "echo p9-$((5+5))\r"},
+  {"name": "v-answers", "line": "p9-10", "seconds": 20}
+]}

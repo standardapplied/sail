@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Puts an earlier release's darwin sail at DEST: the version and its SHA-256 pinned here, fetched
+# from that release's assets and checked before it is kept, so every drive stages the same bytes.
+# ci/drive's released-host runs stage its terminal host. Pinned to 0.84.8, the last release whose
+# wire is SAILPT10 before Attach and ReplayBegin gained their appended fields, so the drive crosses
+# that change. Moved on by hand, with the checksum the release's sail-darwin-arm64.sha256 asset gives.
+set -euo pipefail
+
+[[ $# -eq 1 ]] || { echo "usage: ci/released-sail DEST" >&2; exit 2; }
+readonly version=v0.84.8
+readonly sha256=d7fc5e28441923b78fe240ff362fefb8160bf4e864f2d08ee12de3589580d401
+readonly url=https://github.com/standardapplied/sail/releases/download/$version/sail-darwin-arm64
+readonly dest=$1 part=$1.part
+curl -fsSL --retry 3 --retry-all-errors -o "$part" "$url" \
+  || { rm -f "$part"; echo "ci/released-sail: $url could not be fetched" >&2; exit 1; }
+got=$(shasum -a 256 "$part" | cut -d' ' -f1)
+[[ $got == "$sha256" ]] || { rm -f "$part"; echo "ci/released-sail: $url has SHA-256 $got, not the pinned $sha256" >&2; exit 1; }
+chmod +x "$part"
+mv -f "$part" "$dest"
+echo "ci/released-sail: sail $version at $dest"

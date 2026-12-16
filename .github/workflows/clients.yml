@@ -730,12 +730,13 @@ jobs:
             ${{ runner.temp }}/test-logs
 
   # The drive, one part on a Mac of its own. ci/drive takes the runs it is told (SAIL_DRIVE_RUNS) in
-  # its own order, and starts each from none of the app's settings but terminals-relaunched's, which
-  # stands on what terminals left and so is in the same part; channels, kit and kit-rtl answer from
+  # its own order, and starts each from none of the app's settings but the relaunched runs', which
+  # stand on what the run before them left and so are in the same part; channels, kit and kit-rtl answer from
   # the goldens. The part saves this account's settings and puts them back. It bundles this commit's
   # darwin sail, so it waits for `host`; a release does not drive.
   # On pushes to main, a smoke drive: this Mac's terminals, their relaunch, another copy's host held,
-  # used and handed over, and the channels, its wall-clock budgets said, not gated. On nightly and
+  # used and handed over, the previous release's host (ci/released-sail, pinned and checked) used
+  # across the two releases' wire and after a relaunch, and the channels, its wall-clock budgets said, not gated. On nightly and
   # full-drive dispatches, the full drive: those runs and the kit sheet left to right and right to
   # left (kit, kit-rtl), its budgets gated.
   drive:
@@ -750,7 +751,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.full-drive == 'true' && '[{"part":"full","runs":"shell terminals terminals-relaunched host-held host-used host-handed channels kit kit-rtl"}]' || '[{"part":"smoke","runs":"shell terminals terminals-relaunched host-held host-used host-handed channels"}]') }}
+        include: ${{ fromJSON(needs.changes.outputs.full-drive == 'true' && '[{"part":"full","runs":"shell terminals terminals-relaunched host-held host-used host-handed released-host released-host-relaunched channels kit kit-rtl"}]' || '[{"part":"smoke","runs":"shell terminals terminals-relaunched host-held host-used host-handed released-host released-host-relaunched channels"}]') }}
     defaults:
       run:
         working-directory: clients/SailApp

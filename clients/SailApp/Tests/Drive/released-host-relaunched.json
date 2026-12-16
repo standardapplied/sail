@@ -1,0 +1,14 @@
+{"opening": "v-landed-on-the-inbox", "steps": [
+  {"name": "v-unsigned-kept-no-sign-in-a-passkey", "signed": false, "passkey": "credential"},
+  {"name": "v-unsigned-kept-no-sign-in-sign-in-again", "signed": false, "clickButton": "Sign in with passkey"},
+  {"name": "v-signed-in", "pane": "Uday", "seconds": 20},
+  {"name": "v-landed-on-the-inbox", "place": ["Inbox"]},
+  {"name": "v-the-previous-releases-host-still-serves-its-session", "otherHost": "released"},
+  {"name": "v-terminals", "select": "terminals"},
+  {"name": "v-the-terminal-kept", "terminalRows": ["Home"], "seconds": 20},
+  {"name": "v-reattached", "attached": true, "seconds": 30},
+  {"name": "v-its-earlier-output", "line": "p9-10", "seconds": 30},
+  {"name": "v-still-live", "type": "echo p9-$((5+6))\r"},
+  {"name": "v-answers", "line": "p9-11", "seconds": 10},
+  {"name": "v-every-live-session-a-terminals", "heldAtHost": true}
+]}
