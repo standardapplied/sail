@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayDeque;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -218,6 +219,14 @@ public final class RingJournal implements Journal {
   public Journal.Tail window() throws IOException {
     var from = windowStart();
     return new Journal.Tail(from, false, read(from));
+  }
+
+  @Override
+  public Optional<byte[]> since(long fromOffset) throws IOException {
+    if (fromOffset < windowStart() || fromOffset > totalWritten) {
+      return Optional.empty();
+    }
+    return Optional.of(read(fromOffset));
   }
 
   private byte[] read(long from) throws IOException {

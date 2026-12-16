@@ -10,6 +10,7 @@ import ai.singlr.sail.store.StreamLog;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.LongConsumer;
 
 /**
  * The replay of one {@link StreamConnection}: the log's pages from the cursor the connection starts
@@ -38,6 +39,10 @@ final class StreamReplay {
     this.cursor = start;
   }
 
+  long liveAt() {
+    return liveAt;
+  }
+
   boolean ended() {
     return ended;
   }
@@ -53,7 +58,7 @@ final class StreamReplay {
    * passed {@link #start}, marks the replay refused and jumps straight to the new position so the
    * connection emits {@code reset} without paging rows after the gap.
    */
-  void catchUp(Runnable onSnapshot) {
+  void catchUp(LongConsumer onSnapshot) {
     log.open(
         personId,
         opening -> {
@@ -62,7 +67,7 @@ final class StreamReplay {
             cursor = opening.position();
           }
           liveAt = opening.position();
-          onSnapshot.run();
+          onSnapshot.accept(liveAt);
           return null;
         });
   }

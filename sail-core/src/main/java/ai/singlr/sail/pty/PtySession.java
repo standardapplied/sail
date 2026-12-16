@@ -24,6 +24,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -80,7 +81,8 @@ public final class PtySession implements AutoCloseable {
       SubscriberQueue queue,
       String asker,
       String fde,
-      boolean wantsWrite) {}
+      boolean wantsWrite,
+      AtomicBoolean shown) {}
 
   private record Keystroke(long seq, byte[] bytes) {}
 
@@ -837,7 +839,7 @@ public final class PtySession implements AutoCloseable {
       try {
         var snapshot = new java.util.ArrayList<PtyMessage>();
         snapshot.add(new PtyMessage.Resized(cols, rows));
-        snapshot.addAll(replayMessages(RESYNC_TAIL));
+        snapshot.addAll(replayMessages(RESYNC_TAIL, PtyMessage.Attach.NO_RESUME));
         snapshot.add(new PtyMessage.WriterChanged(writerFde, subscriber.id() == writerId));
         subscriber.queue().replaceWith(snapshot);
       } catch (IOException e) {
@@ -847,41 +849,70 @@ public final class PtySession implements AutoCloseable {
   }
 
   /**
-   * At most {@code maxBytes} of history as a bracketed replay: {@code ReplayBegin}, an {@code
-   * Output} frame that restores the input modes in force where the tail starts when they are not a
-   * fresh terminal's (a tail from the stream's first byte needs none), then the tail in {@code
-   * Output} frames of at most {@link #REPLAY_CHUNK} bytes each, then {@code ReplayEnd}. The wire
-   * refuses frames over 1 MiB, so a wide replay must cross as a run of frames; a client
-   * concatenates {@code Output} frames regardless, so the bracket is all it sees. Attach replays
-   * the whole ring ({@link #replayMax}); a resync replays only a recent {@link #RESYNC_TAIL} tail.
+   * At most {@code maxBytes} of history as a bracketed replay, or — when {@code resumeFrom >= 0}
+   * and still inside the ring — only the exact delta bytes written after {@code resumeFrom}: {@code
+   * ReplayBegin} carrying {@code safe}, {@code resumed}, and the exact monotonic {@code offset}
+   * ({@link Journal#totalWritten()}) at the end of the snapshot; for a full replay, an optional
+   * {@code Output} frame restoring the input modes in force where the tail starts; then the bytes
+   * in {@code Output} frames of at most {@link #REPLAY_CHUNK} bytes each; then {@code ReplayEnd}.
+   * Must be called under {@link #fanout} so {@code offset} and the bytes align atomically with the
+   * live stream.
    */
-  private List<PtyMessage> replayMessages(int maxBytes) throws IOException {
+  private List<PtyMessage> replayMessages(int maxBytes, long resumeFrom) throws IOException {
+    var endOffset = journal.totalWritten();
+    if (resumeFrom >= 0) {
+      var delta = journal.since(resumeFrom);
+      if (delta.isPresent()) {
+        var messages = new java.util.ArrayList<PtyMessage>();
+        messages.add(new PtyMessage.ReplayBegin(true, true, endOffset));
+        appendChunks(messages, delta.get());
+        messages.add(new PtyMessage.ReplayEnd());
+        return List.copyOf(messages);
+      }
+    }
     var tail = journal.tail(maxBytes);
     var messages = new java.util.ArrayList<PtyMessage>();
-    messages.add(new PtyMessage.ReplayBegin(tail.safe()));
+    messages.add(new PtyMessage.ReplayBegin(tail.safe(), false, endOffset));
     var restore = modes.restore(tail.startOffset());
     if (restore.length > 0) {
       messages.add(new PtyMessage.Output(lastInputSeq.get(), restore));
     }
-    var bytes = tail.bytes();
+    appendChunks(messages, tail.bytes());
+    messages.add(new PtyMessage.ReplayEnd());
+    return List.copyOf(messages);
+  }
+
+  private void appendChunks(List<PtyMessage> messages, byte[] bytes) {
     for (var offset = 0; offset < bytes.length; offset += REPLAY_CHUNK) {
       var chunk =
           java.util.Arrays.copyOfRange(
               bytes, offset, Math.min(bytes.length, offset + REPLAY_CHUNK));
       messages.add(new PtyMessage.Output(lastInputSeq.get(), chunk));
     }
-    messages.add(new PtyMessage.ReplayEnd());
-    return List.copyOf(messages);
   }
 
   /** Attaches a client as one that asks now ({@code takes}), on behalf of no named client. */
   public long attach(Client client, boolean wantsWrite, String fde) throws IOException {
-    return attach(client, wantsWrite, fde, "", true);
+    return attach(client, wantsWrite, fde, "", true, true, PtyMessage.Attach.NO_RESUME);
   }
 
   /**
-   * Attaches a client. Its queue is seeded, in order, with the pty's live geometry, the replay, and
-   * the write token's holder, then the live stream follows. A write request takes the token:
+   * Attaches a shown client with a full ring replay.
+   *
+   * @see #attach(Client, boolean, String, String, boolean, boolean, long)
+   */
+  public long attach(Client client, boolean wantsWrite, String fde, String asker, boolean takes)
+      throws IOException {
+    return attach(client, wantsWrite, fde, asker, takes, true, PtyMessage.Attach.NO_RESUME);
+  }
+
+  /**
+   * Attaches a client. Its queue is seeded, in order, with the pty's live geometry, the replay
+   * (delta from {@code resumeFrom} when {@code resumeFrom >= 0} and still in the ring, else the
+   * full ring), and the write token's holder, then the live stream follows. A parked attachment
+   * ({@code shown == false}) receives live output and exit frames normally, but never takes the
+   * keyboard while parked and does not count in {@link #attachedCount()}. A shown write request
+   * takes the token:
    *
    * <ul>
    *   <li>when no one holds it, if the person asked for it now ({@code takes}), or is the session's
@@ -897,45 +928,127 @@ public final class PtySession implements AutoCloseable {
    * its next input is refused. A different FDE's held token is never taken here — that is {@link
    * #takeWrite}, an explicit act — so the newcomer learns it is an observer.
    */
-  public long attach(Client client, boolean wantsWrite, String fde, String asker, boolean takes)
+  /** Callback invoked right before a subscriber is registered and its sender starts. */
+  @FunctionalInterface
+  public interface Admitted {
+    void run() throws IOException;
+  }
+
+  /** Parameters for attaching a subscriber, with optional atomic cap check and admit callback. */
+  public record AttachRequest(
+      Client client,
+      boolean wantsWrite,
+      String fde,
+      String asker,
+      boolean takes,
+      boolean shown,
+      long resumeFrom,
+      int maxSubscribers,
+      Admitted onAdmitted) {}
+
+  public long attach(
+      Client client,
+      boolean wantsWrite,
+      String fde,
+      String asker,
+      boolean takes,
+      boolean shown,
+      long resumeFrom)
       throws IOException {
-    if (released) {
-      throw new IOException("Session '" + name() + "' has ended: " + endedReason + ".");
+    return attach(
+        new AttachRequest(client, wantsWrite, fde, asker, takes, shown, resumeFrom, 0, null));
+  }
+
+  /**
+   * Attaches a subscriber using {@code req}. Enforces {@code maxSubscribers} (when positive) and
+   * invokes {@code onAdmitted} atomically with subscriber registration and sender startup under the
+   * session monitor, returning {@code -1} when already at capacity. Observational {@link PtyEvents}
+   * callbacks run after the session monitor is released and the sender has started.
+   */
+  public long attach(AttachRequest req) throws IOException {
+    if (req.resumeFrom() < PtyMessage.Attach.NO_RESUME) {
+      throw new IllegalArgumentException(
+          "Invalid resume offset " + req.resumeFrom() + "; resume_from must be non-negative.");
     }
-    if (endedReason != null) {
-      return replayEnded(client);
-    }
-    var firstAttach = !everAttached;
-    everAttached = true;
-    var subscriber =
-        new Subscriber(
-            subscriberIds.incrementAndGet(),
-            client,
-            new SubscriberQueue(queueCapacity),
-            asker,
-            fde,
-            wantsWrite);
-    synchronized (fanout) {
-      subscriber.queue().force(new PtyMessage.Resized(cols, rows));
-      replayMessages(replayMax).forEach(subscriber.queue()::force);
-      subscribers.put(subscriber.id, subscriber);
-      if (endedReason != null) {
-        subscriber.queue().force(new PtyMessage.SessionEnded(endedReason));
-      }
-    }
+    Subscriber subscriber;
     synchronized (this) {
-      if (wantsWrite && mayTake(fde, asker, takes)) {
-        grant(subscriber.id, fde, asker);
+      if (released) {
+        throw new IOException("Session '" + name() + "' has ended: " + endedReason + ".");
+      }
+      if (req.maxSubscribers() > 0 && subscriberCount() >= req.maxSubscribers()) {
+        return -1L;
+      }
+      if (req.onAdmitted() != null) {
+        req.onAdmitted().run();
+      }
+      if (endedReason != null) {
+        return replayEnded(req.client(), req.resumeFrom());
+      }
+      var firstAttach = !everAttached;
+      everAttached = true;
+      subscriber =
+          new Subscriber(
+              subscriberIds.incrementAndGet(),
+              req.client(),
+              new SubscriberQueue(queueCapacity),
+              req.asker(),
+              req.fde(),
+              req.wantsWrite(),
+              new AtomicBoolean(req.shown()));
+      synchronized (fanout) {
+        subscriber.queue().force(new PtyMessage.Resized(cols, rows));
+        replayMessages(replayMax, req.resumeFrom()).forEach(subscriber.queue()::force);
+        subscribers.put(subscriber.id, subscriber);
+        if (endedReason != null) {
+          subscriber.queue().force(new PtyMessage.SessionEnded(endedReason));
+        }
+      }
+      if (req.shown() && req.wantsWrite() && mayTake(req.fde(), req.asker(), req.takes())) {
+        grant(subscriber.id, req.fde(), req.asker());
       } else {
         subscriber.queue().force(new PtyMessage.WriterChanged(writerFde, false));
         if (firstAttach) {
           persistMeta();
         }
       }
+      startSender(subscriber, () -> {});
     }
-    emitQuietly(() -> events.sessionAttached(origin, fde));
-    startSender(subscriber, () -> {});
+    emitQuietly(() -> events.sessionAttached(origin, req.fde()));
+    if (req.shown()) {
+      emitQuietly(() -> events.attachmentChanged(origin));
+    }
     return subscriber.id();
+  }
+
+  /**
+   * Transitions subscriber {@code subscriberId} between shown ({@code true}) and parked ({@code
+   * false}). Parking releases the write token if this subscriber held it (broadcasting {@code
+   * WriterChanged("", false)}); unparking automatically reclaims the free keyboard if the
+   * subscriber asked to write and nobody holds it. Emits {@link PtyEvents#attachmentChanged} only
+   * when {@code shown} actually changed; no-op calls return {@code false} and emit nothing.
+   */
+  public boolean presence(long subscriberId, boolean shown) {
+    synchronized (this) {
+      var subscriber = subscribers.get(subscriberId);
+      if (subscriber == null) {
+        return false;
+      }
+      var was = subscriber.shown().getAndSet(shown);
+      if (was == shown) {
+        return false;
+      }
+      if (!shown) {
+        if (writerId == subscriberId) {
+          releaseWriter();
+        }
+      } else if (writerId < 0
+          && subscriber.wantsWrite()
+          && subscriber.fde().equals(origin.ownerFde())) {
+        grant(subscriberId, subscriber.fde(), subscriber.asker());
+      }
+    }
+    emitQuietly(() -> events.attachmentChanged(origin));
+    return true;
   }
 
   /**
@@ -945,7 +1058,7 @@ public final class PtySession implements AutoCloseable {
    * attached ({@link #attachedCount}) until its end is sent, so the subscriber cap bounds how many
    * are under way, as it bounds live attaches.
    */
-  private long replayEnded(Client client) throws IOException {
+  private long replayEnded(Client client, long resumeFrom) throws IOException {
     var replay =
         new Subscriber(
             subscriberIds.incrementAndGet(),
@@ -953,9 +1066,10 @@ public final class PtySession implements AutoCloseable {
             new SubscriberQueue(queueCapacity),
             "",
             "",
-            false);
+            false,
+            new AtomicBoolean(true));
     replay.queue().force(new PtyMessage.Resized(cols, rows));
-    replayMessages(replayMax).forEach(replay.queue()::force);
+    replayMessages(replayMax, resumeFrom).forEach(replay.queue()::force);
     replay.queue().force(new PtyMessage.SessionEnded(endedReason));
     replaying.incrementAndGet();
     startSender(replay, replaying::decrementAndGet);
@@ -1030,12 +1144,21 @@ public final class PtySession implements AutoCloseable {
     return subscriberId >= 0 && subscriberId == writerId;
   }
 
-  /** Transfers the write token to {@code subscriberId}; everyone hears about it. */
-  public synchronized void takeWrite(long subscriberId, String fde) {
-    if (!subscribers.containsKey(subscriberId)) {
+  /**
+   * Transfers the write token to {@code subscriberId}; everyone hears about it. Returns {@code
+   * false} without granting while {@code subscriberId} is parked ({@code shown == false}) so a
+   * hidden pane never holds the keyboard.
+   */
+  public synchronized boolean takeWrite(long subscriberId, String fde) {
+    var subscriber = subscribers.get(subscriberId);
+    if (subscriber == null) {
       throw new IllegalArgumentException("No attached subscriber " + subscriberId + ".");
     }
-    grant(subscriberId, fde, subscribers.get(subscriberId).asker());
+    if (!subscriber.shown().get()) {
+      return false;
+    }
+    grant(subscriberId, fde, subscriber.asker());
+    return true;
   }
 
   private boolean mayTake(String fde, String asker, boolean takes) {
@@ -1056,6 +1179,7 @@ public final class PtySession implements AutoCloseable {
     var subscriber = subscribers.get(subscriberId);
     if (writerId >= 0
         || subscriber == null
+        || !subscriber.shown().get()
         || !subscriber.wantsWrite()
         || !subscriber.fde().equals(origin.ownerFde())) {
       return false;
@@ -1108,18 +1232,29 @@ public final class PtySession implements AutoCloseable {
     return true;
   }
 
-  public synchronized void detach(long subscriberId) {
-    var subscriber = subscribers.remove(subscriberId);
-    if (subscriber != null) {
-      subscriber.queue().clearAnd(new PtyMessage.Ok());
+  private void releaseWriter() {
+    writerId = -1;
+    writerFde = "";
+    writerClient = "";
+    persistMeta();
+    var free = new PtyMessage.WriterChanged("", false);
+    subscribers.values().forEach(left -> left.queue().force(free));
+  }
+
+  public void detach(long subscriberId) {
+    var wasShown = false;
+    synchronized (this) {
+      var subscriber = subscribers.remove(subscriberId);
+      if (subscriber != null) {
+        wasShown = subscriber.shown().get();
+        subscriber.queue().clearAnd(new PtyMessage.Ok());
+      }
+      if (writerId == subscriberId) {
+        releaseWriter();
+      }
     }
-    if (writerId == subscriberId) {
-      writerId = -1;
-      writerFde = "";
-      writerClient = "";
-      persistMeta();
-      var free = new PtyMessage.WriterChanged("", false);
-      subscribers.values().forEach(left -> left.queue().force(free));
+    if (wasShown) {
+      emitQuietly(() -> events.attachmentChanged(origin));
     }
   }
 
@@ -1188,10 +1323,25 @@ public final class PtySession implements AutoCloseable {
   }
 
   /**
-   * Its subscribers, and the replays of its end still being sent ({@link #replayEnded}): what the
-   * subscriber cap counts and what keeps an ended session from being reaped.
+   * Its actively shown (non-parked) subscribers, plus replays of its end still being sent ({@link
+   * #replayEnded}): what session listings and idle-stop attendance count. Parked subscribers still
+   * receive live output but do not count here.
    */
   public int attachedCount() {
+    var shown = 0;
+    for (var subscriber : subscribers.values()) {
+      if (subscriber.shown().get()) {
+        shown++;
+      }
+    }
+    return shown + replaying.get();
+  }
+
+  /**
+   * Every connected subscriber (shown and parked alike), plus replays of its end still being sent:
+   * what the per-session subscriber cap counts and what keeps an ended session from being reaped.
+   */
+  public int subscriberCount() {
     return subscribers.size() + replaying.get();
   }
 

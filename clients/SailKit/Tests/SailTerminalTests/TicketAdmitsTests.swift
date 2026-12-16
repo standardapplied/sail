@@ -57,7 +57,7 @@ import Testing
     /// The session a frame names as its own, which a ticket aimed at it holds.
     static func own(_ frame: Frame) -> String? {
         switch frame {
-        case let .attach(session, _, _, _): session
+        case let .attach(session, _, _, _, _, _): session
         case let .kill(session): session
         default: nil
         }

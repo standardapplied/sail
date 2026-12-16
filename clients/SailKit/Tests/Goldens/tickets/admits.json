@@ -4,6 +4,7 @@
     "Detach",
     "Input",
     "Kill",
+    "Presence",
     "Resize",
     "TakeWrite"
   ],
@@ -31,6 +32,7 @@
     "Detach",
     "Input",
     "Kill",
+    "Presence",
     "Resize",
     "TakeWrite"
   ]

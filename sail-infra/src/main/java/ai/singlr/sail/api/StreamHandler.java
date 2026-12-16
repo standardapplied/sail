@@ -24,6 +24,7 @@ import java.util.Optional;
 public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseable {
 
   static final Duration TRIM_INTERVAL = Duration.ofHours(1);
+  static final Duration EXTERNAL_TERMINAL_POLL = Duration.ofMillis(500);
 
   private final MessagingRouter.Stores stores;
   private final ApiAuth auth;
@@ -32,6 +33,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
   private final PeriodicPass trimmer;
   private final PeriodicPass taskClaims;
   private final PeriodicPass inboxSnoozes;
+  private final PeriodicPass terminalSessions;
   private final List<Route<StreamHandler>> routes =
       List.of(new Route<>("GET", "/v1/stream", Gate.MEMBERSHIP, this));
 
@@ -43,6 +45,8 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     this.trimmer = new PeriodicPass("stream-trim", this::trim);
     this.taskClaims = new PeriodicPass("task-claims", this::lapseTaskClaims);
     this.inboxSnoozes = new PeriodicPass("inbox-snoozes", this::wakeInboxSnoozes);
+    this.terminalSessions =
+        new PeriodicPass("stream-terminal-sessions", this::forwardExternalTerminalSessions);
   }
 
   @Override
@@ -55,6 +59,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     trimmer.start(TRIM_INTERVAL);
     taskClaims.start(MessagingLimits.TASK_LAPSE_PASS);
     inboxSnoozes.start(MessagingLimits.INBOX_WAKE_PASS);
+    terminalSessions.start(EXTERNAL_TERMINAL_POLL);
   }
 
   /**
@@ -94,12 +99,24 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     return total;
   }
 
+  /**
+   * Relays {@code terminal.sessions.changed} events appended to {@code stream_events} by another
+   * process (such as {@code sail-pty-host}) to live connections in this server's {@link StreamHub}.
+   * Skips the database entirely when no stream connection is open.
+   */
+  int forwardExternalTerminalSessions() {
+    return stores
+        .hub()
+        .relayExternalTerminalSessions(stores.streamLog(), MessagingLimits.STREAM_PAGE);
+  }
+
   @Override
   public void close() {
     heartbeats.close();
     trimmer.close();
     taskClaims.close();
     inboxSnoozes.close();
+    terminalSessions.close();
     stores.hub().close();
   }
 

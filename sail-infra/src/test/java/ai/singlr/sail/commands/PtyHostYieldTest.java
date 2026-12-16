@@ -85,6 +85,105 @@ class PtyHostYieldTest {
   }
 
   /**
+   * I17: a live session whose only connected client is parked ({@code shown=false}) reports {@code
+   * attached == 0} in {@link PtyHostYield#attendance()}, so idle-stop {@code Presence} does not
+   * treat it as attended; unparking ({@code Presence(true)}) marks it attended until parked again.
+   */
+  @Test
+  void aParkedOnlyAttachmentReportsZeroAttendanceUntilShown() throws Exception {
+    var socket = dir.resolve("parked.sock");
+    try (var host =
+        PtyHostCommand.startHost(
+            socket, dir.resolve("s"), RESOLVER, PtyAdmissions.NONE, PtyEvents.NONE)) {
+      var yield = new PtyHostYield(socket);
+      try (var mady = SessionClient.connect(socket, "tok-mady")) {
+        mady.create("warm", List.of("sh", "-c", "printf READY; read a"), "/tmp", "", "", 80, 24);
+      }
+
+      try (var channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
+        PtyWire.handshake(channel, channel);
+        PtyWire.write(channel, new PtyMessage.Hello("tok-mady"));
+        assertInstanceOf(PtyMessage.Welcome.class, PtyWire.read(channel));
+
+        // Attach parked: live == 1, attached == 0 -> eligible for 2 h idle stop!
+        PtyWire.write(
+            channel,
+            new PtyMessage.Attach(
+                "warm", true, "pane-1", true, false, PtyMessage.Attach.NO_RESUME));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(channel));
+        while (!(PtyWire.read(channel) instanceof PtyMessage.WriterChanged)) {
+          // drain attach prologue
+        }
+        assertEquals(
+            Map.of(new ComputerMaker.Place("", ""), new SessionYield.Attendance(1, 0)),
+            yield.attendance(),
+            "parked-only attachment does not count as attended");
+
+        // Show the pane -> live == 1, attached == 1 -> holds off idle stop!
+        PtyWire.write(channel, new PtyMessage.Presence(true));
+        while (!(PtyWire.read(channel) instanceof PtyMessage.WriterChanged)) {
+          // wait until presence processed
+        }
+        assertEquals(
+            Map.of(new ComputerMaker.Place("", ""), new SessionYield.Attendance(1, 1)),
+            yield.attendance(),
+            "shown attachment counts as attended");
+
+        // Park again -> live == 1, attached == 0 -> eligible for idle stop again!
+        PtyWire.write(channel, new PtyMessage.Presence(false));
+        while (!(PtyWire.read(channel) instanceof PtyMessage.WriterChanged)) {
+          // wait until presence processed
+        }
+        assertEquals(
+            Map.of(new ComputerMaker.Place("", ""), new SessionYield.Attendance(1, 0)),
+            yield.attendance(),
+            "re-parked attachment stops counting as attended");
+      }
+    }
+  }
+
+  /**
+   * I17: {@link PtyHostAccess#attachmentChanged} forwards to {@link
+   * ai.singlr.sail.api.HostPty#notifyTerminalSessionsChanged} with the session's project,
+   * workspace, and opener handle.
+   */
+  @Test
+  void ptyHostAccessForwardsAttachmentChangedToHostPty() {
+    var notified = new java.util.ArrayList<String>();
+    var pty =
+        (ai.singlr.sail.api.HostPty)
+            java.lang.reflect.Proxy.newProxyInstance(
+                ai.singlr.sail.api.HostPty.class.getClassLoader(),
+                new Class<?>[] {ai.singlr.sail.api.HostPty.class},
+                (proxy, method, args) -> {
+                  if ("notifyTerminalSessionsChanged".equals(method.getName())) {
+                    notified.add(args[0] + "/" + args[1] + "/" + args[2]);
+                    return null;
+                  }
+                  throw new UnsupportedOperationException(method.getName());
+                });
+    var events = (PtyEvents) PtyHostAccessOver.over(pty);
+    var origin =
+        new ai.singlr.sail.pty.PtySession.Origin(
+            "warm", "inst-1", "mady", "acme", "", List.of("bash"), "try");
+    events.sessionStarted(origin);
+    events.sessionAttached(origin, "mady");
+    events.sessionEnded(origin, "exited(0)");
+    events.attachmentChanged(origin);
+    events.attachmentChanged(
+        new ai.singlr.sail.pty.PtySession.Origin(
+            "sign-in",
+            "inst-2",
+            "mady",
+            "acme",
+            "",
+            List.of("claude"),
+            "try",
+            PtyMessage.Agent.signIn("claude-code")));
+    assertEquals(List.of("acme/try/mady"), notified);
+  }
+
+  /**
    * What a stop or a forced delete of workspace {@code try} of acme ends is the live sessions in
    * that workspace alone: not one in acme's own container, in acme's other workspace, or in another
    * project's workspace of the same name. A missing host has nothing to end.

@@ -888,38 +888,65 @@ public final class PtySessionHost implements AutoCloseable {
                 reply(channel, new PtyMessage.Err("This connection is already attached."));
                 break;
               }
+              if (m.resumeFrom() < PtyMessage.Attach.NO_RESUME) {
+                reply(
+                    channel,
+                    new PtyMessage.Err(
+                        "Invalid resume offset "
+                            + m.resumeFrom()
+                            + "; resume_from must be non-negative."));
+                break;
+              }
               var session = sessions.get(m.session());
               var refused = attachRefusal(m.session(), session, person);
               if (refused != null) {
                 reply(channel, refused.err());
                 break;
               }
-              // The cap check and the registration it admits are one step, or concurrent attaches
-              // all take the last slot.
-              synchronized (session) {
-                if (session.attachedCount() >= limits.subscribersPerSession()) {
-                  log(
-                      "refused",
-                      principal,
-                      m.session(),
-                      "subscriber cap " + limits.subscribersPerSession());
-                  reply(
-                      channel,
-                      new PtyMessage.Err(
-                          "Session '"
-                              + m.session()
-                              + "' is at its subscriber cap of "
-                              + limits.subscribersPerSession()
-                              + "."));
-                  break;
-                }
-                reply(channel, new PtyMessage.Ok());
-                subscriberId =
-                    session.attach(
-                        msg -> reply(channel, msg), m.write(), who.fde(), m.client(), m.takes());
-                attached = session;
+              // Cap check, Ok reply, registration, and sender startup happen atomically inside
+              // PtySession.attach; PtyEvents callbacks fire only after the session monitor is
+              // released so SQLite I/O never stalls other subscribers.
+              subscriberId =
+                  session.attach(
+                      new PtySession.AttachRequest(
+                          msg -> reply(channel, msg),
+                          m.write(),
+                          who.fde(),
+                          m.client(),
+                          m.takes(),
+                          m.shown(),
+                          m.resumeFrom(),
+                          limits.subscribersPerSession(),
+                          () -> reply(channel, new PtyMessage.Ok())));
+              if (subscriberId < 0) {
+                log(
+                    "refused",
+                    principal,
+                    m.session(),
+                    "subscriber cap " + limits.subscribersPerSession());
+                reply(
+                    channel,
+                    new PtyMessage.Err(
+                        "Session '"
+                            + m.session()
+                            + "' is at its subscriber cap of "
+                            + limits.subscribersPerSession()
+                            + "."));
+                break;
               }
-              log("attached", principal, m.session(), m.write() ? "write" : "observe");
+              attached = session;
+              log(
+                  "attached",
+                  principal,
+                  m.session(),
+                  (m.write() ? "write" : "observe") + (m.shown() ? "" : " (parked)"));
+            }
+            case PtyMessage.Presence m -> {
+              if (attached == null) {
+                reply(channel, new PtyMessage.Err("Attach before setting presence."));
+              } else {
+                attached.presence(subscriberId, m.shown());
+              }
             }
             case PtyMessage.Input m -> {
               if (attached == null) {
@@ -944,8 +971,8 @@ public final class PtySessionHost implements AutoCloseable {
             case PtyMessage.TakeWrite m -> {
               if (attached == null) {
                 reply(channel, new PtyMessage.Err("Attach before taking the write token."));
-              } else {
-                attached.takeWrite(subscriberId, who.fde());
+              } else if (!attached.takeWrite(subscriberId, who.fde())) {
+                reply(channel, new PtyMessage.Err("Cannot take the write token while parked."));
               }
             }
             case PtyMessage.PutChunk m when files != null -> files.connection().chunk(m);
@@ -2485,7 +2512,7 @@ public final class PtySessionHost implements AutoCloseable {
           }
           var kept = session.origin().agent().signIn() ? JUST_ENDED : CORPSE_RETENTION;
           if (!session.live()
-              && session.attachedCount() == 0
+              && session.subscriberCount() == 0
               && nowNanos - session.endedAtNanos() > kept.toNanos()) {
             remove(name, session);
           }

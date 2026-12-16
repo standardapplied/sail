@@ -108,6 +108,7 @@ final class PtyTickets {
             case PtyMessage.Input m -> true;
             case PtyMessage.Resize m -> true;
             case PtyMessage.TakeWrite m -> true;
+            case PtyMessage.Presence m -> true;
             case PtyMessage.Detach m -> true;
             default -> false;
           };

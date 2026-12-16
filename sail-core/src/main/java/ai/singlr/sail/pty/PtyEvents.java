@@ -40,4 +40,11 @@ public interface PtyEvents {
    * once a minute per connection, never with what was typed (M7).
    */
   default void typed(PtySession.Origin origin, String person) {}
+
+  /**
+   * The count of shown (non-parked) attachments on {@code origin} changed (via attach, detach, or
+   * {@link PtyMessage.Presence}). Never called on no-op presence updates or parked-only attaches
+   * and detaches.
+   */
+  default void attachmentChanged(PtySession.Origin origin) {}
 }

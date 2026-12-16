@@ -205,4 +205,40 @@ class RingJournalTest {
         java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(path)),
         "session bytes are as private as the socket that serves them");
   }
+
+  @Test
+  void sinceServesExactDeltasAcrossWrapsAndHandoversAndEmptyWhenOutOfWindow() throws Exception {
+    var path = dir.resolve("delta.ring");
+    try (var ring = RingJournal.open(path, 16)) {
+      assertArrayEquals(new byte[0], ring.since(0).orElseThrow(), "empty ring at offset 0");
+      assertTrue(ring.since(1).isEmpty(), "beyond end on empty ring");
+      assertTrue(ring.since(-1).isEmpty(), "negative offset");
+
+      ring.append(bytes("0123456789"), 10);
+      assertArrayEquals(new byte[0], ring.since(10).orElseThrow(), "caught up");
+      assertArrayEquals(bytes("56789"), ring.since(5).orElseThrow(), "mid-ring delta");
+      assertArrayEquals(bytes("0123456789"), ring.since(0).orElseThrow(), "from start");
+      assertTrue(ring.since(11).isEmpty(), "past totalWritten");
+
+      // Wrap past offset 0: totalWritten = 24, capacity = 16 -> windowStart = 8.
+      ring.append(bytes("abcdefghijklmn"), 14);
+      assertEquals(24, ring.totalWritten());
+      assertTrue(ring.since(7).isEmpty(), "overwritten byte below windowStart");
+      assertArrayEquals(
+          bytes("89abcdefghijklmn"), ring.since(8).orElseThrow(), "exact windowStart");
+      assertArrayEquals(bytes("klmn"), ring.since(20).orElseThrow(), "delta spanning wrap");
+    }
+
+    // Reopen across simulated host handover: totalWritten and windowStart survive seamlessly.
+    try (var reopened = RingJournal.open(path, 16)) {
+      assertEquals(24, reopened.totalWritten());
+      assertTrue(reopened.since(7).isEmpty());
+      assertArrayEquals(bytes("89abcdefghijklmn"), reopened.since(8).orElseThrow());
+      reopened.append(bytes("XYZ"), 3);
+      assertEquals(27, reopened.totalWritten());
+      assertArrayEquals(bytes("klmnXYZ"), reopened.since(20).orElseThrow());
+      assertTrue(reopened.since(10).isEmpty(), "windowStart advanced to 11");
+      assertArrayEquals(bytes("bcdefghijklmnXYZ"), reopened.since(11).orElseThrow());
+    }
+  }
 }

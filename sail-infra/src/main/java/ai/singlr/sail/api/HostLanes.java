@@ -42,6 +42,7 @@ import ai.singlr.sail.store.ProjectStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TemplateTypists;
+import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.TokenStore;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -553,6 +554,15 @@ final class HostLanes {
     @Override
     public List<String> chats(String instance) {
       return new ChatStore(db).openIn(instance);
+    }
+
+    @Override
+    public void notifyTerminalSessionsChanged(String project, String workspace, String ownerFde) {
+      var targets = new ChannelComputers(db).threadsFor(ownerFde, project, workspace);
+      for (var target : targets) {
+        TerminalSessionTitleStore.notifySessionsChanged(
+            db, target.ownerId(), target.threadId(), DateTimeUtils::now);
+      }
     }
   }
 

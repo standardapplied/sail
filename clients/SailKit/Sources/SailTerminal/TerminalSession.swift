@@ -725,7 +725,7 @@ public final class TerminalSession: Sendable {
             effects.events.filter { writing || !$0.writesTheClipboard }.forEach { emit(.screen($0)) }
             screenChanged(at: updated)
             armHoldTick()
-        case let .replayBegin(safe):
+        case let .replayBegin(safe, _, _):
             screen.beginReplay()
             core.withLock { $0.replaying = true }
             emit(.replay(safe: safe))

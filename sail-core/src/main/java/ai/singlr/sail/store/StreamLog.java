@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongFunction;
+import java.util.function.LongSupplier;
 
 /**
  * Append-only durable stream log ({@code stream_events}). Every messaging write appends its
@@ -198,6 +199,14 @@ public final class StreamLog {
    * held less one, so a hole above it would be rows a cursor is never told it missed. A row stamped
    * later than one after it (the clock stepped back) goes with the older rows above it.
    */
+  static final String EXTERNAL_TERMINAL_SESSIONS_SQL =
+      """
+      SELECT seq, channel_id, thread_id, person_id, type, payload, at
+      FROM stream_events
+      WHERE seq > ?1 AND channel_id = '' AND person_id IS NOT NULL AND type = ?2
+      ORDER BY seq ASC
+      LIMIT ?3""";
+
   static final String TRIM_SQL =
       "DELETE FROM stream_events WHERE seq <= COALESCE((SELECT MAX(seq) FROM ("
           + "SELECT seq, at FROM stream_events ORDER BY seq ASC LIMIT "
@@ -302,6 +311,42 @@ public final class StreamLog {
       return List.of();
     }
     return db.query(PAGE_SQL, StreamLog::mapEvent, after, upTo, personId);
+  }
+
+  /**
+   * Reads up to {@code limit} {@code terminal.sessions.changed} events committed past {@code
+   * publishedSeq} (e.g., by the out-of-process terminal host) under the SQLite connection lock,
+   * delivers each to {@code deliver}, and returns the new high-water seq. Running inside {@link
+   * Sqlite#read} serializes against in-process commits so in-process events already published via
+   * {@link Listener} are never delivered twice.
+   */
+  public long relayExternalTerminalSessions(
+      LongSupplier publishedSeq, int limit, Consumer<Event> deliver) {
+    Objects.requireNonNull(publishedSeq, "publishedSeq");
+    Objects.requireNonNull(deliver, "deliver");
+    return db.read(
+        () -> {
+          var after = publishedSeq.getAsLong();
+          var current = position();
+          if (current <= after) {
+            return after;
+          }
+          var events =
+              db.query(
+                  EXTERNAL_TERMINAL_SESSIONS_SQL,
+                  StreamLog::mapEvent,
+                  after,
+                  EventType.TERMINAL_SESSIONS_CHANGED.wire(),
+                  limit);
+          for (var event : events) {
+            deliver.accept(event);
+          }
+          return events.isEmpty()
+              ? current
+              : events.size() < limit
+                  ? Math.max(current, events.getLast().seq())
+                  : events.getLast().seq();
+        });
   }
 
   /**

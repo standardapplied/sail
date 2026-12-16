@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.store;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -39,6 +40,19 @@ public final class ChannelComputers {
       """
       SELECT state FROM thread_computers
       WHERE project = ?1 AND workspace = ?2 AND thread_id = ?3 AND shared = 0""";
+
+  private static final String THREADS_FOR_SQL =
+      """
+      SELECT h.thread_id, t.owner_id
+      FROM thread_computers h
+      JOIN threads t ON t.id = h.thread_id
+      JOIN fdes owner ON owner.id = t.owner_id
+      WHERE h.project = ?1 AND h.workspace = ?2 AND owner.handle = ?3
+        AND h.state <> 'gone'
+      ORDER BY h.thread_id ASC""";
+
+  /** One thread backed by a workspace and its owner's person id. */
+  public record ThreadOwner(String threadId, String ownerId) {}
 
   private final Sqlite db;
 
@@ -77,5 +91,28 @@ public final class ChannelComputers {
                 project,
                 workspace,
                 threadId));
+  }
+
+  /**
+   * Every live (non-{@code gone}) thread backed by workspace {@code workspace} of {@code project}
+   * whose owner's handle is {@code handle}.
+   */
+  public List<ThreadOwner> threadsFor(String handle, String project, String workspace) {
+    if (handle == null
+        || handle.isBlank()
+        || project == null
+        || project.isBlank()
+        || workspace == null
+        || workspace.isBlank()) {
+      return List.of();
+    }
+    return db.read(
+        () ->
+            db.query(
+                THREADS_FOR_SQL,
+                row -> new ThreadOwner(row.text(0), row.text(1)),
+                project,
+                workspace,
+                handle));
   }
 }

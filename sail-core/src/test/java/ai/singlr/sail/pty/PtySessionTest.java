@@ -183,6 +183,11 @@ class PtySessionTest {
     }
 
     @Override
+    public java.util.Optional<byte[]> since(long fromOffset) {
+      return java.util.Optional.empty();
+    }
+
+    @Override
     public long capacity() {
       return 64 * 1024;
     }
@@ -1244,9 +1249,10 @@ class PtySessionTest {
       var writer = new Collector();
       var writerId = session.attach(writer, true, "uday");
       writer.awaitOutput("READY");
+      var readyLen = (modes + "READY").length();
       assertEquals(
           wires(
-              new PtyMessage.ReplayBegin(true),
+              new PtyMessage.ReplayBegin(true, false, readyLen),
               new PtyMessage.Output(-1, (modes + "READY").getBytes(StandardCharsets.UTF_8)),
               new PtyMessage.ReplayEnd()),
           wires(replayOf(session).toArray(PtyMessage[]::new)),
@@ -1261,7 +1267,7 @@ class PtySessionTest {
       assertEquals(
           wires(
               new PtyMessage.Resized(80, 24),
-              new PtyMessage.ReplayBegin(false),
+              new PtyMessage.ReplayBegin(false, false, session.journaledBytes()),
               new PtyMessage.Output(1, modes.getBytes(StandardCharsets.UTF_8)),
               new PtyMessage.Output(
                   1, ("x".repeat(capacity - 4) + "DONE").getBytes(StandardCharsets.UTF_8)),
@@ -1908,6 +1914,408 @@ class PtySessionTest {
           "no duplicated resync; messages: " + kindsAfter);
     } finally {
       session.close();
+    }
+  }
+
+  /**
+   * I17: a parked attachment receives live output and exit frames, does not count in {@link
+   * PtySession#attachedCount()}, does not hold or steal the keyboard, releases the keyboard on
+   * parking and reclaims a free keyboard on unparking, emits {@link PtyEvents#attachmentChanged}
+   * only on actual shown-state transitions (never on no-ops), and never underflows on detach.
+   */
+  @Test
+  void parkedAttachmentsReceiveOutputWithoutCountingAsAttachedOrHoldingTheKeyboard()
+      throws Exception {
+    var changes = new java.util.concurrent.atomic.AtomicInteger();
+    var events =
+        new PtyEvents() {
+          @Override
+          public void sessionStarted(PtySession.Origin origin) {}
+
+          @Override
+          public void sessionAttached(PtySession.Origin origin, String fde) {}
+
+          @Override
+          public void sessionEnded(PtySession.Origin origin, String reason) {}
+
+          @Override
+          public void attachmentChanged(PtySession.Origin origin) {
+            changes.incrementAndGet();
+          }
+        };
+    try (var session =
+        session("printf READY; read a; printf AFTER; read b; printf END", events, 64 * 1024)) {
+      var parked = new Collector();
+      var parkedId =
+          session.attach(parked, true, "uday", "pane-a", true, false, PtyMessage.Attach.NO_RESUME);
+      parked.awaitOutput("READY");
+      parked.awaitFrame(PtyMessage.WriterChanged.class);
+
+      assertEquals(0, session.attachedCount(), "parked client does not count as attached");
+      assertEquals(1, session.subscriberCount(), "parked client still counts toward cap");
+      assertEquals("", session.writerFde(), "parked attach does not take keyboard");
+      assertEquals(0, changes.get(), "parked attach does not change active attachment count");
+      assertEquals(
+          PtySession.WriteOutcome.NOT_WRITER,
+          session.input(parkedId, 1, "x".getBytes(StandardCharsets.UTF_8)),
+          "parked client cannot steal the free keyboard");
+      assertFalse(session.resize(parkedId, 100, 30), "parked client cannot resize");
+
+      // No-op park emits nothing.
+      assertFalse(session.presence(parkedId, false), "already parked is a no-op");
+      assertEquals(0, changes.get());
+
+      // Unpark -> counts as attached, reclaims free keyboard, emits once.
+      assertTrue(session.presence(parkedId, true));
+      assertEquals(1, session.attachedCount());
+      assertEquals("uday", session.writerFde());
+      assertEquals(1, changes.get());
+      assertFalse(session.presence(parkedId, true), "already shown is a no-op");
+      assertEquals(1, changes.get());
+
+      // Another shown client attaches as observer while parked client is shown.
+      var other = new Collector();
+      var otherId = session.attach(other, true, "uday", "pane-b", false);
+      other.awaitFrame(PtyMessage.WriterChanged.class);
+      assertEquals(2, session.attachedCount());
+      assertEquals(2, changes.get());
+
+      // Park pane-a -> releases keyboard, attachedCount drops to 1, still receives live output.
+      assertTrue(session.presence(parkedId, false));
+      assertEquals(1, session.attachedCount());
+      assertEquals("", session.writerFde(), "parking releases the write token");
+      assertEquals(3, changes.get());
+
+      // pane-b takes write and drives the child; parked pane-a still receives live output!
+      session.takeWrite(otherId, "uday");
+      assertEquals(
+          PtySession.WriteOutcome.ACCEPTED,
+          session.input(otherId, 1, "\n".getBytes(StandardCharsets.UTF_8)));
+      parked.awaitOutput("AFTER");
+
+      // Unparking pane-a while pane-b holds keyboard does NOT steal keyboard from pane-b.
+      assertTrue(session.presence(parkedId, true));
+      assertEquals(2, session.attachedCount());
+      assertEquals(otherId, session.writerId(), "unparking never steals an active writer's token");
+      assertEquals(4, changes.get());
+
+      // Re-park pane-a and detach it: attachedCount stays 1 (no underflow), no extra event!
+      assertTrue(session.presence(parkedId, false));
+      assertEquals(1, session.attachedCount());
+      assertEquals(5, changes.get());
+      session.detach(parkedId);
+      assertEquals(1, session.attachedCount(), "detaching parked client never underflows");
+      assertEquals(5, changes.get(), "detaching parked client emits no attachmentChanged");
+
+      // Detaching shown pane-b drops attachedCount to 0 and emits attachmentChanged.
+      session.detach(otherId);
+      assertEquals(0, session.attachedCount());
+      assertEquals(6, changes.get());
+    }
+  }
+
+  /**
+   * I18: {@code resume_from} replays only the exact delta when still inside the ring (without
+   * repeating modes or clearing the screen), falls back to a full ring replay with {@code
+   * resumed=false} when the ring has wrapped past it or when out of range, and preserves zero gaps
+   * and zero duplicates across concurrent live output and host handover.
+   */
+  @Test
+  void deltaResumeServesExactBytesAndFallsBackCleanlyAfterRingWrap() throws Exception {
+    var modes = "\u001b[?2004h";
+    var capacity = 256;
+    try (var session =
+        session(
+            "printf '\\033[?2004hAAA'; read a; printf BBB; read b;"
+                + " head -c 400 /dev/zero | tr '\\0' x; printf WRAP; read c",
+            PtyEvents.NONE,
+            capacity)) {
+      var writer = new Collector();
+      var writerId = session.attach(writer, true, "uday");
+      writer.awaitOutput("AAA");
+
+      // Cold attach reports exact end offset and resumed=false.
+      var cold = new Collector();
+      var coldId = session.attach(cold, false, "uday");
+      cold.awaitFrame(PtyMessage.WriterChanged.class);
+      var coldBegin =
+          cold.messages.stream()
+              .filter(PtyMessage.ReplayBegin.class::isInstance)
+              .map(PtyMessage.ReplayBegin.class::cast)
+              .findFirst()
+              .orElseThrow();
+      assertFalse(coldBegin.resumed());
+      var offsetAtA = coldBegin.offset();
+      assertEquals(session.journaledBytes(), offsetAtA);
+      session.detach(coldId);
+
+      // Caught-up resume (resumeFrom == totalWritten): resumed=true, ZERO Output frames in replay!
+      var caughtUp = new Collector();
+      var caughtUpId = session.attach(caughtUp, false, "uday", "", false, true, offsetAtA);
+      caughtUp.awaitFrame(PtyMessage.WriterChanged.class);
+      var caughtBegin =
+          caughtUp.messages.stream()
+              .filter(PtyMessage.ReplayBegin.class::isInstance)
+              .map(PtyMessage.ReplayBegin.class::cast)
+              .findFirst()
+              .orElseThrow();
+      assertTrue(caughtBegin.resumed(), "caught-up resume is resumed=true");
+      assertTrue(caughtBegin.safe());
+      assertEquals(offsetAtA, caughtBegin.offset());
+      assertEquals(
+          0,
+          caughtUp.messages.stream().filter(PtyMessage.Output.class::isInstance).count(),
+          "caught-up resume sends zero Output frames");
+      session.detach(caughtUpId);
+
+      // Advance child to print BBB; resume from offsetAtA -> ONLY delta (no modes.restore)!
+      session.input(writerId, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      writer.awaitOutput("BBB");
+      var mid = new Collector();
+      var midId = session.attach(mid, false, "uday", "", false, true, offsetAtA);
+      mid.awaitFrame(PtyMessage.WriterChanged.class);
+      var midBegin =
+          mid.messages.stream()
+              .filter(PtyMessage.ReplayBegin.class::isInstance)
+              .map(PtyMessage.ReplayBegin.class::cast)
+              .findFirst()
+              .orElseThrow();
+      assertTrue(midBegin.resumed());
+      assertEquals(session.journaledBytes(), midBegin.offset());
+      var midText = mid.outputText();
+      assertTrue(midText.contains("BBB"), "delta includes new output: " + midText);
+      assertFalse(midText.contains("AAA"), "delta omits pre-cursor output: " + midText);
+      assertFalse(midText.contains(modes), "delta never resends modes.restore");
+      session.detach(midId);
+
+      // resumeFrom > totalWritten -> falls back to full replay (resumed=false).
+      var future = new Collector();
+      var futureId =
+          session.attach(future, false, "uday", "", false, true, midBegin.offset() + 999);
+      future.awaitFrame(PtyMessage.WriterChanged.class);
+      var futureBegin =
+          future.messages.stream()
+              .filter(PtyMessage.ReplayBegin.class::isInstance)
+              .map(PtyMessage.ReplayBegin.class::cast)
+              .findFirst()
+              .orElseThrow();
+      assertFalse(futureBegin.resumed(), "future resumeFrom falls back to full replay");
+      assertTrue(future.outputText().contains("AAA"), "full replay includes earlier bytes");
+      session.detach(futureId);
+
+      // Invalid negative resumeFrom < -1 throws cleanly.
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> session.attach(new Collector(), false, "uday", "", false, true, -2L));
+
+      // Overflow the 256-byte ring -> resumeFrom=offsetAtA is now older than windowStart!
+      session.input(writerId, 2, "\n".getBytes(StandardCharsets.UTF_8));
+      writer.awaitOutput("WRAP");
+      var wrapped = new Collector();
+      var wrappedId = session.attach(wrapped, false, "uday", "", false, true, offsetAtA);
+      wrapped.awaitFrame(PtyMessage.WriterChanged.class);
+      var wrappedBegin =
+          wrapped.messages.stream()
+              .filter(PtyMessage.ReplayBegin.class::isInstance)
+              .map(PtyMessage.ReplayBegin.class::cast)
+              .findFirst()
+              .orElseThrow();
+      assertFalse(wrappedBegin.resumed(), "stale offset past ring wrap falls back to full replay");
+      assertEquals(session.journaledBytes(), wrappedBegin.offset());
+      assertTrue(wrapped.outputText().contains(modes), "full fallback restores terminal modes");
+      assertTrue(wrapped.outputText().contains("WRAP"));
+      session.detach(wrappedId);
+    }
+  }
+
+  /**
+   * I18 concurrency invariant: reconnecting with {@code cursor = replayBegin.offset +
+   * sum(liveOutput.length)} while the child continuously streams output produces the exact
+   * reference byte stream with zero gaps and zero duplicated bytes.
+   */
+  @Test
+  void concurrentDeltaResumeHasZeroGapsAndZeroDuplicateBytes() throws Exception {
+    try (var session =
+        session(
+            "i=0; while [ $i -lt 200 ]; do printf 'LINE-%04d-payload\\n' $i; i=$((i+1)); done;"
+                + " printf STREAM-DONE",
+            PtyEvents.NONE, 1024 * 1024)) {
+      var reference = new Collector();
+      session.attach(reference, false, "uday");
+
+      // Client 1 attaches cold, tracks exact cursor = offset + live bytes, disconnects mid-stream.
+      var first = new java.io.ByteArrayOutputStream();
+      var firstDone = new CountDownLatch(1);
+      var firstStopped = new java.util.concurrent.atomic.AtomicBoolean();
+      var firstCursor = new java.util.concurrent.atomic.AtomicLong();
+      var firstReplaying = new java.util.concurrent.atomic.AtomicBoolean();
+      var firstId =
+          session.attach(
+              msg -> {
+                synchronized (first) {
+                  if (firstStopped.get()) {
+                    return;
+                  }
+                  switch (msg) {
+                    case PtyMessage.ReplayBegin b -> {
+                      firstReplaying.set(true);
+                      firstCursor.set(b.offset());
+                    }
+                    case PtyMessage.ReplayEnd e -> firstReplaying.set(false);
+                    case PtyMessage.Output o -> {
+                      first.writeBytes(o.bytes());
+                      if (!firstReplaying.get()) {
+                        firstCursor.addAndGet(o.bytes().length);
+                      }
+                      if (first.size() >= 1000) {
+                        firstDone.countDown();
+                      }
+                    }
+                    case PtyMessage.SessionEnded e -> firstDone.countDown();
+                    default -> {}
+                  }
+                }
+              },
+              false,
+              "uday");
+      assertTrue(firstDone.await(10, TimeUnit.SECONDS), "first client received initial stream");
+      long savedCursor;
+      var combined = new java.io.ByteArrayOutputStream();
+      synchronized (first) {
+        firstStopped.set(true);
+        savedCursor = firstCursor.get();
+        combined.writeBytes(first.toByteArray());
+      }
+      session.detach(firstId);
+
+      // Client 2 resumes from savedCursor while output may still be streaming concurrently!
+      var resumedFlag = new java.util.concurrent.atomic.AtomicBoolean();
+      var secondDone = new CountDownLatch(1);
+      var secondCursor = new java.util.concurrent.atomic.AtomicLong();
+      var secondReplaying = new java.util.concurrent.atomic.AtomicBoolean();
+      session.attach(
+          msg -> {
+            switch (msg) {
+              case PtyMessage.ReplayBegin b -> {
+                secondReplaying.set(true);
+                resumedFlag.set(b.resumed());
+                secondCursor.set(b.offset());
+              }
+              case PtyMessage.ReplayEnd e -> secondReplaying.set(false);
+              case PtyMessage.Output o -> {
+                combined.writeBytes(o.bytes());
+                if (!secondReplaying.get()) {
+                  secondCursor.addAndGet(o.bytes().length);
+                }
+              }
+              case PtyMessage.SessionEnded e -> secondDone.countDown();
+              default -> {}
+            }
+          },
+          false,
+          "uday",
+          "",
+          false,
+          true,
+          savedCursor);
+
+      reference.awaitFrame(PtyMessage.SessionEnded.class);
+      assertTrue(secondDone.await(10, TimeUnit.SECONDS), "resumed client saw session end");
+      assertTrue(resumedFlag.get(), "mid-stream reconnect resumed from delta");
+      assertEquals(
+          session.journaledBytes(),
+          secondCursor.get(),
+          "cursor tracks exact monotonic totalWritten across replay->live handoff");
+      assertEquals(
+          reference.outputText(),
+          combined.toString(StandardCharsets.UTF_8),
+          "reconstructed stream matches reference byte-for-byte with zero gaps or duplicates");
+    }
+  }
+
+  /**
+   * Regression coverage for parked {@link PtySession#takeWrite} refusal, non-owner unpark keyboard
+   * protection, and unlocked {@link PtyEvents} callbacks during {@link PtySession#attach}.
+   */
+  @Test
+  void parkedCannotTakeWriteNonOwnerUnparkDoesNotGrabKeyboardAndEventsRunUnlocked()
+      throws Exception {
+    var sessionRef = new java.util.concurrent.atomic.AtomicReference<PtySession>();
+    var heldOnAttach = new java.util.concurrent.atomic.AtomicBoolean();
+    var heldOnChange = new java.util.concurrent.atomic.AtomicBoolean();
+    var changeCount = new java.util.concurrent.atomic.AtomicInteger();
+    var events =
+        new PtyEvents() {
+          @Override
+          public void sessionStarted(PtySession.Origin origin) {}
+
+          @Override
+          public void sessionAttached(PtySession.Origin origin, String fde) {
+            var s = sessionRef.get();
+            if (s != null && Thread.holdsLock(s)) {
+              heldOnAttach.set(true);
+            }
+          }
+
+          @Override
+          public void sessionEnded(PtySession.Origin origin, String reason) {}
+
+          @Override
+          public void attachmentChanged(PtySession.Origin origin) {
+            var s = sessionRef.get();
+            if (s != null && Thread.holdsLock(s)) {
+              heldOnChange.set(true);
+            }
+            changeCount.incrementAndGet();
+          }
+        };
+    try (var session = session("printf READY; read a", events, 64 * 1024)) {
+      sessionRef.set(session);
+      var ownerParked = new Collector();
+      var ownerId =
+          session.attach(
+              ownerParked, false, "uday", "pane-u", true, false, PtyMessage.Attach.NO_RESUME);
+      assertFalse(
+          session.takeWrite(ownerId, "uday"), "parked subscriber may not seize the write token");
+      assertEquals("", session.writerFde());
+      assertEquals(0, session.attachedCount());
+      assertFalse(heldOnAttach.get(), "sessionAttached runs without holding session monitor");
+
+      // Non-owner attaching parked with wantsWrite=true and then unparking must NOT silently grab
+      // a free keyboard (only the opener does; others must call takeWrite once shown).
+      var other = new Collector();
+      var otherId =
+          session.attach(other, true, "mady", "pane-m", false, false, PtyMessage.Attach.NO_RESUME);
+      assertEquals(0, changeCount.get(), "parked attaches emit no attachmentChanged");
+      assertTrue(session.presence(otherId, true));
+      assertEquals(1, session.attachedCount());
+      assertEquals("", session.writerFde(), "non-owner unpark never silently grabs free keyboard");
+      assertTrue(session.takeWrite(otherId, "mady"), "shown non-owner may explicitly takeWrite");
+      assertEquals("mady", session.writerFde());
+
+      // Capped attach also emits events after releasing the session monitor.
+      var third = new Collector();
+      assertTrue(
+          session.attach(
+                  new PtySession.AttachRequest(
+                      third, true, "uday", "", false, true, PtyMessage.Attach.NO_RESUME, 4, null))
+              > 0);
+      assertFalse(heldOnAttach.get(), "sessionAttached runs unlocked on capped attach");
+      assertFalse(heldOnChange.get(), "attachmentChanged runs unlocked on capped attach");
+      assertEquals(
+          -1L,
+          session.attach(
+              new PtySession.AttachRequest(
+                  new Collector(),
+                  false,
+                  "uday",
+                  "",
+                  false,
+                  true,
+                  PtyMessage.Attach.NO_RESUME,
+                  3,
+                  null)),
+          "capped attach refuses when at subscriber capacity");
     }
   }
 }

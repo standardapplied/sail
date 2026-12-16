@@ -136,7 +136,9 @@ public final class PtyWire {
       case PtyMessage.Attach m -> {
         out.type(2).string(m.session());
         out.bool(m.write()).string(m.client()).bool(m.takes());
+        out.bool(m.shown()).i64(m.resumeFrom());
       }
+      case PtyMessage.Presence m -> out.type(17).bool(m.shown());
       case PtyMessage.Input m -> {
         out.type(3);
         out.i64(m.seq());
@@ -178,7 +180,7 @@ public final class PtyWire {
       }
       case PtyMessage.ReplayBegin m -> {
         out.type(21);
-        out.bool(m.safe());
+        out.bool(m.safe()).bool(m.resumed()).i64(m.offset());
       }
       case PtyMessage.ReplayEnd m -> out.type(22);
       case PtyMessage.WriterChanged m -> out.type(23).string(m.fde()).bool(m.yours());
@@ -406,6 +408,29 @@ public final class PtyWire {
     return new PtyMessage.Err(string(in), remedy(in), string(in));
   }
 
+  private static PtyMessage.Attach decodeAttach(ByteBuffer in) throws IOException {
+    var session = string(in);
+    var write = in.get() == 1;
+    var client = string(in);
+    var takes = in.get() == 1;
+    if (!in.hasRemaining()) {
+      return new PtyMessage.Attach(session, write, client, takes);
+    }
+    var shown = in.get() == 1;
+    var resumeFrom = in.hasRemaining() ? in.getLong() : PtyMessage.Attach.NO_RESUME;
+    return new PtyMessage.Attach(session, write, client, takes, shown, resumeFrom);
+  }
+
+  private static PtyMessage.ReplayBegin decodeReplayBegin(ByteBuffer in) {
+    var safe = in.get() == 1;
+    if (!in.hasRemaining()) {
+      return new PtyMessage.ReplayBegin(safe);
+    }
+    var resumed = in.get() == 1;
+    var offset = in.getLong();
+    return new PtyMessage.ReplayBegin(safe, resumed, offset);
+  }
+
   /** A refusal's remedy as {@link #encodeRemedy} writes it: its parts, each words or a command. */
   private static Remedy remedy(ByteBuffer in) throws IOException {
     var count = bounded(in);
@@ -481,7 +506,8 @@ public final class PtyWire {
               in.getInt(),
               string(in),
               agent(in));
-      case 2 -> new PtyMessage.Attach(string(in), in.get() == 1, string(in), in.get() == 1);
+      case 2 -> decodeAttach(in);
+      case 17 -> new PtyMessage.Presence(in.get() == 1);
       case 3 -> new PtyMessage.Input(in.getLong(), bytes(in));
       case 4 -> new PtyMessage.Resize(in.getInt(), in.getInt());
       case 5 -> new PtyMessage.TakeWrite();
@@ -501,7 +527,7 @@ public final class PtyWire {
           new PtyMessage.TicketRefused(
               PtyMessage.TicketRefusal.of(string(in)), string(in), remedy(in));
       case 20 -> new PtyMessage.Output(in.getLong(), bytes(in));
-      case 21 -> new PtyMessage.ReplayBegin(in.get() == 1);
+      case 21 -> decodeReplayBegin(in);
       case 22 -> new PtyMessage.ReplayEnd();
       case 23 -> new PtyMessage.WriterChanged(string(in), in.get() == 1);
       case 24 -> new PtyMessage.Resized(in.getInt(), in.getInt());

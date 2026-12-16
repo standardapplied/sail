@@ -102,6 +102,7 @@ private extension Frame {
         case .ticketRefused: 34
         case .putAck: 35
         case .yieldWorkspace: 16
+        case .presence: 17
         case .filesList: 40
         case .filesStat: 41
         case .filesRead: 42
@@ -148,7 +149,9 @@ private extension Frame {
                 .string(create.session), .strings(create.command), .string(create.workingDirectory),
                 .string(create.project), .string(create.room),
             ] + create.size.fields + [.string(create.workspace)] + create.agent.fields
-        case let .attach(session, write, client, takes): [.string(session), .bool(write), .string(client), .bool(takes)]
+        case let .attach(session, write, client, takes, shown, resumeFrom):
+            [.string(session), .bool(write), .string(client), .bool(takes), .bool(shown), .int64(resumeFrom)]
+        case let .presence(shown): [.bool(shown)]
         case let .input(sequence, bytes): [.int64(sequence), .blob(bytes)]
         case let .resize(size), let .resized(size): size.fields
         case let .listSessions(after, limit): [.string(after), .int32(limit), .string("")]
@@ -164,7 +167,7 @@ private extension Frame {
         case let .putCancel(id): [.int32(id)]
         case let .putAck(id, received): [.int32(id), .int64(received)]
         case let .output(lastInputSequence, bytes): [.int64(lastInputSequence), .blob(bytes)]
-        case let .replayBegin(safe): [.bool(safe)]
+        case let .replayBegin(safe, resumed, offset): [.bool(safe), .bool(resumed), .int64(offset)]
         case let .writerChanged(fde, yours): [.string(fde), .bool(yours)]
         case let .sessionEnded(reason): [.string(reason)]
         case let .sessionInfo(info): info.fields + info.place
@@ -301,7 +304,12 @@ private struct Cursor {
         case 9: .hello(token: try string())
         case 32: .welcome(hostBootID: try string())
         case 1: .create(try create())
-        case 2: .attach(session: try string(), write: try bool(), client: try string(), takes: try bool())
+        case 2:
+            .attach(
+                session: try string(), write: try bool(), client: try string(), takes: try bool(),
+                shown: try bool(), resumeFrom: try int64()
+            )
+        case 17: .presence(shown: try bool())
         case 3: .input(sequence: try int64(), bytes: try blob())
         case 4: .resize(try size())
         case 5: .takeWrite
@@ -325,7 +333,7 @@ private struct Cursor {
                 remedy: try list { (cursor: inout Cursor) throws(TerminalWireError) in try cursor.part() }
             )
         case 20: .output(lastInputSequence: try int64(), bytes: try blob())
-        case 21: .replayBegin(safe: try bool())
+        case 21: .replayBegin(safe: try bool(), resumed: try bool(), offset: try int64())
         case 22: .replayEnd
         case 23: .writerChanged(fde: try string(), yours: try bool())
         case 24: .resized(try size())

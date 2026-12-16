@@ -529,6 +529,55 @@ class HostPtyTest {
     assertTrue(unstarted.getCause().getMessage().contains(incus), "what Incus said, for the log");
   }
 
+  /**
+   * I17: {@link HostPty#notifyTerminalSessionsChanged} emits a person-only {@code
+   * terminal.sessions.changed} stream event naming every live thread backed by the session's
+   * workspace for its owner, and emits nothing for blank, unknown, or gone workspaces.
+   */
+  @Test
+  void notifyTerminalSessionsChangedEmitsPersonOnlyEventForOwnedThreadComputer() throws Exception {
+    var stores = MessagingRouter.Stores.open(db);
+    var adaId = stores.fdes().add("ada", "Ada", "ada@example.com", "member").id();
+    var bobId = stores.fdes().add("bob", "Bob", "bob@example.com", "member").id();
+    var channel = stores.channels().createChannel(adaId, "c-term", "term").value();
+    stores.channels().addMember(adaId, channel.id(), bobId);
+    stores.environments().link(channel.id(), "acme");
+    var thread =
+        stores
+            .threads()
+            .createThread(
+                adaId,
+                channel.id(),
+                "t-term",
+                "Terminal",
+                "hi",
+                ai.singlr.sail.store.ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    var begun = stores.computers().begin(adaId, thread.id(), List.of("try"), 9, true);
+    stores.computers().ran(thread.id(), begun.value().attempt(), "v1");
+
+    var before = stores.streamLog().position();
+    // Blank / non-matching workspaces emit nothing.
+    pty.notifyTerminalSessionsChanged("", "", "ada");
+    pty.notifyTerminalSessionsChanged("acme", "", "ada");
+    pty.notifyTerminalSessionsChanged("acme", "try", "bob");
+    pty.notifyTerminalSessionsChanged("acme", "other", "ada");
+    assertEquals(before, stores.streamLog().position(), "no event for non-matching places");
+
+    // Matching workspace emits person-only terminal.sessions.changed to ada alone.
+    pty.notifyTerminalSessionsChanged("acme", "try", "ada");
+    var after = stores.streamLog().position();
+    var adaEvents = stores.streamLog().page(adaId, before, after);
+    assertEquals(1, adaEvents.size());
+    assertEquals(
+        ai.singlr.sail.store.StreamLog.EventType.TERMINAL_SESSIONS_CHANGED,
+        adaEvents.getFirst().type());
+    assertTrue(adaEvents.getFirst().payload().contains(thread.id()));
+    assertEquals(
+        List.of(), stores.streamLog().page(bobId, before, after), "bob never sees ada's event");
+  }
+
   private static final class Incus implements ShellExec {
     final List<String> asked = new ArrayList<>();
 

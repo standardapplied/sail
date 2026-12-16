@@ -12,8 +12,10 @@ import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.WorkspaceDoors;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.pty.PtyAdmission;
+import ai.singlr.sail.pty.PtyEvents;
 import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.pty.PtyMessage;
+import ai.singlr.sail.pty.PtySession;
 import ai.singlr.sail.store.LoginStore;
 import java.io.IOException;
 import java.util.List;
@@ -36,7 +38,8 @@ import java.util.function.Supplier;
  * exactly as a room message is. Only then may the session run in the project's container, or the
  * room id enter the child's environment or the room's event history.
  */
-final class PtyHostAccess implements PtyIdentity.Resolver, PtyIdentity.Holders, PtyAdmission {
+final class PtyHostAccess
+    implements PtyIdentity.Resolver, PtyIdentity.Holders, PtyAdmission, PtyEvents {
 
   private final Supplier<HostOperations> operations;
 
@@ -170,5 +173,26 @@ final class PtyHostAccess implements PtyIdentity.Resolver, PtyIdentity.Holders, 
   @Override
   public void room(String roomId, String project, PtyIdentity.Person who) throws IOException {
     throw new IOException("Rooms have been removed.");
+  }
+
+  @Override
+  public void sessionStarted(PtySession.Origin origin) {}
+
+  @Override
+  public void sessionAttached(PtySession.Origin origin, String fde) {}
+
+  @Override
+  public void sessionEnded(PtySession.Origin origin, String reason) {}
+
+  @Override
+  public void attachmentChanged(PtySession.Origin origin) {
+    if (origin.agent().signIn()) {
+      return;
+    }
+    try (var opened = operations.get()) {
+      opened
+          .pty()
+          .notifyTerminalSessionsChanged(origin.project(), origin.workspace(), origin.ownerFde());
+    }
   }
 }

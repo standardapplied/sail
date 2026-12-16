@@ -59,6 +59,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
   private boolean closed;
   private final LongAdder offered = new LongAdder();
   private final LongAdder wordsOffered = new LongAdder();
+  private final ExternalTerminalRelay externalRelay = new ExternalTerminalRelay();
   private volatile Runnable onPersonEnded = () -> {};
 
   public StreamHub(Limits limits) {
@@ -77,11 +78,12 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     return log.open(
         personId,
         opening -> {
+          var position = opening.position();
           var reset = false;
-          var start = opening.position();
+          var start = position;
           if (askedCursor.isPresent()) {
             var parsed = parseCursor(askedCursor.get());
-            if (parsed < 0 || parsed > opening.position() || parsed < opening.floor()) {
+            if (parsed < 0 || parsed > position || parsed < opening.floor()) {
               reset = true;
             } else {
               start = parsed;
@@ -90,12 +92,13 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
           var connection =
               register(
                   new StreamConnection(
-                      new StreamReplay(log, personId, start, opening.position(), reset),
+                      new StreamReplay(log, personId, start, position, reset),
                       personId,
                       credential,
                       limits.queueMax(),
                       limits.wordsMax()),
-                  opening.channels());
+                  opening.channels(),
+                  position);
           return new Opened(connection, start);
         });
   }
@@ -104,7 +107,8 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
    * Registers one subscriber inside {@link StreamLog#open}'s snapshot. Refuses with {@link
    * ErrorCode#RATE_LIMITED} once the person or total ceiling is reached.
    */
-  private StreamConnection register(StreamConnection connection, List<String> channels) {
+  private StreamConnection register(
+      StreamConnection connection, List<String> channels, long position) {
     var personId = connection.personId();
     synchronized (slotsLock) {
       if (closed) {
@@ -125,9 +129,20 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
             "Too many open streams on this server (limit " + limits.maxTotal() + ").",
             "Retry once another stream closes.");
       }
+      if (totalSlots == 0) {
+        externalRelay.resetTo(position);
+      }
       slotsByPerson.put(personId, currentPerson + 1);
       totalSlots++;
-      attach(connection, channels);
+      synchronized (connection) {
+        addTo(byPerson, personId, connection);
+        addTo(byCredential, connection.credential(), connection);
+        for (var channel : channels) {
+          if (connection.trackChannel(channel)) {
+            addTo(byChannel, channel, connection);
+          }
+        }
+      }
       return connection;
     }
   }
@@ -157,6 +172,9 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
 
   @Override
   public void appended(StreamLog.Event event, StreamLog.Audience audience) {
+    if (personIndexSize() > 0) {
+      externalRelay.recordInProcess(event);
+    }
     var delivery = new StreamConnection.Delivery[1];
     if (audience.personId() != null) {
       forEachIn(
@@ -223,6 +241,15 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
   /** Total transient words offers attempted across all connections since this hub was created. */
   public long wordsOffered() {
     return wordsOffered.sum();
+  }
+
+  /**
+   * Relays {@code terminal.sessions.changed} events appended to {@code stream_events} by another
+   * process (such as {@code sail-pty-host}) to live connections in this hub. Touches no database
+   * when no stream connection is open.
+   */
+  int relayExternalTerminalSessions(StreamLog log, int limit) {
+    return personIndexSize() == 0 ? 0 : externalRelay.relay(log, limit, this::appended);
   }
 
   int channelIndexSize() {
@@ -323,18 +350,6 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     offered.increment();
     if (!connection.offer(encoded[0])) {
       detach(connection);
-    }
-  }
-
-  private void attach(StreamConnection connection, List<String> channels) {
-    synchronized (connection) {
-      addTo(byPerson, connection.personId(), connection);
-      addTo(byCredential, connection.credential(), connection);
-      for (var channel : channels) {
-        if (connection.trackChannel(channel)) {
-          addTo(byChannel, channel, connection);
-        }
-      }
     }
   }
 

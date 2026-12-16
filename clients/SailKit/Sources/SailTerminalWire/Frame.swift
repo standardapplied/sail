@@ -12,8 +12,12 @@ public enum Frame: Equatable, Sendable {
     /// Attaches to `session`, asking for the keyboard when `write`. `client` names this client across
     /// its own reconnects; `takes` says the person asked now, which takes the keyboard from their
     /// own other client too. Without it a write request never takes it from another live client of
-    /// theirs, and watches.
-    case attach(session: String, write: Bool, client: String = "", takes: Bool = true)
+    /// theirs, and watches. `shown` says whether the attachment is actively displayed (`true`) or
+    /// parked warm in the background (`false`); `resumeFrom` asks for a byte-offset delta from that
+    /// offset (`-1` for a full ring replay).
+    case attach(session: String, write: Bool, client: String = "", takes: Bool = true, shown: Bool = true, resumeFrom: Int64 = -1)
+    /// Updates whether this attached connection is actively shown (`true`) or parked (`false`).
+    case presence(shown: Bool)
     /// Input toward the pty; `sequence` is echoed back on output as the last input the host applied.
     case input(sequence: Int64, bytes: [UInt8])
     case resize(TerminalSize)
@@ -132,8 +136,9 @@ public enum Frame: Equatable, Sendable {
     case dropResume(transfer: String)
     case output(lastInputSequence: Int64, bytes: [UInt8])
     /// What follows until ``replayEnd`` is the session's journal replayed; `safe` says whether it
-    /// starts on a clean terminal boundary.
-    case replayBegin(safe: Bool)
+    /// starts on a clean terminal boundary, `resumed` whether it is a delta from `resumeFrom`
+    /// (keep screen), and `offset` is the exact monotonic output byte count at replay end.
+    case replayBegin(safe: Bool, resumed: Bool = false, offset: Int64 = 0)
     case replayEnd
     /// `fde` holds the keyboard now; `yours` when it is this connection that holds it.
     case writerChanged(fde: String, yours: Bool)

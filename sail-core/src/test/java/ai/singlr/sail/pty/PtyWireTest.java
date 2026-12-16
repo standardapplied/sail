@@ -940,4 +940,37 @@ class PtyWireTest {
                             placed.endedReason()))
                 .toList());
   }
+
+  @Test
+  void presenceAndDeltaResumeFramesRoundTripAndDecodeLegacyPeers() throws Exception {
+    assertEquals(new PtyMessage.Presence(true), roundTrip(new PtyMessage.Presence(true)));
+    assertEquals(new PtyMessage.Presence(false), roundTrip(new PtyMessage.Presence(false)));
+
+    var parkedResume = new PtyMessage.Attach("lounge", true, "pane-1", false, false, 123_456L);
+    assertEquals(parkedResume, roundTrip(parkedResume));
+    var legacyDefault = new PtyMessage.Attach("lounge", false, "pane-2", true);
+    assertEquals(legacyDefault, roundTrip(legacyDefault));
+    assertTrue(legacyDefault.shown());
+    assertEquals(PtyMessage.Attach.NO_RESUME, legacyDefault.resumeFrom());
+
+    // Legacy 4-field Attach (without shown or resumeFrom) decodes with defaults.
+    var oldAttach = ByteBuffer.allocate(64).put((byte) 2);
+    put(oldAttach, "lounge");
+    oldAttach.put((byte) 1);
+    put(oldAttach, "old-client");
+    oldAttach.put((byte) 0);
+    assertEquals(
+        new PtyMessage.Attach(
+            "lounge", true, "old-client", false, true, PtyMessage.Attach.NO_RESUME),
+        readPayload(oldAttach));
+
+    var replay = new PtyMessage.ReplayBegin(true, true, Long.MAX_VALUE);
+    assertEquals(replay, roundTrip(replay));
+    var coldReplay = new PtyMessage.ReplayBegin(false, false, 0L);
+    assertEquals(coldReplay, roundTrip(coldReplay));
+
+    // Legacy 1-byte ReplayBegin decodes cleanly with resumed=false, offset=0.
+    var oldReplay = ByteBuffer.allocate(8).put((byte) 21).put((byte) 1);
+    assertEquals(new PtyMessage.ReplayBegin(true, false, 0L), readPayload(oldReplay));
+  }
 }

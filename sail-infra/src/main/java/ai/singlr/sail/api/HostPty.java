@@ -90,4 +90,10 @@ public interface HostPty {
 
   /** {@link PtyAdmission#chats}. */
   List<String> chats(String instance);
+
+  /**
+   * Appends a person-only {@code terminal.sessions.changed} stream event for every live thread
+   * computer backed by {@code workspace} of {@code project} owned by {@code ownerFde}.
+   */
+  void notifyTerminalSessionsChanged(String project, String workspace, String ownerFde);
 }

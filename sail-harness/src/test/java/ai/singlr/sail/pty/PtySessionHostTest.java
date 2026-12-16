@@ -2839,4 +2839,184 @@ class PtySessionHostTest {
       assertFalse(refused.message().contains("sail host"), refused.message());
     }
   }
+
+  /**
+   * I17: attaching parked ({@code shown=false}) and toggling {@link PtyMessage.Presence} updates
+   * {@code attached} on session listings, still counts parked subscribers toward the per-session
+   * cap, refuses {@code Presence} before attach, and admits {@code Presence} on terminal tickets
+   * alone.
+   */
+  @Test
+  void parkedAttachAndPresenceUpdateListingCountAndRespectSubscriberCap() throws Exception {
+    startHost(new PtySessionHost.Limits(32, 2, 256, 256));
+    try (var control = connect("tok-mady")) {
+      PtyWire.write(
+          control,
+          new PtyMessage.Create(
+              "warm",
+              List.of("sh", "-c", "printf UP; read a; printf TWO; read b"),
+              "/tmp",
+              "",
+              "",
+              80,
+              24));
+      assertInstanceOf(PtyMessage.Ok.class, readControl(control));
+
+      // Presence before Attach is refused.
+      PtyWire.write(control, new PtyMessage.Presence(false));
+      assertEquals(
+          "Attach before setting presence.",
+          assertInstanceOf(PtyMessage.Err.class, readControl(control)).message());
+
+      // Two parked clients attach -> attached=0 on LIST, yet cap of 2 is full!
+      try (var p1 = connect("tok-mady");
+          var p2 = connect("tok-mady");
+          var p3 = connect("tok-mady")) {
+        PtyWire.write(
+            p1,
+            new PtyMessage.Attach(
+                "warm", true, "pane-1", true, false, PtyMessage.Attach.NO_RESUME));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(p1));
+        awaitText(p1, "UP");
+
+        PtyWire.write(
+            p2,
+            new PtyMessage.Attach(
+                "warm", false, "pane-2", false, false, PtyMessage.Attach.NO_RESUME));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(p2));
+        awaitText(p2, "UP");
+
+        PtyWire.write(control, new PtyMessage.ListSessions("", PtyMessage.PAGE_LIMIT));
+        var listedParked = ((PtyMessage.Sessions) readControl(control)).sessions().getFirst();
+        assertEquals(0, listedParked.attached(), "parked clients are excluded from attached count");
+        assertEquals("", listedParked.writerFde(), "parked clients do not hold writerFde");
+
+        // Parked client cannot take the write token via TakeWrite.
+        PtyWire.write(p1, new PtyMessage.TakeWrite());
+        assertEquals(
+            "Cannot take the write token while parked.",
+            assertInstanceOf(PtyMessage.Err.class, readControl(p1)).message());
+        PtyWire.write(control, new PtyMessage.ListSessions("", PtyMessage.PAGE_LIMIT));
+        var stillParked = ((PtyMessage.Sessions) readControl(control)).sessions().getFirst();
+        assertEquals(0, stillParked.attached());
+        assertEquals("", stillParked.writerFde());
+
+        // Third client hits the subscriber cap of 2 even though both existing ones are parked.
+        PtyWire.write(p3, new PtyMessage.Attach("warm", false));
+        assertTrue(
+            assertInstanceOf(PtyMessage.Err.class, readControl(p3))
+                .message()
+                .contains("subscriber cap of 2"));
+
+        // Unpark p1 -> attached becomes 1, p1 gets keyboard.
+        PtyWire.write(p1, new PtyMessage.Presence(true));
+        var granted = awaitWriterChanged(p1);
+        assertTrue(granted.yours(), "unparking reclaims the free keyboard");
+
+        PtyWire.write(control, new PtyMessage.ListSessions("", PtyMessage.PAGE_LIMIT));
+        var listedShown = ((PtyMessage.Sessions) readControl(control)).sessions().getFirst();
+        assertEquals(1, listedShown.attached());
+        assertEquals("mady", listedShown.writerFde());
+
+        // Re-park p1 -> attached returns to 0 and keyboard is released.
+        PtyWire.write(p1, new PtyMessage.Presence(false));
+        var released = awaitWriterChanged(p1);
+        assertFalse(released.yours());
+        assertEquals("", released.fde());
+
+        PtyWire.write(control, new PtyMessage.ListSessions("", PtyMessage.PAGE_LIMIT));
+        var listedAgain = ((PtyMessage.Sessions) readControl(control)).sessions().getFirst();
+        assertEquals(0, listedAgain.attached());
+        assertEquals("", listedAgain.writerFde());
+      }
+    }
+  }
+
+  /**
+   * I18: negative {@code resume_from < -1} is refused cleanly with {@code Err}; valid {@code
+   * resume_from} over the socket replays only the delta with {@code ReplayBegin.resumed() == true}.
+   */
+  @Test
+  void deltaResumeOverSocketServesExactDeltaAndRejectsInvalidNegativeOffset() throws Exception {
+    startHost();
+    try (var writer = connect("tok-mady")) {
+      PtyWire.write(
+          writer,
+          new PtyMessage.Create(
+              "resume",
+              List.of("sh", "-c", "printf FIRST; read a; printf SECOND; read b"),
+              "/tmp",
+              "",
+              "",
+              80,
+              24));
+      assertInstanceOf(PtyMessage.Ok.class, readControl(writer));
+
+      PtyWire.write(writer, new PtyMessage.Attach("resume", true));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(writer));
+      awaitText(writer, "FIRST");
+
+      try (var client = connect("tok-mady")) {
+        PtyWire.write(client, new PtyMessage.Attach("resume", false, "", false, true, -2L));
+        assertTrue(
+            assertInstanceOf(PtyMessage.Err.class, readControl(client))
+                .message()
+                .contains("Invalid resume offset"));
+
+        // Cold attach to learn exact offset after FIRST.
+        PtyWire.write(client, new PtyMessage.Attach("resume", false));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(client));
+        var coldReplay = readReplay(client);
+        assertFalse(coldReplay.begin().resumed());
+        var offsetAfterFirst = coldReplay.begin().offset();
+        assertTrue(coldReplay.text().contains("FIRST"));
+
+        PtyWire.write(client, new PtyMessage.Detach());
+        assertInstanceOf(PtyMessage.Ok.class, readControl(client));
+
+        // Drive child to print SECOND, then reconnect with resumeFrom = offsetAfterFirst.
+        PtyWire.write(writer, new PtyMessage.Input(1, "\n".getBytes(StandardCharsets.UTF_8)));
+        awaitText(writer, "SECOND");
+
+        PtyWire.write(
+            client, new PtyMessage.Attach("resume", false, "", false, true, offsetAfterFirst));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(client));
+        var deltaReplay = readReplay(client);
+        assertTrue(deltaReplay.begin().resumed(), "resumed delta replay");
+        assertTrue(deltaReplay.begin().offset() > offsetAfterFirst);
+        assertTrue(
+            deltaReplay.text().contains("SECOND"), "delta has new output: " + deltaReplay.text());
+        assertFalse(
+            deltaReplay.text().contains("FIRST"),
+            "delta skips prior output: " + deltaReplay.text());
+      }
+    }
+  }
+
+  private record ReplayCapture(PtyMessage.ReplayBegin begin, String text) {}
+
+  private static ReplayCapture readReplay(SocketChannel channel) throws IOException {
+    PtyMessage.ReplayBegin begin = null;
+    var out = new java.io.ByteArrayOutputStream();
+    while (true) {
+      var msg = PtyWire.read(channel);
+      if (msg instanceof PtyMessage.ReplayBegin b) {
+        begin = b;
+      } else if (msg instanceof PtyMessage.Output o && begin != null) {
+        out.writeBytes(o.bytes());
+      } else if (msg instanceof PtyMessage.ReplayEnd) {
+        return new ReplayCapture(begin, out.toString(StandardCharsets.UTF_8));
+      }
+    }
+  }
+
+  private static PtyMessage.WriterChanged awaitWriterChanged(SocketChannel channel)
+      throws IOException {
+    while (true) {
+      var msg = PtyWire.read(channel);
+      if (msg instanceof PtyMessage.WriterChanged changed) {
+        return changed;
+      }
+    }
+  }
 }

@@ -6,7 +6,7 @@ import Testing
 @Suite struct FrameCodecTests {
     @Test func everyFrameTheHostWritesDecodesAsItsTypeAndEncodesToTheSameBytes() throws {
         let frames = try Goldens.frames()
-        #expect(frames.count == 64)
+        #expect(frames.count == 65)
         for (name, wire) in frames {
             let frame = try FrameCodec.decode(payload: wire.dropFirst(4))
             #expect(messageName(of: frame) == name)
@@ -35,13 +35,14 @@ import Testing
             room: "harbor-design", size: TerminalSize(columns: 132, rows: 43), workspace: "dock",
             agent: SessionAgent(harness: "codex", mode: "full-access", inside: true)
         )))
-        #expect(frames["Attach"] == .attach(session: "lounge", write: true, client: "pane-7f", takes: false))
+        #expect(frames["Attach"] == .attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: false, resumeFrom: 4096))
+        #expect(frames["Presence"] == .presence(shown: false))
         #expect(frames["WriterChanged"] == .writerChanged(fde: "uday", yours: true))
         #expect(frames["Yield"] == .yield(session: "lounge", reason: "a dispatch took the repos", record: "A dispatch took the repos."))
         #expect(frames["Input"] == .input(sequence: 42, bytes: Array("ls -la\r".utf8)))
         #expect(frames["Output"] == .output(lastInputSequence: 42, bytes: Array("héllo ✅\u{1b}[0m\r\n".utf8)))
         #expect(frames["Resize"] == .resize(TerminalSize(columns: 100, rows: 30)))
-        #expect(frames["ReplayBegin"] == .replayBegin(safe: true))
+        #expect(frames["ReplayBegin"] == .replayBegin(safe: true, resumed: true, offset: 4096))
         #expect(frames["ListSessions"] == .listSessions(after: "", limit: 16))
         #expect(frames["Sessions"] == .sessions(SessionPage(sessions: [lounge, shell], next: "shell")))
         #expect(frames["SessionInfo"] == .sessionInfo(lounge))
@@ -204,11 +205,11 @@ import Testing
 
     @Test func onlyTheByteOneReadsAsTrueAsTheHostReadsIt() throws {
         var replay = try golden("ReplayBegin")
-        #expect(try decoded(replay) == .replayBegin(safe: true))
+        #expect(try decoded(replay) == .replayBegin(safe: true, resumed: true, offset: 4096))
         replay[5] = 2
-        #expect(try decoded(replay) == .replayBegin(safe: false))
+        #expect(try decoded(replay) == .replayBegin(safe: false, resumed: true, offset: 4096))
         replay[5] = 0
-        #expect(try decoded(replay) == .replayBegin(safe: false))
+        #expect(try decoded(replay) == .replayBegin(safe: false, resumed: true, offset: 4096))
     }
 
     @Test func everyFrameCutShortIsTruncatedNeverAFrame() throws {

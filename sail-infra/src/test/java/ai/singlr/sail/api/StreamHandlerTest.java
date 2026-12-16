@@ -1317,6 +1317,158 @@ class StreamHandlerTest {
     }
   }
 
+  /**
+   * I17: a {@code terminal.sessions.changed} row written by another process (such as {@code
+   * sail-pty-host}, which has no in-process reference to {@link StreamHub}) is relayed to the
+   * owner's live stream alone, never to another person, and never duplicated for in-process writes.
+   */
+  @Test
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void externalTerminalSessionsChangedReachesOwnersLiveStreamAlone() throws Exception {
+    try (var fixture = MessagingServerFixture.start()) {
+      var ada = fixture.addPerson("ada", "Ada", "member");
+      var bob = fixture.addPerson("bob", "Bob", "member");
+      var ch = fixture.stores().channels().createChannel(ada.id(), "c-ext", "ext").value();
+      fixture.stores().channels().addMember(ada.id(), ch.id(), bob.id());
+      var thread =
+          fixture
+              .stores()
+              .threads()
+              .createThread(
+                  ada.id(),
+                  ch.id(),
+                  "t-ext",
+                  "Terminal",
+                  "hi",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of())
+              .value();
+
+      // Unit-test forwardExternalTerminalSessions() directly without a background timer racing.
+      try (var unitDb = ai.singlr.sail.store.Sqlite.openMemory()) {
+        new ai.singlr.sail.store.SchemaManager(unitDb).migrate();
+        var unitStores = MessagingRouter.Stores.open(unitDb);
+        var uAda = unitStores.fdes().add("ada", "Ada", "ada@example.com", "member").id();
+        var uBob = unitStores.fdes().add("bob", "Bob", "bob@example.com", "member").id();
+        var uCh = unitStores.channels().createChannel(uAda, "c-u", "u").value();
+        var uThread =
+            unitStores
+                .threads()
+                .createThread(
+                    uAda, uCh.id(), "t-u", "T", "hi", ThreadStore.Visibility.CHANNEL, List.of())
+                .value();
+        try (var handler =
+            new StreamHandler(
+                unitStores, TestAuth.sessions(unitDb, () -> "ada"), new RateLimitGate())) {
+          assertEquals(0, handler.forwardExternalTerminalSessions(), "no-op with no connections");
+          var adaConn =
+              unitStores
+                  .hub()
+                  .open(unitStores.streamLog(), uAda, "c-ada", java.util.Optional.empty());
+          var bobConn =
+              unitStores
+                  .hub()
+                  .open(unitStores.streamLog(), uBob, "c-bob", java.util.Optional.empty());
+          try {
+            adaConn.connection().next();
+            bobConn.connection().next();
+            assertEquals(0, handler.forwardExternalTerminalSessions(), "no-op when caught up");
+            var extLog = new StreamLog(unitDb, StreamLog.Listener.NONE);
+            new ai.singlr.sail.store.TerminalSessionTitleStore(unitDb, extLog, unitStores.clock())
+                .notifySessionsChanged(uAda, uThread.id());
+            assertEquals(1, handler.forwardExternalTerminalSessions(), "relays external event");
+            assertEquals(0, handler.forwardExternalTerminalSessions(), "no duplicate relay");
+            assertTrue(adaConn.connection().pending());
+            assertEquals(1, adaConn.connection().next().orElseThrow().size(), "drain external");
+            assertFalse(bobConn.connection().pending(), "bob never receives ada's event");
+
+            // In-process append records its seq so relay does not duplicate it.
+            new ai.singlr.sail.store.TerminalSessionTitleStore(
+                    unitDb, unitStores.streamLog(), unitStores.clock())
+                .notifySessionsChanged(uAda, uThread.id());
+            assertEquals(0, handler.forwardExternalTerminalSessions(), "in-process not duplicated");
+            assertEquals(1, adaConn.connection().next().orElseThrow().size(), "drain in-process");
+
+            // Race (a): external seq = N committed before in-process seq = N+1 (other event) and
+            // seq = N+2 (in-process terminal.sessions.changed) — N must still be relayed without
+            // duplicating N+2, and SSE id must stay monotonic (>= N+2).
+            new ai.singlr.sail.store.TerminalSessionTitleStore(unitDb, extLog, unitStores.clock())
+                .notifySessionsChanged(uAda, uThread.id());
+            unitStores.channels().createChannel(uAda, "c-race", "race");
+            new ai.singlr.sail.store.TerminalSessionTitleStore(
+                    unitDb, unitStores.streamLog(), unitStores.clock())
+                .notifySessionsChanged(uAda, uThread.id());
+            var inProcessBatch = adaConn.connection().next().orElseThrow();
+            var highestInProcessSeq = inProcessBatch.getLast().event().seq();
+            assertEquals(
+                1,
+                handler.forwardExternalTerminalSessions(),
+                "external N is relayed despite later in-process N+1 and N+2");
+            assertEquals(0, handler.forwardExternalTerminalSessions(), "no rescan of trailing");
+            var relayed = adaConn.connection().next().orElseThrow();
+            assertEquals(1, relayed.size(), "in-process N+2 was not duplicated");
+            var relayedFrame = new String(relayed.getFirst().frame(), StandardCharsets.UTF_8);
+            assertTrue(
+                relayedFrame.contains("id: " + highestInProcessSeq + "\n"),
+                "SSE id must not regress below highest delivered seq: " + relayedFrame);
+            assertTrue(relayedFrame.contains("terminal.sessions.changed"), relayedFrame);
+
+            // Race (b): external seq = M committed while Client A is open, then Client B opens at
+            // position == M before the 500 ms poll — Client A must still get M, Client B must not
+            // receive a duplicate.
+            new ai.singlr.sail.store.TerminalSessionTitleStore(unitDb, extLog, unitStores.clock())
+                .notifySessionsChanged(uAda, uThread.id());
+            var adaSecondConn =
+                unitStores
+                    .hub()
+                    .open(unitStores.streamLog(), uAda, "c-ada-2", java.util.Optional.empty());
+            try {
+              adaSecondConn.connection().next(); // drain initial live frame at position == M
+              assertEquals(
+                  1,
+                  handler.forwardExternalTerminalSessions(),
+                  "opening Client B must not hide external M from Client A");
+              assertTrue(adaConn.connection().pending(), "Client A receives external M");
+              assertFalse(
+                  adaSecondConn.connection().pending(),
+                  "Client B opened at M and must not receive a duplicate");
+              adaConn.connection().next();
+            } finally {
+              unitStores.hub().unregister(adaSecondConn.connection());
+            }
+          } finally {
+            unitStores.hub().unregister(adaConn.connection());
+            unitStores.hub().unregister(bobConn.connection());
+          }
+        }
+      }
+
+      // End-to-end live HTTP SSE pickup by SailApiServer's periodic StreamHandler pass.
+      try (var adaStream = fixture.openStream("/v1/stream", ada.token());
+          var bobStream = fixture.openStream("/v1/stream", bob.token())) {
+        adaStream.live(WAIT);
+        bobStream.live(WAIT);
+
+        // Simulate sail-pty-host writing directly to SQLite without firing this process's
+        // StreamHub.
+        var externalLog = new StreamLog(fixture.db(), StreamLog.Listener.NONE);
+        new ai.singlr.sail.store.TerminalSessionTitleStore(
+                fixture.db(), externalLog, fixture.stores().clock())
+            .notifySessionsChanged(ada.id(), thread.id());
+
+        var frame = adaStream.nextFrame(WAIT);
+        assertEquals("change", frame.event());
+        assertEquals("terminal.sessions.changed", frame.json().get("type"));
+        assertEquals(thread.id(), ((Map<?, ?>) frame.json().get("object")).get("thread_id"));
+
+        // Bob receives a subsequent shared event directly — never ada's terminal.sessions.changed.
+        fixture.stores().channels().createChannel(bob.id(), "c-bob", "bob-only");
+        var bobFrame = bobStream.nextFrame(WAIT);
+        assertEquals("channel.added", bobFrame.json().get("type"));
+      }
+    }
+  }
+
   @SuppressWarnings("unchecked")
   private static String errorCode(String body) {
     return ((Map<String, Object>) YamlUtil.parseMap(body).get("error")).get("code").toString();

@@ -143,6 +143,16 @@ public final class TerminalSessionTitleStore {
                 clock.instant()));
   }
 
+  /**
+   * Appends a person-only {@code terminal.sessions.changed} event for {@code ownerId} naming {@code
+   * threadId} using {@code db}'s registered stream listener, returning the new stream position.
+   */
+  public static long notifySessionsChanged(
+      Sqlite db, String ownerId, String threadId, InstantSource clock) {
+    return new TerminalSessionTitleStore(db, new StreamLog(db, db.streamListener()), clock)
+        .notifySessionsChanged(ownerId, threadId);
+  }
+
   /** User-given titles for terminal sessions of {@code threadId}, keyed by session name. */
   public Map<String, String> titlesForThread(String threadId) {
     MessagingLimits.requireThreadId(threadId);

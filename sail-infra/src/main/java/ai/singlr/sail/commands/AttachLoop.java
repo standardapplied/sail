@@ -143,11 +143,13 @@ public final class AttachLoop {
                       : fde.isBlank()
                           ? "nobody holds the write token"
                           : fde + " holds the write token");
-          case PtyMessage.ReplayBegin(var safe) -> {
-            stdout.write(shown.leave());
-            stdout.flush();
-            shown = new TermModes(0);
-            fed = 0;
+          case PtyMessage.ReplayBegin(var safe, var resumed, _) -> {
+            if (!resumed) {
+              stdout.write(shown.leave());
+              stdout.flush();
+              shown = new TermModes(0);
+              fed = 0;
+            }
             if (!safe) {
               narrate(
                   stdout, "history resumes mid-sequence; the screen settles on the next redraw");

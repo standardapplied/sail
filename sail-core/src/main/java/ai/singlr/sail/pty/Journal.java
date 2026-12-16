@@ -6,6 +6,7 @@
 package ai.singlr.sail.pty;
 
 import java.io.IOException;
+import java.util.Optional;
 
 /**
  * The session's byte history: the append-only sink the gather thread drains a pty into and the
@@ -29,6 +30,14 @@ public interface Journal extends AutoCloseable {
 
   /** Everything the history holds, from its oldest byte, safe or not. */
   Tail window() throws IOException;
+
+  /**
+   * The exact bytes written from {@code fromOffset} through {@link #totalWritten()}, when {@code
+   * fromOffset} is still retained in the ring ({@code windowStart <= fromOffset <= totalWritten});
+   * empty when the ring has overwritten {@code fromOffset} or {@code fromOffset} lies beyond {@link
+   * #totalWritten()}.
+   */
+  Optional<byte[]> since(long fromOffset) throws IOException;
 
   /** The fixed capacity of the history window. */
   long capacity();

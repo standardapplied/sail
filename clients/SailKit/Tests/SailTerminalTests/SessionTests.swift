@@ -49,7 +49,7 @@ import Testing
         let again = try await host.accept()
         _ = try await again.welcome()
         let second = try await again.read()
-        guard case let .attach(_, _, named, _) = first, case let .attach(_, _, renamed, _) = second else { throw HostError("no attach: \(second)") }
+        guard case let .attach(_, _, named, _, _, _) = first, case let .attach(_, _, renamed, _, _, _) = second else { throw HostError("no attach: \(second)") }
         #expect(!named.isEmpty && named == renamed, "one client, one name across its reconnects")
         session.close()
     }

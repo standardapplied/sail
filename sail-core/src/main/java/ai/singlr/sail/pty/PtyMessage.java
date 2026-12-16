@@ -153,12 +153,34 @@ public sealed interface PtyMessage {
    * that client's own lost connection; {@code takes} says the person asked for it now (an open, an
    * explicit attach), which takes it from their own other client too. Without {@code takes} a write
    * request (an automatic reconnect, a restore) never takes it from another live client of theirs.
+   * {@code shown} says whether the attachment is actively displayed ({@code true} by default) or
+   * parked warm in the background ({@code false}, receiving output without holding the keyboard or
+   * counting as attached). {@code resumeFrom}, {@link #NO_RESUME} by default, asks the host to
+   * replay only the output bytes written after that monotonic byte offset when the ring still holds
+   * it, falling back to a full ring replay otherwise.
    */
-  record Attach(String session, boolean write, String client, boolean takes) implements PtyMessage {
+  record Attach(
+      String session, boolean write, String client, boolean takes, boolean shown, long resumeFrom)
+      implements PtyMessage {
+
+    /** Sentinel for {@link #resumeFrom} requesting a full ring replay (no delta resume). */
+    public static final long NO_RESUME = -1L;
+
+    public Attach(String session, boolean write, String client, boolean takes) {
+      this(session, write, client, takes, true, NO_RESUME);
+    }
+
     public Attach(String session, boolean write) {
-      this(session, write, "", true);
+      this(session, write, "", true, true, NO_RESUME);
     }
   }
+
+  /**
+   * Updates whether this attached connection is actively shown ({@code true}) or parked warm in the
+   * background ({@code false}): a parked connection keeps receiving live output and exit frames,
+   * does not hold the keyboard, and does not count as attached on listings or toward idle stop.
+   */
+  record Presence(boolean shown) implements PtyMessage {}
 
   record Input(long seq, byte[] bytes) implements PtyMessage {}
 
@@ -757,7 +779,18 @@ public sealed interface PtyMessage {
 
   record Output(long lastInputSeq, byte[] bytes) implements PtyMessage {}
 
-  record ReplayBegin(boolean safe) implements PtyMessage {}
+  /**
+   * Brackets the start of a replay: {@code safe} when the replay begins on a clean terminal
+   * boundary, {@code resumed} when this is a byte-offset delta from the client's {@link
+   * Attach#resumeFrom()} (so the client must not clear its screen before applying the replayed
+   * bytes), and {@code offset}, the session's monotonic output byte count at the end of the replay
+   * snapshot, immediately before subsequent live {@link Output} frames begin.
+   */
+  record ReplayBegin(boolean safe, boolean resumed, long offset) implements PtyMessage {
+    public ReplayBegin(boolean safe) {
+      this(safe, false, 0L);
+    }
+  }
 
   record ReplayEnd() implements PtyMessage {}
 

@@ -41,8 +41,24 @@ public final class StreamConnection {
         new Delivery(null, ": keepalive\n\n".getBytes(StandardCharsets.UTF_8));
 
     static Delivery change(StreamLog.Event event) {
-      var sse = "event: change\nid: " + event.seq() + "\ndata: " + event.payload() + "\n\n";
+      return changeAt(event, event.seq());
+    }
+
+    static Delivery changeAt(StreamLog.Event event, long id) {
+      var sse = "event: change\nid: " + id + "\ndata: " + event.payload() + "\n\n";
       return new Delivery(event, sse.getBytes(StandardCharsets.UTF_8));
+    }
+
+    boolean isCoveredBy(long replayLiveAt) {
+      return event != null && event.seq() <= replayLiveAt;
+    }
+
+    Delivery withMinimumId(long minId) {
+      return event != null && event.seq() < minId ? changeAt(event, minId) : this;
+    }
+
+    long maxSeq(long current) {
+      return event != null ? Math.max(current, event.seq()) : current;
     }
 
     static Delivery words(String threadId, String agent, String turnId, long index, String text) {
@@ -120,8 +136,10 @@ public final class StreamConnection {
   private boolean overflowed;
   private boolean closed;
   private final Set<String> channels = new HashSet<>();
+  private long liveAt;
   private boolean detached;
   private boolean released;
+  private long highSeq;
 
   StreamConnection(
       StreamReplay replay, String personId, String credential, int queueMax, int wordsMax) {
@@ -130,6 +148,8 @@ public final class StreamConnection {
     this.credential = Objects.requireNonNull(credential, "credential");
     this.queueMax = queueMax;
     this.wordsMax = wordsMax;
+    this.liveAt = replay.liveAt();
+    this.highSeq = this.liveAt;
   }
 
   String personId() {
@@ -243,9 +263,11 @@ public final class StreamConnection {
     }
   }
 
-  private void clearCatchingUp() {
+  private void clearCatchingUp(long caughtUpTo) {
     lock.lock();
     try {
+      liveAt = caughtUpTo;
+      highSeq = Math.max(highSeq, caughtUpTo);
       catchingUp = false;
     } finally {
       lock.unlock();
@@ -258,7 +280,7 @@ public final class StreamConnection {
       if (overflowed || closed) {
         return false;
       }
-      if (catchingUp) {
+      if (catchingUp || delivery.isCoveredBy(liveAt)) {
         return true;
       }
       if (changes.size() >= queueMax) {
@@ -277,7 +299,8 @@ public final class StreamConnection {
         available.signalAll();
         return false;
       }
-      changes.addLast(delivery);
+      changes.addLast(delivery.withMinimumId(highSeq));
+      highSeq = delivery.maxSeq(highSeq);
       available.signalAll();
       return true;
     } finally {

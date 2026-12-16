@@ -201,6 +201,7 @@ extension Frame {
         case .welcome: "Welcome"
         case .create: "Create"
         case .attach: "Attach"
+        case .presence: "Presence"
         case .input: "Input"
         case .resize: "Resize"
         case .takeWrite: "TakeWrite"
