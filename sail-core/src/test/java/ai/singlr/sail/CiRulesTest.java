@@ -38,6 +38,8 @@ class CiRulesTest {
   private static final Path ROOT = Path.of("..").toAbsolutePath().normalize();
   private static final String PANE = "clients/SailApp/Sources/SailShell/Pane.swift";
   private static final String KIT = "clients/SailKit/Sources/SailAPI/Kit.swift";
+  private static final String SCREEN = "clients/SailApp/Sources/SailShell/Board.swift";
+  private static final String ALLOWLIST = "ci/kit-allowlist";
   private static final String TEST = "clients/SailKit/Tests/SailAPITests/KitTests.swift";
   private static final String JAVA = "sail-core/src/main/java/ai/singlr/sail/A.java";
   private static final String EXCLUSIONS = "config/quality/pmd-exclusions.properties";
@@ -85,9 +87,9 @@ class CiRulesTest {
       }
       """;
   private static final String HELD =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -184,6 +186,19 @@ class CiRulesTest {
                   + " clients/SailKit/Sources/SailDesign/, the contract in clients/DESIGN.md): a"
                   + " screen declares no number under 100 for a height, a row, a bar, a tile, a"
                   + " header or a control."),
+          Map.entry(
+              "kit",
+              "A SwiftUI view outside the kit (clients/SailApp/Sources/SailControls/) is built from"
+                  + " the kit's controls (clients/DESIGN.md, sail-plan/DESIGN-SYSTEM.md section 5):"
+                  + " no SwiftUI Menu, Picker, .pickerStyle, .contextMenu, .popover, TextField,"
+                  + " SecureField, TextEditor or Toggle; .buttonStyle only with a kit style"
+                  + " (SailButtonStyle, TileStyle); a colour only from a token (Color(look.…) and the"
+                  + " kit's paints), never Color(red:/white:/hue:/.sRGB/nsColor:/a named asset) nor"
+                  + " a system colour given to .foregroundColor, .foregroundStyle, .fill,"
+                  + " .background, .tint, .stroke or .strokeBorder (.primary, .secondary, .red,"
+                  + " .blue, .white, .black, .gray, .accentColor, Color.xxx, .tint itself); an SF"
+                  + " Symbol only from the kit's Symbol enum (no Image(systemName: and no Label(…,"
+                  + " systemImage:)."),
           Map.entry(
               "function-lines",
               "A function is at most 80 code lines (lines that are not blank and not only a comment):"
@@ -876,6 +891,60 @@ class CiRulesTest {
             /// The label is 13 pt: systemFont(ofSize: 13).
             """),
         Arguments.of(
+            "kit",
+            SCREEN,
+            """
+            import SwiftUI
+            Menu { Button(Words.open) {} } label: { Text(Words.more) }
+            Picker(Words.theme, selection: $theme) { Text(Words.dark) }
+            list.pickerStyle(.inline)
+            row.contextMenu { menu }
+            row.popover(isPresented: $open) { Text(Words.more) }
+            TextField(Words.name, text: $name)
+            SecureField(Words.key, text: $key)
+            TextEditor(text: $notes)
+            Toggle(Words.on, isOn: $on)
+            row.buttonStyle(.plain)
+            let ink = Color(red: 1, green: 0, blue: 0)
+            row.foregroundStyle(.secondary)
+            Image(systemName: "gear")
+            SwiftUI.Menu(Words.more) { menu }
+            Label(Words.add, systemImage: "plus")
+            row.background(Color.accentColor)
+            let named = Color(.sRGB, red: 1, green: 0, blue: 0)
+            """,
+            List.of(
+                "2: Menu {",
+                "3: Picker(",
+                "4: pickerStyle(",
+                "5: contextMenu {",
+                "6: popover(isPresented:",
+                "7: TextField(",
+                "8: SecureField(",
+                "9: TextEditor(",
+                "10: Toggle(",
+                "11: buttonStyle(",
+                "12: Color(red:",
+                "13: foregroundStyle(.secondary",
+                "14: Image(systemName:",
+                "15: SwiftUI.Menu(",
+                "16: systemImage:",
+                "17: Color.accentColor",
+                "18: Color(.sRGB"),
+            """
+            import SwiftUI
+            struct Menu {}
+            Kit.Menu(items) { menu }
+            Kit.TextField(Words.name, text: $name)
+            let field = SailTextField(look: look)
+            let menu = SystemMenu(items)
+            let picker = Picker(look: look, mono: mono)
+            row.buttonStyle(SailButtonStyle(.primary))
+            row.buttonStyle(TileStyle(chosen: chosen))
+            row.foregroundStyle(Color(look.text)).background(.clear)
+            let words = "Menu { TextField( Image(systemName: .foregroundStyle(.red)"
+            """),
+        Arguments.of(
             "function-lines",
             KIT,
             function("long", 79, ""),
@@ -1034,6 +1103,51 @@ class CiRulesTest {
                     "clients/SailApp/Sources/SailControls/" + line + ": " + SAY.get("menus") + "\n")
             .collect(Collectors.joining()),
         found.out());
+  }
+
+  @Test
+  void theKitItselfTheToolsAndAFileThatDoesNotImportSwiftUIAreNotTheKitRules() throws Exception {
+    var menu = "Menu { Button(Words.open) {} } label: { Text(Words.more) }\n";
+    write("clients/SailApp/Sources/SailControls/Kit.swift", "import SwiftUI\n" + menu);
+    write("clients/SailApp/Sources/SailGallery/Sheet.swift", "import SwiftUI\n" + menu);
+    write(
+        PANE,
+        "import AppKit\nlet field = TextField(frame: .zero)\nlet toggle = Toggle(look: look)\n");
+
+    var held = sh("ci/rules", "run", "kit");
+
+    assertEquals(new Ran(0, "", "ci/rules: held: kit.\n"), held);
+  }
+
+  @Test
+  void aFileOnTheKitsAllowlistIsNotJudgedAndTheCommandPrintsTheList() throws Exception {
+    write(SCREEN, "import SwiftUI\nToggle(Words.on, isOn: $on)\n");
+    write(ALLOWLIST, "# The screens not restyled yet.\n" + SCREEN + "\n");
+
+    assertEquals(new Ran(0, "", "ci/rules: held: kit.\n"), sh("ci/rules", "run", "kit"));
+    var listed = sh("ci/rules", "allowlist", "kit");
+    assertEquals(0, listed.exit(), listed.err());
+    assertEquals(
+        List.of(SCREEN), listed.out().lines().filter(line -> !line.startsWith("#")).toList());
+  }
+
+  @Test
+  void checkFailsOnAFileTheAllowlistNamesThatIsGoneOrThatTheKitRuleFindsNothingIn()
+      throws Exception {
+    notYetRulesFindOneEach();
+    write(SCREEN, "import SwiftUI\nText(Words.on)\n");
+    write(ALLOWLIST, "# The screens not restyled yet.\n" + SCREEN + "\nclients/Gone.swift\n");
+
+    assertEquals(
+        new Ran(
+            1,
+            "",
+            "ci/rules: ci/kit-allowlist lists "
+                + SCREEN
+                + ", which the kit rule finds nothing in now: take it off the list, which only"
+                + " shrinks.\nci/rules: ci/kit-allowlist lists clients/Gone.swift, which no longer"
+                + " exists: take it off the list, which only shrinks.\n"),
+        sh("ci/rules", "check"));
   }
 
   @Test
@@ -1357,6 +1471,7 @@ class CiRulesTest {
                     "menus (on)",
                     "spacing (on)",
                     "sizes (on)",
+                    "kit (on)",
                     "changes (on)",
                     "comments (not yet on)",
                     "sleeps (not yet on)",

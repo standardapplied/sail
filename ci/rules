@@ -16,10 +16,15 @@ cd "$(dirname "$0")/.."
 # finds nothing; it reads a rule not yet on only to its first finding. The pull request that clears
 # a rule switches it on by moving its name from NOT_YET to ON, and its row in AGENTS.md's "Quality
 # gate" with it.
+#
+# One rule on has a list of the files it does not judge yet, KIT_ALLOWLIST: the screens built before
+# the kit are restyled slice by slice, and each slice takes its files off the list, which only
+# shrinks. check fails on a file listed that is gone or that the rule finds nothing in.
 
-readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes"
+readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit"
 readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
+readonly KIT_ALLOWLIST="ci/kit-allowlist"
 
 # Every other job of both workflows waits for these rules, and CI's runner names gawk awk, which
 # reads this tree in 14 s where its mawk takes 2: the sources are read by mawk where there is one.
@@ -35,6 +40,9 @@ Usage:
   ci/rules run RULE...       the rules named, on or not yet (changes is checked from where the
                              change left origin/main)
   ci/rules list              every rule, whether it is on, and its sentence
+  ci/rules allowlist kit     what ci/kit-allowlist holds for the tree as it is: every file the kit
+                             rule finds something in, the list ignored (ci/rules allowlist kit >
+                             ci/kit-allowlist)
 EOF
   exit 2
 }
@@ -61,12 +69,13 @@ tree() {
 # The findings of the rules named in $1; a rule named in $2 is read to its first finding only, and
 # fails when it has none.
 decide() {
-  local rules=$1 quiet=$2 base=$3 changes=$4 found said count failed=0
+  local rules=$1 quiet=$2 base=$3 changes=$4 found said count failed=0 allowlist=""
+  [[ " $rules " == *" kit "* ]] && allowlist=$KIT_ALLOWLIST
   found=$(mktemp)
   said=$(mktemp)
   tree "$rules" > "$found"
   [[ -z $quiet ]] || tree "$quiet" first >> "$found"
-  LC_ALL=C awk -F '\t' -v quiet="$quiet" "$(summary)" "$found" > "$said" || failed=1
+  LC_ALL=C awk -F '\t' -v quiet="$quiet" -v allowlist="$allowlist" "$(summary)" "$found" > "$said" || failed=1
   cat "$said"
   count=$(grep -c . "$said" || true)
   rm -f "$found" "$said"
@@ -121,6 +130,17 @@ list() {
   done
 }
 
+# The list the kit rule's findings would make of ci/kit-allowlist, with its header.
+allowlisted() {
+  [[ $# == 1 && $1 == kit ]] || usage
+  cat <<'EOF'
+# The SwiftUI files the kit rule of ci/rules does not judge yet: the screens built before the kit,
+# one repo-relative path a line. Each slice that restyles a screen takes its files off; the list only
+# shrinks, and ci/rules check fails on a file listed that is gone or that the rule finds nothing in.
+EOF
+  tree kit | cut -f 2 | cut -d : -f 1 | LC_ALL=C sort -u
+}
+
 sentence() {
   [[ $1 == "$PULL_REQUEST" ]] && {
     echo "A pull request adds or edits its own entry, changes/<name>.md of its branch agent/<name>, adds or deletes no other, and never edits CHANGELOG.md."
@@ -131,13 +151,23 @@ sentence() {
 
 summary() {
   cat <<'AWK'
-BEGIN { n = split(quiet, q, " "); for (k = 1; k <= n; k++) muted[q[k]] = 1 }
+BEGIN {
+  n = split(quiet, q, " "); for (k = 1; k <= n; k++) muted[q[k]] = 1
+  while (allowlist != "" && (getline path < allowlist) > 0)
+    if (path !~ /^[ \t]*(#|$)/) { listed[path] = 1; order[++m] = path }
+}
 $1 in muted { seen[$1] = 1; next }
+$1 == "kit" { split($2, at, ":"); if (at[1] in listed) { judged[at[1]] = 1; next } }
 { print substr($0, length($1) + 2) }
 END {
   for (k = 1; k <= n; k++)
     if (!(q[k] in seen)) {
       print "ci/rules: " q[k] " is not yet on and finds nothing now: switch it on, moving it from NOT_YET to ON in ci/rules and its row in AGENTS.md to the rules on." > "/dev/stderr"
+      held = 1
+    }
+  for (k = 1; k <= m; k++)
+    if (!(order[k] in judged)) {
+      print "ci/rules: " allowlist " lists " order[k] ", which " ((getline line < order[k]) < 0 ? "no longer exists" : "the kit rule finds nothing in now") ": take it off the list, which only shrinks." > "/dev/stderr"
       held = 1
     }
   exit held
@@ -185,6 +215,9 @@ BEGIN {
   MAKERS = "^clients/(SailKit/Sources/(SailDesign/(LabelFont|TitleFont)|SailRenderer/TerminalFonts))[.]swift$"
   CORNER_OFFSET = "[ \t]*[-+][ \t]*([A-Za-z_][A-Za-z0-9_.]*([ \t]*/[ \t]*2)?|0[.]5|1)"
   GLYPHS = "^clients/(SailKit/Sources/SailDesign/(Look|LineIcon|BrandGlyph)|SailApp/Sources/SailControls/(BrandMark|Spinner)|SailKit/Sources/SailSurface/BoxDrawing)[.]swift$"
+  SAY["kit"] = "A SwiftUI view outside the kit (" CONTROLS ") is built from the kit's controls (clients/DESIGN.md, sail-plan/DESIGN-SYSTEM.md section 5): no SwiftUI Menu, Picker, .pickerStyle, .contextMenu, .popover, TextField, SecureField, TextEditor or Toggle; .buttonStyle only with a kit style (SailButtonStyle, TileStyle); a colour only from a token (Color(look." ELLIPSIS ") and the kit's paints), never Color(red:/white:/hue:/.sRGB/nsColor:/a named asset) nor a system colour given to .foregroundColor, .foregroundStyle, .fill, .background, .tint, .stroke or .strokeBorder (.primary, .secondary, .red, .blue, .white, .black, .gray, .accentColor, Color.xxx, .tint itself); an SF Symbol only from the kit's Symbol enum (no Image(systemName: and no Label(" ELLIPSIS ", systemImage:)."
+  KIT_TOOLS = "^clients/SailApp/Sources/(SailShots|SailGallery)/"
+  SYSTEM_COLOURS = "primary|secondary|tertiary|quaternary|red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|white|black|gray|accentColor|tint"
   SAY["function-lines"] = "A function is at most 80 code lines (lines that are not blank and not only a comment): split it."
   SAY["parameters"] = "A func or subscript takes at most 6 parameters (an init takes its type's stored properties): pass a value that groups them."
   SAY["nesting"] = "A function's body nests at most 4 blocks deep: extract the inner ones."
@@ -219,6 +252,7 @@ function start(path) {
   scope_components = on["components"] && outside
   scope_lists = on["lists"] && outside
   scope_menus = on["menus"] && views
+  scope_kit = on["kit"] && outside && path ~ /^clients\/SailApp\/Sources\// && path !~ KIT_TOOLS
   scope_tooltips = on["tooltips"] && swift && sources
   scope_corners = on["corners"] && swift && sources && path !~ GLYPHS
   scope_type = on["type"] && swift && sources && path !~ FACES
@@ -227,10 +261,10 @@ function start(path) {
   scope_heights = on["sizes"] && swift && path ~ SCREENS
   scope_laid = on["spacing"] && swift && path ~ LAID
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
-  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes
+  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes || scope_kit
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0; named = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
-  tipping = 0
+  tipping = 0; swiftui = 0
 }
 
 function finish() {
@@ -379,14 +413,16 @@ function lex(line,    i, n, c, two, h, q, j, code, ender, esc, prior) {
   return code
 }
 
-function each(code, pattern, rule,    rest, at) {
+# Each match of pattern in code, but one the code after it opens as spared does.
+function each(code, pattern, rule, spared,    rest, at) {
   rest = code
   while (match(rest, pattern)) {
     at = substr(rest, RSTART, RLENGTH)
-    sub(/^[^A-Za-z0-9_#]/, "", at)
-    sub(/[^A-Za-z0-9_(:]$/, "", at)
-    finding(rule, FNR, at)
     rest = substr(rest, RSTART + RLENGTH)
+    if (spared != "" && rest ~ spared) continue
+    sub(/^[^A-Za-z0-9_#]/, "", at)
+    sub(/[^A-Za-z0-9_(:{]$/, "", at)
+    finding(rule, FNR, at)
   }
 }
 
@@ -719,6 +755,23 @@ function laid(code,    rest, found, number, after, ranked) {
   }
 }
 
+# In a file that imports SwiftUI: a SwiftUI control the kit has its own of (Kit.Menu, SailTextField; a
+# type declared under the name is none, and the AppKit Picker of SailControls is made with look:), a
+# button style not the kit's, a colour made but from a token or a system colour given to a paint
+# modifier, and a system symbol.
+function kit(code,    plain) {
+  plain = code
+  gsub(/(struct|enum|class|actor|protocol|extension|typealias)[ \t]+[A-Za-z_][A-Za-z0-9_]*/, " ", plain)
+  each(plain, "(^|[^A-Za-z0-9_.])(SwiftUI[.])?(Menu[ \t]*[({]|(TextField|SecureField|TextEditor|Toggle)[ \t]*[(])", "kit")
+  each(plain, "(^|[^A-Za-z0-9_.])(SwiftUI[.])?Picker[ \t]*[(]", "kit", "^[ \t]*look[ \t]*:")
+  each(code, "[.](pickerStyle|contextMenu)[ \t]*[({]|[.]popover[ \t]*[(][ \t]*(isPresented|item)[ \t]*:", "kit")
+  each(code, "[.]buttonStyle[ \t]*[(]", "kit", "^[ \t]*(SailButtonStyle|TileStyle)([^A-Za-z0-9_]|$)")
+  each(code, "(^|[^A-Za-z0-9_.])Color[ \t]*[(][ \t]*((red|white|hue|nsColor|cgColor)[ \t]*:|[.][A-Za-z]+|\")", "kit")
+  each(code, "[.](foregroundColor|foregroundStyle|fill|background|tint|stroke|strokeBorder)[ \t]*[(][ \t]*[.](" SYSTEM_COLOURS ")([^A-Za-z0-9_]|$)", "kit")
+  each(code, "(^|[^A-Za-z0-9_.])Color[.](" SYSTEM_COLOURS ")([^A-Za-z0-9_]|$)", "kit")
+  each(code, "(^|[^A-Za-z0-9_.])Image[ \t]*[(][ \t]*systemName[ \t]*:|(^|[^A-Za-z0-9_])systemImage[ \t]*:", "kit")
+}
+
 function lists(code, inherits) {
   makes(code, LISTS, "lists")
   subclasses(inherits, LISTS, "lists")
@@ -828,6 +881,8 @@ FNR == 1 {
   if (scope_heights) measured(code, HEIGHTS, "sizes", 1)
   if (scope_laid) laid(code)
   if (scope_sizes) structure(code)
+  if (scope_kit && code ~ /(^|[ \t])import[ \t]+SwiftUI([ \t;]|$)/) swiftui = 1
+  if (scope_kit && swiftui) kit(code)
   if (scope_ellipsis) carry = calls(carry " " code)
 }
 
@@ -841,5 +896,6 @@ case ${1:-} in
   check) shift; check "$@" ;;
   run) shift; run "$@" ;;
   list) [[ $# == 1 ]] || usage; list ;;
+  allowlist) shift; allowlisted "$@" ;;
   *) usage ;;
 esac
