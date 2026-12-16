@@ -61,7 +61,9 @@ package struct InboxThread: Hashable, Sendable {
 /// The places the window showed, in order, and where Back and Forward stand among them.
 ///
 /// Every place the window settles on is visited, whoever moved it there: a click, a key, a menu, a
-/// jump, the app landing after a sign-in. One equal to the place in force is no visit; any other
+/// jump, the app landing after a sign-in; but one the window moved to by itself (the Inbox's next
+/// item opening as the one open left) takes the place in force instead (``replace(_:)``), the places
+/// after it kept. One equal to the place in force is no visit; any other
 /// drops the places after the one in force and is pushed, the oldest going past ``cap``. Going back
 /// or forward names the nearest place that way the window can still show (``restorable``), drops
 /// the ones on the way it cannot, and leaves it ``pending``: the window is moved there through the
@@ -98,6 +100,19 @@ package struct History: Equatable, Sendable {
         let kept = cursor.map { entries.prefix($0 + 1) } ?? []
         entries = Array((kept + [place]).suffix(Self.cap))
         cursor = entries.count - 1
+    }
+
+    /// The window moved to `place` by itself (the Inbox's next item opening as the one open left): it takes the place in force,
+    /// as a browser's replaced entry does, so Back returns to where the person last chose to go; with none in force, a visit.
+    package mutating func replace(_ place: WindowPlace) {
+        guard let cursor, pending == nil else { return visit(place) }
+        guard place != current else { return }
+        if cursor > 0, entries[cursor - 1] == place {
+            entries.remove(at: cursor)
+            self.cursor = cursor - 1
+        } else {
+            entries[cursor] = place
+        }
     }
 
     /// Whether a place the window can still show lies `step` (−1 back, +1 forward) from the one in

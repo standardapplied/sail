@@ -91,8 +91,9 @@ import Testing
     /// The model alone with `rows`, and what it asked to open, in order.
     static func model(_ rows: [InboxRowFacts]) -> (InboxPanelModel, Opens) {
         let model = InboxPanelModel(), opens = Opens()
-        model.onChoose = { thread in
+        model.onChoose = { thread, byItself in
             opens.asked.append(thread)
+            opens.byItself.append(byItself)
             model.opened(thread)
         }
         model.show(.items(rows, more: false, failed: nil), count: rows.count)
@@ -101,6 +102,7 @@ import Testing
 
     final class Opens {
         var asked: [InboxThread?] = []
+        var byItself: [Bool] = []
     }
 
     /// A click or Return opens a row's thread; ↑ and ↓ move only the keys, over every row but one whose write is under way, and
@@ -126,6 +128,7 @@ import Testing
         model.choose("b")
         model.show(.items([Self.facts("a"), Self.facts("c")], more: false, failed: nil), count: 2)
         #expect(model.open?.item == "c" && opens.asked.count == 2, "the row in its place")
+        #expect(opens.byItself == [false, true], "a choice is the person's, the row in its place the list's own")
         model.show(.items([Self.facts("a")], more: false, failed: nil), count: 1)
         #expect(model.open?.item == "a", "the last, where it was last")
         model.show(.reading, count: 1)
@@ -220,6 +223,24 @@ import Testing
         shell.goBack(nil)
         shell.settle()
         #expect(shell.currentPlace == .inbox(open) && shell.channels.inboxChosen && bench.store.openThread == Wire.thread)
+    }
+
+    /// The window moved by itself (the Inbox's next item opening as the one open left) takes the place in force in Back's
+    /// history, as the window settles; a move of the person's after it still adds one.
+    @Test func aMoveByItselfTakesThePlaceInForceAsTheWindowSettles() async throws {
+        let (shell, _, _) = try await TerminalsShellTests.shell()
+        let app = WindowPlace.channel(Wire.channel, part: .threads, thread: nil), board = WindowPlace.channel(Wire.channel, part: .board, thread: nil)
+        shell.show(app)
+        shell.settle()
+        shell.show(.inbox(nil))
+        shell.settle()
+        shell.channels.movedByItself = true
+        shell.show(board)
+        shell.settle()
+        #expect(Array(shell.model.history.entries.suffix(2)) == [app, board] && !shell.channels.movedByItself)
+        shell.show(.inbox(nil))
+        shell.settle()
+        #expect(Array(shell.model.history.entries.suffix(3)) == [app, board, .inbox(nil)])
     }
 
     /// The person's open items are counted from their read and from every inbox event, with no inbox open and nothing read for

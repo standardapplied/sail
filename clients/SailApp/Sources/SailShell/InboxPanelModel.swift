@@ -144,8 +144,9 @@ package final class InboxPanelModel {
 
     /// The store of the person signed in, whose inbox it shows and acts on.
     @ObservationIgnored var store: SessionStore?
-    /// An item chosen, or the item that takes the place of the one open as it leaves: its thread to be opened, none to show.
-    @ObservationIgnored var onChoose: @MainActor (InboxThread?) -> Void = { _ in }
+    /// An item chosen, or the item that takes the place of the one open as it leaves (`byItself`, no choice of the person's): its
+    /// thread to be opened, none to show.
+    @ObservationIgnored var onChoose: @MainActor (InboxThread?, _ byItself: Bool) -> Void = { _, _ in }
     /// Whether the thread open holds what the person has not saved: the item open leaving then moves nothing, as no question about
     /// it is asked that the person did not start.
     @ObservationIgnored var holdsUnsaved: @MainActor () -> Bool = { false }
@@ -217,7 +218,7 @@ package final class InboxPanelModel {
     /// A row clicked, or Return on the row the keys stand on: its thread opened.
     package func choose(_ id: String) {
         guard let row = rows.first(where: { $0.id == id }), !row.pending else { return }
-        onChoose(row.opens)
+        onChoose(row.opens, false)
     }
 
     /// The Inbox entered by the person (the rail, View ▸ Show Inbox, the jump field, Back and Forward): its list takes the keys.
@@ -288,7 +289,7 @@ package final class InboxPanelModel {
         if store?.inboxItems()?.contains(where: { $0.id == open.item }) == true { return }
         if before[at].kind == .mention && !takenOut.contains(open.item) || holdsUnsaved() { return }
         let next = rows.dropFirst(at).first { !$0.pending } ?? rows.prefix(at).last { !$0.pending }
-        onChoose(next?.opens)
+        onChoose(next?.opens, true)
     }
 
     /// What the panel says of the list chosen, line by line, as the drive reads it: its title and count, each head (its count once

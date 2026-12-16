@@ -111,8 +111,11 @@ extension ShellApp {
     /// gone, leaves the person moving the window as ever.
     package func settle() {
         settling = false
+        defer { channels.movedByItself = false }
         if let place = currentPlace {
-            if !(asking && (channels.window ?? window).attachedSheet != nil) { model.history.visit(place) }
+            if !(asking && (channels.window ?? window).attachedSheet != nil) {
+                if channels.movedByItself { model.history.replace(place) } else { model.history.visit(place) }
+            }
             called[place] = Called(words: words(of: place), restricted: restricted(place))
             if case let .channel(id, _, _) = place, let key = lastChannelKey { defaults.set(id, forKey: key) }
         }

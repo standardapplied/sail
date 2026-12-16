@@ -27,6 +27,24 @@ import Testing
         return try #require(going)
     }
 
+    /// A move the window made by itself takes the place in force, so Back returns to where the person last chose to go; one back
+    /// to the place before it takes nothing twice; with nothing in force it is a visit; a person's choice still adds a place.
+    @Test func aMoveByItselfReplacesThePlaceInForce() throws {
+        var history = Self.walked([Self.app, Self.flaky])
+        history.replace(Self.board)
+        #expect(history.entries == [Self.app, Self.board] && history.current == Self.board)
+        #expect(try Self.went(&history, -1, Self.all) == Self.app)
+        history.visit(Self.app)
+        var back = Self.walked([Self.app, Self.flaky])
+        back.replace(Self.app)
+        #expect(back.entries == [Self.app] && back.current == Self.app)
+        var fresh = History()
+        fresh.replace(Self.tide)
+        #expect(fresh.entries == [Self.tide])
+        fresh.visit(Self.tab)
+        #expect(fresh.entries == [Self.tide, Self.tab])
+    }
+
     @Test func aPlaceInForceVisitedAgainIsNoVisit() {
         let history = Self.walked([Self.app, Self.app, Self.flaky, Self.flaky])
         #expect(history.entries == [Self.app, Self.flaky])

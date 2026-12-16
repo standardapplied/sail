@@ -104,6 +104,9 @@ public final class ChannelsView: NSView {
     /// The channel the person made, chosen whenever their channels hold it and it is not chosen (a read of the person older than
     /// it lets it go a moment), until the person chooses a channel themself.
     private var made: String?
+    /// The place shown now came by itself (the Inbox's next item opening as the one open left), not by a choice of the person's:
+    /// the window's history takes it in place of the one in force. Taken once, as the window settles.
+    package var movedByItself = false
 
     /// What it shows may have changed (``place``), or the count its Inbox says: told after every change of the store and every
     /// choice, once it has settled.
@@ -263,7 +266,10 @@ public final class ChannelsView: NSView {
             guard let self else { return }
             leaving(unless: store?.openThread == id) { [weak self] in self?.openFromTheBoard(id) }
         }
-        inboxPanel.onChoose = { [weak self] open in self?.openFromTheInbox(open) }
+        inboxPanel.onChoose = { [weak self] open, byItself in
+            self?.movedByItself = byItself
+            self?.openFromTheInbox(open)
+        }
         tasks.onOpen = { [weak self] channel, thread in self?.go(to: channel, part: .threads, thread: thread) }
         tasks.onSignInAgain = { [weak self] in self?.onSignInAgain() }
         configure.onChoose = { [weak self] page in
