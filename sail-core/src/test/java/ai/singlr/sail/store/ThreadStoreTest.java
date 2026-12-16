@@ -932,6 +932,140 @@ class ThreadStoreTest {
     assertTrue(checked > 0);
   }
 
+  @Test
+  void threadStateMatchesClientPrecedenceAndVocabulary() {
+    var now = Instant.parse("2026-11-11T09:00:00Z");
+    var last = new ThreadStore.LastMessage(1L, ada, "hi", now);
+    var doneTask = new Task(Task.Stage.DONE, now, ada, null, null, null, List.of(), null);
+    var inProgressTask =
+        new Task(Task.Stage.IN_PROGRESS, now, ada, null, null, null, List.of(), null);
+    var taskNeedsAda = new Task(Task.Stage.IN_REVIEW, now, ada, ada, null, null, List.of(), null);
+    var taskNeedsBob = new Task(Task.Stage.READY, now, ada, bob, null, null, List.of(), null);
+    var threadId = "00000000-0000-7000-8000-000000000001";
+    var askAda = new ThreadStore.OpenAsk(new MessageId(threadId, 2L), ada);
+    var askBob = new ThreadStore.OpenAsk(new MessageId(threadId, 2L), bob);
+
+    java.util.function.Function<Object[], ThreadStore.Thread> make =
+        args ->
+            new ThreadStore.Thread(
+                threadId,
+                null,
+                channelId,
+                "T",
+                ThreadStore.Visibility.CHANNEL,
+                ada,
+                List.of(ada),
+                (String) args[0],
+                args[0] == null ? List.of() : List.of((String) args[0]),
+                ThreadAgents.Direct.OWNER,
+                (long) args[1],
+                (long) args[1] > 0L ? (String) args[0] : null,
+                (long) args[1] > 0L ? now : null,
+                (ThreadStore.OpenAsk) args[2],
+                null,
+                (Task) args[3],
+                last,
+                1L,
+                1L,
+                now);
+
+    // Base states
+    assertEquals(
+        "quiet",
+        MessagingObjects.threadState(make.apply(new Object[] {null, 0L, null, null}), ada, false));
+    assertEquals(
+        "quiet",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {null, 0L, null, inProgressTask}), ada, false));
+    assertEquals(
+        "done",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {null, 0L, null, doneTask}), ada, false));
+    assertEquals(
+        "working",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {"claude-code", 1L, null, null}), ada, false));
+    assertEquals(
+        "paused",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {"claude-code", 0L, null, null}), ada, true));
+    assertEquals(
+        "quiet",
+        MessagingObjects.threadState(make.apply(new Object[] {null, 0L, null, null}), ada, true));
+    assertEquals(
+        "needs_you",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {null, 0L, null, taskNeedsAda}), ada, false));
+    assertEquals(
+        "waiting",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {null, 0L, null, taskNeedsBob}), ada, false));
+    assertEquals(
+        "needs_you",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {"claude-code", 1L, askAda, null}), ada, false));
+    assertEquals(
+        "waiting",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {"claude-code", 1L, askBob, null}), ada, false));
+
+    // Precedence: ask > task.needs > paused (with agent) > working > done > quiet
+    assertEquals(
+        "working",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {"claude-code", 1L, null, doneTask}), ada, false));
+    assertEquals(
+        "paused",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {"claude-code", 1L, null, doneTask}), ada, true));
+    assertEquals(
+        "needs_you",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {"claude-code", 1L, null, taskNeedsAda}), ada, true));
+    assertEquals(
+        "waiting",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {"claude-code", 1L, askBob, taskNeedsAda}), ada, true));
+    assertEquals(
+        "needs_you",
+        MessagingObjects.threadState(
+            make.apply(new Object[] {"claude-code", 1L, askAda, taskNeedsBob}), ada, true));
+  }
+
+  @Test
+  void runningActiveIncludesChannelAgentsPausedInOneQuery() {
+    var pausedCh = channels.createChannel(ada, "paused-ch", "c-paused").value().id();
+    channels.updateChannel(ada, pausedCh, false, null, Boolean.TRUE);
+    var tNormal =
+        threads
+            .createThread(
+                ada, channelId, "t-norm", "Normal", "Go", ThreadStore.Visibility.CHANNEL, List.of())
+            .value()
+            .id();
+    var tPaused =
+        threads
+            .createThread(
+                ada, pausedCh, "t-pau", "Paused", "Go", ThreadStore.Visibility.CHANNEL, List.of())
+            .value()
+            .id();
+    db.execute(
+        "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+            + " VALUES (?1, 'app', 'ws-n', 'running', 0, 100)",
+        tNormal);
+    db.execute(
+        "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+            + " VALUES (?1, 'app', 'ws-p', 'running', 0, 200)",
+        tPaused);
+
+    var active = threads.runningActive(ada).value();
+    var byId =
+        active.stream()
+            .collect(
+                java.util.stream.Collectors.toMap(
+                    a -> a.thread().id(), ThreadStore.ActiveThread::channelAgentsPaused));
+    assertEquals(Map.of(tNormal, false, tPaused, true), byId);
+  }
+
   private static long objectActivity(StreamLog.Event event) {
     @SuppressWarnings("unchecked")
     var object = (Map<String, Object>) YamlUtil.parseMap(event.payload()).get("object");

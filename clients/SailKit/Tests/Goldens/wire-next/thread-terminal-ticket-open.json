@@ -1,0 +1,27 @@
+{
+  "request": {
+    "body": {
+      "open": true
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000046/terminal:ticket"
+  },
+  "response": {
+    "body": {
+      "address": "127.0.0.1:7900",
+      "expires_at": "2026-11-27T09:00:30.000Z",
+      "place": {
+        "project": "acme",
+        "workspace": "t-00000046"
+      },
+      "schema_version": 1,
+      "session": "app-0a1b2c3d",
+      "start": "open",
+      "ticket": "tkt-golden"
+    },
+    "headers": {
+      "seq": "15"
+    },
+    "status": 201
+  }
+}

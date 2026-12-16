@@ -217,7 +217,8 @@ public final class MessagingAccess {
 
   /**
    * The running threads seen by {@code ?2}: caller's own starting/running computers plus visible
-   * threads with an open agent turn, mapped through {@link ThreadStore#mapThread}.
+   * threads with an open agent turn, mapped through {@link ThreadStore#mapThread} with column 38
+   * carrying {@code channels.agents_paused}.
    */
   static String runningSeen() {
     return threadsQuery(
@@ -226,6 +227,8 @@ public final class MessagingAccess {
             + " active"
             + """
              CROSS JOIN threads t ON t.id = active.thread_id
+            JOIN channels c
+              ON c.id = t.channel_id
             JOIN channel_members m
               ON m.channel_id = t.channel_id AND m.member_id = ?2 AND m.left_at IS NULL
             LEFT JOIN thread_turns u
@@ -236,8 +239,8 @@ public final class MessagingAccess {
               ON h.thread_id = t.id
             """
             + TemplateCurrent.OF_A_COMPUTER,
-        "",
-        "",
+        ", s.agents_paused",
+        ", c.agents_paused AS agents_paused",
         "1 = 1",
         "");
   }

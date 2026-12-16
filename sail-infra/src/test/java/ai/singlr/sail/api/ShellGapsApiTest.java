@@ -584,6 +584,7 @@ class ShellGapsApiTest {
       assertEquals(t1, first.get("thread_id"));
       assertEquals(chId, first.get("channel_id"));
       assertEquals("Build box", first.get("title"));
+      assertEquals("quiet", first.get("thread_state"));
       assertEquals(Map.of("state", "running"), first.get("computer"));
       @SuppressWarnings("unchecked")
       var sessions = (List<Map<String, Object>>) first.get("sessions");
@@ -998,6 +999,209 @@ class ShellGapsApiTest {
         fixture
             .sendBytes("GET", "/v1/server/logo", ada.token(), null, null, Map.of())
             .statusCode());
+  }
+
+  @Test
+  void terminalsReportsEveryThreadStateInOneBatchedRead() throws Exception {
+    var calls = new AtomicInteger();
+    TerminalTickets.Host fakeHost =
+        new TerminalTickets.Host() {
+          @Override
+          public PtyMessage ticket(
+              String credential, PtyMessage.TicketAction action, String target, String workspace) {
+            return new PtyMessage.Ticket("tok");
+          }
+
+          @Override
+          public PtyMessage sessions(String credential) {
+            calls.incrementAndGet();
+            return new PtyMessage.Sessions(List.of(), null);
+          }
+        };
+    var door = new TerminalTickets(fakeHost, new InetSocketAddress("127.0.0.1", 7000));
+    try (var withDoor =
+        MessagingServerFixture.start(
+            InstantSource.system(),
+            new SailApiServer.PrivateNetwork(Optional.empty(), Optional.of(door)),
+            Environments::withoutEngine)) {
+      var ada = withDoor.addPerson("ada", "Ada", "member");
+      var bob = withDoor.addPerson("bob", "Bob", "member");
+      var normalCh =
+          body(withDoor.send(
+                  "POST",
+                  "/v1/channels",
+                  ada.token(),
+                  Map.of("client_id", "ch-states", "name", "states")))
+              .get("id")
+              .toString();
+      withDoor.send(
+          "POST", "/v1/channels/" + normalCh + "/members", ada.token(), Map.of("id", bob.id()));
+      var pausedCh =
+          body(withDoor.send(
+                  "POST",
+                  "/v1/channels",
+                  ada.token(),
+                  Map.of("client_id", "ch-paused", "name", "paused")))
+              .get("id")
+              .toString();
+      withDoor.send(
+          "PATCH", "/v1/channels/" + pausedCh, ada.token(), Map.of("agents_paused", true));
+
+      var states = new java.util.LinkedHashMap<String, String>();
+      // 1. quiet
+      var tQuiet = createThread(withDoor, normalCh, ada.token(), "s-quiet", "Quiet");
+      states.put(tQuiet, "quiet");
+      // 2. done (board task in done stage)
+      var tDone = createThread(withDoor, normalCh, ada.token(), "s-done", "Done");
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_tasks (thread_id, channel_id, stage, stage_at, accountable)"
+                  + " VALUES (?1, ?2, 'done', 100, ?3)",
+              tDone,
+              normalCh,
+              ada.id());
+      states.put(tDone, "done");
+      // 3. working (open turn, even with done task)
+      var tWorking = createThread(withDoor, normalCh, ada.token(), "s-working", "Working");
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_tasks (thread_id, channel_id, stage, stage_at, accountable)"
+                  + " VALUES (?1, ?2, 'done', 100, ?3)",
+              tWorking,
+              normalCh,
+              ada.id());
+      openTurn(withDoor, tWorking);
+      states.put(tWorking, "working");
+      // 4. paused (paused channel + thread agent, beats open turn)
+      var tPaused = createThread(withDoor, pausedCh, ada.token(), "s-paused", "Paused");
+      openTurn(withDoor, tPaused);
+      states.put(tPaused, "paused");
+      // 5. paused channel with NO thread agent -> quiet
+      var tPausedNoAgent =
+          createThread(withDoor, pausedCh, ada.token(), "s-paused-none", "Paused no agent");
+      states.put(tPausedNoAgent, "quiet");
+      // 6. needs_you via task.needs
+      var tNeedsYouTask =
+          createThread(withDoor, normalCh, ada.token(), "s-needs-task", "Needs you task");
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_tasks"
+                  + " (thread_id, channel_id, stage, stage_at, accountable, needs)"
+                  + " VALUES (?1, ?2, 'in_review', 100, ?3, ?3)",
+              tNeedsYouTask,
+              normalCh,
+              ada.id());
+      states.put(tNeedsYouTask, "needs_you");
+      // 7. waiting via task.needs someone else
+      var tWaitingTask =
+          createThread(withDoor, normalCh, ada.token(), "s-wait-task", "Waiting task");
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_tasks"
+                  + " (thread_id, channel_id, stage, stage_at, accountable, needs)"
+                  + " VALUES (?1, ?2, 'in_review', 100, ?3, ?4)",
+              tWaitingTask,
+              normalCh,
+              ada.id(),
+              bob.id());
+      states.put(tWaitingTask, "waiting");
+      // 8. needs_you via open ask (beats task.needs bob and paused channel)
+      var tNeedsYouAsk =
+          createThread(withDoor, pausedCh, ada.token(), "s-needs-ask", "Needs you ask");
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_tasks"
+                  + " (thread_id, channel_id, stage, stage_at, accountable, needs)"
+                  + " VALUES (?1, ?2, 'in_review', 100, ?3, ?4)",
+              tNeedsYouAsk,
+              pausedCh,
+              ada.id(),
+              bob.id());
+      openTurn(withDoor, tNeedsYouAsk);
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO messages (thread_id, seq, author_id, kind, detail, turn, at, event)"
+                  + " VALUES (?1, 2, 'claude-code', 'ask', ?2, 1, 100, 10)",
+              tNeedsYouAsk,
+              "{\"ask\":{\"to\":\"" + ada.id() + "\"}}");
+      states.put(tNeedsYouAsk, "needs_you");
+      // 9. waiting via open ask to someone else (beats task.needs caller)
+      var tWaitingAsk = createThread(withDoor, normalCh, ada.token(), "s-wait-ask", "Waiting ask");
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO thread_tasks"
+                  + " (thread_id, channel_id, stage, stage_at, accountable, needs)"
+                  + " VALUES (?1, ?2, 'in_review', 100, ?3, ?3)",
+              tWaitingAsk,
+              normalCh,
+              ada.id());
+      openTurn(withDoor, tWaitingAsk);
+      withDoor
+          .db()
+          .execute(
+              "INSERT INTO messages (thread_id, seq, author_id, kind, detail, turn, at, event)"
+                  + " VALUES (?1, 2, 'claude-code', 'ask', ?2, 1, 100, 10)",
+              tWaitingAsk,
+              "{\"ask\":{\"to\":\"" + bob.id() + "\"}}");
+      states.put(tWaitingAsk, "waiting");
+
+      var index = 0;
+      for (var threadId : states.keySet()) {
+        // Share a `since` timestamp across the first two computers to exercise the id tie-break.
+        var since = index < 2 ? 100L : 100L + index * 10L;
+        withDoor
+            .db()
+            .execute(
+                "INSERT INTO thread_computers (thread_id, project, workspace, state, shared, since)"
+                    + " VALUES (?1, 'app', ?2, 'running', 0, ?3)",
+                threadId,
+                "ws-" + index,
+                since);
+        index++;
+      }
+
+      var response = withDoor.send("GET", "/v1/terminals", ada.token(), null);
+      assertEquals(200, response.statusCode(), response.body());
+      assertEquals(1, calls.get(), "batched across all 9 running computers in one host call");
+      @SuppressWarnings("unchecked")
+      var entries = (List<Map<String, Object>>) body(response).get("terminals");
+      assertEquals(states.size(), entries.size());
+      var actual = new java.util.LinkedHashMap<String, String>();
+      for (var entry : entries) {
+        actual.put(entry.get("thread_id").toString(), entry.get("thread_state").toString());
+      }
+      assertEquals(states, actual);
+    }
+  }
+
+  private static void openTurn(MessagingServerFixture fixture, String threadId) {
+    fixture.db().execute("UPDATE threads SET agent = 'claude-code' WHERE id = ?1", threadId);
+    fixture
+        .db()
+        .execute(
+            "INSERT INTO thread_turns"
+                + " (thread_id, turn, agent, session, handed_from, handed_to, since)"
+                + " VALUES (?1, 1, 'claude-code', 'sess-1', 1, 1, 100)",
+            threadId);
+  }
+
+  private static String createThread(
+      MessagingServerFixture fixture, String channelId, String token, String clientId, String title)
+      throws Exception {
+    return body(fixture.send(
+            "POST",
+            "/v1/channels/" + channelId + "/threads",
+            token,
+            Map.of("client_id", clientId, "title", title, "text", "Go", "visibility", "channel")))
+        .get("id")
+        .toString();
   }
 
   static byte[] minimalPng(int width, int height) {

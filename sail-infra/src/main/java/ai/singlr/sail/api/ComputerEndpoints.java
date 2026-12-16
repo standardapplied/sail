@@ -60,13 +60,14 @@ final class ComputerEndpoints {
   }
 
   /**
-   * {@code GET /v1/terminals}: caller's own running thread computers with their live terminal
-   * sessions.
+   * {@code GET /v1/terminals}: caller's own running thread computers with their thread state and
+   * live terminal sessions.
    */
   ApiResponse terminals(String personId, HttpExchange exchange, Map<String, String> params) {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var listed =
-        computers.terminals(personId, ApiAuth.credentialOf(exchange), threads.running(personId));
+        computers.terminals(
+            personId, ApiAuth.credentialOf(exchange), threads.runningActive(personId));
     return MessagingViews.positioned(Map.of("terminals", listed.value()), listed.seq());
   }
 

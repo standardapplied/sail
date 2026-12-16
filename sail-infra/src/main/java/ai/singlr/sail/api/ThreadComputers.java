@@ -118,22 +118,24 @@ final class ThreadComputers {
 
   /**
    * Caller {@code personId}'s own running thread computers (filtered from {@code active}) paired
-   * with their live terminal sessions on the terminal host (agent and shell sessions alike, newest
-   * first; empty session list when no terminal door is offered).
+   * with their thread state and live terminal sessions on the terminal host (agent and shell
+   * sessions alike, newest first; empty session list when no terminal door is offered).
    */
   Positioned<List<Map<String, Object>>> terminals(
-      String personId, String credential, Positioned<List<ThreadStore.Thread>> active) {
+      String personId, String credential, Positioned<List<ThreadStore.ActiveThread>> active) {
     var owned =
         active.value().stream()
             .filter(
-                thread ->
-                    thread.ownerId().equals(personId)
-                        && thread.computer() != null
-                        && thread.computer().state() == ComputerStore.State.RUNNING)
+                entry -> {
+                  var thread = entry.thread();
+                  return thread.ownerId().equals(personId)
+                      && thread.computer() != null
+                      && thread.computer().state() == ComputerStore.State.RUNNING;
+                })
             .sorted(
-                Comparator.comparing((ThreadStore.Thread t) -> t.computer().since())
+                Comparator.comparing((ThreadStore.ActiveThread e) -> e.thread().computer().since())
                     .reversed()
-                    .thenComparing(ThreadStore.Thread::id))
+                    .thenComparing(e -> e.thread().id()))
             .toList();
     if (owned.isEmpty()) {
       return new Positioned<>(List.of(), active.seq());
@@ -141,16 +143,21 @@ final class ThreadComputers {
     var handle = handleOf(personId);
     var allSessions = terminal.map(door -> door.allSessions(credential)).orElse(List.of());
     var titlesByThread =
-        sessionTitles.titlesForThreads(owned.stream().map(ThreadStore.Thread::id).toList());
+        sessionTitles.titlesForThreads(owned.stream().map(e -> e.thread().id()).toList());
     var items =
         owned.stream()
             .map(
-                thread -> {
+                activeThread -> {
+                  var thread = activeThread.thread();
                   var computer = thread.computer();
                   var entry = new LinkedHashMap<String, Object>();
                   entry.put("thread_id", thread.id());
                   entry.put("channel_id", thread.channelId());
                   entry.put("title", thread.title());
+                  entry.put(
+                      "thread_state",
+                      MessagingObjects.threadState(
+                          thread, personId, activeThread.channelAgentsPaused()));
                   entry.put("computer", Map.of("state", computer.state().wire()));
                   entry.put(
                       "sessions",

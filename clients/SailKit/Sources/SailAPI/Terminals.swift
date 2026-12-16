@@ -15,19 +15,32 @@ public struct Terminals: Codable, Equatable, Sendable {
     }
 }
 
-/// One thread's computer in `Terminals`: which thread and channel, its title, the computer's state, and its sessions, the same
-/// `ThreadSession` that `ThreadSessions` holds.
+/// One thread's computer in `Terminals`: which thread and channel, its title, the thread's state for the caller, the computer's state,
+/// and its sessions, the same `ThreadSession` that `ThreadSessions` holds.
 public struct ThreadTerminals: Codable, Equatable, Sendable {
+    /// Where a thread stands for the caller as `GET /v1/terminals` sends it: an open ask or task wait first, then a paused channel's
+    /// agent, an open turn, a done task, else quiet.
+    public enum State: String, CaseIterable, Sendable {
+        case quiet, working
+        case needsYou = "needs_you"
+        case waiting, paused, done
+    }
+
     public let threadID: String
     public let channelID: String
     public let title: String
+    public let threadState: Open<State>?
     public let computer: ThreadSessions.Computer
     public let sessions: [ThreadSession]
 
-    public init(threadID: String, channelID: String, title: String, computer: ThreadSessions.Computer, sessions: [ThreadSession]) {
+    public init(
+        threadID: String, channelID: String, title: String, threadState: Open<State>? = nil,
+        computer: ThreadSessions.Computer, sessions: [ThreadSession]
+    ) {
         self.threadID = threadID
         self.channelID = channelID
         self.title = title
+        self.threadState = threadState
         self.computer = computer
         self.sessions = sessions
     }
@@ -36,6 +49,7 @@ public struct ThreadTerminals: Codable, Equatable, Sendable {
         case title, computer, sessions
         case threadID = "thread_id"
         case channelID = "channel_id"
+        case threadState = "thread_state"
     }
 }
 

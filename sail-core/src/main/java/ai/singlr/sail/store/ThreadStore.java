@@ -244,6 +244,12 @@ public final class ThreadStore {
 
   public record ThreadPage(List<Thread> threads, Optional<String> nextToken) {}
 
+  /**
+   * An active thread paired with its channel's {@code agents_paused} flag from the same snapshot,
+   * so callers like {@code GET /v1/terminals} derive {@code thread_state} without extra queries.
+   */
+  public record ActiveThread(Thread thread, boolean channelAgentsPaused) {}
+
   private record ExistingThread(
       String id,
       String title,
@@ -400,17 +406,27 @@ public final class ThreadStore {
    * activity first.
    */
   public Positioned<List<Thread>> running(String personId) {
+    var active = runningActive(personId);
+    return new Positioned<>(
+        active.value().stream().map(ActiveThread::thread).toList(), active.seq());
+  }
+
+  /**
+   * Same set and ordering as {@link #running(String)}, paired with each thread's channel {@code
+   * agents_paused} flag fetched in the same single query.
+   */
+  public Positioned<List<ActiveThread>> runningActive(String personId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     return db.read(
         () -> {
           var position = streamLog.position();
-          var rows = db.query(RUNNING_THREADS_SQL, ThreadStore::mapThread, null, personId);
+          var rows = db.query(RUNNING_THREADS_SQL, ThreadStore::mapActiveThread, null, personId);
           var sorted =
               rows.stream()
                   .sorted(
-                      Comparator.comparingLong(Thread::activity)
+                      Comparator.comparingLong((ActiveThread a) -> a.thread().activity())
                           .reversed()
-                          .thenComparing(Thread::id))
+                          .thenComparing(a -> a.thread().id()))
                   .toList();
           return new Positioned<>(sorted, position);
         });
@@ -853,6 +869,10 @@ public final class ThreadStore {
             threadId,
             personId)
         .orElse(0L);
+  }
+
+  static ActiveThread mapActiveThread(Sqlite.Row row) {
+    return new ActiveThread(mapThread(row), row.integer(38) != 0);
   }
 
   static Thread mapThread(Sqlite.Row row) {

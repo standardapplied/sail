@@ -196,6 +196,30 @@ public final class MessagingObjects {
   }
 
   /**
+   * The caller's view of {@code thread}'s state ({@code needs_you}, {@code waiting}, {@code
+   * paused}, {@code working}, {@code done}, or {@code quiet}), matching the client's precedence: an
+   * open ask before a task's wait, a wait before a paused channel's agent, a pause before an open
+   * turn, and an open turn before a done task.
+   */
+  public static String threadState(
+      ThreadStore.Thread thread, String personId, boolean channelAgentsPaused) {
+    var waitsOn =
+        thread.ask() != null
+            ? thread.ask().to()
+            : thread.task() != null ? thread.task().needs() : null;
+    if (waitsOn != null) {
+      return waitsOn.equals(personId) ? "needs_you" : "waiting";
+    }
+    if (channelAgentsPaused && thread.agent() != null) {
+      return "paused";
+    }
+    if (thread.turnOpen()) {
+      return "working";
+    }
+    return thread.task() != null && thread.task().stage() == Task.Stage.DONE ? "done" : "quiet";
+  }
+
+  /**
    * A thread's {@code computer}, the same bytes for everyone who reads the thread: {@code none}
    * while it has none (never had one, or it is gone), else a {@code workspace} in its state, since
    * when, the template version it was cloned from when that is known, and the template's current

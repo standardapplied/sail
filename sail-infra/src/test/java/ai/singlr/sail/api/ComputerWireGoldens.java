@@ -211,10 +211,13 @@ final class ComputerWireGoldens {
     }
   }
 
+  /** The name a golden gives a newly opened terminal session, which the server names at random. */
+  private static final String OPENED_SESSION = "app-0a1b2c3d";
+
   /**
    * Records {@code GET /v1/threads/{t}/terminal/sessions}, {@code PATCH
-   * /v1/threads/{t}/terminal/sessions/{session}}, and {@code GET /v1/terminals} golden examples in
-   * {@code wire-next/} (H4, I2, I4).
+   * /v1/threads/{t}/terminal/sessions/{session}}, {@code GET /v1/terminals}, and {@code POST
+   * /v1/threads/{t}/terminal:ticket} ({@code open: true}) golden examples (H4, I2, I4, I21).
    */
   static void recordTerminals(
       Path dir, WireGoldensTest.Recorder recorder, String ownerPin, String otherPin)
@@ -337,6 +340,21 @@ final class ComputerWireGoldens {
       recorder.record(http::send, "terminals-empty", "GET", "/v1/terminals", sam, null);
       recorder.record(
           http::send, "refusal-terminals-forbidden", "GET", "/v1/terminals", serviceToken, null);
+
+      http.send("POST", start(thread), sam, null);
+      bench.executor.quiesce();
+      recorder.record(
+          (method, path, token, body) -> {
+            var answered = http.send(method, path, token, body);
+            recorder.pinId(
+                YamlUtil.parseMap(answered.body()).get("session").toString(), OPENED_SESSION);
+            return answered;
+          },
+          "thread-terminal-ticket-open",
+          "POST",
+          "/v1/threads/" + thread + "/terminal:ticket",
+          sam,
+          Map.of("open", true));
     }
   }
 
