@@ -163,7 +163,8 @@ public final class Keycap: NSView {
 }
 
 /// A person's initial in a circle drawn as `mark` (`Look.avatar`, a hairline ring, unless given):
-/// 20 pt in a caption, or as large as a header asks in its own face and mark.
+/// 20 pt in a caption, or as large as a header asks in its own face and mark; `letters` 2, their first two words' initials, as
+/// the kit's avatar says them at 28 (``Kit/Avatar/initials(_:two:)``).
 @MainActor
 public final class Initial: NSView {
     public var look: Look {
@@ -180,12 +181,15 @@ public final class Initial: NSView {
     private let side: Double
     private let font: NSFont
     private let mark: KeyPath<Look, InkMark>
+    private let letters: Int
 
     public init(
-        _ name: String, side: Double = 20, font: NSFont = .interface(.micro.weighted(.semibold)), mark: KeyPath<Look, InkMark> = \.avatar, look: Look
+        _ name: String, side: Double = 20, font: NSFont = .interface(.micro.weighted(.semibold)), mark: KeyPath<Look, InkMark> = \.avatar, letters: Int = 1,
+        look: Look
     ) {
         self.name = name
         self.look = look
+        self.letters = letters
         self.side = side
         self.font = font
         self.mark = mark
@@ -225,7 +229,7 @@ public final class Initial: NSView {
             ring.lineWidth = 1
             ring.stroke()
         }
-        let letter = Draw.text(String(name.prefix(1)).uppercased(), font, mark.ink)
+        let letter = Draw.text(letters > 1 ? Kit.Avatar.initials(name, two: true) : String(name.prefix(1)).uppercased(), font, mark.ink)
         letter.draw(at: NSPoint(x: ((bounds.width - letter.size().width) / 2).rounded(), y: ((bounds.height - letter.size().height) / 2).rounded()))
     }
 }

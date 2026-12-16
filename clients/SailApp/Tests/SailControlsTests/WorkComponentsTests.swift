@@ -403,8 +403,7 @@ import Testing
     }
 
     /// Wide, its buttons stand on one line, the trailing one at the end; narrow, the trailing one on
-    /// a line of its own and the eyebrow cut at its end and said whole on hover; right to left, the
-    /// leading ones from the right.
+    /// a line of its own and its head wrapping whole, never cut; right to left, the leading ones from the right.
     @Test func anAskCardsButtonsWrapWhereItIsNarrow() throws {
         let card = AskCard(Self.ask, look: .light, mono: try ControlsTests.mono()) { _ in }
         func laid(_ width: Double) -> [NSRect] {
@@ -417,7 +416,7 @@ import Testing
         #expect(card.tip == nil)
         let narrow = laid(260)
         #expect(near(narrow[0].minY, narrow[1].minY) && narrow[2].minY > narrow[0].minY && near(narrow[2].maxX, 260 - inset), "\(narrow)")
-        #expect(card.fittedEyebrow.string.hasSuffix("\u{2026}") && card.tip == Self.ask.about)
+        #expect(card.head.string == Self.ask.about && card.head.frame.height > AskCardMeasure.head.lineHeight)
         card.userInterfaceLayoutDirection = .rightToLeft
         let mirrored = laid(420)
         #expect(near(mirrored[0].maxX, 420 - inset) && near(mirrored[2].minX, inset), "\(mirrored)")

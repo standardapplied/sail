@@ -383,16 +383,15 @@ public enum AskState: Equatable, Sendable {
     }
 }
 
-/// How an ask's card is drawn: the conversation's card shape on the well; while it waits for the
-/// person, the strong line, the design's approval card, its eyebrow in ink; once closed, the line,
-/// its eyebrow quiet.
+/// How an ask's card is drawn (DESIGN-SYSTEM.md section 1, principles 4 and 5): the design's approval card, a box on the well in
+/// the line, open or closed; its head, who asks for whom and what for, in ink while it waits for the person and quiet once closed.
 public struct AskCardPaint: Equatable, Sendable {
     public let edge: Tint
-    public let eyebrow: Tint
+    public let head: Tint
 
     public init(_ state: AskState, look: Look) {
-        edge = state.open ? look.separatorStrong : look.separator
-        eyebrow = state.open ? look.text : look.textTertiary
+        edge = look.separator
+        head = state.open ? look.text : look.textTertiary
     }
 }
 
@@ -402,7 +401,9 @@ public struct AskCardPaint: Equatable, Sendable {
 /// gap under their question and a cluster's gap apart; its sentence once closed in the small style;
 /// its buttons a row of controls apart, under a group's gap, wrapping where the card is too narrow.
 public enum AskCardMeasure {
-    public static let padding = Look.Space.l, radius = Look.Corner.box, head = ConversationMeasure.cardHead
+    public static let padding = Look.Space.m, radius = Look.Corner.box
+    /// Its head: who asks for whom and what for, in the strong label, wrapping whole; the body a cluster's gap and a half under it.
+    public static let head = TextStyle<TextFace.Sans>.labelStrong, headGap = ConversationMeasure.cardHead.gap
     public static let question = TextStyle<TextFace.Sans>.body.weighted(.semibold), said = TextStyle<TextFace.Sans>.small
     public static let header = TextStyle<TextFace.Sans>.small.weighted(.semibold)
     public static let footGap = Look.Space.m, buttonGap = Look.Space.s

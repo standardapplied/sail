@@ -21,8 +21,8 @@ public struct ChatColumn: Equatable, Sendable {
 public enum ConversationMeasure {
     /// Between the blocks of what the agent says, between a list's items, and how far they stand in.
     public static let blockGap = 8.0, itemGap = 4.0, listIndent = 20.0
-    /// Between rows, and between rows that read as one list.
-    public static let gap = 12.0, listedGap = 1.0
+    /// Between rows (the gallery's thread: 20 between messages), and between rows that read as one list.
+    public static let gap = Look.Space.xl, listedGap = 1.0
     /// How tall a row that lists is: a tool call, a request folded.
     public static let listedRow = 26.0
     /// A step's icon at the start of its line: the micro words' symbol in a slot a point wider.

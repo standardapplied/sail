@@ -207,6 +207,11 @@ public struct Look: Equatable, Sendable {
         InkMark(fill: nil, ink: text, edge: text)
     }
 
+    /// The kit's avatar (DESIGN-SYSTEM.md section 5, Avatar): initials on the strong well in the secondary ink, no ring.
+    public var avatarInitials: InkMark {
+        InkMark(fill: fillWellStrong, ink: textSecondary, edge: nil)
+    }
+
     /// A person's initial beside their handle: an outline in the strong hairline, the letter in ink.
     public var avatar: InkMark {
         InkMark(fill: nil, ink: text, edge: separatorStrong)

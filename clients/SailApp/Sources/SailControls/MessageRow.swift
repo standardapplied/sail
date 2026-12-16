@@ -4,10 +4,12 @@ import SailChat
 import SailLook
 
 /// One row of a thread's conversation (``MessageFacts``, ``MessageRowMeasure``), laid out at its
-/// column's width by ``fit(_:)`` as the chat's rows are, and as the chat draws each part:
+/// column's width by ``fit(_:)`` as the chat's rows are, and as the chat draws each part. A message
+/// and an agent's folded work stand after the author's column, their 28 avatar (initials on the
+/// strong well) beside the name's line where the row has one:
 /// - someone else's message: their name strong, cut at its end and said whole on hover while it
 ///   is, and the time after it in the micro style; under that line, a person's words as typed
-///   (``MessageText``) or an agent's Markdown (``BlockStack``); grouped under the message before
+///   (``MessageText``) or an agent's Markdown (``BlockStack``) in a well; grouped under the message before
 ///   it, of the same author, it has no line of its own;
 /// - an agent speaking: the same, the working state (``ThreadStateLabel``) in the time's place;
 ///   grouped, its mark alone at the trailing end of its first line, its word on hover; an agent's
@@ -34,6 +36,8 @@ package final class MessageRow: Fitted {
     /// Its folded work's line, and the lines of its steps under it while open.
     package private(set) var fold: FoldLine?
     package private(set) var steps: [StepLine] = []
+    /// The author's avatar, where the row has an author's line.
+    package private(set) var avatar: Initial?
     package var onTryAgain: @MainActor () -> Void = {}
     package var onSteps: @MainActor () -> Void = {}
     private let ink: ChatInk
@@ -43,7 +47,12 @@ package final class MessageRow: Fitted {
         ink = ChatInk(look: look, mono: mono)
         super.init(frame: .zero)
         make()
-        for view in [words, mine, reason, again, working, fold].compactMap(\.self) + steps {
+        if let authored {
+            avatar = Initial(
+                authored.name, side: MessageRowMeasure.avatar, font: .interface(TextStyle.small.weighted(.medium)), mark: \.avatarInitials, letters: 2, look: look
+            )
+        }
+        for view in [words, mine, reason, again, working, fold, avatar].compactMap(\.self) + steps {
             addSubview(view)
         }
         say()
@@ -144,10 +153,31 @@ package final class MessageRow: Fitted {
         authored == nil ? 0 : MessageRowMeasure.author.lineHeight + MessageRowMeasure.under
     }
 
+    /// Where its words start from the leading edge: after the author's column for a message and an agent's work, at the edge for
+    /// a quiet line and the unread boundary.
+    private var lead: Double {
+        switch facts {
+        case .said, .mine, .speaking, .steps: MessageRowMeasure.avatar + MessageRowMeasure.avatarGap
+        case .line, .new: 0
+        }
+    }
+
+    /// Whether its words are an agent's, which stand in a well.
+    private var welled: Bool {
+        switch facts {
+        case let .said(author, _, _, _): author.agent
+        case .speaking: true
+        default: false
+        }
+    }
+
+    /// The well round an agent's words, from the leading edge; none for anything else.
+    private var well: NSRect?
+
     /// The name, whole, over its box where it is cut.
     private func cutName(at point: NSPoint) -> (words: String, box: NSRect)? {
-        guard let authored, let line = line(Double(bounds.width)), !line.whole else { return nil }
-        let box = reading(NSRect(x: 0, y: 0, width: Double(line.name.size().width), height: MessageRowMeasure.author.lineHeight))
+        guard let authored, let line = line(Double(bounds.width) - lead), !line.whole else { return nil }
+        let box = reading(NSRect(x: lead, y: 0, width: Double(line.name.size().width), height: MessageRowMeasure.author.lineHeight))
         return box.contains(point) ? (authored.name, box) : nil
     }
 
@@ -159,6 +189,7 @@ package final class MessageRow: Fitted {
 
     override package func fit(_ width: Double) -> Double {
         setFrameSize(NSSize(width: width, height: frame.height))
+        avatar?.frame = reading(NSRect(x: 0, y: 0, width: MessageRowMeasure.avatar, height: MessageRowMeasure.avatar))
         let height = switch facts {
         case .said, .speaking, .line: fitWords(width)
         case .mine: fitMine(width)
@@ -170,12 +201,12 @@ package final class MessageRow: Fitted {
     }
 
     private func fitWords(_ width: Double) -> Double {
-        let room = max(1, width - markRoom)
-        if let working, let line = line(width) {
+        let pad = welled ? MessageRowMeasure.well.padding : 0, box = max(1, width - lead - markRoom), room = max(1, box - 2 * pad)
+        if let working, let line = line(width - lead) {
             let top = TwoLineRowCell.baseline(top: 0, MessageRowMeasure.author) - TwoLineRowCell.baseline(top: 0, MessageRowMeasure.time)
-            working.frame = reading(NSRect(x: line.after, y: top, width: working.fittingWidth.rounded(.up), height: MessageRowMeasure.time.lineHeight))
+            working.frame = reading(NSRect(x: lead + line.after, y: top, width: working.fittingWidth.rounded(.up), height: MessageRowMeasure.time.lineHeight))
         } else if let working {
-            let mark = markRoom - MessageRowMeasure.timeGap, top = ((MessageRowMeasure.words.lineHeight - MessageRowMeasure.time.lineHeight) / 2).rounded(.down)
+            let mark = markRoom - MessageRowMeasure.timeGap, top = pad + ((MessageRowMeasure.words.lineHeight - MessageRowMeasure.time.lineHeight) / 2).rounded(.down)
             working.frame = reading(NSRect(x: width - mark, y: top, width: mark, height: MessageRowMeasure.time.lineHeight))
         }
         let tall = switch words {
@@ -183,8 +214,9 @@ package final class MessageRow: Fitted {
         case let blocks as Fitted: blocks.fit(room)
         default: 0.0
         }
-        words?.frame = reading(NSRect(x: 0, y: wordsTop, width: room, height: tall))
-        return wordsTop + tall
+        words?.frame = reading(NSRect(x: lead + pad, y: wordsTop + pad, width: room, height: tall))
+        well = welled ? NSRect(x: lead, y: wordsTop, width: box, height: tall + 2 * pad) : nil
+        return wordsTop + tall + 2 * pad
     }
 
     /// The room an agent's grouped words keep at their trailing end for the working mark: its
@@ -203,11 +235,11 @@ package final class MessageRow: Fitted {
 
     private func fitMine(_ width: Double) -> Double {
         guard let mine else { return 0 }
-        let card = wordsTop + mine.fit(width)
-        mine.frame = NSRect(x: 0, y: wordsTop, width: width, height: card - wordsTop)
+        let room = max(1, width - lead), card = wordsTop + mine.fit(room)
+        mine.frame = reading(NSRect(x: lead, y: wordsTop, width: room, height: card - wordsTop))
         guard let reason, let again else { return card }
         let button = again.intrinsicContentSize, top = card + MessageRowMeasure.failedGap
-        let room = max(1, width - Double(button.width) - MessageRowMeasure.againGap), said = min(reason.lineWidth, room), tall = reason.fit(said)
+        let space = max(1, room - Double(button.width) - MessageRowMeasure.againGap), said = min(reason.lineWidth, space), tall = reason.fit(said)
         let line = max(tall, Double(button.height))
         again.frame = again.frame(forAlignmentRect: reading(NSRect(x: width - Double(button.width), y: top + (line - Double(button.height)) / 2, width: Double(button.width), height: Double(button.height))))
         reason.frame = reading(NSRect(x: width - Double(button.width) - MessageRowMeasure.againGap - said, y: top + ((line - tall) / 2).rounded(.down), width: said, height: tall))
@@ -216,9 +248,10 @@ package final class MessageRow: Fitted {
 
     private func fitSteps(_ width: Double) -> Double {
         guard let fold else { return 0 }
-        var y = fold.fit(width)
-        fold.frame = NSRect(x: 0, y: 0, width: width, height: y)
-        let indent = ConversationMeasure.listIndent
+        let room = max(1, width - lead)
+        var y = fold.fit(room)
+        fold.frame = reading(NSRect(x: lead, y: 0, width: room, height: y))
+        let indent = lead + ConversationMeasure.listIndent
         for line in steps {
             y += ConversationMeasure.listedGap
             line.frame = reading(NSRect(x: indent, y: y, width: width - indent, height: line.fit(width - indent)))
@@ -229,13 +262,15 @@ package final class MessageRow: Fitted {
 
     override package func draw(_: NSRect) {
         if case .new = facts { return drawNew() }
-        guard let line = line(Double(bounds.width)) else { return }
+        if let well { Draw.box(reading(well), radius: MessageRowMeasure.well.radius, fill: ink.look.fillWell, edge: nil) }
+        guard let line = line(Double(bounds.width) - lead) else { return }
         let baseline = TwoLineRowCell.baseline(top: 0, MessageRowMeasure.author)
-        Draw.line(line.name, x: Double(reading(NSRect(x: 0, y: 0, width: Double(line.name.size().width), height: 0)).minX), baseline: baseline)
+        Draw.line(line.name, x: Double(reading(NSRect(x: lead, y: 0, width: Double(line.name.size().width), height: 0)).minX), baseline: baseline)
         if let time = line.time {
-            Draw.line(time, x: Double(reading(NSRect(x: line.after, y: 0, width: Double(time.size().width), height: 0)).minX), baseline: baseline)
+            Draw.line(time, x: Double(reading(NSRect(x: lead + line.after, y: 0, width: Double(time.size().width), height: 0)).minX), baseline: baseline)
         }
     }
+
 
     /// The unread boundary: a hairline across to a group's gap before New, in the line's middle.
     private func drawNew() {

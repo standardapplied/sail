@@ -388,7 +388,7 @@ import Testing
     @Test func anAgentSpeakingIsMarkedWorking() throws {
         let row = try Self.row(.speaking(by: "Claude, for Ada", text: "Looking", grouped: false))
         let working = try #require(row.working)
-        #expect(working.state == .working && working.frame.minX > 0 && working.frame.maxX < 200 && row.words is BlockStack)
+        #expect(working.state == .working && working.frame.minX > MessageRowMeasure.avatar && working.frame.maxX < 200 + MessageRowMeasure.avatar + MessageRowMeasure.avatarGap && row.words is BlockStack)
         #expect(try Self.row(.said(by: Self.claude, at: "10:44", text: "Done", grouped: false)).working == nil)
     }
 
@@ -403,7 +403,7 @@ import Testing
         let working = try #require(speaking.working), words = try #require(speaking.words), said = try #require(landed.words)
         #expect(!working.isHidden && working.state == .working && working.tip == "Working")
         let end = direction == .rightToLeft ? Double(working.frame.minX) : 520 - Double(working.frame.maxX)
-        #expect(near(end, 0) && working.frame.minY >= 0 && working.frame.maxY <= MessageRowMeasure.author.lineHeight + 4, "the mark stands at \(working.frame)")
+        #expect(near(end, 0) && working.frame.minY >= 0 && working.frame.maxY <= MessageRowMeasure.well.padding + MessageRowMeasure.author.lineHeight + 4, "the mark stands at \(working.frame)")
         #expect(!working.frame.intersects(NSRect(x: words.frame.minX, y: words.frame.minY, width: words.frame.width, height: words.frame.height)) || words.frame.width < 520, "the mark lies over the words")
         #expect(near(speaking.frame.height, landed.frame.height) && near(words.frame, said.frame), "the row is \(speaking.frame.height) pt speaking and \(landed.frame.height) pt once its message lands")
     }
@@ -415,7 +415,7 @@ import Testing
     func theirOwnMessageIsDimmedUntilSentAndOffersTryAgain(_ direction: NSUserInterfaceLayoutDirection) throws {
         let rightToLeft = direction == .rightToLeft
         let sent = try Self.row(.mine(by: "Ada", at: "10:45", text: "On it.", sending: .sent, grouped: false), direction: direction), card = try #require(sent.mine)
-        #expect(card.box.alphaValue == 1 && sent.again == nil && near(rightToLeft ? card.box.frame.minX : card.box.frame.maxX, rightToLeft ? 0 : 520))
+        #expect(card.box.alphaValue == 1 && sent.again == nil && near(rightToLeft ? card.box.frame.minX : card.box.frame.maxX, rightToLeft ? 0 : card.frame.width))
         let pending = try #require(Self.row(.mine(by: "Ada", at: "10:45", text: "On it.", sending: .pending, grouped: false)).mine)
         #expect(abs(Double(pending.box.alphaValue) - Look.dim) < 0.001)
         let failed = try Self.row(.mine(by: "Ada", at: "10:45", text: "On it.", sending: .failed("Not sent: the connection dropped."), grouped: false), direction: direction)
@@ -444,7 +444,7 @@ import Testing
         let open = try Self.row(.steps(MessageFacts.Steps(count: 2, worked: 40, open: true, lines: [.init("Read", target: "A.swift"), .init("Ran", target: "swift test", meta: "failed", failed: true)])))
         let opened = try #require(open.fold)
         #expect(opened.words.string == "Worked for 40 s, 2 steps" && opened.open && open.steps.map(\.words.stringValue) == ["Read", "Ran"] && open.steps[1].meta.stringValue == "failed")
-        #expect(open.steps.allSatisfy { near($0.frame.minX, ConversationMeasure.listIndent) })
+        #expect(open.steps.allSatisfy { near($0.frame.minX, MessageRowMeasure.avatar + MessageRowMeasure.avatarGap + ConversationMeasure.listIndent) })
         #expect(near(open.frame.height, Double(opened.frame.height) + 2 * (ConversationMeasure.listedGap + ConversationMeasure.listedRow)))
         let window = TestWindow(contentRect: open.frame, styleMask: [.borderless], backing: .buffered, defer: true)
         window.contentView = open
@@ -479,13 +479,14 @@ import Testing
     /// aligned right; its steps stand from the right, indented.
     @Test func foldedWorkIsMirroredRightToLeft() throws {
         let row = try Self.row(.steps(MessageFacts.Steps(count: 2, worked: 40, open: true, lines: [.init("Read", target: "A.swift")])), direction: .rightToLeft)
-        let fold = try #require(row.fold), side = ConversationMeasure.fold.chevron, width = 520.0
+        let fold = try #require(row.fold), side = ConversationMeasure.fold.chevron, lead = MessageRowMeasure.avatar + MessageRowMeasure.avatarGap, width = 520.0 - lead
         let backdrop = Backdrop(NSColor(Tint(Look.light.surface)), holding: row)
         let tall = Double(fold.frame.height)
         #expect(backdrop.ink(in: NSRect(x: width - side, y: 0, width: side, height: tall), darkerThan: 700) != nil, "no chevron at the right")
         #expect(backdrop.ink(in: NSRect(x: 0, y: 0, width: side, height: tall), darkerThan: 700) == nil, "ink at the left of the line")
         let paragraph = fold.words.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
         #expect(paragraph?.alignment == .right && near(Double(row.steps[0].frame.maxX), width - ConversationMeasure.listIndent))
+        #expect(near(Double(fold.frame.minX), 0), "the work's line stands from the right, after the author's column")
     }
 
     static func stepLine(_ direction: NSUserInterfaceLayoutDirection, icon: Bool = false, width: Double = 300) throws -> StepLine {

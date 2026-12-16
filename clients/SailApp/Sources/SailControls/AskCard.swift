@@ -4,8 +4,8 @@ import SailChat
 import SailLook
 
 /// An agent's ask in its thread (`AskFacts`, drawn as `AskCardPaint` and `AskCardMeasure` say): the
-/// conversation's card shape on the neutral well, its eyebrow saying who asks for whom and what for, on one
-/// line cut at its end and said whole on hover while it is; then what it asks: a permission's or a
+/// design's approval card on the neutral well, its head saying who asks for whom and what for in the strong label, wrapping
+/// whole, never cut; then what it asks: a permission's or a
 /// plan's words, which wrap whole and can be copied, or a question's questions, each its header
 /// and its words over its choices (``ChoiceRow``): one, several, or the person's own words, alone
 /// where it offers no choices. While it is open, the buttons its answer may press, small, the
@@ -25,6 +25,8 @@ public final class AskCard: NSView {
     }
 
     public private(set) var facts: AskFacts
+    /// Who asks for whom and what for.
+    package let head: SaidText
     package let question: SaidText
     package let sentence: SaidText
     package let refusal: SaidText
@@ -46,10 +48,12 @@ public final class AskCard: NSView {
         self.look = look
         self.mono = mono
         self.onAnswer = onAnswer
+        head = SaidText(look: look, mono: mono)
         question = SaidText(look: look, mono: mono)
         sentence = SaidText(look: look, mono: mono)
         refusal = SaidText(look: look, mono: mono)
         super.init(frame: .zero)
+        addSubview(head)
         addSubview(question)
         addSubview(sentence)
         addSubview(refusal)
@@ -148,9 +152,10 @@ public final class AskCard: NSView {
 
     private func show() {
         let alignment: NSTextAlignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
-        for text in [question, sentence, refusal] + asked {
+        for text in [head, question, sentence, refusal] + asked {
             text.look = look
         }
+        head.show(TextSetting.interface(AskCardMeasure.head).said(facts.about, AskCardPaint(facts.state, look: look).head, alignment: alignment))
         refusal.show(TextSetting.interface(AskCardMeasure.said).said(refused ?? "", Tint(look.error), alignment: alignment))
         refusal.isHidden = refused == nil
         if case let .words(words) = facts.body { question.show(TextSetting.interface(AskCardMeasure.question).said(words, look.text, alignment: alignment)) }
@@ -225,12 +230,13 @@ public final class AskCard: NSView {
         arrangement(width: width).height
     }
 
-    /// Where its parts stand `width` wide, from the leading edge, and its height: the eyebrow's line
-    /// under the head's top, the body the head's gap under it, each part its room under the one
-    /// before, the refusal under them, then its buttons or its sentence, and the padding under them.
-    private func arrangement(width: Double) -> (parts: [NSRect], refusal: NSRect, sentence: NSRect, buttons: [NSRect], height: Double) {
+    /// Where its parts stand `width` wide, from the leading edge, and its height: its head inside the padding, the body the head's
+    /// gap under it, each part its room under the one before, the refusal under them, then its buttons or its sentence, and the
+    /// padding under them.
+    private func arrangement(width: Double) -> (head: NSRect, parts: [NSRect], refusal: NSRect, sentence: NSRect, buttons: [NSRect], height: Double) {
         let pad = AskCardMeasure.padding + Look.hairline, inner = max(1, width - 2 * pad)
-        var bottom = AskCardMeasure.head.top + TextStyle.eyebrow.lineHeight + AskCardMeasure.head.gap, first = true
+        let headed = NSRect(x: pad, y: pad, width: inner, height: head.height(width: inner))
+        var bottom = Double(headed.maxY) + AskCardMeasure.headGap, first = true
         let laid = parts.map { view, room -> NSRect in
             guard !view.isHidden else { return .zero }
             bottom += first ? 0 : room
@@ -241,17 +247,17 @@ public final class AskCard: NSView {
         }
         var said = NSRect.zero, boxes: [NSRect] = [], refused = NSRect.zero
         if !refusal.isHidden {
-            refused = NSRect(x: pad, y: bottom + AskCardMeasure.head.gap, width: inner, height: refusal.height(width: inner))
+            refused = NSRect(x: pad, y: bottom + AskCardMeasure.headGap, width: inner, height: refusal.height(width: inner))
             bottom = Double(refused.maxY)
         }
         if facts.state.open {
             boxes = flow(width: inner).map { NSRect(x: pad + $0.minX, y: bottom + AskCardMeasure.footGap + $0.minY, width: $0.width, height: $0.height) }
             bottom = boxes.map { Double($0.maxY) }.max() ?? bottom
         } else {
-            said = NSRect(x: pad, y: bottom + AskCardMeasure.head.gap, width: inner, height: sentence.height(width: inner))
+            said = NSRect(x: pad, y: bottom + AskCardMeasure.headGap, width: inner, height: sentence.height(width: inner))
             bottom = Double(said.maxY)
         }
-        return (laid, refused, said, boxes, bottom + pad)
+        return (headed, laid, refused, said, boxes, bottom + pad)
     }
 
     private static func height(of view: NSView, _ width: Double) -> Double {
@@ -296,25 +302,11 @@ public final class AskCard: NSView {
         return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
-    /// The eyebrow as drawn: whole, or cut at its end to the card's inner width.
-    package var fittedEyebrow: NSAttributedString {
-        let inner = Double(bounds.width) - 2 * (AskCardMeasure.padding + Look.hairline)
-        return eyebrowWords.cut(to: inner, .byTruncatingTail)
-    }
-
-    private var eyebrowWords: NSAttributedString {
-        Draw.eyebrow(facts.about, mono: mono, ink: AskCardPaint(facts.state, look: look).eyebrow)
-    }
-
-    override public func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        tip = fittedEyebrow.length < eyebrowWords.length ? facts.about : nil
-    }
-
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
         let laid = arrangement(width: Double(bounds.width))
+        head.frame = reading(laid.head)
         for (part, box) in zip(parts, laid.parts) {
             part.view.frame = reading(box)
         }
@@ -328,9 +320,5 @@ public final class AskCard: NSView {
     override public func draw(_: NSRect) {
         let paint = AskCardPaint(facts.state, look: look)
         Draw.box(bounds, radius: AskCardMeasure.radius, fill: look.fillWell, edge: paint.edge)
-        let eyebrow = fittedEyebrow, pad = AskCardMeasure.padding + Look.hairline, points = TextStyle.eyebrow.size
-        let top = AskCardMeasure.head.top + (TextStyle.eyebrow.lineHeight - points) / 2
-        let x = Double(reading(NSRect(x: pad, y: 0, width: Double(eyebrow.size().width), height: 0)).minX)
-        Draw.line(eyebrow, x: x, baseline: TextLine.baseline(top: top, points: points, lineHeight: points))
     }
 }

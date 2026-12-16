@@ -128,17 +128,16 @@ import Testing
         #expect(BoardCardMeasure.padding == Look.Space.m && BoardCardMeasure.radius == Look.Corner.box && BoardCardMeasure.titleLines == 2)
     }
 
-    /// An ask's card is edged in the strong line while it waits for the person, sent or not, the
-    /// design's approval card; once answered or withdrawn, in the line, its eyebrow quiet.
+    /// An ask's card is the design's approval card, edged in the line whatever its state; its head in ink while it waits for the
+    /// person, sent or not, and quiet once answered or withdrawn.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func anOpenAsksCardIsEdgedInTheStrongLine(_ name: String, _ look: Look) {
+    func anOpenAsksHeadIsInInkAndAClosedOnesQuiet(_ name: String, _ look: Look) {
         for state in [AskState.open, .sending(.allow)] {
-            #expect(state.open && AskCardPaint(state, look: look) == AskCardPaint(.open, look: look) && AskCardPaint(state, look: look).edge == look.separatorStrong, "\(name)")
-            #expect(AskCardPaint(state, look: look).eyebrow == look.text)
+            #expect(state.open && AskCardPaint(state, look: look) == AskCardPaint(.open, look: look) && AskCardPaint(state, look: look).head == look.text, "\(name)")
         }
         for state in [AskState.answered("Ada allowed it."), .withdrawn("Claude stopped.")] {
-            #expect(!state.open && AskCardPaint(state, look: look).edge == look.separator && AskCardPaint(state, look: look).eyebrow == look.textTertiary, "\(name)")
+            #expect(!state.open && AskCardPaint(state, look: look).head == look.textTertiary, "\(name)")
         }
-        #expect(AskCardMeasure.radius == Look.Corner.box && AskCardMeasure.padding == Look.Space.l && AskCardMeasure.question == TextStyle.body.weighted(.semibold))
+        #expect(AskCardPaint(.open, look: look).edge == AskCardPaint(.answered("Ada allowed it."), look: look).edge)
     }
 }

@@ -423,6 +423,10 @@ public enum MessageRowMeasure {
     public static let line = TextStyle<TextFace.Sans>.small
     public static let failedGap = Look.Space.xs, againGap = Look.Space.s, again = ButtonSize.small
     public static let newGap = Look.Space.s
+    /// The author's column (the gallery's thread): their 28 avatar beside the name's line, the message's words 12 after it.
+    public static let avatar = Look.Size.avatar, avatarGap = Look.Space.m
+    /// An agent's words stand in a well (DESIGN-SYSTEM.md section 1, principle 4): a box's corner, a card's padding.
+    public static let well = (padding: Look.Space.m, radius: Look.Corner.box)
 
     /// How far a row stands under the one before it: a block's gap within one author's run, a
     /// row's gap otherwise.
