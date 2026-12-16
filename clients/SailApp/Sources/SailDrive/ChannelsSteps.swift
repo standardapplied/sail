@@ -141,6 +141,14 @@ extension Driver {
             let said = await waitUntil(step.seconds ?? 10) { (view.pane.banner != nil) == warns }
             return (said, "the thread \(view.pane.banner == nil ? "says no" : "says in a") banner that its read failed; \(view.pane.said)")
         }
+        if step.threadClickComposer == true {
+            view.layoutSubtreeIfNeeded()
+            let field = view.pane.composerField
+            guard !field.isHiddenOrHasHiddenAncestor, shell.window.makeFirstResponder(nil) else { return (false, "the composer is hidden, or the keys could not be taken from \(String(describing: shell.window.firstResponder))") }
+            guard await click(field, at: NSPoint(x: field.bounds.midX, y: field.bounds.midY)) else { return (false, "the click into the composer was not made") }
+            let took = await waitUntil(step.seconds ?? 5) { view.pane.composerHoldsKeys }
+            return (took, took ? "the click put the keys in the composer" : "the click left the keys with \(String(describing: shell.window.firstResponder))")
+        }
         if step.threadFocus == true {
             let took = await waitUntil(step.seconds ?? 5) { view.pane.focusComposer() }
             return (took, took ? "the composer has the keys" : "the composer could not take the keys: \(view.pane.showing)")

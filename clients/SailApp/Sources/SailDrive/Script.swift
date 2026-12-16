@@ -310,6 +310,9 @@ struct Step: Decodable {
     var threadClick: String?
     /// The thread pane's composer takes the keys.
     var threadFocus: Bool?
+    /// The keys taken from every view, then a click in the middle of the thread pane's composer's field as a person makes it: the
+    /// field holds the keys.
+    var threadClickComposer: Bool?
     /// The server ends the sign-in the channels' store asks under: their calls are refused from now on.
     var channelsSessionEnds: Bool?
     /// So many of the channels' commands (a post, a new thread, an answer, a stop, a read mark) were asked since their session ended,

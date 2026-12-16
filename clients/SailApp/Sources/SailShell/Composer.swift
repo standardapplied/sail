@@ -221,6 +221,13 @@ package final class ComposerView: NSView {
         }
     }
 
+    /// A click on the card that none of its controls takes goes to the field, as a person clicking into the composer means it: the
+    /// placeholder is words drawn over the empty field, and the card's padding is the field's edge, never targets of their own.
+    override package func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === placeholder || hit === box ? field : hit
+    }
+
     /// Hidden, it gives up the keys: no one sees what is typed in it, or sent from it.
     override package func viewDidHide() {
         super.viewDidHide()

@@ -1218,6 +1218,11 @@ package final class ThreadPane: NSView {
         KeyHolder.isFirst(composer.field)
     }
 
+    /// The composer's field, which a person clicks into.
+    package var composerField: NSTextView {
+        composer.field
+    }
+
     /// The composer's field takes the keys; false where it cannot, as where it or the pane is hidden.
     package func focusComposer() -> Bool {
         !composer.isHiddenOrHasHiddenAncestor && window?.makeFirstResponder(composer.field) == true
