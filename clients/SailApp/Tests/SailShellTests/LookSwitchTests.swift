@@ -66,7 +66,7 @@ import Testing
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
         let (shell, _, _) = try ChannelsViewTests.shell(host: TerminalsAtADoor.host(at: door))
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.window.orderFront(nil)
         defer { shell.window.orderOut(nil) }
         let terminals = shell.terminals
@@ -179,21 +179,20 @@ import Testing
         #expect(try Support.drawn(banner.said.text, scale: 2).tiffRepresentation != dark, "the words in light are drawn as in dark: the comparison sees no colour")
     }
 
-    /// M3: a pane hidden at a change of look does no work for it, however many changes come; shown
-    /// again, it paints once, in the look now.
+    /// M3: a pane hidden at a change of look does no work for it, however many changes come; shown again, it paints once, in the
+    /// look now. The Account, SwiftUI's, is drawn from the shell's look as it shows.
     @Test func aHiddenPanePaintsNothingAtASwitchAndOnceWhenShownInTheLookNow() throws {
         let shell = try Support.shell(.light)
-        shell.flow.show(AccountPaneTests.someone)
-        #expect(shell.account.isHidden && shell.welcome.isHidden && !shell.channels.isHidden)
-        let account = shell.account.lookPaints, welcome = shell.welcome.lookPaints
+        shell.flow.show(AccountModelTests.someone)
+        #expect(shell.accountPane.isHidden && shell.welcome.isHidden && !shell.channels.isHidden)
+        let welcome = shell.welcome.lookPaints
         for look in [Look.dark, .light, .dark, .light, .dark] {
             shell.apply(look)
         }
-        #expect(shell.account.lookPaints == account, "the hidden Account pane painted \(shell.account.lookPaints - account) times")
         #expect(shell.welcome.lookPaints == welcome, "the hidden welcome painted \(shell.welcome.lookPaints - welcome) times")
         let canvas = NSColor(Look.dark.canvas).cgColor
         shell.show(.account)
-        #expect(shell.account.lookPaints == account + 1 && shell.account.layer?.backgroundColor == canvas, "shown, it paints once, in the look now")
+        #expect(!shell.accountPane.isHidden && shell.model.look == .dark && shell.accountSheets.look == .dark, "shown, the Account is not in the look now")
         shell.flow.show(nil)
         #expect(shell.welcome.lookPaints == welcome + 1 && shell.welcome.layer?.backgroundColor == canvas, "shown, the welcome paints once, in the look now")
     }
@@ -202,7 +201,7 @@ import Testing
     /// button was made before (``SymbolInk/resolutions``).
     @Test func aChangeOfLookBetweenLooksShownResolvesNoSymbol() throws {
         let shell = try Support.shell(.dark)
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.apply(.light)
         shell.apply(.dark)
         let resolved = SymbolInk.resolutions

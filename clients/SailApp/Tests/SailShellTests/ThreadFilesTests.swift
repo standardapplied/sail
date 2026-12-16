@@ -432,7 +432,7 @@ import Testing
             let shell = try Support.shell(.light)
             shell.channels.isHidden = false
             let (bench, _, _, _, pane) = try await Self.unsaved(view: shell.channels)
-            if from == "menu" { shell.signOut(nil) } else { shell.account.signOutHere(nil) }
+            if from == "menu" { shell.signOut(nil) } else { shell.account.signOut() }
             #expect(bench.window.attachedSheet != nil, "\(from): no question was asked")
             try Self.answer(answer, in: bench)
             #expect(await Support.until { bench.window.attachedSheet == nil })

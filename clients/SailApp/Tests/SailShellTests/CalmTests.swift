@@ -37,12 +37,10 @@ import Testing
         }
     }
 
-    /// The welcome and the Account pane, in either look: every button is the library's (a system
-    /// button's dark bezel is a grey slab the count cannot see), no grey is filled, and the one
-    /// accent fill is the welcome's primary, refused too; signed in, Sign Out is outlined and none is,
-    /// and the one grey is the header's disc, filled as the page draws it.
+    /// The welcome, in either look: every button is the library's (a system button's dark bezel is a grey slab the count cannot
+    /// see), no grey is filled, and the one accent fill is the welcome's primary, refused too.
     @Test(arguments: [Look.light, .dark])
-    func theWelcomeAndTheAccountPaneAreCalm(_ look: Look) async throws {
+    func theWelcomeIsCalm(_ look: Look) async throws {
         let (welcome, window) = try WelcomeViewTests.shown(RecordedServer([]), look: look)
         defer { window.orderOut(nil) }
         let system = Support.found(NSButton.self, in: welcome).filter { !($0 is SailButton) && !($0 is LinkButton) }.map(\.title)
@@ -55,14 +53,6 @@ import Testing
         welcome.layoutSubtreeIfNeeded()
         let refused = Count(marks(in: welcome))
         #expect(!welcome.welcome.said.isEmpty && refused.neutral == 0 && refused.accent == 1, "refused, a row is tinted or filled: \(refused)")
-        let pane = try AccountPaneTests.pane(remembering: "uday", Held(RecordedServer([try Exchange("whoami")]), holding: "nothing is held"))
-        let paneWindow = AccountPaneTests.shown(pane, look: look)
-        defer { paneWindow.orderOut(nil) }
-        await pane.flow.refresh()
-        pane.layoutSubtreeIfNeeded()
-        #expect(pane.flow.standing != nil && !pane.signOut.isHiddenOrHasHiddenAncestor && pane.signOut.kind == .secondary, "not signed in, or Sign Out is not the outlined secondary")
-        let signedIn = Count(marks(in: pane))
-        #expect(signedIn.neutral == AccountPane.disc * AccountPane.disc && signedIn.accent == 0, "signed in: \(signedIn)")
     }
 
     /// A5: this Mac's Terminals, three terminals attached through a host, the chosen one holding the keys: every cursor is ink, the

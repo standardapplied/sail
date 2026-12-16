@@ -49,7 +49,7 @@ import Testing
     /// monogram, every destination, the Inbox's count of what needs the person (I19, not every open item) and the person's initial;
     /// signed out again, all of it goes.
     @Test func theCompanyIsTheServersAndShowsOnlyWhileSomeoneIsSignedIn() async throws {
-        let shell = try await Self.read(as: AccountPaneTests.someone, server: "Harbor Works", inbox: 3)
+        let shell = try await Self.read(as: AccountModelTests.someone, server: "Harbor Works", inbox: 3)
         let model = shell.model
         #expect(model.railCompany == Company(name: "Harbor Works", monogram: "HW", named: true) && model.offered == Destination.allCases && model.signedIn)
         #expect(model.inboxCount == 3 && model.account.disc == .initial("U") && model.company.name == "Harbor Works")
@@ -60,18 +60,18 @@ import Testing
     /// A company the server names none of is Sail, its monogram S; an admin is offered Name this company, anyone else reads Sail.
     @Test(arguments: [true, false])
     func anUnnamedCompanyIsSailAndOnlyAnAdminIsOfferedAName(admin: Bool) async throws {
-        let shell = try await Self.read(as: admin ? Self.admin : AccountPaneTests.someone, server: nil)
+        let shell = try await Self.read(as: admin ? Self.admin : AccountModelTests.someone, server: nil)
         #expect(shell.model.railCompany == .unnamed && shell.model.company.monogram == "S" && shell.model.namesCompany == admin)
     }
 
     /// The company's tile shows the side panel and its place, from the Account.
     @Test func theTileShowsTheWork() throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.show(.account)
         try #require(shell.section == .account && shell.channels.isHidden && shell.model.chosen == nil)
         shell.showCompany()
-        #expect(shell.section == .work && !shell.channels.isHidden && shell.account.isHidden && shell.model.chosen != nil)
+        #expect(shell.section == .work && !shell.channels.isHidden && shell.accountPane.isHidden && shell.model.chosen != nil)
     }
 
     /// The account's menu offers, signed out, Sign in; signed in, Account, Change server and Sign out. Choosing a theme keeps it,
@@ -83,7 +83,7 @@ import Testing
         #expect(shell.model.account.items == [.signIn] && shell.model.theme == .auto)
         shell.theme(.dark)
         #expect(Appearance.stored(in: shell.defaults) == .dark && shell.model.theme == .dark && set.count == 1)
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         #expect(shell.model.account.items == [.account, .changeServer, .signOut])
         shell.theme(.auto)
         #expect(Appearance.stored(in: shell.defaults) == .auto && shell.model.theme == .auto && set.count == 2 && set.last.map { $0 == nil } == true)

@@ -578,7 +578,7 @@ import Testing
     @Test(arguments: QuitEnd.allCases)
     func aQuitQuestionAnswersTheDeferredTerminate(_ end: QuitEnd) async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, door, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         var replies: [Bool] = [], again = 0

@@ -125,7 +125,7 @@ import Testing
         shell.show(.inbox)
         #expect(!shell.welcome.isHidden && shell.channels.welcomes && !shell.channels.inboxChosen && shell.currentPlace == nil, "signed out, the Inbox is not the welcome")
         #expect(shell.model.offered == [.terminals] && shell.model.chosen == nil)
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         #expect(shell.model.offered == [.home, .inbox, .tasks, .terminals, .configure])
         shell.show(.inbox)
         #expect(shell.section == .work && shell.channels.inboxChosen && !shell.channels.isHidden && shell.channels.place == .inbox(nil))
@@ -137,19 +137,19 @@ import Testing
         shell.choose(destination: .home)
         #expect(shell.channels.destination == .home && shell.model.chosen == .home)
         shell.show(.account)
-        #expect(shell.section == .account && shell.channels.isHidden && !shell.account.isHidden && shell.model.chosen == nil)
+        #expect(shell.section == .account && shell.channels.isHidden && !shell.accountPane.isHidden && shell.model.chosen == nil)
     }
 
     /// Signed in, the store starts and reads the person; signed out while it waits to connect
     /// again, it stops, its wait ended, and asks nothing more however long it would have waited.
     @Test func signingInStartsTheStoreAndSigningOutStopsIt() async throws {
         let (shell, desk, clock) = try Self.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         let store = try #require(shell.sessions)
         #expect(shell.channels.store === store && store.connection == .connecting)
         let me = try #require(await desk.asked.next())
         #expect(me.line == "GET /v1/me")
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         #expect(shell.sessions === store, "a check that finds the same person makes no store of its own")
         me.answer(try Wire.answer("me", seq: 0))
         #expect(try #require(await desk.asked.next()).line == Self.threads, "the channel shown was not opened")
@@ -168,7 +168,7 @@ import Testing
     /// asked of it, and a new one started that asks as the new session.
     @Test func signingInAgainStartsAStoreOnTheNewSession() async throws {
         let (shell, desk, _) = try Self.shell(others: try Desk(Self.signingIn), vault: MemoryVaultOf(Self.held))
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         let old = try #require(shell.sessions)
         let me = try #require(await desk.asked.next())
         #expect(me.line == "GET /v1/me" && me.request.headers["Authorization"] == "Bearer tok-uday")
@@ -195,7 +195,7 @@ import Testing
     @Test func aSignedOutStoreWaitsForANewSignIn() async throws {
         let (shell, desk, _) = try Self.shell(others: try Desk(["passkey-login-start", "passkey-login-finish"]), vault: MemoryVaultOf(Self.held))
         shell.flow.memory.reached(AccountFlowTests.plane)
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         let old = try #require(shell.sessions)
         try await Self.refuseEveryRead(desk)
         let reads = { desk.requests.withLock { $0 }.filter { $0 == "GET /v1/me" }.count }
@@ -231,7 +231,7 @@ import Testing
     /// the clock not moved.
     @Test func theNetworkBackReconnectsAtOnce() async throws {
         let (shell, desk, clock) = try Self.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         let store = try #require(shell.sessions)
         let me = try #require(await desk.asked.next())
         me.answer(try Wire.answer("me", seq: 0))
@@ -612,7 +612,7 @@ import Testing
     /// The recorded passkey sign-in, which keeps the session `sess_golden14` for uday, and who it is.
     static let signingIn = ["passkey-login-start", "passkey-login-finish", "whoami"]
     /// The session held before a test signs in again.
-    static let held = PasskeySession(sessionToken: "tok-uday", fde: "uday", expiresAt: Date(timeIntervalSinceNow: AccountPaneTests.month))
+    static let held = PasskeySession(sessionToken: "tok-uday", fde: "uday", expiresAt: Date(timeIntervalSinceNow: AccountModelTests.month))
 
     /// Waits, as `store` tells each change, until `condition` holds.
     static func until(_ store: SessionStore, _ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
@@ -629,11 +629,11 @@ import Testing
         }
     }
 
-    /// The shell, signed in by a test with ``AccountPaneTests/someone``: the channels' calls reach the desk returned, the inbox's
+    /// The shell, signed in by a test with ``AccountModelTests/someone``: the channels' calls reach the desk returned, the inbox's
     /// too where `inbox`, every other call `others`, or is refused without; its store waits on the clock returned; its terminals
     /// stand on `host`, else on a host no one serves.
     static func shell(
-        others: Desk? = nil, inbox: Bool = false, vault: any TokenVault = OneSession(fde: "uday", lasts: AccountPaneTests.month), defaults: UserDefaults? = nil,
+        others: Desk? = nil, inbox: Bool = false, vault: any TokenVault = OneSession(fde: "uday", lasts: AccountModelTests.month), defaults: UserDefaults? = nil,
         host: LocalHost? = nil
     ) throws -> (ShellApp, StreamDesk, HeldClock) {
         let desk = StreamDesk()

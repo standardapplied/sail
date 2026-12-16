@@ -332,7 +332,7 @@ import Testing
     /// the note typed stay.
     @Test func quittingUnderTheSaveSheetKeepsItsNote() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, _, pane, session) = try await Self.sessionOverAnUnsavedFile(view: shell.channels)
         var replies: [Bool] = []

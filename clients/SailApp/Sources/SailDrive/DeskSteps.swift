@@ -285,7 +285,7 @@ extension Driver {
         let now = shell.window.frame.size
         let wanted = [size[0], min(size[1], Double(shell.window.screen?.visibleFrame.height ?? 0))]
         let reached = abs(Double(now.width) - wanted[0]) < 0.5 && abs(Double(now.height) - wanted[1]) < 0.5
-        let parts: [(String, NSView)] = [("the welcome", shell.welcome), ("Account", shell.account), ("Channels", shell.channels)]
+        let parts: [(String, NSView)] = [("the welcome", shell.welcome), ("Account", shell.accountPane), ("Channels", shell.channels)]
         let least = parts.map { "\($0.0) \($0.1.fittingSize.width) × \($0.1.fittingSize.height)" }.joined(separator: ", ")
         let short = wanted == size ? "" : "; the screen leaves \(wanted[1]) of the \(size[1]) high, so the window takes all it leaves"
         let screen = shell.window.screen.map { "the screen \($0.frame), leaving \($0.visibleFrame)" } ?? "the window has no screen"

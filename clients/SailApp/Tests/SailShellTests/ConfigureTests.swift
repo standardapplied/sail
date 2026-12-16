@@ -224,7 +224,7 @@ import Testing
     /// place of the window, which Back returns from; each page is a place the jump field offers; an Environment chosen opens in its
     /// channel; signed out, no page of it can be gone back to.
     @Test func configureIsAPlaceOfTheWindow() async throws {
-        let (shell, _) = try await CompanyTests.reading(as: AccountPaneTests.someone, server: "Harbor Works")
+        let (shell, _) = try await CompanyTests.reading(as: AccountModelTests.someone, server: "Harbor Works")
         let reads = StreamDesk(), pages = shell.channels.configurePages
         pages.reach = { SailClient(transport: reads, token: "test") }
         shell.showWork()
@@ -258,7 +258,7 @@ import Testing
     /// Entering any destination gives what it shows the keys, by the one mechanism: Home's, Terminals' with no terminal, and
     /// Configure's lists theirs, again each time; the Inbox's and Tasks' as before.
     @Test func enteringADestinationGivesItsListTheKeys() async throws {
-        let shell = try await CompanyTests.read(as: AccountPaneTests.someone, server: nil)
+        let shell = try await CompanyTests.read(as: AccountModelTests.someone, server: nil)
         let channels = shell.channels
         shell.showWork()
         shell.choose(destination: .home)

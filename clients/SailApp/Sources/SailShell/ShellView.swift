@@ -86,6 +86,28 @@ package enum ShellIDs {
     /// Tasks' board, its line saying a later read failed, and its Show more.
     package static let tasks = "tasks.board", tasksNote = "tasks.note", tasksMore = "tasks.more"
     package static let newThread = "panel.newThread", nameCompany = "panel.nameCompany"
+    /// The Account page, its Sign out, its control plane's row, Sign in again, the banner under it and its Try again, and Theme.
+    package static let accountPage = "account.page", accountSignOut = "account.signOut", accountPlane = "account.plane"
+    package static let accountSignInAgain = "account.signInAgain", accountBanner = "account.banner", accountTryAgain = "account.tryAgain"
+    package static let accountTheme = "account.theme"
+
+    /// A row of the Account's Passkeys or Keys, by its id (a key's harness and name a dot apart), its Add key or Replace, and its
+    /// Remove.
+    package static func accountRow(_ id: String) -> String {
+        "account.row." + accountPart(id)
+    }
+
+    package static func accountStore(_ id: String) -> String {
+        "account.store." + accountPart(id)
+    }
+
+    package static func accountRemove(_ id: String) -> String {
+        "account.remove." + accountPart(id)
+    }
+
+    private static func accountPart(_ id: String) -> String {
+        id.replacingOccurrences(of: "\u{1F}", with: ".")
+    }
 
     package static func destination(_ destination: Destination) -> String {
         "rail.\(destination.rawValue)"

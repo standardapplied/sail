@@ -19,7 +19,7 @@ import Testing
     /// answered: Secret (restricted) and Plan.
     static func shell() async throws -> (ShellApp, ChannelsViewTests.Bench) {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let bench = try ChannelsViewTests.Bench(view: shell.channels)
         try await bench.launch()
@@ -83,7 +83,7 @@ import Testing
     /// goes on, and the place it lands on is visited.
     @Test func goingElsewhereAsksAboutAnUnsavedFileAsAClickDoes() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, _, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         shell.settle()
@@ -107,7 +107,7 @@ import Testing
     /// by a click's path, is pushed as any visit is.
     @Test func backKeptByTheQuestionIsGoneToNoLonger() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, _, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         shell.settle()
@@ -130,7 +130,7 @@ import Testing
     /// the window is back where Back went, nothing pushed. Back and Forward are off meanwhile.
     @Test func aSecondBackDuringASaveLeavesTheFirstGoing() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, door, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         shell.settle()
@@ -152,7 +152,7 @@ import Testing
     /// the board again, where the window was.
     @Test func theThreadShownToAskIsNoVisit() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, _, _, files, _) = try await ThreadFilesTests.unsaved(view: shell.channels)
         let board = WindowPlace.channel(ThreadPaneTests.agents, part: .board, thread: nil)
@@ -171,7 +171,7 @@ import Testing
     /// Quitting from the Account with the thread's file unsaved shows it in its thread to ask, and Cancel shows the Account again.
     @Test func quittingShowsTheThreadsFileThenTheSectionAgain() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, _, _, files, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         shell.answerTerminate = { _ in }
@@ -272,7 +272,7 @@ import Testing
     /// Quitting from the Dock with the window closed and a thread's file unsaved brings the window forward to ask, on screen.
     @Test func quittingWithTheWindowClosedBringsItForwardToAsk() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, _, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         var brought = 0

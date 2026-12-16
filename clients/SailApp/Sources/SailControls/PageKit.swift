@@ -38,20 +38,22 @@ public extension PageHead where Trail == EmptyView {
 }
 
 /// A page: its head, a hairline, and its sections, `Look.Space.xxl` apart in a column at most ``PageMeasure/widest`` wide, centred,
-/// scrolling where they are taller than the room, on the main surface's ground.
-public struct PageFrame<Content: View>: View {
+/// scrolling where they are taller than the room, on the main surface's ground; the head's controls at its end where it has them.
+public struct PageFrame<Trail: View, Content: View>: View {
     let title: String
+    let trail: Trail
     let content: Content
     @Environment(\.look) private var look
 
-    public init(_ title: String, @ViewBuilder content: () -> Content) {
+    public init(_ title: String, @ViewBuilder trail: () -> Trail, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.trail = trail()
         self.content = content()
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHead(title)
+            PageHead(title) { trail }
             Scrolls {
                 VStack(alignment: .leading, spacing: Look.Space.xxl) { content }
                     .frame(maxWidth: PageMeasure.widest, alignment: .topLeading)
@@ -61,6 +63,12 @@ public struct PageFrame<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(look.surface))
+    }
+}
+
+public extension PageFrame where Trail == EmptyView {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.init(title, trail: { EmptyView() }, content: content)
     }
 }
 
@@ -86,27 +94,36 @@ public struct Eyebrow: View {
     }
 }
 
-/// A section of a page: its eyebrow, then its rows in a list frame (a box's corner and a hairline, its rows cut to the corner inside
-/// the hairline), and a quiet note under it where it has one.
+/// A section of a page: its eyebrow and the count of its rows where it counts them, then its rows in a list frame (a box's corner
+/// and a hairline, its rows cut to the corner inside the hairline), dimmed while what drew them is out of date (its last read
+/// failed), and a quiet note under it where it has one.
 public struct PageSection<Content: View>: View {
     let title: String
+    let count: Int?
     let note: String?
+    let dimmed: Bool
     let content: Content
     @Environment(\.look) private var look
 
-    public init(_ title: String, note: String? = nil, @ViewBuilder content: () -> Content) {
+    public init(_ title: String, count: Int? = nil, note: String? = nil, dimmed: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.count = count
         self.note = note
+        self.dimmed = dimmed
         self.content = content()
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.s) {
-            Eyebrow(title)
+            HStack(spacing: Look.Space.s) {
+                Eyebrow(title)
+                if let count { Kit.Count(count) }
+            }
             VStack(spacing: 0) { content }
                 .clipShape(RoundedRectangle(cornerRadius: Look.Corner.box - Look.hairline))
                 .padding(Look.hairline)
                 .overlay(RoundedRectangle(cornerRadius: Look.Corner.box).strokeBorder(Color(look.separator), lineWidth: Look.hairline))
+                .opacity(dimmed ? Look.dim : 1)
             if let note {
                 Text(note)
                     .font(.interface(.small))
@@ -118,31 +135,46 @@ public struct PageSection<Content: View>: View {
     }
 }
 
-/// A row of a page's section, the main list's (``RowStyle/list``): what it names over its detail, and at its end what it offers.
-/// A form's row is one too, its value the title and its control at its end; ``PageRowFrame`` holds a row whose title is a control.
+/// A row of a page's section, the main list's (``RowStyle/list``): its icon where it has one, what it names over its detail, and at
+/// its end what it offers. A form's row is one too, its value the title and its control at its end; ``PageRowFrame`` holds a row
+/// whose title is a control. `address`: its title is an address, in the code face; `warns`: its detail is in the ink, a warning;
+/// `detailTip`: what its detail's tooltip says.
 public struct PageRow<Trailing: View>: View {
     let title: String
     let detail: String?
     let failed: String?
+    let glyph: KitIcon?
+    let address: Bool
+    let warns: Bool
+    let detailTip: String?
     let trailing: Trailing
     @Environment(\.look) private var look
+    @Environment(\.mono) private var mono
 
-    public init(_ title: String, detail: String? = nil, failed: String? = nil, @ViewBuilder trailing: () -> Trailing) {
+    public init(
+        _ title: String, detail: String? = nil, failed: String? = nil, glyph: KitIcon? = nil, address: Bool = false, warns: Bool = false, detailTip: String? = nil,
+        @ViewBuilder trailing: () -> Trailing
+    ) {
         self.title = title
         self.detail = detail
         self.failed = failed
+        self.glyph = glyph
+        self.address = address
+        self.warns = warns
+        self.detailTip = detailTip
         self.trailing = trailing()
     }
 
     public var body: some View {
-        PageRowFrame(failed: failed) {
+        PageRowFrame(failed: failed, glyph: glyph) {
             Text(title)
-                .font(.interface(.label))
+                .font(address ? mono.code : .interface(.label))
                 .foregroundStyle(Color(look.text))
             if let detail {
                 Text(detail)
                     .font(.interface(.small))
-                    .foregroundStyle(Color(look.textSecondary))
+                    .foregroundStyle(Color(warns ? look.text : look.textSecondary))
+                    .tip(detailTip)
             }
         } trailing: {
             trailing
@@ -151,21 +183,23 @@ public struct PageRow<Trailing: View>: View {
 }
 
 public extension PageRow where Trailing == EmptyView {
-    init(_ title: String, detail: String? = nil, failed: String? = nil) {
-        self.init(title, detail: detail, failed: failed) { EmptyView() }
+    init(_ title: String, detail: String? = nil, failed: String? = nil, glyph: KitIcon? = nil) {
+        self.init(title, detail: detail, failed: failed, glyph: glyph) { EmptyView() }
     }
 }
 
-/// A row's frame: its words, cut at their end on one line each, and what it offers at its end, the list row's sides and least
-/// height; under them, in the error's ink, why the last thing asked of it was refused.
+/// A row's frame: its icon where it has one, its words, cut at their end on one line each, and what it offers at its end, the list
+/// row's sides and least height; under its words, in the error's ink, why the last thing asked of it was refused.
 public struct PageRowFrame<Words: View, Trailing: View>: View {
     let failed: String?
+    let glyph: KitIcon?
     let words: Words
     let trailing: Trailing
     @Environment(\.look) private var look
 
-    public init(failed: String? = nil, @ViewBuilder words: () -> Words, @ViewBuilder trailing: () -> Trailing) {
+    public init(failed: String? = nil, glyph: KitIcon? = nil, @ViewBuilder words: () -> Words, @ViewBuilder trailing: () -> Trailing) {
         self.failed = failed
+        self.glyph = glyph
         self.words = words()
         self.trailing = trailing()
     }
@@ -173,6 +207,9 @@ public struct PageRowFrame<Words: View, Trailing: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Look.Space.m) {
+                if let glyph {
+                    Kit.Icon(glyph, side: ListRowMeasure.glyph, even: true).foregroundStyle(Color(look.textSecondary))
+                }
                 VStack(alignment: .leading, spacing: 0) { words }
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -185,6 +222,7 @@ public struct PageRowFrame<Words: View, Trailing: View>: View {
                     .font(.interface(.small))
                     .foregroundStyle(Color(look.error))
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, glyph == nil ? 0 : ListRowMeasure.glyph + Look.Space.m)
                     .padding(.bottom, Look.Space.m)
             }
         }
@@ -192,6 +230,33 @@ public struct PageRowFrame<Words: View, Trailing: View>: View {
         .padding(.trailing, RowStyle.list.trailing)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// Who a page is of: their disc (the kit's Avatar), their name, and a quiet line under it where it has one.
+public struct PagePerson: View {
+    let name: String
+    let detail: String
+    @Environment(\.look) private var look
+
+    public init(_ name: String, detail: String = "") {
+        self.name = name
+        self.detail = detail
+    }
+
+    public var body: some View {
+        HStack(spacing: Look.Space.m) {
+            Kit.Avatar(name)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name).font(.interface(.labelStrong)).foregroundStyle(Color(look.text))
+                if !detail.isEmpty {
+                    Text(detail).font(.interface(.small)).foregroundStyle(Color(look.textTertiary))
+                }
+            }
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -38,7 +38,7 @@ extension ShellApp {
     func signInAgain() {
         guard flow.standing == nil else {
             show(.account)
-            return account.signInAgainNow(nil)
+            return account.signInAgainNow()
         }
         if welcoming { welcome.signInWithPasskey(nil) } else { signInOnceChecked = true }
     }

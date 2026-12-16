@@ -22,7 +22,7 @@ import Testing
         let door = try FakeRunnerDoor(thisMac: true)
         let (shell, _, _) = try ChannelsViewTests.shell(host: TerminalsPlaceTests.host(at: door))
         shell.shown = { _ in true }
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let bench = try ChannelsViewTests.Bench(view: shell.channels)
         try await bench.launch()
@@ -140,7 +140,7 @@ import Testing
         #expect(Self.validated(shell, .terminals) == (true, .off, nil) && Self.closes(shell) == "Close Window")
         let noChannel = try ChannelsViewTests.shell().0
         noChannel.shown = { _ in true }
-        noChannel.flow.show(AccountPaneTests.someone)
+        noChannel.flow.show(AccountModelTests.someone)
         #expect(Self.validated(noChannel, .configure) == (false, .off, nil))
     }
 
@@ -183,7 +183,7 @@ import Testing
     /// keep it.
     @Test func theChannelShownIsKeptAsTheLastOneOpen() async throws {
         let (shell, _, _) = try await Self.shell()
-        let key = ShellApp.lastChannelKey(plane: AccountPaneTests.someone.controlPlane.named, handle: "uday")
+        let key = ShellApp.lastChannelKey(plane: AccountModelTests.someone.controlPlane.named, handle: "uday")
         #expect(key == "sail.lastChannel 127.0.0.1:7979 uday" && shell.defaults.string(forKey: key) == Wire.channel)
         shell.show(.inbox)
         shell.settle()
@@ -271,10 +271,10 @@ import Testing
     @Test(arguments: [false, true])
     func aSignInLandsOnTheLastChannelOnceRead(moved: Bool) async throws {
         let defaults = Support.defaults()
-        defaults.set(Wire.channel, forKey: ShellApp.lastChannelKey(plane: AccountPaneTests.someone.controlPlane.named, handle: "uday"))
+        defaults.set(Wire.channel, forKey: ShellApp.lastChannelKey(plane: AccountModelTests.someone.controlPlane.named, handle: "uday"))
         let (shell, desk, _) = try ChannelsViewTests.shell(defaults: defaults)
         shell.shown = { _ in true }
-        shell.flow.show(AccountPaneTests.someone, byAPerson: true)
+        shell.flow.show(AccountModelTests.someone, byAPerson: true)
         #expect(shell.landing && shell.channels.inboxChosen)
         if moved { shell.showTerminals(nil) }
         let other: [String: Any] = ["id": "00000000-0000-7000-8000-000000000099", "name": "design", "agents_paused": false, "unread": false]
@@ -292,7 +292,7 @@ import Testing
         shell.shown = { _ in true }
         shell.land()
         try #require(shell.welcoming && shell.channels.welcomes && !shell.channels.isHiddenOrHasHiddenAncestor)
-        shell.flow.show(AccountPaneTests.someone, byAPerson: true)
+        shell.flow.show(AccountModelTests.someone, byAPerson: true)
         #expect(shell.channels.inboxChosen && shell.channels.place == .inbox(nil))
         let answering = Task { @MainActor in
             while let asked = await desk.asked.next() {

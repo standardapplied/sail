@@ -107,7 +107,7 @@ import Testing
     /// channels: off screen its time does not tick.
     @Test func theShellTellsTheBuildCardTheWindow() async throws {
         let desk = try Desk(["whoami"])
-        let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: OneSession(fde: "uday", lasts: AccountPaneTests.month))
+        let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: OneSession(fde: "uday", lasts: AccountModelTests.month))
         var brought = 0, shows = false
         shell.bringForward = { _ in brought += 1 }
         shell.shown = { _ in shows }

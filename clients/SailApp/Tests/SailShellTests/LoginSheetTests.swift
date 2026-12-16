@@ -4,6 +4,7 @@ import SailControls
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
+import SwiftUI
 import Testing
 
 /// Store a Key (`login-store-mockup.html`): the sheet over the Account, from the server's recorded answers. Every stage laid out
@@ -216,27 +217,25 @@ import Testing
     /// What the person signed in already holds, as the Account reads it on its first showing.
     static let read = ["whoami", "passkeys", "agents", "preferences"]
 
-    /// uday signed in, the Account shown in a key window over a control plane answering as recorded, the person's logins as
-    /// `logins` and a store answered as `stored`; row `row`'s `action` run, once the sheet is up.
+    /// uday signed in, the Account's page and its sheets over a key window, the control plane answering as recorded, the
+    /// person's logins as `logins` and a store answered as `stored`; row `row`'s `action` run, once the sheet is up.
     static func asked(
         logins: String = "logins", stored: [Exchange] = [], look: Look = .light, row: String = "Claude Code", action: String = "Add key", over transport: (RecordedServer) -> any Transport = { $0 }
-    ) async throws -> (pane: AccountPane, window: KeyWindow, server: RecordedServer, sheet: LoginSheet) {
+    ) async throws -> (pane: AccountShown, window: KeyWindow, server: RecordedServer, sheet: LoginSheet) {
         let server = RecordedServer(try (Self.read + [logins]).map { try Exchange($0) } + stored)
-        let pane = try AccountPaneTests.pane(remembering: "uday", transport(server), lasts: AccountPaneTests.month)
-        pane.pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
-        pane.look = look
+        let model = AccountModelTests.model(remembering: "uday", transport(server), lasts: AccountModelTests.month)
         let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = pane
-        pane.layoutSubtreeIfNeeded()
-        await pane.flow.refresh()
-        await pane.loading?.value
-        pane.layoutSubtreeIfNeeded()
-        let item = try #require(pane.keyList.entries.lazy.compactMap { entry -> SailList.Item? in
-            guard case let .item(item) = entry, item.name == row, item.actions.contains(where: { $0.title == action }) else { return nil }
-            return item
-        }.first, "no \(row) row offers \(action): \(pane.text)")
-        try #require(item.actions.first { $0.title == action }).run()
-        try #require(await Support.until { window.attachedSheet is LoginSheet }, "\(action) opened no sheet: \(pane.text)")
+        let shell = ShellModel(defaults: Support.defaults())
+        shell.look = look
+        window.contentView = NSHostingView(rootView: AccountSurface(shell: shell, account: model, mono: MonoFaces(try LabelFont(directory: LookTests.fonts))))
+        let sheets = AccountSheets(model: model, look: look, titleFont: try TitleFont(directory: LookTests.fonts), labels: try LabelFont(directory: LookTests.fonts)) { [weak window] in window }
+        sheets.pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
+        let pane = AccountShown(model: model, sheets: sheets)
+        await model.flow.refresh()
+        await model.loading?.value
+        let found = try #require(model.keyList.first { $0.title == row && AccountModelTests.offers($0).contains(action) }, "no \(row) row offers \(action): \(model.text)")
+        if action == AccountWords.remove { model.remove(found.id) } else { model.store(found.id) }
+        try #require(await Support.until { window.attachedSheet is LoginSheet }, "\(action) opened no sheet: \(model.text)")
         let sheet = try #require(window.attachedSheet as? LoginSheet)
         try #require(pane.loginSheet === sheet)
         return (pane, window, server, sheet)
@@ -254,7 +253,7 @@ import Testing
     }
 
     /// Whether `pane` says `line` as one line of its own.
-    static func says(_ line: String, in pane: AccountPane) -> Bool {
+    static func says(_ line: String, in pane: AccountShown) -> Bool {
         pane.text.split(separator: "\n").contains(Substring(line))
     }
 
@@ -268,7 +267,7 @@ import Testing
         #expect(sheet.name == nil && !sheet.store.isEnabled)
         Self.paste(into: sheet)
         let underSheet = CalmTests.Count(marks(in: window))
-        #expect(underSheet.accent + underSheet.offPrimary == 1 && underSheet.neutral == AccountPane.disc * AccountPane.disc, "the window with the sheet up draws \(underSheet): one primary on screen, the sheet's Store, and the Account's header disc its one grey")
+        #expect(underSheet.accent + underSheet.offPrimary == 1, "the window with the sheet up draws \(underSheet): one primary on screen, the sheet's Store")
         #expect(sheet.store.isEnabled)
         let listed = await server.requests.filter { $0.route == "GET /v1/logins" }.count
         Support.press(sheet.store)
@@ -452,7 +451,7 @@ extension LoginSheetTests {
         defer { window.orderOut(nil) }
         pane.look = .dark
         #expect(sheet.look == .dark)
-        let kept = Support.keptLightAnywhere(pane)
+        let kept = Support.keptLightAnywhere(try #require(window.contentView))
         #expect(kept.isEmpty, "kept the light look: \(kept)")
         sheet.withdraw()
     }
@@ -491,6 +490,85 @@ extension LoginSheetTests {
         try #require(await Support.until { Self.says("Stored “default”. Clipboard cleared.", in: pane) }, "the Account says \(pane.text)")
         await pane.acting?.value
         #expect(pane.pasteboard.string(forType: .string) == nil, "the clipboard said cleared still holds the key")
+    }
+}
+
+/// The Account's model and its sheets, as a test of the sheets reads them.
+@MainActor final class AccountShown {
+    let model: AccountModel
+    let sheets: AccountSheets
+
+    init(model: AccountModel, sheets: AccountSheets) {
+        self.model = model
+        self.sheets = sheets
+    }
+
+    var text: String {
+        model.text
+    }
+
+    var flow: AccountFlow {
+        model.flow
+    }
+
+    var acting: Task<Void, Never>? {
+        model.acting
+    }
+
+    var loading: Task<Void, Never>? {
+        model.loading
+    }
+
+    var loginSheet: LoginSheet? {
+        sheets.loginSheet
+    }
+
+    var pasteboard: NSPasteboard {
+        sheets.pasteboard
+    }
+
+    var look: Look {
+        get { sheets.look }
+        set { sheets.look = newValue }
+    }
+}
+
+/// The Account's sheets over a window: Remove asks in the library's sheet, Remove its destructive primary and Cancel the default;
+/// a question or the Store a Key sheet up takes the window's new look.
+@MainActor @Suite(.timeLimit(.minutes(1))) struct AccountSheetsTests {
+    init() {
+        ExitWatch.install()
+    }
+
+    @Test func removingAPasskeyAsksWithCancelTheDefault() async throws {
+        let (pane, window, _, _) = try await LoginSheetTests.asked()
+        defer { window.orderOut(nil) }
+        try #require(pane.loginSheet).withdraw()
+        let phone = try AccountModelTests.row("Sail for iPhone", in: pane.model.passkeyList)
+        #expect(pane.model.remove(phone.id))
+        let sheet = try #require(pane.sheets.question)
+        #expect(sheet.title.stringValue == "Remove the passkey “Sail for iPhone”?" && sheet.body.stringValue.hasPrefix("It stops signing you in"))
+        #expect(sheet.cancel.isDefault && !sheet.confirm.isDefault && sheet.confirm.kind == .destructivePrimary && sheet.confirm.title == "Remove")
+        #expect(window.attachedSheet === sheet.window)
+        sheet.withdraw()
+        await pane.acting?.value
+        #expect(pane.sheets.question == nil && pane.model.asked == nil)
+    }
+
+    @Test func aSheetUpTakesTheNewLook() async throws {
+        let (pane, window, _, sheet) = try await LoginSheetTests.asked()
+        defer { window.orderOut(nil) }
+        pane.look = .dark
+        #expect(sheet.look == .dark, "the Store a Key sheet kept the light look")
+        sheet.withdraw()
+        #expect(pane.loginSheet == nil && pane.model.storing == nil)
+        let phone = try AccountModelTests.row("Sail for iPhone", in: pane.model.passkeyList)
+        pane.model.remove(phone.id)
+        let question = try #require(pane.sheets.question)
+        pane.look = .light
+        #expect(question.look == .light, "the question kept the dark look")
+        question.withdraw()
+        await pane.acting?.value
     }
 }
 

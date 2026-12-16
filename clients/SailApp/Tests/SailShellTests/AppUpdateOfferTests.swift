@@ -55,7 +55,7 @@ import Testing
     static func launched(at version: String, missing: Bool = false, waits: HeldWaits = HeldWaits()) async throws -> (ShellApp, AppUpdate, Desk) {
         let desk = try Desk([])
         await desk.answer(try Self.whoami(version))
-        let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: OneSession(fde: "uday", lasts: AccountPaneTests.month))
+        let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: OneSession(fde: "uday", lasts: AccountModelTests.month))
         let (installed, seams) = try Self.release(missing: missing)
         let updates = AppUpdate(own: "0.80.0", installed: installed, seams: seams)
         shell.updateWait = { await waits.sleep($0) }
@@ -116,7 +116,7 @@ import Testing
     /// the quit, and × closes it.
     @Test func aReleaseStagedIsSaidOverThePlaceFloatsAndStaysUntilClosed() async throws {
         let shell = try Support.shell(.light), waits = HeldWaits()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.news.clock = .waiting { await waits.sleep($0) }
         var restarts = 0
         shell.terminateAgain = { restarts += 1 }
@@ -189,7 +189,7 @@ import Testing
     /// restart, so a later quit does not open it again; Discard quits, opening it again.
     @Test(arguments: [false, true]) func aRestartCancelledAtTheQuitQuestionIsForgotten(_ discard: Bool) async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, _, _, _, pane) = try await ThreadFilesTests.unsaved(view: shell.channels)
         var replies: [Bool] = [], again = 0

@@ -505,7 +505,7 @@ import Testing
     /// placed, and the Files' drops are ended (which removes every temporary file: `DropsTests`).
     @Test func quittingMidDownloadStopsItAndPlacesNothing() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, door, _, files) = try await ThreadFilesTests.opened(view: shell.channels)
         let stage = try #require(files.stage), panel = try #require(stage.panel)

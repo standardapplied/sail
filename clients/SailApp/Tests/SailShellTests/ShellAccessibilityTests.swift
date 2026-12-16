@@ -24,7 +24,7 @@ import Testing
         let band = [ShellIDs.sidebar, ShellIDs.back, ShellIDs.forward, ShellIDs.search]
         let rail = [ShellIDs.company] + Destination.allCases.map(ShellIDs.destination) + [ShellIDs.account]
         #expect(Self.found(shell, rail + band) == [ShellIDs.destination(.terminals), ShellIDs.account] + band)
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.show(.home)
         #expect(Self.found(shell, rail + [ShellIDs.newThread, ShellIDs.channelsHead, ShellIDs.sidePanelDivider]) == rail + [ShellIDs.newThread, ShellIDs.channelsHead, ShellIDs.sidePanelDivider])
     }
@@ -33,7 +33,7 @@ import Testing
     /// line of its own under them, for an admin of a company with no name alone, which a press of it opens Configure's Company on.
     @Test(arguments: [(true, nil), (false, nil), (true, "Harbor Works")] as [(Bool, String?)])
     func nameThisCompanyIsALineUnderTheTitleForAnAdminOfAnUnnamedCompany(admin: Bool, name: String?) async throws {
-        let shell = try await CompanyTests.read(as: admin ? CompanyTests.admin : AccountPaneTests.someone, server: name)
+        let shell = try await CompanyTests.read(as: admin ? CompanyTests.admin : AccountModelTests.someone, server: name)
         shell.showWork()
         shell.show(.home)
         let offered = admin && name == nil
@@ -52,7 +52,7 @@ import Testing
     /// The rail's Inbox pressed as VoiceOver presses it shows the Inbox.
     @Test func aPressIsAClick() throws {
         let shell = try Support.shell(.light)
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.show(.home)
         NSApp.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
         defer { NSApp.accessibilitySetValue(false, forAttribute: ShellIDs.assistive) }

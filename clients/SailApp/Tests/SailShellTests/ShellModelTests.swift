@@ -148,7 +148,7 @@ import Testing
             }
         }
         defer { answering.cancel() }
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         let stream = try #require(await desk.opened.next())
         stream.write(Wire.hello(), Wire.live(cursor: 0))
         try #require(await Support.until(10) { shell.sessions?.me != nil })
@@ -183,7 +183,7 @@ import Testing
         weak var released: ShellApp?
         try autoreleasepool {
             let shell = try Support.shell(.light)
-            shell.flow.show(AccountPaneTests.someone)
+            shell.flow.show(AccountModelTests.someone)
             shell.showWork()
             shell.window.displayIfNeeded()
             released = shell

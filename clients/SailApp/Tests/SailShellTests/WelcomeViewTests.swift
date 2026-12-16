@@ -152,7 +152,7 @@ final class Reached: Sendable {
         let defaults = Self.reached()
         let (welcome, window) = try Self.shown(transport, defaults: defaults)
         defer { window.orderOut(nil) }
-        welcome.ticketField.field.stringValue = AccountPaneTests.ticket
+        welcome.ticketField.field.stringValue = AccountModelTests.ticket
 
         welcome.createPasskey(nil)
 
@@ -172,7 +172,7 @@ final class Reached: Sendable {
     @Test func aRefusedTicketLeavesTheFieldEmptyWithItsPlaceholder() async throws {
         let (welcome, window) = try Self.shown(RecordedServer([try Exchange("refusal-forbidden")]), defaults: Self.reached())
         defer { window.orderOut(nil) }
-        welcome.ticketField.field.stringValue = AccountPaneTests.ticket
+        welcome.ticketField.field.stringValue = AccountModelTests.ticket
         welcome.createPasskey(nil)
         await welcome.flow.underWay?.value
         #expect(welcome.ticketField.field.stringValue.isEmpty && welcome.ticketField.field.placeholderAttributedString?.string == "Paste the ticket")
@@ -345,7 +345,7 @@ final class Reached: Sendable {
     @Test func aCheckWhileSignedOutKeepsARefusal() async throws {
         let shell = try Self.shell(RecordedServer([try Exchange("refusal-forbidden")]), defaults: Self.reached())
         let welcome = shell.welcome
-        welcome.ticketField.field.stringValue = AccountPaneTests.ticket
+        welcome.ticketField.field.stringValue = AccountModelTests.ticket
         welcome.createPasskey(nil)
         await shell.flow.underWay?.value
         let refused = "This ticket is used, expired or not from 127.0.0.1:7979."
@@ -361,7 +361,7 @@ final class Reached: Sendable {
         let server = RecordedServer([try Exchange("passkey-register-start"), try Exchange("passkey-register-finish"), try Exchange("passkey-login-start")])
         let shell = try Self.shell(server, defaults: Self.reached(), passkey: Signs(failingSignIn: .cancelled))
         let welcome = shell.welcome
-        welcome.ticketField.field.stringValue = AccountPaneTests.ticket
+        welcome.ticketField.field.stringValue = AccountModelTests.ticket
         welcome.createPasskey(nil)
         await shell.flow.underWay?.value
         let cancelled = "Welcome back\n127.0.0.1:7979\nPasskey created for @uday. Sign in with it."
@@ -377,7 +377,7 @@ final class Reached: Sendable {
     @Test func aCancelledFirstTouchIDLeavesEnrollAsItWas() async throws {
         let (welcome, window) = try Self.shown(RecordedServer([try Exchange("passkey-register-start")]), defaults: Self.reached(), passkey: Signs(failing: .cancelled))
         defer { window.orderOut(nil) }
-        welcome.ticketField.field.stringValue = AccountPaneTests.ticket
+        welcome.ticketField.field.stringValue = AccountModelTests.ticket
         welcome.createPasskey(nil)
         await welcome.flow.underWay?.value
         let line = "Nothing changed. Paste the ticket again to create your passkey."
@@ -393,7 +393,7 @@ final class Reached: Sendable {
         let transport = Held(RecordedServer(exchanges), holding: "login/finish", then: try Exchange("refusal-authentication-failed"))
         let (welcome, window) = try Self.shown(transport, defaults: Self.reached())
         defer { window.orderOut(nil) }
-        welcome.ticketField.field.stringValue = AccountPaneTests.ticket
+        welcome.ticketField.field.stringValue = AccountModelTests.ticket
         welcome.createPasskey(nil)
         await transport.arrived(during: welcome.flow.underWay)
         transport.release()
@@ -559,7 +559,7 @@ final class Reached: Sendable {
     @Test func theAccountSignedOutIsTheWelcome() throws {
         let shell = try Support.shell(.light)
         shell.show(.account)
-        #expect(shell.section == .work && !shell.welcome.isHidden && shell.account.isHidden && shell.channels.welcomes)
+        #expect(shell.section == .work && !shell.welcome.isHidden && shell.accountPane.isHidden && shell.channels.welcomes)
     }
 
     /// A relaunch holding no session, after a sign-in, is Welcome back by name: a second shell over

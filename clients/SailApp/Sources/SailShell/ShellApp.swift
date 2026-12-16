@@ -27,7 +27,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     package let model: ShellModel
     /// Who is signed in, and every action that changes it.
     public let flow: AccountFlow
-    public let account: AccountPane
+    /// The Account page's state, and the page as the card's main surface hosts it.
+    package let account: AccountModel
+    package let accountPane: NSHostingView<AccountSurface>
+    /// The Account page's sheets over the window.
+    let accountSheets: AccountSheets
     /// The signed-out welcome, enroll and sign in, in the canvas while Terminals is not chosen.
     public let welcome: WelcomeView
     /// Where the app keeps what a person chose: the Appearance among it.
@@ -199,7 +203,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.look = look
         model.theme = Appearance.stored(in: defaults)
         flow = AccountFlow(account: Account(authenticator: passkeys { [weak window] in window }, vault: vault, on: .mac, connect: connect, longPoll: longPoll), memory: SignInMemory(defaults))
-        account = AccountPane(flow: flow, look: look, title: title, labels: labels)
+        account = AccountModel(flow: flow)
+        accountPane = NSHostingView(rootView: AccountSurface(shell: model, account: account, mono: MonoFaces(labels)))
+        accountPane.sizingOptions = []
+        accountSheets = AccountSheets(model: account, look: look, titleFont: title, labels: labels) { [weak window] in window }
         welcome = WelcomeView(flow: flow, look: look, title: title, mono: labels, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         terminals = TerminalsView(host: local, fonts: mono, look: look, mono: labels, titleFont: title, defaults: defaults, home: home)
         companies = CompanyServer()
@@ -209,7 +216,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.labels = labels
         news = ToastStack(look: look)
         self.defaults = defaults
-        panes = HostedPanes([channels, account, news])
+        panes = HostedPanes([channels, accountPane, news])
         super.init()
         compose()
         channels.pane.machine = ThreadMachine(
@@ -436,7 +443,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.look = look
         window.backgroundColor = NSColor(look.chrome)
         paintFieldEditor()
-        account.look = look
+        accountSheets.look = look
         welcome.look = look
         channels.look = look
         news.look = look
@@ -517,7 +524,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.toolbar = band.toolbar
         window.toolbarStyle = .unifiedCompact
         channels.welcome = welcome
-        account.isHidden = true
+        accountPane.isHidden = true
         channels.isHidden = true
         let content = NSHostingView(rootView: ShellView(
             shell: model, channels: channels.channelsPanel, terminals: channels.terminalsPanel, inbox: channels.inboxPanel, configure: channels.configure, actions: actions,
@@ -540,7 +547,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         flow.onStanding = { [weak self] signedIn, byAPerson in self?.standing(signedIn, byAPerson: byAPerson) }
         flow.onChecked = { [weak self] answer, endedOn in self?.checked(answer, endedOn: endedOn) }
         flow.onChange = { [weak self] in
-            self?.account.show()
+            self?.account.update()
             self?.updateMenu()
         }
         channels.onSignInAgain = { [weak self] in self?.signInAgain() }
@@ -553,6 +560,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         jumpField.resting = { [weak self] in self?.restingResponder }
         jumpField.onGo = { [weak self] target in self?.jump(to: target) }
         jumpField.shows = { [weak self] target in self?.shows(target) == true }
+        account.onTheme = { [weak self] appearance in self?.choose(appearance) }
         account.beforeSignOut = { [weak self] signOut in
             guard let self else { return signOut() }
             guard !asking else { return }

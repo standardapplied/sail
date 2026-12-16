@@ -59,7 +59,7 @@ final class WakingVault: TokenVault, Sendable {
 
     /// A shell at `desk` signed in as uday: the launch's check answered.
     static func signedIn(_ desk: Desk) async throws -> ShellApp {
-        let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: OneSession(fde: "uday", lasts: AccountPaneTests.month))
+        let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: OneSession(fde: "uday", lasts: AccountModelTests.month))
         await shell.checking?.value
         try #require(shell.flow.standing != nil, "the launch's check found no one")
         return shell
@@ -164,7 +164,7 @@ final class WakingVault: TokenVault, Sendable {
     @Test func signInWhileTheLaunchsCheckIsOutSignsInOnceItAnswers() async throws {
         let desk = try Desk(Self.signingIn)
         await desk.hold("GET /v1/whoami", answering: try Exchange("refusal-invalid-bearer-token"))
-        let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: OneSession(fde: "uday", lasts: AccountPaneTests.month))
+        let shell = try WelcomeViewTests.shell(desk, defaults: WelcomeViewTests.reached(), vault: OneSession(fde: "uday", lasts: AccountModelTests.month))
         await desk.arrived(during: shell.checking)
         try #require(shell.channels.pane.machine).onSignIn()
         #expect(shell.section == .work && shell.welcome.isHidden && shell.flow.underWay == nil)

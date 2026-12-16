@@ -143,7 +143,7 @@ struct StubbornVault: TokenVault {
         transport.release()
         await checking.checking?.value
         let signedIn = try Support.shell(.light)
-        signedIn.flow.show(AccountPaneTests.someone)
+        signedIn.flow.show(AccountModelTests.someone)
         let standing = try enabled(signedIn)
         #expect(standing == [true, true], "signed in")
     }
@@ -152,8 +152,8 @@ struct StubbornVault: TokenVault {
         let transport = Held(RecordedServer([]), holding: "login/start")
         let shell = try Self.launched(transport, vault: MemoryVaultOf())
         defer { shell.window.orderOut(nil) }
-        shell.flow.show(AccountPaneTests.someone)
-        shell.account.signInAgainNow(nil)
+        shell.flow.show(AccountModelTests.someone)
+        shell.account.signInAgainNow()
         await transport.arrived(during: shell.flow.underWay)
         try #require(shell.flow.isActing)
         let app = try #require(shell.menu().items.first?.submenu)
@@ -165,10 +165,10 @@ struct StubbornVault: TokenVault {
     @Test func aRefusedSignOutWhereSomeoneStandsShowsTheAccountPaneSayingWhy() async throws {
         let shell = try Self.launched(Held(RecordedServer([]), holding: "never"), vault: StubbornVault())
         defer { shell.window.orderOut(nil) }
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         shell.signOut(nil)
-        #expect(shell.section == .account && shell.flow.standing != nil && !shell.account.outSaid.isHidden && shell.told == nil, "the window shows \(shell.section)")
+        #expect(shell.section == .account && shell.flow.standing != nil && !shell.account.signOutLines.isEmpty && shell.told == nil, "the window shows \(shell.section)")
         shell.showWork()
         shell.changeServer(nil)
         #expect(shell.section == .account && shell.flow.standing != nil && shell.welcome.isHidden)

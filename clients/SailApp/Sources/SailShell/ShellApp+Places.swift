@@ -27,7 +27,8 @@ extension ShellApp {
         model.section = section
         channels.signedOut = welcoming
         channels.isHidden = section != .work
-        account.isHidden = section != .account
+        accountPane.isHidden = section != .account
+        account.shows(section == .account)
         sayNews(atOnce: true)
         if channels.welcomes {
             welcome.claimKeys()

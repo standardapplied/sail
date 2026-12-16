@@ -295,7 +295,7 @@ import Testing
     /// Sign Out asks about the open thread's unsaved file as well, as quitting does: Cancel keeps it and signs nothing out.
     @Test func signingOutAsksAboutTheThreadsUnsavedFile() async throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         let (bench, _, _, _, pane) = try await Files.unsaved(view: shell.channels)
         shell.signOut(nil)

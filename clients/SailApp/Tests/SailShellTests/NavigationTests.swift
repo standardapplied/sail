@@ -18,7 +18,7 @@ import Testing
     /// attached: their sessions, in the order they are listed.
     static func terminals(_ count: Int, at door: FakeRunnerDoor) async throws -> (ShellApp, [String]) {
         let (shell, _, _) = try ChannelsViewTests.shell(host: TerminalsAtADoor.host(at: door))
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         let terminals = shell.terminals
         terminals.restore()
         try #require(await Support.until(10) { terminals.listing == .listed }, "the host was never listed: \(terminals.listing)")
@@ -92,7 +92,7 @@ import Testing
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
         let (shell, _, _) = try ChannelsViewTests.shell(host: TerminalsAtADoor.host(at: door))
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.terminals.restore()
         try #require(await Support.until(10) { shell.terminals.listing == .listed })
         shell.show(.account)
@@ -112,13 +112,13 @@ import Testing
     /// A check that finds the same person again keeps the places; signing out forgets them.
     @Test func theHistoryIsThePersonsAcrossChecks() throws {
         let shell = try Support.shell(.light)
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.show(.account)
         shell.settle()
         shell.showTerminals(nil)
         shell.settle()
         let kept = shell.history.entries
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.settle()
         #expect(Array(shell.history.entries.prefix(kept.count)) == kept, "a check of the same person forgot \(kept)")
         shell.flow.show(nil)
@@ -155,7 +155,7 @@ import Testing
     @Test(arguments: ["terminals", "account", "inbox", "board", "sidebar", "previous", "next", "signOut", "signOutInTerminals"])
     func theWindowMovingOnShutsTheJumpField(_ move: String) throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         if ["inbox", "signOutInTerminals"].contains(move) { shell.showTerminals(nil) } else { shell.showWork() }
         shell.window.displayIfNeeded()
         shell.jump(nil)
@@ -185,7 +185,7 @@ import Testing
     /// and Go comes before Window.
     @Test func theGoMenuHoldsItsKeys() throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.shown = { _ in true }
         let menu = shell.menu()
         let go = try #require(menu.items.first { $0.title == ShellWords.go }?.submenu)
@@ -209,7 +209,7 @@ import Testing
     /// lays its own; in the account it is off with why, and so while a sheet asks.
     @Test func theSidebarToggleHidesTheSidePanelAndSaysWhatItWillDo() throws {
         let (shell, _, _) = try ChannelsViewTests.shell()
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.showWork()
         shell.settle()
         let model = shell.model

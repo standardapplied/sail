@@ -28,7 +28,7 @@ import Testing
     /// say why they are off, or their names; the band's sidebar toggle, Back and Forward say theirs, and the search line its own.
     @Test func theShellsIconOnlyControlsSayWhatTheyAreOnTheAppsTooltip() throws {
         let shell = try Support.shell(.light)
-        shell.flow.show(AccountPaneTests.someone)
+        shell.flow.show(AccountModelTests.someone)
         shell.show(.home)
         let content = try #require(shell.window.contentView)
         content.layoutSubtreeIfNeeded()
