@@ -280,7 +280,7 @@ jobs:
   linux-quick:
     name: Linux quick guard
     needs: changes
-    if: needs.changes.outputs.clients == 'true' && !inputs.release
+    if: needs.changes.outputs.clients == 'true' && needs.changes.outputs.swift == 'true' && !inputs.release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -317,7 +317,7 @@ jobs:
   sailkit-linux:
     name: SailKit on Linux
     needs: [changes, linux-quick]
-    if: needs.changes.outputs.clients == 'true' && !inputs.release
+    if: needs.changes.outputs.clients == 'true' && needs.changes.outputs.swift == 'true' && !inputs.release
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -365,7 +365,7 @@ jobs:
     needs: [changes, host]
     # On `host`'s success, said outright: a job that only needs another is skipped when any job
     # behind that one was, and `host-build` is skipped whenever the cache holds the binary.
-    if: ${{ !cancelled() && needs.changes.outputs.run-mac == 'true' && !inputs.release && needs.host.result == 'success' }}
+    if: ${{ !cancelled() && needs.changes.outputs.run-mac == 'true' && needs.changes.outputs.swift == 'true' && !inputs.release && needs.host.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 20
     defaults:
@@ -453,6 +453,13 @@ jobs:
   # so a required check is not left waiting. An unknown base (a new branch, a forced push), an
   # empty change and a dispatch run the lanes.
   #
+  # On a push to main ci/changes narrows them by class (its header): a version bump alone runs none;
+  # a server change with no clients/ file runs the darwin sail and the drive but not the SailApp
+  # suites or SailKit's lanes (its swift output); a change of clients/ alone runs all of them; and
+  # anything under .github/ or ci/, the goldens, WIRE.md, a Package file or a path it does not name
+  # runs every lane. A lane the filter skipped reads as skipped, which `app` accepts only for the
+  # reason it names; a lane that was cancelled or failed is never accepted.
+  #
   # It also says whether the owner's VM already proved a pull request's head commit, as its proved
   # output: the clients lane runs the whole client proof in a throwaway VM on the owner's Mac and
   # posts it on the commit as the status clients/vm-proof, and a pull request that carries it skips
@@ -472,6 +479,7 @@ jobs:
     outputs:
       clients: ${{ steps.diff.outputs.clients }}
       mac: ${{ steps.diff.outputs.mac }}
+      swift: ${{ steps.diff.outputs.swift }}
       run-mac: ${{ steps.policy.outputs.run-mac }}
       full-drive: ${{ steps.policy.outputs.full-drive }}
       run-shipped: ${{ steps.policy.outputs.run-shipped }}
@@ -556,7 +564,7 @@ jobs:
   tests:
     name: SailApp suites (shard ${{ matrix.shard }} of 3)
     needs: changes
-    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' }}
+    if: ${{ !cancelled() && !inputs.release && needs.changes.outputs.run-mac == 'true' && needs.changes.outputs.swift == 'true' }}
     runs-on: macos-15
     timeout-minutes: 30
     # The shard count is in the name above and in the Test step: change all three together.
@@ -1255,6 +1263,7 @@ jobs:
           CLIENTS: ${{ needs.changes.outputs.clients }}
           MAC: ${{ needs.changes.outputs.mac }}
           RUN_MAC: ${{ needs.changes.outputs.run-mac }}
+          SWIFT: ${{ needs.changes.outputs.swift }}
           RUN_SHIPPED: ${{ needs.changes.outputs.run-shipped }}
           EVENT: ${{ github.event_name }}
           CHANGES: ${{ needs.changes.result }}
@@ -1283,6 +1292,10 @@ jobs:
           elif [[ $RUN_SHIPPED != true ]]; then
             wanted_shipped=skipped
             why_shipped="shipped app notarization runs on nightly and release, not every push to main"
+          fi
+          if [[ $RELEASE != true && $RUN_MAC == true && $SWIFT != true ]]; then
+            wanted_tests=skipped
+            why_tests="no client file changed (ci/changes): the drive, which runs the wire between server and app, still ran"
           fi
           failed=0
           for part in \

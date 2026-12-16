@@ -15,22 +15,40 @@ set -euo pipefail
 # sources, and the Maven cache action its build job uses. A pull request waits for no Mac on the
 # server's account: its macOS lanes run only when it touches
 # the first four, so one that changes only what the darwin sail is built from runs SailKit on
-# Linux, which holds the wire to the recorded goldens, and no other client lane. A push runs the
-# macOS lanes on any of them, so every server change is driven against the app once, on main,
+# Linux, which holds the wire to the recorded goldens, and no other client lane. A push is
+# narrowed by class (below), and every server change is still driven against the app once, on main,
 # after the merge. No CI lane reads the app, the changelog or its changes/,
 # ARCHITECTURE.md or the Clients workflow (README.md and install.sh are read by unit tests). Of
 # SailKit, the terminal lane builds all of it and the unit lanes read only its goldens
 # (ClientGoldensTest); it resolves SailKit's packages through the swift-packages action too, so a
 # change to that action runs the terminal lane and no other of CI's. A rename counts as both of its
-# paths. `ci/changes bump BASE` says whether the change from BASE is a version bump alone (is_bump).
-# CI narrows only a pull request; a
-# push, a dispatch, an empty change or one that cannot be computed runs every lane.
+# paths. CI narrows a pull request and a work branch by the first four lanes' rules above; a
+# dispatch, an empty change or one that cannot be computed runs every lane.
+#
+# A push to main is narrowed by what it touched (push_lanes), in classes, to the lanes that read it:
+#   a version bump alone (is_bump: poms' <version>, CHANGELOG.md and changes/): no lane, since it
+#     changes nothing a lane reads; the rules and the release's own fold check still run, and the
+#     release takes its proof for the suites from the parent (ci/release-gate);
+#   clients/ (SailApp, SailKit, DESIGN.md) and docs alone: every Clients lane, and of CI's only the
+#     terminal lane when SailKit changed, never the Java unit, Incus and fleet lanes;
+#   the Java modules' sources and no clients/: CI's lanes, and of Clients the darwin sail and the
+#     drive, which exercise the wire between server and app, but not the SailApp suites nor SailKit's
+#     lanes (swift=false), which read no Java;
+#   docs (CHANGELOG.md, changes/, ARCHITECTURE.md) alone: no lane;
+#   anything under .github/ or ci/, WIRE.md, the goldens, a Package file, a pom that is more than a
+#     bump, and any path none of these names: every lane.
+# `ci/changes bump BASE` prints bump=true or bump=false for the change from BASE to HEAD, and
+# `ci/changes version` the root pom's version at HEAD. The lines are, in order: clients, mac, sail,
+# ci, terminal, swift (the SailApp suites and SailKit's lanes, which a pull request runs as clients
+# says) and bump.
 
 readonly SAIL='^(pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
 readonly MAC='^(clients/|\.github/workflows/clients\.yml$|\.github/actions/swift-packages/|ci/changes$)'
 readonly NO_CI_LANE='^(clients/SailApp/|clients/DESIGN\.md$|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
 readonly TERMINAL_ALONE='^(clients/SailKit/|\.github/actions/swift-packages/)'
 readonly GOLDENS='^clients/SailKit/Tests/Goldens/'
+readonly EVERY_LANE='^(\.github/|ci/|WIRE\.md$|clients/SailKit/Tests/Goldens/|clients/.*Package\.(swift|resolved)$)'
+readonly DOCS='^(CHANGELOG\.md$|changes/|ARCHITECTURE\.md$)'
 
 # Whether the change from BASE to HEAD is a version bump and nothing else: it touches only poms, whose
 # every changed line is a <version> line from the root pom's old version to its new one (a
@@ -79,19 +97,85 @@ everything() {
   echo sail=true
   echo ci=true
   echo terminal=true
+  echo swift=true
+  echo bump=false
   exit 0
 }
 
-if [[ ${1:-} == bump ]]; then
-  if is_bump "${2:-}"; then echo bump=true; else echo bump=false; fi
-  exit 0
-fi
+# A push to main, by what it touched.
+push_lanes() {
+  local path every=false app=false kit=false main=false test=false sail=false
+  while IFS= read -r path; do
+    if [[ $path =~ $SAIL ]]; then
+      sail=true
+    fi
+    if [[ $path =~ $EVERY_LANE ]]; then
+      every=true
+    elif [[ $path == clients/SailKit/* ]]; then
+      kit=true
+    elif [[ $path == clients/* ]]; then
+      app=true
+    elif [[ $path =~ ^sail-[^/]+/src/main/ ]]; then
+      main=true
+    elif [[ $path =~ ^sail-[^/]+/src/test/ ]]; then
+      test=true
+    elif [[ ! $path =~ $DOCS ]]; then
+      every=true
+    fi
+  done <<< "$changed"
+  if is_bump "$base"; then
+    echo "ci/changes: a version bump alone; no lane reads it." >&2
+    echo clients=false
+    echo mac=false
+    echo "sail=$sail"
+    echo ci=false
+    echo terminal=false
+    echo swift=false
+    echo bump=true
+  elif [[ $every == true ]]; then
+    echo "ci/changes: a path every lane reads, or none a class names, changed; every lane runs." >&2
+    echo clients=true
+    echo mac=true
+    echo "sail=$sail"
+    echo ci=true
+    echo terminal=true
+    echo swift=true
+    echo bump=false
+  else
+    local java=false clients=false
+    if [[ $main == true || $test == true ]]; then java=true; fi
+    if [[ $app == true || $kit == true || $main == true ]]; then clients=true; fi
+    echo "clients=$clients"
+    echo "mac=$clients"
+    echo "sail=$sail"
+    echo "ci=$java"
+    if [[ $java == true || $kit == true ]]; then echo terminal=true; else echo terminal=false; fi
+    if [[ $app == true || $kit == true ]]; then echo swift=true; else echo swift=false; fi
+    echo bump=false
+  fi
+}
+
+case ${1:-} in
+  bump)
+    if is_bump "${2:-}"; then echo bump=true; else echo bump=false; fi
+    exit 0
+    ;;
+  version)
+    project_version HEAD
+    exit 0
+    ;;
+esac
 
 event=${1:-}
 base=${2:-}
 [[ $event == pull_request || $event == branch || $event == push ]] || everything "a ${event:-nameless} run is never narrowed"
 changed=$(git diff --no-renames --name-only "$base" HEAD 2> /dev/null) || everything "no diff from '$base'"
 [[ -n $changed ]] || everything "nothing changed from $base"
+
+if [[ $event == push ]]; then
+  push_lanes
+  exit 0
+fi
 
 clients=false
 mac=false
@@ -105,14 +189,8 @@ while IFS= read -r path; do
   elif [[ $path =~ $SAIL ]]; then
     clients=true
     sail=true
-    if [[ $event == push ]]; then
-      mac=true
-    fi
   fi
-  if [[ $event == push ]]; then
-    ci=true
-    terminal=true
-  elif [[ ! $path =~ $NO_CI_LANE ]]; then
+  if [[ ! $path =~ $NO_CI_LANE ]]; then
     terminal=true
     if [[ ! $path =~ $TERMINAL_ALONE || $path =~ $GOLDENS ]]; then
       ci=true
@@ -125,3 +203,5 @@ echo "mac=$mac"
 echo "sail=$sail"
 echo "ci=$ci"
 echo "terminal=$terminal"
+echo "swift=$clients"
+echo bump=false

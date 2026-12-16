@@ -45,7 +45,14 @@ class CiChangesTest {
           ".github/workflows/clients.yml",
           "ci/changes");
   private static final List<String> EVERY_LANE =
-      List.of("clients=true", "mac=true", "sail=true", "ci=true", "terminal=true");
+      List.of(
+          "clients=true",
+          "mac=true",
+          "sail=true",
+          "ci=true",
+          "terminal=true",
+          "swift=true",
+          "bump=false");
 
   @TempDir Path repo;
   private String base;
@@ -89,7 +96,7 @@ class CiChangesTest {
     "README.md, pull_request, true, true, false, false, false",
     "clients/SailApp/App.swift README.md, pull_request, true, true, true, true, false",
     "ci/changes, pull_request, true, true, true, true, false",
-    "clients/SailApp/App.swift, push, true, true, true, true, false",
+    "clients/SailApp/App.swift, push, false, false, true, true, false",
     "sail-core/src/main/java/A.java, push, true, true, true, true, true",
     "sail-core/src/main/java/A.java clients/SailKit/Tests/Goldens/http/a.json, pull_request, true,"
         + " true, true, true, true",
@@ -115,7 +122,7 @@ class CiChangesTest {
     assertEquals(
         List.of(
             "clients=" + clients, "mac=" + mac, "sail=" + sail, "ci=" + ci, "terminal=" + terminal),
-        lanes(event, base));
+        lanes(event, base).subList(0, 5));
   }
 
   @Test
@@ -125,7 +132,7 @@ class CiChangesTest {
 
     assertEquals(
         List.of("clients=true", "mac=true", "sail=true", "ci=true", "terminal=true"),
-        lanes("pull_request", base));
+        lanes("pull_request", base).subList(0, 5));
   }
 
   @ParameterizedTest(name = "{0} deleted: ci={1}, terminal={2}, clients={3}, mac={4}, sail={5}")
@@ -143,7 +150,7 @@ class CiChangesTest {
     assertEquals(
         List.of(
             "clients=" + clients, "mac=" + mac, "sail=" + sail, "ci=" + ci, "terminal=" + terminal),
-        lanes("pull_request", base));
+        lanes("pull_request", base).subList(0, 5));
   }
 
   @Test
@@ -160,6 +167,122 @@ class CiChangesTest {
 
     assertEquals(EVERY_LANE, lanes("pull_request", "0000000000000000000000000000000000000000"));
     assertEquals(EVERY_LANE, lanes("pull_request", ""));
+  }
+
+  @ParameterizedTest(
+      name =
+          "{0} pushed: clients={1}, mac={2}, sail={3}, ci={4}, terminal={5}, swift={6}, bump={7}")
+  @CsvSource({
+    // docs alone: no lane reads them
+    "changes/a-change.md, false, false, false, false, false, false, false",
+    "CHANGELOG.md ARCHITECTURE.md, false, false, false, false, false, false, false",
+    // clients/ alone (and docs): every Clients lane, no Java lane; the terminal lane for SailKit
+    "clients/SailApp/App.swift, true, true, false, false, false, true, false",
+    "clients/DESIGN.md changes/a-change.md, true, true, false, false, false, true, false",
+    "clients/SailKit/Kit.swift, true, true, false, false, true, true, false",
+    "clients/SailKit/Kit.swift clients/SailApp/App.swift CHANGELOG.md, true, true, false, false,"
+        + " true, true, false",
+    // the server alone: the darwin sail and the drive (mac), not the app's suites or SailKit
+    // (swift)
+    "sail-core/src/main/java/A.java, true, true, true, true, true, false, false",
+    "sail-core/src/test/java/ATest.java, false, false, false, true, true, false, false",
+    "sail-core/src/main/java/A.java changes/a-change.md, true, true, true, true, true, false,"
+        + " false",
+    // both
+    "sail-core/src/main/java/A.java clients/SailApp/App.swift, true, true, true, true, true, true,"
+        + " false",
+    "sail-core/src/test/java/ATest.java clients/SailKit/Kit.swift, true, true, false, true, true,"
+        + " true, false",
+    // what every lane reads, and a path no class names
+    ".github/workflows/ci.yml, true, true, false, true, true, true, false",
+    ".github/workflows/clients.yml, true, true, false, true, true, true, false",
+    ".github/actions/maven-cache/action.yml, true, true, true, true, true, true, false",
+    "ci/changes, true, true, false, true, true, true, false",
+    "WIRE.md, true, true, false, true, true, true, false",
+    "clients/SailKit/Tests/Goldens/http/a.json, true, true, false, true, true, true, false",
+    "clients/SailApp/Package.swift, true, true, false, true, true, true, false",
+    "clients/SailKit/Package.resolved, true, true, false, true, true, true, false",
+    "pom.xml, true, true, true, true, true, true, false",
+    "sail-core/pom.xml changes/a-change.md, true, true, true, true, true, true, false",
+    "README.md, true, true, false, true, true, true, false",
+    "install.sh, true, true, false, true, true, true, false",
+    "config/quality/rules.xml, true, true, false, true, true, true, false",
+    "sail-core/src/main/java/A.java WIRE.md, true, true, true, true, true, true, false"
+  })
+  void aPushRunsTheLanesItsClassOfPathsReads(
+      String paths,
+      String clients,
+      String mac,
+      String sail,
+      String ci,
+      String terminal,
+      String swift,
+      String bump)
+      throws Exception {
+    for (var path : paths.split(" ")) {
+      write(path, "changed\n");
+    }
+    commit();
+
+    assertEquals(
+        List.of(
+            "clients=" + clients,
+            "mac=" + mac,
+            "sail=" + sail,
+            "ci=" + ci,
+            "terminal=" + terminal,
+            "swift=" + swift,
+            "bump=" + bump),
+        lanes("push", base));
+  }
+
+  @Test
+  void aPushOfAVersionBumpRunsNoLane() throws Exception {
+    var from = poms("0.84.7", "1.2.3");
+    poms("0.84.8", "1.2.3");
+    write("CHANGELOG.md", "## 0.84.8\n");
+    git("rm", "-q", "-f", "--ignore-unmatch", "changes/a-change.md");
+    commit();
+
+    assertEquals(
+        List.of(
+            "clients=false",
+            "mac=false",
+            "sail=true",
+            "ci=false",
+            "terminal=false",
+            "swift=false",
+            "bump=true"),
+        lanes("push", from));
+  }
+
+  @Test
+  void aPushOfAVersionBumpThatAlsoChangesADependencyRunsEveryLane() throws Exception {
+    var from = poms("0.84.7", "1.2.3");
+    poms("0.84.8", "1.2.4");
+    write("CHANGELOG.md", "## 0.84.8\n");
+    commit();
+
+    assertEquals(
+        List.of(
+            "clients=true",
+            "mac=true",
+            "sail=true",
+            "ci=true",
+            "terminal=true",
+            "swift=true",
+            "bump=false"),
+        lanes("push", from));
+  }
+
+  @Test
+  void aPushOfAVersionBumpWithASourceChangeIsNoBumpAndRunsEveryLane() throws Exception {
+    var from = poms("0.84.7", "1.2.3");
+    poms("0.84.8", "1.2.3");
+    write("clients/SailApp/App.swift", "changed\n");
+    commit();
+
+    assertEquals(EVERY_LANE, lanes("push", from));
   }
 
   @Test
