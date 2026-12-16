@@ -234,10 +234,11 @@ public final class TerminalPane: NSView {
         DispatchQueue.global(qos: .userInitiated).async { session.reconnectNow() }
     }
 
-    /// Ends this client's part only; the session lives on at the host.
+    /// Ends this client's part only; the session lives on at the host. Nothing it planned for while hidden runs after.
     func detach() {
         session?.close()
         latencyTimer?.invalidate()
+        terminal.whileHidden.end()
     }
 
     /// Whether ending the session may end a program the person is running: false only while the

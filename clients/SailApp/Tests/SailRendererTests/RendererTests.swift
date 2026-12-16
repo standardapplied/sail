@@ -60,6 +60,17 @@ import Testing
         #expect(renderer.atlasUploadBytes > 0)
     }
 
+    /// A renderer that let its atlases go (a terminal hidden a while) draws the same frame as before, its atlases made again for it.
+    @Test func atlasesLetGoAreMadeAgainForTheNextFrame() throws {
+        let renderer = try makeRenderer()
+        let screen = try makeScreen(6, 1, "abc漢\u{1b}[?25l")
+        let before = try renderer.image(of: screen)
+        renderer.releaseAtlases()
+        #expect(!renderer.holdsAtlases && renderer.atlasUploadBytes == 0)
+        let after = try renderer.image(of: screen)
+        #expect(renderer.holdsAtlases && renderer.atlasUploadBytes > 0 && after.bgra == before.bgra)
+    }
+
     /// Scenario 5 and V5: with the atlas full of a frame still in flight (held by an event the
     /// GPU waits on), the next frame's new glyphs take only slots that frame does not use, and the
     /// frame in flight is drawn exactly as it would be alone.

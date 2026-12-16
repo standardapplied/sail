@@ -30,7 +30,8 @@ public final class TerminalRenderer {
     private let glyphPipeline: any MTLRenderPipelineState
     private let ledger: Ledger
     private let sides: AtlasSides
-    private var store: GlyphStore
+    /// The atlases, nil while let go (``releaseAtlases()``) until the next frame makes them again.
+    private var store: GlyphStore?
     private var builder: InstanceBuilder
     private var builtGeneration = 0
     private var buffers: [FrameBuffers]
@@ -89,23 +90,27 @@ public final class TerminalRenderer {
         buffers = Array(repeating: FrameBuffers(), count: frames.buffers)
         let faces = try Self.faces(fonts, points: points, scale: scale)
         self.faces = faces
-        store = try GlyphStore(device: device, faces: faces, sides: sides)
         builder = InstanceBuilder(metrics: faces.metrics)
-        store.completed = { [ledger] in ledger.completed }
+        _ = try glyphs()
     }
 
     public var metrics: CellMetrics {
         faces.metrics
     }
 
-    /// Bytes written into the atlases so far: glyphs drawn, and copies when one grew.
+    /// Bytes written into the atlases held now: glyphs drawn, and copies when one grew.
     public var atlasUploadBytes: Int {
-        store.uploaded
+        store?.uploaded ?? 0
     }
 
     /// Glyphs left undrawn because no atlas slot was free of frames in flight.
     public var unplacedGlyphs: Int {
-        store.unplaced
+        store?.unplaced ?? 0
+    }
+
+    /// Whether it holds its atlases now: not between ``releaseAtlases()`` and the next frame.
+    public var holdsAtlases: Bool {
+        store != nil
     }
 
     /// The font at another size or scale: new atlases, and every row laid out again.
@@ -116,6 +121,24 @@ public final class TerminalRenderer {
         self.faces = faces
         self.store = store
         builder = InstanceBuilder(metrics: faces.metrics)
+    }
+
+    /// The atlases, the frame buffers and the offscreen target let go while nothing is drawn (a terminal hidden a while): the next
+    /// frame makes them again and lays every row out afresh. A frame in flight keeps what it was encoded with.
+    public func releaseAtlases() {
+        store = nil
+        builder = InstanceBuilder(metrics: faces.metrics)
+        buffers = Array(repeating: FrameBuffers(), count: buffers.count)
+        offscreen = nil
+    }
+
+    /// The atlases held, made at the faces' size when they were let go.
+    private func glyphs() throws(RenderError) -> GlyphStore {
+        if let store { return store }
+        let made = try GlyphStore(device: device, faces: faces, sides: sides)
+        made.completed = { [ledger] in ledger.completed }
+        store = made
+        return made
     }
 
     /// Lays every row out again at the next frame, as after a frame that could not be drawn.
@@ -164,7 +187,7 @@ public final class TerminalRenderer {
     /// when an atlas cannot hold its items at once, which it then shows as far as they fit until
     /// the screen changes.
     public var lastFrameWantsAnother: Bool {
-        !builder.complete && !store.overfull
+        !builder.complete && store?.overfull != true
     }
 
     /// How long an offscreen frame may take on the GPU before reading it back is given up.
@@ -266,6 +289,7 @@ public final class TerminalRenderer {
             lastEncodeTime = Duration.threadCPU - started.cpu
             lastEncodeWallTime = ContinuousClock.now - started.wall
         }
+        guard let store = try? glyphs() else { return false }
         store.begin(slot.frame, newItems: newItems)
         if store.generation != builtGeneration {
             builder.invalidate()

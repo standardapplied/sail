@@ -79,9 +79,9 @@ import Testing
         #expect(Self.menu(terminal) == ["✓ Claude Code · 3 h", "Shell · 6 h", "Shell · 7 h (Open elsewhere)", "New terminal apart"])
     }
 
-    /// Choosing another session detaches the one shown, its session left running, and attaches the chosen by the thread's ticket;
-    /// choosing New terminal asks the thread for a new shell; choosing the one shown asks nothing.
-    @Test func choosingAnotherDetachesTheOneShownAndAttachesIt() async throws {
+    /// Choosing another session hides the one shown, kept attached, and attaches the chosen by the thread's ticket; choosing New
+    /// terminal asks the thread for a new shell; choosing the one shown asks nothing.
+    @Test func choosingAnotherHidesTheOneShownAndAttachesIt() async throws {
         let (bench, door) = try await Self.opened(holding: ["app-90ee3572", "app-shell"])
         try Computer.press(bench, .terminal)
         Computer.answer(try await Computer.opening(bench, listing: [Self.claude, Self.shell]), at: door, attach: "app-90ee3572")
@@ -94,7 +94,7 @@ import Testing
         terminal.chose(1)
         let asked = try await bench.asked(Computer.ticket)
         #expect(Self.body(asked) == #"{"session":"app-shell"}"# && terminal.pane == nil && terminal.saidTitle == RunnerLine.connecting(to: "this thread’s computer"))
-        #expect(await Support.until { door.left("app-90ee3572") == 1 } && door.sessions.contains("app-90ee3572"), "the one shown was not left running")
+        #expect(first.isHidden && terminal.panes["app-90ee3572"] === first && door.left("app-90ee3572") == 0, "the one shown was not kept attached")
         Computer.answer(asked, at: door, attach: "app-shell")
         #expect(await Support.until { terminal.pane?.name == "app-shell" && terminal.pane?.attachedOnce == true })
         #expect(Self.header(bench)?.said == "Shell")
@@ -178,7 +178,8 @@ import Testing
         let opened = terminal.pane
         Computer.answer(slow, at: door, attach: "app-shell")
         await slowAsk.value
-        #expect(terminal.pane === opened && terminal.saidTitle == nil && terminal.subviews.filter { $0 is TerminalPane }.count == 1, "the slower answer was taken")
+        #expect(terminal.pane === opened && terminal.saidTitle == nil && terminal.panes["app-shell"] == nil, "the slower answer was taken")
+        #expect(terminal.subviews.filter { ($0 as? TerminalPane)?.isHidden == false }.count == 1)
         #expect(door.attaches(to: "app-shell") == 0)
     }
 

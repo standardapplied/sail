@@ -11,7 +11,8 @@ import SailRenderer
 import SailTerminalView
 
 /// What a thread's Terminal and Files are made with: whoever is signed in now and the API as them, this Mac's host and the
-/// terminal's fonts, what Sign In does, and what the app gives every files stage (the workbench's, as it holds them at each ask).
+/// terminal's fonts, what Sign In does, what the app gives every files stage (the workbench's, as it holds them at each ask), and the
+/// Cloud panes kept attached while hidden, shared by every thread's terminal it makes.
 struct ThreadMachine {
     let signedIn: @MainActor @Sendable () -> (handle: String, client: SailClient)?
     let host: LocalHost
@@ -19,6 +20,9 @@ struct ThreadMachine {
     var onSignIn: @MainActor () -> Void = {}
     var files: @MainActor () -> FilesSupply = { .standard }
     var reconnectWait: @Sendable (Duration) async throws -> Void = Door.wallClock
+    var kept = KeptCloudPanes()
+    /// How a hidden pane waits out what it does once hidden a while (``WhileHidden``): a test's clock.
+    var hiddenWait: WhileHidden.Wait = { try await Task.sleep(for: $0) }
 }
 
 /// The session a person last had open in a thread's Terminal on this Mac, by thread and person, which opening it attaches to again
@@ -56,8 +60,12 @@ struct SessionMemory {
 /// session left running, and attaches the chosen; one that ended meanwhile is said so in the pane's place, Try again opening as the
 /// drawer does. Every answer is taken only while the terminal lives, the person who asked is signed in, and nothing was asked after
 /// it: a slower earlier answer never replaces a later choice, and an answer for a person signed out since opens nothing. A session
-/// that ends offers what a runner tab's does: Close opens as the drawer does, Open again a new shell. Ended, its pane is detached
-/// and its session lives on at the host. Its reconnects wait for its computer to run (``ComputerWatch``), and its computer told
+/// that ends offers what a runner tab's does: Close opens as the drawer does, Open again a new shell. Ended, its panes are detached
+/// and their sessions live on at the host.
+///
+/// Each session it attached keeps its pane, hidden while another shows (``panes``): choosing it again shows it, its screen and
+/// scrollback as they were, asking nothing, while ``KeptCloudPanes`` keeps it; one let go meanwhile (the least recent, memory short,
+/// hidden too long) is attached again as a choice does, and the one shown, let go while out of sight, as it comes back into sight. Its reconnects wait for its computer to run (``ComputerWatch``), and its computer told
 /// newly running has a waiting one try at once. A person's press for it (Try again, Open again, a session chosen) keeps the keys
 /// for it; coming into sight it takes only keys no view holds (``arrived()``), so a store change takes none from where the person
 /// left them.
@@ -68,16 +76,31 @@ final class ThreadTerminal: NSView {
     /// ticket starts a stopped computer, which only a person's press for the thread's terminal may.
     enum Want: Equatable {
         case opening, session(String), listed(String), new
+
+        /// The session it names, if it names one.
+        var session: String? {
+            switch self {
+            case let .session(name), let .listed(name): name
+            case .opening, .new: nil
+            }
+        }
     }
 
     let thread: String
+    /// The pane shown, nil while none is.
     private(set) var pane: TerminalPane?
+    /// Every pane attached, by its session: the one shown and the ones kept hidden.
+    private(set) var panes: [String: TerminalPane] = [:]
+    /// The session the pane shown held when it was let go out of sight: attached again as the terminal comes back into sight.
+    private var resumes: String?
+    /// Told when a pane was let go without being asked (``letGo(_:)``).
+    var onLetGo: @MainActor () -> Void = {}
     /// What it says in the pane's place: connecting, or why there is no terminal; and its title.
     private(set) var said: EmptyState?
     private(set) var saidTitle: String?
     var look: Look {
         didSet {
-            pane?.look = look
+            panes.values.forEach { $0.look = look }
             said?.look = look
             picker.look = look
         }
@@ -147,12 +170,13 @@ final class ThreadTerminal: NSView {
         go(.opening)
     }
 
-    /// `want` asked as the person signed in now, in place of anything asked before it: the pane shown let go, its session left
-    /// running, and connecting said meanwhile.
+    /// `want` asked as the person signed in now, in place of anything asked before it: the pane shown hidden, kept, and connecting
+    /// said meanwhile.
     private func go(_ want: Want) {
         guard !ended else { return }
+        resumes = nil
         guard let reached = machine.signedIn() else { return say(ShellError.host("Sign in to open a terminal in a workspace.").description) }
-        letGoPane()
+        hidePane()
         (person, choosing) = (reached.handle, false)
         asks += 1
         asking?.cancel()
@@ -207,7 +231,8 @@ final class ThreadTerminal: NSView {
         case .new:
             return .ticket(try await reached.client.send(try .threadTerminalTicket(thread, open: true)), nil)
         case let .session(name), let .listed(name):
-            let listed = sessions.contains { $0.name == name } ? sessions : try await list(as: reached, ask: ask).sessions
+            let cached = want == .session(name) && sessions.contains { $0.name == name }
+            let listed = cached ? sessions : try await list(as: reached, ask: ask).sessions
             guard let row = listed.first(where: { $0.name == name }) else {
                 if case .listed = want { throw Self.endedMeanwhile }
                 return try await opening(.opening, as: reached, ask: ask)
@@ -218,7 +243,7 @@ final class ThreadTerminal: NSView {
             let listed = try await list(as: reached, ask: ask)
             guard listed.computer.state == .known(.running) else { return try await plain() }
             guard !listed.sessions.isEmpty else { return try await plain() }
-            let remembered = memory.remembered(thread: thread, person: reached.handle), free = listed.sessions.filter { $0.attached == 0 }
+            let remembered = memory.remembered(thread: thread, person: reached.handle), free = listed.sessions.filter { $0.attached <= heldHere($0.name) }
             guard let row = free.first(where: { $0.name == remembered }) ?? free.first else { return .heldElsewhere }
             return .ticket(try await attach(row, as: reached.client), row)
         }
@@ -263,6 +288,7 @@ final class ThreadTerminal: NSView {
     }
 
     private func open(_ answer: ThreadTerminalTicket, row: ThreadSession?, new: Bool, as handle: String) {
+        if let kept = panes[answer.session] { return show(kept, takingKeys: false) }
         let tickets = ThreadTickets(thread: thread, handle: handle, first: answer.terminal, files: false, watch: watch, current: machine.signedIn)
         do throws(ShellError) {
             let pane = try TerminalPane(
@@ -275,14 +301,21 @@ final class ThreadTerminal: NSView {
             pane.onOpenAgain = { [weak self] (_: TerminalPane) in self?.again(.new) }
             pane.onEvent = { [weak self] pane, event in self?.heard(event, from: pane) }
             pane.frame = bounds
+            pane.terminal.whileHidden.wait = machine.hiddenWait
+            HiddenCloudLetGo.arm(pane) { [weak self, weak pane] in
+                guard let self, let pane, panes[pane.name] === pane else { return }
+                letGo(pane.name)
+            }
             unsay()
             addSubview(pane)
             self.pane = pane
+            panes[answer.session] = pane
             memory.keep(answer.session, thread: thread, person: handle)
             current = row ?? sessions.first { $0.name == answer.session }
             unlisted = new ? pane : nil
             onSessions()
             pane.begin()
+            machine.kept.shown(answer.session, by: self)
             arrived()
         } catch {
             say(error.description)
@@ -339,12 +372,18 @@ final class ThreadTerminal: NSView {
     /// The menu's rows: each live session, newest first, the one shown checked, one another client holds noted; then New terminal,
     /// apart.
     var items: [Picker.Item] {
-        Self.items(sessions, showing: pane?.name, now: now())
+        Self.items(sessions, showing: pane?.name, now: now(), heldHere: heldHere)
     }
 
-    static func items(_ sessions: [ThreadSession], showing: String?, now: Date) -> [Picker.Item] {
+    /// How many of session `name`'s attachments are this Mac's own panes kept by another terminal of this thread (Terminals', or
+    /// the drawer's): one it takes over, never another client's.
+    private func heldHere(_ name: String) -> Int {
+        machine.kept.holds(name, of: thread, besides: self) ? 1 : 0
+    }
+
+    static func items(_ sessions: [ThreadSession], showing: String?, now: Date, heldHere: (String) -> Int = { _ in 0 }) -> [Picker.Item] {
         sessions.map { row in
-            let elsewhere = row.attached > 0 && row.name != showing
+            let elsewhere = row.attached > heldHere(row.name) && row.name != showing
             return Picker.Item(MenuRow.Content(ThreadWords.session(row, now: now), detail: elsewhere ? ThreadWords.openElsewhere : nil, current: row.name == showing))
         } + [newTerminal]
     }
@@ -373,9 +412,28 @@ final class ThreadTerminal: NSView {
     private func pressed(_ want: Want, takingKeys: Bool = true) {
         if case let .session(name) = want, name == pane?.name { return }
         if case let .listed(name) = want, name == pane?.name { return }
-        letGoPane()
+        if let name = want.session, let kept = panes[name] { return show(kept, takingKeys: takingKeys) }
+        hidePane()
         if takingKeys { focus() }
         go(want)
+    }
+
+    /// `kept`, a pane it holds attached, shown in place of the one shown, as it was: nothing asked, and nothing asked before taken.
+    /// Its session ended meanwhile, it says so as it did.
+    private func show(_ kept: TerminalPane, takingKeys: Bool) {
+        asks += 1
+        asking?.cancel()
+        asking = nil
+        (choosing, resumes) = (false, nil)
+        if pane !== kept { pane?.isHidden = true }
+        unsay()
+        kept.isHidden = false
+        pane = kept
+        current = sessions.first { $0.name == kept.name }
+        memory.keep(kept.name, thread: thread, person: kept.person)
+        machine.kept.shown(kept.name, by: self)
+        onSessions()
+        if takingKeys { focus() } else { arrived() }
     }
 
     /// Every session of the person's held elsewhere: nothing opened, said in the pane's place with New terminal, the menu offering
@@ -432,14 +490,56 @@ final class ThreadTerminal: NSView {
         saidTitle = nil
     }
 
-    /// The pane shown let go, its session left running at the host.
-    private func letGoPane() {
+    /// The pane shown hidden and kept, its session left attached.
+    private func hidePane() {
         guard let pane else { return }
-        pane.detach()
-        pane.removeFromSuperview()
+        pane.isHidden = true
         self.pane = nil
         current = nil
         onSessions()
+    }
+
+    /// `pane` detached and let go, its session left running at the host.
+    private func drop(_ pane: TerminalPane) {
+        guard panes[pane.name] === pane else { return }
+        panes[pane.name] = nil
+        machine.kept.forget(pane.name, by: self)
+        pane.detach()
+        pane.removeFromSuperview()
+        guard pane === self.pane else { return }
+        self.pane = nil
+        current = nil
+        onSessions()
+    }
+
+    /// Its pane of `session` let go, unasked (``KeptCloudPanes``, ``HiddenCloudLetGo``): detached, its session living on at the host.
+    /// The one shown, let go out of sight, is attached again as the terminal comes back into sight, unless another terminal of this
+    /// Mac took it (`takenHere`), which it then says, attaching nothing back.
+    func letGo(_ session: String, takenHere: Bool = false) {
+        guard let kept = panes[session] else { return }
+        let shown = kept === pane
+        if shown, !takenHere { resumes = session }
+        drop(kept)
+        if shown, takenHere { sayHeldElsewhere() }
+        onLetGo()
+        resume()
+    }
+
+    /// Whether its pane of `session` is out of sight now; true for one it does not hold.
+    func hides(_ session: String) -> Bool {
+        panes[session]?.isHiddenOrHasHiddenAncestor ?? true
+    }
+
+    /// Back in sight with the session it showed let go meanwhile: that session attached again, as its choice does.
+    private func resume() {
+        guard !ended, pane == nil, asking == nil, let name = resumes, !isHiddenOrHasHiddenAncestor else { return }
+        resumes = nil
+        go(.listed(name))
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        resume()
     }
 
     /// Try Again, a person's press for the terminal: the keys are kept for it as it is opened as the drawer opens, once its computer
@@ -460,12 +560,12 @@ final class ThreadTerminal: NSView {
     }
 
     /// The store tells the thread's computer as it holds it now: a reconnect waiting for it to run asks once it does, at once, once;
-    /// a session in its wait between tries is rung to try now; a computer newly running has the sessions listed again; and a terminal
-    /// the person asked for with no session view asks for one.
+    /// a session in its wait between tries is rung to try now, the hidden ones too; a computer newly running has the sessions listed
+    /// again; and a terminal the person asked for with no session view asks for one.
     func told(_ computer: ChannelThread.Computer?) {
         let newly = computer?.state == .known(.running) && (toldComputer?.state != .known(.running) || toldComputer?.since != computer?.since)
         toldComputer = computer
-        if watch.tell(computer) { pane?.reconnect() }
+        if watch.tell(computer) { panes.values.forEach { $0.reconnect() } }
         if newly { relist() }
         guard opensOnceRunning, watch.running else { return }
         opensOnceRunning = false
@@ -490,38 +590,43 @@ final class ThreadTerminal: NSView {
         window.makeFirstResponder(pane.terminal)
     }
 
-    /// The Mac woke or reaches its network again: a session waiting to try again tries now, reading its computer first.
+    /// The Mac woke or reaches its network again: every session it holds waiting to try again tries now, reading its computer first.
     func reached() {
         watch.reached()
-        pane?.reconnect()
+        panes.values.forEach { $0.reconnect() }
     }
 
-    /// The person signed in again: its session, ended for want of their sign-in, attaches again
-    /// when it is theirs.
+    /// The person signed in again: each session it holds, ended for want of their sign-in, attaches again when it is theirs.
     func signedInAgain() {
-        guard let pane, machine.signedIn()?.handle == pane.person else { return }
-        pane.signedInAgain()
+        let handle = machine.signedIn()?.handle
+        for kept in panes.values where kept.person == handle {
+            kept.signedInAgain()
+        }
     }
 
     /// Close or Open Again on its ended session, a person's press for it: the pane let go, the keys kept for it, and `want` asked.
     private func again(_ want: Want) {
-        letGoPane()
+        if let pane { drop(pane) }
         focus()
         go(want)
     }
 
-    /// The thread let go of it: nothing asked is used, its menu closes, and the pane is detached, its session left running.
+    /// The thread let go of it: nothing asked is used, its menu closes, and every pane is detached, its session left running.
     func end() {
         ended = true
         asking?.cancel()
         listing?.cancel()
         picker.close()
-        pane?.detach()
+        panes.values.forEach { $0.detach() }
+        (panes, pane, resumes) = ([:], nil, nil)
+        machine.kept.forget(self)
     }
 
     override func layout() {
         super.layout()
-        if let pane, pane.frame != bounds { pane.frame = bounds }
+        for kept in panes.values where kept.frame != bounds {
+            kept.frame = bounds
+        }
         if let said { ChannelsView.centre(said, in: bounds) }
     }
 }

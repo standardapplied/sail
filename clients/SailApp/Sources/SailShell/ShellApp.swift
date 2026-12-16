@@ -221,6 +221,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
         channels.environment.machine = channels.pane.machine
         terminals.machine = channels.pane.machine
+        channels.pane.machine?.kept.hearPressure()
     }
 
     public func applicationDidFinishLaunching(_: Notification) {
@@ -421,6 +422,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// opens as it next time, and at once when Restart asked for the quit.
     public func applicationWillTerminate(_: Notification) {
         terminals.detachAll()
+        channels.pane.detachTerminal()
         channels.pane.endFiles()
         guard let updates else { return }
         _ = updates.apply()

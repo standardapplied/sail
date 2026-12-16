@@ -113,6 +113,12 @@ public final class TerminalView: NSView {
     /// from output or a key drawn at once.
     public internal(set) var linkFires = 0
 
+    /// What it does once it has stayed hidden a while: its glyph atlases and drawables let go after ``KeptTerminals/drawingKept``,
+    /// and whatever its owner plans.
+    public let whileHidden = WhileHidden()
+    /// Whether it let its glyph atlases and drawables go, hidden past ``KeptTerminals/drawingKept``; shown, it makes them again.
+    public private(set) var drawingLetGo = false
+
     /// Whether a blink is due: the only thing that would wake this view while nothing changes.
     public var isBlinking: Bool {
         blink != nil
@@ -130,6 +136,7 @@ public final class TerminalView: NSView {
             guard let self else { return answer(false) }
             presentPasteSheet(lines: lines, answer: answer)
         }
+        whileHidden.after(KeptTerminals.drawingKept) { [weak self] in self?.letDrawingGo() }
     }
 
     @available(*, unavailable)
@@ -316,11 +323,36 @@ public final class TerminalView: NSView {
         if window?.firstResponder === self { window?.makeFirstResponder(nil) }
         pacer.pause()
         updateBlink()
+        whileHidden.told(hidden: true)
     }
 
     override public func viewDidUnhide() {
         super.viewDidUnhide()
+        whileHidden.told(hidden: isHiddenOrHasHiddenAncestor)
+        takeDrawingBack()
         needFrame()
+    }
+
+    override public func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        whileHidden.told(hidden: superview != nil && isHiddenOrHasHiddenAncestor)
+    }
+
+    /// Hidden past ``KeptTerminals/drawingKept``: the atlases, the frame buffers and the drawables let go (a drawable size set
+    /// again costs the layer its drawables), the screen and its scrollback kept, and a frame owed for when it shows.
+    private func letDrawingGo() {
+        guard isHiddenOrHasHiddenAncestor, !drawingLetGo else { return }
+        drawingLetGo = true
+        renderer.releaseAtlases()
+        metalLayer?.drawableSize = CGSize(width: 1, height: 1)
+        needsDraw = true
+    }
+
+    /// Shown again after its drawing was let go: the layer at its size again; the atlases are made by the next frame.
+    private func takeDrawingBack() {
+        guard drawingLetGo, !isHiddenOrHasHiddenAncestor else { return }
+        drawingLetGo = false
+        configureLayer(scale: renderer.faces.scale)
     }
 
     override public func setFrameSize(_ size: NSSize) {
@@ -368,7 +400,7 @@ public final class TerminalView: NSView {
             metalLayer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
             metalLayer.framebufferOnly = true
         }
-        let size = CGSize(width: pixelSize.width, height: pixelSize.height)
+        let size = drawingLetGo ? CGSize(width: 1, height: 1) : CGSize(width: pixelSize.width, height: pixelSize.height)
         guard metalLayer.contentsScale != CGFloat(scale) || metalLayer.drawableSize != size else { return }
         metalLayer.contentsScale = scale
         metalLayer.drawableSize = size

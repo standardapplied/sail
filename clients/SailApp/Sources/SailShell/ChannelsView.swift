@@ -300,7 +300,7 @@ public final class ChannelsView: NSView {
         terminals.current = { [weak self] thread in self?.store?.holdsCurrent(thread: thread) == true }
         terminals.onOpenThread = { [weak self] session in
             self?.terminals.askToLeaveFiles(then: { [weak self] in
-                self?.terminals.endCloud()
+                self?.terminals.endCloud(session.thread)
                 self?.go(to: session.channel, part: .threads, thread: session.thread)
             }, otherwise: {})
         }
@@ -1081,7 +1081,7 @@ public final class ChannelsView: NSView {
             terminals.showCloud(row, computer: cloudComputer(row.thread), givingKeys: false)
             showTerminals(givingKeys: !byKeys)
         }
-        guard let shown = terminals.cloud, shown.thread != row.thread else { return open() }
+        guard let latest = terminals.latest, latest != row.thread else { return open() }
         terminals.askToLeaveFiles(then: open, otherwise: {})
     }
 
@@ -1097,8 +1097,12 @@ public final class ChannelsView: NSView {
         return held?.computer
     }
 
-    /// The Cloud's rows drawn again: the Cloud session shown told its computer, and its words said again.
+    /// The Cloud's rows drawn again: every kept Cloud thread the store holds told its computer, the one shown read where the store
+    /// holds it not, and its words said again.
     private func cloudChanged() {
+        for thread in terminals.cloudThreads where thread != terminals.cloud?.thread {
+            if let computer = cloudComputer(thread) { terminals.tell(computer, of: thread) }
+        }
         guard let cloud = terminals.cloud else { return }
         terminals.tellCloud(cloudComputer(cloud.thread))
         terminals.relabel()

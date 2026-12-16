@@ -1164,6 +1164,11 @@ package final class ThreadPane: NSView {
         endComputer()
     }
 
+    /// Quitting: the thread's Terminal detaches every pane it keeps, each session living on at the host.
+    func detachTerminal() {
+        computer?.terminal?.end()
+    }
+
     /// The thread's Terminal ended and let go: nothing it made is asked again.
     private func endComputer() {
         startsComputer = nil

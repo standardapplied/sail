@@ -18,7 +18,9 @@ import SailTerminalView
 /// elsewhere, its computer not running, the sign-in ended, the attach refused), the header saying `# channel › thread · session`
 /// with Open thread at its end. Each terminal is a ``TerminalPane`` on this Mac's host (``LocalHost``), made once and kept attached while
 /// another terminal or another place shows, so its program runs on and its screen is current when it shows again. They are the
-/// person's own shells: no sign-in is asked for, and signing out leaves them attached.
+/// person's own shells: no sign-in is asked for, and signing out leaves them attached. A Cloud session's pane is kept so too, by its
+/// thread's terminal, while ``KeptCloudPanes`` keeps it: the thread shown last keeps its terminal and Files, and every other thread
+/// whose terminal still holds a pane keeps them hidden; signing out, another sign-in or company, and quitting let every one go.
 ///
 /// At launch the host is made to serve and listed (``restore()``): each terminal kept from the last run that the host still runs
 /// comes back attached, as does every other session of this Mac's the app opened. A sentence told meanwhile (the host's own, as
@@ -48,6 +50,8 @@ package final class TerminalsView: NSView {
     var keysElsewhere: @MainActor () -> Bool = { false }
     /// How a terminal's session waits between its attempts after a drop: the drive's own.
     package var reconnectWait = Door.wallClock
+    /// How a hidden terminal waits out what it does once hidden a while (``WhileHidden``): a test's clock.
+    var hiddenWait: WhileHidden.Wait = { try await Task.sleep(for: $0) }
     /// How this Mac names itself to a shell's folder reports, and whether a path is a folder: a test's own.
     var hostNames: Set<String> = [TerminalsView.hostName]
     var isFolder: (String) -> Bool = TerminalsView.isFolder {
@@ -77,17 +81,28 @@ package final class TerminalsView: NSView {
     var cloudWords: @MainActor (CloudSession) -> (place: String, session: String)? = { _ in nil }
     /// Open thread pressed on the Cloud session shown.
     var onOpenThread: @MainActor (CloudSession) -> Void = { _ in }
-    /// The Cloud session the canvas shows, nil while this Mac's terminal (or none) shows; and the thread's terminal it shows on,
-    /// kept while this Mac's shows, so it comes back as it was, until another thread's session is chosen or no one is signed in.
+    /// The Cloud session the canvas shows, nil while this Mac's terminal (or none) shows.
     package private(set) var cloud: CloudSession?
-    private(set) var cloudTerminal: ThreadTerminal?
+    /// The thread of the Cloud session shown last, whose terminal and Files show with it, kept while this Mac's shows.
+    private(set) var latest: String?
+    /// Each Cloud thread's terminal kept, by thread: the latest's, and every other's that still holds a pane, hidden.
+    private(set) var cloudTerminals: [String: ThreadTerminal] = [:]
+    /// The thread's terminal the Cloud session shown last shows on, kept while this Mac's shows, so it comes back as it was.
+    var cloudTerminal: ThreadTerminal? {
+        latest.flatMap { cloudTerminals[$0] }
+    }
+
     /// How many reads of the Cloud session's computer were asked: only the newest one's answer is taken.
     private var computerReads = 0
-    /// The Cloud session's computer as last told, which Files made later are told before they ask.
-    private var toldComputer: ChannelThread.Computer?
-    /// The Cloud session's thread's Files beside its terminal (``ThreadFiles``, the ones a thread's Files drawer holds), made the
-    /// first time they show for that thread; and whether they show, kept on this Mac, their divider and their width as dragged.
-    private(set) var cloudFiles: ThreadFiles?
+    /// Each kept thread's computer as last told, which Files made later are told before they ask.
+    private var toldComputers: [String: ChannelThread.Computer] = [:]
+    /// Each kept thread's Files (``ThreadFiles``, the ones a thread's Files drawer holds), made the first time they show beside its
+    /// terminal; only the latest's show, and only they may hold unsaved text, which leaving their thread asks about first.
+    private var filesOf: [String: ThreadFiles] = [:]
+    /// The latest thread's Files; and whether Files show, kept on this Mac, their divider and their width as dragged.
+    var cloudFiles: ThreadFiles? {
+        latest.flatMap { filesOf[$0] }
+    }
     package private(set) var filesShown: Bool
     let filesDivider: PaneDivider
     private var filesWidth: Double
@@ -331,6 +346,11 @@ package final class TerminalsView: NSView {
         giveKeys()
     }
 
+    /// The Cloud threads whose terminals are kept.
+    var cloudThreads: [String] {
+        Array(cloudTerminals.keys)
+    }
+
     private func giveKeys() {
         guard !isHiddenOrHasHiddenAncestor, !keysElsewhere() else { return }
         guard cloud == nil else {
@@ -343,42 +363,51 @@ package final class TerminalsView: NSView {
 
     // MARK: A Cloud session
 
-    /// Cloud session `session` shown in the canvas, on the thread's terminal, made for its thread once (another thread's ended
-    /// first) and told its computer as `computer` says; given the keys unless `givingKeys` is false (its row reached by the arrow
-    /// keys, which stay with the list). Nothing opens while no one is signed in.
+    /// Cloud session `session` shown in the canvas, on its thread's terminal, made for the thread once and kept, and told its
+    /// computer as `computer` says; a session its terminal holds shows as it was, asking nothing. The thread shown before keeps its
+    /// terminal hidden while it holds a pane. Given the keys unless `givingKeys` is false (its row reached by the arrow keys, which
+    /// stay with the list). Nothing opens while no one is signed in.
     package func showCloud(_ session: CloudSession, computer: ChannelThread.Computer?, givingKeys: Bool) {
         guard let machine else { return }
-        if cloudTerminal?.thread != session.thread {
-            endCloud()
-            let made = ThreadTerminal(
-                thread: session.thread, machine: machine, memory: SessionMemory(defaults: defaults), current: { [weak self] in self?.current(session.thread) == true },
-                look: look, mono: mono, titleFont: titleFont
-            )
-            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            made.frame = canvas
-            addSubview(made, positioned: .below, relativeTo: banner.superview === self ? banner : nil)
-            cloudTerminal = made
-        }
-        cloud = session
+        let before = latest
+        let terminal = cloudTerminals[session.thread] ?? makeCloud(session.thread, machine: machine)
+        (latest, cloud) = (session.thread, session)
+        if let before, before != session.thread { prune(before) }
+        tellCloud(computer)
+        terminal.attach(session.session, takingKeys: givingKeys)
         showFiles()
         changed()
-        tellCloud(computer)
-        cloudTerminal?.attach(session.session, takingKeys: givingKeys)
         if givingKeys { giveKeys() }
+    }
+
+    private func makeCloud(_ thread: String, machine: ThreadMachine) -> ThreadTerminal {
+        let made = ThreadTerminal(
+            thread: thread, machine: machine, memory: SessionMemory(defaults: defaults), current: { [weak self] in self?.current(thread) == true },
+            look: look, mono: mono, titleFont: titleFont
+        )
+        made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        made.frame = canvas
+        made.isHidden = true
+        made.onLetGo = { [weak self] in self?.prune(thread) }
+        addSubview(made, positioned: .below, relativeTo: banner.superview === self ? banner : nil)
+        cloudTerminals[thread] = made
+        return made
+    }
+
+    /// Thread `thread`'s terminal and Files let go where it is not the latest and its terminal holds no pane any more.
+    private func prune(_ thread: String) {
+        guard thread != latest, cloudTerminals[thread]?.panes.isEmpty == true else { return }
+        endCloud(thread)
     }
 
     /// The Cloud session's computer told its terminal as the store holds it, `computer`, which says since when it runs; where the
     /// store holds no such thread (nil), read from the server, the newest read's answer alone taken, while the same thread shows.
     package func tellCloud(_ computer: ChannelThread.Computer?) {
-        guard let terminal = cloudTerminal else { return }
-        if let computer {
-            toldComputer = computer
-            cloudFiles?.told(computer)
-            return terminal.told(computer)
-        }
+        guard let thread = latest, cloudTerminals[thread] != nil else { return }
+        if let computer { return tell(computer, of: thread) }
         guard let client = machine?.signedIn()?.client else { return }
         computerReads += 1
-        let read = computerReads, thread = terminal.thread
+        let read = computerReads
         Task { [weak self] in
             let answer: ThreadComputer
             do throws(SailError) {
@@ -386,31 +415,46 @@ package final class TerminalsView: NSView {
             } catch {
                 return
             }
-            guard let self, read == computerReads, let terminal = cloudTerminal, terminal.thread == thread else { return }
-            let computer = ChannelThread.Computer(
+            guard let self, read == computerReads, latest == thread else { return }
+            tell(ChannelThread.Computer(
                 kind: answer.kind, state: answer.state, templateVersion: answer.templateVersion, templateCurrent: answer.templateCurrent, since: answer.since
-            )
-            toldComputer = computer
-            terminal.told(computer)
-            cloudFiles?.told(computer)
+            ), of: thread)
         }
     }
 
-    /// The Cloud session let go: no one is signed in, or another thread's is shown. Its session lives on at the runner.
+    /// Kept thread `thread`'s terminal and Files told its computer as the store holds it now, shown or hidden: a hidden pane's
+    /// reconnect waits on it as a shown one's does.
+    func tell(_ computer: ChannelThread.Computer, of thread: String) {
+        guard let terminal = cloudTerminals[thread] else { return }
+        toldComputers[thread] = computer
+        filesOf[thread]?.told(computer)
+        terminal.told(computer)
+    }
+
+    /// Every Cloud session let go: no one is signed in, or another sign-in or company took the store's place. Their sessions live on
+    /// at the runner.
     package func endCloud() {
-        endFiles()
-        toldComputer = nil
-        cloudTerminal?.end()
-        cloudTerminal?.removeFromSuperview()
-        cloudTerminal = nil
-        guard cloud != nil else { return }
+        Set(cloudTerminals.keys).union(filesOf.keys).forEach { endCloud($0) }
+    }
+
+    /// Thread `thread`'s terminal and Files let go, its sessions living on at the runner: its session opened in its thread (Open
+    /// thread), or its last pane let go while another thread shows.
+    package func endCloud(_ thread: String) {
+        filesOf.removeValue(forKey: thread).map(end)
+        toldComputers[thread] = nil
+        if let terminal = cloudTerminals.removeValue(forKey: thread) {
+            terminal.end()
+            terminal.removeFromSuperview()
+        }
+        if latest == thread { latest = nil }
+        guard cloud?.thread == thread else { return }
         cloud = nil
         changed()
     }
 
-    /// The person signed in again: the Cloud session, ended for want of their sign-in, attaches again.
+    /// The person signed in again: each Cloud session, ended for want of their sign-in, attaches again.
     func signedInAgain() {
-        cloudTerminal?.signedInAgain()
+        cloudTerminals.values.forEach { $0.signedInAgain() }
     }
 
     // MARK: The Files beside a Cloud session
@@ -431,11 +475,10 @@ package final class TerminalsView: NSView {
     /// thread's ended first), shown or hidden.
     private func showFiles() {
         guard let cloud, filesShown, let machine else {
-            cloudFiles?.isHidden = true
+            filesOf.values.forEach { $0.isHidden = true }
             return
         }
-        if cloudFiles?.thread != cloud.thread {
-            endFiles()
+        if filesOf[cloud.thread] == nil {
             let made = ThreadFiles(
                 thread: cloud.thread, machine: machine, holder: self, current: { [weak self] in self?.current(cloud.thread) == true },
                 dividing: "the terminal and the file", look: look, mono: mono, titleFont: titleFont
@@ -443,18 +486,19 @@ package final class TerminalsView: NSView {
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             made.onArrived = { [weak made] in made?.arrived() }
             addSubview(made, positioned: .below, relativeTo: filesDivider)
-            cloudFiles = made
-            made.told(toldComputer)
+            filesOf[cloud.thread] = made
+            made.told(toldComputers[cloud.thread])
             made.start()
         }
-        cloudFiles?.isHidden = false
+        for (thread, files) in filesOf {
+            files.isHidden = thread != cloud.thread
+        }
     }
 
-    /// The Files let go: no one is signed in, or another thread's session shows; their connection and drops end.
-    private func endFiles() {
-        cloudFiles?.end()
-        cloudFiles?.removeFromSuperview()
-        cloudFiles = nil
+    /// `files` let go with their thread; their connection and drops end.
+    private func end(_ files: ThreadFiles) {
+        files.end()
+        files.removeFromSuperview()
     }
 
     /// The Files' open file's unsaved text, if any: what quitting, signing out and letting the Cloud session go ask about.
@@ -483,17 +527,18 @@ package final class TerminalsView: NSView {
         chosen?.toggleLatency(sender)
     }
 
-    /// The Mac woke or reaches its network again: every terminal whose connection is down tries now.
+    /// The Mac woke or reaches its network again: every terminal whose connection is down tries now, the hidden ones too.
     func reached() {
         panes.values.forEach { $0.reconnect() }
-        cloudTerminal?.reached()
-        cloudFiles?.reached()
+        cloudTerminals.values.forEach { $0.reached() }
+        filesOf.values.forEach { $0.reached() }
     }
 
-    /// Quitting: what is kept written now, and every terminal detached, its session living on at the host.
+    /// Quitting: what is kept written now, and every terminal detached, this Mac's and the Cloud's, its session living on at the host.
     func detachAll() {
         write()
         panes.values.forEach { $0.detach() }
+        cloudTerminals.values.forEach { $0.end() }
     }
 
     /// `sentence` said in the place's banner, in `tone`, for ten seconds from when the place next shows (at once where it shows),
@@ -557,6 +602,7 @@ package final class TerminalsView: NSView {
         pane.onEvent = { [weak self] pane, event in self?.handle(event, from: pane) }
         pane.onRefused = { [weak pane] words in _ = pane?.tell(words) }
         pane.terminal.contextMenu = { [weak self, session = terminal.session] in self?.menu(for: session) }
+        pane.terminal.whileHidden.wait = hiddenWait
         pane.isHidden = true
         pane.frame = canvas
         addSubview(pane, positioned: .below, relativeTo: banner.superview === self ? banner : nil)
@@ -656,7 +702,9 @@ package final class TerminalsView: NSView {
             pane.isHidden = cloud != nil || session != model.chosen
         }
         let cloudShown = cloudTerminal.map { !$0.isHidden } ?? false
-        cloudTerminal?.isHidden = cloud == nil
+        for (thread, terminal) in cloudTerminals {
+            terminal.isHidden = cloud?.thread != thread
+        }
         if cloud != nil, !cloudShown { cloudTerminal?.arrived() }
         openThread.isHidden = cloud == nil
         filesButton.isHidden = cloud == nil
@@ -747,7 +795,9 @@ package final class TerminalsView: NSView {
         }
         let files = filesBeside ? min(ThreadDrawers.files.clamped(filesWidth), Double(room.width) / 2) : 0
         let terminalRoom = NSRect(x: rightToLeft ? Double(room.minX) + files : Double(room.minX), y: Double(room.minY), width: Double(room.width) - files, height: Double(room.height))
-        if let cloudTerminal, cloudTerminal.frame != terminalRoom { cloudTerminal.frame = terminalRoom }
+        for terminal in cloudTerminals.values where terminal.frame != terminalRoom {
+            terminal.frame = terminalRoom
+        }
         let filesAtX = rightToLeft ? Double(room.minX) : Double(room.maxX) - files
         if let cloudFiles, filesBeside { cloudFiles.frame = NSRect(x: filesAtX, y: Double(room.minY), width: files, height: Double(room.height)) }
         let line = rightToLeft ? filesAtX + files : filesAtX
@@ -773,8 +823,8 @@ package final class TerminalsView: NSView {
         (said as? EmptyState)?.look = look
         (said as? Banner)?.look = look
         panes.values.forEach { $0.look = look }
-        cloudTerminal?.look = look
-        cloudFiles?.look = look
+        cloudTerminals.values.forEach { $0.look = look }
+        filesOf.values.forEach { $0.look = look }
         openThread.look = look
         filesButton.look = look
         filesDivider.look = look
