@@ -288,4 +288,36 @@ import Testing
         view.store = nil
         #expect(view.terminals.cloud == nil && view.terminals.cloudTerminal == nil && view.place == .terminals(view.terminals.model.chosen))
     }
+
+    /// Files beside a Cloud session: its header's Files shows its thread's Files there, the ones a thread's Files drawer holds, which
+    /// ask the thread's files ticket; shown is kept on this Mac, and pressed again puts them away. Nothing of it leaves Terminals.
+    @Test func filesStandBesideACloudSessionAndStayShownOnThisMac() async throws {
+        let bench = try ChannelsViewTests.Bench()
+        try await bench.launch()
+        try await bench.answerChannel()
+        let view = bench.view, client = SailClient(transport: bench.desk, token: "tok")
+        view.terminals.machine = ThreadMachine(
+            signedIn: { ("ada", client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: Support.unending
+        )
+        view.show(.terminals)
+        let session = CloudSession(thread: Wire.thread, channel: Wire.channel, session: "app-held")
+        view.openTerminal(session)
+        #expect(!view.terminals.filesBeside && view.terminals.cloudFiles == nil && !view.terminals.filesButton.isHidden)
+        _ = try await bench.asked("GET /v1/threads/\(Wire.thread)/terminal/sessions")
+        view.terminals.toggleFiles()
+        #expect(view.terminals.filesBeside && view.terminals.cloudFiles?.thread == Wire.thread && view.terminals.filesButton.held)
+        _ = try await bench.asked("POST /v1/threads/\(Wire.thread)/files:ticket")
+        #expect(view.destination == .terminals && view.place == .cloudTerminal(session))
+        view.terminals.choose("mac-none")
+        #expect(view.terminals.cloudFiles?.isHidden == true && !view.terminals.filesBeside, "this Mac's terminal chosen leaves the Cloud session's Files over it")
+        view.openTerminal(session)
+        #expect(view.terminals.filesBeside && view.terminals.cloudFiles?.isHidden == false)
+        let kept = Support.defaults()
+        kept.set(true, forKey: TerminalsView.filesKey)
+        #expect(try ChannelsViewTests.terminals(.light, defaults: kept).filesShown, "whether the Files show is not read back on this Mac")
+        view.terminals.toggleFiles()
+        #expect(!view.terminals.filesBeside && view.terminals.cloudFiles?.isHidden == true && !view.terminals.filesButton.held)
+        view.terminals.endCloud()
+        #expect(view.terminals.cloudFiles == nil)
+    }
 }

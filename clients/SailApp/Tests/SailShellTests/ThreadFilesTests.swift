@@ -239,7 +239,7 @@ import Testing
     @Test func pasteInTerminalWantsAnAttachedTerminal() async throws {
         let (bench, _, _, files) = try await Self.opened()
         let stage = try #require(files.stage)
-        #expect(bench.view.pane.pasteTarget(beside: stage) == nil)
+        #expect(files.pasteTarget(beside: stage) == nil && bench.view.pane.pasteTarget() == nil)
     }
 
     /// The asking thread's Files with README.md open and unsaved.

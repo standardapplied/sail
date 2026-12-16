@@ -293,8 +293,10 @@ public final class ChannelsView: NSView {
         terminals.cloudWords = { [weak self] session in self?.terminalsPanel.words(of: session.id) }
         terminals.current = { [weak self] thread in self?.store?.holdsCurrent(thread: thread) == true }
         terminals.onOpenThread = { [weak self] session in
-            self?.terminals.endCloud()
-            self?.go(to: session.channel, part: .threads, thread: session.thread)
+            self?.terminals.askToLeaveFiles(then: { [weak self] in
+                self?.terminals.endCloud()
+                self?.go(to: session.channel, part: .threads, thread: session.thread)
+            }, otherwise: {})
         }
         terminalsPanel.reach = { [weak self] in
             guard let self, store?.asks == true else { return nil }
@@ -518,6 +520,14 @@ public final class ChannelsView: NSView {
     /// edit session and sheets with it, and is let go only when the person goes on. `then` once the file is saved or discarded, at
     /// once with none. A kept file shown to no one is asked about where it stands.
     func askToLeave(then go: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
+        terminals.askToLeaveFiles(then: { [weak self] in
+            guard let self else { return go() }
+            askPaneToLeave(then: go, otherwise: otherwise)
+        }, otherwise: otherwise)
+    }
+
+    /// ``askToLeave(then:otherwise:)`` for the open thread's Files.
+    private func askPaneToLeave(then go: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
         askingToLeave = true
         let before = (inbox: inboxChosen, tasks: tasksChosen, terminals: terminalsChosen, configure: configureChosen, part: part)
         let held = window.flatMap { KeyHolder.of($0.firstResponder) as? NSView }
@@ -1059,9 +1069,20 @@ public final class ChannelsView: NSView {
     /// A Cloud session chosen in Terminals' side panel: shown in Terminals' main surface, Terminals staying chosen, given the keys
     /// unless its row was reached by the arrow keys, which stay with the list.
     package func openTerminal(_ row: CloudSession, byKeys: Bool = false) {
-        pane.endTerminal(of: row.thread)
-        terminals.showCloud(row, computer: cloudComputer(row.thread), givingKeys: false)
-        showTerminals(givingKeys: !byKeys)
+        let open: @MainActor @Sendable () -> Void = { [weak self] in
+            guard let self else { return }
+            pane.endTerminal(of: row.thread)
+            terminals.showCloud(row, computer: cloudComputer(row.thread), givingKeys: false)
+            showTerminals(givingKeys: !byKeys)
+        }
+        guard let shown = terminals.cloud, shown.thread != row.thread else { return open() }
+        terminals.askToLeaveFiles(then: open, otherwise: {})
+    }
+
+    /// The unsaved file in the Files Terminals shows beside a Cloud session, else in the open thread's: what quitting and signing
+    /// out ask about.
+    var unsavedFile: FilePane? {
+        terminals.unsavedFile ?? pane.unsavedFile
     }
 
     /// Thread `thread`'s computer as the store holds it; nil where it holds no such thread, which the terminals' view then reads.

@@ -172,12 +172,18 @@ extension ShellApp {
     /// is open, as its header's button does.
     @objc func showThreadPart(_ sender: Any?) {
         guard let part = Self.threadPart(of: sender as? NSMenuItem) else { return }
+        if part == .files, filesInTerminals { return terminals.toggleFiles() }
         _ = channels.pane.toggle(part)
     }
 
     /// View ▸ Expand Terminal: the open thread's Terminal takes the whole canvas, or gives it back, as its drawer's Expand does.
     @objc func expandTerminal(_: Any?) {
         channels.pane.toggleExpanded()
+    }
+
+    /// View ▸ Show Files acts on the Files beside a Cloud session, not a thread's: Terminals shows in the window shown.
+    var filesInTerminals: Bool {
+        section == .work && channels.terminalsChosen && shown(window)
     }
 
     /// The thread's part a View item opens, by its place among them.
@@ -253,6 +259,13 @@ extension ShellApp: NSMenuItemValidation {
             return section == .work && signedIn && shown(window) && !channels.elsewhere && channels.header?.parts != nil && free
         case #selector(showThreadPart(_:)):
             guard let part = Self.threadPart(of: item), let keys = part.keys else { return false }
+            if part == .files, filesInTerminals {
+                let on = terminals.cloud != nil && free
+                item.title = "\(terminals.filesBeside ? "Hide" : "Show") \(part.said)"
+                item.toolTip = nil
+                item.keyEquivalent = on ? keys.key : ""
+                return on
+            }
             let offered = channels.pane.offers(part)
             let on = offered.enabled && shown(window) && !channels.pane.isHiddenOrHasHiddenAncestor && free
             item.title = "\(offered.open ? "Hide" : "Show") \(part.said)"

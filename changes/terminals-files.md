@@ -1,0 +1,1 @@
+- **Files beside a Cloud terminal in Terminals.** The header's Files (⌥⌘F) shows the session's thread's files beside its terminal, the same tree and file pane a thread's Files drawer has: open and edit a file, drop files in, download, Reveal in terminal. Whether they show, and their width, are kept on this Mac, and nothing in Terminals leaves for the thread but Open thread.

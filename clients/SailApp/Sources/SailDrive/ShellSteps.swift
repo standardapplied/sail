@@ -21,6 +21,12 @@ extension Driver {
         if let id = step.axPress {
             return await press(id, within: step.seconds ?? 5)
         }
+        if let wanted = step.terminalsFiles {
+            let terminals = shell.terminals
+            if terminals.filesBeside != wanted { terminals.toggleFiles() }
+            let says = await waitUntil(step.seconds ?? 5) { terminals.filesBeside == wanted }
+            return (says, "the Files \(terminals.filesBeside ? "stand" : "do not stand") beside the Cloud session; \(wanted ? "beside" : "none") wanted")
+        }
         if let name = step.railTip {
             return await railTip(name, within: step.seconds ?? 5)
         }

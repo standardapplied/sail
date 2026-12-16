@@ -3,6 +3,8 @@ import SystemConfiguration
 import SailAPI
 import SailControls
 import SailDesign
+import SailFiles
+import SailTerminalWire
 import SailLook
 import SailRenderer
 import SailSurface
@@ -81,6 +83,20 @@ package final class TerminalsView: NSView {
     private(set) var cloudTerminal: ThreadTerminal?
     /// How many reads of the Cloud session's computer were asked: only the newest one's answer is taken.
     private var computerReads = 0
+    /// The Cloud session's computer as last told, which Files made later are told before they ask.
+    private var toldComputer: ChannelThread.Computer?
+    /// The Cloud session's thread's Files beside its terminal (``ThreadFiles``, the ones a thread's Files drawer holds), made the
+    /// first time they show for that thread; and whether they show, kept on this Mac, their divider and their width as dragged.
+    private(set) var cloudFiles: ThreadFiles?
+    package private(set) var filesShown: Bool
+    let filesDivider: PaneDivider
+    private var filesWidth: Double
+    /// The header's Files: shows or hides the Files beside a Cloud session, held while they show.
+    let filesButton: SailButton
+    /// The folder each workspace's tree was rooted at this launch, so Files made again start there.
+    var filesRoots: [String: FileName] = [:]
+    /// Where whether the Files show is kept on this Mac.
+    package static let filesKey = "terminals.files", filesWidthKey = "terminals.files.width"
     private let openThread: SailButton
     /// What the place says in a terminal's place: the empty state, or why the listing failed.
     private var said: NSView?
@@ -105,11 +121,27 @@ package final class TerminalsView: NSView {
         self.home = home
         banner = Card(look: look, mono: mono)
         openThread = SailButton(TerminalsWords.openThread, kind: .secondary, size: .small, look: look, target: nil, action: nil)
+        filesShown = defaults.bool(forKey: Self.filesKey)
+        let remembered = RememberedWidth(key: Self.filesWidthKey, span: ThreadDrawers.files, defaults: defaults)
+        filesDivider = PaneDivider(remembered, edge: .leading, label: ThreadWords.width(of: ThreadPart.files.said), look: look)
+        filesWidth = remembered.width
+        filesButton = SailButton(icon: .folder, label: ThreadPart.files.said, kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil)
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         wantsLayer = true
         addSubview(header)
         openThread.target = self
         openThread.action = #selector(openTheThread)
+        filesButton.target = self
+        filesButton.action = #selector(toggleFiles)
+        if let keys = ThreadPart.files.keys { filesButton.says(menuKey: keys.said, mono: mono) }
+        addSubview(filesButton)
+        filesDivider.isHidden = true
+        filesDivider.width = { [weak self] in self?.filesWidth ?? 0 }
+        filesDivider.onResize = { [weak self] width in
+            self?.filesWidth = width
+            self?.needsLayout = true
+        }
+        addSubview(filesDivider)
         addSubview(openThread)
         banner.stand(in: self, .above, header, held: [
             banner.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -328,6 +360,7 @@ package final class TerminalsView: NSView {
             cloudTerminal = made
         }
         cloud = session
+        showFiles()
         changed()
         tellCloud(computer)
         cloudTerminal?.attach(session.session, takingKeys: givingKeys)
@@ -338,7 +371,11 @@ package final class TerminalsView: NSView {
     /// store holds no such thread (nil), read from the server, the newest read's answer alone taken, while the same thread shows.
     package func tellCloud(_ computer: ChannelThread.Computer?) {
         guard let terminal = cloudTerminal else { return }
-        if let computer { return terminal.told(computer) }
+        if let computer {
+            toldComputer = computer
+            cloudFiles?.told(computer)
+            return terminal.told(computer)
+        }
         guard let client = machine?.signedIn()?.client else { return }
         computerReads += 1
         let read = computerReads, thread = terminal.thread
@@ -350,14 +387,19 @@ package final class TerminalsView: NSView {
                 return
             }
             guard let self, read == computerReads, let terminal = cloudTerminal, terminal.thread == thread else { return }
-            terminal.told(ChannelThread.Computer(
+            let computer = ChannelThread.Computer(
                 kind: answer.kind, state: answer.state, templateVersion: answer.templateVersion, templateCurrent: answer.templateCurrent, since: answer.since
-            ))
+            )
+            toldComputer = computer
+            terminal.told(computer)
+            cloudFiles?.told(computer)
         }
     }
 
     /// The Cloud session let go: no one is signed in, or another thread's is shown. Its session lives on at the runner.
     package func endCloud() {
+        endFiles()
+        toldComputer = nil
         cloudTerminal?.end()
         cloudTerminal?.removeFromSuperview()
         cloudTerminal = nil
@@ -369,6 +411,67 @@ package final class TerminalsView: NSView {
     /// The person signed in again: the Cloud session, ended for want of their sign-in, attaches again.
     func signedInAgain() {
         cloudTerminal?.signedInAgain()
+    }
+
+    // MARK: The Files beside a Cloud session
+
+    /// The header's Files, View ▸ Show Files or Escape in the tree: the Files beside the Cloud session shown, or put away, kept on
+    /// this Mac; shown, the tree takes the keys as they come.
+    @objc package func toggleFiles() {
+        guard cloud != nil else { return }
+        filesShown.toggle()
+        defaults.set(filesShown, forKey: Self.filesKey)
+        if !filesShown, cloudFiles?.holdsKeys == true { cloudTerminal?.focus() }
+        showFiles()
+        changed()
+        if filesShown { cloudFiles?.focus() }
+    }
+
+    /// The Files as the Cloud session and the person leave them: made for the session's thread the first time they show (another
+    /// thread's ended first), shown or hidden.
+    private func showFiles() {
+        guard let cloud, filesShown, let machine else {
+            cloudFiles?.isHidden = true
+            return
+        }
+        if cloudFiles?.thread != cloud.thread {
+            endFiles()
+            let made = ThreadFiles(
+                thread: cloud.thread, machine: machine, holder: self, current: { [weak self] in self?.current(cloud.thread) == true },
+                dividing: "the terminal and the file", look: look, mono: mono, titleFont: titleFont
+            )
+            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            made.onArrived = { [weak made] in made?.arrived() }
+            addSubview(made, positioned: .below, relativeTo: filesDivider)
+            cloudFiles = made
+            made.told(toldComputer)
+            made.start()
+        }
+        cloudFiles?.isHidden = false
+    }
+
+    /// The Files let go: no one is signed in, or another thread's session shows; their connection and drops end.
+    private func endFiles() {
+        cloudFiles?.end()
+        cloudFiles?.removeFromSuperview()
+        cloudFiles = nil
+    }
+
+    /// The Files' open file's unsaved text, if any: what quitting, signing out and letting the Cloud session go ask about.
+    var unsavedFile: FilePane? {
+        cloudFiles?.unsavedFile
+    }
+
+    /// Before the Files are let go (another thread's session, Open thread, a quit, a sign-out): their unsaved file asks Save,
+    /// Discard or Cancel, as a thread's Files' do; `leave` runs once it is saved or discarded, at once with nothing unsaved.
+    func askToLeaveFiles(then leave: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
+        guard let cloudFiles, cloudFiles.unsavedFile != nil else { return leave() }
+        cloudFiles.askToLeave(then: leave, otherwise: otherwise)
+    }
+
+    /// Whether the Files stand beside the terminal now.
+    package var filesBeside: Bool {
+        cloud != nil && filesShown && cloudFiles != nil
     }
 
     @objc private func openTheThread() {
@@ -384,6 +487,7 @@ package final class TerminalsView: NSView {
     func reached() {
         panes.values.forEach { $0.reconnect() }
         cloudTerminal?.reached()
+        cloudFiles?.reached()
     }
 
     /// Quitting: what is kept written now, and every terminal detached, its session living on at the host.
@@ -555,6 +659,13 @@ package final class TerminalsView: NSView {
         cloudTerminal?.isHidden = cloud == nil
         if cloud != nil, !cloudShown { cloudTerminal?.arrived() }
         openThread.isHidden = cloud == nil
+        filesButton.isHidden = cloud == nil
+        filesButton.held = filesBeside
+        filesDivider.isHidden = !filesBeside
+        if let cloudFiles, cloudFiles.isHidden == filesBeside {
+            if !filesBeside, cloudFiles.holdsKeys { window?.makeFirstResponder(chosen?.terminal) }
+            cloudFiles.isHidden = !filesBeside
+        }
         if let cloud {
             header.words = cloudWords(cloud).map { ($0.place, $0.session) } ?? (TerminalsWords.cloud, "")
         } else {
@@ -623,15 +734,24 @@ package final class TerminalsView: NSView {
         super.layout()
         LayoutPasses.ran(in: self)
         header.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: ChannelHeaderMeasure.height)
-        let button = openThread.fittingSize, inset = ChannelHeaderMeasure.leading
-        let leading = userInterfaceLayoutDirection == .rightToLeft ? inset : Double(bounds.width) - inset - Double(button.width)
-        openThread.frame = NSRect(x: leading, y: (ChannelHeaderMeasure.height - Double(button.height)) / 2, width: Double(button.width), height: Double(button.height))
-        header.reserved = openThread.isHidden ? 0 : Double(button.width) + inset
+        let button = openThread.fittingSize, inset = ChannelHeaderMeasure.leading, side = ThreadHeaderMeasure.control.height
+        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = Double(bounds.width)
+        let buttonAt = rightToLeft ? inset : width - inset - Double(button.width)
+        openThread.frame = NSRect(x: buttonAt, y: (ChannelHeaderMeasure.height - Double(button.height)) / 2, width: Double(button.width), height: Double(button.height))
+        let filesAt = rightToLeft ? buttonAt + Double(button.width) + ThreadHeaderMeasure.controlGap : buttonAt - ThreadHeaderMeasure.controlGap - side
+        filesButton.frame = filesButton.frame(forAlignmentRect: NSRect(x: filesAt, y: (ChannelHeaderMeasure.height - side) / 2, width: side, height: side))
+        header.reserved = openThread.isHidden ? 0 : Double(button.width) + inset + side + ThreadHeaderMeasure.controlGap
         let room = canvas
         for pane in panes.values where pane.frame != room {
             pane.frame = room
         }
-        if let cloudTerminal, cloudTerminal.frame != room { cloudTerminal.frame = room }
+        let files = filesBeside ? min(ThreadDrawers.files.clamped(filesWidth), Double(room.width) / 2) : 0
+        let terminalRoom = NSRect(x: rightToLeft ? Double(room.minX) + files : Double(room.minX), y: Double(room.minY), width: Double(room.width) - files, height: Double(room.height))
+        if let cloudTerminal, cloudTerminal.frame != terminalRoom { cloudTerminal.frame = terminalRoom }
+        let filesAtX = rightToLeft ? Double(room.minX) : Double(room.maxX) - files
+        if let cloudFiles, filesBeside { cloudFiles.frame = NSRect(x: filesAtX, y: Double(room.minY), width: files, height: Double(room.height)) }
+        let line = rightToLeft ? filesAtX + files : filesAtX
+        filesDivider.frame = PaneDivider.strip(at: line, height: Double(room.height)).offsetBy(dx: 0, dy: Double(room.minY))
         switch said {
         case let state as EmptyState: ChannelsView.centre(state, in: bounds)
         case let failed as Banner:
@@ -654,7 +774,10 @@ package final class TerminalsView: NSView {
         (said as? Banner)?.look = look
         panes.values.forEach { $0.look = look }
         cloudTerminal?.look = look
+        cloudFiles?.look = look
         openThread.look = look
+        filesButton.look = look
+        filesDivider.look = look
         needsDisplay = true
     }
 }
@@ -719,5 +842,34 @@ package enum TerminalsWords {
     /// asked of the network, else its host name.
     package static var mac: String {
         LocalWords.macName(computer: SCDynamicStoreCopyComputerName(nil, nil) as String?, host: TerminalsView.hostName)
+    }
+}
+
+/// Terminals holds a Cloud session's thread's Files beside its terminal: Start does nothing here, where only a running computer's
+/// session is listed; Reveal in Terminal pastes into the session shown and gives it the keys; a closed file gives the keys to the
+/// tree, else the terminal; Escape in the tree puts the Files away.
+extension TerminalsView: ThreadFilesHolder {
+    func startComputer() {}
+
+    func pasteTarget() -> (@MainActor (String) -> Void)? {
+        guard let terminal = cloudTerminal?.pane?.terminal, terminal.link != nil else { return nil }
+        return { [weak self, weak terminal] text in
+            guard let terminal else { return }
+            terminal.paste(text: text)
+            self?.window?.makeFirstResponder(terminal)
+        }
+    }
+
+    func filesClosedFile(_ files: ThreadFiles) {
+        files.needsLayout = true
+        files.layoutSubtreeIfNeeded()
+        guard let list = files.stage?.panel?.list, !list.isHiddenOrHasHiddenAncestor, window?.makeFirstResponder(list) == true else {
+            cloudTerminal?.focus()
+            return
+        }
+    }
+
+    func filesDismissed() {
+        toggleFiles()
     }
 }

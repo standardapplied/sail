@@ -17,6 +17,23 @@ import SailTerminalWire
 /// is asked by the thread alone as the person who opened it (``ThreadTickets``), only once its computer runs (``ComputerWatch``);
 /// a computer told running again has a connection that ended as it stopped begin anew. Its drops and downloads are said by its own
 /// toasts at its foot. Ended, its connection and its drops end, its views go, and nothing it made asks again.
+/// What holds a thread's Files and stands them beside its terminal: a thread's pane (its drawer), or Terminals beside a Cloud
+/// session. The Files ask it only for what they cannot know of themselves.
+@MainActor
+protocol ThreadFilesHolder: AnyObject {
+    /// The folder each workspace's tree was rooted at, kept by the holder, so Files made again start there.
+    var filesRoots: [String: FileName] { get set }
+    /// The panel's Start, where its connection found the computer stopped: the thread's computer started, as its holder starts it.
+    func startComputer()
+    /// What pastes text at the cursor of the terminal the holder keeps beside the Files, giving it the keys; nil while there is
+    /// none to paste into.
+    func pasteTarget() -> (@MainActor (String) -> Void)?
+    /// `files`' file closed: the keys go where the holder gives them.
+    func filesClosedFile(_ files: ThreadFiles)
+    /// Escape in the tree: the holder puts the Files away.
+    func filesDismissed()
+}
+
 @MainActor
 final class ThreadFiles: NSView {
     let thread: String
@@ -47,15 +64,21 @@ final class ThreadFiles: NSView {
     var onRefused: @MainActor () -> Void = {}
     private var ended = false
     private let machine: ThreadMachine
-    private weak var host: (any FilesStageHost)?
+    private weak var holder: (any ThreadFilesHolder)?
     private let mono: LabelFont
     private let titleFont: TitleFont
+    /// What its divider stands between, as VoiceOver says it.
+    private let dividing: String
 
     /// `current` says whether the store's stream is live now with no gap and holds the thread (``ComputerWatch``).
-    init(thread: String, machine: ThreadMachine, host: any FilesStageHost, current: @escaping @MainActor () -> Bool, look: Look, mono: LabelFont, titleFont: TitleFont) {
+    init(
+        thread: String, machine: ThreadMachine, holder: any ThreadFilesHolder, current: @escaping @MainActor () -> Bool, dividing: String, look: Look, mono: LabelFont,
+        titleFont: TitleFont
+    ) {
         self.thread = thread
         self.machine = machine
-        self.host = host
+        self.holder = holder
+        self.dividing = dividing
         watch = ComputerWatch(current: current)
         self.look = look
         self.mono = mono
@@ -110,11 +133,10 @@ final class ThreadFiles: NSView {
 
     /// The stage made for the ticket's place, its first connection presenting that ticket, and its tree shown.
     private func open(_ answer: ThreadFilesTicket, as handle: String) {
-        guard let host else { return }
         let supply = machine.files()
         tickets = ThreadTickets(thread: thread, handle: handle, first: answer.terminal, files: true, watch: watch, current: machine.signedIn)
         let made = FilesStage(
-            host: host, look: look, mono: mono, titles: titleFont, defaults: supply.defaults, home: supply.home, dividing: "the conversation and the file",
+            host: self, look: look, mono: mono, titles: titleFont, defaults: supply.defaults, home: supply.home, dividing: dividing,
             behind: ThreadWords.showFiles
         )
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
@@ -225,7 +247,7 @@ final class ThreadFiles: NSView {
         guard let pane = unsavedFile else { return leave() }
         pane.askToLeave(cannotSave: why, then: { [weak self, weak pane] in
             pane?.finishClosing(replaced: true)
-            if let self, let stage { host?.filesGaveUpKeys(in: stage) }
+            if let self { holder?.filesClosedFile(self) }
             leave()
         }, otherwise: otherwise)
     }
@@ -361,8 +383,8 @@ extension ThreadPane {
         if making, files == nil, shows(.files), store.asks, held.state == .running {
             let id = screen.id
             let made = ThreadFiles(
-                thread: id, machine: machine, host: self, current: { [weak self] in self?.store?.holdsCurrent(thread: id) == true }, look: look, mono: mono,
-                titleFont: titleFont
+                thread: id, machine: machine, holder: self, current: { [weak self] in self?.store?.holdsCurrent(thread: id) == true }, dividing: "the conversation and the file",
+                look: look, mono: mono, titleFont: titleFont
             )
             made.onArrived = { [weak made] in made?.arrived() }
             made.onRefused = { [weak self] in self?.settleKeys() }
@@ -438,16 +460,21 @@ extension ThreadWords {
     static let startFromItsThread = "Start it from its thread."
 }
 
-/// The thread's stage stands in its Files' drawer, the thread's pane its host: what the app gives every stage is the workbench's
-/// (``ThreadMachine/files``), Start starts the thread's computer, Paste in Terminal pastes into the thread's terminal and shows its
-/// drawer, and its drops are said by the Files' own toasts.
-extension ThreadPane: FilesStageHost {
+/// A thread's stage stands in its Files, which are its host: what the app gives every stage is the workbench's
+/// (``ThreadMachine/files``), and what only the Files' holder knows (Start, the terminal to paste into, where the keys go, Escape) it
+/// asks the holder; its drops are said by the Files' own toasts.
+extension ThreadFiles: FilesStageHost {
     private var supply: FilesSupply {
-        machine?.files() ?? .standard
+        machine.files()
     }
 
     var filesTickets: (any TicketSource)? {
-        files?.tickets
+        tickets
+    }
+
+    var filesRoots: [String: FileName] {
+        get { holder?.filesRoots ?? [:] }
+        set { holder?.filesRoots = newValue }
     }
 
     var reconnectWait: @Sendable (Duration) async throws -> Void {
@@ -466,11 +493,11 @@ extension ThreadPane: FilesStageHost {
         supply.windowSeen
     }
 
-    /// The panel's Start, where its connection found the computer stopped before the store said so: the thread's computer started,
-    /// as Start Computer starts it; its connection then waits for the computer to run.
+    /// The panel's Start, where its connection found the computer stopped before the store said so: the thread's computer started
+    /// by its holder; its connection then waits for the computer to run.
     var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? {
         { [weak self] _, _ in
-            self?.startComputer(for: .files)
+            self?.holder?.startComputer()
             return nil
         }
     }
@@ -484,8 +511,50 @@ extension ThreadPane: FilesStageHost {
         true
     }
 
-    /// The thread's terminal, while it has a connection to paste over: pasted into, then its drawer shown, the terminal with the keys.
     func pasteTarget(beside _: FilesStage) -> (@MainActor (String) -> Void)? {
+        holder?.pasteTarget()
+    }
+
+    /// The tree has no head of its own: nothing says its root.
+    func filesHeadChanged(in _: FilesStage) {}
+
+    /// The Files' connection is kept while they live, whatever their file.
+    func filesFollowingChanged(in _: FilesStage) {}
+
+    func filesRedraw(_: FilesStage) {
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    func filesSlid(in _: FilesStage) {
+        needsLayout = true
+    }
+
+    func filesGaveUpKeys(in _: FilesStage) {
+        holder?.filesClosedFile(self)
+    }
+
+    func filesDismissed(in _: FilesStage) {
+        holder?.filesDismissed()
+    }
+
+    func dropsChanged(in _: FilesStage) {
+        showDrops()
+    }
+
+    /// A thread's drops land in its workspace alone: none is typed at a terminal's prompt.
+    func drop(_: DropRequest, landedAs _: [FileName], in _: FilesStage) {}
+}
+
+/// The thread's pane holds its Files in their drawer: Start starts the thread's computer, Paste in Terminal pastes into the
+/// thread's terminal and shows its drawer, a closed file gives the keys to the tree, else the composer, and Escape closes the drawer.
+extension ThreadPane: ThreadFilesHolder {
+    func startComputer() {
+        startComputer(for: .files)
+    }
+
+    /// The thread's terminal, while it has a connection to paste over: pasted into, then its drawer shown, the terminal with the keys.
+    func pasteTarget() -> (@MainActor (String) -> Void)? {
         guard let terminal = computer?.terminal?.pane?.terminal, terminal.link != nil else { return nil }
         return { [weak self, weak terminal] text in
             guard let self, let terminal else { return }
@@ -495,45 +564,23 @@ extension ThreadPane: FilesStageHost {
         }
     }
 
-    /// The tree has no head of its own in a thread: nothing says its root.
-    func filesHeadChanged(in _: FilesStage) {}
-
-    /// The Files' connection is kept while the thread stays open, whatever its file.
-    func filesFollowingChanged(in _: FilesStage) {}
-
-    func filesRedraw(_: FilesStage) {
-        files?.needsLayout = true
-        files?.layoutSubtreeIfNeeded()
-    }
-
-    func filesSlid(in _: FilesStage) {
-        files?.needsLayout = true
-    }
-
     /// The file closed: the tree takes the keys where it shows, else the composer; a kept file closed lets its Files go.
-    func filesGaveUpKeys(in stage: FilesStage) {
-        if kept != nil, stage.pane == nil || stage.pane?.unsaved == false {
+    func filesClosedFile(_ files: ThreadFiles) {
+        if kept != nil, files.stage?.pane == nil || files.stage?.pane?.unsaved == false {
             closeKept()
             _ = focusComposer()
             return
         }
-        guard let files, let list = files.stage?.panel?.list else { return }
+        guard let list = files.stage?.panel?.list else { return }
         files.needsLayout = true
         files.layoutSubtreeIfNeeded()
         if list.isHiddenOrHasHiddenAncestor || window?.makeFirstResponder(list) != true { _ = focusComposer() }
     }
 
     /// Escape in the tree closes the Files' drawer, the keys going to the composer.
-    func filesDismissed(in _: FilesStage) {
+    func filesDismissed() {
         close(.files)
     }
-
-    func dropsChanged(in _: FilesStage) {
-        files?.showDrops()
-    }
-
-    /// A thread's drops land in its workspace alone: none is typed at a terminal's prompt.
-    func drop(_: DropRequest, landedAs _: [FileName], in _: FilesStage) {}
 }
 
 /// What the drive reads and does of the open thread's Files, as of a workspace tab's.

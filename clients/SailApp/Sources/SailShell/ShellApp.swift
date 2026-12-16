@@ -361,7 +361,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             restarting = false
             return .terminateCancel
         }
-        guard channels.pane.unsavedFile == nil else {
+        guard channels.unsavedFile == nil else {
             askAboutUnsaved(then: { [weak self] in
                 self?.answerTerminate(false)
                 self?.terminateAgain()
@@ -387,7 +387,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// sheet asking over the window (a template's Save with its note), nothing is asked and `otherwise` is told at once: the
     /// question would wait behind the sheet, whose words the quit would lose.
     func askAboutUnsaved(then: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
-        let unsaved = channels.pane.unsavedFile != nil
+        let unsaved = channels.unsavedFile != nil
         if unsaved, [window, channels.window].contains(where: { $0?.attachedSheet != nil }) { return otherwise() }
         if offScreen, unsaved {
             bringForward(window)
@@ -407,7 +407,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func ask(then: @escaping @MainActor () -> Void, otherwise: @escaping @MainActor () -> Void) {
-        guard channels.pane.unsavedFile != nil else { return then() }
+        guard channels.unsavedFile != nil else { return then() }
         let before = section
         if channels.pane.kept == nil || channels.pane.keptShows { showWork() }
         channels.askToLeave(then: then, otherwise: { [weak self] in

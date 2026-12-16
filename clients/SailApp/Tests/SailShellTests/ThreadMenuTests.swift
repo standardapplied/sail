@@ -1,7 +1,10 @@
 import AppKit
+import SailAPI
 import SailControls
 import SailKitTestSupport
 import SailLook
+import SailRenderer
+import SailSession
 @testable import SailShell
 import Testing
 
@@ -47,6 +50,31 @@ import Testing
             let item = try Self.item(title, in: menu)
             #expect(!shell.validateMenuItem(item) && item.title == title && item.toolTip == nil && item.keyEquivalent.isEmpty)
         }
+    }
+
+    /// While Terminals shows a Cloud session, View ▸ Show Files (⌥⌘F) shows or hides the Files beside it, saying Hide while they
+    /// show; with no Cloud session it is off and lets go of its key.
+    @Test func inTerminalsShowFilesActsOnTheFilesBesideACloudSession() async throws {
+        let shell = try Support.shell(.light)
+        shell.shown = { _ in true }
+        shell.showWork()
+        let bench = try ChannelsViewTests.Bench(view: shell.channels)
+        try await bench.launch()
+        try await bench.answerChannel()
+        let client = SailClient(transport: bench.desk, token: "tok")
+        shell.terminals.machine = ThreadMachine(
+            signedIn: { ("ada", client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: Support.unending
+        )
+        shell.channels.showTerminals()
+        let files = try Self.item("Show Files", in: shell.menu())
+        #expect(!shell.validateMenuItem(files) && files.keyEquivalent.isEmpty, "Show Files is on in Terminals with no Cloud session")
+        shell.channels.openTerminal(CloudSession(thread: Wire.thread, channel: Wire.channel, session: "app-held"))
+        #expect(shell.validateMenuItem(files) && files.keyEquivalent == "f" && files.title == "Show Files")
+        shell.showThreadPart(files)
+        #expect(shell.terminals.filesBeside && shell.validateMenuItem(files) && files.title == "Hide Files")
+        shell.showThreadPart(files)
+        #expect(!shell.terminals.filesBeside && shell.channels.terminalsChosen)
+        shell.terminals.endCloud()
     }
 
     /// For the owner of a thread shown with its computer, in a window shown, each is on with its key, opens its drawer as its button
