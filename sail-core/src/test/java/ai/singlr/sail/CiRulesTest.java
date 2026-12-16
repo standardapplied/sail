@@ -87,9 +87,9 @@ class CiRulesTest {
       }
       """;
   private static final String HELD =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes kit shortcuts changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -199,6 +199,14 @@ class CiRulesTest {
                   + " .blue, .white, .black, .gray, .accentColor, Color.xxx, .tint itself); an SF"
                   + " Symbol only from the kit's Symbol enum (no Image(systemName: and no Label(…,"
                   + " systemImage:)."),
+          Map.entry(
+              "shortcuts",
+              "A keyboard shortcut is declared once, in the registry"
+                  + " (clients/SailKit/Sources/SailDesign/Keys.swift, sail-plan/DESIGN-SYSTEM.md"
+                  + " section 6a): outside it and the kit (clients/SailApp/Sources/SailControls/), no"
+                  + " key equivalent, keyboardShortcut, onKeyPress chord, menu or list key,"
+                  + " Shortcut.said or tooltip key is typed as a literal; read Keys.chord(_:) and"
+                  + " Keys.said(_:in:)."),
           Map.entry(
               "function-lines",
               "A function is at most 80 code lines (lines that are not blank and not only a comment):"
@@ -945,6 +953,39 @@ class CiRulesTest {
             let words = "Menu { TextField( Image(systemName: .foregroundStyle(.red)"
             """),
         Arguments.of(
+            "shortcuts",
+            SCREEN,
+            """
+            import SwiftUI
+            item.keyEquivalent = "n"
+            item.keyEquivalentModifierMask = [.command]
+            let entry = MenuItem(title: Words.open, key: "o")
+            let chord = KeyEquivalent("x")
+            row.keyboardShortcut(.return)
+            let said = Shortcut.said(.open)
+            row.onKeyPress("j") { .handled }
+            let tip = "Open ⌘O"
+            """,
+            List.of(
+                "2: keyEquivalent",
+                "3: keyEquivalentModifierMask = ",
+                "4: key: \"",
+                "5: KeyEquivalent(",
+                "6: keyboardShortcut(",
+                "7: Shortcut.said(",
+                "8: onKeyPress(",
+                "9: a key's glyph in a string"),
+            """
+            import SwiftUI
+            item.keyEquivalent = ""
+            item.keyEquivalent = chord.key
+            let entry = MenuItem(title: Words.open, key: chord.key)
+            row.help(Keys.said(.open, in: look))
+            row.onKeyPress(phases: .down) { .handled }
+            let text = "Open"
+            /// Opens with ⌘O: the registry's.
+            """),
+        Arguments.of(
             "function-lines",
             KIT,
             function("long", 79, ""),
@@ -1478,6 +1519,7 @@ class CiRulesTest {
                     "spacing (on)",
                     "sizes (on)",
                     "kit (on)",
+                    "shortcuts (on)",
                     "changes (on)",
                     "comments (not yet on)",
                     "sleeps (not yet on)",
