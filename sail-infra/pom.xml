@@ -32,6 +32,16 @@
         </dependency>
 
         <dependency>
+            <groupId>com.standardapplied</groupId>
+            <artifactId>helios-core</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.standardapplied</groupId>
+            <artifactId>helios-session</artifactId>
+        </dependency>
+
+        <dependency>
             <groupId>ai.singlr</groupId>
             <artifactId>sail-core</artifactId>
             <version>${project.version}</version>
