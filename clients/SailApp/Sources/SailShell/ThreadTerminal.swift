@@ -460,8 +460,13 @@ final class ThreadTerminal: NSView {
 
     /// New terminal in the pane's place, a person's press, which keeps the keys for the terminal.
     @objc private func newTerminal() {
-        focus()
-        go(.new)
+        openNew()
+    }
+
+    /// A new session opened in the thread's computer and shown in place of the one shown: New terminal in its place, or Terminals'
+    /// New terminal in this thread. Not `takingKeys`, the keys stay where they are.
+    func openNew(takingKeys: Bool = true) {
+        pressed(.new, takingKeys: takingKeys)
     }
 
     /// Why there is no terminal, in its place.

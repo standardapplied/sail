@@ -104,7 +104,6 @@ import Testing
         #expect(bench.view.model.chosen == second && bench.view.panes[first]?.isHidden == true && bench.view.panes[second]?.isHidden == false)
         let header = try Self.header(bench.view)
         #expect(!header.isHidden && header.words?.title == "\(LocalWords.home) 2" && header.words?.detail == "")
-        #expect(header.said.string == "\(LocalWords.home) 2")
         bench.view.choose(first)
         #expect(bench.view.model.chosen == first && bench.view.panes[first]?.isHidden == false && bench.view.panes[second]?.isHidden == true)
         #expect(header.words?.title == LocalWords.home)

@@ -246,8 +246,8 @@ enum Shots {
         channels.offer(newThreadOff: nil, createsChannels: true)
         let terminals = TerminalsPanelModel(defaults: defaults)
         terminals.show(mac: "Uday's MacBook Pro", [
-            LocalTerminals.Row(session: "t1", title: "zsh", detail: "~/Projects/sail"),
-            LocalTerminals.Row(session: "t2", title: "ci/check quick", detail: "Ended 2 minutes ago"),
+            LocalTerminals.Row(session: "t1", title: "zsh", detail: "~/Projects/sail", mark: "~/sail"),
+            LocalTerminals.Row(session: "t2", title: "ci/check quick", detail: "Ended 2 minutes ago", ended: true, mark: TerminalsWords.ended),
         ], chosen: "t1")
         if scene.signedIn {
             terminals.reach = { SailClient(transport: CloudDesk(), token: "shots") }

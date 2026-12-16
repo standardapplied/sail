@@ -78,6 +78,7 @@ extension Kit {
         let block: RowBlock
         let rename: ((String?) -> Void)?
         let mark: (glyph: SailDesign.StatusGlyph, said: String)?
+        let again: (() -> Void)?
         let press: () -> Void
         @State private var hovering = false
         @State private var pressed = false
@@ -87,11 +88,12 @@ extension Kit {
         @Environment(\.kitShows) private var shows
 
         /// `rename`, while the row is being renamed: told what was typed, or nil when it was reverted. `mark`: a state's glyph right
-        /// after the title (a channel whose agents are paused), its word its tooltip; hover actions never take its place.
+        /// after the title (a channel whose agents are paused), its word its tooltip; hover actions never take its place. `again`: what a
+        /// double-click does after its first click pressed it (a terminal's rename).
         public init(
             _ title: String, detail: String? = nil, glyph: RowGlyph = .none, accessory: RowAccessory = .none, actions: [RowAction] = [], level: Int = 0,
             selected: Bool = false, emphasised: Bool = false, off: Bool = false, main: Bool = false, block: RowBlock = .alone, rename: ((String?) -> Void)? = nil,
-            mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, press: @escaping () -> Void = {}
+            mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, again: (() -> Void)? = nil, press: @escaping () -> Void = {}
         ) {
             self.title = title
             self.detail = detail
@@ -106,6 +108,7 @@ extension Kit {
             self.block = block
             self.rename = rename
             self.mark = mark
+            self.again = again
             self.press = press
         }
 
@@ -139,7 +142,8 @@ extension Kit {
             .opacity(paint.opacity)
             .contentShape(Rectangle())
             .onHover { hovering = $0 && !off }
-            .onTapGesture { if !off { press() } }
+            .onTapGesture { if !off, rename == nil { press() } }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { if !off, rename == nil { again?() } }, including: again == nil ? .subviews : .all)
             .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = !off }.onEnded { _ in pressed = false })
             .kitContextMenu(contextMenu) { id in actions.last { $0.menu != nil }?.press(id) }
             .accessibilityElement(children: .contain)

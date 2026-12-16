@@ -85,7 +85,7 @@ package enum ShellIDs {
     package static let inboxNote = "panel.inbox.note"
     /// Tasks' board, its line saying a later read failed, and its Show more.
     package static let tasks = "tasks.board", tasksNote = "tasks.note", tasksMore = "tasks.more"
-    package static let newThread = "panel.newThread", newTerminal = "panel.newTerminal", nameCompany = "panel.nameCompany"
+    package static let newThread = "panel.newThread", nameCompany = "panel.nameCompany"
 
     package static func destination(_ destination: Destination) -> String {
         "rail.\(destination.rawValue)"

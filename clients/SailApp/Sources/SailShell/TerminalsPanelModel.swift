@@ -44,6 +44,11 @@ package final class TerminalsPanelModel {
         }
     }
 
+    /// What a row's ⋯ menu offers: Rename, and for one of this Mac's, Close.
+    package enum RowItem: String, Sendable {
+        case rename, close
+    }
+
     /// The panel's two sections, each folded by its head.
     package enum Section: String, CaseIterable, Sendable {
         case mac, cloud
@@ -55,6 +60,8 @@ package final class TerminalsPanelModel {
         package let id: String
         package let title: String
         package let channel: String?
+        /// Its channel's id.
+        package let channelID: String
         package let rows: [CloudRow]
 
         /// Its channel as a person reads it, "# app"; nil where it is not known.
@@ -96,6 +103,8 @@ package final class TerminalsPanelModel {
     @ObservationIgnored var onChoose: @MainActor (String, _ byKeys: Bool) -> Void = { _, _ in }
     @ObservationIgnored var onClose: @MainActor (String) -> Void = { _ in }
     @ObservationIgnored var onNewTerminal: @MainActor () -> Void = {}
+    /// New terminal in a Cloud thread, on its sub-head: a new session opened in that thread's computer, shown in place.
+    @ObservationIgnored var onNewSession: @MainActor (CloudGroup) -> Void = { _ in }
     /// One of this Mac's terminals named by the person.
     @ObservationIgnored var onRename: @MainActor (String, String) -> Void = { _, _ in }
     /// A Cloud row chosen: its session opened in the main surface, and whether by the arrow keys, which leave the keys with the list.
@@ -212,7 +221,7 @@ package final class TerminalsPanelModel {
     private func draw() {
         guard let listed else { return }
         cloud = .listed(listed.computers.filter { !$0.sessions.isEmpty }.map { computer in
-            return CloudGroup(id: computer.threadID, title: ThreadWords.title(computer.title), channel: channelName(computer.channelID), rows: computer.sessions.map { session in
+            return CloudGroup(id: computer.threadID, title: ThreadWords.title(computer.title), channel: channelName(computer.channelID), channelID: computer.channelID, rows: computer.sessions.map { session in
                 let id = "\(computer.threadID)/\(session.name)"
                 let given = sent.keys.contains(id) ? sent[id] ?? nil : answered[id].map(\.title) ?? session.title
                 return CloudRow(
@@ -224,14 +233,30 @@ package final class TerminalsPanelModel {
         onCloudChanged()
     }
 
-    /// What the main surface's header says of Cloud row `id`: where it is, `# channel › thread`, and its title; nil while it is not
-    /// listed.
-    package func words(of id: String) -> (place: String, session: String)? {
+    /// What the main surface's header says of Cloud row `id`: its channel (`# app`, where known), its thread and its title; nil while
+    /// it is not listed.
+    package func words(of id: String) -> (channel: String?, thread: String, session: String)? {
         guard case let .listed(groups) = cloud else { return nil }
         for group in groups {
-            if let row = group.rows.first(where: { $0.id == id }) { return (group.said, row.title) }
+            if let row = group.rows.first(where: { $0.id == id }) { return (group.channelSaid, group.title, row.title) }
         }
         return nil
+    }
+
+    /// Row `id`'s ⋯ menu: Rename for every row, Close for one of this Mac's, under a separator. No key is said: F2 and ⌘W act on the
+    /// chosen row, not on the row whose menu this is.
+    package func menu(_ id: String) -> [MenuItem] {
+        let rename = MenuItem.row(MenuChoice(RowItem.rename.rawValue, TerminalsWords.rename, icon: .symbol(.pencil)))
+        guard rows.contains(where: { $0.session == id }) else { return [rename] }
+        return [rename, .separator, .row(MenuChoice(RowItem.close.rawValue, TerminalsWords.close, icon: .symbol(.close)))]
+    }
+
+    /// An item of row `id`'s ⋯ menu chosen.
+    package func act(_ item: RowItem, on id: String) {
+        switch item {
+        case .rename: beginRename(id)
+        case .close: if rows.contains(where: { $0.session == id }) { onClose(id) }
+        }
     }
 
     /// Whether row `id` is drawn chosen: only the row whose terminal the main surface shows.

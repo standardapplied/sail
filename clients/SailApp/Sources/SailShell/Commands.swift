@@ -1,4 +1,5 @@
 import AppKit
+import SailAPI
 import SailControls
 
 /// A command of the menu bar that a context menu offers too, defined once (P1): both places make
@@ -16,6 +17,11 @@ struct Command {
     /// word inside the window is.
     func item(target: AnyObject?, keyed: Bool = true) -> NSMenuItem {
         SystemMenu.item(keyed ? title : title.prefix(1) + title.dropFirst().lowercased(), key: keyed ? key : "", modifiers: keyed ? modifiers : [], action: action, target: target)
+    }
+
+    /// Its key as a tooltip says it: the one declaration the menu bar fires, so a tooltip never names a key that does nothing.
+    var said: String? {
+        Shortcut.said(key, control: modifiers.contains(.control), option: modifiers.contains(.option), shift: modifiers.contains(.shift), command: modifiers.contains(.command))
     }
 
     static let copy = Command(title: "Copy", action: #selector(NSText.copy(_:)), key: "c")

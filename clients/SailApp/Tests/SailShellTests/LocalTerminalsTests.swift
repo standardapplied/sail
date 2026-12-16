@@ -105,7 +105,8 @@ import Testing
         terminals.ended("Ended 11:02 · exit 1", of: "mac-4")
         #expect(Self.rows(terminals) == [
             LocalTerminals.Row(session: "mac-1", title: "Home", detail: ""), LocalTerminals.Row(session: "mac-2", title: "Home 2", detail: ""),
-            LocalTerminals.Row(session: "mac-3", title: "sail", detail: "~/sail"), LocalTerminals.Row(session: "mac-4", title: "npm run dev", detail: "/tmp · Ended 11:02 · exit 1"),
+            LocalTerminals.Row(session: "mac-3", title: "sail", detail: "~/sail", mark: "~/sail"),
+            LocalTerminals.Row(session: "mac-4", title: "npm run dev", detail: "/tmp · Ended 11:02 · exit 1", ended: true, mark: TerminalsWords.ended),
         ])
     }
 

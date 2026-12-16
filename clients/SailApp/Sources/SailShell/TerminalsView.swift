@@ -71,16 +71,21 @@ package final class TerminalsView: NSView {
     private let titleFont: TitleFont
     private let defaults: UserDefaults
     package let home: String
-    private let header = TerminalsHeader()
+    /// The place's header row: the terminal shown, and, for a Cloud session, Files and Open thread.
+    package let header: TerminalsHeader
     private let banner: Card
     /// What makes a Cloud session's terminal: what a thread's Terminal is made with, while someone is signed in.
     var machine: ThreadMachine?
     /// Whether the store holds thread `id` live with no gap, as a thread's Terminal asks of its computer.
     var current: @MainActor (String) -> Bool = { _ in false }
     /// What the header says of a Cloud session: where it is and its title; nil while its row is not listed.
-    var cloudWords: @MainActor (CloudSession) -> (place: String, session: String)? = { _ in nil }
+    var cloudWords: @MainActor (CloudSession) -> (channel: String?, thread: String, session: String)? = { _ in nil }
     /// Open thread pressed on the Cloud session shown.
     var onOpenThread: @MainActor (CloudSession) -> Void = { _ in }
+    /// The header's `# channel` pressed on the Cloud session shown: the channel's page.
+    var onOpenChannel: @MainActor (CloudSession) -> Void = { _ in }
+    /// What the header says of a new Cloud session until it attaches and is listed: its thread's channel and title.
+    private var opening: (channel: String?, thread: String)?
     /// The Cloud session the canvas shows, nil while this Mac's terminal (or none) shows.
     package private(set) var cloud: CloudSession?
     /// The thread of the Cloud session shown last, whose terminal and Files show with it, kept while this Mac's shows.
@@ -106,13 +111,10 @@ package final class TerminalsView: NSView {
     package private(set) var filesShown: Bool
     let filesDivider: PaneDivider
     private var filesWidth: Double
-    /// The header's Files: shows or hides the Files beside a Cloud session, held while they show.
-    let filesButton: SailButton
     /// The folder each workspace's tree was rooted at this launch, so Files made again start there.
     var filesRoots: [String: FileName] = [:]
     /// Where whether the Files show is kept on this Mac.
     package static let filesKey = "terminals.files", filesWidthKey = "terminals.files.width"
-    private let openThread: SailButton
     /// What the place says in a terminal's place: the empty state, or why the listing failed.
     private var said: NSView?
     /// Terminals asked for while the host was being listed, opened once it answers.
@@ -135,21 +137,20 @@ package final class TerminalsView: NSView {
         self.defaults = defaults
         self.home = home
         banner = Card(look: look, mono: mono)
-        openThread = SailButton(TerminalsWords.openThread, kind: .secondary, size: .small, look: look, target: nil, action: nil)
+        header = TerminalsHeader(look: look, mono: mono)
         filesShown = defaults.bool(forKey: Self.filesKey)
         let remembered = RememberedWidth(key: Self.filesWidthKey, span: ThreadDrawers.files, defaults: defaults)
         filesDivider = PaneDivider(remembered, edge: .leading, label: ThreadWords.width(of: ThreadPart.files.said), look: look)
         filesWidth = remembered.width
-        filesButton = SailButton(icon: .folder, label: ThreadPart.files.said, kind: .quiet, size: ThreadHeaderMeasure.control, look: look, target: nil, action: nil)
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         wantsLayer = true
         addSubview(header)
-        openThread.target = self
-        openThread.action = #selector(openTheThread)
-        filesButton.target = self
-        filesButton.action = #selector(toggleFiles)
-        if let keys = ThreadPart.files.keys { filesButton.says(menuKey: keys.said, mono: mono) }
-        addSubview(filesButton)
+        header.onFiles = { [weak self] in self?.toggleFiles() }
+        header.onOpenThread = { [weak self] in self?.openTheThread() }
+        header.onChannel = { [weak self] in
+            guard let self, let cloud else { return }
+            onOpenChannel(cloud)
+        }
         filesDivider.isHidden = true
         filesDivider.width = { [weak self] in self?.filesWidth ?? 0 }
         filesDivider.onResize = { [weak self] width in
@@ -157,10 +158,9 @@ package final class TerminalsView: NSView {
             self?.needsLayout = true
         }
         addSubview(filesDivider)
-        addSubview(openThread)
         banner.stand(in: self, .above, header, held: [
             banner.centerXAnchor.constraint(equalTo: centerXAnchor),
-            banner.topAnchor.constraint(equalTo: topAnchor, constant: ChannelHeaderMeasure.height + Look.Space.l),
+            banner.topAnchor.constraint(equalTo: topAnchor, constant: HeaderMeasure.height + Look.Space.l),
             banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
         ])
         banner.hide()
@@ -380,6 +380,28 @@ package final class TerminalsView: NSView {
         if givingKeys { giveKeys() }
     }
 
+    /// New terminal in Cloud thread `thread` of channel `channel`, from its sub-head in the side panel: a new session opened on the
+    /// thread's terminal and shown in place, as a chosen Cloud session shows; the place names the session once it attaches.
+    package func newCloudSession(thread: String, channel: String, said: (channel: String?, thread: String), computer: ChannelThread.Computer?) {
+        guard let machine else { return }
+        let before = latest
+        let terminal = cloudTerminals[thread] ?? makeCloud(thread, machine: machine)
+        (latest, cloud, opening) = (thread, CloudSession(thread: thread, channel: channel, session: ""), said)
+        if let before, before != thread { prune(before) }
+        tellCloud(computer)
+        terminal.openNew()
+        showFiles()
+        changed()
+    }
+
+    /// The Cloud session shown named once its new session attaches.
+    private func named(_ terminal: ThreadTerminal, of thread: String) {
+        guard let cloud, cloud.thread == thread, cloud.session.isEmpty, let name = terminal.shown?.name else { return }
+        self.cloud = CloudSession(thread: thread, channel: cloud.channel, session: name)
+        opening = nil
+        changed()
+    }
+
     private func makeCloud(_ thread: String, machine: ThreadMachine) -> ThreadTerminal {
         let made = ThreadTerminal(
             thread: thread, machine: machine, memory: SessionMemory(defaults: defaults), current: { [weak self] in self?.current(thread) == true },
@@ -389,6 +411,7 @@ package final class TerminalsView: NSView {
         made.frame = canvas
         made.isHidden = true
         made.onLetGo = { [weak self] in self?.prune(thread) }
+        made.onSessions = { [weak self, weak made] in if let made { self?.named(made, of: thread) } }
         addSubview(made, positioned: .below, relativeTo: banner.superview === self ? banner : nil)
         cloudTerminals[thread] = made
         return made
@@ -706,21 +729,20 @@ package final class TerminalsView: NSView {
             terminal.isHidden = cloud?.thread != thread
         }
         if cloud != nil, !cloudShown { cloudTerminal?.arrived() }
-        openThread.isHidden = cloud == nil
-        filesButton.isHidden = cloud == nil
-        filesButton.held = filesBeside
         filesDivider.isHidden = !filesBeside
         if let cloudFiles, cloudFiles.isHidden == filesBeside {
             if !filesBeside, cloudFiles.holdsKeys { window?.makeFirstResponder(chosen?.terminal) }
             cloudFiles.isHidden = !filesBeside
         }
         if let cloud {
-            header.words = cloudWords(cloud).map { ($0.place, $0.session) } ?? (TerminalsWords.cloud, "")
+            let words = cloudWords(cloud) ?? opening.map { ($0.channel, $0.thread, "") }
+            header.words = TerminalsHeader.Words(glyph: .icon(.symbol(.terminals)), channel: words?.channel, title: words?.thread ?? TerminalsWords.cloud, detail: words?.session ?? "")
         } else {
-            header.words = rows.first { $0.session == model.chosen }.map { ($0.title, $0.detail) }
+            header.words = rows.first { $0.session == model.chosen }.map { row in
+                TerminalsHeader.Words(glyph: .status(row.ended ? .stopped : .running, said: row.ended ? TerminalsWords.ended : TerminalsWords.running), title: row.title, detail: row.detail)
+            }
         }
-        header.isHidden = header.words == nil
-        header.look = look
+        header.files = cloud == nil ? nil : filesBeside
         unsay()
         if cloud == nil, model.terminals.isEmpty { sayEmpty() }
         needsLayout = true
@@ -775,20 +797,14 @@ package final class TerminalsView: NSView {
 
     /// Where a terminal stands: all of it under the header line.
     private var canvas: NSRect {
-        NSRect(x: 0, y: ChannelHeaderMeasure.height, width: Double(bounds.width), height: max(Double(bounds.height) - ChannelHeaderMeasure.height, 0))
+        NSRect(x: 0, y: HeaderMeasure.height, width: Double(bounds.width), height: max(Double(bounds.height) - HeaderMeasure.height, 0))
     }
 
     override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        header.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: ChannelHeaderMeasure.height)
-        let button = openThread.fittingSize, inset = ChannelHeaderMeasure.leading, side = ThreadHeaderMeasure.control.height
-        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = Double(bounds.width)
-        let buttonAt = rightToLeft ? inset : width - inset - Double(button.width)
-        openThread.frame = NSRect(x: buttonAt, y: (ChannelHeaderMeasure.height - Double(button.height)) / 2, width: Double(button.width), height: Double(button.height))
-        let filesAt = rightToLeft ? buttonAt + Double(button.width) + ThreadHeaderMeasure.controlGap : buttonAt - ThreadHeaderMeasure.controlGap - side
-        filesButton.frame = filesButton.frame(forAlignmentRect: NSRect(x: filesAt, y: (ChannelHeaderMeasure.height - side) / 2, width: side, height: side))
-        header.reserved = openThread.isHidden ? 0 : Double(button.width) + inset + side + ThreadHeaderMeasure.controlGap
+        header.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: HeaderMeasure.height)
+        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         let room = canvas
         for pane in panes.values where pane.frame != room {
             pane.frame = room
@@ -825,61 +841,15 @@ package final class TerminalsView: NSView {
         panes.values.forEach { $0.look = look }
         cloudTerminals.values.forEach { $0.look = look }
         filesOf.values.forEach { $0.look = look }
-        openThread.look = look
-        filesButton.look = look
         filesDivider.look = look
         needsDisplay = true
-    }
-}
-
-/// The Terminals place's one quiet header line: the chosen terminal's title, then where it is in the tertiary ink, cut at its end
-/// where the line is short, a hairline along its foot. Drawn, mirrored right to left.
-@MainActor
-package final class TerminalsHeader: NSView {
-    package var words: (title: String, detail: String)? {
-        didSet { needsDisplay = true }
-    }
-
-    package var look: Look = .light {
-        didSet { needsDisplay = true }
-    }
-
-    /// The room at its trailing end its words leave for a control over it (Open thread).
-    package var reserved = 0.0 {
-        didSet { if reserved != oldValue { needsDisplay = true } }
-    }
-
-    override package var isFlipped: Bool {
-        true
-    }
-
-    /// What it says, as drawn: the title strong, where it is after it.
-    var said: NSAttributedString {
-        let line = NSMutableAttributedString()
-        guard let words else { return line }
-        line.append(Draw.text(words.title, .interface(ChannelHeaderMeasure.title), look.text))
-        if !words.detail.isEmpty { line.append(Draw.text(" · " + words.detail, .interface(.small), look.textTertiary)) }
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingTail
-        style.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
-        line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
-        return line
-    }
-
-    override package func draw(_: NSRect) {
-        NSColor(look.surface).setFill()
-        bounds.fill()
-        let words = said, tall = Double(words.size().height), inset = ChannelHeaderMeasure.leading
-        let room = max(Double(bounds.width) - 2 * inset - reserved, 0), start = userInterfaceLayoutDirection == .rightToLeft ? inset + reserved : inset
-        words.draw(with: NSRect(x: start, y: (Double(bounds.height) - tall) / 2, width: room, height: tall), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-        NSColor(look.separator).setFill()
-        NSRect(x: 0, y: Double(bounds.height) - Look.hairline, width: Double(bounds.width), height: Look.hairline).fill()
     }
 }
 
 /// What the Terminals place and its rows say, each once.
 package enum TerminalsWords {
     package static let terminals = "Terminals", newTerminal = "New terminal", close = ThreadWords.close, rename = "Rename"
+    package static let newSession = "New terminal in this thread", running = "Running", ended = "Ended"
     /// The heads of the two sections, and what the Cloud's says under it while they load, or where none runs.
     package static let thisMac = "This Mac", cloud = "Cloud", loading = PanelWords.loading, noneInTheCloud = "No Cloud terminals running"
     /// A Cloud session's way from Terminals to its thread in Home.

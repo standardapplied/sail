@@ -298,6 +298,17 @@ public final class ChannelsView: NSView {
         terminalsPanel.onCloudChanged = { [weak self] in self?.cloudChanged() }
         terminals.cloudWords = { [weak self] session in self?.terminalsPanel.words(of: session.id) }
         terminals.current = { [weak self] thread in self?.store?.holdsCurrent(thread: thread) == true }
+        terminals.onOpenChannel = { [weak self] session in self?.go(to: session.channel, part: .threads, thread: nil) }
+        terminalsPanel.onNewSession = { [weak self] group in
+            guard let self else { return }
+            let open: @MainActor @Sendable () -> Void = { [weak self] in
+                guard let self else { return }
+                terminals.newCloudSession(thread: group.id, channel: group.channelID, said: (group.channelSaid, group.title), computer: cloudComputer(group.id))
+                showTerminals(givingKeys: true)
+            }
+            guard let shown = terminals.cloud, shown.thread != group.id else { return open() }
+            terminals.askToLeaveFiles(then: open, otherwise: {})
+        }
         terminals.onOpenThread = { [weak self] session in
             self?.terminals.askToLeaveFiles(then: { [weak self] in
                 self?.terminals.endCloud(session.thread)

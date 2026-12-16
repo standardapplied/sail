@@ -15,6 +15,7 @@ extension Kit {
         let action: RowAction?
         @Binding var folded: Bool
         let identifier: String?
+        let tip: String?
         let rows: Rows
         @State private var hovering = false
         @FocusState private var focusedHead: Bool
@@ -30,13 +31,17 @@ extension Kit {
             focusedHead || shows.focused
         }
 
-        /// `identifier`: what the drive and VoiceOver find its head by.
-        public init(_ title: String, count: Int? = nil, action: RowAction? = nil, folded: Binding<Bool>, identifier: String? = nil, @ViewBuilder rows: () -> Rows) {
+        /// `identifier`: what the drive and VoiceOver find its head by; `tip`: its head's tooltip, where its words are short of the
+        /// whole (This Mac's name).
+        public init(
+            _ title: String, count: Int? = nil, action: RowAction? = nil, folded: Binding<Bool>, identifier: String? = nil, tip: String? = nil, @ViewBuilder rows: () -> Rows
+        ) {
             self.title = title
             self.count = count
             self.action = action
             _folded = folded
             self.identifier = identifier
+            self.tip = tip
             self.rows = rows()
         }
 
@@ -75,6 +80,7 @@ extension Kit {
             .padding(.trailing, SectionMeasure.inset - Look.Space.xs)
             .frame(height: SectionMeasure.head)
             .contentShape(Rectangle())
+            .tip(tip)
             .onTapGesture { folded.toggle() }
             .focusable(interactions: .activate)
             .focusEffectDisabled()
@@ -101,7 +107,7 @@ extension Kit {
     /// with no fill, and its action shown.
     public struct SubHead: View {
         let glyph: RowGlyph
-        let lead: String
+        let lead: String?
         let title: String
         let action: RowAction?
         @State private var over = false
@@ -112,7 +118,8 @@ extension Kit {
             over || shows.hovered
         }
 
-        public init(glyph: RowGlyph = .none, lead: String, title: String, action: RowAction? = nil) {
+        /// `lead` nil: no `# channel` and no `›`, the title alone.
+        public init(glyph: RowGlyph = .none, lead: String?, title: String, action: RowAction? = nil) {
             self.glyph = glyph
             self.lead = lead
             self.title = title
@@ -131,8 +138,10 @@ extension Kit {
                 .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)
                 .foregroundStyle(Color(look.textTertiary))
                 HStack(spacing: 0) {
-                    Text(lead).foregroundStyle(Color(hovering ? look.text : look.textTertiary)).layoutPriority(0)
-                    Text(" \(ShellWords.between) ").foregroundStyle(Color(look.textTertiary))
+                    if let lead {
+                        Text(lead).foregroundStyle(Color(hovering ? look.text : look.textTertiary)).layoutPriority(0)
+                        Text(" \(ShellWords.between) ").foregroundStyle(Color(look.textTertiary))
+                    }
                     Text(title).foregroundStyle(Color(hovering ? look.text : look.textSecondary)).layoutPriority(1)
                 }
                 .font(.interface(.label))
@@ -150,7 +159,7 @@ extension Kit {
             .padding(.horizontal, ListRowMeasure.tileInset)
             .contentShape(Rectangle())
             .onHover { over = $0 }
-            .tip("\(lead) \(ShellWords.between) \(title)")
+            .tip(lead.map { "\($0) \(ShellWords.between) \(title)" } ?? title)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
         }

@@ -204,6 +204,25 @@ import Testing
         #expect(ids.filter(panel.isChosen).isEmpty)
     }
 
+    /// A row's ⋯: Rename for every row, Close only for one of this Mac's, each passed on for that row; a Cloud row offers nothing it
+    /// cannot do, and a Close of a Cloud row does nothing.
+    @Test func aRowsMenuOffersWhatItsRowCanDo() async throws {
+        let panel = Self.panel(try Self.recorded("terminals"))
+        await panel.refresh()?.value
+        var closed: [String] = []
+        panel.onClose = { closed.append($0) }
+        panel.show(mac: "Mac", [LocalTerminals.Row(session: "mac-1", title: "Home", detail: "")], chosen: "mac-1")
+        let ids = { (id: String) in panel.menu(id).compactMap(\.choice?.id) }
+        #expect(ids("mac-1") == [TerminalsPanelModel.RowItem.rename.rawValue, TerminalsPanelModel.RowItem.close.rawValue])
+        #expect(ids(Self.id("app-claude")) == [TerminalsPanelModel.RowItem.rename.rawValue])
+        #expect(panel.menu("mac-1").compactMap(\.choice).allSatisfy { $0.shortcut == nil }, "no key is said that would act on another row")
+        panel.act(.close, on: Self.id("app-claude"))
+        panel.act(.close, on: "mac-1")
+        #expect(closed == ["mac-1"])
+        panel.act(.rename, on: Self.id("app-claude"))
+        #expect(panel.renaming == Self.id("app-claude"))
+    }
+
     /// A Cloud row's second line says only what informs: what it runs where its owner titled it, Open elsewhere where another
     /// client holds it, nothing where its title already says what it runs; a computer's head is `# channel › thread`, and the main
     /// surface's header says where the session is and its title.
@@ -212,7 +231,8 @@ import Testing
         await panel.refresh()?.value
         let rows = ["app-claude", "app-shell", "app-held"].map { panel.cloudRow(Self.id($0)) }
         #expect(rows.map { $0?.title } == ["API server", "Shell", "Shell"] && rows.map { $0?.detail } == ["Claude Code", nil, ThreadWords.openElsewhere])
-        #expect(panel.words(of: Self.id("app-claude")).map { "\($0.place) · \($0.session)" } == "# app › Fix the flaky upload test · API server")
+        let words = panel.words(of: Self.id("app-claude"))
+        #expect(words?.channel == "# app" && words?.thread == "Fix the flaky upload test" && words?.session == "API server")
         #expect(panel.words(of: Self.id("gone")) == nil)
     }
 
@@ -302,10 +322,10 @@ import Testing
         view.show(.terminals)
         let session = CloudSession(thread: Wire.thread, channel: Wire.channel, session: "app-held")
         view.openTerminal(session)
-        #expect(!view.terminals.filesBeside && view.terminals.cloudFiles == nil && !view.terminals.filesButton.isHidden)
+        #expect(!view.terminals.filesBeside && view.terminals.cloudFiles == nil && view.terminals.header.files == false)
         _ = try await bench.asked("GET /v1/threads/\(Wire.thread)/terminal/sessions")
         view.terminals.toggleFiles()
-        #expect(view.terminals.filesBeside && view.terminals.cloudFiles?.thread == Wire.thread && view.terminals.filesButton.held)
+        #expect(view.terminals.filesBeside && view.terminals.cloudFiles?.thread == Wire.thread && view.terminals.header.files == true)
         _ = try await bench.asked("POST /v1/threads/\(Wire.thread)/files:ticket")
         #expect(view.destination == .terminals && view.place == .cloudTerminal(session))
         view.terminals.choose("mac-none")
@@ -316,7 +336,7 @@ import Testing
         kept.set(true, forKey: TerminalsView.filesKey)
         #expect(try ChannelsViewTests.terminals(.light, defaults: kept).filesShown, "whether the Files show is not read back on this Mac")
         view.terminals.toggleFiles()
-        #expect(!view.terminals.filesBeside && view.terminals.cloudFiles?.isHidden == true && !view.terminals.filesButton.held)
+        #expect(!view.terminals.filesBeside && view.terminals.cloudFiles?.isHidden == true && view.terminals.header.files == false)
         view.terminals.endCloud()
         #expect(view.terminals.cloudFiles == nil)
     }

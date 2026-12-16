@@ -182,6 +182,7 @@ extension NSView {
 /// The accessibility identifiers the drive finds a place's header's controls by.
 package enum HeaderIDs {
     package static let channel = "thread.channel", more = "thread.more", members = "channel.members"
+    package static let terminalChannel = "terminals.channel", terminalFiles = "terminals.files", openThread = "terminals.openThread"
 
     package static func drawer(_ part: ThreadPart) -> String {
         "thread.\(part.said.lowercased())"
@@ -384,5 +385,123 @@ package enum PlaceWords {
     /// A member who is the person reading: "Ada (you)".
     package static func you(_ name: String) -> String {
         "\(name) (\(ChannelWords.you.lowercased()))"
+    }
+}
+
+/// The Terminals place's header row (DESIGN-SYSTEM.md section 6, Terminals), the kit's: the terminal shown, this Mac's (its state's
+/// glyph, its title, its folder) or a Cloud session's (`# channel` as a quiet button to the channel's page, `›`, its thread, its
+/// title); at its end, for a Cloud session, Files beside it (on while they show, ⌥⌘F) and Open thread. Hosted at the place's top.
+@MainActor
+package final class TerminalsHeader: NSView {
+    /// What it says of the terminal shown.
+    package struct Words: Equatable {
+        package let glyph: Kit.RowGlyph
+        package let channel: String?
+        package let title: String
+        package let detail: String
+
+        package init(glyph: Kit.RowGlyph, channel: String? = nil, title: String, detail: String = "") {
+            self.glyph = glyph
+            self.channel = channel
+            self.title = title
+            self.detail = detail
+        }
+    }
+
+    @Observable
+    @MainActor
+    fileprivate final class Model {
+        var words: Words?
+        var files: Bool?
+        var look: Look
+        var rightToLeft = false
+
+        init(look: Look) {
+            self.look = look
+        }
+    }
+
+    fileprivate let model: Model
+    private let hosting: NSHostingView<TerminalsHeaderView>
+
+    /// What it says; nil, nothing: it hides.
+    package var words: Words? {
+        get { model.words }
+        set {
+            if model.words != newValue { model.words = newValue }
+            isHidden = newValue == nil
+        }
+    }
+
+    /// Whether the Files show beside the Cloud session; nil, no Files offered (this Mac's terminal).
+    package var files: Bool? {
+        get { model.files }
+        set { if model.files != newValue { model.files = newValue } }
+    }
+
+    package var look: Look {
+        get { model.look }
+        set { if model.look != newValue { model.look = newValue } }
+    }
+
+    package var onFiles: @MainActor () -> Void = {}
+    package var onOpenThread: @MainActor () -> Void = {}
+    package var onChannel: @MainActor () -> Void = {}
+
+    override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet { model.rightToLeft = userInterfaceLayoutDirection == .rightToLeft }
+    }
+
+    package init(look: Look, mono: LabelFont) {
+        let model = Model(look: look)
+        self.model = model
+        hosting = NSHostingView(rootView: TerminalsHeaderView(model: model, mono: MonoFaces(mono), act: { _ in }))
+        super.init(frame: .zero)
+        hosting.sizingOptions = []
+        hosting.rootView = TerminalsHeaderView(model: model, mono: MonoFaces(mono)) { [weak self] pressed in
+            switch pressed {
+            case .files: self?.onFiles()
+            case .openThread: self?.onOpenThread()
+            case .channel: self?.onChannel()
+            }
+        }
+        pin(hosting)
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+}
+
+private struct TerminalsHeaderView: View {
+    enum Pressed {
+        case files, openThread, channel
+    }
+
+    fileprivate let model: TerminalsHeader.Model
+    let mono: MonoFaces
+    let act: (Pressed) -> Void
+
+    var body: some View {
+        Kit.HeaderBar {
+            if let words = model.words {
+                Kit.PlaceLine(
+                    glyph: words.glyph, crumb: words.channel.map { Kit.PlaceLine.Crumb($0, identifier: HeaderIDs.terminalChannel) { act(.channel) } },
+                    title: words.title, detail: words.detail
+                )
+            }
+        } trail: {
+            if let shown = model.files {
+                Kit.IconButton(.symbol(.folder), tip: shown ? PlaceWords.hide(.files) : PlaceWords.show(.files), shortcut: ThreadPart.files.keys?.said, on: shown) { act(.files) }
+                    .accessibilityIdentifier(HeaderIDs.terminalFiles)
+                Kit.Button(TerminalsWords.openThread, kind: .quiet, size: .small) { act(.openThread) }
+                    .accessibilityIdentifier(HeaderIDs.openThread)
+            }
+        }
+        .environment(\.look, model.look)
+        .environment(\.mono, mono)
+        .environment(\.layoutDirection, model.rightToLeft ? .rightToLeft : .leftToRight)
     }
 }

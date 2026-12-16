@@ -1,0 +1,134 @@
+import SailAPI
+import SailControls
+import SailLook
+import SwiftUI
+
+/// Terminals' side panel (DESIGN-SYSTEM.md section 6, Terminals), built from the kit on the panel's ground: its title row, with no
+/// action; This Mac, folding, New terminal on its head and the Mac's name on its tooltip, a one-line row a terminal; then, signed in,
+/// the Cloud, folding, each running thread computer under its sub-head (`# channel › thread`, with New terminal in this thread) and
+/// its sessions one line each under it, or the one line that says they load, there are none, or why they could not be read with
+/// Try again. The one row chosen is the terminal the main surface shows; a click shows it there, a double-click, F2 or its menu
+/// renames it.
+struct TerminalsPanel: View {
+    let panel: TerminalsPanelModel
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Kit.PanelTitleRow(TerminalsWords.terminals)
+            Scrolls {
+                VStack(spacing: 0) {
+                    Kit.Section(
+                        TerminalsWords.thisMac, action: newTerminal, folded: folded(.mac), identifier: ShellIDs.terminalsSection(TerminalsPanelModel.Section.mac.rawValue),
+                        tip: panel.mac.isEmpty ? nil : panel.mac
+                    ) {
+                        ForEach(panel.rows) { row in LocalRowView(row: row, panel: panel) }
+                    }
+                    if panel.cloud != .signedOut {
+                        Kit.Section(TerminalsWords.cloud, folded: folded(.cloud), identifier: ShellIDs.terminalsSection(TerminalsPanelModel.Section.cloud.rawValue)) {
+                            CloudLines(panel: panel)
+                        }
+                        .padding(.top, SectionMeasure.above)
+                    }
+                }
+                .listKeys(panel.walked, chosen: panel.chosen, asked: panel.keysAsked) { panel.walk(to: $0) }
+                .onKeyPress(renameKey) {
+                    guard let chosen = panel.chosen else { return .ignored }
+                    panel.beginRename(chosen)
+                    return .handled
+                }
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color(look.panel))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(ShellIDs.terminalsPanel)
+    }
+
+    private var newTerminal: Kit.RowAction {
+        Kit.RowAction(.symbol(.plus), tip: TerminalsWords.newTerminal, shortcut: Command.newTerminal.said) { panel.onNewTerminal() }
+    }
+
+    private func folded(_ section: TerminalsPanelModel.Section) -> Binding<Bool> {
+        Binding(get: { panel.folded.contains(section) }, set: { if $0 != panel.folded.contains(section) { panel.fold(section) } })
+    }
+}
+
+/// F2, which renames the row chosen.
+private let renameKey = KeyEquivalent("\u{F705}")
+
+/// One of this Mac's terminals (one line): its state's glyph, running or ended; its title; at its end its folder (`~/name`, none for
+/// the home) and how it ended; under the pointer Close and ⋯ (Rename, Close). Its title is a field while it is renamed.
+private struct LocalRowView: View {
+    let row: LocalTerminals.Row
+    let panel: TerminalsPanelModel
+
+    var body: some View {
+        Kit.ListRow(
+            row.title, glyph: .status(row.ended ? .stopped : .running, said: row.ended ? TerminalsWords.ended : TerminalsWords.running),
+            accessory: row.mark.isEmpty ? .none : .word(row.mark),
+            actions: panel.renaming == row.session ? [] : [
+                Kit.RowAction(.symbol(.close), tip: TerminalsWords.close) { panel.onClose(row.session) },
+                .more(panel.menu(row.session)) { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.session) } },
+            ],
+            selected: panel.isChosen(row.session), rename: renaming, again: { panel.clicked(row.session, count: 2) }, press: { panel.clicked(row.session, count: 1) }
+        )
+        .accessibilityAction(named: TerminalsWords.rename) { panel.beginRename(row.session) }
+        .accessibilityIdentifier(ShellIDs.terminal(row.session))
+    }
+
+    private var renaming: ((String?) -> Void)? {
+        panel.renaming == row.session ? { panel.endRename(row.session, typed: $0) } : nil
+    }
+}
+
+/// The Cloud section's lines: each computer's sub-head and its sessions, or one quiet line.
+private struct CloudLines: View {
+    let panel: TerminalsPanelModel
+
+    var body: some View {
+        switch panel.cloud {
+        case .signedOut:
+            EmptyView()
+        case .loading:
+            Kit.RowNote(TerminalsWords.loading, level: 0, identifier: ShellIDs.cloudNote)
+        case let .failed(why):
+            Kit.RowNote(why, level: 0, failed: true, action: Said.tryAgain, identifier: ShellIDs.cloudNote) { panel.refresh() }
+        case let .listed(groups) where groups.isEmpty:
+            Kit.RowNote(TerminalsWords.noneInTheCloud, level: 0, identifier: ShellIDs.cloudNote)
+        case let .listed(groups):
+            ForEach(groups) { group in
+                Kit.SubHead(
+                    lead: group.channelSaid, title: group.title,
+                    action: Kit.RowAction(.symbol(.plus), tip: TerminalsWords.newSession) { panel.onNewSession(group) }
+                )
+                .accessibilityAction(named: TerminalsWords.newSession) { panel.onNewSession(group) }
+                ForEach(group.rows) { row in CloudRowView(row: row, panel: panel) }
+            }
+        }
+    }
+}
+
+/// A Cloud session's row (level 1, one line): a terminal's glyph, its title, Open elsewhere at its end while another client holds
+/// it; under the pointer ⋯ (Rename); why the server refused its rename under it. A click shows it in place in the main surface.
+private struct CloudRowView: View {
+    let row: TerminalsPanelModel.CloudRow
+    let panel: TerminalsPanelModel
+
+    var body: some View {
+        Kit.ListRow(
+            row.title, glyph: .icon(.symbol(.terminals)), accessory: row.elsewhere ? .word(ThreadWords.openElsewhere) : .none,
+            actions: panel.renaming == row.id ? [] : [.more(panel.menu(row.id)) { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.id) } }],
+            level: 1, selected: panel.isChosen(row.id), rename: renaming, again: { panel.clicked(row.id, count: 2) }, press: { panel.clicked(row.id, count: 1) }
+        )
+        .accessibilityAction(named: TerminalsWords.rename) { panel.beginRename(row.id) }
+        .accessibilityIdentifier(ShellIDs.cloudTerminal(row.id))
+        if let refused = panel.refused, refused.row == row.id {
+            Kit.RowNote(refused.why, level: 1, failed: true, identifier: ShellIDs.cloudNote)
+        }
+    }
+
+    private var renaming: ((String?) -> Void)? {
+        panel.renaming == row.id ? { panel.endRename(row.id, typed: $0) } : nil
+    }
+}

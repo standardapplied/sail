@@ -45,11 +45,18 @@ package struct LocalTerminals: Equatable, Sendable {
         package let session: String
         package let title: String
         package let detail: String
+        /// Its program ended, and the row stays saying how.
+        package let ended: Bool
+        /// What its one line says at its end (DESIGN-SYSTEM.md section 6, Terminals): Ended, else its folder's last part as `~/name`,
+        /// nothing for the home.
+        package let mark: String
 
-        package init(session: String, title: String, detail: String) {
+        package init(session: String, title: String, detail: String, ended: Bool = false, mark: String = "") {
             self.session = session
             self.title = title
             self.detail = detail
+            self.ended = ended
+            self.mark = mark
         }
     }
 
@@ -158,11 +165,13 @@ package struct LocalTerminals: Equatable, Sendable {
         return terminals.map { terminal in
             let folder = Self.folder(of: terminal, hostNames: hostNames, isFolder: isFolder)
             let detail = [Self.said(folder, home: home), terminal.ended].compactMap(\.self).joined(separator: " · ")
-            if let name = terminal.name { return Row(session: terminal.session, title: name, detail: detail) }
+            let ended = terminal.ended != nil
+            let mark = ended ? TerminalsWords.ended : folder == home ? "" : "~/" + (folder as NSString).lastPathComponent
+            if let name = terminal.name { return Row(session: terminal.session, title: name, detail: detail, ended: ended, mark: mark) }
             let named = terminal.title.isEmpty ? Self.name(of: folder, home: home) : terminal.title
             let count = (seen[named] ?? 0) + 1
             seen[named] = count
-            return Row(session: terminal.session, title: count > 1 ? "\(named) \(count)" : named, detail: detail)
+            return Row(session: terminal.session, title: count > 1 ? "\(named) \(count)" : named, detail: detail, ended: ended, mark: mark)
         }
     }
 
