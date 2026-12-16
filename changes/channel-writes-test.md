@@ -1,1 +1,0 @@
-- **SailKit's tests pass on Linux again.** A channel-writes test compared a request body's `true` as Foundation reads it back, which Linux Foundation does not hold equal to Swift's `true`; it now decodes the body as the server does.

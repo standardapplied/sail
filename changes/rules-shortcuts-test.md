@@ -1,1 +1,0 @@
-- **CiRulesTest knows the shortcuts rule.** The test that pins the rule list and each rule's sentence now holds the shortcuts rule and finds a fixture that types a key as a literal, so hosted CI is green again.
