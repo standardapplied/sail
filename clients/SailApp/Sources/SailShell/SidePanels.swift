@@ -56,27 +56,6 @@ struct PanelTitle: View {
     }
 }
 
-/// A group head in a side panel: its words in the eyebrow style, and an action at its end.
-struct PanelHead<Action: View>: View {
-    let words: String
-    let action: Action
-
-    init(_ words: String, @ViewBuilder action: () -> Action) {
-        self.words = words
-        self.action = action()
-    }
-
-    var body: some View {
-        HStack(spacing: Look.Space.s) {
-            Eyebrow(words)
-            Spacer(minLength: 0)
-            action
-        }
-        .padding(.leading, RowStyle.sidebar.leading + RowStyle.disclosureInk)
-        .frame(height: RowStyle.sidebar.head)
-    }
-}
-
 /// A side panel's quiet line: its words in the detail's style, in the error's ink where something failed, a row's height at least;
 /// one that acts is a link, its words where it names no action, else its action after them.
 struct PanelNote: View {

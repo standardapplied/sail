@@ -23,5 +23,5 @@ public enum InboxWords {
     /// A write to an item whose answer never came, as a card's says it.
     public static let notConfirmed = BoardWords.notConfirmed, notKnown = "Not known whether the item changed."
     /// What a row offers.
-    public static let markDone = "Mark done", reopen = "Reopen"
+    public static let markDone = "Mark done", reopen = "Reopen", snooze = "Snooze"
 }

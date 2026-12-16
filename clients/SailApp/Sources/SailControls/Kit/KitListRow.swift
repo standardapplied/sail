@@ -42,6 +42,11 @@ extension Kit {
             RowAction(icon: .symbol(.more), tip: tip, menu: menu, press: choose)
         }
 
+        /// An action that opens its own menu beside the row under its icon (an inbox item's Snooze, its ways to snooze).
+        public static func menu(_ icon: KitIcon, tip: String, items: [MenuItem], choose: @escaping (String) -> Void) -> RowAction {
+            RowAction(icon: icon, tip: tip, menu: items, press: choose)
+        }
+
         private init(icon: KitIcon, tip: String, menu: [MenuItem], press: @escaping (String) -> Void) {
             self.icon = icon
             self.tip = tip
@@ -78,6 +83,7 @@ extension Kit {
         let block: RowBlock
         let rename: ((String?) -> Void)?
         let mark: (glyph: SailDesign.StatusGlyph, said: String)?
+        let context: (items: [MenuItem], choose: (String) -> Void)?
         let again: (() -> Void)?
         let press: () -> Void
         @State private var hovering = false
@@ -88,12 +94,14 @@ extension Kit {
         @Environment(\.kitShows) private var shows
 
         /// `rename`, while the row is being renamed: told what was typed, or nil when it was reverted. `mark`: a state's glyph right
-        /// after the title (a channel whose agents are paused), its word its tooltip; hover actions never take its place. `again`: what a
+        /// after the title (a channel whose agents are paused), its word its tooltip; hover actions never take its place. `context`: its
+        /// right-click menu where it is more than its ⋯ (each hover action, as DESIGN-SYSTEM.md section 5 asks). `again`: what a
         /// double-click does after its first click pressed it (a terminal's rename).
         public init(
             _ title: String, detail: String? = nil, glyph: RowGlyph = .none, accessory: RowAccessory = .none, actions: [RowAction] = [], level: Int = 0,
             selected: Bool = false, emphasised: Bool = false, off: Bool = false, main: Bool = false, block: RowBlock = .alone, rename: ((String?) -> Void)? = nil,
-            mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, again: (() -> Void)? = nil, press: @escaping () -> Void = {}
+            mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, context: (items: [MenuItem], choose: (String) -> Void)? = nil, again: (() -> Void)? = nil,
+            press: @escaping () -> Void = {}
         ) {
             self.title = title
             self.detail = detail
@@ -108,6 +116,7 @@ extension Kit {
             self.block = block
             self.rename = rename
             self.mark = mark
+            self.context = context
             self.again = again
             self.press = press
         }
@@ -145,7 +154,9 @@ extension Kit {
             .onTapGesture { if !off, rename == nil { press() } }
             .simultaneousGesture(TapGesture(count: 2).onEnded { if !off, rename == nil { again?() } }, including: again == nil ? .subviews : .all)
             .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = !off }.onEnded { _ in pressed = false })
-            .kitContextMenu(contextMenu) { id in actions.last { $0.menu != nil }?.press(id) }
+            .kitContextMenu(off ? [] : contextMenu) { id in
+                if let context { context.choose(id) } else { actions.last { $0.menu != nil }?.press(id) }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel([title, detail].compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
@@ -159,8 +170,9 @@ extension Kit {
             }
         }
 
+        /// Its right-click menu: `context` where given (every one of its actions), else its ⋯'s.
         private var contextMenu: [MenuItem] {
-            actions.last { $0.menu != nil }?.menu ?? []
+            context?.items ?? actions.last { $0.menu != nil }?.menu ?? []
         }
 
         private func tile(_ paint: RowLook) -> some View {

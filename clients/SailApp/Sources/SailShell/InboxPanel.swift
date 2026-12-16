@@ -4,195 +4,122 @@ import SailDesign
 import SailLook
 import SwiftUI
 
-/// The Inbox's side panel (``InboxPanelModel``): Inbox and the person's count of open items; then the `Open | Snoozed | Done` switch,
-/// and the list chosen, a two-line row an item under its head (Needs you, For review on the Open list), and Show more while a page is
-/// left; or the one line that says the list is read, empty, or why it could not be read. ↑ and ↓ walk the rows, Return opens the one
-/// the keys stand on.
+/// The Inbox's side panel (DESIGN-SYSTEM.md section 6, Inbox; ``InboxPanelModel``), built from the kit on the panel's ground: its
+/// title row, Inbox, with no action; the `Open N | Snoozed | Done` underline tabs; then the list chosen, a two-line row an item, the
+/// Open list's under Needs you and For review with their counts, and Show more while a page is left; or the one line that says the
+/// list is read, empty, or why it could not be read with Try again. ↑ and ↓ walk the rows, Return opens the one the keys stand on.
 struct InboxPanel: View {
     let panel: InboxPanelModel
     @Environment(\.look) private var look
 
     var body: some View {
-        SidePanelFrame {
-            HStack(spacing: Look.Space.s) {
-                Text(InboxWords.inbox)
-                    .font(.interface(.panelTitle))
-                    .foregroundStyle(Color(look.text))
-                    .accessibilityAddTraits(.isHeader)
-                if panel.count > 0 {
-                    Text("\(panel.count)")
-                        .font(.digits(.label))
-                        .foregroundStyle(Color(look.textTertiary))
-                }
-            }
-        } action: {
-            EmptyView()
-        } rows: {
+        VStack(alignment: .leading, spacing: 0) {
+            Kit.PanelTitleRow(InboxWords.inbox)
             Kit.Tabs(
-                InboxTab.allCases.map { Kit.Tabs.Tab($0.rawValue, $0.title, identifier: ShellIDs.inboxTab($0)) },
+                InboxTab.allCases.map { Kit.Tabs.Tab($0.rawValue, $0.title, count: $0 == .open && panel.count > 0 ? panel.count : nil, identifier: ShellIDs.inboxTab($0)) },
                 chosen: Binding(get: { panel.tab.rawValue }, set: { InboxTab(rawValue: $0).map(panel.choose) })
             )
             .padding(.horizontal, SectionMeasure.inset)
-            .padding(.bottom, Look.Space.s)
-            InboxRows(panel: panel)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Scrolls { InboxLines(panel: panel).padding(.top, Look.Space.s) }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color(look.panel))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(ShellIDs.inboxPanel)
     }
 }
 
-/// The panel's rows as it shows them, or the one line in their place.
-private struct InboxRows: View {
+/// The list's lines as it shows them, or the one line in their place.
+private struct InboxLines: View {
     let panel: InboxPanelModel
-    @Environment(\.look) private var look
+    @State private var folded: Set<String> = []
 
     var body: some View {
         switch panel.shows {
         case .reading:
-            InboxNote(words: PanelWords.loading)
+            Kit.RowNote(PanelWords.loading, level: 0, identifier: ShellIDs.inboxNote)
         case .empty:
-            InboxNote(words: panel.tab.empty.title)
+            Kit.RowNote(panel.tab.empty.title, level: 0, identifier: ShellIDs.inboxNote)
         case let .failed(error):
-            InboxNote(words: InboxWords.failed, failed: true, action: error.mayTryAgain ? Said.tryAgain : nil, press: panel.tryAgain)
+            Kit.RowNote(InboxWords.failed, level: 0, failed: true, action: error.mayTryAgain ? Said.tryAgain : nil, identifier: ShellIDs.inboxNote) { panel.tryAgain() }
         case let .items(_, more, failed):
             VStack(spacing: 0) {
-                ForEach(panel.sections, id: \.head) { section in
+                ForEach(Array(panel.sections.enumerated()), id: \.offset) { index, section in
                     if let head = section.head {
-                        PanelHead(head) {
-                            if !more { Text("\(section.rows.count)").font(.digits(.small)).foregroundStyle(Color(look.textTertiary)) }
+                        Kit.Section(head, count: more ? nil : section.rows.count, folded: fold(head)) {
+                            ForEach(section.rows, id: \.id) { InboxRowView(facts: $0, panel: panel) }
                         }
+                        .padding(.top, index == 0 ? 0 : SectionMeasure.above)
+                    } else {
+                        ForEach(section.rows, id: \.id) { InboxRowView(facts: $0, panel: panel) }
                     }
-                    ForEach(section.rows, id: \.id) { InboxRowView(facts: $0, panel: panel) }
                 }
             }
-            .listKeys(panel.walked, chosen: panel.keyed, asked: panel.keysAsked) { panel.key($0) }
+            .listKeys(walked, chosen: panel.keyed, asked: panel.keysAsked) { panel.key($0) }
             .onKeyPress(.return) {
                 panel.openKeyed()
                 return .handled
             }
-            if failed != nil {
-                InboxNote(words: InboxWords.readFailed, failed: true, action: failed?.mayTryAgain == true ? Said.tryAgain : nil, press: panel.tryAgain)
+            if let failed {
+                Kit.RowNote(InboxWords.readFailed, level: 0, failed: true, action: failed.mayTryAgain ? Said.tryAgain : nil, identifier: ShellIDs.inboxNote) { panel.tryAgain() }
             } else if more {
-                InboxNote(words: InboxWords.showMore) { panel.more() }
+                Kit.RowNote(InboxWords.showMore, level: 0, identifier: ShellIDs.inboxNote) { panel.more() }
                     .onScrollVisibilityChange { shown in
                         if shown { panel.more() }
                     }
             }
         }
     }
+
+    /// The rows the keys walk: the model's, less those under a folded head.
+    private var walked: [String] {
+        let hidden = Set(panel.sections.filter { $0.head.map(folded.contains) == true }.flatMap(\.rows).map(\.id))
+        return panel.walked.filter { !hidden.contains($0) }
+    }
+
+    private func fold(_ head: String) -> Binding<Bool> {
+        Binding(get: { folded.contains(head) }, set: { if $0 { folded.insert(head) } else { folded.remove(head) } })
+    }
 }
 
-/// An inbox item's row on two lines: its kind's glyph in its slot (kept where the kind is one this app does not know), its thread's
-/// title and how long ago it came, and under them its words, its channel and, while snoozed, until when; its title in full ink and
-/// semibold while its thread holds something unread or is open, else in the secondary ink, quiet while snoozed. Under the pointer,
-/// Mark done at its end where it may be marked done, or Reopen where it was; in its menu and to VoiceOver, those and each way it may
-/// be snoozed. Dimmed and offering nothing while a write of it is under way; under it, what became of one that failed, with Discard
-/// or Ask again.
+/// An inbox item's two-line row: its kind's glyph (`Needs you` in the accent, the one flare here), its thread's title (600 while its
+/// thread holds something unread) and how long ago it came; under them `# channel · words`, and until when while snoozed. Under the
+/// pointer or with the keys, Mark done and Snooze (its ways in a menu beside the row) in the time's place, or Reopen on the Done
+/// list; the same in its right-click menu and to VoiceOver. Dimmed and offering nothing while a write of it is under way; under it,
+/// what became of one that failed, with Discard or Ask again.
 private struct InboxRowView: View {
     let facts: InboxRowFacts
     let panel: InboxPanelModel
-    @Environment(\.look) private var look
-    @State private var hovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { panel.choose(facts.id) } label: { content }
-                .buttonStyle(TileStyle(chosen: facts.id == panel.keyed))
-                .disabled(facts.pending)
-                .overlay(alignment: .trailing) {
-                    if hovering, !facts.pending {
-                        if facts.marksDone {
-                            Kit.IconButton(.line(.check), tip: InboxWords.markDone, size: .row) { panel.done(facts.id) }
-                                .padding(.trailing, RowStyle.sidebar.leading)
-                        } else if facts.reopens {
-                            Kit.IconButton(.line(.back), tip: InboxWords.reopen, size: .row) { panel.reopen(facts.id) }
-                                .padding(.trailing, RowStyle.sidebar.leading)
-                        }
-                    }
+        Kit.ListRow(
+            facts.line.title, detail: facts.line.place, glyph: facts.line.status.map { .status($0.glyph, said: $0.said) } ?? .none, accessory: .word(facts.line.time),
+            actions: actions, selected: facts.id == panel.keyed, emphasised: facts.unread, off: facts.pending,
+            context: facts.acts.isEmpty ? nil : (facts.menu, { panel.act($0, on: facts.id) }), press: { panel.choose(facts.id) }
+        )
+        .accessibilityLabel(facts.voice)
+        .accessibilityIdentifier(ShellIDs.inboxItem(facts.id))
+        if let outcome = facts.outcome {
+            switch outcome {
+            case let .refused(words):
+                Kit.RowNote(words, level: 0, failed: true, action: ThreadWords.discard, identifier: ShellIDs.inboxNote(facts.id)) { panel.discard(facts.id) }
+            case .unconfirmed:
+                Kit.RowNote("\(InboxWords.notConfirmed). \(InboxWords.notKnown)", level: 0, action: ThreadWords.askAgain, identifier: ShellIDs.inboxNote(facts.id)) {
+                    panel.again(facts.id)
                 }
-                .onHover { hovering = $0 }
-                .contextMenu { if !facts.pending { menu } }
-                .accessibilityLabel(facts.voice)
-                .accessibilityAddTraits(facts.id == panel.chosen ? .isSelected : [])
-                .accessibilityActions { if !facts.pending { menu } }
-                .accessibilityIdentifier(ShellIDs.inboxItem(facts.id))
-            if let outcome = facts.outcome {
-                Group {
-                    switch outcome {
-                    case let .refused(words):
-                        InboxNote(words: words, failed: true, action: ThreadWords.discard, id: ShellIDs.inboxNote(facts.id)) { panel.discard(facts.id) }
-                    case .unconfirmed:
-                        InboxNote(words: "\(InboxWords.notConfirmed). \(InboxWords.notKnown)", action: ThreadWords.askAgain, id: ShellIDs.inboxNote(facts.id)) {
-                            panel.again(facts.id)
-                        }
-                    }
-                }
-                .padding(.leading, StatusGlyph.side + RowStyle.gap)
             }
         }
     }
 
-    private var content: some View {
-        HStack(alignment: .firstTextBaseline, spacing: RowStyle.gap) {
-            Group {
-                if let status = facts.line.status {
-                    GlyphView(status.glyph, side: StatusGlyph.side)
-                        .tip(status.said)
-                } else {
-                    Color.clear
-                }
-            }
-            .frame(width: StatusGlyph.side, height: StatusGlyph.side)
-            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] }
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: RowStyle.gap) {
-                    let strong = facts.unread || facts.id == panel.chosen
-                    Text(facts.line.title)
-                        .font(.interface(strong ? .labelStrong : .label))
-                        .foregroundStyle(Color(facts.snoozed ? look.textTertiary : strong ? look.text : look.textSecondary))
-                        .truncationMode(.tail)
-                    Spacer(minLength: 0)
-                    Text(facts.line.time)
-                        .font(.digits(.small))
-                        .foregroundStyle(Color(look.textTertiary))
-                        .fixedSize()
-                }
-                Text(facts.line.place)
-                    .font(.interface(.small))
-                    .foregroundStyle(Color(look.textTertiary))
-                    .truncationMode(.tail)
-            }
-            .lineLimit(1)
+    /// Mark done or Reopen, then Snooze with its ways, as the item allows.
+    private var actions: [Kit.RowAction] {
+        let acts = facts.acts
+        var made = acts.filter { $0.snooze == nil }.map { act in Kit.RowAction(act.icon, tip: act.title) { panel.act(act.id, on: facts.id) } }
+        let ways = acts.filter { $0.snooze != nil }
+        if !ways.isEmpty {
+            made.append(.menu(.symbol(.clock), tip: InboxWords.snooze, items: ways.map { .row(MenuChoice($0.id, $0.title)) }) { panel.act($0, on: facts.id) })
         }
-        .padding(.horizontal, RowStyle.sidebar.leading)
-        .frame(height: ShellMeasure.twoLineRow)
-        .opacity(facts.pending ? Look.dim : 1)
-    }
-
-    /// Its acts, in its menu and to VoiceOver: Mark done or Reopen where it may be, then each way it may be snoozed.
-    @ViewBuilder private var menu: some View {
-        if facts.marksDone {
-            Button(InboxWords.markDone) { panel.done(facts.id) }
-        }
-        if facts.reopens {
-            Button(InboxWords.reopen) { panel.reopen(facts.id) }
-        }
-        ForEach(facts.snoozes, id: \.self) { way in
-            Button(way.title) { panel.snooze(facts.id, way) }
-        }
-    }
-}
-
-/// A quiet line of the Inbox's panel (``PanelNote``), in from the panel's rows.
-private struct InboxNote: View {
-    let words: String
-    var failed = false
-    var action: String?
-    var id = ShellIDs.inboxNote
-    var press: (() -> Void)?
-
-    var body: some View {
-        PanelNote(words: words, failed: failed, action: action, id: id, press: press)
-            .padding(.horizontal, RowStyle.sidebar.leading)
+        return made
     }
 }

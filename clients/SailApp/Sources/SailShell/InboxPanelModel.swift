@@ -98,9 +98,57 @@ package struct InboxRowFacts: Equatable, Sendable {
         said + (unread ? ", \(PanelWords.new)" : "") + ", " + line.time
     }
 
+    /// What may be done with it now (DESIGN-SYSTEM.md section 6, Inbox): Mark done where it may be, Reopen where it was, then each
+    /// way it may be snoozed; nothing while a write of it is under way.
+    package var acts: [InboxAct] {
+        guard !pending else { return [] }
+        return (marksDone ? [.done] : []) + (reopens ? [.reopen] : []) + snoozes.map(InboxAct.snooze)
+    }
+
+    /// Its acts as a menu's rows: Mark done or Reopen, then the snoozes apart.
+    package var menu: [MenuItem] {
+        let rows = { (acts: [InboxAct]) in acts.map { MenuItem.row(MenuChoice($0.id, $0.title, icon: $0.icon)) } }
+        let firm = acts.filter { $0.snooze == nil }, later = acts.filter { $0.snooze != nil }
+        return rows(firm) + (firm.isEmpty || later.isEmpty ? [] : [.separator]) + rows(later)
+    }
+
     /// The thread it opens in the main surface.
     package var opens: InboxThread {
         InboxThread(item: id, channel: channel, thread: thread)
+    }
+}
+
+/// What may be done with an inbox item from its row: marked done, reopened, or snoozed one of the ways.
+package enum InboxAct: Equatable, Sendable {
+    case done, reopen, snooze(Snooze)
+
+    /// The id its row in a menu goes by.
+    package var id: String {
+        switch self {
+        case .done: "done"
+        case .reopen: "reopen"
+        case let .snooze(way): "snooze.\(way)"
+        }
+    }
+
+    package var title: String {
+        switch self {
+        case .done: InboxWords.markDone
+        case .reopen: InboxWords.reopen
+        case let .snooze(way): way.title
+        }
+    }
+
+    package var icon: KitIcon {
+        switch self {
+        case .done: .symbol(.check)
+        case .reopen: .symbol(.chevronBack)
+        case .snooze: .symbol(.clock)
+        }
+    }
+
+    package var snooze: Snooze? {
+        if case let .snooze(way) = self { way } else { nil }
     }
 }
 
@@ -247,6 +295,16 @@ package final class InboxPanelModel {
     }
 
     /// Reopen, on a row of the Done list: the item put back in the inbox, open.
+    /// Act `id` (``InboxAct/id``) of item `item`'s chosen, from its row's actions or its menu.
+    package func act(_ id: String, on item: String) {
+        guard let act = rows.first(where: { $0.id == item })?.acts.first(where: { $0.id == id }) else { return }
+        switch act {
+        case .done: done(item)
+        case .reopen: reopen(item)
+        case let .snooze(way): snooze(item, way)
+        }
+    }
+
     package func reopen(_ id: String) {
         takenOut.insert(id)
         store?.reopen(item: id)

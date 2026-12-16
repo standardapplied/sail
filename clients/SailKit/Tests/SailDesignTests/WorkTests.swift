@@ -83,13 +83,13 @@ import Testing
     }
 
     /// An inbox item's row: its kind's glyph, its thread's title on one line with its own words under it (its words alone where the
-    /// thread has no title), its channel and until when it is snoozed folded after them, its time; its words for VoiceOver its kind's
+    /// thread has no title) after its channel and before until when it is snoozed, its time; its words for VoiceOver its kind's
     /// word too, snoozed or not; a kind this client does not know shows no glyph.
     @Test func anInboxItemsRowSaysItsThreadKindChannelAndSnooze() {
         #expect(InboxKind.allCases.map(\.said) == ["Question", "Approval", "Limit reached", "Review", "Waiting on you", "Mention"])
         let ask = InboxLine(kind: .ask, thread: "Deploy\nnotes", text: "Claude wants\nto run", channel: "app", snoozed: nil, time: "4 min")
         #expect(ask.status == Status(.question, said: "Question") && ask.title == "Deploy notes" && ask.text == "Claude wants to run" && ask.time == "4 min")
-        #expect(ask.place == "Claude wants to run · # app" && ask.said == "Deploy notes · Claude wants to run · # app · Question")
+        #expect(ask.place == "# app · Claude wants to run" && ask.said == "Deploy notes · Claude wants to run · # app · Question")
         let mention = InboxLine(kind: .mention, thread: "", text: "Hi", channel: "acme", snoozed: .nextReply, time: "1 d")
         #expect(mention.title == "Hi" && mention.place == "# acme · until the next reply" && mention.said == "Hi · # acme · Mention · Snoozed until the next reply")
         let review = InboxLine(kind: .review, thread: nil, text: "Hi", channel: "app", snoozed: .until("tomorrow at 9:00"), time: "1 d")

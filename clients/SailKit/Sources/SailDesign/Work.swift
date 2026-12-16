@@ -183,9 +183,10 @@ public struct InboxLine: Equatable, Sendable {
         self.time = time
     }
 
-    /// What follows its title in quiet ink: its words where the title is its thread's, its channel, and until when it is snoozed.
+    /// Its second line in quiet ink (DESIGN-SYSTEM.md section 6, Inbox: `# channel · words`): its channel, its words where the title
+    /// is its thread's, and until when it is snoozed.
     public var place: String {
-        ([titled ? text : nil, ChannelRow.sign + " " + channel, snoozed?.until].compactMap(\.self)).joined(separator: " · ")
+        ([ChannelRow.sign + " " + channel, titled ? text : nil, snoozed?.until].compactMap(\.self)).joined(separator: " · ")
     }
 
     /// Its words for the drive and for VoiceOver: its title, its own words, its channel, its kind's word and while snoozed until when,

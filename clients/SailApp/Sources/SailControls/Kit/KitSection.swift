@@ -103,8 +103,8 @@ extension Kit {
     }
 
     /// A group inside a section (DESIGN-SYSTEM.md section 6, Sub-head): a level-0 row that cannot be chosen, its state's glyph in
-    /// `ink-3`; `# channel` in `ink-3`, which gives way first, ` › `, then its title in `ink-2`; its words `ink` under the pointer
-    /// with no fill, and its action shown.
+    /// `ink-3`; `# channel` in `ink-3`, which gives way first, ` › `, then its title in `ink-2`, all the row's width at rest; its words
+    /// `ink` under the pointer with no fill, and its action shown, taking its room only then.
     public struct SubHead: View {
         let glyph: RowGlyph
         let lead: String?
@@ -147,12 +147,9 @@ extension Kit {
                 .font(.interface(.label))
                 .lineLimit(1)
                 Spacer(minLength: 0)
-                ZStack {
-                    if let action, hovering {
-                        action.button { action.press("") }.environment(\.kitShows, KitShows()).environment(\.kitInRow, true)
-                    }
+                if let action, hovering {
+                    action.button { action.press("") }.environment(\.kitShows, KitShows()).environment(\.kitInRow, true)
                 }
-                .frame(width: SectionMeasure.slot, height: SectionMeasure.slot)
             }
             .padding(.horizontal, ListRowMeasure.contentInset)
             .frame(height: ListRowMeasure.oneLine)
