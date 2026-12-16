@@ -51,6 +51,37 @@ import Testing
         #expect(panel.cloudRow(Self.id("app-claude"))?.given == "API server" && panel.cloudRow(Self.id("app-shell"))?.given == nil)
     }
 
+    /// A Cloud thread's sub-head shows the thread's state as the listing sends it (`thread_state`), the glyph its row shows for the
+    /// same state; quiet, or a state this app does not know, none.
+    @Test func aCloudThreadsSubHeadShowsItsState() async throws {
+        let panel = Self.panel(try Self.recorded("terminals"))
+        await panel.refresh()?.value
+        guard case let .listed(groups) = panel.cloud else { Issue.record("not listed: \(panel.cloud)"); return }
+        #expect(groups.map(\.status) == [nil], "the recorded thread is quiet")
+        let glyphs = ThreadTerminals.State.allCases.map { TerminalsPanelModel.status(.known($0))?.glyph }
+        #expect(glyphs == [nil, .working, .needsYou, .waiting, .paused, .done])
+        #expect(TerminalsPanelModel.status(.unknown("blocked")) == nil && TerminalsPanelModel.status(nil) == nil)
+    }
+
+    /// A Cloud thread's sub-head's `+` opens a new terminal in that thread in place: the main surface shows the thread's terminal,
+    /// which asks the server for a new session (`open: true`), answered as recorded.
+    @Test func aCloudThreadsPlusOpensANewTerminalInPlace() async throws {
+        let bench = try ChannelsViewTests.Bench()
+        try await bench.launch()
+        try await bench.answerChannel()
+        let view = bench.view, client = SailClient(transport: bench.desk, token: "tok")
+        view.terminals.machine = ThreadMachine(
+            signedIn: { ("ada", client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: Support.unending
+        )
+        view.show(.terminals)
+        let group = TerminalsPanelModel.CloudGroup(id: Wire.thread, title: "Launch checklist", channel: "app", channelID: Wire.channel, rows: [])
+        view.terminalsPanel.onNewSession(group)
+        #expect(view.destination == .terminals && view.terminals.cloud?.thread == Wire.thread && view.terminals.cloudTerminal != nil)
+        let asked = try await bench.asked("POST /v1/threads/\(Wire.thread)/terminal:ticket")
+        #expect(String(decoding: asked.request.body ?? Data(), as: UTF8.self) == #"{"open":true}"#)
+        asked.answer(try Wire.answer("thread-terminal-ticket-open", seq: 15))
+    }
+
     /// None running lists no computer; a refusal says the server's words; no one signed in, no Cloud and nothing asked.
     @Test func noneRefusedAndSignedOutAreSaid() async throws {
         let empty = Self.panel(try Self.recorded("terminals-empty"))

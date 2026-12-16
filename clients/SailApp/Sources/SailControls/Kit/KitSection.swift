@@ -103,7 +103,7 @@ extension Kit {
     }
 
     /// A group inside a section (DESIGN-SYSTEM.md section 6, Sub-head): a level-0 row that cannot be chosen, its state's glyph in
-    /// `ink-3`; `# channel` in `ink-3`, which gives way first, ` › `, then its title in `ink-2`, all the row's width at rest; its words
+    /// `ink-3`, needs you in its own flare (section 3.2); `# channel` in `ink-3`, which gives way first, ` › `, then its title in `ink-2`, all the row's width at rest; its words
     /// `ink` under the pointer with no fill, and its action shown, taking its room only then.
     public struct SubHead: View {
         let glyph: RowGlyph
@@ -131,7 +131,7 @@ extension Kit {
                 Group {
                     switch glyph {
                     case .none: Color.clear
-                    case let .status(status, said): Kit.StatusGlyph(status, said: said, ink: look.textTertiary)
+                    case let .status(status, said): Kit.StatusGlyph(status, said: said, ink: status == .needsYou ? nil : look.textTertiary)
                     case let .icon(icon): Kit.Icon(icon, side: ListRowMeasure.glyph)
                     }
                 }

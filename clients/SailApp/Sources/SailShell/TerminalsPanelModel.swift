@@ -63,6 +63,8 @@ package final class TerminalsPanelModel {
         /// Its channel's id.
         package let channelID: String
         package let rows: [CloudRow]
+        /// The thread's state as its sub-head shows it, the kit's state glyph; nil while quiet or not known.
+        package var status: Status? = nil
 
         /// Its channel as a person reads it, "# app"; nil where it is not known.
         package var channelSaid: String? {
@@ -221,16 +223,30 @@ package final class TerminalsPanelModel {
     private func draw() {
         guard let listed else { return }
         cloud = .listed(listed.computers.filter { !$0.sessions.isEmpty }.map { computer in
-            return CloudGroup(id: computer.threadID, title: ThreadWords.title(computer.title), channel: channelName(computer.channelID), channelID: computer.channelID, rows: computer.sessions.map { session in
+            CloudGroup(id: computer.threadID, title: ThreadWords.title(computer.title), channel: channelName(computer.channelID), channelID: computer.channelID, rows: computer.sessions.map { session in
                 let id = "\(computer.threadID)/\(session.name)"
                 let given = sent.keys.contains(id) ? sent[id] ?? nil : answered[id].map(\.title) ?? session.title
                 return CloudRow(
                     thread: computer.threadID, channel: computer.channelID, session: session.name, given: given,
                     title: given ?? ThreadWords.runs(session), elsewhere: session.attached > 0, runs: ThreadWords.runs(session)
                 )
-            })
+            }, status: Self.status(computer.threadState))
         })
         onCloudChanged()
+    }
+
+    /// A thread's state as `GET /v1/terminals` sends it (`thread_state`, I21), as its sub-head shows it: the state glyph a thread's
+    /// row shows for the same state; none while quiet, or for a state this app does not know.
+    package static func status(_ state: Open<ThreadTerminals.State>?) -> Status? {
+        guard case let .known(state)? = state else { return nil }
+        return switch state {
+        case .working: Status(ThreadState.working, stage: nil)
+        case .needsYou: Status(ThreadState.needsYou, stage: nil)
+        case .paused: Status(ThreadState.paused, stage: nil)
+        case .waiting: Status(.waiting, said: TerminalsWords.waiting)
+        case .done: Status(TaskStage.done)
+        case .quiet: nil
+        }
     }
 
     /// What the main surface's header says of Cloud row `id`: its channel (`# app`, where known), its thread and its title; nil while

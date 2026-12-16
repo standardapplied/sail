@@ -99,10 +99,11 @@ private struct CloudLines: View {
         case let .listed(groups):
             ForEach(groups) { group in
                 Kit.SubHead(
-                    lead: group.channelSaid, title: group.title,
+                    glyph: group.status.map { .status($0.glyph, said: $0.said) } ?? .none, lead: group.channelSaid, title: group.title,
                     action: Kit.RowAction(.symbol(.plus), tip: TerminalsWords.newSession) { panel.onNewSession(group) }
                 )
                 .accessibilityAction(named: TerminalsWords.newSession) { panel.onNewSession(group) }
+                .accessibilityIdentifier(ShellIDs.cloudThread(group.id))
                 ForEach(group.rows) { row in CloudRowView(row: row, panel: panel) }
             }
         }

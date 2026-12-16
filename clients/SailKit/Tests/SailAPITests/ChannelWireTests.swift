@@ -90,6 +90,7 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-computer-holdings": { try wrote(try await $0.send(.computerHoldings(ended))) },
     "thread-computer-delete": { try wrote(try await $0.send(try .deleteComputer(ended, confirm: try sent("thread-computer-delete", "confirm")))) },
     "thread-terminal-ticket": { try wrote(try await $0.send(try .threadTerminalTicket(turned))) },
+    "thread-terminal-ticket-open": { try wrote(try await $0.send(try .threadTerminalTicket(sessioned, open: true))) },
     "thread-files-ticket": { try wrote(try await $0.send(.threadFilesTicket(turned))) },
     "thread-terminal-sessions": { try wrote(try await $0.send(.threadSessions(sessioned))) },
     "thread-terminal-sessions-stopped": { try wrote(try await $0.send(.threadSessions(sessioned))) },

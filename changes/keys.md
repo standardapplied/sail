@@ -1,0 +1,1 @@
+- **Cloud threads in Terminals show their state.** Each Cloud thread's head in the Terminals panel shows the thread's state glyph (working, needs you, waiting, paused, done), as its row elsewhere does, needs you in flare. Its `+` opens a new terminal in that thread in place.

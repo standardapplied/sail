@@ -148,6 +148,11 @@ package enum ShellIDs {
 
     package static let cloudNote = "panel.cloud.note"
 
+    /// A Cloud thread's sub-head in Terminals' side panel, by its thread.
+    package static func cloudThread(_ thread: String) -> String {
+        "panel.cloud.thread.\(thread)"
+    }
+
     /// A Cloud session's row, by its ``TerminalsPanelModel/CloudRow/id``.
     package static func cloudTerminal(_ row: String) -> String {
         "panel.cloud.\(row)"

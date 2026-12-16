@@ -850,6 +850,8 @@ package final class TerminalsView: NSView {
 package enum TerminalsWords {
     package static let terminals = "Terminals", newTerminal = "New terminal", close = ThreadWords.close, rename = "Rename"
     package static let newSession = "New terminal in this thread", running = "Running", ended = "Ended"
+    /// A Cloud thread waiting on someone else, its sub-head's glyph said: the listing does not name whom.
+    package static let waiting = "Waiting"
     /// The heads of the two sections, and what the Cloud's says under it while they load, or where none runs.
     package static let thisMac = "This Mac", cloud = "Cloud", loading = PanelWords.loading, noneInTheCloud = "No Cloud terminals running"
     /// A Cloud session's way from Terminals to its thread in Home.
