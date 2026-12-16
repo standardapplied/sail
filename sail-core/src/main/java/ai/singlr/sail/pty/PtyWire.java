@@ -46,6 +46,26 @@ import java.util.Set;
  *       clients/SailKit/Tests/Goldens/frames-legacy/} so both Java and Swift continuously verify
  *       backwards decoding.
  * </ul>
+ *
+ * <p><strong>Session geometry, attach order, and replay contract:</strong>
+ *
+ * <ul>
+ *   <li><strong>Geometry ({@code 1..1000} &times; {@code 1..500}):</strong> a session has one PTY
+ *       size. Only the write-token holder's {@link PtyMessage.Resize} applies ({@code TIOCSWINSZ},
+ *       delivering {@code SIGWINCH} on size change) and broadcasts {@link PtyMessage.Resized} to
+ *       other subscribers (never echoed to the writer). A valid non-writer {@code Resize} is
+ *       silently ignored; an out-of-range {@code Resize} replies {@link PtyMessage.Err}.
+ *   <li><strong>Attach order:</strong> {@link PtyMessage.Ok}, {@link PtyMessage.Resized}, {@link
+ *       PtyMessage.ReplayBegin}, zero or more {@link PtyMessage.Output} frames, optional {@link
+ *       PtyMessage.Cwd} (only when {@code "cwd"} was advertised in {@link
+ *       PtyMessage.Attach#reads()}), {@link PtyMessage.ReplayEnd}, {@link
+ *       PtyMessage.WriterChanged}. {@link PtyMessage.TakeWrite} sends {@code WriterChanged} only,
+ *       never {@code Resized}.
+ *   <li><strong>Replay semantics:</strong> replay carries the raw PTY byte stream as written (no
+ *       server-side VT emulator); {@link PtyMessage.ReplayBegin#safe()} marks a clean UTF-8 and
+ *       escape-sequence parser boundary ({@link TermBoundary}), not a screen snapshot at current
+ *       geometry.
+ * </ul>
  */
 public final class PtyWire {
 

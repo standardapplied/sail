@@ -2897,6 +2897,109 @@ class PtySessionTest {
     }
   }
 
+  /**
+   * I26: records real multi-client session geometry wire sequences under {@code
+   * clients/SailKit/Tests/Goldens/session-size/}: observer attach sees the writer's {@code 110x32}
+   * geometry, replay, and writer status; a valid non-writer resize is silently ignored; after
+   * taking the keyboard and resizing to {@code 56x20}, the new writer sees only {@code
+   * WriterChanged} (never an echoed {@code Resized}) while the displaced writer sees {@code
+   * WriterChanged} followed by {@code Resized(56, 20)}.
+   */
+  @Test
+  void multiClientSessionGeometryAttachAndTakeoverMatchesRecordedGoldens() throws Exception {
+    try (var session =
+        PtySession.start(
+            origin("t", "uday", "acme"),
+            PtyEvents.NONE,
+            sh("printf READY; exec sleep 60"),
+            Map.of("TERM", "dumb"),
+            Path.of("/tmp"),
+            dir.resolve("t.ring"),
+            64 * 1024,
+            110,
+            32)) {
+      assertEquals(110, session.meta().cols());
+      assertEquals(32, session.meta().rows());
+
+      var writerA = new Collector();
+      session.attach(writerA, true, "uday", "client-a", true, true, PtyMessage.Attach.NO_RESUME);
+      writerA.awaitOutput("READY");
+      writerA.awaitFrame(PtyMessage.WriterChanged.class);
+      assertEquals(5L, session.journaledBytes());
+      writerA.messages.clear();
+
+      // Client B attaches while A holds the keyboard (write=true, takes=false -> observer).
+      var clientB = new Collector();
+      var bId =
+          session.attach(
+              clientB, true, "uday", "client-b", false, true, PtyMessage.Attach.NO_RESUME);
+      clientB.awaitFrame(PtyMessage.WriterChanged.class);
+      var observerAttach = List.copyOf(clientB.messages);
+      assertEquals(
+          wires(
+              new PtyMessage.Resized(110, 32),
+              new PtyMessage.ReplayBegin(true, false, 5L),
+              new PtyMessage.Output(-1, "READY".getBytes(StandardCharsets.UTF_8)),
+              new PtyMessage.ReplayEnd(),
+              new PtyMessage.WriterChanged("uday", false)),
+          wires(observerAttach.toArray(PtyMessage[]::new)),
+          "observer attach frames must match the attach order contract");
+      clientB.messages.clear();
+
+      // Non-writer resize is silently ignored: zero frames queued, geometry stays 110x32.
+      assertFalse(session.resize(bId, 56, 20), "valid non-writer resize must be silently ignored");
+      assertEquals(110, session.meta().cols());
+      assertEquals(32, session.meta().rows());
+
+      // Client B takes the keyboard, then resizes the PTY to its own view (56x20).
+      assertTrue(session.takeWrite(bId, "uday"));
+      writerA.awaitMessage(new PtyMessage.WriterChanged("uday", false));
+      clientB.awaitMessage(new PtyMessage.WriterChanged("uday", true));
+
+      assertTrue(session.resize(bId, 56, 20));
+      writerA.awaitMessage(new PtyMessage.Resized(56, 20));
+      assertEquals(56, session.meta().cols());
+      assertEquals(20, session.meta().rows());
+
+      var clientBAfterTakeover = List.copyOf(clientB.messages);
+      var writerAAfterTakeover = List.copyOf(writerA.messages);
+      assertEquals(
+          wires(new PtyMessage.WriterChanged("uday", true)),
+          wires(clientBAfterTakeover.toArray(PtyMessage[]::new)),
+          "new writer receives WriterChanged only and never an echoed Resized");
+      assertEquals(
+          wires(new PtyMessage.WriterChanged("uday", false), new PtyMessage.Resized(56, 20)),
+          wires(writerAAfterTakeover.toArray(PtyMessage[]::new)),
+          "displaced writer receives WriterChanged followed by Resized(56, 20)");
+
+      GoldenFiles.check(
+          Path.of("..", "clients", "SailKit", "Tests", "Goldens", "session-size"),
+          new TreeMap<>(
+              Map.of(
+                  "observer-attach.json",
+                  framesGoldenJson(observerAttach),
+                  "client-b-after-takeover.json",
+                  framesGoldenJson(clientBAfterTakeover),
+                  "writer-a-after-takeover.json",
+                  framesGoldenJson(writerAAfterTakeover))));
+    }
+  }
+
+  private static String framesGoldenJson(List<PtyMessage> frames) {
+    var entries =
+        frames.stream()
+            .map(
+                frame ->
+                    new TreeMap<>(
+                        Map.of(
+                            "name",
+                            frame.getClass().getSimpleName(),
+                            "hex",
+                            wires(frame).getFirst())))
+            .toList();
+    return YamlUtil.dumpJsonPretty(Map.of("frames", entries)) + "\n";
+  }
+
   private static void awaitCondition(java.util.function.BooleanSupplier check, String what)
       throws InterruptedException {
     var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);

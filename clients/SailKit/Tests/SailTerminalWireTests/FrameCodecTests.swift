@@ -383,6 +383,37 @@ import Testing
         }
         #expect(throws: TerminalWireError.otherProtocol) { try Handshake.check(peer: Goldens.magic() + [0x33]) }
     }
+
+    /// Multi-client session geometry goldens: an observer attaching to a 110x32 session sees its
+    /// geometry, replay, and writer; after taking the keyboard and resizing to 56x20, the new
+    /// writer sees only its `WriterChanged` (never an echoed `Resized`) while the displaced writer
+    /// sees `WriterChanged` followed by `Resized(56x20)`.
+    @Test func sessionSizeGoldensMatchMultiClientAttachAndTakeoverWireContract() throws {
+        func load(_ path: String) throws -> [Frame] {
+            var result: [Frame] = []
+            for (name, wire) in try Goldens.frames(path) {
+                let frame = try FrameCodec.decode(payload: wire.dropFirst(4))
+                #expect(messageName(of: frame) == name)
+                result.append(frame)
+            }
+            return result
+        }
+
+        #expect(try load("session-size/observer-attach.json") == [
+            .resized(TerminalSize(columns: 110, rows: 32)),
+            .replayBegin(safe: true, resumed: false, offset: 5),
+            .output(lastInputSequence: -1, bytes: Array("READY".utf8)),
+            .replayEnd,
+            .writerChanged(fde: "uday", yours: false),
+        ])
+        #expect(try load("session-size/client-b-after-takeover.json") == [
+            .writerChanged(fde: "uday", yours: true),
+        ])
+        #expect(try load("session-size/writer-a-after-takeover.json") == [
+            .writerChanged(fde: "uday", yours: false),
+            .resized(TerminalSize(columns: 56, rows: 20)),
+        ])
+    }
 }
 
 let lounge = SessionInfo(

@@ -3192,6 +3192,91 @@ class PtySessionHostTest {
     }
   }
 
+  /**
+   * I26: over the live socket, a valid {@link PtyMessage.Resize} from a non-writer produces neither
+   * {@link PtyMessage.Err} nor {@link PtyMessage.Resized} and leaves geometry unchanged; {@link
+   * PtyMessage.TakeWrite} produces only {@link PtyMessage.WriterChanged}; and the new writer's
+   * {@link PtyMessage.Resize} broadcasts {@link PtyMessage.Resized} to the displaced writer only.
+   */
+  @Test
+  void nonWriterResizeIsSilentlyIgnoredAndTakeWritePlusResizeFollowsSocketContract()
+      throws Exception {
+    startHost();
+    try (var writerA = connect("tok-uday");
+        var clientB = connect("tok-uday")) {
+      PtyWire.write(
+          writerA,
+          new PtyMessage.Create(
+              "sized",
+              List.of("sh", "-c", "printf READY; exec sleep 60"),
+              "/tmp",
+              "",
+              "",
+              110,
+              32));
+      assertInstanceOf(PtyMessage.Ok.class, readControl(writerA));
+
+      PtyWire.write(writerA, new PtyMessage.Attach("sized", true, "client-a", true));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(writerA));
+      var sawWriter = false;
+      var ready = new StringBuilder();
+      while (!sawWriter || !ready.toString().equals("READY")) {
+        var msg = PtyWire.read(writerA);
+        if (msg instanceof PtyMessage.WriterChanged changed) {
+          assertEquals(new PtyMessage.WriterChanged("uday", true), changed);
+          sawWriter = true;
+        } else if (msg instanceof PtyMessage.Output out) {
+          ready.append(new String(out.bytes(), StandardCharsets.UTF_8));
+        }
+      }
+
+      // Client B attaches as observer (write=true, takes=false) and gets the full attach sequence.
+      PtyWire.write(clientB, new PtyMessage.Attach("sized", true, "client-b", false));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(clientB));
+      var attachFrames = readUntilWriterChanged(clientB);
+      assertEquals(5, attachFrames.size(), "unexpected observer attach frames: " + attachFrames);
+      assertEquals(new PtyMessage.Resized(110, 32), attachFrames.get(0));
+      assertEquals(new PtyMessage.ReplayBegin(true, false, 5L), attachFrames.get(1));
+      var replayed = assertInstanceOf(PtyMessage.Output.class, attachFrames.get(2));
+      assertEquals(-1L, replayed.lastInputSeq());
+      assertEquals("READY", new String(replayed.bytes(), StandardCharsets.UTF_8));
+      assertInstanceOf(PtyMessage.ReplayEnd.class, attachFrames.get(3));
+      assertEquals(new PtyMessage.WriterChanged("uday", false), attachFrames.get(4));
+
+      // Valid non-writer Resize produces no response frame (neither Err nor Resized).
+      PtyWire.write(clientB, new PtyMessage.Resize(56, 20));
+      PtyWire.write(clientB, new PtyMessage.ListSessions("", 1));
+      assertInstanceOf(
+          PtyMessage.Sessions.class,
+          PtyWire.read(clientB),
+          "non-writer Resize must produce neither Err nor Resized before the next reply");
+      try (var check = connect("tok-uday")) {
+        PtyWire.write(check, new PtyMessage.Attach("sized", false));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(check));
+        assertEquals(new PtyMessage.Resized(110, 32), PtyWire.read(check));
+      }
+
+      // TakeWrite sends only WriterChanged (never Resized) to both sockets.
+      PtyWire.write(clientB, new PtyMessage.TakeWrite());
+      assertEquals(new PtyMessage.WriterChanged("uday", true), PtyWire.read(clientB));
+      assertEquals(new PtyMessage.WriterChanged("uday", false), PtyWire.read(writerA));
+
+      // New writer's Resize broadcasts Resized to the displaced writer only, never echoed back.
+      PtyWire.write(clientB, new PtyMessage.Resize(56, 20));
+      PtyWire.write(clientB, new PtyMessage.ListSessions("", 1));
+      assertInstanceOf(
+          PtyMessage.Sessions.class,
+          PtyWire.read(clientB),
+          "writer's Resize must not echo Resized or Err back to the writer");
+      assertEquals(new PtyMessage.Resized(56, 20), PtyWire.read(writerA));
+      try (var check = connect("tok-uday")) {
+        PtyWire.write(check, new PtyMessage.Attach("sized", false));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(check));
+        assertEquals(new PtyMessage.Resized(56, 20), PtyWire.read(check));
+      }
+    }
+  }
+
   private static List<PtyMessage> readUntilWriterChanged(SocketChannel channel) throws IOException {
     var frames = new ArrayList<PtyMessage>();
     while (true) {
