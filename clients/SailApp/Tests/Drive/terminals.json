@@ -79,9 +79,6 @@
   {"name": "t-exit", "type": "exit\r"},
   {"name": "t-gone-without-asking", "terminalRows": ["Home"], "seconds": 10},
   {"name": "t-no-sheet", "sheet": "none"},
-  {"name": "t-output-to-come-back", "type": "clear; echo kept-$((4+4))\r"},
-  {"name": "t-output-shown", "line": "kept-8", "seconds": 10},
-  {"name": "t-one-terminal-shown", "shot": "terminals-one"},
   {"name": "f-a-folder-to-explore", "type": "clear; rm -rf /private/tmp/sail-explore; mkdir -p /private/tmp/sail-explore/inner && echo kept > /private/tmp/sail-explore/notes.txt && echo deep > /private/tmp/sail-explore/inner/deep.txt && cd /private/tmp/sail-explore && printf '\\033]7;file://%s\\007' \"$(pwd -P)\"\r"},
   {"name": "f-files-shown", "press": "f", "modifiers": ["command", "option"]},
   {"name": "f-its-tree-open", "filesRowShown": "notes.txt", "seconds": 10},
@@ -102,6 +99,12 @@
   {"name": "f-the-tree-follows", "filesRowShown": "deep.txt", "seconds": 10},
   {"name": "f-narrow", "leastWindow": true},
   {"name": "f-floating", "shot": "terminals-files-floating"},
-  {"name": "f-files-put-away", "press": "f", "modifiers": ["command", "option"]},
+  {"name": "f-files-put-away", "terminalsFiles": false},
+  {"name": "f-wide-again", "window": [1180, 800]},
+  {"name": "f-home-again-and-the-folder-gone", "type": "cd && rm -rf /private/tmp/sail-explore && printf '\\033]7;file://%s\\007' \"$(pwd -P)\"\r"},
+  {"name": "f-the-terminal-home-again", "terminalRows": ["Home"], "seconds": 10},
+  {"name": "t-output-to-come-back", "type": "clear; echo kept-$((4+4))\r"},
+  {"name": "t-output-shown", "line": "kept-8", "seconds": 10},
+  {"name": "t-one-terminal-shown", "shot": "terminals-one"},
   {"name": "t-every-live-session-a-terminals", "heldAtHost": true}
 ]}

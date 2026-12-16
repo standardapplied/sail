@@ -1,0 +1,1 @@
+- **The terminals drive leaves this Mac's terminal as it found it.** Its Files steps run before the terminal's last output, then put the Files away, give the window its size back, take the terminal home and remove the folder they made, so the relaunch run after it finds the terminal it kept named Home with its output.
