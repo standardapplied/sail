@@ -1,1 +1,0 @@
-- **The Swift build cache key names the runner's OS and architecture, not the runner.** It had taken the runner's own name, so no run found another's build; `CiRulesTest` also expects the `swift` and `bump` lines `ci/changes` prints.

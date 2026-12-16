@@ -1,1 +1,0 @@
-- **The SailKit tests build on Linux again.** The kit's menu placement suite no longer imports CoreGraphics where the platform has none.
