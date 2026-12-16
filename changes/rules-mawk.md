@@ -1,0 +1,1 @@
+- **The source rules run on Linux again.** `ci/rules` parses under mawk, as CI's Linux runners read it, once more.

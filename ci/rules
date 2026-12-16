@@ -513,20 +513,20 @@ function tip_feed(code,    k, c) {
 
 # The statement ended: its label is the closure after label:, else its first closure; an icon alone there (Image, LineIconView,
 # RailSymbol, GlyphView, and no Text or Label) wants a .tip after it.
-function tipped(    k, c, depth, open, first, firstEnd, labelled, body, after) {
-  tipping = 0; depth = 0; first = ""; firstEnd = 0; labelled = 0; body = ""; after = 0
+function tipped(    k, c, nested, open, lead, firstEnd, after_label, body, after) {
+  tipping = 0; nested = 0; lead = ""; firstEnd = 0; after_label = 0; body = ""; after = 0
   for (k = 1; k <= length(tip_text) && !after; k++) {
     c = substr(tip_text, k, 1)
-    if (depth == 0 && c == "{") open = k
-    if (depth == 0 && substr(tip_text, k, 6) == "label:") labelled = 1
-    if (c ~ /[({[]/) depth++
-    else if (c ~ /[)}\]]/) depth--
-    if (depth == 0 && c == "}") {
-      if (labelled) { body = substr(tip_text, open, k - open + 1); after = k }
-      else if (!firstEnd) { first = substr(tip_text, open, k - open + 1); firstEnd = k }
+    if (nested == 0 && c == "{") open = k
+    if (nested == 0 && substr(tip_text, k, 6) == "label:") after_label = 1
+    if (c ~ /[({[]/) nested++
+    else if (c ~ /[)}\]]/) nested--
+    if (nested == 0 && c == "}") {
+      if (after_label) { body = substr(tip_text, open, k - open + 1); after = k }
+      else if (!firstEnd) { lead = substr(tip_text, open, k - open + 1); firstEnd = k }
     }
   }
-  if (!after && tip_text !~ /label:/) { body = first; after = firstEnd }
+  if (!after && tip_text !~ /label:/) { body = lead; after = firstEnd }
   if (!after) return
   if (body ~ /(^|[^A-Za-z0-9_.])(Image|LineIconView|RailSymbol|GlyphView)[ \t]*[(]/ && body !~ /(^|[^A-Za-z0-9_.])(Text|Label)[ \t]*[(]/ && substr(tip_text, after + 1) !~ /[.]tip[ \t]*[(]/)
     finding("tooltips", tip_line, "an icon-only " (tip_text ~ /^[^A-Za-z]*Menu/ ? "Menu" : "Button") " with no .tip(")
