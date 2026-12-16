@@ -135,9 +135,10 @@ final class Driver {
         shell.window.setFrame(NSRect(x: visible.minX, y: visible.maxY - size.height, width: size.width, height: size.height), display: true)
     }
 
-    /// The terminal the terminal steps act on: the Terminals place's chosen one, else the open thread's.
+    /// The terminal the terminal steps act on: the Terminals place's chosen one, this Mac's or a Cloud session's, else the open
+    /// thread's.
     var pane: TerminalPane? {
-        shell.terminals.chosen ?? shell.channels.pane.terminalShown
+        shell.terminals.chosen ?? (shell.channels.terminalsChosen ? shell.terminals.cloudPane : nil) ?? shell.channels.pane.terminalShown
     }
 
     /// That terminal's view; with none, a view that draws nothing, so a step that needs one fails

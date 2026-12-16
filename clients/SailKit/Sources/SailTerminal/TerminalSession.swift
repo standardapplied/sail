@@ -88,6 +88,8 @@ public final class TerminalSession: Sendable {
         /// pty has exactly this size, unless the client is a reader that thinks it writes, and a
         /// reader's `Resize` changes nothing.
         var ptySize: TerminalSize?
+        /// The view's size changed, or was given the pty, since the host last announced one: a writer's screen takes its view's.
+        var sizedByView = false
         var holdTimer: (any Scheduled)?
         var focused = true
         var detaching = false
@@ -98,6 +100,9 @@ public final class TerminalSession: Sendable {
         /// token since, and the host has not refused its input as a reader's. A reader sends none
         /// of the terminal's own answers.
         var writing = true
+        /// The host said, on this connection, that this client writes: its size is the pty's. An attach's replay ends before the
+        /// host says who writes, so until it does this client gives the pty no size and its screen keeps the host's.
+        var writerConfirmed = false
         /// The next attach takes the keyboard from the person's other live client: the first, when
         /// the person asked for this session now. A reconnect or a restore never does.
         var takes = true
@@ -404,15 +409,15 @@ public final class TerminalSession: Sendable {
         }
     }
 
-    /// Resizes the screen at once, and tells the host once the size has held for ``resizeHold``;
-    /// a grid larger than ``largestGrid`` is refused.
+    /// The view's size: the screen takes it at once where this client writes (``settleScreen()``), and the host is told once the
+    /// size has held for ``resizeHold``; a grid larger than ``largestGrid`` is refused.
     public func resize(_ size: GridSize) throws(ScreenError) {
         guard Self.fits(size) else { throw .invalid("a terminal of \(size) cells is larger than \(Self.largestGrid)") }
-        sendInput(try screen.resize(size).reply, handedIn: nil)
         let wanted = TerminalSize(columns: Int32(size.columns), rows: Int32(size.rows))
+        core.withLock { ($0.viewSize, $0.sizedByView) = (wanted, true) }
+        try settleScreen()
         let previous = core.withLock { core in
             defer {
-                core.viewSize = wanted
                 core.resizeTimer = Task {
                     do {
                         try await self.sleep(Self.resizeHold)
@@ -634,6 +639,7 @@ public final class TerminalSession: Sendable {
                 core.inFlight = nil
                 core.state.paused = false
                 core.writing = write
+                core.writerConfirmed = false
                 core.takes = false
                 core.accounting = !core.unconfirmed.isEmpty
                 core.numbered = false
@@ -652,7 +658,7 @@ public final class TerminalSession: Sendable {
         var outcome = read(connection, since: attached)
         connection.close()
         core.withLock { core in
-            if core.connection === connection { core.connection = nil }
+            if core.connection === connection { (core.connection, core.writerConfirmed) = (nil, false) }
             if case .dropped = outcome, core.detaching { outcome = .detached }
         }
         return outcome
@@ -781,7 +787,8 @@ public final class TerminalSession: Sendable {
                     core.unconfirmed = []
                     core.accounting = false
                 }
-                let refit = core.writing ? core.viewSize.flatMap { $0 == core.ptySize ? nil : $0 } : nil
+                // On an attach the host says who writes after the replay ends; this refits only a resync's replay, while writing.
+                let refit = core.writing && core.writerConfirmed ? core.viewSize.flatMap { $0 == core.ptySize ? nil : $0 } : nil
                 if refit != nil { core.ptySize = refit }
                 return (core.focused, refit)
             }
@@ -789,42 +796,37 @@ public final class TerminalSession: Sendable {
                 sendInput(screen.focus(false), handedIn: nil)
             }
             sendInput(screen.schemeReport(), handedIn: nil)
-            if let refit {
-                send(.resize(refit), on: connection)
-            }
+            if let refit { give(refit, on: connection) }
             screenChanged(at: now())
         case let .resized(size):
             if Self.sizeless(size) {
                 let fit = core.withLock { core -> TerminalSize? in
-                    guard core.writing, let view = core.viewSize else { return nil }
+                    guard core.writing, core.writerConfirmed, let view = core.viewSize else { return nil }
                     core.ptySize = view
                     return view
                 }
-                if let fit { send(.resize(fit), on: connection) }
+                if let fit { give(fit, on: connection) }
                 break
             }
-            let grid = GridSize(columns: Int(size.columns), rows: Int(size.rows))
-            guard Self.fits(grid), let effects = try? screen.resize(grid) else {
+            guard Self.fits(GridSize(columns: Int(size.columns), rows: Int(size.rows))) else {
                 return .finished(.protocolViolation("it resized the session to \(size.columns)x\(size.rows), beyond \(Self.largestGrid)"))
             }
-            core.withLock { $0.ptySize = size }
-            sendInput(effects.reply, handedIn: nil)
+            core.withLock { ($0.ptySize, $0.sizedByView) = (size, false) }
+            try? settleScreen()
             emit(.resized(size))
             screenChanged(at: now())
         case let .writerChanged(fde, yours):
             let (granted, fit) = core.withLock { core -> (Bool, TerminalSize?) in
                 core.state.writer = fde
-                let was = core.writing
-                core.writing = yours
-                guard yours, !was else { return (false, nil) }
-                if case let .attach(session, _) = core.intent { core.intent = .attach(session: session, write: true) }
-                guard let view = core.viewSize, view != core.ptySize else { return (true, nil) }
+                let granted = yours && !core.writing
+                (core.writing, core.writerConfirmed) = (yours, yours)
+                guard yours else { return (false, nil) }
+                if granted, case let .attach(session, _) = core.intent { core.intent = .attach(session: session, write: true) }
+                guard let view = core.viewSize, view != core.ptySize else { return (granted, nil) }
                 core.ptySize = view
-                return (true, view)
+                return (granted, view)
             }
-            if let fit {
-                send(.resize(fit), on: connection)
-            }
+            if let fit { give(fit, on: connection) } else { try? settleScreen() }
             if granted {
                 sendInput(screen.schemeReport(), handedIn: nil)
             }
@@ -838,7 +840,10 @@ public final class TerminalSession: Sendable {
         case let .sessionEnded(reason):
             return .finished(.ended(reason))
         case let .refused(refusal):
-            if refusal.message == Self.notWriter { core.withLock { $0.writing = false } }
+            if refusal.message == Self.notWriter {
+                core.withLock { $0.writing = false }
+                try? settleScreen()
+            }
             emit(.refused(refusal))
         case .accepted:
             if core.withLock({ $0.detaching }) { return .detached }
@@ -910,9 +915,37 @@ public final class TerminalSession: Sendable {
         }
     }
 
+    /// This client, the writer as the host said, gives the pty its view's `size` (already its `ptySize`): its screen takes it at
+    /// once, as the program draws at it from now on (the host tells a writer no size of its own), and the host is told. A screen
+    /// left at a size the host announced before would take the program's redraw at the new size and wrap it.
+    private func give(_ size: TerminalSize, on connection: Connection) {
+        try? settleScreen()
+        send(.resize(size), on: connection)
+    }
+
+    /// The screen is the pty's size as this client knows it; the view's size applies only while this client writes (WIRE.md 4n,
+    /// I26: one pty size, the writer's; a writer's `Resize` is never echoed to it, so it sizes its own screen; others are told
+    /// `Resized`). So: its
+    /// view's while the host said it writes and the view changed or was given since the host last announced a size, else the
+    /// size the host gave the pty (its view's before any); resized only where it is not already, what that owes the program
+    /// answered. Asked after every change of the view's size, the pty's or who writes, from any thread: the size is read when it
+    /// is given, one at a time, so the last ask leaves the screen at the last state's size.
+    /// It is decided and done under `core`, from whichever thread asks (the view's on the main thread, the host's on the
+    /// connection's), so the size the state asks for and the size the screen is given are one; the answer the resize owes the
+    /// program is sent once `core` is let go. The screen's own lock is taken inside `core`, never the other way round.
+    private func settleScreen() throws(ScreenError) {
+        let reply = try core.withLock { (core: inout Core) throws(ScreenError) -> [UInt8] in
+            let byView = core.writing && core.writerConfirmed && core.sizedByView
+            guard let target = byView ? core.viewSize ?? core.ptySize : core.ptySize ?? core.viewSize else { return [] }
+            let grid = GridSize(columns: Int(target.columns), rows: Int(target.rows))
+            return grid == screen.size ? [] : try screen.resize(grid).reply
+        }
+        sendInput(reply, handedIn: nil)
+    }
+
     private func sendViewSize() {
         let (connection, size) = core.withLock { core in
-            if core.connection != nil, core.writing { core.ptySize = core.viewSize }
+            if core.connection != nil, core.writing, core.writerConfirmed { core.ptySize = core.viewSize }
             return (core.connection, core.viewSize)
         }
         guard let connection, let size else { return }

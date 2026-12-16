@@ -79,6 +79,11 @@ public final class Screen: Sendable {
         return effects
     }
 
+    /// The grid's size now.
+    public var size: GridSize {
+        parts.withLock { $0.core.size }
+    }
+
     /// Resizes the grid at once; text reflows as libghostty-vt reflows it. What the resize owes
     /// the program (an in-band size report, mode 2048) is answered.
     @discardableResult

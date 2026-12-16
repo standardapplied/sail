@@ -550,6 +550,199 @@ import Testing
         _ = host
     }
 
+    /// The owner's garbled Cloud terminal (16 Dec): attached to a pty another client sized at 56 columns, its view 110 wide, it
+    /// replayed at 56; granted the keyboard, it gave the pty 110 but its screen stayed at 56, so the program's redraw at 110 wrapped
+    /// at 56 until a resize of the view. The screen is the pty's size as this client knows it: the host's until the host says this
+    /// client writes, then its view's, at once.
+    @Test func grantedTheKeyboardAfterTheReplayTheScreenTakesTheSizeItGivesThePty() async throws {
+        let (host, session, peer, watch) = try await Self.attaching(view: GridSize(columns: 110, rows: 30), pty: TerminalSize(columns: 56, rows: 24))
+        #expect(try session.screen.frame().size == GridSize(columns: 56, rows: 24), "the replay was not laid at the pty's size")
+        try peer.send(.writerChanged(fde: "ada", yours: true))
+        #expect(try await Self.nextResize(peer) == TerminalSize(columns: 110, rows: 30))
+        try await watch.until("took the keyboard") { watch.seen.contains(.writerChanged("ada", yours: true)) }
+        #expect(try session.screen.frame().size == GridSize(columns: 110, rows: 30), "the screen stayed at the size the host announced before")
+        session.close()
+        _ = host
+    }
+
+    /// Read-only, the screen keeps the size the host gives the pty, whatever the view's: the program draws at the writer's size.
+    @Test func aReadersScreenKeepsThePtysSizeWhateverItsView() async throws {
+        let (host, session, peer, watch) = try await Self.attaching(view: GridSize(columns: 110, rows: 30), pty: TerminalSize(columns: 56, rows: 24))
+        try peer.send(.writerChanged(fde: "eng", yours: false))
+        try await watch.until("read-only") { watch.seen.contains(.writerChanged("eng", yours: false)) }
+        try session.resize(GridSize(columns: 120, rows: 30))
+        #expect(try session.screen.frame().size == GridSize(columns: 56, rows: 24), "a reader's screen took its view's size")
+        try peer.send(.resized(TerminalSize(columns: 70, rows: 20)))
+        try await watch.until("resized") { watch.seen.contains(.resized(TerminalSize(columns: 70, rows: 20))) }
+        #expect(try session.screen.frame().size == GridSize(columns: 70, rows: 20))
+        try peer.send(.writerChanged(fde: "ada", yours: true))
+        #expect(try await Self.nextResize(peer) == TerminalSize(columns: 120, rows: 30))
+        try await watch.until("took the keyboard") { watch.seen.contains(.writerChanged("ada", yours: true)) }
+        #expect(try session.screen.frame().size == GridSize(columns: 120, rows: 30))
+        session.close()
+        _ = host
+    }
+
+    /// A writer whose view changed, its new size not yet given the pty, that the host then says does not write (another client took
+    /// the keyboard, or its input was refused as a reader's): its screen goes back to the pty's size, which its view never gave.
+    @Test(arguments: [false, true])
+    func aWriterMadeAReaderBeforeItsSizeReachedThePtyKeepsThePtysSize(_ refused: Bool) async throws {
+        let timeline = Timeline()
+        let (host, session, peer, watch) = try await Self.attaching(view: GridSize(columns: 110, rows: 30), pty: TerminalSize(columns: 56, rows: 24), sleep: timeline.sleep)
+        try peer.send(.writerChanged(fde: "ada", yours: true))
+        #expect(try await Self.nextResize(peer) == TerminalSize(columns: 110, rows: 30))
+        try session.resize(GridSize(columns: 120, rows: 30))
+        #expect(try session.screen.frame().size == GridSize(columns: 120, rows: 30), "a writer's screen waited for the host")
+        try peer.send(refused ? .refused(HostRefusal(message: TerminalSession.notWriter, remedy: [])) : .writerChanged(fde: "eng", yours: false))
+        try await watch.until("no longer writing") { (try? session.screen.frame().size) == GridSize(columns: 110, rows: 30) }
+        session.close()
+        _ = host
+    }
+
+    /// The screen is the pty's size as this client knows it, the view's applying only while this client writes, however the
+    /// view's size, the host's announced size and who writes change at once from different threads: settled, it is the size the
+    /// last change asks for.
+    @Test func theScreenIsThePtysSizeAsThisClientKnowsItHoweverItsChangesInterleave() async throws {
+        let (host, session, peer, watch) = try await Self.attaching(view: GridSize(columns: 110, rows: 30), pty: TerminalSize(columns: 56, rows: 24))
+        try peer.send(.writerChanged(fde: "ada", yours: true))
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for round in 0 ..< 200 {
+                    try? peer.send(round.isMultiple(of: 2) ? .resized(TerminalSize(columns: Int32(40 + round % 30), rows: 24)) : .writerChanged(fde: "ada", yours: round.isMultiple(of: 3)))
+                }
+            }
+            for round in 0 ..< 200 {
+                group.addTask { try? session.resize(GridSize(columns: 60 + round % 50, rows: 20 + round % 10)) }
+            }
+        }
+        try peer.send(output("settled"))
+        try await watch.text("settled")
+        try session.resize(GridSize(columns: 100, rows: 30))
+        try peer.send([.writerChanged(fde: "eng", yours: false), .resized(TerminalSize(columns: 70, rows: 20))])
+        try await watch.until("settled at the host's size") { (try? session.screen.frame().size) == GridSize(columns: 70, rows: 20) }
+        try peer.send(.writerChanged(fde: "ada", yours: true))
+        try await watch.until("settled at its view's size") { (try? session.screen.frame().size) == GridSize(columns: 100, rows: 30) }
+        session.close()
+        _ = host
+    }
+
+    /// The host's own recordings (WIRE.md 4n, I26, `session-size/`): a client at 56x20 attaches as an observer of a 110x32 pty,
+    /// its view's size ignored by the host, then takes the keyboard. Each frame in, the screen is the pty's size as this client
+    /// knows it: 110x32 through the attach and while it observes, whatever its view; 56x20 once the host says it writes, as it
+    /// gives the pty that size and the host echoes nothing back.
+    @Test func anObserverThatTakesTheKeyboardFollowsTheHostsRecordedFrames() async throws {
+        let host = try FakeHost()
+        let session = TerminalSession(
+            attach: "work", write: false, door: .local(host.address), screen: try screen(columns: 56, rows: 20), timeout: Patience.answer,
+            stableAfter: .zero, sleep: Naps().sleep
+        )
+        try session.resize(GridSize(columns: 56, rows: 20))
+        let watch = Watch(session)
+        session.start()
+        let peer = try await host.accept()
+        try await peer.welcome()
+        _ = try await peer.read()
+        try peer.send(.accepted)
+        let observed = GridSize(columns: 110, rows: 32)
+        for (name, wire) in try Goldens.frames("session-size/observer-attach.json") {
+            try peer.send(raw: wire)
+            try await watch.until("\(name) at the pty's size") { (try? session.screen.frame().size) == observed }
+        }
+        try await watch.text("READY")
+        try session.resize(GridSize(columns: 56, rows: 20))
+        #expect(try session.screen.frame().size == observed, "an observer's screen took its view's size")
+        for (_, wire) in try Goldens.frames("session-size/client-b-after-takeover.json") { try peer.send(raw: wire) }
+        #expect(try await Self.nextResize(peer) == TerminalSize(columns: 56, rows: 20))
+        try await watch.until("its own size once it writes") { (try? session.screen.frame().size) == GridSize(columns: 56, rows: 20) }
+        session.close()
+        _ = host
+    }
+
+    /// The writer whose keyboard another client took (`writer-a-after-takeover.json`): told it no longer writes, its screen keeps
+    /// the pty's size, its own; told the new writer's size, it takes it, whatever its view.
+    @Test func aWriterWhoseKeyboardWasTakenFollowsTheNewWritersSize() async throws {
+        let (host, session, peer, watch) = try await Self.attaching(view: GridSize(columns: 110, rows: 32), pty: TerminalSize(columns: 110, rows: 32))
+        try peer.send(.writerChanged(fde: "uday", yours: true))
+        try await watch.until("writing") { watch.seen.contains(.writerChanged("uday", yours: true)) }
+        let frames = try Goldens.frames("session-size/writer-a-after-takeover.json")
+        #expect(frames.map(\.name) == ["WriterChanged", "Resized"])
+        try peer.send(raw: frames[0].wire)
+        try await watch.until("observing") { watch.seen.contains(.writerChanged("uday", yours: false)) }
+        #expect(try session.screen.frame().size == GridSize(columns: 110, rows: 32))
+        try peer.send(raw: frames[1].wire)
+        try await watch.until("the new writer's size") { (try? session.screen.frame().size) == GridSize(columns: 56, rows: 20) }
+        session.close()
+        _ = host
+    }
+
+    /// Before the host says who writes (its attach's replay ends first) and while a dropped connection is being made again, the
+    /// view's size is not the pty's: the screen keeps the size the host announced.
+    @Test func aViewResizedBeforeTheHostSaysWhoWritesKeepsThePtysSize() async throws {
+        let timeline = Timeline()
+        let (host, session, peer, _) = try await Self.attaching(view: GridSize(columns: 110, rows: 30), pty: TerminalSize(columns: 56, rows: 24), sleep: timeline.sleep)
+        try session.resize(GridSize(columns: 120, rows: 30))
+        #expect(try session.screen.frame().size == GridSize(columns: 56, rows: 24), "the view's size was taken before the host said this client writes")
+        try peer.send(.writerChanged(fde: "ada", yours: true))
+        #expect(try await Self.nextResize(peer) == TerminalSize(columns: 120, rows: 30))
+        peer.close()
+        for _ in 0 ..< 500 where !timeline.held.contains(TerminalSession.retryWaits[0]) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(timeline.held.contains(TerminalSession.retryWaits[0]), "no reconnect waited: \(timeline.held)")
+        try session.resize(GridSize(columns: 130, rows: 30))
+        #expect(try session.screen.frame().size == GridSize(columns: 120, rows: 30), "the view's size was taken with no connection to give it over")
+        session.close()
+        _ = host
+    }
+
+    /// The gap WIRE.md 4n leaves: a client that takes the keyboard with its view already the pty's size sends no `Resize`, the
+    /// kernel would deliver no `SIGWINCH` for the same size anyway, and the host draws nothing itself, so a full-screen program
+    /// is never asked to redraw. What the replay laid out stays as it was, bytes written at older sizes wrapped as they were.
+    @Test func takingTheKeyboardAtThePtysOwnSizeSendsNoSize() async throws {
+        let (host, session, peer, watch) = try await Self.attaching(view: GridSize(columns: 110, rows: 32), pty: TerminalSize(columns: 110, rows: 32))
+        try peer.send(.writerChanged(fde: "eng", yours: false))
+        try await watch.until("observing") { watch.seen.contains(.writerChanged("eng", yours: false)) }
+        try peer.send(.writerChanged(fde: "ada", yours: true))
+        try await watch.until("writing") { watch.seen.contains(.writerChanged("ada", yours: true)) }
+        session.send(KeyInput(key: .q, text: "q"))
+        var sent: [Frame] = []
+        while true {
+            let frame = try await peer.read()
+            sent.append(frame)
+            if case let .input(_, bytes) = frame, bytes == Array("q".utf8) { break }
+        }
+        #expect(!sent.contains { if case .resize = $0 { true } else { false } }, "a size went to the host: \(sent)")
+        session.close()
+        _ = host
+    }
+
+    /// A session at `view`, attaching to write, its attach answered as the host answers it before it says who writes: the pty at
+    /// `pty`, a replay, its end.
+    private static func attaching(
+        view: GridSize, pty: TerminalSize, sleep: @escaping @Sendable (Duration) async throws -> Void = Naps().sleep
+    ) async throws -> (FakeHost, TerminalSession, FakeHost.Peer, Watch) {
+        let host = try FakeHost()
+        let session = TerminalSession(
+            attach: "theirs", write: true, door: .local(host.address), screen: try screen(columns: view.columns, rows: view.rows), timeout: Patience.answer,
+            stableAfter: .zero, sleep: sleep
+        )
+        try session.resize(view)
+        let watch = Watch(session)
+        session.start()
+        let peer = try await host.accept()
+        try await peer.welcome()
+        _ = try await peer.read()
+        try peer.send([.accepted, .resized(pty), .replayBegin(safe: true), output("kept"), .replayEnd])
+        try await watch.text("kept")
+        return (host, session, peer, watch)
+    }
+
+    /// The next size this client sends the host, past its keys and answers.
+    private static func nextResize(_ peer: FakeHost.Peer) async throws -> TerminalSize? {
+        for _ in 0 ..< 8 {
+            if case let .resize(size) = try await peer.read() { return size }
+        }
+        return nil
+    }
+
     /// A session attached read-only at 80x24 to a session another FDE writes.
     private func attachedToRead(
         sleep: @escaping @Sendable (Duration) async throws -> Void

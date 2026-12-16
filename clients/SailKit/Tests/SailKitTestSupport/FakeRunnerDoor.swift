@@ -71,6 +71,8 @@ public final class FakeRunnerDoor: Sendable {
         /// How many connections attached to each session the door saw go.
         var left: [String: Int] = [:]
         var resizes: [String: [TerminalSize]] = [:]
+        /// Each session's pty size, once one was set or written: what an attach is told first, as the host tells it.
+        var sizes: [String: TerminalSize] = [:]
         /// Whether each session's attachments said they are shown, in order: each attach's `shown`, then each `Presence`.
         var shown: [String: [Bool]] = [:]
         /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
@@ -918,6 +920,16 @@ public final class FakeRunnerDoor: Sendable {
         held.forEach { $0.signal() }
     }
 
+    /// `session`'s pty is `size` from now on, as another client writing at that size left it: every attach is told it first.
+    public func size(_ session: String, _ size: TerminalSize) {
+        state.withLock { $0.sizes[session] = size }
+    }
+
+    /// `session`'s pty size as the door holds it: the last set, or written by the connection holding its keyboard.
+    public func ptySize(_ session: String) -> TerminalSize? {
+        state.withLock { $0.sizes[session] }
+    }
+
     /// Someone else holds `session`'s write token from now on: an attach asking for it observes.
     public func holdWrite(_ session: String) {
         state.withLock { state in
@@ -1201,7 +1213,10 @@ public final class FakeRunnerDoor: Sendable {
                 }
             case let .resize(size):
                 guard let session = opened ?? Self.session(of: ticket) else { continue }
-                state.withLock { $0.resizes[session, default: []].append(size) }
+                state.withLock { state in
+                    state.resizes[session, default: []].append(size)
+                    if state.writers[session] == number { state.sizes[session] = size }
+                }
             case let .presence(shown):
                 guard let session = opened ?? Self.session(of: ticket) else { continue }
                 state.withLock { $0.shown[session, default: []].append(shown) }
@@ -1222,6 +1237,7 @@ public final class FakeRunnerDoor: Sendable {
             let holder = state.writers[session]
             if write, holder == nil || takes && (holder != 0 || state.holders[session] == person) { state.writers[session] = number }
             answer(.accepted, on: connection)
+            if let size = state.sizes[session] { answer(.resized(size), on: connection) }
             if let person {
                 let writer = state.writers[session]
                 answer(.writerChanged(fde: writer == 0 ? state.holders[session] ?? "someone" : person, yours: writer == number), on: connection)

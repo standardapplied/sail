@@ -83,6 +83,8 @@
   {"name": "f-files-shown", "press": "f", "modifiers": ["command", "option"]},
   {"name": "f-its-tree-open", "filesRowShown": "notes.txt", "seconds": 10},
   {"name": "f-the-explorer-beside", "shot": "terminals-files"},
+  {"name": "f-the-terminal-at-its-size-beside-the-explorer", "terminalSettles": "view"},
+  {"name": "f-its-pty-at-that-size", "ptyFollows": true},
   {"name": "f-a-file-open", "fileOpen": "notes.txt"},
   {"name": "f-it-shows", "fileShows": "kept\n"},
   {"name": "f-the-file-shown", "shot": "terminals-files-file"},

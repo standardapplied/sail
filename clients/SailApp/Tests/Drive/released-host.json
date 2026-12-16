@@ -17,5 +17,8 @@
   {"name": "v-echoed", "line": "p9-9", "seconds": 20},
   {"name": "v-detached-and-attached-again-it-replays-whole-each-line-once", "reattach": ["p9-released-marker", "p9-9"], "seconds": 30},
   {"name": "v-still-live", "type": "echo p9-$((5+5))\r"},
-  {"name": "v-answers", "line": "p9-10", "seconds": 20}
+  {"name": "v-answers", "line": "p9-10", "seconds": 20},
+  {"name": "v-the-pty-at-its-view", "ptyFollows": true},
+  {"name": "v-a-narrower-window", "window": [900, 700]},
+  {"name": "v-the-pty-follows-it", "ptyFollows": true}
 ]}

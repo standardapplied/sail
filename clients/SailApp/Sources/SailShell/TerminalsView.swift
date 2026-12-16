@@ -98,7 +98,13 @@ package final class TerminalsView: NSView {
     private(set) var latest: String?
     /// Each Cloud thread's terminal kept, by thread: the latest's, and every other's that still holds a pane, hidden.
     private(set) var cloudTerminals: [String: ThreadTerminal] = [:]
+    /// The Cloud terminal shown, as the drive reads it.
+    package var cloudPane: TerminalPane? {
+        cloudTerminal?.pane
+    }
+
     /// The thread's terminal the Cloud session shown last shows on, kept while this Mac's shows, so it comes back as it was.
+
     var cloudTerminal: ThreadTerminal? {
         latest.flatMap { cloudTerminals[$0] }
     }

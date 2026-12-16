@@ -10,5 +10,8 @@
   {"name": "v-its-earlier-output", "line": "p9-10", "seconds": 30},
   {"name": "v-still-live", "type": "echo p9-$((5+6))\r"},
   {"name": "v-answers", "line": "p9-11", "seconds": 10},
-  {"name": "v-every-live-session-a-terminals", "heldAtHost": true}
+  {"name": "v-every-live-session-a-terminals", "heldAtHost": true},
+  {"name": "v-the-pty-at-its-view", "ptyFollows": true},
+  {"name": "v-a-wider-window", "window": [1180, 800]},
+  {"name": "v-the-pty-follows-it", "ptyFollows": true}
 ]}

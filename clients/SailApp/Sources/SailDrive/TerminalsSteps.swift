@@ -3,6 +3,8 @@ import Foundation
 import SailShell
 import SailTerminal
 import SailTerminalView
+import SailTerminalWire
+import SailVT
 import Synchronization
 
 /// The drive's steps on the Terminals place, this Mac's terminals on this Mac's host: what its side panel lists and what it says in
@@ -57,6 +59,24 @@ extension Driver {
         }
         if let state = step.otherHost {
             return await otherHost(state)
+        }
+        if let sized = step.doorSizes, sized.count == 3, let columns = Int32(sized[1]), let rows = Int32(sized[2]) {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            door.hold(sized[0])
+            door.size(sized[0], TerminalSize(columns: columns, rows: rows))
+            door.holdWrite(sized[0])
+            return (true, "\(sized[0]) held at \(columns)x\(rows), its keyboard elsewhere")
+        }
+        if let name = step.doorReleases {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            door.leaveKeyboard(name)
+            return (true, "\(name)'s keyboard let go")
+        }
+        if step.ptyFollows == true {
+            return await ptyFollows(within: step.seconds ?? 10)
+        }
+        if let wanted = step.terminalSettles {
+            return await settles(wanted, within: step.seconds ?? 10)
         }
         if let lines = step.reattach {
             return await reattach(holding: lines, within: step.seconds ?? 20)
@@ -231,6 +251,47 @@ extension Driver {
             "serving: \(serving()), \(host.startedPID == nil ? "which the app did not start" : "which the app started"); the place tells: \(place.tells ?? "nothing"); "
                 + "the listing: \(place.listing); the place says: \(place.saying?.title ?? "nothing"); hosts: \(hosts)\(kept.1)"
         )
+    }
+
+    /// The terminal the steps act on at its view's size, its screen and its pty both: `stty size` typed at its prompt prints the
+    /// rows and columns its view fits, once the size has held long enough to be given to the pty.
+    private func ptyFollows(within seconds: Double) async -> (Bool, String) {
+        guard let pane else { return (false, "no terminal") }
+        let screen = { (try? pane.session?.screen.frame())?.size }
+        guard await waitUntil(seconds, { screen() != nil && screen() == pane.terminal.grid }), let size = screen() else {
+            return (false, "the screen \(screen().map { "\($0.columns)x\($0.rows)" } ?? "none") never took the view's \(pane.terminal.grid.map { "\($0.columns)x\($0.rows)" } ?? "none")")
+        }
+        // The view's size reaches the pty once it has held for the session's resize hold: asked again until it says it, or the time
+        // is up. The keys go to the terminal for it, as a click in it gives them.
+        shell.window.makeFirstResponder(pane.terminal)
+        let said = "\(size.rows) \(size.columns)", until = ContinuousClock.now + .seconds(seconds)
+        var read = false
+        while !read, ContinuousClock.now < until {
+            for character in "stty size\r" {
+                key(character)
+                await Task.yield()
+            }
+            read = await waitUntil(1) { self.drawnLines.last { $0.range(of: #"^\d+ \d+$"#, options: .regularExpression) != nil } == said }
+        }
+        return (read, "the view and the screen \(size.columns)x\(size.rows); the pty says \(read ? said : "otherwise: \(self.drawnLines.suffix(4))")")
+    }
+
+    /// The terminal shown (a Cloud one in Terminals, else the one the steps act on) settled as `wanted` says: its screen the
+    /// size its view fits and, at the door, the pty's too ("view"); or the door's pty size, its view's left aside ("pty").
+    private func settles(_ wanted: String, within seconds: Double) async -> (Bool, String) {
+        let shown = { self.shell.channels.terminalsChosen ? self.shell.terminals.cloudPane ?? self.pane : self.pane }
+        let sizes = { () -> (screen: GridSize?, view: GridSize?, pty: TerminalSize?) in
+            guard let pane = shown(), let session = pane.session else { return (nil, nil, nil) }
+            return ((try? session.screen.frame())?.size, pane.terminal.grid, GoldenDesk.door?.ptySize(session.state.session))
+        }
+        let settled = await waitUntil(seconds) {
+            let now = sizes()
+            guard let screen = now.screen else { return false }
+            let pty = now.pty.map { GridSize(columns: Int($0.columns), rows: Int($0.rows)) }
+            return wanted == "pty" ? screen == pty && screen != now.view : screen == now.view && (now.pty == nil || pty == screen)
+        }
+        let now = sizes()
+        return (settled, "the screen \(now.screen.map { "\($0.columns)x\($0.rows)" } ?? "none"), the view fits \(now.view.map { "\($0.columns)x\($0.rows)" } ?? "none"), the door's pty \(now.pty.map { "\($0.columns)x\($0.rows)" } ?? "not at the door"); \(wanted) wanted")
     }
 
     /// The session `ci/drive` makes on the previous release's host for the released-host runs: one of this Mac's, so the app

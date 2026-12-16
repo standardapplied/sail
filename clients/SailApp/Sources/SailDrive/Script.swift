@@ -275,6 +275,17 @@ struct Step: Decodable {
     /// screen it draws holds each of these lines exactly once: a host that names no point to resume from replays the session
     /// whole, drawn on a cleared screen, never on top of the one kept.
     var reattach: [String]?
+    /// `[session, columns, rows]`: the drive's runner door holds that session's pty at that size from now on, its keyboard with a
+    /// client not this app's, as another device writing at that size leaves it.
+    var doorSizes: [String]?
+    /// The terminal shown settled, within `seconds` (10 by default): its screen at the size its view fits ("view", this client
+    /// writing, and the door's pty at it where the door serves it), or at the door's pty size while another client writes ("pty").
+    var terminalSettles: String?
+    /// The terminal the steps act on settles at its view's size, and its program reads that size from its pty: `stty size`, typed
+    /// at its prompt, prints it, within `seconds` (10 by default).
+    var ptyFollows: Bool?
+    /// The door's other client lets go of this session's keyboard.
+    var doorReleases: String?
     /// The app's window as the screen shows it (`screencapture -l`, so what AppKit draws in the
     /// title bar and the Metal layers are in it), in the light look and the dark, saved as
     /// `window/<this>-light.png` and `-dark.png` beside the runs' folders.
