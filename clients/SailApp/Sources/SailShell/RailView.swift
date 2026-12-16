@@ -156,47 +156,69 @@ private struct RailFoot: View {
     }
 }
 
-/// The account's avatar and its menu: who is signed in and where, the items that stay, Theme (the chosen one ticked), then those
-/// that leave the control plane; signed out, Not signed in, Sign in and Theme.
+/// The account's avatar and its menu, the kit's (DESIGN-SYSTEM.md section 4, Rail, Foot): opening beside the avatar and growing up
+/// by room; its head who is signed in, where, and the Theme switch; then the items that stay, and apart those that leave the control
+/// plane; signed out, Not signed in, Sign in and Theme. The avatar shows On while its menu is open.
 private struct AccountMenu: View {
     let shell: ShellModel
     let actions: any ShellActions
+    @State private var open = false
 
     var body: some View {
         let content = shell.account
-        Menu {
-            Section {
-                Text(content.name)
-                if let detail = content.detail { Text(detail) }
-                if let server = content.server { Text(server) }
+        Button { open = true } label: { Avatar(disc: content.disc) }
+            .buttonStyle(TileStyle(chosen: open))
+            .fixedSize()
+            .kitMenu(isPresented: $open, from: .side, items: Self.items(content), head: AccountHead(shell: shell, actions: actions)) { id in
+                guard let item = UserMenuContent.Item(rawValue: id) else { return }
+                actions.account(item)
             }
-            ForEach(content.items.filter { !$0.leaves }, id: \.self) { item in
-                Button(item.rawValue) { actions.account(item) }
-            }
-            Picker(RailWords.theme, selection: Binding(get: { shell.theme }, set: { actions.theme($0) })) {
-                ForEach(Appearance.allCases, id: \.self) { Text($0.said).tag($0) }
-            }
-            .pickerStyle(.inline)
-            Section {
-                ForEach(content.items.filter(\.leaves), id: \.self) { item in
-                    Button(item.rawValue) { actions.account(item) }
-                }
-            }
-        } label: {
-            Avatar(disc: content.disc)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .tip(RailWords.account, beside: true)
-        .accessibilityLabel(RailWords.account)
-        .accessibilityValue(content.name)
-        .accessibilityIdentifier(ShellIDs.account)
+            .tip(RailWords.account, beside: true)
+            .accessibilityLabel(RailWords.account)
+            .accessibilityValue(content.name)
+            .accessibilityIdentifier(ShellIDs.account)
+    }
+
+    /// The menu's rows: the items that stay, a separator, then those that leave.
+    static func items(_ content: UserMenuContent) -> [MenuItem] {
+        let row = { (item: UserMenuContent.Item) in MenuItem.row(MenuChoice(item.rawValue, item.rawValue, shortcut: item.key.map { "⌘\($0)" })) }
+        let leaving = content.items.filter(\.leaves).map(row)
+        return content.items.filter { !$0.leaves }.map(row) + (leaving.isEmpty ? [] : [.separator] + leaving)
     }
 }
 
-/// The account's 28 pt avatar: the person's initial turned over to ink; signed out, a person's outline in the strong line.
+/// The account menu's head: the avatar, the name, the handle and the control plane's address, then Theme as the kit's segmented
+/// control.
+private struct AccountHead: View {
+    let shell: ShellModel
+    let actions: any ShellActions
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let content = shell.account
+        VStack(alignment: .leading, spacing: Look.Space.s) {
+            HStack(spacing: Look.Space.s) {
+                Avatar(disc: content.disc)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(content.name).font(.interface(.labelStrong)).foregroundStyle(Color(look.text))
+                    ForEach([content.detail, content.server].compactMap(\.self), id: \.self) { line in
+                        Text(line).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).lineLimit(1)
+                    }
+                }
+            }
+            HStack {
+                Text(RailWords.theme).font(.interface(.label)).foregroundStyle(Color(look.text))
+                Spacer(minLength: Look.Space.l)
+                Kit.Segmented(RailWords.theme, Appearance.allCases.map { ($0, $0.said) }, chosen: Binding(get: { shell.theme }, set: { actions.theme($0) }))
+            }
+        }
+        .padding(.horizontal, MenuMeasure.edge)
+        .padding(.vertical, Look.Space.s)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The account's 28 pt avatar, the kit's: the person's initial on `well-2`; signed out, a person's outline in the strong line.
 private struct Avatar: View {
     let disc: UserMenuContent.Disc?
     @Environment(\.look) private var look
@@ -205,14 +227,9 @@ private struct Avatar: View {
         Group {
             switch disc {
             case let .initial(initial)?:
-                Text(initial)
-                    .font(.interface(.labelStrong))
-                    .foregroundStyle(Color(look.onInverse))
-                    .frame(width: ShellMeasure.avatar, height: ShellMeasure.avatar)
-                    .background(Circle().fill(Color(look.inverse)))
+                Kit.Avatar(initial)
             case .person?, nil:
-                Image(systemName: RailWords.personSymbol)
-                    .font(.interface(.small))
+                Kit.Icon(.symbol(.person), side: ButtonSize.mark)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: ShellMeasure.avatar, height: ShellMeasure.avatar)
                     .overlay(Circle().stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
@@ -225,5 +242,5 @@ private struct Avatar: View {
 
 /// What the rail says beyond its destinations, each once.
 enum RailWords {
-    static let account = "Account", theme = "Theme", personSymbol = "person"
+    static let account = "Account", theme = "Theme"
 }

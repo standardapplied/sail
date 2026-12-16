@@ -1,4 +1,5 @@
 {"steps": [
+  {"name": "kit-gallery", "kitGallery": true},
   {"name": "kit-the-rail-signed-out", "rail": ["terminals", "account"]},
   {"name": "kit-the-designs-size", "window": [1024, 684]},
   {"name": "kit-welcome-welcome", "welcomeShows": "welcome"},

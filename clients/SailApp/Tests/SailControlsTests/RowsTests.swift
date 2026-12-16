@@ -956,10 +956,10 @@ import Testing
         link.title = "Show pier"
         link.frame = NSRect(origin: .zero, size: link.intrinsicContentSize)
         let words = link.attributedTitle
-        #expect(words.string == "Show pier" && (words.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == NSColor(Tint(look.link)), "\(words)")
+        #expect(words.string == "Show pier" && (words.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor) == NSColor(look.text), "\(words)")
         let under = link.underline, title = link.cell?.titleRect(forBounds: link.bounds) ?? .zero
         #expect(near(under.height, 1) && under.width > 20 && under.width <= title.width + 0.5, "the underline is \(under) under \(title)")
-        #expect(link.underlineInk == Tint(look.link, alpha: 0.35))
+        #expect(link.underlineInk == look.separatorDashed)
     }
 
     /// The underline runs under the words from their leading edge, which is the trailing side of
@@ -985,7 +985,7 @@ import Testing
         link.userInterfaceLayoutDirection = direction
         link.frame = NSRect(x: 0, y: 0, width: ceil(link.intrinsicContentSize.width) + 40, height: ceil(link.intrinsicContentSize.height) + 4)
         let image = try #require(Backdrop(NSColor(Tint(look.surface)), holding: link).drawn(scale: scale))
-        let drawn = look.surface.blended(toward: look.link, by: ConversationPaint.linkUnderline(look).alpha), accent = [Double(drawn.red), Double(drawn.green), Double(drawn.blue)]
+        let drawn = look.surface.blended(toward: look.ink, by: ConversationPaint.linkUnderline(look).alpha), accent = [Double(drawn.red), Double(drawn.green), Double(drawn.blue)]
         var words: [Int] = [], line: [Int] = []
         for x in 0 ..< image.pixelsWide {
             for y in 0 ..< image.pixelsHigh {

@@ -266,7 +266,7 @@ public final class SailButton: NSButton {
     }
 
     var labelFont: NSFont {
-        .interface(size.label.weighted(paint.strong ? .semibold : .regular))
+        .interface(size.label)
     }
 
     private var label: NSAttributedString {

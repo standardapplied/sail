@@ -48,16 +48,15 @@ import Testing
         }
     }
 
-    /// The primary action is turned over to ink, its label in the inverse's ink at 4.5:1 and more
-    /// at rest, hovered and pressed, and semibold.
-    @MainActor @Test func thePrimaryIsTurnedOverToInk() throws {
+    /// The primary action is on the accent, its label in `on-accent` at 4.5:1 and more at rest, hovered and pressed.
+    @MainActor @Test func thePrimaryIsOnTheAccent() throws {
         for look in [Look.dark, Look.light] {
             for state in [ButtonState(), ButtonState(hovered: true), ButtonState(hovered: true, pressed: true)] {
                 let paint = ButtonPaint(.primary, state, look: look)
                 let fill = try #require(paint.fill)
-                #expect(paint.strong && paint.label == Tint(look.onInverse) && Self.contrast(look.onInverse, fill.rgb) >= 4.5, "\(state): \(paint)")
+                #expect(paint.label == Tint(look.onAccent) && Self.contrast(look.onAccent, fill.rgb) >= 4.5, "\(state): \(paint)")
             }
-            #expect(ButtonPaint(.primary, ButtonState(), look: look).fill == Tint(look.inverse))
+            #expect(ButtonPaint(.primary, ButtonState(), look: look).fill == Tint(look.accent))
         }
     }
 
@@ -118,7 +117,7 @@ import Testing
             let channels = ["red", "green", "blue"].compactMap { parts[$0].flatMap { $0.hasPrefix("0x") ? UInt8($0.dropFirst(2), radix: 16) : nil } }
             return channels.count == 3 ? RGB(red: channels[0], green: channels[1], blue: channels[2]) : nil
         }
-        #expect(colours.count == 2 && declared(dark: false) == Look.light.focusHalo.rgb && declared(dark: true) == Look.dark.focusHalo.rgb,
+        #expect(colours.count == 2 && declared(dark: false) == Look.light.focus.rgb && declared(dark: true) == Look.dark.focus.rgb,
                 "\(name) declares \(String(describing: declared(dark: false))) light and \(String(describing: declared(dark: true))) dark")
     }
 

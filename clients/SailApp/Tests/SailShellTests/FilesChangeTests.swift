@@ -327,7 +327,7 @@ import Testing
         panel.deleteFiles(nil)
         let sheet = try #require(panel.question)
         #expect(sheet.title.stringValue == "Delete src and everything in it?" && sheet.body.stringValue == "This cannot be undone.")
-        #expect(sheet.confirm.kind == .destructive && sheet.confirm.title == "Delete" && sheet.cancel.isDefault && !sheet.confirm.isDefault, "Return would delete")
+        #expect(sheet.confirm.kind == .destructivePrimary && sheet.confirm.title == "Delete" && sheet.cancel.isDefault && !sheet.confirm.isDefault, "Return would delete")
         #expect(played.changes.isEmpty, "deleted before the answer")
         sheet.cancel.performClick(nil)
         #expect(await Support.until(5) { panel.question == nil } && played.changes.isEmpty, "Cancel deleted")
@@ -697,7 +697,7 @@ import Testing
                 let drawn = try Self.drawn(panel, scale: scale), ground = try Self.colour(drawn, Double(panel.bounds.midX), Double(panel.bounds.maxY) - 4, scale)
                 let inside = [("top", box.midX, box.minY + 0.25), ("bottom", box.midX, box.maxY - 0.25), ("leading", box.minX + 0.25, box.midY), ("trailing", box.maxX - 0.25, box.midY)]
                 let edges = try inside.map { try Self.colour(drawn, Double($0.1), Double($0.2), scale) }
-                let focus = [look.focusHalo.rgb.red, look.focusHalo.rgb.green, look.focusHalo.rgb.blue].map { Double($0) / 255 }
+                let focus = [look.focus.rgb.red, look.focus.rgb.green, look.focus.rgb.blue].map { Double($0) / 255 }
                 for (side, edge) in zip(inside.map(\.0), edges) {
                     #expect(Self.apart(edge, focus) < 0.035 && Self.apart(edge, edges[0]) < 0.035, "\(label): the edge's \(side) is \(edge), the top \(edges[0]): not the focus \(focus) whole on every side")
                 }

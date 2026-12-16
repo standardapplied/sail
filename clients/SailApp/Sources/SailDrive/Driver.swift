@@ -283,6 +283,9 @@ final class Driver {
         if let terminals = await performTerminals(step) {
             return terminals
         }
+        if let gallery = await performKitGallery(step) {
+            return gallery
+        }
         if let kit = await performKit(step) {
             return kit
         }

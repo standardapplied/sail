@@ -52,8 +52,8 @@ final class ConflictSheet: NSWindow {
         sides.distribution = .fillEqually
         sides.spacing = Look.Space.m
         let titles: [(String, ButtonKind, Choice)] = deleted
-            ? [("Cancel", .secondary, .cancel), ("Discard", .secondary, .discard), ("Save anyway", .destructiveQuiet, .saveAnyway)]
-            : [("Cancel", .secondary, .cancel), ("Keep theirs", .secondary, .keepTheirs), ("Keep mine", .destructiveQuiet, .keepMine)]
+            ? [("Cancel", .secondary, .cancel), ("Discard", .secondary, .discard), ("Save anyway", .destructive, .saveAnyway)]
+            : [("Cancel", .secondary, .cancel), ("Keep theirs", .secondary, .keepTheirs), ("Keep mine", .destructive, .keepMine)]
         buttons = titles.map { title, kind, choice in
             let button = SailButton(title, kind: kind, look: look, target: self, action: #selector(chosen(_:)))
             button.tag = [Choice.keepMine, .keepTheirs, .saveAnyway, .discard, .cancel].firstIndex(of: choice) ?? 4

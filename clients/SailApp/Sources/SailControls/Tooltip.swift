@@ -55,9 +55,9 @@ public final class TooltipChip: NSView {
         self.text = text
     }
 
-    /// The room the card may take: the inside of the window it shows over. Words of many lines, or
-    /// wider than it leaves them, wrap within it from the card's top, cut past its height; words of
-    /// one line that fit stand on one line, as ever.
+    /// The room the card may take: the inside of the window it shows over, and never wider than the style's widest. Words of many
+    /// lines, or wider than it leaves them, wrap within it from the card's top, cut past its height; words of one line that fit
+    /// stand on one line, as ever.
     var within = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude) {
         didSet { if within != oldValue { fit() } }
     }
@@ -102,7 +102,8 @@ public final class TooltipChip: NSView {
     /// The card alone, without its shadow's room.
     var chip: NSSize {
         let said = wrapped ?? words.size()
-        return NSSize(width: ceil(Double(said.width) + keyRoom) + 2 * TooltipStyle.horizontal, height: min(ceil(Double(said.height)) + 2 * TooltipStyle.vertical, Double(within.height)))
+        let tall = max(TooltipStyle.height, ceil(Double(said.height)) + 2 * TooltipStyle.vertical)
+        return NSSize(width: ceil(Double(said.width) + keyRoom) + 2 * TooltipStyle.horizontal, height: min(tall, Double(within.height)))
     }
 
     /// The baseline that centres `font`'s capitals on `box`'s middle: a line box's middle sits
@@ -382,7 +383,8 @@ public final class Tooltip: NSObject {
         wake?.invalidate()
         wake = nil
         due = nil
-        Self.card.within = window.frame.intersection(screen.visibleFrame).insetBy(dx: TooltipPlacement.windowInset, dy: TooltipPlacement.windowInset).size
+        let room = window.frame.intersection(screen.visibleFrame).insetBy(dx: TooltipPlacement.windowInset, dy: TooltipPlacement.windowInset).size
+        Self.card.within = NSSize(width: min(Double(room.width), TooltipStyle.widest), height: Double(room.height))
         let card = chip
         card.look = Look.of(anchor.effectiveAppearance)
         card.userInterfaceLayoutDirection = anchor.userInterfaceLayoutDirection
@@ -397,25 +399,28 @@ public final class Tooltip: NSObject {
             window.addChildWindow(panel, ordered: .above)
         }
         panel.orderFront(nil)
-        if fades { appear(card) }
+        if fades { appear(card, from: place.side) }
     }
 
     /// The key of the chip's fade and rise as it shows.
     package static let appearKey = "appear"
 
-    /// `chip` fading in as it rises, or there at once while motion is reduced.
-    private func appear(_ chip: TooltipChip) {
+    /// `chip` fading in as it travels away from its control on `side`, or fading in alone while motion is reduced.
+    private func appear(_ chip: TooltipChip, from side: TooltipPlacement.Side) {
         chip.layer?.removeAnimation(forKey: Self.appearKey)
-        guard !Motion.shared.reduced else { return }
-        let fade = CABasicAnimation(keyPath: "opacity"), rise = CABasicAnimation(keyPath: "transform.translation.y")
+        let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0
         fade.toValue = 1
-        rise.fromValue = -TooltipStyle.rise
-        rise.toValue = 0
         let appear = CAAnimationGroup()
-        appear.animations = [fade, rise]
-        appear.duration = Look.Timing.fade
-        appear.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        appear.animations = [fade]
+        if !Motion.shared.reduced {
+            let vertical = side == .below || side == .above, travel = CABasicAnimation(keyPath: vertical ? "transform.translation.y" : "transform.translation.x")
+            travel.fromValue = side == .below || side == .left ? TooltipStyle.rise : -TooltipStyle.rise
+            travel.toValue = 0
+            appear.animations?.append(travel)
+        }
+        appear.duration = Look.Timing.tooltipIn
+        appear.timingFunction = Motion.mechanical
         chip.layer?.add(appear, forKey: Self.appearKey)
     }
 

@@ -15,7 +15,7 @@ import Testing
     }
 
     struct Count: Equatable, CustomStringConvertible {
-        var focus = 0, error = 0, inverse = 0, chosen = 0
+        var focus = 0, error = 0, accent = 0, inverse = 0, chosen = 0
         var neutral = 0.0
 
         init(_ marks: [Mark]) {
@@ -23,6 +23,7 @@ import Testing
                 switch mark {
                 case .focusLine: focus += 1
                 case .errorFill, .errorInk: error += 1
+                case .accentFill: accent += 1
                 case .inverseFill: inverse += 1
                 case let .neutralFill(area): neutral += area
                 case .chosenTile: chosen += 1
@@ -31,13 +32,13 @@ import Testing
         }
 
         var description: String {
-            "\(focus) focus lines, \(error) error marks, \(inverse) turned over to ink, \(chosen) chosen tiles, \(neutral) pt² of neutral fill"
+            "\(focus) focus lines, \(error) error marks, \(accent) accent fills, \(inverse) turned over to ink, \(chosen) chosen tiles, \(neutral) pt² of neutral fill"
         }
     }
 
     /// The welcome and the Account pane, in either look: every button is the library's (a system
     /// button's dark bezel is a grey slab the count cannot see), no grey is filled, and the one
-    /// fill turned over to ink is the welcome's primary, refused too; signed in, Sign Out is outlined and none is,
+    /// accent fill is the welcome's primary, refused too; signed in, Sign Out is outlined and none is,
     /// and the one grey is the header's disc, filled as the page draws it.
     @Test(arguments: [Look.light, .dark])
     func theWelcomeAndTheAccountPaneAreCalm(_ look: Look) async throws {
@@ -46,13 +47,13 @@ import Testing
         let system = Support.found(NSButton.self, in: welcome).filter { !($0 is SailButton) && !($0 is LinkButton) }.map(\.title)
         #expect(system.isEmpty, "the welcome holds system buttons: \(system)")
         let out = Count(marks(in: welcome))
-        #expect(out.neutral == 0 && out.inverse == 1, "signed out: \(out)")
+        #expect(out.neutral == 0 && out.accent == 1, "signed out: \(out)")
         welcome.addressField.field.stringValue = "sail.example.com"
         welcome.reach(nil)
         await welcome.flow.underWay?.value
         welcome.layoutSubtreeIfNeeded()
         let refused = Count(marks(in: welcome))
-        #expect(!welcome.welcome.said.isEmpty && refused.neutral == 0 && refused.inverse == 1, "refused, a row is tinted or filled: \(refused)")
+        #expect(!welcome.welcome.said.isEmpty && refused.neutral == 0 && refused.accent == 1, "refused, a row is tinted or filled: \(refused)")
         let pane = try AccountPaneTests.pane(remembering: "uday", Held(RecordedServer([try Exchange("whoami")]), holding: "nothing is held"))
         let paneWindow = AccountPaneTests.shown(pane, look: look)
         defer { paneWindow.orderOut(nil) }
@@ -60,7 +61,7 @@ import Testing
         pane.layoutSubtreeIfNeeded()
         #expect(pane.flow.standing != nil && !pane.signOut.isHiddenOrHasHiddenAncestor && pane.signOut.kind == .secondary, "not signed in, or Sign Out is not the outlined secondary")
         let signedIn = Count(marks(in: pane))
-        #expect(signedIn.neutral == AccountPane.disc * AccountPane.disc && signedIn.inverse == 0, "signed in: \(signedIn)")
+        #expect(signedIn.neutral == AccountPane.disc * AccountPane.disc && signedIn.accent == 0, "signed in: \(signedIn)")
     }
 
     /// A5: this Mac's Terminals, three terminals attached through a host, the chosen one holding the keys: every cursor is ink, the
@@ -86,7 +87,7 @@ import Testing
         card.frame = NSRect(x: 0, y: 0, width: Card.width, height: 80)
         card.show("This terminal ended while you were away.", tone: .warning, button: "Open a new one", second: "Close")
         let ended = Count(marks(in: window)) + Count(marks(in: card))
-        #expect(ended == Count([.inverseFill]), "an ended terminal and its card draw \(ended)")
+        #expect(ended == Count([.accentFill]), "an ended terminal and its card draw \(ended)")
     }
 
     /// Minor 1: the count reads tokens, not exemptions: the chrome itself is the tone of a ground
@@ -99,10 +100,11 @@ import Testing
         #expect(look.marks(fill: Tint(look.chrome), area: 100).isEmpty && look.marks(fill: Tint(look.panel), area: 100).isEmpty)
         #expect(look.marks(fill: Tint(look.ink, alpha: 0.05), area: 100) == [.neutralFill(100)] && look.marks(fill: look.fillWell, area: 100) == [.neutralFill(100)])
         #expect(look.marks(fill: look.fillChosen, area: 100) == [.chosenTile] && look.marks(fill: look.fillHover, area: 100) == [.neutralFill(100)])
-        for inverse in [look.inverse, look.inverseHover, look.inversePressed] {
-            #expect(look.marks(line: Tint(inverse)).isEmpty && look.marks(fill: Tint(inverse), area: 100) == [.inverseFill])
+        for accent in [look.accent, look.accentHover, look.accentPressed] {
+            #expect(look.marks(fill: Tint(accent), area: 100) == [.accentFill])
         }
-        #expect(look.marks(line: look.focusHalo) == [.focusLine] && look.marks(fill: look.field, area: 100).isEmpty)
+        #expect(look.marks(line: Tint(look.inverse)).isEmpty && look.marks(fill: Tint(look.inverse), area: 100) == [.inverseFill])
+        #expect(look.marks(line: look.focus) == [.focusLine] && look.marks(fill: look.field, area: 100).isEmpty)
         for error in [look.error, look.errorHover, look.errorPressed] {
             #expect(look.marks(line: Tint(error)) == [.errorInk] && look.marks(fill: Tint(error), area: 100) == [.errorFill])
         }

@@ -17,7 +17,7 @@ package final class Popover: NSObject {
     package static let padding = Look.Space.xs
 
     package let panel: NSPanel
-    private let box: PopBox
+    package let box: PopBox
     private let content: NSView
     private let keys: NSView
 
@@ -33,6 +33,8 @@ package final class Popover: NSObject {
     /// While a sheet of its owner's asks over its window it stays: neither a click nor the window
     /// giving its keys to the sheet tells `onDismiss`.
     package var stays = false
+    /// A click outside it that dismisses it goes no further: the kit's menus and popovers (DESIGN-SYSTEM.md section 5, Menu).
+    package var swallowsDismissingClick = false
     /// Where the keys go when the view that held them has left the window (a tab closed, a rename
     /// ended): the shown pane's own, or the window.
     package var fallback: @MainActor () -> NSResponder? = { nil }
@@ -100,8 +102,8 @@ package final class Popover: NSObject {
         panel.orderFront(nil)
         if takingKeys { takeKeys(in: window) }
         mouseWatch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            MainActor.assumeIsolated { self?.clickedAnywhere(event) }
-            return event
+            let swallowed = MainActor.assumeIsolated { self.map { $0.clickedAnywhere(event) && $0.swallowsDismissingClick } ?? false }
+            return swallowed ? nil : event
         }
         resignWatch = NotificationCenter.default.addObserver(forName: keysLeft, object: window, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -156,15 +158,16 @@ package final class Popover: NSObject {
 
     /// A click outside the box dismisses it, on its shadow too; one on the anchor is the anchor's own
     /// (it toggles), and one in a box hung from a control of this one's is that box's.
-    package func clickedAnywhere(_ event: NSEvent) {
-        if stays { return }
-        if event.window === panel, box.frame.contains(event.locationInWindow) { return }
-        if event.window?.parent === panel { return }
+    @discardableResult package func clickedAnywhere(_ event: NSEvent) -> Bool {
+        if stays { return false }
+        if event.window === panel, box.frame.contains(event.locationInWindow) { return false }
+        if event.window?.parent === panel { return false }
         if let anchor, event.window === anchor.window {
             let at = anchor.convert(event.locationInWindow, from: nil)
-            if anchor.bounds.contains(at) { return }
+            if anchor.bounds.contains(at) { return false }
         }
         onDismiss()
+        return true
     }
 
     /// `responder` when it can still take the keys in `window`: the window itself, or a view shown in it.

@@ -39,7 +39,7 @@ import Testing
         #expect(editing && field.field.currentEditor() != nil, "\(scene): the field did not take the keys")
         for scale in [1.0, 2.0] {
             let edge = try pixel(field, at: top, scale: scale).rgb, foot = try pixel(field, at: bottom, scale: scale).rgb
-            #expect(Support.near(edge, look.focusHalo.rgb) && Support.near(foot, look.focusHalo.rgb), "\(scene) at \(scale)x: the focused edge is \(edge) on top and \(foot) at the bottom, not the focus \(look.focusHalo.rgb)")
+            #expect(Support.near(edge, look.focus.rgb) && Support.near(foot, look.focus.rgb), "\(scene) at \(scale)x: the focused edge is \(edge) on top and \(foot) at the bottom, not the focus \(look.focus.rgb)")
             let onSurface = { (drawn: (rgb: RGB, alpha: Double)) in look.surface.blended(toward: drawn.rgb, by: drawn.alpha) }
             #expect(Support.near(onSurface(try pixel(field, at: inside, scale: scale)), ground), "\(scene) at \(scale)x: 1.5 pt inside the edge is not the fill: the edge is not 1 pt")
             let within = onSurface(try pixel(field, at: past, scale: scale))
@@ -50,7 +50,7 @@ import Testing
             }
         }
         _ = window.makeFirstResponder(nil)
-        #expect(try pixel(field, at: top, scale: 2).rgb == rest && !Support.near(rest, look.focusHalo.rgb), "\(scene): the edge kept the focus after the keys went")
+        #expect(try pixel(field, at: top, scale: 2).rgb == rest && !Support.near(rest, look.focus.rgb), "\(scene): the edge kept the focus after the keys went")
     }
 
     /// The files panel's name box (New File, New Folder, Rename), both directions.

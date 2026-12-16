@@ -8,8 +8,9 @@ package enum Mark: Equatable, Sendable {
     case focusLine
     case errorFill
     case errorInk
-    /// A fill turned over to ink (the primary action, a checked mark, the user menu's highlight, its
-    /// avatar, the chosen Appearance): at most one primary in view.
+    /// A fill in the accent, flare: the primary action, at most one in a pane (DESIGN-SYSTEM.md section 3.2).
+    case accentFill
+    /// A fill turned over to ink: a checked mark, the company's tile, a tooltip.
     case inverseFill
     /// A neutral fill and its area in points: grey on paper, which paper and ink draws nowhere at rest.
     case neutralFill(Double)
@@ -23,9 +24,9 @@ package enum Mark: Equatable, Sendable {
 }
 
 package extension Look {
-    /// The tokens a fill turned over to ink is, at rest, hovered and pressed.
-    var inverses: [RGB] {
-        [inverse, inverseHover, inversePressed]
+    /// The tokens the accent's fill is, at rest, hovered and pressed.
+    var accents: [RGB] {
+        [accent, accentHover, accentPressed]
     }
 
     /// The error's tokens.
@@ -39,19 +40,20 @@ package extension Look {
     /// a ground's tone is grey too: there it reads as a well, not as the paper.
     func marks(fill: Tint?, area: Double, inControl: Bool = false) -> [Mark] {
         guard let fill, fill.alpha > 0 else { return [] }
-        if inverses.contains(fill.rgb), fill.alpha >= 1 { return [.inverseFill] }
+        if accents.contains(fill.rgb), fill.alpha >= 1 { return [.accentFill] }
+        if fill.rgb == inverse, fill.alpha >= 1 { return [.inverseFill] }
         if errors.contains(fill.rgb), fill.alpha >= 1 { return [.errorFill] }
         if fill == fillChosen { return [.chosenTile] }
         guard area > 0, fill != field else { return [] }
         let grounds = [chrome, panel, canvas, surface, surfacePop, palette.background] + BannerTone.allCases.map { BannerPaint($0, look: self).fill }
-        let inks = [onError, onInverse]
+        let inks = [onError, onInverse, onAccent]
         if inControl, grounds.contains(fill.rgb) { return [.neutralFill(area)] }
         return grounds.contains(fill.rgb) || inks.contains(fill.rgb) ? [] : [.neutralFill(area)]
     }
 
     func marks(line: Tint?) -> [Mark] {
         guard let line, line.alpha > 0 else { return [] }
-        return line.rgb == focusHalo.rgb ? [.focusLine] : errors.contains(line.rgb) ? [.errorInk] : []
+        return line.rgb == focus.rgb ? [.focusLine] : errors.contains(line.rgb) ? [.errorInk] : []
     }
 }
 

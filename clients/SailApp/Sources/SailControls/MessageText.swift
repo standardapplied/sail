@@ -72,7 +72,7 @@ package struct ChatInk {
             if run.struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let url = run.link {
                 attributes[.link] = url
-                attributes[.foregroundColor] = NSColor(Tint(look.link))
+                attributes[.foregroundColor] = NSColor(look.text)
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
                 attributes[.underlineColor] = NSColor(ConversationPaint.linkUnderline(look))
             }

@@ -86,7 +86,7 @@ public final class Sheet: NSObject {
         title: String, body: String, field: SailTextField? = nil, list: Listed? = nil, confirm: String, cancel: String = "Cancel", kind: ButtonKind, look: Look,
         titleFont: TitleFont
     ) {
-        let destructive = kind == .destructive || kind == .destructiveQuiet
+        let destructive = kind == .destructivePrimary || kind == .destructive
         self.title = Words.wrapping(title)
         self.body = Words.wrapping(body)
         self.cancel = SailButton(cancel, kind: .secondary, look: look, target: nil, action: nil)

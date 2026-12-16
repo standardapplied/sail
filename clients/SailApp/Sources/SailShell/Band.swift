@@ -61,7 +61,7 @@ package struct SidebarToggle: View {
 
     package var body: some View {
         let command = shell.sidebarCommand
-        IconButton(.sidebar, label: command.hides ? ShellWords.hideSidebar : ShellWords.showSidebar, key: ShellApp.sidebarKey, why: command.reason) { actions.sidebar() }
+        Kit.IconButton(.line(.sidebar), tip: command.hides ? ShellWords.hideSidebar : ShellWords.showSidebar, shortcut: ShellApp.sidebarKey, offBecause: command.reason) { actions.sidebar() }
             .accessibilityIdentifier(ShellIDs.sidebar)
             .environment(\.look, shell.look)
     }
@@ -82,9 +82,9 @@ package struct BandPlaces: View {
 
     package var body: some View {
         HStack(spacing: Look.Space.xs) {
-            IconButton(.back, label: ShellWords.back, key: ShellApp.backKey, why: shell.canGoBack ? nil : ShellWords.back) { actions.back() }
+            Kit.IconButton(.line(.back), tip: ShellWords.back, shortcut: ShellApp.backKey, offBecause: shell.canGoBack ? nil : ShellWords.back) { actions.back() }
                 .accessibilityIdentifier(ShellIDs.back)
-            IconButton(.right, label: ShellWords.forward, key: ShellApp.forwardKey, why: shell.canGoForward ? nil : ShellWords.forward) { actions.forward() }
+            Kit.IconButton(.line(.right), tip: ShellWords.forward, shortcut: ShellApp.forwardKey, offBecause: shell.canGoForward ? nil : ShellWords.forward) { actions.forward() }
                 .accessibilityIdentifier(ShellIDs.forward)
             SearchLineHost(line: line, company: shell.company.name, look: shell.look)
                 .frame(minWidth: SearchLine.least, idealWidth: Look.readableWidth, maxWidth: Look.readableWidth)

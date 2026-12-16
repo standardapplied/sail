@@ -1,0 +1,243 @@
+import SailLook
+import SwiftUI
+
+extension Kit {
+    /// A row's glyph column, 16 pt: a state's glyph, an icon, or nothing, its column kept so titles align.
+    public enum RowGlyph: Equatable {
+        case none
+        case status(SailDesign.StatusGlyph, said: String)
+        case icon(KitIcon)
+    }
+
+    /// What a row says at its trailing end, never cut: a count, a state word, or the 6 pt dot (the accent for a folded channel that
+    /// holds a thread needing you).
+    public enum RowAccessory: Equatable {
+        case none
+        case count(Int)
+        case word(String)
+        case dot
+    }
+
+    /// A row's own action at its trailing end, shown on hover or with the keys in place of its accessory: an IconButton 20 named by
+    /// its tooltip; ⋯ is one whose menu is `menu`.
+    public struct RowAction {
+        let icon: KitIcon
+        let tip: String
+        let shortcut: String?
+        let menu: [MenuItem]?
+        let press: (String) -> Void
+
+        public init(_ icon: KitIcon, tip: String, shortcut: String? = nil, press: @escaping () -> Void) {
+            self.icon = icon
+            self.tip = tip
+            self.shortcut = shortcut
+            menu = nil
+            self.press = { _ in press() }
+        }
+
+        /// The row's ⋯: its menu, and what a choice of it does.
+        public static func more(_ menu: [MenuItem], tip: String = KitWords.more, choose: @escaping (String) -> Void) -> RowAction {
+            RowAction(icon: .symbol(.more), tip: tip, menu: menu, press: choose)
+        }
+
+        private init(icon: KitIcon, tip: String, menu: [MenuItem], press: @escaping (String) -> Void) {
+            self.icon = icon
+            self.tip = tip
+            shortcut = nil
+            self.menu = menu
+            self.press = press
+        }
+    }
+
+    /// A list row (DESIGN-SYSTEM.md section 6, ListRow): its tile 6 in from the panel's sides at a control's corner (the hover, the
+    /// chosen and the pressed fills, the hover fill when chosen in a window in the back); its content 6 inside the tile; the glyph
+    /// column 16 and 8 after it, each level 24 further in; its title cut at its end with the whole on its tooltip only while cut;
+    /// one line 28 or two lines 52, the detail in `small` `ink-3` (`ink-2` chosen); the accessory never cut, replaced on hover by
+    /// up to two actions and ⋯, 2 apart. Its title is `ink-2` at rest and `ink` lit or by its data (600 then, never by hover or
+    /// choice). Off or pending it is dimmed with no hover actions. Renaming, its title is the row's field. Its ⋯ menu is its
+    /// right-click menu too. In the main surface (`main`) it is 32 or 52 tall, its content 20 in and no tile inset.
+    public struct ListRow: View {
+        let title: String
+        let detail: String?
+        let glyph: RowGlyph
+        let accessory: RowAccessory
+        let actions: [RowAction]
+        let level: Int
+        let selected: Bool
+        let emphasised: Bool
+        let off: Bool
+        let main: Bool
+        let block: RowBlock
+        let rename: ((String?) -> Void)?
+        let press: () -> Void
+        @State private var hovering = false
+        @State private var pressed = false
+        @State private var menuOpen = false
+        @Environment(\.look) private var look
+        @Environment(\.controlActiveState) private var active
+        @Environment(\.kitShows) private var shows
+
+        /// `rename`, while the row is being renamed: told what was typed, or nil when it was reverted.
+        public init(
+            _ title: String, detail: String? = nil, glyph: RowGlyph = .none, accessory: RowAccessory = .none, actions: [RowAction] = [], level: Int = 0,
+            selected: Bool = false, emphasised: Bool = false, off: Bool = false, main: Bool = false, block: RowBlock = .alone, rename: ((String?) -> Void)? = nil,
+            press: @escaping () -> Void = {}
+        ) {
+            self.title = title
+            self.detail = detail
+            self.glyph = glyph
+            self.accessory = accessory
+            self.actions = actions
+            self.level = min(level, ListRowMeasure.levels)
+            self.selected = selected
+            self.emphasised = emphasised
+            self.off = off
+            self.main = main
+            self.block = block
+            self.rename = rename
+            self.press = press
+        }
+
+        private var state: ListRowState {
+            ListRowState(
+                selected: selected, hovered: hovering || menuOpen || shows.hovered, pressed: pressed || shows.pressed, windowActive: active != .inactive, emphasised: emphasised, off: off
+            )
+        }
+
+        public var body: some View {
+            let paint = RowLook(state, look: look)
+            HStack(alignment: detail == nil ? .center : .top, spacing: ListRowMeasure.glyphGap) {
+                glyphView(paint).padding(.top, detail == nil ? 0 : ListRowMeasure.twoLineTop / 2)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: ListRowMeasure.glyphGap) {
+                        titleView(paint)
+                        trailing(paint)
+                    }
+                    .frame(height: TextStyle.label.lineHeight)
+                    if let detail {
+                        Text(detail).font(.interface(.small)).foregroundStyle(Color(paint.detail)).lineLimit(1)
+                    }
+                }
+            }
+            .padding(.leading, (main ? ListRowMeasure.mainInset : ListRowMeasure.contentInset) + Double(level) * ListRowMeasure.level)
+            .padding(.trailing, main ? ListRowMeasure.mainInset : ListRowMeasure.contentInset)
+            .padding(.top, detail == nil ? 0 : ListRowMeasure.twoLineTop)
+            .frame(height: detail != nil ? ListRowMeasure.twoLine : main ? ListRowMeasure.mainOneLine : ListRowMeasure.oneLine, alignment: detail == nil ? .center : .top)
+            .background(tile(paint))
+            .padding(.horizontal, main ? 0 : ListRowMeasure.tileInset)
+            .opacity(paint.opacity)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 && !off }
+            .onTapGesture { if !off { press() } }
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = !off }.onEnded { _ in pressed = false })
+            .kitContextMenu(contextMenu) { id in actions.last { $0.menu != nil }?.press(id) }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel([title, detail].compactMap(\.self).joined(separator: ", "))
+            .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        }
+
+        private var contextMenu: [MenuItem] {
+            actions.last { $0.menu != nil }?.menu ?? []
+        }
+
+        private func tile(_ paint: RowLook) -> some View {
+            UnevenRoundedRectangle(cornerRadii: block.radii(main ? 0 : Look.Corner.control))
+                .fill(paint.fill.map { Color($0) } ?? .clear)
+                .animation(KitMotion.leaving(hovering || pressed), value: paint.fill)
+        }
+
+        @ViewBuilder private func glyphView(_ paint: RowLook) -> some View {
+            Group {
+                switch glyph {
+                case .none: Color.clear
+                case let .status(status, said): Kit.StatusGlyph(status, said: said)
+                case let .icon(icon): Kit.Icon(icon, side: ListRowMeasure.glyph).foregroundStyle(Color(paint.glyph))
+                }
+            }
+            .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)
+        }
+
+        @ViewBuilder private func titleView(_ paint: RowLook) -> some View {
+            if let rename {
+                Kit.RenameField(title, end: rename).padding(.leading, -FieldSize.row.inset)
+            } else {
+                CutText(title, font: .interface(TextStyle.label.weighted(paint.weight)), ink: paint.title)
+            }
+        }
+
+        @ViewBuilder private func trailing(_ paint: RowLook) -> some View {
+            if rename == nil {
+                ZStack(alignment: .trailing) {
+                    accessoryView(paint).opacity(paint.actions && !actions.isEmpty ? 0 : 1)
+                    if (paint.actions || menuOpen) && !actions.isEmpty {
+                        HStack(spacing: ListRowMeasure.actionGap) {
+                            ForEach(Array(actions.enumerated()), id: \.offset) { _, action in actionButton(action) }
+                        }
+                        .transition(.opacity.animation(.linear(duration: Look.Timing.actionsOut)))
+                    }
+                }
+                .fixedSize()
+            }
+        }
+
+        @ViewBuilder private func actionButton(_ action: RowAction) -> some View {
+            if let menu = action.menu {
+                Kit.IconButton(action.icon, tip: action.tip, size: .row, on: menuOpen) { menuOpen = true }
+                    .kitMenu(isPresented: $menuOpen, from: .side, items: menu) { action.press($0) }
+            } else {
+                Kit.IconButton(action.icon, tip: action.tip, shortcut: action.shortcut, size: .row) { action.press("") }
+            }
+        }
+
+        @ViewBuilder private func accessoryView(_ paint: RowLook) -> some View {
+            switch accessory {
+            case .none: EmptyView()
+            case let .count(count): Kit.Count(count, selected: selected)
+            case let .word(word): Text(word).font(.interface(.small)).foregroundStyle(Color(paint.detail)).lineLimit(1)
+            case .dot: Circle().fill(Color(look.accent)).frame(width: ListRowMeasure.dot, height: ListRowMeasure.dot)
+            }
+        }
+    }
+
+    /// Words on one line cut at their end, said whole on their tooltip only while they are cut.
+    struct CutText: View {
+        let words: String
+        let font: Font
+        let ink: Tint
+        @State private var cut = false
+
+        init(_ words: String, font: Font, ink: Tint) {
+            self.words = words
+            self.font = font
+            self.ink = ink
+        }
+
+        var body: some View {
+            Text(words)
+                .font(font)
+                .foregroundStyle(Color(ink))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    ViewThatFits(in: .horizontal) {
+                        Text(words).font(font).fixedSize().hidden().onAppear { cut = false }
+                        Color.clear.onAppear { cut = true }
+                    }
+                }
+                .tip(cut ? words : nil)
+        }
+    }
+}
+
+extension RowBlock {
+    /// The corners of a row's tile in its block: the first rounds its top, the last its bottom, those between none.
+    func radii(_ radius: Double) -> RectangleCornerRadii {
+        switch self {
+        case .alone: RectangleCornerRadii(topLeading: radius, bottomLeading: radius, bottomTrailing: radius, topTrailing: radius)
+        case .first: RectangleCornerRadii(topLeading: radius, topTrailing: radius)
+        case .middle: RectangleCornerRadii()
+        case .last: RectangleCornerRadii(bottomLeading: radius, bottomTrailing: radius)
+        }
+    }
+}

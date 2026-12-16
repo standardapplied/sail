@@ -793,7 +793,7 @@ import Testing
         let fonts = try LabelFont(directory: LookTests.fonts), titles = try TitleFont(directory: LookTests.fonts)
         for deleted in [false, true] {
             let sheet = ConflictSheet(name: "tide.ts", theirs: "theirs\n", theirsRead: Date(), yours: "mine\n", deleted: deleted, look: .light, mono: fonts, titleFont: titles)
-            #expect(sheet.buttons.map(\.kind) == [.secondary, .secondary, .destructiveQuiet] && sheet.buttons.allSatisfy { $0.keyEquivalent.isEmpty && !$0.isDefault })
+            #expect(sheet.buttons.map(\.kind) == [.secondary, .secondary, .destructive] && sheet.buttons.allSatisfy { $0.keyEquivalent.isEmpty && !$0.isDefault })
         }
         let again = ConflictSheet(name: "tide.ts", theirs: "B\n", theirsRead: Date(), yours: "mine\n", deleted: false, again: true, look: .light, mono: fonts, titleFont: titles)
         #expect(again.headingWords == "tide.ts changed again on the workspace")

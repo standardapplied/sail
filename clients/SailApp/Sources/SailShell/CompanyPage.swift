@@ -166,7 +166,7 @@ private struct CompanyNameRow: View {
         let company = shell.company
         PageRowFrame(failed: model.nameRefused) {
             if model.renaming {
-                RenameField(company.named ? company.name : "") { model.rename($0) }
+                Kit.RenameField(company.named ? company.name : "") { model.rename($0) }
                     .accessibilityIdentifier(ShellIDs.companyNameField)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -213,7 +213,7 @@ private struct CompanyLogoRow: View {
                 HStack(spacing: Look.Space.s) {
                     if shell.logoSet {
                         Button(model.logoWrite == .removing ? CompanyWords.removing : CompanyWords.remove) { model.removeLogo() }
-                            .buttonStyle(SailButtonStyle(.destructiveQuiet))
+                            .buttonStyle(SailButtonStyle(.destructive))
                             .accessibilityIdentifier(ShellIDs.companyRemoveLogo)
                     }
                     Button(model.logoWrite == .setting ? CompanyWords.uploading : CompanyWords.chooseImage) { model.chooseLogo() }

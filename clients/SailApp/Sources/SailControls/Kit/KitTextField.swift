@@ -1,0 +1,233 @@
+import SailLook
+import SwiftUI
+
+extension Kit {
+    /// The one text field (DESIGN-SYSTEM.md section 5, TextField): a label above (`small` 500 `ink-2`, 6 over the box), the box, and
+    /// a helper line under it, or in its place an error line (12 error icon and `danger` words) and the remedy under that in
+    /// `ink-2`. The box (``FieldBox``) takes the edge of each state; an optional leading icon 14 in `ink-3` at the inset, and a
+    /// trailing clear while it holds the keys and text. Disabled dims the box alone; read-only shows the value on the well.
+    public struct TextField: View {
+        let label: String?
+        @Binding var text: String
+        let placeholder: String
+        let helper: String?
+        let error: String?
+        let remedy: String?
+        let size: FieldSize
+        let icon: KitIcon?
+        let secure: Bool
+        let readOnly: Bool
+        let id: String?
+        @FocusState private var focused: Bool
+        @State private var hovering = false
+        @Environment(\.look) private var look
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.kitShows) private var shows
+
+        public init(
+            _ label: String? = nil, text: Binding<String>, placeholder: String = "", helper: String? = nil, error: String? = nil, remedy: String? = nil,
+            size: FieldSize = .regular, icon: KitIcon? = nil, secure: Bool = false, readOnly: Bool = false, id: String? = nil
+        ) {
+            self.label = label
+            _text = text
+            self.placeholder = placeholder
+            self.helper = helper
+            self.error = error
+            self.remedy = remedy
+            self.size = size
+            self.icon = icon
+            self.secure = secure
+            self.readOnly = readOnly
+            self.id = id
+        }
+
+        public var body: some View {
+            VStack(alignment: .leading, spacing: FieldSize.gap) {
+                if let label {
+                    Text(label).font(.interface(TextStyle.small.weighted(.medium))).foregroundStyle(Color(look.textSecondary))
+                }
+                HStack(spacing: FieldSize.gap) {
+                    if let icon { Kit.Icon(icon, side: FieldSize.mark).foregroundStyle(Color(look.textTertiary)) }
+                    entry
+                    if focused, !text.isEmpty, !readOnly {
+                        SwiftUI.Button { text = "" } label: { Kit.Icon(.symbol(.close), side: FieldSize.mark) }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color(look.textTertiary))
+                            .accessibilityLabel(KitWords.clear)
+                    }
+                }
+                .fieldBox(size, FieldState(enabled: enabled, hovered: hovering || shows.hovered, editing: focused || shows.focused, failed: error != nil, readOnly: readOnly))
+                .onHover { hovering = $0 }
+                under
+            }
+            .accessibilityElement(children: .contain)
+        }
+
+        @ViewBuilder private var entry: some View {
+            Group {
+                if secure {
+                    SecureField(placeholder, text: $text, prompt: prompt)
+                } else {
+                    SwiftUI.TextField(placeholder, text: $text, prompt: prompt)
+                }
+            }
+            .textFieldStyle(.plain)
+            .font(.interface(size.text))
+            .foregroundStyle(Color(look.text))
+            .disabled(readOnly)
+            .focused($focused)
+            .accessibilityLabel(label ?? placeholder)
+            .accessibilityHint(error ?? helper ?? "")
+            .accessibilityIdentifier(id ?? "")
+        }
+
+        private var prompt: Text {
+            Text(placeholder).foregroundStyle(Color(look.textTertiary))
+        }
+
+        @ViewBuilder private var under: some View {
+            if let error {
+                Kit.InlineError(error, remedy: remedy)
+            } else if let helper {
+                Text(helper).font(.interface(.small)).foregroundStyle(Color(look.textTertiary))
+            }
+        }
+    }
+}
+
+extension View {
+    /// The field's box round this content (DESIGN-SYSTEM.md section 5, TextField): `size`'s height and inset, the field's ground
+    /// at a control's corner, the edge `state` gives and the soft halo outside it while it holds the keys; dimmed while off.
+    func fieldBox(_ size: FieldSize, _ state: FieldState) -> some View {
+        modifier(FieldBox(size: size, state: state))
+    }
+}
+
+private struct FieldBox: ViewModifier {
+    let size: FieldSize
+    let state: FieldState
+    @Environment(\.look) private var look
+
+    func body(content: Content) -> some View {
+        let paint = FieldPaint(size, state, look: look), box = RoundedRectangle(cornerRadius: Look.Corner.control)
+        content
+            .padding(.horizontal, size.inset)
+            .frame(height: size.height)
+            .background(box.fill(Color(paint.fill)))
+            .overlay(box.strokeBorder(paint.edge.map { Color($0) } ?? .clear, lineWidth: Look.hairline))
+            .overlay {
+                if let halo = paint.halo {
+                    RoundedRectangle(cornerRadius: Look.Corner.control + FieldPaint.haloWidth)
+                        .strokeBorder(Color(halo), lineWidth: FieldPaint.haloWidth)
+                        .padding(-FieldPaint.haloWidth)
+                        .allowsHitTesting(false)
+                }
+            }
+            .opacity(paint.boxOpacity)
+    }
+}
+
+extension Kit {
+    /// A name typed over where it stands (DESIGN-SYSTEM.md section 6, ListRow, Renaming): the row's 20 pt field on the field's
+    /// ground with the focus edge, the name's own style, its text all chosen as it takes the keys. Return keeps what is typed, as a
+    /// click away does; Escape reverts. It ends once.
+    public struct RenameField: View {
+        let end: (String?) -> Void
+        @State private var text: String
+        @State private var ended = false
+        @FocusState private var focused: Bool
+        @Environment(\.look) private var look
+
+        public init(_ name: String, end: @escaping (String?) -> Void) {
+            self.end = end
+            _text = State(initialValue: name)
+        }
+
+        public var body: some View {
+            SwiftUI.TextField("", text: $text)
+                .textFieldStyle(.plain)
+                .font(.interface(.label))
+                .foregroundStyle(Color(look.text))
+                .fieldBox(.row, FieldState(editing: true))
+                .focused($focused)
+                .task { focused = true }
+                .onSubmit { finish(text) }
+                .onExitCommand { finish(nil) }
+                .onChange(of: focused) { _, holds in
+                    if !holds { finish(text) }
+                }
+        }
+
+        private func finish(_ typed: String?) {
+            guard !ended else { return }
+            ended = true
+            end(typed)
+        }
+    }
+
+    /// The band's search line (DESIGN-SYSTEM.md section 5, SearchField): 28 tall, up to 480 wide, on the hover fill with no edge and
+    /// the chosen fill under the pointer; a lens, the place it searches as its placeholder and the ⌘K keycap at its end. Pressed, it
+    /// tells `open`, which makes it the jump field.
+    public struct SearchField: View {
+        let placeholder: String
+        let key: String
+        let open: () -> Void
+        @State private var hovering = false
+        @Environment(\.look) private var look
+        @Environment(\.mono) private var mono
+        @Environment(\.isFocused) private var focused
+        @Environment(\.kitShows) private var shows
+
+        public init(_ placeholder: String, key: String = KitWords.searchKey, open: @escaping () -> Void) {
+            self.placeholder = placeholder
+            self.key = key
+            self.open = open
+        }
+
+        public var body: some View {
+            SwiftUI.Button(action: open) {
+                HStack(spacing: FieldSize.gap) {
+                    Kit.Icon(.symbol(.lens), side: FieldSize.mark)
+                    Text(placeholder).font(.interface(.label)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    Kit.Keycap(key)
+                }
+                .foregroundStyle(Color(look.textTertiary))
+                .padding(.leading, FieldSize.small.inset)
+                .padding(.trailing, Look.Space.xs)
+                .frame(maxWidth: Look.readableWidth, minHeight: FieldSize.small.height, maxHeight: FieldSize.small.height)
+                .background(RoundedRectangle(cornerRadius: Look.Corner.control).fill(Color(hovering || shows.hovered ? look.fillChosen : look.fillHover)))
+                .animation(KitMotion.leaving(hovering), value: hovering)
+                .contentShape(RoundedRectangle(cornerRadius: Look.Corner.control))
+            }
+            .buttonStyle(.plain)
+            .focusRing(focused, radius: Look.Corner.control)
+            .onHover { hovering = $0 }
+            .accessibilityLabel(placeholder)
+        }
+    }
+
+    /// A key shown alone: `key` in mono `ink-3` on `well-2`, in a mark's corner.
+    public struct Keycap: View {
+        let key: String
+        @Environment(\.look) private var look
+        @Environment(\.mono) private var mono
+
+        public init(_ key: String) {
+            self.key = key
+        }
+
+        public var body: some View {
+            Text(key)
+                .font(mono.key)
+                .foregroundStyle(Color(look.textTertiary))
+                .padding(.horizontal, KeycapSize.side)
+                .padding(.vertical, KeycapSize.over)
+                .background(RoundedRectangle(cornerRadius: Look.Corner.mark).fill(Color(look.fillWellStrong)))
+        }
+    }
+}
+
+/// The few words the kit says itself.
+public enum KitWords {
+    public static let clear = "Clear", searchKey = "⌘K", more = "More", close = "Close", filter = "Filter", dismiss = "Dismiss"
+}

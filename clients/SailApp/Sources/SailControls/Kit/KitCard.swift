@@ -1,0 +1,187 @@
+import SailLook
+import SwiftUI
+
+extension Kit {
+    /// A board's card (DESIGN-SYSTEM.md section 5, Card): on `main` under a 1 px `line` at a box's corner, padded 12, its column's
+    /// width; its state's glyph and its title (`label` 500, two lines at most, then cut), `# channel` and its claim under it
+    /// (`small` `ink-3`), and its foot (the assignee's 16 avatar and its age) 8 under that. Under the pointer its edge is `line-3`
+    /// and its ⋯ (an IconButton 20) shows at its top-trailing corner; pressed, the hover fill; with the keys, the focus ring at the
+    /// box's corner and its reach; dragged, a lifted copy over its place left as a dashed `line-3` outline.
+    public struct Card: View {
+        let glyph: SailDesign.StatusGlyph?
+        let said: String
+        let title: String
+        let claim: String
+        let assignee: String
+        let age: String
+        let more: RowAction?
+        let lifted: Bool
+        let press: () -> Void
+        @State private var hovering = false
+        @State private var pressed = false
+        @State private var menuOpen = false
+        @FocusState private var focusedCard: Bool
+        @Environment(\.look) private var look
+        @Environment(\.kitShows) private var shows
+
+        private var hovered: Bool {
+            hovering || shows.hovered
+        }
+
+        private var focused: Bool {
+            focusedCard || shows.focused
+        }
+
+        public init(
+            glyph: SailDesign.StatusGlyph?, said: String, title: String, claim: String, assignee: String, age: String, more: RowAction? = nil, lifted: Bool = false,
+            press: @escaping () -> Void = {}
+        ) {
+            self.glyph = glyph
+            self.said = said
+            self.title = title
+            self.claim = claim
+            self.assignee = assignee
+            self.age = age
+            self.more = more
+            self.lifted = lifted
+            self.press = press
+        }
+
+        public var body: some View {
+            let box = RoundedRectangle(cornerRadius: Look.Corner.box)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: ListRowMeasure.glyphGap) {
+                    Group {
+                        if let glyph { Kit.StatusGlyph(glyph, said: said) } else { Color.clear }
+                    }
+                    .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)
+                    .padding(.top, (TextStyle.label.lineHeight - ListRowMeasure.glyph) / 2)
+                    Text(title).font(.interface(.label)).foregroundStyle(Color(look.text)).lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                Group {
+                    Text(claim).lineLimit(1)
+                    HStack(spacing: Look.Space.s) {
+                        Kit.Avatar(assignee, side: AvatarMeasure.small)
+                        Text(age).font(.digits(.small))
+                    }
+                    .padding(.top, Look.Space.s)
+                }
+                .font(.interface(.small))
+                .foregroundStyle(Color(look.textTertiary))
+                .padding(.leading, ListRowMeasure.glyph + ListRowMeasure.glyphGap)
+            }
+            .padding(Look.Space.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(box.fill(Color(Tint(look.surface).over(pressed || shows.pressed ? look.fillHover : nil))))
+            .overlay(box.strokeBorder(Color(hovered || lifted ? look.separatorDashed : look.separator), lineWidth: Look.hairline))
+            .overlay(alignment: .topTrailing) {
+                if let more, hovered || focused || menuOpen {
+                    Kit.IconButton(more.icon, tip: more.tip, size: .row, on: menuOpen) { menuOpen = true }
+                        .kitMenu(isPresented: $menuOpen, from: .side, items: more.menu ?? []) { more.press($0) }
+                        .padding(Look.Space.s)
+                }
+            }
+            .modifier(Lifted(lifted: lifted))
+            .contentShape(box)
+            .onHover { hovering = $0 }
+            .onTapGesture(perform: press)
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = true }.onEnded { _ in pressed = false })
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focusedCard)
+            .focusRing(focused, radius: Look.Corner.box)
+            .kitContextMenu(more?.menu ?? []) { more?.press($0) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+        }
+
+        private struct Lifted: ViewModifier {
+            let lifted: Bool
+
+            func body(content: Content) -> some View {
+                if lifted { content.depth(.floating) } else { content }
+            }
+        }
+    }
+
+    /// Where a dragged card stood: its box as a dashed `line-3` outline and nothing in it.
+    public struct CardPlace: View {
+        @Environment(\.look) private var look
+
+        public init() {}
+
+        public var body: some View {
+            RoundedRectangle(cornerRadius: Look.Corner.box)
+                .strokeBorder(Color(look.separatorDashed), style: StrokeStyle(lineWidth: Look.hairline, dash: EmptyTilePaint.dash.map { CGFloat($0) }))
+        }
+    }
+
+    /// What a region says in place of what it holds (DESIGN-SYSTEM.md section 5, EmptyState): centred, at most 320 wide; an optional
+    /// 56 tile (`main` with an 8 pt grid in `line`, its edge solid `line` when only empty, dashed `line-3` when something is
+    /// missing), 16 under it the title in `display`, 8 under that one sentence in `body` `ink-2`, 16 under that one button: primary
+    /// where it is the view's main action, else a secondary M.
+    public struct EmptyState: View {
+        public enum TileKind {
+            case none, empty, missing
+        }
+
+        let tile: TileKind
+        let title: String
+        let sentence: String
+        let button: (title: String, primary: Bool, press: () -> Void)?
+        @Environment(\.look) private var look
+        @Environment(\.serif) private var serif
+
+        public init(tile: TileKind = .empty, title: String, sentence: String, button: (title: String, primary: Bool, press: () -> Void)? = nil) {
+            self.tile = tile
+            self.title = title
+            self.sentence = sentence
+            self.button = button
+        }
+
+        public var body: some View {
+            VStack(spacing: 0) {
+                if tile != .none {
+                    GridTile(missing: tile == .missing).padding(.bottom, Look.Space.l)
+                }
+                Text(title).font(serif.display).foregroundStyle(Color(look.text))
+                Text(sentence).font(.interface(.body)).foregroundStyle(Color(look.textSecondary)).padding(.top, Look.Space.s)
+                if let button {
+                    Kit.Button(button.title, kind: button.primary ? .primary : .secondary, action: button.press).padding(.top, Look.Space.l)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: EmptyStateMeasure.widest)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .contain)
+        }
+
+        private struct GridTile: View {
+            let missing: Bool
+            @Environment(\.look) private var look
+
+            var body: some View {
+                let paint = EmptyTilePaint(missing: missing, look: look), box = RoundedRectangle(cornerRadius: Look.Corner.box)
+                Canvas { context, size in
+                    var grid = Path()
+                    for step in stride(from: EmptyTilePaint.grid, to: Double(size.width), by: EmptyTilePaint.grid) {
+                        grid.addRect(CGRect(x: step - Look.hairline, y: 0, width: Look.hairline, height: Double(size.height)))
+                        grid.addRect(CGRect(x: 0, y: step - Look.hairline, width: Double(size.width), height: Look.hairline))
+                    }
+                    context.fill(grid, with: .color(Color(paint.grid)))
+                }
+                .frame(width: EmptyTilePaint.size, height: EmptyTilePaint.size)
+                .background(Color(paint.fill))
+                .clipShape(box)
+                .overlay(box.strokeBorder(Color(paint.edge), style: StrokeStyle(lineWidth: Look.hairline, dash: paint.dashed ? EmptyTilePaint.dash.map { CGFloat($0) } : [])))
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// The empty state's column: at most 320 wide.
+public enum EmptyStateMeasure {
+    public static let widest = 320.0
+}

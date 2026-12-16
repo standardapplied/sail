@@ -4,8 +4,8 @@ import SailLook
 /// A text field with an optional eyebrow label above it and one line under it, help or an error
 /// with its mark (`FieldPaint`), the error's remedy under that, from the box's edge, in the
 /// secondary ink. The field is a plain `NSTextField` (or `NSSecureTextField`) with its own box,
-/// bezel and ring off, inside a box this view draws, with no halo: focus is the focus's 1 pt edge
-/// inside the box. The frame keeps `Look.controlRoom` on every side (the alignment rect is the content), as
+/// bezel and ring off, inside a box this view draws: focus is the accent's 1 pt edge and its soft 2 pt halo outside it,
+/// the halo inside the room the frame keeps. The frame keeps `Look.controlRoom` on every side (the alignment rect is the content), as
 /// a button's does. Its editor draws no ground of its own (``GroundlessField``). The caret and the
 /// selection are the look's.
 /// VoiceOver reads the eyebrow as the field's label and the help or the error as its help, and
@@ -135,7 +135,7 @@ public final class SailTextField: NSView {
     /// The text cell's own inset before its first glyph, taken off so the text starts at the inset.
 
     private var eyebrow: NSAttributedString? {
-        label.map { Draw.eyebrow($0, mono: mono, ink: paint.eyebrow) }
+        label.map { Draw.eyebrow($0, mono: mono, ink: paint.label) }
     }
 
     /// The help, or the error after its mark.
@@ -231,6 +231,7 @@ public final class SailTextField: NSView {
             context.saveGState()
             context.setAlpha(paint.boxOpacity)
             Draw.box(box, radius: Look.Corner.control, fill: paint.fill, edge: paint.edge)
+            if let halo = paint.halo { Draw.fieldHalo(halo, around: box, radius: Look.Corner.control) }
             if let prefixText {
                 let height = Double(prefixText.size().height)
                 prefixText.draw(at: NSPoint(x: Double(box.minX) + size.textInset, y: Double(field.frame.midY) - height / 2))

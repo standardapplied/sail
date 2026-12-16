@@ -129,7 +129,7 @@ private struct NewThreadButton: View {
     let panel: ChannelsPanelModel
 
     var body: some View {
-        IconButton(.compose, label: ChannelWords.newThread, why: panel.newThreadOff) { panel.onNewThread() }
+        Kit.IconButton(.line(.compose), tip: ChannelWords.newThread, offBecause: panel.newThreadOff) { panel.onNewThread() }
             .accessibilityIdentifier(ShellIDs.newThread)
     }
 }
@@ -139,7 +139,7 @@ private struct ChannelRows: View {
 
     var body: some View {
         PanelHead(ShellWords.channels) {
-            IconButton(.plus, label: ChannelWords.newChannel, side: Look.Size.controlRow, why: panel.createsChannels ? nil : PanelWords.notReached) { panel.onNewChannel() }
+            Kit.IconButton(.line(.plus), tip: ChannelWords.newChannel, size: .row, offBecause: panel.createsChannels ? nil : PanelWords.notReached) { panel.onNewChannel() }
                 .accessibilityIdentifier(ShellIDs.newChannel)
         }
         VStack(spacing: 0) {
@@ -324,7 +324,7 @@ private struct NoteLink: View {
         Button(action: press) {
             Text(words)
                 .font(.interface(.small))
-                .foregroundStyle(Color(look.link))
+                .foregroundStyle(Color(look.text))
         }
         .buttonStyle(.plain)
         .pointerStyle(.link)
@@ -343,7 +343,7 @@ struct TerminalsPanel: View {
         SidePanelFrame {
             PanelTitle(TerminalsWords.terminals)
         } action: {
-            IconButton(.plus, label: TerminalsWords.newTerminal) { panel.onNewTerminal() }
+            Kit.IconButton(.line(.plus), tip: TerminalsWords.newTerminal) { panel.onNewTerminal() }
                 .accessibilityIdentifier(ShellIDs.newTerminal)
         } rows: {
             VStack(alignment: .leading, spacing: 0) {
@@ -468,7 +468,7 @@ private struct TerminalRowView: View {
         }
         .overlay(alignment: .trailing) {
             if hovering, panel.renaming != row.session {
-                IconButton(.close, label: TerminalsWords.close, side: Look.Size.controlRow) { panel.onClose(row.session) }
+                Kit.IconButton(.line(.close), tip: TerminalsWords.close, size: .row) { panel.onClose(row.session) }
                     .padding(.trailing, RowStyle.sidebar.leading)
             }
         }
@@ -514,7 +514,7 @@ private struct RenamedTitle: View {
 
     var body: some View {
         if panel.renaming == id {
-            RenameField(title) { panel.endRename(id, typed: $0) }
+            Kit.RenameField(title) { panel.endRename(id, typed: $0) }
         } else {
             Text(title)
                 .font(.interface(style))

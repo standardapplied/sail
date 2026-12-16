@@ -57,7 +57,7 @@ public final class LinkButton: NSButton {
         let cut = NSMutableParagraphStyle()
         cut.lineBreakMode = .byTruncatingTail
         cut.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
-        attributedTitle = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(Tint(look.link)), .paragraphStyle: cut])
+        attributedTitle = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(look.text), .paragraphStyle: cut])
         attributedAlternateTitle = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(look.textSecondary), .paragraphStyle: cut])
         needsDisplay = true
     }

@@ -40,12 +40,13 @@ let package = Package(
         .executableTarget(
             name: "SailDrive",
             dependencies: [
-                "SailShell", kit("SailAccount"), "SailControls", "SailLook", "SailTestPasskey", "SailTerminalView", kit("SailRenderer"), kit("SailAPI"), kit("SailMeasures"), kit("SailSurface"),
+                "SailShell", kit("SailAccount"), "SailControls", "SailKitSheet", "SailLook", "SailTestPasskey", "SailTerminalView", kit("SailRenderer"), kit("SailAPI"), kit("SailMeasures"), kit("SailSurface"),
                 kit("SailTerminal"), kit("SailVT"), kit("SailKitTestSupport"), kit("SailFiles"), kit("SailTerminalWire"), kit("SailSession"),
             ],
             swiftSettings: strict
         ),
-        .executableTarget(name: "SailShots", dependencies: ["SailShell", "SailControls", "SailLook", kit("SailAPI"), kit("SailSession")], swiftSettings: strict),
+        .target(name: "SailKitSheet", dependencies: ["SailControls", "SailLook", kit("SailVT")], swiftSettings: strict),
+        .executableTarget(name: "SailShots", dependencies: ["SailShell", "SailControls", "SailKitSheet", "SailLook", kit("SailAPI"), kit("SailSession")], swiftSettings: strict),
         .executableTarget(name: "SailGallery", dependencies: ["SailControls", "SailLook", "SailShell", kit("SailAPI"), kit("SailChat"), kit("SailSession")], swiftSettings: strict),
         .testTarget(
             name: "SailRendererTests",

@@ -21,7 +21,7 @@ import Testing
         let card = Card(look: look)
         card.show("harbor is still running.", tone: .warning)
         #expect(card.said.string == "harbor is still running." && Self.words(in: card).isEmpty, "the card's words are a label")
-        let sheet = Sheet(title: "Delete dock?", body: "Its files go with it.", confirm: "Delete", kind: .destructive, look: look, titleFont: titleFont)
+        let sheet = Sheet(title: "Delete dock?", body: "Its files go with it.", confirm: "Delete", kind: .destructivePrimary, look: look, titleFont: titleFont)
         let empty = EmptyState(icon: .box, title: "No workspaces in harbor yet", body: "A workspace is your own copy of harbor.", actions: [], look: look, titleFont: titleFont)
         let shown: [(String, NSView)] = [("sheet", try #require(sheet.window.contentView)), ("empty state", empty)]
         let taking = shown.flatMap { name, view in Self.words(in: view).filter { $0.isSelectable || $0.allowsEditingTextAttributes }.map { "\(name): “\($0.stringValue)”" } }

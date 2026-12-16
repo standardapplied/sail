@@ -26,7 +26,7 @@ public final class DeleteComputerSheet {
         list = ComputerLossList(look: look, mono: mono)
         sheet = Sheet(
             title: ComputerWords.deleteTitle, body: ComputerWords.deleteBody, list: Sheet.Listed(list, keys: list.scroll, tall: ComputerLossList.tall),
-            confirm: ComputerWords.delete, kind: .destructive, look: look, titleFont: titleFont
+            confirm: ComputerWords.delete, kind: .destructivePrimary, look: look, titleFont: titleFont
         )
         show(.looking)
     }

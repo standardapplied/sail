@@ -28,9 +28,12 @@ struct InboxPanel: View {
         } action: {
             EmptyView()
         } rows: {
-            SegmentsView(InboxTab.allCases, chosen: panel.tab, voice: InboxWords.inbox, said: \.title, id: ShellIDs.inboxTab) { panel.choose($0) }
-                .padding(.horizontal, RowStyle.sidebar.leading)
-                .padding(.bottom, Look.Space.s)
+            Kit.Tabs(
+                InboxTab.allCases.map { Kit.Tabs.Tab($0.rawValue, $0.title, identifier: ShellIDs.inboxTab($0)) },
+                chosen: Binding(get: { panel.tab.rawValue }, set: { InboxTab(rawValue: $0).map(panel.choose) })
+            )
+            .padding(.horizontal, SectionMeasure.inset)
+            .padding(.bottom, Look.Space.s)
             InboxRows(panel: panel)
         }
         .accessibilityElement(children: .contain)
@@ -99,10 +102,10 @@ private struct InboxRowView: View {
                 .overlay(alignment: .trailing) {
                     if hovering, !facts.pending {
                         if facts.marksDone {
-                            IconButton(.check, label: InboxWords.markDone, side: Look.Size.controlRow) { panel.done(facts.id) }
+                            Kit.IconButton(.line(.check), tip: InboxWords.markDone, size: .row) { panel.done(facts.id) }
                                 .padding(.trailing, RowStyle.sidebar.leading)
                         } else if facts.reopens {
-                            IconButton(.back, label: InboxWords.reopen, side: Look.Size.controlRow) { panel.reopen(facts.id) }
+                            Kit.IconButton(.line(.back), tip: InboxWords.reopen, size: .row) { panel.reopen(facts.id) }
                                 .padding(.trailing, RowStyle.sidebar.leading)
                         }
                     }

@@ -267,7 +267,7 @@ package final class TemplateEdit: NSObject, NSTextFieldDelegate {
     /// Discard asks first, saying what is lost; Cancel takes Return.
     package static func discard(since clock: String, version: String?, look: Look, titleFont: TitleFont) -> Sheet {
         Sheet(
-            title: TemplateWords.discardTitle, body: TemplateWords.discards(since: clock, version: version), confirm: TemplateWords.discardChanges, kind: .destructive, look: look,
+            title: TemplateWords.discardTitle, body: TemplateWords.discards(since: clock, version: version), confirm: TemplateWords.discardChanges, kind: .destructivePrimary, look: look,
             titleFont: titleFont
         )
     }

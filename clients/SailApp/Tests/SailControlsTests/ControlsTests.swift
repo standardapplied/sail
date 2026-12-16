@@ -126,8 +126,8 @@ import Testing
         func font(_ kind: ButtonKind, _ size: ButtonSize) -> NSFont {
             SailButton("Open", kind: kind, size: size, look: .light, target: nil, action: nil).labelFont
         }
-        #expect(font(.primary, .regular) == NSFont.interface(.labelStrong) && font(.destructive, .regular) == NSFont.interface(.labelStrong))
-        for kind in [ButtonKind.secondary, .quiet, .destructiveQuiet] {
+        #expect(font(.primary, .regular) == NSFont.interface(.labelStrong) && font(.destructivePrimary, .regular) == NSFont.interface(.labelStrong))
+        for kind in [ButtonKind.secondary, .quiet, .destructive] {
             #expect(font(kind, .regular) == NSFont.interface(.label), "\(kind) is not regular")
         }
         #expect(font(.primary, .small) == NSFont.interface(.small.weighted(.semibold)) && font(.secondary, .large) == NSFont.interface(.body))
@@ -170,7 +170,7 @@ import Testing
                     backdrop.colour(at: NSPoint(x: Double(box.minX) - out, y: Double(box.midY)), scale: scale)
                 }
                 let under = Self.swatch(surface, [], scale: scale), gap = Self.swatch(surface, [NSColor(Tint(look.canvas))], scale: scale)
-                let halo = Self.swatch(surface, [NSColor(look.focusHalo)], scale: scale)
+                let halo = Self.swatch(surface, [NSColor(look.focus)], scale: scale)
                 #expect(Self.tells(at(0.5), gap, from: under), "\(name) \(kind) at \(scale)x: the gap is \(at(0.5))")
                 #expect(Self.tells(at(2.5), halo, from: gap) && Self.tells(at(3.5), halo, from: under), "\(name) \(kind) at \(scale)x: the halo is \(at(2.5)), \(at(3.5))")
                 #expect(Self.tells(at(4.5), under, from: halo), "\(name) \(kind) at \(scale)x: the halo reaches past 4 pt: \(at(4.5))")
@@ -767,7 +767,7 @@ import Testing
                 let editing = window.makeFirstResponder(field.field)
                 #expect(editing)
                 let editor = try #require(field.field.currentEditor() as? NSTextView)
-                #expect(field.paint.edge == look.focusHalo && field.paint.eyebrow == look.text, "\(scene): \(field.paint)")
+                #expect(field.paint.edge == look.focus && field.paint.halo == look.focusSoft, "\(scene): \(field.paint)")
                 #expect(editor.insertionPointColor == NSColor(look.text))
                 #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == NSColor(look.textSelection))
                 let box = field.box, fill = NSColor(field.paint.fill), side = direction == .rightToLeft ? box.minX : box.maxX
@@ -776,14 +776,14 @@ import Testing
                     [backdrop.colour(at: NSPoint(x: away, y: box.midY), scale: scale), backdrop.colour(at: NSPoint(x: box.midX, y: box.minY + 0.5), scale: scale)]
                 }
                 for scale in [1.0, 2.0] {
-                    let focused = Self.swatch(canvas, [fill, NSColor(look.focusHalo)], scale: scale), rest = Self.swatch(canvas, [fill, NSColor(look.separatorStrong)], scale: scale)
+                    let focused = Self.swatch(canvas, [fill, NSColor(look.focus)], scale: scale), rest = Self.swatch(canvas, [fill, NSColor(look.separatorStrong)], scale: scale)
                     for edge in edges(scale) {
                         #expect(Self.tells(edge, focused, from: rest), "\(scene) at \(scale)x: the edge is \(edge), not \(focused)")
                     }
                     let inside = backdrop.colour(at: NSPoint(x: side - outward * 1.5, y: box.midY), scale: scale)
                     let outside = backdrop.colour(at: NSPoint(x: side + outward * 1.5, y: box.midY), scale: scale)
                     #expect(Self.tells(inside, Self.swatch(canvas, [fill], scale: scale), from: focused), "\(scene) at \(scale)x: 1.5 pt in is \(inside), not the fill")
-                    #expect(Self.tells(outside, Self.swatch(canvas, [], scale: scale), from: Self.swatch(canvas, [NSColor(look.focusHalo)], scale: scale)), "\(scene) at \(scale)x: 1.5 pt out is \(outside), a halo")
+                    #expect(Self.tells(outside, Self.swatch(canvas, [], scale: scale), from: Self.swatch(canvas, [NSColor(look.focus)], scale: scale)), "\(scene) at \(scale)x: 1.5 pt out is \(outside), a halo")
                     let bare = Self.swatch(canvas, [], scale: scale)
                     for point in Self.around(box) {
                         let colour = backdrop.colour(at: point, scale: scale)
@@ -824,9 +824,9 @@ import Testing
         let look = Look.light, canvas = NSColor(Tint(look.canvas))
         let button = Self.sized(SailButton("Open", kind: .primary, look: look, target: nil, action: nil))
         let field = try Self.field(look)
-        let halo = Self.swatch(canvas, [NSColor(look.focusHalo)], scale: 2), bare = Self.swatch(canvas, [], scale: 2)
+        let halo = Self.swatch(canvas, [NSColor(look.focus)], scale: 2), bare = Self.swatch(canvas, [], scale: 2)
         let surface = NSColor(look.field)
-        let strong = Self.swatch(canvas, [surface, NSColor(look.focusHalo)], scale: 2), hairline = Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)
+        let strong = Self.swatch(canvas, [surface, NSColor(look.focus)], scale: 2), hairline = Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)
         let cases: [(NSView, () -> Int, NSPoint, focused: [Double], rest: [Double])] = [
             (button, { button.keyChanges }, NSPoint(x: button.box.minX - 2.5, y: button.box.midY), halo, bare),
             (field, { field.keyChanges }, NSPoint(x: field.box.maxX - 0.5, y: field.box.midY), strong, hairline),
@@ -895,7 +895,7 @@ import Testing
         let helped = field.intrinsicContentSize.height
         #expect(field.field.accessibilityHelp() == "Lowercase letters, digits and dashes.")
         field.error = "Use lowercase letters, digits and dashes, starting with a letter or digit."
-        #expect(field.paint.edge == Tint(Look.light.error) && field.paint.eyebrow == Tint(Look.light.error))
+        #expect(field.paint.edge == Tint(Look.light.error) && field.paint.label == Look.light.textSecondary)
         #expect(field.field.accessibilityHelp() == "Use lowercase letters, digits and dashes, starting with a letter or digit.")
         #expect(field.intrinsicContentSize.height > helped, "the error did not wrap to a second line at 280 pt")
         let line = try #require(field.lineRect(width: Double(field.bounds.width)))
@@ -1106,7 +1106,7 @@ import Testing
         let look = Look.light, canvas = NSColor(Tint(look.canvas))
         let field = try Self.field(look)
         field.isEnabled = false
-        #expect(abs(Double(field.field.alphaValue) - 0.45) < 0.001 && field.paint.eyebrow == look.textTertiary)
+        #expect(abs(Double(field.field.alphaValue) - 0.45) < 0.001 && field.paint.label == look.textSecondary)
         let fill = Self.colour(field, on: canvas, at: NSPoint(x: field.box.minX + 3, y: field.box.midY), scale: 2)
         #expect(Self.tells(fill, Self.swatch(canvas, [NSColor(Tint(look.surface))], opacity: 0.45, scale: 2), from: Self.swatch(canvas, [NSColor(look.separatorStrong)], scale: 2)),
                 "the disabled box is \(fill)")

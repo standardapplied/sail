@@ -117,12 +117,18 @@ package enum Draw {
         if checked { icon(.check, in: box.insetBy(dx: CheckBoxSize.inset, dy: CheckBoxSize.inset), ink: Tint(look.onInverse)) }
     }
 
-    /// The halo outside `box`: the gap, then the 3 pt ring, each following the box's corners.
+    /// The focus ring outside `box`: the gap, then the 2 pt ring, each following the box's corners.
     package static func halo(_ halo: Halo, around box: NSRect, radius: Double) {
         let gap = Halo.gapWidth / 2
         stroke(box.insetBy(dx: -gap, dy: -gap), radius: radius + gap, width: Halo.gapWidth, ink: halo.gap)
         let out = Halo.gapWidth + Halo.width / 2
         stroke(box.insetBy(dx: -out, dy: -out), radius: radius + out, width: Halo.width, ink: halo.ring)
+    }
+
+    /// A field's soft halo outside `box`, 2 pt wide, following its corners.
+    package static func fieldHalo(_ ink: Tint, around box: NSRect, radius: Double) {
+        let out = FieldPaint.haloWidth / 2
+        stroke(box.insetBy(dx: -out, dy: -out), radius: radius + out, width: FieldPaint.haloWidth, ink: ink)
     }
 
     static func stroke(_ rect: NSRect, radius: Double, width: Double, ink: Tint, dash: [CGFloat] = []) {

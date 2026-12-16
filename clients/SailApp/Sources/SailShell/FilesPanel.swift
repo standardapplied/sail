@@ -1587,7 +1587,7 @@ extension FilesPanel {
             : (folders ? "Delete \(deleted.count) items and everything in them?" : "Delete \(deleted.count) items?")
         let open = unsaved.flatMap { open in deleted.contains { open == $0 || open.isUnder($0) } ? open : nil }
         let body = "This cannot be undone." + (open.map { " \($0.leaf.shown) has unsaved changes; they stay in its pane." } ?? "")
-        let sheet = Sheet(title: title, body: body, confirm: "Delete", kind: .destructive, look: look, titleFont: titleFont)
+        let sheet = Sheet(title: title, body: body, confirm: "Delete", kind: .destructivePrimary, look: look, titleFont: titleFont)
         question = sheet
         acts()
         refresh()

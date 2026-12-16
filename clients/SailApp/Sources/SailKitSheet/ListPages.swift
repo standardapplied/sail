@@ -1,0 +1,140 @@
+import SailControls
+import SailLook
+import SwiftUI
+
+/// S3.8: a list row in each state the table lists, one line and two.
+struct RowPage: View {
+    static let close = Kit.RowAction(.symbol(.close), tip: "Close") {}
+    static let more = Kit.RowAction.more([]) { _ in }
+    static let done = Kit.RowAction(.symbol(.check), tip: "Done", shortcut: "E") {}
+    static let snooze = Kit.RowAction(.symbol(.clock), tip: "Snooze", shortcut: "H") {}
+
+    var body: some View {
+        Stage {
+            VStack(alignment: .leading, spacing: Look.Space.s) {
+                line("Level 0 · one-line 28 · rest") { Kit.ListRow("sail", glyph: .icon(.symbol(.hash)), actions: [Kit.RowAction(.symbol(.plus), tip: "New thread") {}, Self.more]) }
+                line("Level 1 · child glyph under the parent title (+24)") { Kit.ListRow("V8c shell polish", glyph: .status(.working, said: "Working"), actions: [Self.more], level: 1) }
+                line("Unread or needs you (data) · 600 ink") { Kit.ListRow("Kit sheet in both looks", glyph: .status(.needsYou, said: "Needs you"), level: 1, emphasised: true) }
+                line("Hover · accessory replaced by two actions and ⋯", shows: KitShows(hovered: true)) {
+                    Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .word("~/sail-plan"), actions: [Self.close, Self.more])
+                }
+                line("Rest · accessory: folder in ink-3") { Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .word("~/sail-plan"), actions: [Self.close, Self.more]) }
+                line("Pressed", shows: KitShows(hovered: true, pressed: true)) { Kit.ListRow("website", glyph: .status(.working, said: "Working"), accessory: .word("~/sail-website")) }
+                line("Selected · ink-3 words step up to ink-2") { Kit.ListRow("claude · tab underline", glyph: .icon(.symbol(.terminals)), accessory: .word("4 tabs"), selected: true) }
+                line("Selected, window inactive · hover fill") {
+                    Kit.ListRow("claude · tab underline", glyph: .icon(.symbol(.terminals)), accessory: .word("4 tabs"), selected: true).environment(\.controlActiveState, .inactive)
+                }
+                line("Renaming · field 20, focus edge, text where the title was") { Kit.ListRow("V8c shell polish", glyph: .status(.working, said: "Working"), rename: { _ in }) }
+                line("Disabled or pending · dim, no hover actions") { Kit.ListRow("Drive flake triage", glyph: .status(.paused, said: "Paused"), accessory: .word("Pending"), off: true) }
+                line("Two-line 52 · selected") {
+                    Kit.ListRow("ZFS pool migration", detail: "# infra · Approve the snapshot before the resize", glyph: .status(.needsYou, said: "Needs you"), accessory: .word("2m"), selected: true)
+                }
+                line("Two-line · unread · hover: Done and Snooze replace the time", shows: KitShows(hovered: true)) {
+                    Kit.ListRow("Kit sheet in both looks", detail: "# sail · Choose the dark ground", glyph: .status(.needsYou, said: "Needs you"), accessory: .word("20m"), actions: [Self.done, Self.snooze], emphasised: true)
+                }
+                line("Chosen together · one block") {
+                    VStack(spacing: 0) {
+                        Kit.ListRow("sail", glyph: .status(.working, said: "Working"), accessory: .word("~/sail"), selected: true, block: .first)
+                        Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .word("~/sail-plan"), selected: true, block: .middle)
+                        Kit.ListRow("website", glyph: .status(.working, said: "Working"), accessory: .word("~/sail-website"), selected: true, block: .last)
+                    }
+                }
+            }
+        }
+    }
+
+    private func line(_ caption: String, shows: KitShows = KitShows(), @ViewBuilder _ row: () -> some View) -> some View {
+        HStack(spacing: Look.Space.xl) {
+            Panel { row().environment(\.kitShows, shows) }
+            Caption(caption)
+        }
+    }
+}
+
+/// S3.9: section heads at rest, hovered, with a count and folded, and the sub-head.
+struct HeadPage: View {
+    @State private var folded = false
+
+    var body: some View {
+        Stage {
+            VStack(alignment: .leading, spacing: Look.Space.s) {
+                line("Rest · sentence case small 500 ink-3 · action slot reserved") { Kit.Section("Channels", action: Kit.RowAction(.symbol(.plus), tip: "New channel") {}, folded: .constant(false)) {} }
+                line("Hover · words ink-2, chevron shows (down: open), + shows", shows: KitShows(hovered: true)) {
+                    Kit.Section("This Mac", action: Kit.RowAction(.symbol(.plus), tip: "New terminal", shortcut: "⌘T") {}, folded: .constant(false)) {}
+                }
+                line("With a count") { Kit.Section("Needs you", count: 3, folded: .constant(false)) {} }
+                line("Folded · chevron always shown, pointing trailing") { Kit.Section("Cloud", folded: .constant(true)) {} }
+                line("Sub-head · not selectable · # channel ink-3, thread ink-2") { Kit.SubHead(glyph: .status(.working, said: "Working"), lead: "# sail", title: "V8c shell polish", action: Kit.RowAction(.symbol(.plus), tip: "New session") {}) }
+                line("Sub-head hover · words ink, + shows", shows: KitShows(hovered: true)) {
+                    Kit.SubHead(glyph: .status(.working, said: "Working"), lead: "# sail", title: "V8c shell polish", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
+                }
+                line("Live · click the head to fold") {
+                    Kit.Section("Channels", action: Kit.RowAction(.symbol(.plus), tip: "New channel") {}, folded: $folded) {
+                        Kit.ListRow("sail", glyph: .icon(.symbol(.hash)))
+                        Kit.ListRow("infra", glyph: .icon(.symbol(.hash)))
+                        Kit.ListRow("design-review", glyph: .icon(.symbol(.hash)))
+                    }
+                }
+                line("Panel title row · 44, title at 12, its action 6 in") {
+                    Kit.PanelTitleRow("Standard Applied") { Kit.IconButton(.symbol(.compose), tip: "New thread", shortcut: "⌘N") {} }
+                }
+            }
+        }
+    }
+
+    private func line(_ caption: String, shows: KitShows = KitShows(), @ViewBuilder _ head: () -> some View) -> some View {
+        HStack(spacing: Look.Space.xl) {
+            Panel { head().environment(\.kitShows, shows) }
+            Caption(caption)
+        }
+    }
+}
+
+/// S3.10: the Inbox badge at its counts, the count on a row, and every state's glyph.
+struct BadgePage: View {
+    static let glyphs: [(SailDesign.StatusGlyph?, String, String)] = [
+        (.needsYou, "Needs you", "accent"), (.waitsOnYou, "For review", "ink · waits on you"), (.working, "Working", "ink-2 · turns in 2.4 s"), (.ready, "Ready", "ink-2"),
+        (.paused, "Paused", "ink-2"), (.failed, "Failed", "danger"), (.running, "Ended", "ink-3 dot"), (nil, "No state", "column kept empty"),
+    ]
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Stage {
+            HStack(alignment: .top, spacing: Look.Space.xxl) {
+                ForEach([3, 12, 120, 0], id: \.self) { count in
+                    Specimen(count == 0 ? "0 · hidden" : Kit.Badge.said(count)) {
+                        Kit.IconButton(.symbol(.inbox), tip: "Inbox", size: .rail) {}
+                            .overlay(alignment: .topLeading) { Kit.Badge(count).offset(x: BadgeSpot.x, y: BadgeSpot.y) }
+                            .padding(Look.Space.m)
+                            .background(RoundedRectangle(cornerRadius: Look.Corner.panel).fill(Color(look.chrome)))
+                    }
+                }
+                Specimen("Count · plain number, ink-3; ink-2 on a selected row") {
+                    Panel {
+                        Kit.ListRow("Open", glyph: .icon(.symbol(.inbox)), accessory: .count(5))
+                        Kit.ListRow("Open", glyph: .icon(.symbol(.inbox)), accessory: .count(5), selected: true)
+                    }
+                }
+            }
+            HStack(alignment: .top, spacing: Look.Space.xxl) {
+                ForEach(Array(Self.glyphs.enumerated()), id: \.offset) { _, glyph in
+                    Specimen(glyph.2) {
+                        HStack(spacing: Look.Space.s) {
+                            Group {
+                                if let state = glyph.0 { Kit.StatusGlyph(state, said: glyph.1) } else { Color.clear }
+                            }
+                            .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)
+                            Text(glyph.1).font(.interface(.label)).foregroundStyle(Color(look.textSecondary))
+                        }
+                    }
+                }
+            }
+            .padding(.top, Look.Space.xxl)
+        }
+    }
+
+    /// Where the badge stands on the rail's tile: at its top-trailing corner, as the gallery puts it (22 across, 3 over).
+    enum BadgeSpot {
+        static let x = 22.0, y = -3.0
+    }
+}

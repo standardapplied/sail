@@ -174,6 +174,9 @@ struct Step: Decodable {
     /// The controls' gallery sheet of this name ("button", "field", "keycap", "spinner") shot in
     /// every state and look, cut into `<control>-<state>-<look>.png`.
     var kit: String?
+    /// The kit's SwiftUI sheet (`KitSheet`), each page in a window of its own in each look, and a kit menu opened in it for real;
+    /// each page taken as `<page>-<look>.png` when every frame is asked for.
+    var kitGallery: Bool?
     /// The chosen terminal says ending it may end a program (true: the cursor has left the shell's
     /// marked prompt, as a command it runs moves it), within `seconds` (10 by default): a close sent
     /// before the shell has answered a command's Return finds the cursor still at the prompt.

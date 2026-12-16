@@ -323,7 +323,7 @@ public final class AccountPane: NSView {
     /// row, the row kept. Either way the groups are asked again.
     private func ask(_ asked: AccountPage.Question, row id: String, remove: @escaping @Sendable (SailClient) async throws(SailError) -> Void) {
         guard let window, question == nil, loginSheet == nil, !removing.contains(id), flow.client() != nil else { return }
-        let sheet = Sheet(title: asked.title, body: asked.body, confirm: "Remove", kind: .destructive, look: look, titleFont: titleFont)
+        let sheet = Sheet(title: asked.title, body: asked.body, confirm: "Remove", kind: .destructivePrimary, look: look, titleFont: titleFont)
         question = sheet
         sheet.ask(on: window) { [weak self] confirmed in
             guard let self else { return }

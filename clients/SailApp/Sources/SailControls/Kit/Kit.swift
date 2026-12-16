@@ -1,0 +1,141 @@
+import SailLook
+import SwiftUI
+
+/// The app's component kit in SwiftUI (`sail-plan/DESIGN-SYSTEM.md` sections 5 and 6): one type a component, each with every state
+/// its table lists, taking its colours, type, corners, sizes and motion from `Look` and nothing else. A screen composes these and
+/// adds no colour, size, corner or control of its own. No component knows about a screen.
+public enum Kit {}
+
+extension Kit {
+    /// An icon `side` points square in the foreground's ink: a line icon drawn as the design draws it, or an SF Symbol at the one
+    /// outline weight, mirrored right to left where it points along the line.
+    public struct Icon: View {
+        let icon: KitIcon
+        let side: Double
+        @Environment(\.layoutDirection) private var direction
+
+        public init(_ icon: KitIcon, side: Double) {
+            self.icon = icon
+            self.side = side
+        }
+
+        public var body: some View {
+            switch icon {
+            case let .line(line):
+                LineIconView(line, side: side)
+            case let .symbol(symbol):
+                Image(systemName: symbol.rawValue)
+                    .font(Font(NSFont.symbol(side) as CTFont))
+                    .symbolRenderingMode(.monochrome)
+                    .frame(width: side, height: side)
+                    .scaleEffect(x: symbol.mirrors && direction == .rightToLeft ? -1 : 1)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// A state a kit sheet shows a control in without a pointer or the keys (its specimens: hovered, pressed, with the keys): each
+/// control reads it beside its own. The app never sets it.
+public struct KitShows: Equatable, Sendable {
+    public var hovered = false
+    public var pressed = false
+    public var focused = false
+
+    public init(hovered: Bool = false, pressed: Bool = false, focused: Bool = false) {
+        self.hovered = hovered
+        self.pressed = pressed
+        self.focused = focused
+    }
+}
+
+private struct ShowsKey: EnvironmentKey {
+    static let defaultValue = KitShows()
+}
+
+public extension EnvironmentValues {
+    /// The state a kit sheet shows the controls under it in.
+    var kitShows: KitShows {
+        get { self[ShowsKey.self] }
+        set { self[ShowsKey.self] = newValue }
+    }
+}
+
+/// The curve and the fades every kit control moves by (DESIGN-SYSTEM.md section 3.6), each off where motion is reduced: what moves
+/// into place takes the mechanical curve, what leaves a short linear fade.
+public enum KitMotion {
+    public static func mechanical(_ duration: Double) -> Animation {
+        .timingCurve(Look.Ease.mechanical.x1, Look.Ease.mechanical.y1, Look.Ease.mechanical.x2, Look.Ease.mechanical.y2, duration: duration)
+    }
+
+    /// A hover's fill and a press: there at once, gone over `Look.Timing.fade`.
+    public static func leaving(_ on: Bool) -> Animation? {
+        on ? nil : .linear(duration: Look.Timing.fade)
+    }
+}
+
+extension View {
+    /// The focus ring round a control (DESIGN-SYSTEM.md section 5, Button): shown for the keys only, 2 pt of the accent after a
+    /// 1 pt gap, following the control's corner `radius` grown by its reach; it never animates.
+    func focusRing(_ shown: Bool, radius: Double) -> some View {
+        modifier(FocusRing(shown: shown, radius: radius))
+    }
+
+    /// The shadow of a thing floating over the window, one of the two depths (`Look.Shadow`), each of its layers in the look's ink.
+    public func depth(_ depth: Look.Shadow) -> some View {
+        modifier(Depth(depth: depth))
+    }
+}
+
+private struct FocusRing: ViewModifier {
+    let shown: Bool
+    let radius: Double
+    @Environment(\.look) private var look
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if shown {
+                RoundedRectangle(cornerRadius: radius + Halo.reach)
+                    .strokeBorder(Color(look.focus), lineWidth: Halo.width)
+                    .padding(-Halo.reach)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+private struct Depth: ViewModifier {
+    let depth: Look.Shadow
+    @Environment(\.look) private var look
+
+    func body(content: Content) -> some View {
+        depth.layers(look).reduce(AnyView(content)) { shaded, layer in
+            let blur = layer.blur / 2
+            return AnyView(shaded.shadow(color: Color(layer.color), radius: blur, x: 0, y: layer.y))
+        }
+    }
+}
+
+extension Kit {
+    /// Work under way, 14 pt: a ring arc turning once in `Look.Timing.turn` in the foreground's ink, still where motion is reduced.
+    public struct Spinner: View {
+        let side: Double
+        @State private var turned = false
+        @Environment(\.accessibilityReduceMotion) private var reduced
+
+        public init(side: Double = ButtonSize.mark) {
+            self.side = side
+        }
+
+        public var body: some View {
+            Circle()
+                .trim(from: 0, to: 2 / 3)
+                .stroke(style: StrokeStyle(lineWidth: LineIcon.width * side / LineIcon.side, lineCap: .round))
+                .frame(width: side, height: side)
+                .rotationEffect(.degrees(turned ? 360 : 0))
+                .animation(reduced ? nil : .linear(duration: Look.Timing.turn).repeatForever(autoreverses: false), value: turned)
+                .onAppear { turned = !reduced }
+                .accessibilityHidden(true)
+        }
+    }
+}

@@ -508,7 +508,7 @@ import Testing
         var again = 0
         asked.onLookAgain = { again += 1 }
         #expect(asked.sheet.title.stringValue == "Delete this thread’s computer?" && asked.sheet.confirm.title == "Delete computer")
-        #expect(asked.sheet.cancel.isDefault && !asked.sheet.confirm.isDefault && asked.sheet.confirm.kind == .destructive)
+        #expect(asked.sheet.cancel.isDefault && !asked.sheet.confirm.isDefault && asked.sheet.confirm.kind == .destructivePrimary)
         #expect(!asked.sheet.confirm.isEnabled && asked.confirms == nil && asked.list.words.stringValue == "Looking at what it holds" && asked.list.again.isHidden)
         let computer = ChannelThread.Computer(kind: .known(.workspace), state: .known(.stopped))
         let holdings = ComputerHoldings(

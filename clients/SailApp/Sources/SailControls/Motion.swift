@@ -51,19 +51,21 @@ public final class Motion {
 
     package static let pulseKey = "pulse"
 
-    /// The curve a drawer slides in on (DESIGN-SYSTEM.md section 5), `cubic-bezier(.2, .8, .2, 1)`: quick out of the edge, settling.
-    package static let drawerCurve = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+    /// The one curve everything that moves into place takes (``Look/Ease/mechanical``).
+    package static let mechanical = CAMediaTimingFunction(
+        controlPoints: Float(Look.Ease.mechanical.x1), Float(Look.Ease.mechanical.y1), Float(Look.Ease.mechanical.x2), Float(Look.Ease.mechanical.y2)
+    )
 
     /// `layers` sliding into their places from `distance` points along the line (positive from the trailing side, left to right),
-    /// over `Look.Timing.slide` on the drawer's curve; nothing moves where `motion` is reduced, so they stand there at once.
+    /// over `Look.Timing.drawer` on the mechanical curve; nothing moves where `motion` is reduced, so they stand there at once.
     package static func slideIn(_ layers: [CALayer], from distance: Double, motion: Motion = .shared) {
         guard !motion.reduced else { return }
         for layer in layers {
             let slide = CABasicAnimation(keyPath: "transform.translation.x")
             slide.fromValue = distance
             slide.toValue = 0
-            slide.duration = Look.Timing.slide
-            slide.timingFunction = drawerCurve
+            slide.duration = Look.Timing.drawer
+            slide.timingFunction = mechanical
             layer.add(slide, forKey: slideKey)
         }
     }

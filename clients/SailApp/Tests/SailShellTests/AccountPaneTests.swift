@@ -905,7 +905,7 @@ actor Desk: Transport {
         remove.run()
         let sheet = try #require(pane.question)
         #expect(sheet.title.stringValue == "Remove the passkey “Sail for iPhone”?" && sheet.body.stringValue.hasPrefix("It stops signing you in"))
-        #expect(sheet.cancel.isDefault && !sheet.confirm.isDefault && sheet.confirm.kind == .destructive && sheet.confirm.title == "Remove")
+        #expect(sheet.cancel.isDefault && !sheet.confirm.isDefault && sheet.confirm.kind == .destructivePrimary && sheet.confirm.title == "Remove")
         #expect(window.attachedSheet === sheet.window)
         sheet.withdraw()
         await pane.acting?.value

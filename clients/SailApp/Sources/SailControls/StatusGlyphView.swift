@@ -176,6 +176,13 @@ public final class StatusGlyphView: NSView {
     }
 }
 
+package extension StatusGlyph {
+    /// Drawn in the accent, flare: `Needs you` alone (DESIGN-SYSTEM.md section 3.2).
+    var drawsInAccent: Bool {
+        self == .needsYou
+    }
+}
+
 extension Draw {
     /// A status glyph's ink in `look`; a cut-out's is none.
     package static func ink(_ ink: StatusGlyph.Ink, _ look: Look) -> Tint {
@@ -204,7 +211,7 @@ extension Draw {
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         for part in glyph.parts {
             if turning, case .arc = part.shape { continue }
-            let colour = NSColor(ink(part.ink, look)).cgColor
+            let colour = NSColor(glyph.drawsInAccent && part.ink != .cut && part.ink != .track ? Tint(look.accent) : ink(part.ink, look)).cgColor
             context.setBlendMode(part.ink == .cut ? .clear : .normal)
             context.setStrokeColor(colour)
             context.setFillColor(colour)
@@ -261,14 +268,30 @@ extension Draw {
 public struct GlyphView: View {
     let glyph: StatusGlyph
     let side: Double
+    let ink: Tint?
     @Environment(\.look) private var look
 
-    public init(_ glyph: StatusGlyph, side: Double) {
+    /// `ink`, where given, draws the whole glyph in one ink (a sub-head's in `ink-3`).
+    public init(_ glyph: StatusGlyph, side: Double, ink: Tint? = nil) {
         self.glyph = glyph
         self.side = side
+        self.ink = ink
     }
 
     public var body: some View {
+        Group {
+            if let ink {
+                Rectangle().fill(Color(ink)).mask(drawn)
+            } else {
+                drawn
+            }
+        }
+        .frame(width: side, height: side)
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
+    }
+
+    private var drawn: some View {
         Canvas { context, size in
             context.withCGContext { cg in
                 NSGraphicsContext.saveGraphicsState()
@@ -277,8 +300,5 @@ public struct GlyphView: View {
                 NSGraphicsContext.restoreGraphicsState()
             }
         }
-        .frame(width: side, height: side)
-        .environment(\.layoutDirection, .leftToRight)
-        .accessibilityHidden(true)
     }
 }

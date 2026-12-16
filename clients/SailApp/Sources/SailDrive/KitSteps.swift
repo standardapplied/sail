@@ -398,7 +398,7 @@ final class Kit {
     private func buttons() {
         let kinds: [(ButtonKind, String, String)] = [
             (.primary, "primary", "Open"), (.secondary, "secondary", "Start and open"), (.quiet, "quiet", "Cancel"),
-            (.destructive, "destructive", "Delete workspace"), (.destructiveQuiet, "destructive-quiet", "Stop"),
+            (.destructivePrimary, "destructive", "Delete workspace"), (.destructive, "destructive-quiet", "Stop"),
         ]
         for (kind, name, title) in kinds {
             row("\(name.replacingOccurrences(of: "-", with: ", ")) · rest, hover, pressed, focused, disabled", ["rest", "hover", "pressed", "focused", "disabled"].map { state in
@@ -536,9 +536,9 @@ final class Kit {
     /// The library's sheet as Stop, Delete and Delete Anyway ask it, each at its own size.
     private func sheets() {
         let asked: [(String, String, String, String, ButtonKind)] = [
-            ("stop", "Stop dock?", "Your 2 terminals in it end. Its files stay, and Start and open brings it back.", "Stop", .destructiveQuiet),
-            ("delete", "Delete exp-ui?", "Its files on the runner go with it, and any terminal open in it ends. Commits you pushed are kept by the repo host.", "Delete workspace", .destructive),
-            ("anyway", "Delete dock anyway?", "Workspace dock of harbor, uday's, holds work: app holds uncommitted changes.", "Delete anyway", .destructive),
+            ("stop", "Stop dock?", "Your 2 terminals in it end. Its files stay, and Start and open brings it back.", "Stop", .destructive),
+            ("delete", "Delete exp-ui?", "Its files on the runner go with it, and any terminal open in it ends. Commits you pushed are kept by the repo host.", "Delete workspace", .destructivePrimary),
+            ("anyway", "Delete dock anyway?", "Workspace dock of harbor, uday's, holds work: app holds uncommitted changes.", "Delete anyway", .destructivePrimary),
         ]
         row("Sheet · stop, delete, delete anyway", asked.map { name, title, body, confirm, kind in
             let sheet = Sheet(title: title, body: body, confirm: confirm, kind: kind, look: look, titleFont: self.title)

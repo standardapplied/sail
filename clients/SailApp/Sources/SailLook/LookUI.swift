@@ -30,23 +30,45 @@ public extension Font {
     }
 }
 
-/// The bundled mono face's styles a SwiftUI view sets: an eyebrow over a group, and a key's hint.
+/// The bundled mono face's styles a SwiftUI view sets: an eyebrow over a group, a shortcut's keys, and code.
 public struct MonoFaces: Sendable {
     public let eyebrow: Font
     public let eyebrowKern: Double
+    public let key: Font
+    public let code: Font
 
     /// The faces of `labels`, the app's bundled JetBrains Mono.
     public init(_ labels: LabelFont) {
-        eyebrow = Font(labels.font(.eyebrow))
-        eyebrowKern = TextStyle<TextFace.Mono>.eyebrow.kern
+        self.init(eyebrow: Font(labels.font(.eyebrow)), key: Font(labels.font(.key)), code: Font(labels.font(.code)))
     }
 
     /// The system's mono face, where the bundled one is not read (a render with no fonts folder).
-    public static let system = MonoFaces(eyebrow: Font.interface(.small).monospaced(), eyebrowKern: TextStyle<TextFace.Mono>.eyebrow.kern)
+    public static let system = MonoFaces(
+        eyebrow: Font(NSFont.systemMono(.eyebrow) as CTFont), key: Font(NSFont.systemMono(.key) as CTFont), code: Font(NSFont.systemMono(.code) as CTFont)
+    )
 
-    private init(eyebrow: Font, eyebrowKern: Double) {
+    private init(eyebrow: Font, key: Font, code: Font) {
         self.eyebrow = eyebrow
-        self.eyebrowKern = eyebrowKern
+        eyebrowKern = TextStyle<TextFace.Mono>.eyebrow.kern
+        self.key = key
+        self.code = code
+    }
+}
+
+/// The bundled serif's one style a SwiftUI view sets: the design's `display`, a document's and an empty state's title.
+public struct SerifFaces: Sendable {
+    public let display: Font
+
+    /// The face of `titles`, the app's bundled Newsreader Medium.
+    public init(_ titles: TitleFont) {
+        display = Font(titles.font(.display))
+    }
+
+    /// The system's serif, where the bundled one is not read.
+    public static let system = SerifFaces(display: Font(NSFont.systemSerif(.display) as CTFont))
+
+    private init(display: Font) {
+        self.display = display
     }
 }
 
@@ -56,6 +78,10 @@ private struct LookKey: EnvironmentKey {
 
 private struct MonoKey: EnvironmentKey {
     static let defaultValue = MonoFaces.system
+}
+
+private struct SerifKey: EnvironmentKey {
+    static let defaultValue = SerifFaces.system
 }
 
 private struct OffscreenKey: EnvironmentKey {
@@ -73,6 +99,12 @@ public extension EnvironmentValues {
     var mono: MonoFaces {
         get { self[MonoKey.self] }
         set { self[MonoKey.self] = newValue }
+    }
+
+    /// The bundled serif's styles.
+    var serif: SerifFaces {
+        get { self[SerifKey.self] }
+        set { self[SerifKey.self] = newValue }
     }
 
     /// The view is drawn offscreen into an image (`ImageRenderer`), which draws no view AppKit backs: a scroller's content is laid

@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SailAPI
 import SailControls
+import SailKitSheet
 import SailLook
 import SailSession
 import SailShell
@@ -18,6 +19,7 @@ enum Shots {
     /// The app's bundled fonts, beside the package.
     static let labels = try! LabelFont(directory: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fonts").standardized)
     static let mono = MonoFaces(labels)
+    static let serif = SerifFaces(try! TitleFont(directory: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fonts").standardized))
 
     final class NoActions: ShellActions {
         func choose(destination _: Destination) {}
@@ -325,8 +327,20 @@ enum Shots {
         print(url.path)
     }
 
+    /// The kit's sheet, a page a component section, in both looks, into `kit/` in the folder.
+    static func kit(into folder: URL) throws {
+        let pages = folder.appending(path: "kit")
+        try FileManager.default.createDirectory(at: pages, withIntermediateDirectories: true)
+        for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
+            for (name, page) in KitPages.pages {
+                try write(KitPages.framed(page, look: look, mono: mono, serif: serif).environment(\.drawsOffscreen, true), scale: 2, to: pages.appending(path: "\(name)-\(lookName).png"))
+            }
+        }
+    }
+
     static func run(into folder: URL) async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try kit(into: folder)
         for (lookName, look) in [("light", Look.light), ("dark", Look.dark)] {
             for scene in scenes {
                 try write(await window(scene, look: look, direction: .leftToRight), scale: 1, to: folder.appending(path: "\(scene.name)-\(lookName).png"))

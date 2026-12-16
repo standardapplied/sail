@@ -24,13 +24,33 @@ public extension NSFont {
         .monospacedDigitSystemFont(ofSize: style.size, weight: weight(style))
     }
 
+    /// The system's mono face at a mono style's size and weight, where the bundled one is not read (a render with no fonts folder).
+    static func systemMono(_ style: SailDesign.TextStyle<TextFace.Mono>) -> NSFont {
+        .monospacedSystemFont(ofSize: style.size, weight: weight(style.weight))
+    }
+
+    /// The system's serif at a title's size, where the bundled one is not read.
+    static func systemSerif(_ style: SailDesign.TextStyle<TextFace.Serif>) -> NSFont {
+        let plain = NSFont.systemFont(ofSize: style.size, weight: weight(style.weight))
+        return plain.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: style.size) } ?? plain
+    }
+
+    /// An SF Symbol `side` points square, at the one outline weight every symbol of the app is drawn in.
+    static func symbol(_ side: Double) -> NSFont {
+        .systemFont(ofSize: side, weight: .regular)
+    }
+
     /// For a character that only holds room: so small that its own glyph adds none.
     static var spacer: NSFont {
         .systemFont(ofSize: 1)
     }
 
     private static func weight(_ style: InterfaceStyle) -> NSFont.Weight {
-        switch style.weight {
+        weight(style.weight)
+    }
+
+    private static func weight(_ weight: TextWeight) -> NSFont.Weight {
+        switch weight {
         case .regular: .regular
         case .medium: .medium
         case .semibold: .semibold
