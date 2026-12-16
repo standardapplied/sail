@@ -1,5 +1,6 @@
 import AppKit
 import SailAPI
+import SailDesign
 import SailKitTestSupport
 @testable import SailShell
 import Testing
@@ -26,6 +27,26 @@ import Testing
         shell.flow.show(AccountPaneTests.someone)
         shell.show(.home)
         #expect(Self.found(shell, rail + [ShellIDs.newThread, ShellIDs.newChannel, ShellIDs.sidePanelDivider]) == rail + [ShellIDs.newThread, ShellIDs.newChannel, ShellIDs.sidePanelDivider])
+    }
+
+    /// Home's title is the company's name as plain text, Sail while it has none, and New thread beside it; Name this company is a
+    /// line of its own under them, for an admin of a company with no name alone, which a press of it opens Configure's Company on.
+    @Test(arguments: [(true, nil), (false, nil), (true, "Harbor Works")] as [(Bool, String?)])
+    func nameThisCompanyIsALineUnderTheTitleForAnAdminOfAnUnnamedCompany(admin: Bool, name: String?) async throws {
+        let shell = try await CompanyTests.read(as: admin ? CompanyTests.admin : AccountPaneTests.someone, server: name)
+        shell.showWork()
+        shell.show(.home)
+        let offered = admin && name == nil
+        #expect(Self.found(shell, [ShellIDs.nameCompany, ShellIDs.newThread]) == (offered ? [ShellIDs.nameCompany, ShellIDs.newThread] : [ShellIDs.newThread]))
+        NSApp.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: ShellIDs.assistive) }
+        shell.window.displayIfNeeded()
+        let title = try #require(ShellIDs.element(ShellIDs.homeTitle, in: shell.window))
+        let said = title.accessibilityLabel?() ?? nil
+        #expect(said == name ?? "Sail", "Home's title says \(said ?? "nothing")")
+        guard offered else { return }
+        let line = try #require(ShellIDs.element(ShellIDs.nameCompany, in: shell.window))
+        #expect(line.accessibilityLabel?() == CompanyWords.nameCompany && line.accessibilityPerformPress?() == true && shell.currentPlace == .configure(.company))
     }
 
     /// The rail's Inbox pressed as VoiceOver presses it shows the Inbox.

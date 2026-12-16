@@ -30,11 +30,14 @@ import Testing
     }
 
     /// The header line is one quiet row of words, in the small style and the secondary ink, after the glyph's place; it holds no
-    /// button. A restricted thread's lock follows the words and says on hover who reads the thread; an open thread has none. Made for
+    /// button but its channel's, which shows only where it is given a channel, `# app`, before the title. A restricted thread's lock follows the words and says on hover who reads the thread; an open thread has none. Made for
     /// a new thread it says its facts' title until it is told otherwise.
     @Test func theHeaderLineSaysWhatTheThreadIsDoingAndHoldsNoButton() throws {
         let header = try Self.header()
-        #expect(header.words.stringValue == "Working · In progress · Ada" && header.subviews.allSatisfy { !($0 is NSButton) })
+        #expect(header.words.stringValue == "Working · In progress · Ada" && header.subviews.allSatisfy { !($0 is NSButton) || $0 === header.crumb } && header.crumb.isHidden)
+        header.channel = "# app"
+        header.layoutSubtreeIfNeeded()
+        #expect(!header.crumb.isHidden && header.crumb.title == "# app" && header.crumb.frame.maxX < header.name.frame.minX, "the channel does not lead the title")
         let ink = header.words.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
         let font = header.words.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
         #expect(ink == NSColor(Look.light.textSecondary) && font?.pointSize == CGFloat(TextStyle<TextFace.Sans>.small.size))

@@ -88,6 +88,8 @@ public enum ThreadWords {
     /// A session chosen in the Terminal drawer that ended before it was opened, and what Try again then does.
     public static let sessionEnded = "This session ended"
     public static let sessionEndedBody = "Try again opens the terminal you last had open here, else your newest one not open elsewhere."
+    /// The same, where one session was chosen by name (Terminals' side panel): what is true there and what works.
+    public static let chosenSessionEndedBody = "Choose another of this thread’s sessions, open a new terminal in it, or open the thread."
     /// A session chosen in the Terminal drawer that could not be opened, over why.
     public static let sessionRefused = "Sail can’t open this session"
     /// Every terminal of the person's in a thread's computer held by another client, so the drawer opened none.

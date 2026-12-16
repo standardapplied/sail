@@ -132,11 +132,17 @@ package final class ThreadPane: NSView {
     }
     /// Terminal took the whole canvas, or gave it back: what holds the pane lays it again.
     var onExpanded: @MainActor () -> Void = {}
+    /// What it shows changed (a thread, a new one written, nothing): what holds the pane shows the channel's header only where no
+    /// thread's stands in its place.
+    var onShowing: @MainActor () -> Void = {}
+    /// The channel's button in the thread's header pressed: channel `id`'s page shown.
+    var onChannel: @MainActor (String) -> Void = { _ in }
     /// Whether the person asked for less motion, which a drawer opening follows; a test gives one of its own.
     var motion = Motion.shared
 
     package private(set) var showing = Showing.none {
         didSet {
+            if showing != oldValue { onShowing() }
             guard case let .composing(channel, sent?) = oldValue, showing != oldValue else { return }
             leave(sent, in: channel)
         }
@@ -371,6 +377,7 @@ package final class ThreadPane: NSView {
             if offered != drawers { setDrawers(offered) }
         }
         let thread = store?.thread.flatMap { $0.id == screen.id ? $0 : nil }
+        if let header, let channel = thread?.channelID { crumb(header, channel) }
         let stage = thread?.task.flatMap { if case let .known(stage) = $0.stage { stage } else { nil } }
         let task = task(screen.id)
         header?.status = Status(screen.state, stage: stage)
@@ -383,6 +390,16 @@ package final class ThreadPane: NSView {
         header?.needsLayout = true
         note(noted(screen.id))
         showLook()
+    }
+
+    /// The accessibility identifier of the thread header's channel, which the drive presses.
+    package static let channelID = "thread.channel"
+
+    /// `header` led by channel `id`, `# app`, which goes to the channel's page; none where the person's channels do not name it.
+    private func crumb(_ header: ThreadHeader, _ id: String) {
+        header.channel = store?.me?.channels.first { $0.id == id }.map { "\(ChannelRow.sign) \($0.name)" }
+        header.onChannel = { [weak self] in self?.onChannel(id) }
+        header.crumb.setAccessibilityIdentifier(Self.channelID)
     }
 
     /// The header's controls say nothing of the thread shown before.
@@ -1237,6 +1254,7 @@ package final class ThreadPane: NSView {
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)
         header = made
+        crumb(made, channel)
         let words = attempt.map { post in (title: { if case let .channel(_, title?) = post.into { title } else { "" } }(), text: post.text) }
         title.field.stringValue = words?.title ?? ""
         agents.restore(attempt.map { picks(of: $0, in: channel) } ?? mentioned["\u{0}" + channel] ?? [])

@@ -69,6 +69,8 @@ package enum ShellIDs {
     package static let company = "rail.company", account = "rail.account"
     package static let sidebar = "band.sidebar", back = "band.back", forward = "band.forward", search = "band.search"
     package static let channelsPanel = "panel.channels", terminalsPanel = "panel.terminals", inboxPanel = "panel.inbox", sidePanelDivider = "panel.divider"
+    /// Home's side panel's title, the company's name.
+    package static let homeTitle = "panel.home.title"
     package static let configurePanel = "panel.configure", configureSurface = "configure.page"
     /// Configure ▸ Company's name, the field it is typed in, Rename, Choose image and Remove.
     package static let companyName = "configure.company.name", companyNameField = "configure.company.field", companyRename = "configure.company.rename"

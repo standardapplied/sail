@@ -178,7 +178,8 @@ final class ThreadTerminal: NSView {
         switch outcome {
         case let .success(.ticket(ticket, row)): open(ticket, row: row, new: want == .new, as: reached.handle)
         case .success(.heldElsewhere): sayHeldElsewhere()
-        case .failure(Self.endedMeanwhile): say(ThreadWords.sessionEnded, body: ThreadWords.sessionEndedBody, again: true)
+        case .failure(Self.endedMeanwhile):
+            if case .listed = want { sayChosenEnded() } else { say(ThreadWords.sessionEnded, body: ThreadWords.sessionEndedBody, again: true) }
         case let .failure(error):
             let named = switch want {
             case .session, .listed: true
@@ -380,13 +381,25 @@ final class ThreadTerminal: NSView {
     /// Every session of the person's held elsewhere: nothing opened, said in the pane's place with New terminal, the menu offering
     /// them.
     private func sayHeldElsewhere() {
+        offerNew(ThreadWords.heldElsewhere, body: ThreadWords.heldElsewhereBody)
+        choosing = true
+        onSessions()
+    }
+
+    /// The session chosen by name ended: said so, with New terminal in this thread; no Try again, which would open another
+    /// session than the one chosen.
+    private func sayChosenEnded() {
+        offerNew(ThreadWords.sessionEnded, body: ThreadWords.chosenSessionEndedBody)
+    }
+
+    /// `title` and `body` in the pane's place, with New terminal.
+    private func offerNew(_ title: String, body: String) {
         unsay()
         let new = SailButton(ThreadWords.newTerminal, kind: .secondary, look: look, target: self, action: #selector(newTerminal))
-        let made = EmptyState(icon: .terminal, title: ThreadWords.heldElsewhere, body: ThreadWords.heldElsewhereBody, actions: [new], look: look, titleFont: titleFont)
+        let made = EmptyState(icon: .terminal, title: title, body: body, actions: [new], look: look, titleFont: titleFont)
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)
-        (said, saidTitle, choosing) = (made, ThreadWords.heldElsewhere, true)
-        onSessions()
+        (said, saidTitle) = (made, title)
         needsLayout = true
     }
 

@@ -256,10 +256,9 @@ public final class ChannelsView: NSView {
         for view in [pane, board, environment, tasksPane, configurePane, terminals] as [NSView] {
             addSubview(view)
         }
-        pane.onExpanded = { [weak self] in
-            self?.showExpansion()
-            self?.needsLayout = true
-        }
+        pane.onExpanded = { [weak self] in self?.showExpansion() }
+        pane.onShowing = { [weak self] in self?.showExpansion() }
+        pane.onChannel = { [weak self] id in self?.go(to: id, part: .threads, thread: nil) }
         board.onOpen = { [weak self] id in
             guard let self else { return }
             leaving(unless: store?.openThread == id) { [weak self] in self?.openFromTheBoard(id) }
@@ -710,9 +709,21 @@ public final class ChannelsView: NSView {
         pane.expanded && !elsewhere && part == .threads
     }
 
-    /// The channel's header shown as the part chosen and the thread's Terminal leave it.
+    /// A thread, or a new one being written, stands in the channel's threads with its own header: the one header row over the main
+    /// surface (DESIGN-SYSTEM.md section 4, item 6), its channel's `# name` going to the channel's page; the channel's header, with
+    /// its switch and its members, stands only over the channel's page.
+    private var threadHeads: Bool {
+        guard !elsewhere, part == .threads else { return false }
+        switch pane.showing {
+        case .thread, .composing: return true
+        case .none, .gone: return false
+        }
+    }
+
+    /// The channel's header shown as the part chosen, the thread's own header and the thread's Terminal leave it.
     private func showExpansion() {
-        header?.isHidden = elsewhere || expanded
+        header?.isHidden = elsewhere || expanded || threadHeads
+        needsLayout = true
     }
 
     /// `destination` chosen on the rail: the one place that says what each shows (``showHome()``, ``showInbox(movingKeys:)``,
@@ -1013,7 +1024,7 @@ public final class ChannelsView: NSView {
                 )
                 made.members.onAddPeople = { [weak self] in self?.askAddPeople() }
                 made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-                made.isHidden = elsewhere || expanded
+                made.isHidden = elsewhere || expanded || threadHeads
                 addSubview(made, positioned: .below, relativeTo: terminals)
                 return made
             }
@@ -1198,6 +1209,9 @@ public final class ChannelsView: NSView {
             pane.clear()
             store?.closeThread()
             drawPanels()
+        } else if part == .threads, case .composing = pane.showing {
+            pane.clear()
+            drawPanels()
         }
         onPlace()
     }
@@ -1209,7 +1223,7 @@ public final class ChannelsView: NSView {
         let width = Double(bounds.width), height = Double(bounds.height)
         let top = ChannelHeaderMeasure.height, under = max(height - top, 0)
         header?.frame = NSRect(x: 0, y: 0, width: width, height: top)
-        pane.frame = expanded || inboxThreadShows ? bounds : NSRect(x: 0, y: top, width: width, height: under)
+        pane.frame = expanded || inboxThreadShows || threadHeads ? bounds : NSRect(x: 0, y: top, width: width, height: under)
         board.frame = NSRect(x: 0, y: top, width: width, height: under)
         environment.frame = board.frame
         if let inboxState { ChannelsView.centre(inboxState, in: bounds) }

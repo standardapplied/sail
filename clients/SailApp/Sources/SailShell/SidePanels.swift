@@ -77,8 +77,9 @@ struct PanelHead<Action: View>: View {
     }
 }
 
-/// Channels' side panel: the company's name and New thread; Name this company in the title's place for an admin of a company the
-/// server names none of; then the Channels head with New channel, and a row a channel.
+/// Channels' side panel: the company's name, Sail while the server names none, as plain title text, and New thread; for an admin of
+/// a company the server names none of, one quiet line under it, Name this company, gone once it is named; then the Channels head
+/// with New channel, and a row a channel.
 struct ChannelsPanel: View {
     let shell: ShellModel
     let panel: ChannelsPanelModel
@@ -86,10 +87,12 @@ struct ChannelsPanel: View {
 
     var body: some View {
         SidePanelFrame {
-            CompanyTitle(shell: shell, actions: actions)
+            PanelTitle(shell.company.name)
+                .accessibilityIdentifier(ShellIDs.homeTitle)
         } action: {
             NewThreadButton(panel: panel)
         } rows: {
+            if shell.namesCompany { NameCompanyLine(actions: actions) }
             ChannelRows(panel: panel)
         }
         .accessibilityElement(children: .contain)
@@ -97,26 +100,28 @@ struct ChannelsPanel: View {
     }
 }
 
-/// The panel's title: the company's name, or Name this company where the person may name it.
-private struct CompanyTitle: View {
-    let shell: ShellModel
+/// Name this company, under the title for an admin while the company has no name: its words in the small style and the secondary
+/// ink, a chevron after them, opening Configure ▸ Company with its name typed over.
+private struct NameCompanyLine: View {
     let actions: any ShellActions
     @Environment(\.look) private var look
 
     var body: some View {
-        if shell.namesCompany {
-            Button(CompanyWords.nameCompany) { actions.nameCompany() }
-                .buttonStyle(.link)
-                .font(.interface(.label))
-                .accessibilityIdentifier(ShellIDs.nameCompany)
-        } else {
-            Text(shell.company.name)
-                .font(.interface(.panelTitle))
-                .foregroundStyle(Color(look.text))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .accessibilityAddTraits(.isHeader)
+        Button { actions.nameCompany() } label: {
+            HStack(spacing: Look.Space.xs) {
+                Text(CompanyWords.nameCompany)
+                LineIconView(.right, side: RowStyle.disclosure)
+                Spacer(minLength: 0)
+            }
+            .font(.interface(.small))
+            .foregroundStyle(Color(look.textSecondary))
+            .padding(.horizontal, RowStyle.sidebar.leading)
+            .frame(height: RowStyle.sidebar.head)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(CompanyWords.nameCompany)
+        .accessibilityIdentifier(ShellIDs.nameCompany)
     }
 }
 
@@ -426,6 +431,29 @@ private struct RowWords: View {
     }
 }
 
+/// Every terminal row's content, this Mac's and the Cloud's alike: a terminal's glyph, in from its head, then its words.
+private struct TerminalLine: View {
+    let id: String
+    let title: String
+    let detail: String?
+    let chosen: Bool
+    let panel: TerminalsPanelModel
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HStack(spacing: RowStyle.gap) {
+            LineIconView(.terminal, side: ButtonSize.mark)
+                .foregroundStyle(Color(look.textTertiary))
+            RowWords(id: id, title: title, detail: detail, chosen: chosen, panel: panel)
+                .layoutPriority(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, RowStyle.sidebar.leading + RowStyle.disclosure)
+        .padding(.trailing, RowStyle.sidebar.leading)
+        .frame(height: RowWords.height(detail))
+    }
+}
+
 /// A terminal's row: its title, over its folder where that is not the home and how it ended, its Close at its end under the pointer
 /// and in its menu; its title a field while it is renamed.
 private struct TerminalRowView: View {
@@ -436,12 +464,7 @@ private struct TerminalRowView: View {
 
     var body: some View {
         RowPress(id: row.session, chosen: chosen, panel: panel) {
-            HStack(spacing: Look.Space.s) {
-                RowWords(id: row.session, title: row.title, detail: row.detail, chosen: chosen, panel: panel)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, RowStyle.sidebar.leading)
-            .frame(height: RowWords.height(row.detail))
+            TerminalLine(id: row.session, title: row.title, detail: row.detail, chosen: chosen, panel: panel)
         }
         .overlay(alignment: .trailing) {
             if hovering, panel.renaming != row.session {
@@ -562,7 +585,7 @@ private struct CloudHead: View {
     }
 }
 
-/// A Cloud session's row, in from its computer's head behind a terminal's glyph: its title, over what it runs or Open elsewhere
+/// A Cloud session's row (``TerminalLine``): its title, over what it runs or Open elsewhere
 /// where that informs, and why the server refused its rename under it. A click shows its session in the main surface; a
 /// double-click, F2 or its menu renames it.
 private struct CloudRowView: View {
@@ -574,16 +597,7 @@ private struct CloudRowView: View {
         let chosen = panel.isChosen(row.id)
         VStack(alignment: .leading, spacing: 0) {
             RowPress(id: row.id, chosen: chosen, panel: panel) {
-                HStack(spacing: RowStyle.gap) {
-                    LineIconView(.terminal, side: ButtonSize.mark)
-                        .foregroundStyle(Color(look.textTertiary))
-                    RowWords(id: row.id, title: row.title, detail: row.detail, chosen: chosen, panel: panel)
-                        .layoutPriority(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, RowStyle.sidebar.leading + RowStyle.disclosure)
-                .padding(.trailing, RowStyle.sidebar.leading)
-                .frame(height: RowWords.height(row.detail))
+                TerminalLine(id: row.id, title: row.title, detail: row.detail, chosen: chosen, panel: panel)
             }
             if let refused = panel.refused, refused.row == row.id {
                 Text(refused.why)

@@ -34,6 +34,7 @@
   {"name": "s-homes-side-panel", "sidebarShown": true},
   {"name": "c-choose-the-checklist", "chooseThread": "Launch checklist"},
   {"name": "t-the-thread-says", "threadSays": ["Ready to ship.", "New", "Tests are green."]},
+  {"name": "f-a-thread-open", "shot": "home-thread-open"},
   {"name": "t-into-the-composer", "threadFocus": true},
   {"name": "t-type-and-send", "type": "Tests are green.\r"},
   {"name": "t-firm", "threadSays": ["Ready to ship.", "New", "Tests are green."]},
@@ -126,5 +127,9 @@
   {"name": "g-on-environments", "place": ["Configure", "Environments"]},
   {"name": "g-the-channel-listed", "axFinds": "configure.environments.00000000-0000-7000-8000-000000000001"},
   {"name": "g-back", "axPress": "band.back"},
-  {"name": "g-back-on-the-company", "place": ["Configure", "Company"]}
+  {"name": "g-back-on-the-company", "place": ["Configure", "Company"]},
+  {"name": "f-home-once-more", "axPress": "rail.home"},
+  {"name": "f-the-company-named", "streamFrames": [{"name": "server-changed", "id": 90}]},
+  {"name": "f-the-tile-says-its-name", "axSays": ["rail.company", "Standard Applied"]},
+  {"name": "f-home-named", "shot": "home-named"}
 ]}

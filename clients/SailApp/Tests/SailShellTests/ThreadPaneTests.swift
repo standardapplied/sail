@@ -97,6 +97,27 @@ import Testing
         #expect(since == ["GET /v1/threads/\(Wire.thread)", "GET /v1/threads/\(Wire.thread)/messages?limit=50", "POST /v1/threads/\(Wire.thread):read"], "\(since)")
     }
 
+    /// A thread open in the channel's threads stands under one header row, its own, led by `# app`, which shows the channel's page;
+    /// the channel's header, with its switch and its members, stands only over that page.
+    @Test func aThreadHasOneHeaderRowWhoseChannelGoesToTheChannelsPage() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench)
+        let view = bench.view
+        #expect(view.header?.isHidden == false && view.pane.header == nil, "the channel's page shows its header")
+        try await Self.open(bench)
+        let thread = try #require(view.pane.header)
+        #expect(view.header?.isHidden == true && view.pane.frame == view.bounds, "a second header row stands over the thread's")
+        #expect(thread.channel == "# app" && !thread.crumb.isHidden && thread.crumb.title == "# app")
+        thread.crumb.performClick(nil)
+        await bench.until { view.pane.header == nil }
+        #expect(view.place == .channel(Wire.channel, part: .threads, thread: nil) && view.header?.isHidden == false)
+        view.channelsPanel.onNewThread()
+        let writing = try #require(view.pane.header)
+        #expect(view.header?.isHidden == true && writing.channel == "# app", "a new thread stands under its own header too")
+        writing.crumb.performClick(nil)
+        #expect(view.pane.showing == .none && view.header?.isHidden == false, "the channel's button does nothing while a new thread is written")
+    }
+
     /// The main actor run a bounded number of turns, so that whatever a call set going has asked what it would.
     static func settle() async {
         for _ in 0 ..< 200 {

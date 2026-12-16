@@ -284,6 +284,7 @@ import Testing
         try await bench.asked("GET /v1/threads/\(Wire.thread)/terminal/sessions").answer(try Wire.answer("thread-terminal-sessions", seq: 0))
         await terminal.asking?.value
         #expect(terminal.saidTitle == ThreadWords.sessionEnded && terminal.pane == nil)
+        #expect(terminal.said?.body.stringValue == ThreadWords.chosenSessionEndedBody && terminal.said?.actions.map(\.title) == [ThreadWords.newTerminal], "it offers what works where one session was chosen")
         view.store = nil
         #expect(view.terminals.cloud == nil && view.terminals.cloudTerminal == nil && view.place == .terminals(view.terminals.model.chosen))
     }

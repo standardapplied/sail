@@ -771,7 +771,7 @@ import Testing
     }
 
     /// The thread no longer the person's (its owner changed), its drawers close with nothing left to open them; Terminal filling the
-    /// canvas gives it back, the conversation, the channel's header and the threads showing again.
+    /// canvas gives it back, the conversation and the thread's own header showing again.
     @Test(arguments: [false, true])
     func aThreadNoLongerOwnedClosesItsPane(expanded: Bool) async throws {
         let (bench, door, stream) = try await Self.opened(width: Self.wide)
@@ -797,7 +797,7 @@ import Testing
         bench.view.layoutSubtreeIfNeeded()
         #expect(pane.drawers.isEmpty && Self.side(bench) == nil && side.isHidden && pane.actions.files.isHidden)
         #expect(pane.offers(.files) == (false, false, nil))
-        #expect(!pane.expanded && pane.conversationShows && !pane.conversation.isHidden && !pane.composer.isHidden && bench.view.header?.isHidden == false)
+        #expect(!pane.expanded && pane.conversationShows && !pane.conversation.isHidden && !pane.composer.isHidden && bench.view.header?.isHidden == true && pane.header?.isHidden == false)
     }
 
     /// A drawer set aside and never made, coming into sight as the window widens, is made after the layout pass that sizes the
@@ -1160,13 +1160,13 @@ import Testing
         #expect(bench.window.firstResponder === terminal.pane?.terminal && pane.computer?.terminal === terminal && Self.requests(bench).filter { $0 == Self.ticket }.count == tickets)
         expand.performClick(nil)
         view.layoutSubtreeIfNeeded()
-        #expect(!pane.expanded && view.header?.isHidden == false && !pane.conversation.isHidden)
+        #expect(!pane.expanded && view.header?.isHidden == true && pane.header?.isHidden == false && !pane.conversation.isHidden)
         #expect(KeyHolder.isFirst(pane.composer.field), "Collapse left the keys with \(String(describing: bench.window.firstResponder))")
         pane.toggleExpanded()
         try Self.press(bench, .files)
         _ = try await bench.asked(ThreadFilesTests.ticket)
         view.layoutSubtreeIfNeeded()
-        #expect(!pane.expanded && pane.front == .files && view.header?.isHidden == false)
+        #expect(!pane.expanded && pane.front == .files && view.header?.isHidden == true && pane.header?.isHidden == false)
         pane.toggleExpanded()
         #expect(!pane.expanded && pane.expands == (false, false), "Terminal set aside took the canvas")
         try Self.tab(bench, .terminal)

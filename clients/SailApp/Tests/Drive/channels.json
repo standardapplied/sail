@@ -385,6 +385,8 @@
   {"name": "k-back-to-app", "chooseChannel": "app"},
   {"name": "k-older-threads", "chooseThread": "Show more"},
   {"name": "k-the-checklist-again", "chooseThread": "Launch checklist"},
+  {"name": "m-the-channels-page", "clickButton": "# app"},
+  {"name": "m-its-header-over-it", "membersSay": "2"},
   {"name": "m-members-list-hidden", "membersListLetGo": "hidden"},
   {"name": "m-members-list-removed", "membersListLetGo": "removed"},
   {"name": "p-two-people", "membersSay": "2"},
