@@ -957,6 +957,144 @@ class StreamHubTest {
     hub.unregister(adminConn);
   }
 
+  @Test
+  void burstExceedingQueueMaxDuringReplayCatchesUpFromLogWithoutDropping() {
+    var smallHub = new StreamHub(new StreamHub.Limits(4, 4, 3, 4));
+    var smallLog = new StreamLog(db, smallHub);
+    var smallChannels = new ChannelStore(db, smallLog);
+    var smallThreads = new ThreadStore(db, smallLog);
+    var smallMessages = new ThreadMessages(db, smallLog);
+    var ch = smallChannels.createChannel(ada, "c-catchup", "catchup").value();
+    smallChannels.addMember(ada, ch.id(), bob);
+    var thread =
+        smallThreads
+            .createThread(
+                ada, ch.id(), "t1", "Burst", "hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    var start = smallLog.position();
+
+    // Case A: start == liveAt, burst > queueMax arrives before the first next() call.
+    var zeroReplay = smallHub.open(smallLog, bob, CREDENTIAL, Optional.empty()).connection();
+    for (var i = 0; i < 8; i++) {
+      smallMessages.postMessage(
+          ada, thread.id(), "a-" + i, "m" + i, ThreadMessages.ReplyWhen.NOW, List.of());
+    }
+    smallHub.words(
+        StreamLog.Audience.thread(ch.id(), thread.id(), null),
+        StreamConnection.Delivery.words(thread.id(), "claude-code", "t1", 0, "ignored"));
+    smallHub.heartbeat();
+    assertTrue(zeroReplay.pending(), "replay catch-up must not overflow the connection");
+
+    var afterA = smallLog.position();
+    var batchA = next(zeroReplay).orElseThrow();
+    assertEquals(LongStream.rangeClosed(start + 1L, afterA).boxed().toList(), seqsOf(batchA));
+    assertEquals(Optional.of(afterA), liveCursor(batchA.getLast()));
+
+    smallMessages.postMessage(
+        ada, thread.id(), "a-live", "live", ThreadMessages.ReplyWhen.NOW, List.of());
+    assertEquals(List.of(afterA + 1L), seqsOf(next(zeroReplay).orElseThrow()));
+
+    // Once live, exceeding queueMax still overflows and detaches immediately.
+    for (var i = 0; i < 4; i++) {
+      smallMessages.postMessage(
+          ada, thread.id(), "a-ovf-" + i, "ovf", ThreadMessages.ReplyWhen.NOW, List.of());
+    }
+    assertFalse(zeroReplay.pending());
+    assertEquals(Optional.empty(), next(zeroReplay));
+    smallHub.unregister(zeroReplay);
+
+    // Case B: start < liveAt, burst > queueMax arrives before initial replay finishes.
+    var beforeMid = smallLog.position();
+    var midReplay =
+        smallHub.open(smallLog, bob, CREDENTIAL, Optional.of(Long.toString(start))).connection();
+    for (var i = 0; i < 8; i++) {
+      smallMessages.postMessage(
+          ada, thread.id(), "b-" + i, "m" + i, ThreadMessages.ReplyWhen.NOW, List.of());
+    }
+    var afterMid = smallLog.position();
+    var seenMid = new ArrayList<Long>();
+    var firstMid = next(midReplay).orElseThrow();
+    assertTrue(liveCursor(firstMid.getLast()).isEmpty(), "must not emit live before catch-up");
+    seenMid.addAll(seqsOf(firstMid));
+    var secondMid = next(midReplay).orElseThrow();
+    assertEquals(Optional.of(afterMid), liveCursor(secondMid.getLast()));
+    seenMid.addAll(seqsOf(secondMid));
+    assertEquals(LongStream.rangeClosed(start + 1L, afterMid).boxed().toList(), seenMid);
+    assertEquals(beforeMid, firstMid.getLast().event().seq());
+    smallHub.unregister(midReplay);
+
+    // Case C: refused cursor with burst > queueMax before first next() emits reset at new position.
+    var refused =
+        smallHub.open(smallLog, bob, CREDENTIAL, Optional.of("not-a-cursor")).connection();
+    for (var i = 0; i < 8; i++) {
+      smallMessages.postMessage(
+          ada, thread.id(), "c-" + i, "m" + i, ThreadMessages.ReplyWhen.NOW, List.of());
+    }
+    var afterRefused = smallLog.position();
+    var resetBatch = next(refused).orElseThrow();
+    assertEquals(List.of("reset " + afterRefused), heardIn(resetBatch));
+    smallMessages.postMessage(
+        ada, thread.id(), "c-live", "live", ThreadMessages.ReplyWhen.NOW, List.of());
+    assertEquals(List.of(afterRefused + 1L), seqsOf(next(refused).orElseThrow()));
+    smallHub.unregister(refused);
+
+    // Case D: personEnded during catch-up closes the connection immediately (both start == liveAt
+    // via endReplayIfCaughtUp() -> ENDED and start < liveAt before replay pages).
+    var endedAtLive = smallHub.open(smallLog, bob, CREDENTIAL, Optional.empty()).connection();
+    var endedMidReplay =
+        smallHub.open(smallLog, bob, CREDENTIAL, Optional.of(Long.toString(start))).connection();
+    for (var i = 0; i < 8; i++) {
+      smallMessages.postMessage(
+          ada, thread.id(), "d-" + i, "m" + i, ThreadMessages.ReplyWhen.NOW, List.of());
+    }
+    smallHub.personEnded(bob);
+    assertEquals(StreamConnection.ReplayStep.ENDED, endedAtLive.endReplayIfCaughtUp());
+    assertEquals(Optional.empty(), next(endedAtLive));
+    assertEquals(Optional.empty(), next(endedMidReplay));
+    smallHub.unregister(endedAtLive);
+    smallHub.unregister(endedMidReplay);
+
+    // Case E: trim passing start during catch-up short-circuits directly to reset without paging.
+    var trimStart = smallLog.position();
+    var trimmed = smallHub.open(smallLog, bob, CREDENTIAL, Optional.empty()).connection();
+    for (var i = 0; i < 8; i++) {
+      smallMessages.postMessage(
+          ada, thread.id(), "e-" + i, "m" + i, ThreadMessages.ReplyWhen.NOW, List.of());
+    }
+    var afterTrimBurst = smallLog.position();
+    assertTrue(smallLog.trim(Instant.parse("2100-01-01T00:00:00Z")) > 0);
+    assertTrue(smallLog.floor() > trimStart);
+    assertEquals(List.of("reset " + afterTrimBurst), heardIn(next(trimmed).orElseThrow()));
+    smallHub.unregister(trimmed);
+
+    // Case F: exceeding MAX_CATCH_UPS rounds overflows cleanly and detaches from the hub.
+    var beforeStalled = smallLog.position();
+    smallMessages.postMessage(
+        ada, thread.id(), "stalled-seed", "seed", ThreadMessages.ReplyWhen.NOW, List.of());
+    var stalled =
+        smallHub
+            .open(smallLog, bob, CREDENTIAL, Optional.of(Long.toString(beforeStalled)))
+            .connection();
+    for (var round = 0; round < StreamConnection.MAX_CATCH_UPS; round++) {
+      for (var i = 0; i < 4; i++) {
+        smallMessages.postMessage(
+            ada, thread.id(), "s-" + round + "-" + i, "m", ThreadMessages.ReplyWhen.NOW, List.of());
+      }
+      assertTrue(stalled.pending(), "catch-up round " + (round + 1) + " stays open");
+      var page = next(stalled).orElseThrow();
+      assertTrue(liveCursor(page.getLast()).isEmpty(), "still replaying after round " + round);
+    }
+    for (var i = 0; i < 4; i++) {
+      smallMessages.postMessage(
+          ada, thread.id(), "s-overflow-" + i, "m", ThreadMessages.ReplyWhen.NOW, List.of());
+    }
+    assertFalse(stalled.pending(), "exceeding MAX_CATCH_UPS overflows the slow consumer");
+    assertEquals(0, smallHub.personIndexSize(), "overflowed consumer detached from hub");
+    assertEquals(0, smallHub.channelIndexSize(), "overflowed consumer detached from channels");
+    assertEquals(Optional.empty(), next(stalled));
+    smallHub.unregister(stalled);
+  }
+
   private static List<StreamLog.EventType> drainTypes(StreamConnection conn) {
     var types = new ArrayList<StreamLog.EventType>();
     while (conn.pending()) {

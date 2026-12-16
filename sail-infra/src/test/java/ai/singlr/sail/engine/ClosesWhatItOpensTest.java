@@ -170,6 +170,21 @@ class ClosesWhatItOpensTest {
     }
   }
 
+  /**
+   * HotSpot and glibc read {@code /sys/devices/system/cpu/possible} (and {@code online}) from JVM
+   * threads when checking processor counts; a read open across the check stands for that.
+   */
+  @Test
+  void aClassPassesWhileTheJvmReadsItsCpuTopology() throws Exception {
+    var possible = Path.of("/sys/devices/system/cpu/possible");
+    assumeTrue(Files.isReadable(possible), "a Linux host whose sysfs names its possible CPUs");
+    var before = OpenDescriptors.list();
+
+    try (var read = Files.newByteChannel(possible)) {
+      assertDoesNotThrow(() -> ClosesWhatItOpens.assertClosed("Quiet", before));
+    }
+  }
+
   /** What a refusal of class {@code Leaky} names as left open, without the descriptors' numbers. */
   private static List<String> named(AssertionError refusal) {
     var prefix = "Leaky left these open: ";

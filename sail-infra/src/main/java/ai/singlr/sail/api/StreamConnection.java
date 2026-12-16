@@ -90,6 +90,18 @@ public final class StreamConnection {
     }
   }
 
+  /**
+   * Maximum replay catch-up extensions allowed before a consumer that still cannot keep up with
+   * live bursts during replay overflows and detaches like a slow live consumer.
+   */
+  static final int MAX_CATCH_UPS = 4;
+
+  enum ReplayStep {
+    ENDED,
+    CATCH_UP,
+    FINISHED
+  }
+
   private record QueuedWords(String channelId, String threadId, Delivery frame) {}
 
   private final StreamReplay replay;
@@ -101,6 +113,9 @@ public final class StreamConnection {
   private final Condition available = lock.newCondition();
   private final ArrayDeque<Delivery> changes = new ArrayDeque<>();
   private final ArrayDeque<QueuedWords> words = new ArrayDeque<>();
+  private boolean replayEnded;
+  private boolean catchingUp;
+  private int catchUps;
   private boolean heartbeatPending;
   private boolean overflowed;
   private boolean closed;
@@ -136,24 +151,21 @@ public final class StreamConnection {
       if (overflowed || closed) {
         return false;
       }
-      return !replay.ended() || !changes.isEmpty() || !words.isEmpty() || heartbeatPending;
+      return !replayEnded || !changes.isEmpty() || !words.isEmpty() || heartbeatPending;
     } finally {
       lock.unlock();
     }
   }
 
   /**
-   * Returns the next batch of deliveries to write and flush: one batch of the replay ({@link
-   * StreamReplay#next}) until it has ended in its {@code live} or {@code reset} frame, then live
-   * deliveries queued after the opening snapshot. Returns empty when the connection overflowed, the
-   * hub closed, or the thread was interrupted.
+   * Returns the next batch of deliveries to write and flush: one batch of the replay until it has
+   * ended in its {@code live} or {@code reset} frame, then live deliveries queued after the opening
+   * snapshot. Returns empty when the connection overflowed after going live, the hub closed, or the
+   * thread was interrupted.
    */
   public Optional<List<Delivery>> next() {
-    if (isEnded()) {
-      return Optional.empty();
-    }
     if (!replay.ended()) {
-      return Optional.of(replay.next());
+      return nextReplay();
     }
     lock.lock();
     try {
@@ -184,13 +196,80 @@ public final class StreamConnection {
     }
   }
 
+  private Optional<List<Delivery>> nextReplay() {
+    while (true) {
+      List<Delivery> page;
+      if (replay.atLive()) {
+        page = new ArrayList<>();
+      } else {
+        if (isEnded()) {
+          return Optional.empty();
+        }
+        page = replay.nextPage();
+        if (!replay.atLive()) {
+          return isEnded() ? Optional.empty() : Optional.of(page);
+        }
+      }
+      switch (endReplayIfCaughtUp()) {
+        case ENDED -> {
+          return Optional.empty();
+        }
+        case FINISHED -> {
+          return Optional.of(replay.finish(page));
+        }
+        case CATCH_UP -> {
+          replay.catchUp(this::clearCatchingUp);
+          if (!page.isEmpty()) {
+            return isEnded() ? Optional.empty() : Optional.of(page);
+          }
+        }
+      }
+    }
+  }
+
+  ReplayStep endReplayIfCaughtUp() {
+    lock.lock();
+    try {
+      if (overflowed || closed) {
+        return ReplayStep.ENDED;
+      }
+      if (catchingUp) {
+        return ReplayStep.CATCH_UP;
+      }
+      replayEnded = true;
+      return ReplayStep.FINISHED;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private void clearCatchingUp() {
+    lock.lock();
+    try {
+      catchingUp = false;
+    } finally {
+      lock.unlock();
+    }
+  }
+
   boolean offer(Delivery delivery) {
     lock.lock();
     try {
       if (overflowed || closed) {
         return false;
       }
+      if (catchingUp) {
+        return true;
+      }
       if (changes.size() >= queueMax) {
+        if (!replayEnded && catchUps < MAX_CATCH_UPS) {
+          catchUps++;
+          catchingUp = true;
+          changes.clear();
+          words.clear();
+          heartbeatPending = false;
+          return true;
+        }
         overflowed = true;
         changes.clear();
         words.clear();
@@ -209,7 +288,7 @@ public final class StreamConnection {
   void offerWords(String channelId, String threadId, Delivery frame) {
     lock.lock();
     try {
-      if (overflowed || closed || words.size() >= wordsMax) {
+      if (overflowed || closed || catchingUp || words.size() >= wordsMax) {
         return;
       }
       words.addLast(new QueuedWords(channelId, threadId, frame));
@@ -222,7 +301,7 @@ public final class StreamConnection {
   void heartbeat() {
     lock.lock();
     try {
-      if (!overflowed && !closed && changes.size() < queueMax) {
+      if (!overflowed && !closed && !catchingUp && changes.size() < queueMax) {
         heartbeatPending = true;
         available.signalAll();
       }
@@ -267,6 +346,7 @@ public final class StreamConnection {
     lock.lock();
     try {
       closed = true;
+      catchingUp = false;
       changes.clear();
       words.clear();
       heartbeatPending = false;

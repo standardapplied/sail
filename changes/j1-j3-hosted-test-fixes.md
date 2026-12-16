@@ -1,0 +1,2 @@
+- **Stream replay catch-up under live bursts.** `StreamConnection` and `StreamReplay` now extend replay from `stream_events` when a burst larger than `queueMax` commits before a connecting or replaying client finishes replay, preventing spurious early EOF cutoffs while preserving slow-consumer overflow once live.
+- **Deterministic candidate ceiling and Linux CPU-topology FD checks.** `ChannelCandidatesTest` isolates its ceiling assertion from random fixture FDE IDs, and `ClosesWhatItOpens` recognizes transient `/sys/devices/system/cpu/` reads opened by HotSpot/glibc threads.

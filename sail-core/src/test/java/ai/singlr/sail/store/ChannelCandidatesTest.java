@@ -132,6 +132,8 @@ class ChannelCandidatesTest {
   @Test
   void atMostTheCeilingAreListedTheFirstByIdInTheSameStatementsHoweverManyPeople() {
     var channel = channels.createChannel(ada, "c1", "app").value();
+    channels.addMember(ada, channel.id(), bob);
+    channels.addMember(ada, channel.id(), admin);
     var few = db.statements();
     candidates.of(ada, channel.id(), ProjectScope.all());
     var statements = db.statements() - few;

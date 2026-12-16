@@ -1001,6 +1001,10 @@ class StreamHandlerTest {
         assertEquals("event: hello", line);
         assertTrue(slowIn.readLine().startsWith("data: "));
         assertEquals("", slowIn.readLine());
+        while ((line = slowIn.readLine()) != null && !line.equals("event: live")) {}
+        assertEquals("event: live", line);
+        assertTrue(slowIn.readLine().startsWith("data: "));
+        assertEquals("", slowIn.readLine());
 
         fast.live(WAIT);
 
@@ -1052,7 +1056,16 @@ class StreamHandlerTest {
   @Test
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
   void concurrentHttpClientsConnectingDuringBurstReceiveGaplessOrderedSeqs() throws Exception {
-    try (var fixture = MessagingServerFixture.start()) {
+    var count = 2_000;
+    var hub =
+        new StreamHub(
+            new StreamHub.Limits(
+                MessagingLimits.STREAMS_PER_PERSON_MAX,
+                MessagingLimits.STREAMS_MAX,
+                count,
+                MessagingLimits.STREAM_WORDS_MAX));
+    try (var fixture =
+        MessagingServerFixture.start(new RateLimitGate(), hub, InstantSource.system())) {
       var ada = fixture.addPerson("ada", "Ada", "member");
       var bob = fixture.addPerson("bob", "Bob", "member");
       var ch = fixture.stores().channels().createChannel(ada.id(), "c1", "app").value();
@@ -1072,7 +1085,6 @@ class StreamHandlerTest {
               .value();
 
       var startCursor = fixture.stores().streamLog().position();
-      var count = 2_000;
       var expectedLast = startCursor + count;
       var ready = new CountDownLatch(1);
       var go = new CountDownLatch(1);
@@ -1126,6 +1138,123 @@ class StreamHandlerTest {
         var expected = LongStream.rangeClosed(startCursor + 1L, expectedLast).boxed().toList();
         for (var reader : readers) {
           assertEquals(expected, reader.get(30, TimeUnit.SECONDS));
+        }
+      }
+    }
+  }
+
+  /**
+   * A client whose open registers just before a burst larger than {@code queueMax} commits (before
+   * {@code hello} and the first replay step run) catches up from the log instead of ending with an
+   * early EOF at zero changes.
+   */
+  @Test
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void clientConnectingDuringBurstLargerThanQueueMaxCatchesUpOverHttpWithoutEarlyEof()
+      throws Exception {
+    var hub =
+        new StreamHub(
+            new StreamHub.Limits(
+                MessagingLimits.STREAMS_PER_PERSON_MAX,
+                MessagingLimits.STREAMS_MAX,
+                4,
+                MessagingLimits.STREAM_WORDS_MAX));
+    try (var fixture =
+        MessagingServerFixture.start(new RateLimitGate(), hub, InstantSource.system())) {
+      var ada = fixture.addPerson("ada", "Ada", "member");
+      var bob = fixture.addPerson("bob", "Bob", "member");
+      var ch = fixture.stores().channels().createChannel(ada.id(), "c1", "app").value();
+      fixture.stores().channels().addMember(ada.id(), ch.id(), bob.id());
+      var thread =
+          fixture
+              .stores()
+              .threads()
+              .createThread(
+                  ada.id(),
+                  ch.id(),
+                  "t1",
+                  "Burst",
+                  "init",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of())
+              .value();
+      var startCursor = fixture.stores().streamLog().position();
+      var burst = 20;
+
+      var real = TestAuth.sessions(fixture.db());
+      var asked = new AtomicInteger();
+      ApiAuth burstBetweenOpenAndHello =
+          exchange -> {
+            if (asked.incrementAndGet() == 2) {
+              for (var i = 0; i < burst; i++) {
+                fixture
+                    .stores()
+                    .messages()
+                    .postMessage(
+                        ada.id(),
+                        thread.id(),
+                        "burst-" + i,
+                        "msg " + i,
+                        ThreadMessages.ReplyWhen.NOW,
+                        List.of());
+              }
+            }
+            real.require(exchange);
+          };
+
+      var handler =
+          new StreamHandler(fixture.stores(), burstBetweenOpenAndHello, new RateLimitGate());
+      var probeServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 8);
+      probeServer.createContext("/v1/stream", handler);
+      try (var pool = Executors.newVirtualThreadPerTaskExecutor();
+          var client = HttpClient.newHttpClient()) {
+        probeServer.setExecutor(pool);
+        probeServer.start();
+        try {
+          var response =
+              client.send(
+                  HttpRequest.newBuilder(
+                          URI.create(
+                              "http://127.0.0.1:"
+                                  + probeServer.getAddress().getPort()
+                                  + "/v1/stream?after="
+                                  + startCursor))
+                      .header("Authorization", "Bearer " + bob.token())
+                      .build(),
+                  HttpResponse.BodyHandlers.ofInputStream());
+          try (var stream = MessagingServerFixture.SseStream.of(response)) {
+            assertEquals("hello", stream.nextFrame(WAIT).event());
+            var seen = new ArrayList<Long>();
+            while (seen.size() < burst) {
+              var frame = stream.nextFrame(WAIT);
+              assertFalse(frame.eof(), "stream ended early at " + seen.size());
+              assertEquals("change", frame.event());
+              seen.add(Long.parseLong(frame.id()));
+            }
+            assertEquals(
+                LongStream.rangeClosed(startCursor + 1L, startCursor + burst).boxed().toList(),
+                seen);
+            var live = stream.nextFrame(WAIT);
+            assertEquals("live", live.event());
+            assertEquals((int) (startCursor + burst), live.json().get("cursor"));
+
+            fixture
+                .stores()
+                .messages()
+                .postMessage(
+                    ada.id(),
+                    thread.id(),
+                    "after-live",
+                    "live msg",
+                    ThreadMessages.ReplyWhen.NOW,
+                    List.of());
+            var afterLive = stream.nextFrame(WAIT);
+            assertEquals("change", afterLive.event());
+            assertEquals(Long.toString(startCursor + burst + 1L), afterLive.id());
+          }
+        } finally {
+          handler.close();
+          probeServer.stop(0);
         }
       }
     }

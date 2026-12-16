@@ -61,9 +61,19 @@ public final class ClosesWhatItOpens implements BeforeAllCallback, AfterAllCallb
   private static final Predicate<String> CGROUP_READ =
       target -> target.startsWith("/sys/fs/cgroup/");
 
+  /**
+   * The kernel's CPU topology files under {@code /sys/devices/system/cpu/}, which HotSpot and
+   * glibc's {@code sysconf(_SC_NPROCESSORS_CONF)} / {@code sysconf(_SC_NPROCESSORS_ONLN)} open
+   * transiently from the JVM's own threads (such as compiler thread scaling and processor-count
+   * queries reading {@code possible}, {@code online}, or {@code offline}), opening and closing them
+   * inside whichever class is running then.
+   */
+  private static final Predicate<String> CPU_TOPOLOGY_READ =
+      target -> target.startsWith("/sys/devices/system/cpu/");
+
   /** What the fork itself opens, for its life or for a read of its own, whichever class runs. */
   private static final List<Predicate<String>> THE_FORKS =
-      List.of(CLASS_PATH_JAR, RANDOM_SOURCE, CGROUP_READ);
+      List.of(CLASS_PATH_JAR, RANDOM_SOURCE, CGROUP_READ, CPU_TOPOLOGY_READ);
 
   /**
    * The JDK's classes whose first use opens descriptors for the fork's life that no target tells
