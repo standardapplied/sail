@@ -219,6 +219,8 @@ private struct MenuAnchor: NSViewRepresentable {
     let items: [MenuItem]
     let head: AnyView?
     let choose: (String) -> Void
+    /// Read here, not from the context, so that its trigger going out of reach updates the anchor.
+    @Environment(\.isEnabled) private var enabled
 
     final class Coordinator {
         var menu: MenuPresenter?
@@ -237,12 +239,15 @@ private struct MenuAnchor: NSViewRepresentable {
     }
 
     /// Asked to show before its trigger is in a window and laid (a row's ⋯ that appears with its menu asked open), it opens once it
-    /// is.
+    /// is. Its trigger put out of reach (a side panel set aside, which stays laid out of sight) closes it, as leaving its window
+    /// does, once this update is over: the close tells `isPresented`.
     func updateNSView(_ view: WindowedView, context: Context) {
         let open = context.coordinator.menu?.isOpen == true
         view.leaving = { [coordinator = context.coordinator] in coordinator.menu?.close() }
         view.inWindow = nil
-        if isPresented, !open, view.window == nil || view.bounds.isEmpty {
+        if !enabled {
+            if open { DispatchQueue.main.async { [coordinator = context.coordinator] in coordinator.menu?.close() } }
+        } else if isPresented, !open, view.window == nil || view.bounds.isEmpty {
             view.inWindow = { [weak view] in if let view { present(from: view, context.coordinator) } }
         } else if isPresented, !open {
             present(from: view, context.coordinator)
@@ -291,10 +296,12 @@ final class WindowedView: PassThroughView {
     }
 }
 
-/// What a right-click menu hangs from: a view behind its owner that no click reaches, watching for a right-click inside it.
+/// What a right-click menu hangs from: a view behind its owner that no click reaches, watching for a right-click on its owner.
 private struct ContextAnchor: NSViewRepresentable {
     let items: [MenuItem]
     let choose: (String) -> Void
+    /// Read here, not from the context, so that its owner going out of reach updates the watch.
+    @Environment(\.isEnabled) private var enabled
 
     func makeNSView(context _: Context) -> ContextWatch {
         ContextWatch()
@@ -303,6 +310,7 @@ private struct ContextAnchor: NSViewRepresentable {
     func updateNSView(_ view: ContextWatch, context _: Context) {
         view.items = items
         view.choose = choose
+        view.reached = enabled
     }
 }
 
@@ -313,10 +321,17 @@ class PassThroughView: NSView {
     }
 }
 
-/// Opens its menu at a right-click inside its frame, which goes no further.
+/// Opens its menu at a right-click on its owner, which goes no further: inside its frame, its owner in reach (not disabled) and
+/// drawn (nothing it stands in made transparent), as a side panel set aside is neither, and nothing else in front at that point,
+/// the window's own hit test landing on the SwiftUI content it stands in, not on a view over it (a terminal over a side panel laid
+/// out of sight). Its owner put out of reach closes the menu it opened.
 final class ContextWatch: PassThroughView {
     var items: [MenuItem] = []
     var choose: (String) -> Void = { _ in }
+    var reached = true {
+        didSet { if !reached { presenter?.close() } }
+    }
+
     private var watch: Any?
     private var presenter: MenuPresenter?
 
@@ -332,12 +347,18 @@ final class ContextWatch: PassThroughView {
     }
 
     private func open(at event: NSEvent) -> Bool {
-        guard !items.isEmpty, let window, event.window === window, !isHiddenOrHasHiddenAncestor, bounds.contains(convert(event.locationInWindow, from: nil)) else { return false }
+        guard !items.isEmpty, reached, let window, event.window === window, !isHiddenOrHasHiddenAncestor, drawn, bounds.contains(convert(event.locationInWindow, from: nil)),
+              let front = window.contentView?.superview?.hitTest(event.locationInWindow), isDescendant(of: front) else { return false }
         let menu = MenuPresenter(items, look: Look.of(effectiveAppearance), byKeys: false, choose: choose)
         presenter = menu
         let point = MenuPresenter.local(window.convertToScreen(NSRect(origin: event.locationInWindow, size: .zero)), in: window)
         menu.open(in: window, anchor: nil, trigger: point, .pointer)
         return true
+    }
+
+    /// Nothing it stands in is made transparent.
+    private var drawn: Bool {
+        sequence(first: self as NSView, next: \.superview).allSatisfy { $0.alphaValue > 0 }
     }
 
     isolated deinit {

@@ -799,6 +799,12 @@ final class MenuTracked: NSObject {
         self.init(matching: { $0.items.contains { $0.title == title } }, pick: { menu in menu.items.firstIndex { $0.title == title } })
     }
 
+    /// The first menu tracked that holds an item titled `title`, put away with nothing chosen: a view's own context menu, seen to
+    /// open.
+    convenience init(holding title: String) {
+        self.init(matching: { $0.items.contains { $0.title == title } }, pick: { _ in nil })
+    }
+
     private init(matching: @escaping @MainActor (NSMenu) -> Bool, pick: @escaping @MainActor (NSMenu) -> Int?) {
         matches = matching
         self.pick = pick

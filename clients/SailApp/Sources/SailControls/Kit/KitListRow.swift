@@ -18,6 +18,22 @@ extension Kit {
         case dot
     }
 
+    /// A row's disclosure (a channel's, whose threads nest under it): whether what it holds shows, what VoiceOver calls opening and
+    /// closing it, what the drive finds its chevron by, and what a click on the chevron does, which chooses nothing.
+    public struct Disclosure {
+        let open: Bool
+        let said: (open: String, close: String)
+        let identifier: String?
+        let toggle: () -> Void
+
+        public init(open: Bool, said: (open: String, close: String), identifier: String? = nil, toggle: @escaping () -> Void) {
+            self.open = open
+            self.said = said
+            self.identifier = identifier
+            self.toggle = toggle
+        }
+    }
+
     /// A row's own action at its trailing end, shown on hover or with the keys in place of its accessory: an IconButton 20 named by
     /// its tooltip; ⋯ is one whose menu is `menu`. One that applies but not now is off, its reason its tooltip.
     public struct RowAction {
@@ -68,7 +84,10 @@ extension Kit {
     /// one line 28 or two lines 52, the detail in `small` `ink-3` (`ink-2` chosen); the accessory never cut, replaced on hover by
     /// up to two actions and ⋯, 2 apart. In the main surface a row with no glyph keeps no glyph column. Its title is `ink-2` at rest and `ink` lit or by its data (600 then, never by hover or
     /// choice). Off or pending it is dimmed with no hover actions. Renaming, its title is the row's field. Its ⋯ menu is its
-    /// right-click menu too. In the main surface (`main`) it is 32 or 52 tall, its content 20 in and no tile inset.
+    /// right-click menu too. In the main surface (`main`) it is 32 or 52 tall, its content 20 in and no tile inset. A row that
+    /// discloses (`disclosure`) has the section head's chevron 4 after its title, 10 in `ink-3`, pointing trailing closed and down
+    /// open, turning over `Look.Timing.chevron`, drawn under the pointer and always where a click reaches it: a click on it opens or
+    /// closes the row and chooses nothing.
     public struct ListRow: View {
         let title: String
         let detail: String?
@@ -83,6 +102,7 @@ extension Kit {
         let block: RowBlock
         let rename: ((String?) -> Void)?
         let mark: (glyph: SailDesign.StatusGlyph, said: String)?
+        let disclosure: Disclosure?
         let context: (items: [MenuItem], choose: (String) -> Void)?
         let again: (() -> Void)?
         let press: () -> Void
@@ -92,6 +112,7 @@ extension Kit {
         @Environment(\.look) private var look
         @Environment(\.controlActiveState) private var active
         @Environment(\.kitShows) private var shows
+        @Environment(\.accessibilityReduceMotion) private var reduced
 
         /// `rename`, while the row is being renamed: told what was typed, or nil when it was reverted. `mark`: a state's glyph right
         /// after the title (a channel whose agents are paused), its word its tooltip; hover actions never take its place. `context`: its
@@ -100,7 +121,7 @@ extension Kit {
         public init(
             _ title: String, detail: String? = nil, glyph: RowGlyph = .none, accessory: RowAccessory = .none, actions: [RowAction] = [], level: Int = 0,
             selected: Bool = false, emphasised: Bool = false, off: Bool = false, main: Bool = false, block: RowBlock = .alone, rename: ((String?) -> Void)? = nil,
-            mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, context: (items: [MenuItem], choose: (String) -> Void)? = nil, again: (() -> Void)? = nil,
+            mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, disclosure: Disclosure? = nil, context: (items: [MenuItem], choose: (String) -> Void)? = nil, again: (() -> Void)? = nil,
             press: @escaping () -> Void = {}
         ) {
             self.title = title
@@ -116,6 +137,7 @@ extension Kit {
             self.block = block
             self.rename = rename
             self.mark = mark
+            self.disclosure = disclosure
             self.context = context
             self.again = again
             self.press = press
@@ -197,15 +219,34 @@ extension Kit {
         @ViewBuilder private func titleView(_ paint: RowLook) -> some View {
             if let rename {
                 Kit.RenameField(title, end: rename).padding(.leading, -FieldSize.row.inset)
-            } else if let mark {
+            } else if mark != nil || disclosure != nil {
                 HStack(spacing: ButtonSize.markGap) {
-                    CutText(title, font: .interface(TextStyle.label.weighted(paint.weight)), ink: paint.title, fills: false)
-                    Kit.StatusGlyph(mark.glyph, said: mark.said, ink: paint.detail)
+                    HStack(spacing: SectionMeasure.chevronGap) {
+                        CutText(title, font: .interface(TextStyle.label.weighted(paint.weight)), ink: paint.title, fills: false)
+                        if let disclosure { chevron(disclosure, shown: state.hovered) }
+                    }
+                    if let mark { Kit.StatusGlyph(mark.glyph, said: mark.said, ink: paint.detail) }
                     Spacer(minLength: 0)
                 }
             } else {
                 CutText(title, font: .interface(TextStyle.label.weighted(paint.weight)), ink: paint.title)
             }
+        }
+
+        /// The disclosure's chevron, `shown` under the pointer; its slot always kept and always reached by a click.
+        private func chevron(_ disclosure: Disclosure, shown: Bool) -> some View {
+            Kit.Icon(.symbol(.chevronTrailing), side: SectionMeasure.chevron)
+                .rotationEffect(.degrees(disclosure.open ? 90 : 0))
+                .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.chevron), value: disclosure.open)
+                .foregroundStyle(shown ? Color(look.textTertiary) : .clear)
+                .frame(width: SectionMeasure.chevron, height: ListRowMeasure.glyph)
+                .contentShape(Rectangle())
+                .onTapGesture { if !off { disclosure.toggle() } }
+                .accessibilityElement()
+                .accessibilityLabel(disclosure.open ? disclosure.said.close : disclosure.said.open)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { if !off { disclosure.toggle() } }
+                .accessibilityIdentifier(disclosure.identifier ?? "")
         }
 
         @ViewBuilder private func trailing(_ paint: RowLook) -> some View {

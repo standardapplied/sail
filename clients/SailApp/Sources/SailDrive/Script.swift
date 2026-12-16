@@ -70,6 +70,15 @@ struct Step: Decodable {
     /// The control of the rail, the band or a side panel whose accessibility identifier this is (`ShellIDs`: "rail.inbox",
     /// "band.back", "panel.channel.c1") pressed as VoiceOver presses it, once the window holds it within `seconds` (5 by default).
     var axPress: String?
+    /// The control whose accessibility identifier this is clicked as a person clicks it, at the middle of its frame, once the window
+    /// holds it within `seconds` (5 by default): the click goes where the window's hit test sends it.
+    var axClick: String?
+    /// The row whose accessibility identifier this is right-clicked as a person right-clicks it, 24 pt in from its leading edge and
+    /// half a one-line row down from its top.
+    var axRightClick: String?
+    /// Right-clicks as a person makes them in this Mac's terminal shown, 40 pt in from its leading edge at each of these distances
+    /// from its top: each opens the terminal's own menu, which is put away unchosen, and no kit menu.
+    var terminalRightClicks: [Double]?
     /// The window holds the element whose accessibility identifier is this ("tasks.card.<thread>"), within `seconds` (5 by default).
     var axFinds: String?
     /// The element whose accessibility identifier is `[0]` says `[1]` to VoiceOver (its label), within `seconds`

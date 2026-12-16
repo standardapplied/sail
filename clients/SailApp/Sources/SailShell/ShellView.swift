@@ -131,6 +131,11 @@ package enum ShellIDs {
         "panel.channel.\(id)"
     }
 
+    /// A channel row's chevron, which opens or closes its threads.
+    package static func channelDisclosure(_ id: String) -> String {
+        "panel.channel.disclosure.\(id)"
+    }
+
     /// A thread's row under its channel in Home's side panel, by its row's id.
     package static func thread(_ id: String) -> String {
         "panel.thread.\(id)"
@@ -295,10 +300,12 @@ private struct Card<Main: View>: View {
 }
 
 private extension View {
-    /// A side panel `width` wide, shown, or kept as it is but hidden, out of reach of the pointer, the keys and VoiceOver.
+    /// A side panel `width` wide, shown, or kept as it is but hidden, out of reach of the pointer, the keys and VoiceOver: no hit
+    /// lands on it, and, disabled, its rows' right-click menus watch for none and a menu open from one closes.
     func standing(_ shown: Bool, width: Double) -> some View {
         frame(width: width)
             .opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
             .disabled(!shown)
             .accessibilityHidden(!shown)
     }

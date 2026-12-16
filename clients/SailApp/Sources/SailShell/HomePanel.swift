@@ -70,7 +70,8 @@ private struct ChannelLines: View {
 
 /// A channel's row (level 0): its `#` and its name, 600 while unread, the paused glyph after it where its agents are paused; at its
 /// end Not confirmed, or the accent's dot while it is folded holding a thread that needs the person; under the pointer New thread in this
-/// channel and ⋯, its menu. Dimmed, and not to be chosen, while it is being created. VoiceOver opens and closes it.
+/// channel and ⋯, its menu, and the chevron after its name that opens or closes its threads. Dimmed, and not to be chosen, while it
+/// is being created. VoiceOver opens and closes it.
 private struct ChannelRowView: View {
     let id: String
     let row: ChannelRow
@@ -80,12 +81,17 @@ private struct ChannelRowView: View {
     var body: some View {
         Kit.ListRow(
             row.name, glyph: .icon(.symbol(.hash)), accessory: accessory, actions: row.pending ? [] : actions, selected: panel.keyed == id, emphasised: row.unread, off: row.pending,
-            rename: panel.renaming == id ? { panel.endRename(id, $0) } : nil, mark: row.status.map { ($0.glyph, $0.said) }, press: { panel.choose(id) }
+            rename: panel.renaming == id ? { panel.endRename(id, $0) } : nil, mark: row.status.map { ($0.glyph, $0.said) }, disclosure: disclosure, press: { panel.choose(id) }
         )
             .accessibilityLabel(row.said)
             .accessibilityValue(row.pending ? "" : open ? PanelWords.expanded : PanelWords.collapsed)
             .accessibilityAction(named: open ? PanelWords.collapse : PanelWords.expand) { panel.setOpen(id, !open) }
             .accessibilityIdentifier(ShellIDs.channel(id))
+    }
+
+    /// Its chevron, which opens or closes its threads without choosing it; none while it is being created.
+    private var disclosure: Kit.Disclosure? {
+        row.pending ? nil : Kit.Disclosure(open: open, said: (PanelWords.expand, PanelWords.collapse), identifier: ShellIDs.channelDisclosure(id)) { panel.setOpen(id, !open) }
     }
 
     private var accessory: Kit.RowAccessory {

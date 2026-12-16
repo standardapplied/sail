@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SailControls
+import SailDesign
 import SailShell
 import SailTerminalView
 
@@ -20,6 +21,17 @@ extension Driver {
         }
         if let id = step.axPress {
             return await press(id, within: step.seconds ?? 5)
+        }
+        if let id = step.axClick {
+            guard let point = await middle(of: id, within: step.seconds ?? 5), let content = shell.window.contentView else { return (false, "no control \(id) in the window") }
+            return (await click(content, at: point), "clicked \(id); the window shows \(placeSaid)")
+        }
+        if let id = step.axRightClick {
+            guard let point = await rowPoint(of: id, within: step.seconds ?? 5), let content = shell.window.contentView else { return (false, "no row \(id) in the window") }
+            return (rightClick(point, in: content), "right-clicked \(id)")
+        }
+        if let tops = step.terminalRightClicks {
+            return await rightClickTerminal(at: tops, within: step.seconds ?? 3)
         }
         if let wanted = step.terminalsFiles {
             let terminals = shell.terminals
@@ -180,6 +192,58 @@ extension Driver {
         guard let action = actions.first(where: { $0.name == name }) else { return (false, "\(id) offers \(actions.map(\.name)), not \(name)") }
         let performed = action.handler?() == true
         return (performed, "performed \(name) on \(id); the window shows \(placeSaid)")
+    }
+
+    /// The middle of the frame of the element whose accessibility identifier is `id`, in the window's content view, once the
+    /// window's accessibility tree holds it within `seconds`.
+    func middle(of id: String, within seconds: Double) async -> NSPoint? {
+        var found: AnyObject?
+        guard await waitUntil(seconds, {
+            found = self.element(id)
+            return found != nil
+        }), let frame = found?.accessibilityFrame?(), let content = shell.window.contentView else { return nil }
+        let local = content.convert(shell.window.convertFromScreen(frame), from: nil)
+        return NSPoint(x: local.midX, y: local.midY)
+    }
+
+    /// Where a person clicks the row whose accessibility identifier is `id`, in the window's content view: 24 pt in from its leading
+    /// edge and half a one-line row's height down from its top, as ``clickRow(_:in:)`` clicks a list's; its element's frame may
+    /// reach past the row's own.
+    func rowPoint(of id: String, within seconds: Double) async -> NSPoint? {
+        var found: AnyObject?
+        guard await waitUntil(seconds, {
+            found = self.element(id)
+            return found != nil
+        }), let frame = found?.accessibilityFrame?(), let content = shell.window.contentView else { return nil }
+        let local = content.convert(shell.window.convertFromScreen(frame), from: nil), half = ListRowMeasure.oneLine / 2
+        let x = content.userInterfaceLayoutDirection == .rightToLeft ? Double(local.maxX) - 24 : Double(local.minX) + 24
+        return NSPoint(x: x, y: content.isFlipped ? Double(local.minY) + half : Double(local.maxY) - half)
+    }
+
+    /// ``Step/terminalRightClicks``: each right-click reaches this Mac's terminal shown, whose own menu opens (put away unchosen),
+    /// and opens no kit menu (one that opened is closed and said).
+    private func rightClickTerminal(at tops: [Double], within seconds: Double) async -> (Bool, String) {
+        guard let content = shell.window.contentView,
+              let terminal = Self.views(in: content).lazy.compactMap({ $0 as? TerminalView }).first(where: { !$0.isHiddenOrHasHiddenAncestor })
+        else { return (false, "no terminal shows") }
+        var missed: [String] = []
+        for top in tops {
+            let x = terminal.userInterfaceLayoutDirection == .rightToLeft ? Double(terminal.bounds.width) - 40 : 40
+            let point = NSPoint(x: x, y: terminal.isFlipped ? top : Double(terminal.bounds.height) - top)
+            let own = MenuTracked(holding: TerminalsWords.close)
+            guard rightClick(point, in: terminal) else {
+                own.abandon()
+                return (false, "no right-click could be made in the terminal")
+            }
+            let opened = await own.chosen(within: seconds, by: self)
+            if MenuPresenter.shown?.isOpen == true {
+                missed.append("\(Int(top)) pt down opened a kit menu of \(MenuPresenter.shown?.items.compactMap(\.choice?.title) ?? [])")
+                MenuPresenter.shown?.close()
+            } else if !opened {
+                missed.append("\(Int(top)) pt down opened no menu of the terminal's")
+            }
+        }
+        return (missed.isEmpty, missed.isEmpty ? "\(tops.count) right-clicks each opened the terminal's own menu" : missed.joined(separator: "; "))
     }
 
     /// The element of the window's accessibility tree whose identifier is `id`, as VoiceOver finds it, the drive saying first that
