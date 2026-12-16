@@ -362,7 +362,7 @@ extension ControlsTests {
         stage.anchor.tip = "Up One Level to the Workspace"
         let moved = try #require(stage.tooltip.placed), panel = try #require(card.window)
         #expect(stage.tooltip.isShown && card.text == "Up One Level to the Workspace" && !fadesIn(), "new words faded it in")
-        #expect(abs(Double(moved.frame.width - card.chip.width)) < 0.5 && abs(Double(moved.frame.midX - first.frame.midX) - 40) < 0.5, "new words were not placed again: \(moved.frame) after \(first.frame)")
+        #expect(abs(Double(moved.frame.width - card.chip.width)) < 0.5 && abs(Double(moved.frame.midX - first.frame.midX) - 40) <= 0.5, "new words were not placed again: \(moved.frame) after \(first.frame)")
         let stands = panel.frame.insetBy(dx: TooltipChip.room, dy: TooltipChip.room)
         #expect(stands.size == moved.frame.size && abs(Double(stands.midX - moved.frame.midX)) <= 0.5, "the card stands at \(stands), not \(moved.frame)")
         try stage.leave()

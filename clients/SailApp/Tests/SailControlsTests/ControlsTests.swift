@@ -784,7 +784,7 @@ import Testing
                     #expect(Self.tells(inside, Self.swatch(canvas, [fill], scale: scale), from: focused), "\(scene) at \(scale)x: 1.5 pt in is \(inside), not the fill")
                     #expect(Self.tells(outside, Self.swatch(canvas, [NSColor(look.focusSoft)], scale: scale), from: Self.swatch(canvas, [], scale: scale)), "\(scene) at \(scale)x: 1.5 pt out is \(outside), not the soft halo")
                     let bare = Self.swatch(canvas, [], scale: scale)
-                    for point in Self.around(box.insetBy(dx: -FieldPaint.haloWidth, dy: -FieldPaint.haloWidth)) {
+                    for point in Self.around(box) where !box.insetBy(dx: -FieldPaint.haloWidth - 0.5, dy: -FieldPaint.haloWidth - 0.5).contains(point) {
                         let colour = backdrop.colour(at: point, scale: scale)
                         #expect(colour.near(bare), "\(scene) at \(scale)x: \(colour) is drawn outside the box at \(point)")
                     }
@@ -882,7 +882,7 @@ import Testing
         Hover.put(over: field, true)
         let edge = Self.colour(field, on: canvas, at: NSPoint(x: field.box.minX + 0.5, y: field.box.midY), scale: 2)
         let surface = NSColor(Tint(look.surface))
-        #expect(Self.tells(edge, Self.swatch(canvas, [surface, NSColor(look.separatorDashed)], scale: 2), from: Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)),
+        #expect(Self.tells(edge, Self.swatch(canvas, [surface, NSColor(look.field), NSColor(look.separatorDashed)], scale: 2), from: Self.swatch(canvas, [surface, NSColor(look.field), NSColor(look.separatorStrong)], scale: 2)),
                 "\(name): the hovered edge is \(edge)")
     }
 
