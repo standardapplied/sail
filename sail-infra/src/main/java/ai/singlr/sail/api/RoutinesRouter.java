@@ -133,25 +133,27 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
   }
 
   private ApiResponse list(HttpExchange exchange, Map<String, String> params) {
-    return RoutinesViews.listResponse(routines.listForPerson(MessagingEndpoints.personId(fdes)));
+    var positioned = routines.listForPerson(MessagingEndpoints.personId(fdes));
+    return MessagingViews.at(RoutinesViews.listResponse(positioned.value()), positioned.seq());
   }
 
   private ApiResponse create(HttpExchange exchange, Map<String, String> params) throws IOException {
     var personId = MessagingEndpoints.personId(fdes);
     var spec = RoutinesViews.parseCreate(JsonBody.readMap(exchange));
-    return RoutinesViews.createdResponse(routines.create(personId, spec, isAdmin()));
+    var created = routines.create(personId, spec, isAdmin());
+    return MessagingViews.at(RoutinesViews.createdResponse(created.value()), created.seq());
   }
 
   private ApiResponse update(HttpExchange exchange, Map<String, String> params) throws IOException {
     var personId = MessagingEndpoints.personId(fdes);
     var spec = RoutinesViews.parseUpdate(JsonBody.readMap(exchange));
-    return RoutinesViews.routineResponse(
-        routines.update(personId, params.get("id"), spec, isAdmin()));
+    var updated = routines.update(personId, params.get("id"), spec, isAdmin());
+    return MessagingViews.at(RoutinesViews.routineResponse(updated.value()), updated.seq());
   }
 
   private ApiResponse delete(HttpExchange exchange, Map<String, String> params) {
-    routines.delete(MessagingEndpoints.personId(fdes), params.get("id"), isAdmin());
-    return ApiResponse.noContent();
+    var seq = routines.delete(MessagingEndpoints.personId(fdes), params.get("id"), isAdmin());
+    return MessagingViews.at(ApiResponse.noContent(), seq);
   }
 
   private ApiResponse runNow(HttpExchange exchange, Map<String, String> params) {

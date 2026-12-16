@@ -18,6 +18,7 @@ import ai.singlr.sail.store.MessagingAccess;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import java.nio.charset.StandardCharsets;
@@ -54,21 +55,44 @@ public final class SkillRegistryStore {
 
   /** Lists all company skills ordered by slug. */
   public List<Skill> list() {
+    return listPositioned().value();
+  }
+
+  /** Lists all company skills ordered by slug alongside the stream cursor of the same snapshot. */
+  public Positioned<List<Skill>> listPositioned() {
     return db.read(
-        () ->
-            db.query(
-                "SELECT " + SKILL_COLS + " FROM skills s ORDER BY s.slug ASC",
-                SkillRegistryStore::mapSkill));
+        () -> {
+          var position = StreamLog.position(db);
+          var list =
+              db.query(
+                  "SELECT " + SKILL_COLS + " FROM skills s ORDER BY s.slug ASC",
+                  SkillRegistryStore::mapSkill);
+          return new Positioned<>(list, position);
+        });
   }
 
   /** Finds a company skill by id or slug. */
   public Optional<Skill> find(String idOrSlug) {
+    return findPositioned(idOrSlug).map(Positioned::value);
+  }
+
+  /** Finds a company skill by id or slug alongside the stream cursor of the same snapshot. */
+  public Optional<Positioned<Skill>> findPositioned(String idOrSlug) {
     Strings.requireNonBlank(idOrSlug, "Skill id");
-    return db.read(() -> findInTx(idOrSlug));
+    return db.read(
+        () -> {
+          var position = StreamLog.position(db);
+          return findInTx(idOrSlug).map(skill -> new Positioned<>(skill, position));
+        });
   }
 
   /** Creates a new company skill at version 1. */
   public Skill create(String actorId, CreateSkill spec) {
+    return createPositioned(actorId, spec).value();
+  }
+
+  /** Creates a new company skill alongside the stream cursor of the same write transaction. */
+  public Positioned<Skill> createPositioned(String actorId, CreateSkill spec) {
     Strings.requireNonBlank(actorId, "Actor id");
     Objects.requireNonNull(spec, "spec");
     StageSkill.requireName(spec.slug());
@@ -103,12 +127,17 @@ public final class SkillRegistryStore {
               now);
           var created = findInTx(id).orElseThrow();
           StreamLog.foundationChanged(db, StreamLog.Audience.company(), "skill", created.id(), now);
-          return created;
+          return new Positioned<>(created, StreamLog.position(db));
         });
   }
 
   /** Updates a company skill, incrementing its version whenever {@code content_md} changes. */
   public Skill update(String actorId, String idOrSlug, UpdateSkill spec) {
+    return updatePositioned(actorId, idOrSlug, spec).value();
+  }
+
+  /** Updates a company skill alongside the stream cursor of the same write transaction. */
+  public Positioned<Skill> updatePositioned(String actorId, String idOrSlug, UpdateSkill spec) {
     Strings.requireNonBlank(actorId, "Actor id");
     Strings.requireNonBlank(idOrSlug, "Skill id");
     Objects.requireNonNull(spec, "spec");
@@ -135,7 +164,7 @@ public final class SkillRegistryStore {
               && Objects.equals(description, current.description())
               && Objects.equals(contentMd, current.contentMd())
               && autoAttach == current.autoAttach()) {
-            return current;
+            return new Positioned<>(current, StreamLog.position(db));
           }
           db.execute(
               """
@@ -154,19 +183,25 @@ public final class SkillRegistryStore {
               now);
           var updated = findInTx(current.id()).orElseThrow();
           StreamLog.foundationChanged(db, StreamLog.Audience.company(), "skill", updated.id(), now);
-          return updated;
+          return new Positioned<>(updated, StreamLog.position(db));
         });
   }
 
   /** Deletes a company skill by id or slug. */
   public void delete(String idOrSlug) {
+    deletePositioned(idOrSlug);
+  }
+
+  /** Deletes a company skill and returns the stream cursor of the same write transaction. */
+  public long deletePositioned(String idOrSlug) {
     Strings.requireNonBlank(idOrSlug, "Skill id");
-    db.transaction(
+    return db.transaction(
         () -> {
           var current = findInTx(idOrSlug).orElseThrow(MessagingNotFoundException::skill);
           db.execute("DELETE FROM skills WHERE id = ?1", current.id());
           StreamLog.foundationChanged(
               db, StreamLog.Audience.company(), "skill", current.id(), clock.instant());
+          return StreamLog.position(db);
         });
   }
 

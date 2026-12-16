@@ -169,7 +169,7 @@ public final class TaskBoard {
           var boardPage = pageOf(rows, pageLimit, PageToken.Scope.TASKS);
           var personIds = new LinkedHashSet<String>();
           for (var card : boardPage.cards()) {
-            collectPersonIds(card.thread().task(), personIds);
+            collectPersonIds(card.thread(), card.thread().task(), personIds);
           }
           var people = resolvePeople(db, personIds);
           return new Positioned<>(
@@ -177,22 +177,35 @@ public final class TaskBoard {
         });
   }
 
-  static Set<String> personIdsOf(Task task) {
+  static Set<String> personIdsOf(ThreadStore.Thread thread, Task task) {
     var ids = new LinkedHashSet<String>();
-    collectPersonIds(task, ids);
+    collectPersonIds(thread, task, ids);
     return ids;
   }
 
-  private static void collectPersonIds(Task task, Set<String> ids) {
-    if (task == null) {
-      return;
+  static Set<String> personIdsOf(Task task, String openAskTo) {
+    var ids = new LinkedHashSet<String>();
+    collectPersonIds(task, openAskTo, ids);
+    return ids;
+  }
+
+  private static void collectPersonIds(ThreadStore.Thread thread, Task task, Set<String> ids) {
+    var openAskTo = thread != null && thread.ask() != null ? thread.ask().to() : null;
+    collectPersonIds(task, openAskTo, ids);
+  }
+
+  private static void collectPersonIds(Task task, String openAskTo, Set<String> ids) {
+    if (task != null) {
+      ids.add(task.accountable());
+      if (task.claimant() != null) {
+        ids.add(task.claimant());
+      }
+      if (task.needs() != null) {
+        ids.add(task.needs());
+      }
     }
-    ids.add(task.accountable());
-    if (task.claimant() != null) {
-      ids.add(task.claimant());
-    }
-    if (task.needs() != null) {
-      ids.add(task.needs());
+    if (openAskTo != null) {
+      ids.add(openAskTo);
     }
   }
 

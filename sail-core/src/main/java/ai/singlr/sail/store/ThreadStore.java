@@ -329,6 +329,12 @@ public final class ThreadStore {
     this.access = new MessagingAccess(db);
   }
 
+  /**
+   * Single-thread read carrying resolved {@code people} names whenever the thread holds a task so
+   * standalone board-card reads can name accountable, claimant, needs, and open ask targets.
+   */
+  public record ThreadDetail(Thread thread, List<TaskBoard.PersonName> people) {}
+
   public Positioned<Thread> thread(String personId, String threadId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
@@ -336,6 +342,20 @@ public final class ThreadStore {
         () -> {
           var found = access.requireThread(personId, threadId);
           return new Positioned<>(found, streamLog.position());
+        });
+  }
+
+  public Positioned<ThreadDetail> threadDetail(String personId, String threadId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    return db.read(
+        () -> {
+          var found = access.requireThread(personId, threadId);
+          var people =
+              found.task() == null
+                  ? List.<TaskBoard.PersonName>of()
+                  : TaskBoard.resolvePeople(db, TaskBoard.personIdsOf(found, found.task()));
+          return new Positioned<>(new ThreadDetail(found, people), streamLog.position());
         });
   }
 

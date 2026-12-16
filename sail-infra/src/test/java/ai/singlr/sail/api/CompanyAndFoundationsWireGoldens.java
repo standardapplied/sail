@@ -30,6 +30,7 @@ import java.util.Map;
 final class CompanyAndFoundationsWireGoldens {
 
   private static final Instant START = Instant.parse("2026-11-11T09:00:00.656Z");
+  private static final Duration WAIT = Duration.ofSeconds(10);
   private static final String CAROL_ID = "fde_00000000000000000000000000000003";
   private static final String DISABLED_ID = "fde_00000000000000000000000000000004";
 
@@ -155,12 +156,13 @@ final class CompanyAndFoundationsWireGoldens {
       fixture.send("PUT", "/v1/threads/" + t3 + "/task", carol.token(), Map.of());
 
       var startMillis = DateTimeUtils.toMillis(START);
-      // Pin canonical order of the two channels and three threads so the TASKS cursor is stable.
+      // Pin canonical order so thread ids increase monotonically (t1 < t2 < t3), matching real
+      // UUIDv7 order so same-millisecond board pages sort strictly by thread_id DESC (WIRE.md 4g).
       recorder.canonicalId(opsChannel);
-      recorder.canonicalId(t3);
+      recorder.canonicalId(t1);
       recorder.canonicalId(appChannel);
       var canonicalT2 = recorder.canonicalId(t2);
-      recorder.canonicalId(t1);
+      recorder.canonicalId(t3);
       recorder.pinId(
           PageToken.encodePosition(
               PageToken.Scope.TASKS, new PageToken.Position(3L, startMillis, t2)),
@@ -404,6 +406,28 @@ final class CompanyAndFoundationsWireGoldens {
       recorder.pinId(macId, "run_00000000000070008000000000000002");
 
       recorder.record(fixture::send, "runners", "GET", "/v1/runners", ada.token(), null);
+
+      var skillId = YamlUtil.parseMap(createdSkill.body()).get("id").toString();
+      try (var live = fixture.openStream("/v1/stream", ada.token())) {
+        live.live(WAIT);
+
+        var updatedSkill =
+            fixture.send("PUT", "/v1/skills/" + skillId, ada.token(), Map.of("auto_attach", false));
+        assertEquals(200, updatedSkill.statusCode(), updatedSkill.body());
+        var foundationsFrame = live.nextFrame(WAIT);
+        assertEquals("foundations.changed", foundationsFrame.json().get("type"));
+        recorder.recordFrame("stream-foundations-changed", foundationsFrame);
+
+        fixture.stores().runners().markOnline(cloudId, "linux", "amd64", "{}", 1);
+        var runnerFrame = live.nextFrame(WAIT);
+        assertEquals("runner.changed", runnerFrame.json().get("type"));
+        recorder.recordFrame("stream-runner-changed", runnerFrame);
+
+        fixture.fdes().remove(CAROL_ID);
+        var personFrame = live.nextFrame(WAIT);
+        assertEquals("person.changed", personFrame.json().get("type"));
+        recorder.recordFrame("stream-person-changed", personFrame);
+      }
     }
   }
 }

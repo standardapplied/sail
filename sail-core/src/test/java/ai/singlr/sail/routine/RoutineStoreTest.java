@@ -87,7 +87,7 @@ class RoutineStoreTest {
     assertTrue(RoutineSeeder.seedForDefaultChannel(db, now.get()));
     assertFalse(RoutineSeeder.seedForDefaultChannel(db, now.get()));
 
-    var listed = routines.listForPerson(adaId);
+    var listed = routines.listForPerson(adaId).value();
     assertEquals(1, listed.size());
     var cos = listed.getFirst();
     assertEquals("chief-of-staff", cos.slug());
@@ -99,36 +99,38 @@ class RoutineStoreTest {
     assertEquals(Instant.parse("2026-06-08T08:00:00Z"), cos.nextRunAt());
 
     routines.delete(adaId, cos.id(), true);
-    assertEquals(List.of(), routines.listForPerson(adaId));
+    assertEquals(List.of(), routines.listForPerson(adaId).value());
     assertFalse(RoutineSeeder.seedForDefaultChannel(db, now.get()));
     assertFalse(RoutineSeeder.seedIfAbsent(db, channelId, adaId, "claude-code", now.get()));
-    assertEquals(List.of(), routines.listForPerson(adaId));
+    assertEquals(List.of(), routines.listForPerson(adaId).value());
   }
 
   @Test
   void crudDueClaimingConcurrencyOneAndWebhookSecretVerification() {
     var created =
-        routines.create(
-            adaId,
-            new CreateSpec(
-                "daily-triage",
-                "Daily Triage",
-                "Check issues",
-                true,
-                TriggerKind.SCHEDULE,
-                "0 8 * * 1-5",
-                "UTC",
-                channelId,
+        routines
+            .create(
                 adaId,
-                "claude-code",
-                "Summarize open issues.",
-                ThreadMode.REUSE_THREAD,
-                250L,
-                ApprovalPolicy.ASK_BLUEPRINT),
-            true);
+                new CreateSpec(
+                    "daily-triage",
+                    "Daily Triage",
+                    "Check issues",
+                    true,
+                    TriggerKind.SCHEDULE,
+                    "0 8 * * 1-5",
+                    "UTC",
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Summarize open issues.",
+                    ThreadMode.REUSE_THREAD,
+                    250L,
+                    ApprovalPolicy.ASK_BLUEPRINT),
+                true)
+            .value();
     assertNull(created.webhookSecret());
     assertEquals(Instant.parse("2026-06-08T08:00:00Z"), created.routine().nextRunAt());
-    assertEquals(List.of(), routines.listForPerson(bobId));
+    assertEquals(List.of(), routines.listForPerson(bobId).value());
     assertThrows(
         MessagingConflictException.class,
         () ->
@@ -193,47 +195,51 @@ class RoutineStoreTest {
         "switching non-webhook routine to webhook is refused");
 
     var updated =
-        routines.update(
-            adaId,
-            created.routine().id(),
-            new UpdateSpec(
-                "Updated Triage",
-                null,
-                false,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                100L,
-                ApprovalPolicy.AUTO),
-            true);
+        routines
+            .update(
+                adaId,
+                created.routine().id(),
+                new UpdateSpec(
+                    "Updated Triage",
+                    null,
+                    false,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    100L,
+                    ApprovalPolicy.AUTO),
+                true)
+            .value();
     assertEquals("Updated Triage", updated.name());
     assertFalse(updated.enabled());
     assertNull(updated.nextRunAt());
 
     var webhook =
-        routines.create(
-            adaId,
-            new CreateSpec(
-                "deploy-hook",
-                "Deploy Hook",
-                null,
-                true,
-                TriggerKind.WEBHOOK,
-                null,
-                "UTC",
-                channelId,
+        routines
+            .create(
                 adaId,
-                "claude-code",
-                "Check deploy",
-                ThreadMode.NEW_THREAD,
-                100L,
-                ApprovalPolicy.ASK_OUTBOUND),
-            true);
+                new CreateSpec(
+                    "deploy-hook",
+                    "Deploy Hook",
+                    null,
+                    true,
+                    TriggerKind.WEBHOOK,
+                    null,
+                    "UTC",
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Check deploy",
+                    ThreadMode.NEW_THREAD,
+                    100L,
+                    ApprovalPolicy.ASK_OUTBOUND),
+                true)
+            .value();
     assertNotNull(webhook.webhookSecret());
     assertTrue(webhook.routine().hasWebhookSecret());
     assertTrue(routines.hasWebhookRoutine(webhook.routine().id()));
@@ -289,6 +295,7 @@ class RoutineStoreTest {
                     100L,
                     ApprovalPolicy.AUTO),
                 true)
+            .value()
             .routine();
 
     assertThrows(
@@ -356,6 +363,7 @@ class RoutineStoreTest {
                     100L,
                     ApprovalPolicy.AUTO),
                 false)
+            .value()
             .routine();
     db.execute("DELETE FROM fdes WHERE id = ?1", bobId);
     var afterDelete = routines.findForPerson(adaId, bobRoutine.id()).orElseThrow();
@@ -394,6 +402,7 @@ class RoutineStoreTest {
                     50L,
                     ApprovalPolicy.ASK_OUTBOUND),
                 true)
+            .value()
             .routine();
 
     var firstClaim =
@@ -455,6 +464,7 @@ class RoutineStoreTest {
                     100L,
                     ApprovalPolicy.AUTO),
                 false)
+            .value()
             .routine();
     channels.removeMember(adaId, channelId, bobId);
     var leftClaim =

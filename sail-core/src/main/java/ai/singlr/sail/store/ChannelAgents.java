@@ -9,10 +9,13 @@ import ai.singlr.sail.config.ProjectDefinitionJson;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.Harnesses;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
@@ -165,7 +168,34 @@ final class ChannelAgents {
         .toList();
   }
 
-  private static List<String> safeOffered(String document) {
+  /**
+   * Emits one {@code foundations.changed} ({@code kind: "agent", id: harness}) event for each
+   * harness added to or removed from the offered set, in sorted harness order.
+   */
+  static void announceOfferChanged(
+      Sqlite db, StreamLog.Audience audience, List<String> before, List<String> after, Instant at) {
+    var beforeSet = Set.copyOf(before);
+    var afterSet = Set.copyOf(after);
+    if (beforeSet.equals(afterSet)) {
+      return;
+    }
+    var changed = new TreeSet<String>();
+    for (var harness : beforeSet) {
+      if (!afterSet.contains(harness)) {
+        changed.add(harness);
+      }
+    }
+    for (var harness : afterSet) {
+      if (!beforeSet.contains(harness)) {
+        changed.add(harness);
+      }
+    }
+    for (var harness : changed) {
+      StreamLog.foundationChanged(db, audience, "agent", harness, at);
+    }
+  }
+
+  static List<String> safeOffered(String document) {
     try {
       return EnvironmentObjects.offeredBy(ProjectDefinitionJson.read(document));
     } catch (IllegalArgumentException broken) {
@@ -173,7 +203,7 @@ final class ChannelAgents {
     }
   }
 
-  private static List<String> offeredForProject(Sqlite db, String project) {
+  static List<String> offeredForProject(Sqlite db, String project) {
     if (project == null) {
       return List.of();
     }
@@ -181,10 +211,6 @@ final class ChannelAgents {
     if (row == null) {
       return List.of();
     }
-    try {
-      return EnvironmentObjects.offeredBy(row.definition());
-    } catch (IllegalArgumentException broken) {
-      return List.of();
-    }
+    return safeOffered(row.document());
   }
 }

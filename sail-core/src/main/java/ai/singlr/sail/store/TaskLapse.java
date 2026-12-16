@@ -38,17 +38,31 @@ final class TaskLapse {
              CASE WHEN t.visibility = 'restricted'
                   THEN COALESCE((SELECT group_concat(p.member_id)
                          FROM thread_participants p
-                         WHERE p.thread_id = t.id), '') END
+                         WHERE p.thread_id = t.id), '') END,
+             (SELECT json_extract(o.detail, '$.ask.to')
+              FROM thread_turns u
+              JOIN messages o
+                ON o.thread_id = u.thread_id AND o.seq > u.handed_to AND o.turn = u.turn
+               AND %s
+              WHERE u.thread_id = k.thread_id AND u.ended_at IS NULL
+              ORDER BY o.seq ASC
+              LIMIT 1)
       FROM thread_tasks k
       CROSS JOIN threads t ON t.id = k.thread_id
       WHERE k.claim_lapses_at IS NOT NULL
         AND k.needs IS NULL
         AND k.claim_lapses_at <= ?1
       ORDER BY k.claim_lapses_at ASC, k.thread_id ASC
-      LIMIT ?2""";
+      LIMIT ?2"""
+          .formatted(AskDetail.open("o"));
 
   private record DueClaim(
-      String threadId, String channelId, Task task, long lastSeq, List<String> restrictedTo) {}
+      String threadId,
+      String channelId,
+      Task task,
+      long lastSeq,
+      List<String> restrictedTo,
+      String openAskTo) {}
 
   private TaskLapse() {}
 
@@ -60,6 +74,7 @@ final class TaskLapse {
       long lastSeq,
       List<String> restrictedTo,
       Task task,
+      String openAskTo,
       Instant now) {
     db.execute(CLEAR_CLAIM_SQL, threadId, now);
     var audience = StreamLog.Audience.thread(channelId, threadId, restrictedTo);
@@ -83,7 +98,7 @@ final class TaskLapse {
             0L);
     MessageWrite.into(db, streamLog, audience, note, List.of());
     var ready = task.movedTo(Task.Stage.READY, now, null, null);
-    var people = TaskBoard.resolvePeople(db, TaskBoard.personIdsOf(ready));
+    var people = TaskBoard.resolvePeople(db, TaskBoard.personIdsOf(ready, openAskTo));
     streamLog.append(
         audience,
         StreamLog.EventType.TASK_CHANGED,
@@ -103,6 +118,7 @@ final class TaskLapse {
           claim.lastSeq(),
           claim.restrictedTo(),
           claim.task(),
+          claim.openAskTo(),
           now);
     }
     return due.size();
@@ -121,6 +137,6 @@ final class TaskLapse {
             MessagingAccess.parseParticipants(row.text(8)),
             limit);
     var restrictedTo = row.isNull(10) ? null : MessagingAccess.parseParticipants(row.text(10));
-    return new DueClaim(row.text(0), row.text(1), task, row.integer(9), restrictedTo);
+    return new DueClaim(row.text(0), row.text(1), task, row.integer(9), restrictedTo, row.text(11));
   }
 }

@@ -146,8 +146,11 @@ final class MessagingEndpoints {
   }
 
   ApiResponse thread(String personId, HttpExchange exchange, Map<String, String> params) {
-    var positioned = threads.thread(personId, params.get("thread"));
-    return MessagingViews.thread(positioned, turns.turnOf(positioned.value()));
+    var positioned = threads.threadDetail(personId, params.get("thread"));
+    return MessagingViews.threadDetail(
+        MessagingObjects.threadDetailObject(positioned.value()),
+        turns.turnOf(positioned.value().thread()),
+        positioned.seq());
   }
 
   ApiResponse threads(String personId, HttpExchange exchange, Map<String, String> params) {

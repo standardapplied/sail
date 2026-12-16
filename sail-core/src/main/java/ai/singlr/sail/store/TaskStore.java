@@ -406,6 +406,7 @@ public final class TaskStore {
               thread.last().seq(),
               restrictedTo(thread),
               task,
+              thread.ask() == null ? null : thread.ask().to(),
               now);
       return new Active(ready, null, true);
     }
@@ -413,7 +414,7 @@ public final class TaskStore {
   }
 
   private void appendChanged(ThreadStore.Thread thread, Task task, Instant now) {
-    var people = TaskBoard.resolvePeople(db, TaskBoard.personIdsOf(task));
+    var people = TaskBoard.resolvePeople(db, TaskBoard.personIdsOf(thread, task));
     streamLog.append(
         audienceOf(thread),
         StreamLog.EventType.TASK_CHANGED,

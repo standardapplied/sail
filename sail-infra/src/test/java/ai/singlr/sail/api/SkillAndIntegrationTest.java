@@ -257,10 +257,12 @@ class SkillAndIntegrationTest {
 
     var fetched = send("GET", "/v1/skills/" + id, memberToken, null);
     assertEquals(200, fetched.statusCode());
+    assertTrue(fetched.headers().firstValue(MessagingViews.SEQ_HEADER).isPresent());
     assertEquals("code-review", YamlUtil.parseMap(fetched.body()).get("slug"));
 
     var listed = send("GET", "/v1/skills", memberToken, null);
     assertEquals(200, listed.statusCode());
+    assertTrue(listed.headers().firstValue(MessagingViews.SEQ_HEADER).isPresent());
     assertEquals(1, listOfMaps(YamlUtil.parseMap(listed.body()).get("skills")).size());
 
     assertEquals(
@@ -402,6 +404,7 @@ class SkillAndIntegrationTest {
 
     var created = send("POST", "/v1/integrations", adminToken, payload);
     assertEquals(201, created.statusCode());
+    assertTrue(created.headers().firstValue(MessagingViews.SEQ_HEADER).isPresent());
     assertFalse(created.body().contains("ghp_top_secret_123"));
     var body = YamlUtil.parseMap(created.body());
     var id = body.get("id").toString();
@@ -409,6 +412,7 @@ class SkillAndIntegrationTest {
 
     var listed = send("GET", "/v1/integrations", memberToken, null);
     assertEquals(200, listed.statusCode());
+    assertTrue(listed.headers().firstValue(MessagingViews.SEQ_HEADER).isPresent());
     assertFalse(listed.body().contains("ghp_top_secret_123"), "GET must never leak secrets");
     var first = listOfMaps(YamlUtil.parseMap(listed.body()).get("integrations")).getFirst();
     assertEquals(List.of("Authorization"), first.get("secret_keys"));

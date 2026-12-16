@@ -163,6 +163,7 @@ class TurnPolicyApiTest {
                     budgetCents,
                     approval),
                 true)
+            .value()
             .routine();
     var claimed =
         routines

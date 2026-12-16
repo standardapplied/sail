@@ -148,67 +148,75 @@ public final class CapabilitiesRouter implements HttpHandler, RouteTable {
 
   private ApiResponse listSkills(HttpExchange exchange, Map<String, String> params) {
     MessagingEndpoints.personId(fdes);
-    return CapabilitiesViews.skillsResponse(skills.list());
+    var positioned = skills.listPositioned();
+    return MessagingViews.at(
+        CapabilitiesViews.skillsResponse(positioned.value()), positioned.seq());
   }
 
   private ApiResponse getSkill(HttpExchange exchange, Map<String, String> params) {
     MessagingEndpoints.personId(fdes);
-    var found = skills.find(params.get("id")).orElseThrow(MessagingNotFoundException::skill);
-    return CapabilitiesViews.skillResponse(200, found);
+    var found =
+        skills.findPositioned(params.get("id")).orElseThrow(MessagingNotFoundException::skill);
+    return MessagingViews.at(CapabilitiesViews.skillResponse(200, found.value()), found.seq());
   }
 
   private ApiResponse createSkill(HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var actorId = Actor.current().handle();
     var created =
-        skills.create(actorId, CapabilitiesViews.parseCreateSkill(JsonBody.readMap(exchange)));
-    return CapabilitiesViews.skillResponse(201, created);
+        skills.createPositioned(
+            actorId, CapabilitiesViews.parseCreateSkill(JsonBody.readMap(exchange)));
+    return MessagingViews.at(CapabilitiesViews.skillResponse(201, created.value()), created.seq());
   }
 
   private ApiResponse updateSkill(HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var actorId = Actor.current().handle();
     var updated =
-        skills.update(
+        skills.updatePositioned(
             actorId,
             params.get("id"),
             CapabilitiesViews.parseUpdateSkill(JsonBody.readMap(exchange)));
-    return CapabilitiesViews.skillResponse(200, updated);
+    return MessagingViews.at(CapabilitiesViews.skillResponse(200, updated.value()), updated.seq());
   }
 
   private ApiResponse deleteSkill(HttpExchange exchange, Map<String, String> params) {
-    skills.delete(params.get("id"));
-    return ApiResponse.noContent();
+    var seq = skills.deletePositioned(params.get("id"));
+    return MessagingViews.at(ApiResponse.noContent(), seq);
   }
 
   private ApiResponse listIntegrations(HttpExchange exchange, Map<String, String> params) {
     MessagingEndpoints.personId(fdes);
-    return CapabilitiesViews.integrationsResponse(integrations.list());
+    var positioned = integrations.listPositioned();
+    return MessagingViews.at(
+        CapabilitiesViews.integrationsResponse(positioned.value()), positioned.seq());
   }
 
   private ApiResponse createIntegration(HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var actorId = Actor.current().handle();
     var created =
-        integrations.create(
+        integrations.createPositioned(
             actorId, CapabilitiesViews.parseCreateIntegration(JsonBody.readMap(exchange)));
-    return CapabilitiesViews.integrationResponse(201, created);
+    return MessagingViews.at(
+        CapabilitiesViews.integrationResponse(201, created.value()), created.seq());
   }
 
   private ApiResponse updateIntegration(HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var actorId = Actor.current().handle();
     var updated =
-        integrations.update(
+        integrations.updatePositioned(
             actorId,
             params.get("id"),
             CapabilitiesViews.parseUpdateIntegration(JsonBody.readMap(exchange)));
-    return CapabilitiesViews.integrationResponse(200, updated);
+    return MessagingViews.at(
+        CapabilitiesViews.integrationResponse(200, updated.value()), updated.seq());
   }
 
   private ApiResponse deleteIntegration(HttpExchange exchange, Map<String, String> params) {
-    integrations.delete(params.get("id"));
-    return ApiResponse.noContent();
+    var seq = integrations.deletePositioned(params.get("id"));
+    return MessagingViews.at(ApiResponse.noContent(), seq);
   }
 
   private ApiResponse channelSkills(HttpExchange exchange, Map<String, String> params) {

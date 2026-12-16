@@ -1,0 +1,23 @@
+{
+  "data": {
+    "channel_id": "",
+    "object": {
+      "active_computers": 1,
+      "arch": "amd64",
+      "capabilities_json": "{}",
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "created_by": "fde_00000000000000000000000000000001",
+      "id": "run_00000000000070008000000000000001",
+      "kind": "cloud_incus",
+      "last_seen": "2026-11-11T09:00:00.656Z",
+      "max_computers": 16,
+      "name": "cloud-eu-1",
+      "os": "linux",
+      "status": "online"
+    },
+    "schema_version": 1,
+    "type": "runner.changed"
+  },
+  "event": "change",
+  "id": 11
+}

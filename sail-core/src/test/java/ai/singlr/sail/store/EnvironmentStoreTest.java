@@ -367,7 +367,17 @@ class EnvironmentStoreTest extends EnvironmentWorld {
     assertEquals(
         List.of("claude-code", "codex", "antigravity"), made.definition().agent().installs());
     assertEquals(true, setUp.environment().get("set_up"));
-    assertEquals(events + 1, ChannelStoreTest.eventCount(db));
+    var added = eventsSince(events);
+    assertEquals(4, added.size());
+    assertEquals("environment.changed", added.getFirst().get("type"));
+    assertEquals(
+        List.of(
+            Map.of("kind", "agent", "id", "antigravity"),
+            Map.of("kind", "agent", "id", "claude-code"),
+            Map.of("kind", "agent", "id", "codex")),
+        added.subList(1, 4).stream()
+            .map(row -> YamlUtil.parseMap((String) row.get("payload")).get("object"))
+            .toList());
     assertEquals(List.of(), facts.resized, "a channel set up resizes nothing");
   }
 
@@ -692,6 +702,126 @@ class EnvironmentStoreTest extends EnvironmentWorld {
         refused.getMessage());
     assertEquals(Optional.of(app), environments.channelOf("bare"));
     assertEquals(events, ChannelStoreTest.eventCount(db));
+  }
+
+  @Test
+  void agentOfferChangesEmitFoundationsChangedEventsScopedToChannelOrCompany() {
+    var before = ChannelStoreTest.eventCount(db);
+
+    // Updating the linked channel's project definition to remove codex and add antigravity.
+    Acting.as(
+        "ada",
+        () ->
+            projects.upsert(
+                TestDefinitions.yaml(
+                    """
+                    name: app
+                    agent:
+                      type: claude-code
+                      install: [claude-code, antigravity]
+                    """)));
+    var afterUpsert = eventsSince(before);
+    assertEquals(2, afterUpsert.size());
+    assertEquals(List.of(app, app), afterUpsert.stream().map(e -> e.get("channel_id")).toList());
+    assertEquals(
+        List.of(
+            Map.of("kind", "agent", "id", "antigravity"), Map.of("kind", "agent", "id", "codex")),
+        afterUpsert.stream()
+            .map(row -> YamlUtil.parseMap((String) row.get("payload")).get("object"))
+            .toList());
+
+    // No-op update with identical offered harnesses emits nothing.
+    var afterNoopStart = ChannelStoreTest.eventCount(db);
+    Acting.as(
+        "ada",
+        () ->
+            projects.upsert(
+                TestDefinitions.yaml(
+                    """
+                    name: app
+                    description: unchanged agents
+                    agent:
+                      type: claude-code
+                      install: [claude-code, antigravity]
+                    """)));
+    assertEquals(afterNoopStart, ChannelStoreTest.eventCount(db));
+
+    // Registering sail-default while bare channel has no custom Environment emits company-scoped.
+    Acting.system(
+        () ->
+            projects.upsert(
+                TestDefinitions.yaml(
+                    """
+                    name: sail-default
+                    agent:
+                      type: claude-code
+                      install: [claude-code]
+                    """)));
+    var beforeDefaultReg = ChannelStoreTest.eventCount(db);
+    DefaultCompanyTemplate.register(db, DefaultCompanyTemplate.PROJECT, null);
+    var regEvents = eventsSince(beforeDefaultReg);
+    assertEquals(1, regEvents.size());
+    assertEquals("", regEvents.getFirst().get("channel_id"));
+    assertEquals(
+        Map.of("kind", "agent", "id", "claude-code"),
+        YamlUtil.parseMap((String) regEvents.getFirst().get("payload")).get("object"));
+
+    // Updating sail-default's offered harnesses emits company-scoped foundations.changed.
+    var beforeDefaultUpdate = ChannelStoreTest.eventCount(db);
+    Acting.system(
+        () ->
+            projects.upsert(
+                TestDefinitions.yaml(
+                    """
+                    name: sail-default
+                    agent:
+                      type: claude-code
+                      install: [claude-code, codex]
+                    """)));
+    var defaultUpdateEvents = eventsSince(beforeDefaultUpdate);
+    assertEquals(1, defaultUpdateEvents.size());
+    assertEquals("", defaultUpdateEvents.getFirst().get("channel_id"));
+    assertEquals(
+        Map.of("kind", "agent", "id", "codex"),
+        YamlUtil.parseMap((String) defaultUpdateEvents.getFirst().get("payload")).get("object"));
+
+    // Deleting the linked project falls back to sail-default ([claude-code, codex]):
+    // antigravity removed and codex added on channel app.
+    var beforeDelete = ChannelStoreTest.eventCount(db);
+    Acting.as("ada", () -> projects.delete("app"));
+    var deleteEvents = eventsSince(beforeDelete);
+    assertEquals(2, deleteEvents.size());
+    assertEquals(List.of(app, app), deleteEvents.stream().map(e -> e.get("channel_id")).toList());
+    assertEquals(
+        List.of(
+            Map.of("kind", "agent", "id", "antigravity"), Map.of("kind", "agent", "id", "codex")),
+        deleteEvents.stream()
+            .map(row -> YamlUtil.parseMap((String) row.get("payload")).get("object"))
+            .toList());
+
+    // Once every channel has its own Environment (no unlinked channels remain), updating
+    // sail-default emits zero spurious company-wide foundations.changed events.
+    Acting.as("ada", () -> projects.upsert(TestDefinitions.named("app")));
+    Acting.as("ada", () -> projects.upsert(TestDefinitions.named("bare")));
+    environments.link(app, "app");
+    environments.link(bare, "bare");
+    var beforeNoUnlinked = ChannelStoreTest.eventCount(db);
+    Acting.system(
+        () ->
+            projects.upsert(
+                TestDefinitions.yaml(
+                    """
+                    name: sail-default
+                    agent:
+                      type: claude-code
+                      install: [claude-code, codex, antigravity]
+                    """)));
+    assertEquals(beforeNoUnlinked, ChannelStoreTest.eventCount(db));
+  }
+
+  private List<Map<String, Object>> eventsSince(long before) {
+    var all = ChannelStoreTest.readEvents(db);
+    return all.subList((int) before, all.size());
   }
 
   /** What a box knows of no project: nothing read, no size on its way. */

@@ -416,6 +416,7 @@ public final class EnvironmentStore {
       throw new IllegalArgumentException(
           "This channel's name cannot name a project: " + refused.getMessage(), refused);
     }
+    var beforeAgents = ChannelAgents.offered(db, seen.channelId());
     if (projects.findByName(name).isPresent()) {
       if (linkedElsewhere(name, seen.channelId())) {
         throw new MessagingConflictException(heldElsewhere(name));
@@ -423,7 +424,14 @@ public final class EnvironmentStore {
       db.execute(LINK_SQL, seen.channelId(), name);
       var linked = seenAfter(new Seen(seen.channelId(), name, name, null));
       var environment = render(linked, facts);
-      return new Changed(environment, true, tell(linked, environment), name, false);
+      tell(linked, environment);
+      ChannelAgents.announceOfferChanged(
+          db,
+          StreamLog.Audience.channel(seen.channelId()),
+          beforeAgents,
+          EnvironmentObjects.offeredBy(linked.definition()),
+          clock.instant());
+      return new Changed(environment, true, streamLog.position(), name, false);
     }
     var made =
         EnvironmentChanges.applied(
@@ -444,7 +452,14 @@ public final class EnvironmentStore {
     db.execute(LINK_SQL, seen.channelId(), name);
     var after = seenAfter(new Seen(seen.channelId(), name, name, null));
     var environment = render(after, facts);
-    return new Changed(environment, true, tell(after, environment), name, false);
+    tell(after, environment);
+    ChannelAgents.announceOfferChanged(
+        db,
+        StreamLog.Audience.channel(seen.channelId()),
+        beforeAgents,
+        EnvironmentObjects.offeredBy(after.definition()),
+        clock.instant());
+    return new Changed(environment, true, streamLog.position(), name, false);
   }
 
   /**

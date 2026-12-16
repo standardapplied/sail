@@ -53,6 +53,9 @@
       ],
       "schema_version": 1
     },
+    "headers": {
+      "seq": "5"
+    },
     "status": 200
   }
 }

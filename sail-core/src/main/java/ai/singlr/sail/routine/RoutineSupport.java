@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.routine;
 
+import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.StageSkill;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
@@ -15,6 +16,8 @@ import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Sqlite;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -97,6 +100,28 @@ final class RoutineSupport {
     if (!isAdmin && !actorId.equals(ownerId)) {
       throw new MessagingRefusedException("Only an admin may assign a routine to another owner.");
     }
+  }
+
+  static ThreadMode defaultThreadMode(ThreadMode mode) {
+    return mode != null ? mode : ThreadMode.NEW_THREAD;
+  }
+
+  static ApprovalPolicy defaultApproval(ApprovalPolicy policy) {
+    return policy != null ? policy : ApprovalPolicy.ASK_OUTBOUND;
+  }
+
+  static String mintWebhookSecret(TriggerKind kind) {
+    return kind == TriggerKind.WEBHOOK ? Secrets.mint("whsec") : null;
+  }
+
+  static String hashSecret(String rawSecret) {
+    return rawSecret != null ? Secrets.hash(rawSecret) : null;
+  }
+
+  static boolean secretMatches(String storedHash, String providedSecret) {
+    var actualHash = Secrets.hash(providedSecret);
+    return MessageDigest.isEqual(
+        storedHash.getBytes(StandardCharsets.UTF_8), actualHash.getBytes(StandardCharsets.UTF_8));
   }
 
   static Routine mapRoutine(Sqlite.Row row) {

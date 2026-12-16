@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/inbox/00000000-0000-7000-8000-000000000030:reopen"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "This task is no longer waiting on you."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

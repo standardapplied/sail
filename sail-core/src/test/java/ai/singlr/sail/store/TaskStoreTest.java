@@ -1527,6 +1527,170 @@ class TaskStoreTest {
     assertEquals(expected, paged, "a page at a time reads the same order");
   }
 
+  @Test
+  void subMillisecondStageEntriesOrderByThreadIdDescAndUseBoardIndex() {
+    var t1 = openThread(ada, "t-subms-1");
+    var t2 = openThread(ada, "t-subms-2");
+    var t3 = openThread(ada, "t-subms-3");
+    assertTrue(t2.compareTo(t1) > 0 && t3.compareTo(t2) > 0, "UUIDv7 ids increase monotonically");
+
+    // Assign sub-millisecond timestamps in reverse of thread_id order so a sub-millisecond sort
+    // would produce [t1, t2, t3], whereas WIRE.md 4g millisecond truncation produces [t3, t2, t1].
+    clock.set(Instant.parse("2026-11-11T09:00:00.656999999Z"));
+    var r1 = tasks.put(ada, t1, emptyChange()).value().task();
+    clock.set(Instant.parse("2026-11-11T09:00:00.656111111Z"));
+    var r2 = tasks.put(ada, t2, emptyChange()).value().task();
+    clock.set(Instant.parse("2026-11-11T09:00:00.656000001Z"));
+    var r3 = tasks.put(ada, t3, emptyChange()).value().task();
+    assertEquals(Instant.parse("2026-11-11T09:00:00.656Z"), r1.stageAt());
+    assertEquals(r1.stageAt(), r2.stageAt(), "stage_at truncates to millisecond precision");
+    assertEquals(r1.stageAt(), r3.stageAt(), "stage_at truncates to millisecond precision");
+
+    var board = new TaskBoard(db, log);
+    var expected = List.of(t3, t2, t1);
+    assertEquals(
+        expected,
+        board.page(ada, channelId, null, 50).value().cards().stream()
+            .map(c -> c.thread().id())
+            .toList());
+    assertEquals(
+        expected,
+        board.tasks(ada, null, 50, false).value().cards().stream()
+            .map(c -> c.thread().id())
+            .toList());
+
+    // Page 1 card at a time across both /board and /v1/tasks using before cursor.
+    var boardPage1 = board.page(ada, channelId, null, 1).value();
+    var boardPage2 = board.page(ada, channelId, boardPage1.nextToken().orElseThrow(), 1).value();
+    var boardPage3 = board.page(ada, channelId, boardPage2.nextToken().orElseThrow(), 1).value();
+    assertEquals(List.of(t3), boardPage1.cards().stream().map(c -> c.thread().id()).toList());
+    assertEquals(List.of(t2), boardPage2.cards().stream().map(c -> c.thread().id()).toList());
+    assertEquals(List.of(t1), boardPage3.cards().stream().map(c -> c.thread().id()).toList());
+    assertTrue(boardPage3.nextToken().isEmpty());
+
+    var tasksPage1 = board.tasks(ada, null, 1, false).value();
+    var tasksPage2 = board.tasks(ada, tasksPage1.nextToken().orElseThrow(), 1, false).value();
+    var tasksPage3 = board.tasks(ada, tasksPage2.nextToken().orElseThrow(), 1, false).value();
+    assertEquals(List.of(t3), tasksPage1.cards().stream().map(c -> c.thread().id()).toList());
+    assertEquals(List.of(t2), tasksPage2.cards().stream().map(c -> c.thread().id()).toList());
+    assertEquals(List.of(t1), tasksPage3.cards().stream().map(c -> c.thread().id()).toList());
+    assertTrue(tasksPage3.nextToken().isEmpty());
+
+    // Verify EXPLAIN QUERY PLAN uses board indexes with zero table SCAN (except bounded CO-ROUTINE
+    // s) and zero TEMP B-TREE.
+    for (var sql :
+        List.of(
+            TaskBoard.BOARD_FIRST_PAGE_SQL,
+            TaskBoard.BOARD_BEFORE_PAGE_SQL,
+            TaskBoard.ALL_TASKS_FIRST_PAGE_SQL,
+            TaskBoard.ALL_TASKS_BEFORE_PAGE_SQL)) {
+      var isAll =
+          sql.equals(TaskBoard.ALL_TASKS_FIRST_PAGE_SQL)
+              || sql.equals(TaskBoard.ALL_TASKS_BEFORE_PAGE_SQL);
+      var details =
+          db.query(
+              "EXPLAIN QUERY PLAN " + sql,
+              row -> row.text(3),
+              sql.contains("?6")
+                  ? new Object[] {
+                    isAll ? 0L : channelId, ada, 3L, DateTimeUtils.toMillis(START), t2, 2
+                  }
+                  : new Object[] {isAll ? 0L : channelId, ada, 2});
+      var plan = String.join("\n", details);
+      assertTrue(
+          plan.contains("USING INDEX idx_thread_tasks_"), "expected board index search:\n" + plan);
+      assertTrue(
+          details.stream().noneMatch(d -> d.startsWith("SCAN ") && !d.equals("SCAN s")),
+          "unexpected table SCAN:\n" + plan);
+      assertFalse(plan.contains("USE TEMP B-TREE"), "unexpected TEMP B-TREE:\n" + plan);
+    }
+  }
+
+  @Test
+  void openAskTargetIncludedInTasksPageTaskChangedLapseAndThreadDetailPeople() {
+    var tid = openThread(ada, "t-ask-people");
+    var untasked = threads.threadDetail(ada, tid).value();
+    assertEquals(List.of(), untasked.people(), "thread without task emits no people");
+
+    // Put task on board (accountable = ada) and attach an open turn with an ask targeting carol.
+    tasks.put(ada, tid, emptyChange());
+    db.execute(
+        "INSERT INTO thread_turns (thread_id, turn, agent, session, handed_from, handed_to, since)"
+            + " VALUES (?1, 1, 'claude-code', 'sess-1', 1, 1, ?2)",
+        tid,
+        START);
+    db.execute(
+        "INSERT INTO messages"
+            + " (thread_id, seq, client_id, author_id, kind, text, turn, detail, at, event)"
+            + " VALUES (?1, 2, 'ask-1', 'claude-code', 'ask', 'Proceed?', 1, ?2, ?3, 0)",
+        tid,
+        "{\"ask\":{\"to\":\""
+            + carol
+            + "\",\"state\":\"open\",\"request\":{\"type\":\"question\"}}}",
+        START);
+    db.execute("UPDATE threads SET last_seq = 2 WHERE id = ?1", tid);
+
+    var expectedAdaCarol =
+        List.of(
+                new TaskBoard.PersonName(ada, "Ada Lovelace"),
+                new TaskBoard.PersonName(carol, "Carol"))
+            .stream()
+            .sorted(Comparator.comparing(TaskBoard.PersonName::id))
+            .toList();
+
+    // GET /v1/tasks resolves carol (from thread.ask.to) alongside ada.
+    var board = new TaskBoard(db, log);
+    var page = board.tasks(ada, null, 50, false).value();
+    assertEquals(expectedAdaCarol, page.people());
+
+    // task.changed on claim resolves ada, bob (claimant), and carol (ask.to).
+    tasks.claim(bob, tid, "claim-ask-people", false, AGENT);
+    @SuppressWarnings("unchecked")
+    var claimPeople =
+        (List<Map<String, Object>>)
+            eventObject(ChannelStoreTest.readEvents(db).getLast()).get("people");
+    assertEquals(
+        List.of(ada, bob, carol).stream().sorted().toList(),
+        claimPeople.stream().map(p -> p.get("id").toString()).toList());
+
+    // task.changed on lapse also resolves carol (ask.to).
+    clock.set(START.plus(MessagingLimits.TASK_CLAIM_LAPSE).plusSeconds(1));
+    assertEquals(1, tasks.lapse());
+    @SuppressWarnings("unchecked")
+    var lapsePeople =
+        (List<Map<String, Object>>)
+            eventObject(ChannelStoreTest.readEvents(db).getLast()).get("people");
+    assertEquals(
+        List.of(ada, carol).stream().sorted().toList(),
+        lapsePeople.stream().map(p -> p.get("id").toString()).toList());
+
+    // Single-thread read resolves carol even after carol is disabled.
+    db.execute("UPDATE fdes SET status = 'disabled' WHERE id = ?1", carol);
+    var detail = threads.threadDetail(ada, tid).value();
+    assertEquals(expectedAdaCarol, detail.people());
+
+    // Non-person ask.to (e.g. an agent harness id) is cleanly ignored without error or bogus entry.
+    var nonPersonTid = openThread(ada, "t-ask-non-person");
+    tasks.put(ada, nonPersonTid, emptyChange());
+    db.execute(
+        "INSERT INTO thread_turns (thread_id, turn, agent, session, handed_from, handed_to, since)"
+            + " VALUES (?1, 1, 'claude-code', 'sess-2', 1, 1, ?2)",
+        nonPersonTid,
+        START);
+    db.execute(
+        "INSERT INTO messages"
+            + " (thread_id, seq, client_id, author_id, kind, text, turn, detail, at, event)"
+            + " VALUES (?1, 2, 'ask-2', 'claude-code', 'ask', 'Ping?', 1, ?2, ?3, 0)",
+        nonPersonTid,
+        "{\"ask\":{\"to\":\"claude-code\",\"state\":\"open\",\"request\":{\"type\":\"question\"}}}",
+        START);
+    db.execute("UPDATE threads SET last_seq = 2 WHERE id = ?1", nonPersonTid);
+    assertEquals(
+        List.of(new TaskBoard.PersonName(ada, "Ada Lovelace")),
+        threads.threadDetail(ada, nonPersonTid).value().people());
+    assertEquals(expectedAdaCarol, board.tasks(ada, null, 50, false).value().people());
+  }
+
   private static String malformed(String field) {
     return assertThrows(
             IllegalArgumentException.class,

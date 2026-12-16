@@ -2178,6 +2178,53 @@ class MessagingRouterTest {
         .toString();
   }
 
+  @Test
+  void singleThreadReadIncludesPeopleWhenThreadHasTaskAndOmitsOtherwise() throws Exception {
+    var channelId =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels",
+                        ada.token(),
+                        Map.of("client_id", "ch-th-people", "name", "th-people"))
+                    .body())
+            .get("id")
+            .toString();
+    fixture.send(
+        "POST", "/v1/channels/" + channelId + "/members", ada.token(), Map.of("id", bob.id()));
+    var threadId =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        "/v1/channels/" + channelId + "/threads",
+                        ada.token(),
+                        Map.of("client_id", "th-p-1", "title", "Standalone", "text", "Hello"))
+                    .body())
+            .get("id")
+            .toString();
+
+    var untasked =
+        YamlUtil.parseMap(fixture.send("GET", "/v1/threads/" + threadId, ada.token(), null).body());
+    assertFalse(untasked.containsKey("people"), "thread without task omits people");
+
+    fixture.send(
+        "PUT", "/v1/threads/" + threadId + "/task", ada.token(), Map.of("needs", bob.id()));
+    var tasked =
+        YamlUtil.parseMap(fixture.send("GET", "/v1/threads/" + threadId, ada.token(), null).body());
+    @SuppressWarnings("unchecked")
+    var people = (List<Map<String, Object>>) tasked.get("people");
+    var expectedPeople =
+        List.of(
+                Map.<String, Object>of("id", ada.id(), "name", "Ada Lovelace"),
+                Map.<String, Object>of("id", bob.id(), "name", "bob"))
+            .stream()
+            .sorted(java.util.Comparator.comparing(m -> m.get("id").toString()))
+            .toList();
+    assertEquals(expectedPeople, people);
+  }
+
   private void assertChannel404(String expectedBody, String channelId, String token)
       throws Exception {
     for (var call :

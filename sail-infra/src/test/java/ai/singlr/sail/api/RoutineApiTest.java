@@ -269,11 +269,13 @@ class RoutineApiTest {
                 Map.entry("approval_policy", "ask_outbound")),
             Map.of());
     assertEquals(201, created.statusCode());
+    assertTrue(created.headers().firstValue(MessagingViews.SEQ_HEADER).isPresent());
     var createdBody = YamlUtil.parseMap(created.body());
     var routineId = createdBody.get("id").toString();
     assertNull(createdBody.get("webhook_secret"));
 
     var nonMemberList = send("GET", "/v1/routines", bobToken, null, Map.of());
+    assertTrue(nonMemberList.headers().firstValue(MessagingViews.SEQ_HEADER).isPresent());
     assertEquals(List.of(), listOfMaps(YamlUtil.parseMap(nonMemberList.body()).get("routines")));
 
     var updated =
@@ -289,6 +291,7 @@ class RoutineApiTest {
                 "approval_policy", "ask_blueprint"),
             Map.of());
     assertEquals(200, updated.statusCode());
+    assertTrue(updated.headers().firstValue(MessagingViews.SEQ_HEADER).isPresent());
     assertEquals("Standup v2", YamlUtil.parseMap(updated.body()).get("name"));
 
     var ran = send("POST", "/v1/routines/" + routineId + ":run", adaToken, null, Map.of());

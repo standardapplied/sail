@@ -85,13 +85,19 @@ public final class ProjectStore {
    */
   public void upsert(ProjectDefinition definition) {
     requireWritable(definition.name());
-    var document =
-        ProjectDefinitionJson.write(
-            ProjectDefinitionJson.validated(definition).requireNoUserInAddresses());
+    var validated = ProjectDefinitionJson.validated(definition).requireNoUserInAddresses();
+    var document = ProjectDefinitionJson.write(validated);
     db.transaction(
         () -> {
           admit(definition.name(), false);
-          writeRow(definition.name(), document, author(), null, null, DateTimeUtils.now());
+          var beforeAgents =
+              findByName(definition.name())
+                  .map(row -> ChannelAgents.safeOffered(row.document()))
+                  .orElse(List.of());
+          var now = DateTimeUtils.now();
+          writeRow(definition.name(), document, author(), null, null, now);
+          announceAgentOfferChanged(
+              definition.name(), beforeAgents, EnvironmentObjects.offeredBy(validated), now);
         });
   }
 
@@ -166,8 +172,13 @@ public final class ProjectStore {
           if (next.equals(definition)) {
             return held;
           }
-          writeRow(
-              name, ProjectDefinitionJson.write(next), author(), null, null, DateTimeUtils.now());
+          var now = DateTimeUtils.now();
+          writeRow(name, ProjectDefinitionJson.write(next), author(), null, null, now);
+          announceAgentOfferChanged(
+              name,
+              EnvironmentObjects.offeredBy(definition),
+              EnvironmentObjects.offeredBy(next),
+              now);
           return findByName(name).orElseThrow();
         });
   }
@@ -201,10 +212,12 @@ public final class ProjectStore {
   public void rename(String old, String renamed, ProjectDefinition newDefinition) {
     requireWritable(old);
     requireWritable(renamed);
-    var canonical = ProjectDefinitionJson.write(ProjectDefinitionJson.validated(newDefinition));
+    var validated = ProjectDefinitionJson.validated(newDefinition);
+    var canonical = ProjectDefinitionJson.write(validated);
     db.transaction(
         () -> {
-          if (findByName(old).isEmpty()) {
+          var existing = findByName(old);
+          if (existing.isEmpty()) {
             return;
           }
           admit(old, true);
@@ -212,12 +225,16 @@ public final class ProjectStore {
           if (findByName(renamed).isPresent()) {
             throw new NameTaken(renamed);
           }
+          var beforeAgents = ChannelAgents.safeOffered(existing.get().document());
+          var now = DateTimeUtils.now();
           db.execute(
               "UPDATE channel_environments SET project = ?2 WHERE project = ?1", old, renamed);
           db.execute("UPDATE thread_computers SET project = ?2 WHERE project = ?1", old, renamed);
           db.execute("DELETE FROM projects WHERE name = ?", old);
-          writeRow(renamed, canonical, author(), null, null, DateTimeUtils.now());
+          writeRow(renamed, canonical, author(), null, null, now);
           SwitchStore.RENAMED.forEach(statement -> db.execute(statement, old, renamed));
+          announceAgentOfferChanged(
+              renamed, beforeAgents, EnvironmentObjects.offeredBy(validated), now);
         });
   }
 
@@ -243,8 +260,57 @@ public final class ProjectStore {
   }
 
   public void eraseRow(String id) {
-    db.execute("DELETE FROM projects WHERE name = ?", id);
-    db.execute("DELETE FROM channel_environments WHERE project = ?", id);
+    db.transaction(
+        () -> {
+          var linkedChannel =
+              db.queryOne(
+                      "SELECT channel_id FROM channel_environments WHERE project = ?1",
+                      row -> row.text(0),
+                      id)
+                  .orElse(null);
+          var beforeAgents =
+              linkedChannel == null
+                  ? List.<String>of()
+                  : findByName(id)
+                      .map(row -> ChannelAgents.safeOffered(row.document()))
+                      .orElse(List.of());
+          db.execute("DELETE FROM projects WHERE name = ?", id);
+          db.execute("DELETE FROM channel_environments WHERE project = ?", id);
+          if (linkedChannel != null) {
+            var fallbackAgents =
+                DefaultCompanyTemplate.findInScope(db)
+                    .map(state -> ChannelAgents.offeredForProject(db, state.project()))
+                    .orElse(List.of());
+            ChannelAgents.announceOfferChanged(
+                db,
+                StreamLog.Audience.channel(linkedChannel),
+                beforeAgents,
+                fallbackAgents,
+                DateTimeUtils.now());
+          }
+        });
+  }
+
+  private void announceAgentOfferChanged(
+      String name, List<String> beforeAgents, List<String> afterAgents, Instant at) {
+    if (DefaultCompanyTemplate.PROJECT.equals(name)) {
+      if (DefaultCompanyTemplate.findInScope(db)
+              .filter(state -> name.equals(state.project()))
+              .isPresent()
+          && DefaultCompanyTemplate.hasUnlinkedChannel(db)) {
+        ChannelAgents.announceOfferChanged(
+            db, StreamLog.Audience.company(), beforeAgents, afterAgents, at);
+      }
+      return;
+    }
+    db.queryOne(
+            "SELECT channel_id FROM channel_environments WHERE project = ?1",
+            row -> row.text(0),
+            name)
+        .ifPresent(
+            channelId ->
+                ChannelAgents.announceOfferChanged(
+                    db, StreamLog.Audience.channel(channelId), beforeAgents, afterAgents, at));
   }
 
   /** Why the bound {@link Actor} may not configure project {@code name}; empty if it may. */

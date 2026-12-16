@@ -147,6 +147,17 @@ final class InboxWireGoldens {
         fixture.send(
             "PUT", "/v1/threads/" + shipping + "/task", bob.token(), Map.of("stage", "in_review"));
         recorder.recordFrame("stream-inbox-added-review", firstOfAnInbox(adas));
+
+        fixture.send("POST", waits + ":done", bob.token(), null);
+        fixture.send(
+            "PUT", "/v1/threads/" + copy + "/task", ada.token(), Map.of("needs", "nobody"));
+        recorder.record(
+            fixture::send,
+            "refusal-inbox-reopen-ended",
+            "POST",
+            waits + ":reopen",
+            bob.token(),
+            null);
       }
     }
   }

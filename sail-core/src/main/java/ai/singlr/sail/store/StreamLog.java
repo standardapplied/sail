@@ -217,7 +217,14 @@ public final class StreamLog {
    * pruning old rows never moves the cursor backwards; {@code 0} before the first event.
    */
   public long position() {
-    return db.queryOne(POSITION_SQL, row -> row.integer(0)).orElse(0L);
+    return position(db);
+  }
+
+  /** Reads {@link #position()} directly from {@code db} inside the caller's transaction or read. */
+  public static long position(Sqlite db) {
+    return Objects.requireNonNull(db, "db")
+        .queryOne(POSITION_SQL, row -> row.integer(0))
+        .orElse(0L);
   }
 
   /**

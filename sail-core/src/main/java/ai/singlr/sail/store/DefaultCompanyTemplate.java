@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.store;
 
+import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.config.RuntimeCatalog;
 import ai.singlr.sail.engine.NameValidator;
@@ -167,7 +168,30 @@ public final class DefaultCompanyTemplate {
 
   /** Registers or updates the {@code default_template} row for {@code project}. */
   public static void register(Sqlite db, String project, String templateCurrent) {
-    db.transaction(() -> db.execute(REGISTER_SQL, project, templateCurrent));
+    db.transaction(
+        () -> {
+          var previousProject = findInScope(db).map(State::project).orElse(null);
+          var beforeAgents =
+              previousProject == null
+                  ? List.<String>of()
+                  : ChannelAgents.offeredForProject(db, previousProject);
+          db.execute(REGISTER_SQL, project, templateCurrent);
+          var afterAgents = ChannelAgents.offeredForProject(db, project);
+          if (hasUnlinkedChannel(db)) {
+            ChannelAgents.announceOfferChanged(
+                db, StreamLog.Audience.company(), beforeAgents, afterAgents, DateTimeUtils.now());
+          }
+        });
+  }
+
+  /** Whether at least one channel currently falls back to the default company template. */
+  static boolean hasUnlinkedChannel(Sqlite db) {
+    return db.queryOne(
+            "SELECT 1 FROM channels c WHERE NOT EXISTS"
+                + " (SELECT 1 FROM channel_environments e WHERE e.channel_id = c.id)"
+                + " LIMIT 1",
+            row -> row.integer(0))
+        .isPresent();
   }
 
   /**

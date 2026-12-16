@@ -90,18 +90,17 @@ final class MessagingViews {
   }
 
   static ApiResponse thread(Positioned<ThreadStore.Thread> positioned) {
-    return thread(positioned, Map.of());
+    return positioned(MessagingObjects.threadObject(positioned.value(), true), positioned.seq());
   }
 
-  static ApiResponse thread(
-      Positioned<ThreadStore.Thread> positioned, Map<String, Object> turnExtra) {
-    var body = MessagingObjects.threadObject(positioned.value(), true);
+  static ApiResponse threadDetail(
+      Map<String, Object> body, Map<String, Object> turnExtra, long seq) {
     if (!turnExtra.isEmpty() && body.get("turn") instanceof Map<?, ?> rawTurn) {
       @SuppressWarnings("unchecked")
       var turn = (Map<String, Object>) rawTurn;
       turn.putAll(turnExtra);
     }
-    return positioned(body, positioned.seq());
+    return positioned(body, seq);
   }
 
   static ApiResponse thread(ChannelStore.Flagged<Created<ThreadStore.Thread>> started) {

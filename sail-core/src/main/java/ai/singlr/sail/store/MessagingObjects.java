@@ -268,6 +268,18 @@ public final class MessagingObjects {
   }
 
   /**
+   * Single-thread read ({@code GET /v1/threads/{t}}): the thread object, carrying resolved {@code
+   * people} whenever the thread holds a task.
+   */
+  public static Map<String, Object> threadDetailObject(ThreadStore.ThreadDetail detail) {
+    var body = threadObject(detail.thread(), true);
+    if (detail.thread().task() != null) {
+      withPeople(body, detail.people());
+    }
+    return body;
+  }
+
+  /**
    * {@code object}, a thread or a message, with {@code channel: {id, unread}}: whether the channel
    * of the one person it is told to still holds something they have not read, which they cannot
    * work out from the threads they hold.

@@ -6,7 +6,6 @@
 package ai.singlr.sail.routine;
 
 import ai.singlr.sail.common.Ids;
-import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.routine.RoutineTypes.ActiveRun;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
@@ -16,17 +15,15 @@ import ai.singlr.sail.routine.RoutineTypes.CreatedRoutine;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
-import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
 import ai.singlr.sail.store.MessagingAccess;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -71,20 +68,27 @@ public final class RoutineStore {
     this.clock = Objects.requireNonNull(clock, "clock");
   }
 
-  /** Lists all routines in channels where {@code personId} is an active member. */
-  public List<Routine> listForPerson(String personId) {
+  /**
+   * Lists all routines in channels where {@code personId} is an active member alongside the stream
+   * cursor of the same read snapshot.
+   */
+  public Positioned<List<Routine>> listForPerson(String personId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     return db.read(
-        () ->
-            db.query(
-                "SELECT "
-                    + ROUTINE_COLS
-                    + " FROM routines r"
-                    + " JOIN channel_members m"
-                    + "   ON m.channel_id = r.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
-                    + " ORDER BY r.name ASC, r.id ASC",
-                RoutineSupport::mapRoutine,
-                personId));
+        () -> {
+          var position = StreamLog.position(db);
+          var list =
+              db.query(
+                  "SELECT "
+                      + ROUTINE_COLS
+                      + " FROM routines r"
+                      + " JOIN channel_members m"
+                      + "   ON m.channel_id = r.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
+                      + " ORDER BY r.name ASC, r.id ASC",
+                  RoutineSupport::mapRoutine,
+                  personId);
+          return new Positioned<>(list, position);
+        });
   }
 
   /** Finds a routine by id or slug if {@code personId} is an active member of its channel. */
@@ -122,10 +126,11 @@ public final class RoutineStore {
   }
 
   /**
-   * Creates a new routine; non-admins may only set {@code owner_id} to themselves. Mints a one-time
-   * webhook secret when {@code triggerKind == WEBHOOK}.
+   * Creates a new routine alongside the stream cursor of the same write transaction; non-admins may
+   * only set {@code owner_id} to themselves. Mints a one-time webhook secret when {@code
+   * triggerKind == WEBHOOK}.
    */
-  public CreatedRoutine create(String personId, CreateSpec spec, boolean isAdmin) {
+  public Positioned<CreatedRoutine> create(String personId, CreateSpec spec, boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
     Objects.requireNonNull(spec, "spec");
     var slug = RoutineSupport.requireSlug(spec.slug());
@@ -140,9 +145,8 @@ public final class RoutineStore {
     var agent = Strings.requireNonBlank(spec.agent(), "agent").trim();
     var prompt =
         RoutineSupport.requireBoundedText(spec.prompt(), "prompt", RoutineSupport.MAX_PROMPT_CHARS);
-    var threadMode = spec.threadMode() != null ? spec.threadMode() : ThreadMode.NEW_THREAD;
-    var policy =
-        spec.approvalPolicy() != null ? spec.approvalPolicy() : ApprovalPolicy.ASK_OUTBOUND;
+    var threadMode = RoutineSupport.defaultThreadMode(spec.threadMode());
+    var policy = RoutineSupport.defaultApproval(spec.approvalPolicy());
     RoutineSupport.requireBudget(spec.budgetCents());
     var ownerId = Strings.isBlank(spec.ownerId()) ? personId : spec.ownerId();
     MessagingLimits.requirePersonId(ownerId, "owner_id");
@@ -152,73 +156,67 @@ public final class RoutineStore {
     var now = clock.instant();
     var nextRunAt =
         RoutineSupport.computeNextRun(spec.enabled(), triggerKind, scheduleCron, timezone, now);
-    var rawSecret = triggerKind == TriggerKind.WEBHOOK ? Secrets.mint("whsec") : null;
-    var secretHash = rawSecret != null ? Secrets.hash(rawSecret) : null;
+    var rawSecret = RoutineSupport.mintWebhookSecret(triggerKind);
+    var secretHash = RoutineSupport.hashSecret(rawSecret);
     var id = Ids.newId().toString();
 
-    var created =
-        db.transaction(
-            () -> {
-              access.checkChannelMember(personId, spec.channelId());
-              if (!isActiveMemberInTx(spec.channelId(), ownerId)) {
-                throw new IllegalArgumentException(
-                    "Routine owner must be an active member of the target channel.");
-              }
-              if (db.queryOne("SELECT 1 FROM routines WHERE slug = ?1", row -> 1, slug)
-                  .isPresent()) {
-                throw new MessagingConflictException("Routine slug '" + slug + "' already exists.");
-              }
-              db.execute(
-                  """
-                  INSERT INTO routines (
-                      id, slug, name, description, enabled, trigger_kind, schedule_cron, timezone,
-                      webhook_secret_hash, channel_id, owner_id, agent, prompt, thread_mode,
-                      thread_id, budget_cents, approval_policy, next_run_at, last_run_at,
-                      created_by, created_at, updated_at)
-                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL,
-                          ?15, ?16, ?17, NULL, ?18, ?19, ?19)""",
-                  id,
-                  slug,
-                  name,
-                  description,
-                  spec.enabled() ? 1 : 0,
-                  triggerKind.wire(),
-                  scheduleCron,
-                  timezone.getId(),
-                  secretHash,
-                  spec.channelId(),
-                  ownerId,
-                  agent,
-                  prompt,
-                  threadMode.wire(),
-                  spec.budgetCents(),
-                  policy.wire(),
-                  nextRunAt,
-                  personId,
-                  now);
-              var inserted =
-                  db.queryOne(
-                          "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
-                          RoutineSupport::mapRoutine,
-                          id)
-                      .orElseThrow();
-              StreamLog.foundationChanged(
-                  db,
-                  StreamLog.Audience.channel(inserted.channelId()),
-                  "routine",
-                  inserted.id(),
-                  now);
-              return inserted;
-            });
-    return new CreatedRoutine(created, rawSecret);
+    return db.transaction(
+        () -> {
+          access.checkChannelMember(personId, spec.channelId());
+          if (!isActiveMemberInTx(spec.channelId(), ownerId)) {
+            throw new IllegalArgumentException(
+                "Routine owner must be an active member of the target channel.");
+          }
+          if (db.queryOne("SELECT 1 FROM routines WHERE slug = ?1", row -> 1, slug).isPresent()) {
+            throw new MessagingConflictException("Routine slug '" + slug + "' already exists.");
+          }
+          db.execute(
+              """
+              INSERT INTO routines (
+                  id, slug, name, description, enabled, trigger_kind, schedule_cron, timezone,
+                  webhook_secret_hash, channel_id, owner_id, agent, prompt, thread_mode,
+                  thread_id, budget_cents, approval_policy, next_run_at, last_run_at,
+                  created_by, created_at, updated_at)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL,
+                      ?15, ?16, ?17, NULL, ?18, ?19, ?19)""",
+              id,
+              slug,
+              name,
+              description,
+              spec.enabled() ? 1 : 0,
+              triggerKind.wire(),
+              scheduleCron,
+              timezone.getId(),
+              secretHash,
+              spec.channelId(),
+              ownerId,
+              agent,
+              prompt,
+              threadMode.wire(),
+              spec.budgetCents(),
+              policy.wire(),
+              nextRunAt,
+              personId,
+              now);
+          var inserted =
+              db.queryOne(
+                      "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                      RoutineSupport::mapRoutine,
+                      id)
+                  .orElseThrow();
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.channel(inserted.channelId()), "routine", inserted.id(), now);
+          return new Positioned<>(new CreatedRoutine(inserted, rawSecret), StreamLog.position(db));
+        });
   }
 
   /**
-   * Updates an existing routine visible to {@code personId}; requires ownership or admin privilege,
-   * forbids non-admins from reassigning {@code owner_id}, and refuses switching non-webhook
-   * routines to {@code webhook}.
+   * Updates an existing routine visible to {@code personId} alongside the stream cursor of the same
+   * write transaction; requires ownership or admin privilege, forbids non-admins from reassigning
+   * {@code owner_id}, and refuses switching non-webhook routines to {@code webhook}.
    */
-  public Routine update(String personId, String idOrSlug, UpdateSpec spec, boolean isAdmin) {
+  public Positioned<Routine> update(
+      String personId, String idOrSlug, UpdateSpec spec, boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
     Strings.requireNonBlank(idOrSlug, "Routine id");
     Objects.requireNonNull(spec, "spec");
@@ -295,7 +293,7 @@ public final class RoutineStore {
               && threadMode == current.threadMode()
               && budget == current.budgetCents()
               && policy == current.approvalPolicy()) {
-            return current;
+            return new Positioned<>(current, StreamLog.position(db));
           }
           var nextRunAt =
               RoutineSupport.computeNextRun(enabled, triggerKind, scheduleCron, timezone, now);
@@ -336,15 +334,18 @@ public final class RoutineStore {
             StreamLog.foundationChanged(
                 db, StreamLog.Audience.channel(current.channelId()), "routine", updated.id(), now);
           }
-          return updated;
+          return new Positioned<>(updated, StreamLog.position(db));
         });
   }
 
-  /** Deletes a routine visible to {@code personId}; requires ownership or admin privilege. */
-  public void delete(String personId, String idOrSlug, boolean isAdmin) {
+  /**
+   * Deletes a routine visible to {@code personId} and returns the stream cursor of the same write
+   * transaction; requires ownership or admin privilege.
+   */
+  public long delete(String personId, String idOrSlug, boolean isAdmin) {
     MessagingLimits.requirePersonId(personId, "Person id");
     Strings.requireNonBlank(idOrSlug, "Routine id");
-    db.transaction(
+    return db.transaction(
         () -> {
           var current =
               findVisibleInTx(personId, idOrSlug).orElseThrow(MessagingNotFoundException::routine);
@@ -356,6 +357,7 @@ public final class RoutineStore {
               "routine",
               current.id(),
               clock.instant());
+          return StreamLog.position(db);
         });
   }
 
@@ -411,10 +413,7 @@ public final class RoutineStore {
     if (storedHash.isEmpty()) {
       return false;
     }
-    var actualHash = Secrets.hash(providedSecret);
-    return MessageDigest.isEqual(
-        storedHash.get().getBytes(StandardCharsets.UTF_8),
-        actualHash.getBytes(StandardCharsets.UTF_8));
+    return RoutineSupport.secretMatches(storedHash.get(), providedSecret);
   }
 
   /**

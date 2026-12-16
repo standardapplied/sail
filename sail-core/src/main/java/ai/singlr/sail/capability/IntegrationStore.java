@@ -21,6 +21,7 @@ import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
+import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import java.time.InstantSource;
@@ -63,11 +64,22 @@ public final class IntegrationStore {
 
   /** Lists all integrations ordered by slug (secret key names only, never values). */
   public List<Integration> list() {
+    return listPositioned().value();
+  }
+
+  /**
+   * Lists all integrations ordered by slug alongside the stream cursor of the same read snapshot.
+   */
+  public Positioned<List<Integration>> listPositioned() {
     return db.read(
-        () ->
-            db.query(
-                "SELECT " + INTEGRATION_COLS + " FROM integrations i ORDER BY i.slug ASC",
-                this::mapIntegration));
+        () -> {
+          var position = StreamLog.position(db);
+          var list =
+              db.query(
+                  "SELECT " + INTEGRATION_COLS + " FROM integrations i ORDER BY i.slug ASC",
+                  this::mapIntegration);
+          return new Positioned<>(list, position);
+        });
   }
 
   /** Finds an integration by id or slug (secret key names only, never values). */
@@ -78,6 +90,11 @@ public final class IntegrationStore {
 
   /** Creates a new MCP integration, validating its transport and encrypting secrets at rest. */
   public Integration create(String actorId, CreateIntegration spec) {
+    return createPositioned(actorId, spec).value();
+  }
+
+  /** Creates a new MCP integration alongside the stream cursor of the same write transaction. */
+  public Positioned<Integration> createPositioned(String actorId, CreateIntegration spec) {
     Strings.requireNonBlank(actorId, "Actor id");
     Objects.requireNonNull(spec, "spec");
     StageSkill.requireName(spec.slug());
@@ -116,7 +133,7 @@ public final class IntegrationStore {
           var created = findInTx(id).orElseThrow();
           StreamLog.foundationChanged(
               db, StreamLog.Audience.company(), "integration", created.id(), now);
-          return created;
+          return new Positioned<>(created, StreamLog.position(db));
         });
   }
 
@@ -124,6 +141,12 @@ public final class IntegrationStore {
    * Updates an existing integration; preserves stored secrets when {@code spec.secrets()} is null.
    */
   public Integration update(String actorId, String idOrSlug, UpdateIntegration spec) {
+    return updatePositioned(actorId, idOrSlug, spec).value();
+  }
+
+  /** Updates an existing integration alongside the stream cursor of the same write transaction. */
+  public Positioned<Integration> updatePositioned(
+      String actorId, String idOrSlug, UpdateIntegration spec) {
     Strings.requireNonBlank(actorId, "Actor id");
     Strings.requireNonBlank(idOrSlug, "Integration id");
     Objects.requireNonNull(spec, "spec");
@@ -147,7 +170,7 @@ public final class IntegrationStore {
               && Objects.equals(transport, current.transport())
               && Objects.equals(policies, current.toolPolicies())
               && autoAttach == current.autoAttach()) {
-            return current;
+            return new Positioned<>(current, StreamLog.position(db));
           }
           if (spec.secrets() != null) {
             var encrypted = secrets.encrypt(validator.validateSecrets(kind, spec.secrets()));
@@ -187,19 +210,25 @@ public final class IntegrationStore {
           var updated = findInTx(current.id()).orElseThrow();
           StreamLog.foundationChanged(
               db, StreamLog.Audience.company(), "integration", updated.id(), now);
-          return updated;
+          return new Positioned<>(updated, StreamLog.position(db));
         });
   }
 
   /** Deletes an integration by id or slug. */
   public void delete(String idOrSlug) {
+    deletePositioned(idOrSlug);
+  }
+
+  /** Deletes an integration and returns the stream cursor of the same write transaction. */
+  public long deletePositioned(String idOrSlug) {
     Strings.requireNonBlank(idOrSlug, "Integration id");
-    db.transaction(
+    return db.transaction(
         () -> {
           var current = findInTx(idOrSlug).orElseThrow(MessagingNotFoundException::integration);
           db.execute("DELETE FROM integrations WHERE id = ?1", current.id());
           StreamLog.foundationChanged(
               db, StreamLog.Audience.company(), "integration", current.id(), clock.instant());
+          return StreamLog.position(db);
         });
   }
 
