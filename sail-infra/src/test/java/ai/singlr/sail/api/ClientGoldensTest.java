@@ -47,6 +47,7 @@ import ai.singlr.sail.store.WebauthnCredentialStore;
 import ai.singlr.sail.webauthn.RelyingParty;
 import ai.singlr.sail.webauthn.TestAuthenticator;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -57,6 +58,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -375,6 +377,55 @@ class ClientGoldensTest {
                         largestPayload(),
                         "frames",
                         frames)))));
+  }
+
+  /**
+   * Append-only wire rule ({@code SAILPT10}): every frame in the pre-resume legacy golden snapshot
+   * decodes cleanly to its exact {@link PtyMessage} type, absent appended fields read as their
+   * defaults matching {@code FrameCodecTests.swift}, and an {@code Attach} carrying {@code shown}
+   * alone decodes with {@code resumeFrom == Attach.NO_RESUME}.
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  void everyLegacyPtyFrameFromBeforeResumingDecodesWithItsDefaults() throws IOException {
+    var snapshot =
+        YamlUtil.parseMap(
+            Files.readString(GOLDENS.resolve("frames-legacy").resolve("before-resume.json")));
+    var entries = (List<Map<String, Object>>) snapshot.get("frames");
+    assertEquals(64, entries.size(), "before-resume.json holds all 64 pre-resume frames");
+    var decoded = new LinkedHashMap<String, PtyMessage>();
+    byte[] legacyAttachWire = null;
+    for (var entry : entries) {
+      var name = entry.get("name").toString();
+      var wire = HexFormat.of().parseHex(entry.get("hex").toString());
+      var message = PtyWire.read(Channels.newChannel(new ByteArrayInputStream(wire)));
+      assertEquals(name, message.getClass().getSimpleName(), "decoded class for " + name);
+      decoded.put(name, message);
+      if ("Attach".equals(name)) {
+        legacyAttachWire = wire;
+      }
+    }
+    assertEquals(
+        new PtyMessage.Attach("lounge", true, "pane-7f", false, true, PtyMessage.Attach.NO_RESUME),
+        decoded.get("Attach"),
+        "legacy Attach defaults shown=true and resumeFrom=NO_RESUME");
+    assertEquals(
+        new PtyMessage.ReplayBegin(true, false, PtyMessage.Attach.NO_RESUME),
+        decoded.get("ReplayBegin"),
+        "legacy ReplayBegin defaults resumed=false and offset=NO_RESUME");
+
+    assertTrue(legacyAttachWire != null && legacyAttachWire.length > 4);
+    var payloadLen = legacyAttachWire.length - 4;
+    var attachWithShownOnly =
+        ByteBuffer.allocate(4 + payloadLen + 1)
+            .putInt(payloadLen + 1)
+            .put(legacyAttachWire, 4, payloadLen)
+            .put((byte) 0)
+            .array();
+    assertEquals(
+        new PtyMessage.Attach("lounge", true, "pane-7f", false, false, PtyMessage.Attach.NO_RESUME),
+        PtyWire.read(Channels.newChannel(new ByteArrayInputStream(attachWithShownOnly))),
+        "Attach carrying shown alone (+ [0]) decodes shown=false and resumeFrom=NO_RESUME");
   }
 
   @Test

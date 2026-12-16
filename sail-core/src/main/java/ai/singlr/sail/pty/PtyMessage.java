@@ -784,11 +784,12 @@ public sealed interface PtyMessage {
    * boundary, {@code resumed} when this is a byte-offset delta from the client's {@link
    * Attach#resumeFrom()} (so the client must not clear its screen before applying the replayed
    * bytes), and {@code offset}, the session's monotonic output byte count at the end of the replay
-   * snapshot, immediately before subsequent live {@link Output} frames begin.
+   * snapshot, immediately before subsequent live {@link Output} frames begin, or {@link
+   * Attach#NO_RESUME} when an older peer sent none.
    */
   record ReplayBegin(boolean safe, boolean resumed, long offset) implements PtyMessage {
     public ReplayBegin(boolean safe) {
-      this(safe, false, 0L);
+      this(safe, false, Attach.NO_RESUME);
     }
   }
 

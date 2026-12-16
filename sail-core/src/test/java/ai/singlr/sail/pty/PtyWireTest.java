@@ -964,14 +964,49 @@ class PtyWireTest {
             "lounge", true, "old-client", false, true, PtyMessage.Attach.NO_RESUME),
         readPayload(oldAttach));
 
+    // Attach carrying shown alone (absent resumeFrom) decodes shown and defaults resumeFrom.
+    for (var shown : new boolean[] {false, true}) {
+      var shownOnlyAttach = ByteBuffer.allocate(64).put((byte) 2);
+      put(shownOnlyAttach, "lounge");
+      shownOnlyAttach.put((byte) 1);
+      put(shownOnlyAttach, "mid-client");
+      shownOnlyAttach.put((byte) 0);
+      shownOnlyAttach.put((byte) (shown ? 1 : 0));
+      assertEquals(
+          new PtyMessage.Attach(
+              "lounge", true, "mid-client", false, shown, PtyMessage.Attach.NO_RESUME),
+          readPayload(shownOnlyAttach));
+    }
+
     var replay = new PtyMessage.ReplayBegin(true, true, Long.MAX_VALUE);
     assertEquals(replay, roundTrip(replay));
     var coldReplay = new PtyMessage.ReplayBegin(false, false, 0L);
     assertEquals(coldReplay, roundTrip(coldReplay));
+    assertEquals(
+        new PtyMessage.ReplayBegin(true, false, PtyMessage.Attach.NO_RESUME),
+        new PtyMessage.ReplayBegin(true));
 
-    // Legacy 1-byte ReplayBegin decodes cleanly with resumed=false, offset=0.
+    // Legacy 1-byte ReplayBegin decodes cleanly with resumed=false, offset=NO_RESUME.
     var oldReplay = ByteBuffer.allocate(8).put((byte) 21).put((byte) 1);
-    assertEquals(new PtyMessage.ReplayBegin(true, false, 0L), readPayload(oldReplay));
+    assertEquals(
+        new PtyMessage.ReplayBegin(true, false, PtyMessage.Attach.NO_RESUME),
+        readPayload(oldReplay));
+
+    // ReplayBegin carrying resumed alone (absent offset) decodes resumed and defaults offset.
+    var resumedOnlyReplay = ByteBuffer.allocate(8).put((byte) 21).put((byte) 1).put((byte) 1);
+    assertEquals(
+        new PtyMessage.ReplayBegin(true, true, PtyMessage.Attach.NO_RESUME),
+        readPayload(resumedOnlyReplay));
+
+    // Unknown trailing bytes appended by a newer peer are ignored without disturbing the next
+    // frame on the channel.
+    var stream = ByteBuffer.allocate(64);
+    stream.putInt(15).put((byte) 21).put((byte) 1).put((byte) 1).putLong(4096L).putInt(0x12345678);
+    stream.putInt(1).put((byte) 22);
+    stream.flip();
+    var channel = channelOf(stream);
+    assertEquals(new PtyMessage.ReplayBegin(true, true, 4096L), PtyWire.read(channel));
+    assertInstanceOf(PtyMessage.ReplayEnd.class, PtyWire.read(channel));
 
     var cwd = new PtyMessage.Cwd("/home/dev/workspace/app");
     assertEquals(cwd, roundTrip(cwd));

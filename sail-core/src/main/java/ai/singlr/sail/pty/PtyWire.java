@@ -20,9 +20,27 @@ import java.util.Set;
 
 /**
  * The framing for {@link PtyMessage} over a byte channel: an 8-byte magic handshake carrying the
- * protocol version, then length-prefixed frames ({@code int length, byte type, payload}). Frames
- * are capped at 1 MiB — anything larger is a protocol violation, refused loudly (the tmux lesson:
- * version and framing skew must fail the handshake, never limp).
+ * protocol version ({@code SAILPT10}), then length-prefixed frames ({@code int length, byte type,
+ * payload}). Frames are capped at 1 MiB — anything larger is a protocol violation, refused loudly.
+ *
+ * <p><strong>Append-only wire rule ({@code SAILPT10}):</strong>
+ *
+ * <ul>
+ *   <li>New fields are <em>only ever appended</em> to the end of an existing frame — never moved,
+ *       reordered, retyped, or removed.
+ *   <li>An absent appended field reads as its default on <em>both</em> host and client (for
+ *       example, {@link PtyMessage.Attach}: {@code shown = true}, {@code resumeFrom =
+ *       Attach.NO_RESUME}; {@link PtyMessage.ReplayBegin}: {@code resumed = false}, {@code offset =
+ *       Attach.NO_RESUME}).
+ *   <li>Unknown trailing bytes past the last field this build knows are ignored cleanly without
+ *       disturbing subsequent frames.
+ *   <li>The {@code SAILPT10} magic changes <em>only</em> for a breaking change (which would strand
+ *       pre-{@code 63bbb9416} hosts that have no {@code new.sock} handover and must keep serving
+ *       until their sessions end).
+ *   <li>Every append must preserve a pre-append golden snapshot under {@code
+ *       clients/SailKit/Tests/Goldens/frames-legacy/} so both Java and Swift continuously verify
+ *       backwards decoding.
+ * </ul>
  */
 public final class PtyWire {
 
@@ -414,21 +432,15 @@ public final class PtyWire {
     var write = in.get() == 1;
     var client = string(in);
     var takes = in.get() == 1;
-    if (!in.hasRemaining()) {
-      return new PtyMessage.Attach(session, write, client, takes);
-    }
-    var shown = in.get() == 1;
+    var shown = !in.hasRemaining() || in.get() == 1;
     var resumeFrom = in.hasRemaining() ? in.getLong() : PtyMessage.Attach.NO_RESUME;
     return new PtyMessage.Attach(session, write, client, takes, shown, resumeFrom);
   }
 
   private static PtyMessage.ReplayBegin decodeReplayBegin(ByteBuffer in) {
     var safe = in.get() == 1;
-    if (!in.hasRemaining()) {
-      return new PtyMessage.ReplayBegin(safe);
-    }
-    var resumed = in.get() == 1;
-    var offset = in.getLong();
+    var resumed = in.hasRemaining() && in.get() == 1;
+    var offset = in.hasRemaining() ? in.getLong() : PtyMessage.Attach.NO_RESUME;
     return new PtyMessage.ReplayBegin(safe, resumed, offset);
   }
 
