@@ -1,0 +1,1 @@
+- **Empty places say their words without a blank tile, and an ask's card lines up with the agent's words.** An empty main surface ("Choose a thread", no terminals, a read that failed) shows its title, sentence and button with no empty grid tile above them, and an agent's ask in a thread stands after the author column, under the words that asked it.

@@ -117,15 +117,15 @@ public final class PeopleList: NSView {
 
     /// What the list's place says in place of rows, made again only when that changes.
     private func say(_ place: AddPeopleFacts.Place) {
-        let said: (title: String, body: String, again: String?, missing: Bool)? = switch place {
+        let said: (title: String, body: String, again: String?)? = switch place {
         case .rows, .reading: nil
-        case let .said(words): (words, "", nil, false)
-        case let .failed(why, again): (ChannelWords.cantListPeople, why, again, true)
+        case let .said(words): (words, "", nil)
+        case let .failed(why, again): (ChannelWords.cantListPeople, why, again)
         }
         state?.removeFromSuperview()
         state = said.map { said in
             let again = said.again.map { Kit.EmptyAction($0) { [weak self] in self?.tryAgain(nil) } }
-            let made = EmptyState(title: said.title, body: said.body, action: again, missing: said.missing, look: look, titleFont: titleFont)
+            let made = EmptyState(title: said.title, body: said.body, action: again, look: look, titleFont: titleFont)
             addSubview(made)
             return made
         }

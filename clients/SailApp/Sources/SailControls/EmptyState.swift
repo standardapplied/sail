@@ -4,8 +4,9 @@ import SailLook
 import SwiftUI
 
 /// What an empty place of the AppKit surfaces says, the kit's empty state (``Kit/EmptyState``) hosted in one view, so every such
-/// place says it the same way: its tile (dashed where something is missing), a title, one sentence and at most one button, centred.
-/// What it says is its facts (``title``, ``body``, ``action``), which tests and the drive read and press; the view is the kit's.
+/// place says it the same way: a title, one sentence and at most one button, centred, with no tile (DESIGN-SYSTEM.md section 5,
+/// EmptyState: the tile is optional, and one with no symbol in it says nothing). What it says is its facts (``title``, ``body``,
+/// ``action``), which tests and the drive read and press; the view is the kit's.
 @MainActor
 public final class EmptyState: NSView {
     /// The widest it stands.
@@ -20,7 +21,6 @@ public final class EmptyState: NSView {
     public let title: String
     public let body: String
     public let action: Kit.EmptyAction?
-    public let missing: Bool
     private let painted: Painted
     private let hosting: NSHostingController<Drawn>
 
@@ -46,14 +46,13 @@ public final class EmptyState: NSView {
         }
     }
 
-    public init(title: String, body: String, action: Kit.EmptyAction? = nil, missing: Bool = false, look: Look, titleFont: TitleFont) {
+    public init(title: String, body: String, action: Kit.EmptyAction? = nil, look: Look, titleFont: TitleFont) {
         self.title = title
         self.body = body
         self.action = action
-        self.missing = missing
         painted = Painted(look)
         hosting = NSHostingController(rootView: Drawn(
-            state: Kit.EmptyState(tile: missing ? .missing : .empty, title: title, sentence: body, button: action), painted: painted, serif: SerifFaces(titleFont)
+            state: Kit.EmptyState(tile: .none, title: title, sentence: body, button: action), painted: painted, serif: SerifFaces(titleFont)
         ))
         super.init(frame: .zero)
         let view = hosting.view

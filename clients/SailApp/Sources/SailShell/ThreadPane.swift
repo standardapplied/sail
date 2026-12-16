@@ -959,7 +959,7 @@ package final class ThreadPane: NSView {
             drawerSaid[part] = now.map { now in
                 let made: EmptyState = switch now {
                 case .noComputer: EmptyState(title: ThreadWords.noComputer, body: ThreadWords.noComputerBody, look: look, titleFont: titleFont)
-                case let .notConnected(word): EmptyState(title: ThreadWords.notConnected(part, word), body: "", missing: true, look: look, titleFont: titleFont)
+                case let .notConnected(word): EmptyState(title: ThreadWords.notConnected(part, word), body: "", look: look, titleFont: titleFont)
                 case let .computer(said):
                     said.state(in: part, look: look, titleFont: titleFont) { [weak self] in part == .files ? self?.startFromFiles() : self?.startFromTerminal() }
                 }
@@ -1339,14 +1339,14 @@ package final class ThreadPane: NSView {
         saying = what
         state?.removeFromSuperview()
         let again = Kit.EmptyAction(SailAPI.Said.tryAgain) { [weak self] in self?.tryAgain() }
-        let words: (title: String, body: String, action: Kit.EmptyAction?, missing: Bool)? = switch what {
+        let words: (title: String, body: String, action: Kit.EmptyAction?)? = switch what {
         case nil: nil
-        case .choose?: (ChannelsView.chooseAThread, "", nil, false)
-        case .gone?: (ThreadWords.gone, "", nil, true)
-        case let .failed(error)?: (ThreadWords.unread, error.description, error.mayTryAgain ? again : nil, true)
+        case .choose?: (ChannelsView.chooseAThread, "", nil)
+        case .gone?: (ThreadWords.gone, "", nil)
+        case let .failed(error)?: (ThreadWords.unread, error.description, error.mayTryAgain ? again : nil)
         }
         guard let words else { return (stated, state) = (nil, nil) }
-        let made = EmptyState(title: words.title, body: words.body, action: words.action, missing: words.missing, look: look, titleFont: titleFont)
+        let made = EmptyState(title: words.title, body: words.body, action: words.action, look: look, titleFont: titleFont)
         stated = made.title
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)

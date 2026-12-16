@@ -696,7 +696,7 @@ final class Kit {
         )
         let missing = EmptyState(
             title: "demo isn’t ready yet", body: "demo has no template yet. An admin builds demo’s template on the runner first; then you can create workspaces here.",
-            action: SailControls.Kit.EmptyAction("Check again") {}, missing: true, look: look, titleFont: title
+            action: SailControls.Kit.EmptyAction("Check again") {}, look: look, titleFont: title
         )
         row("Anatomy · something missing", [held("empty-anatomy", EmptyFrame(anatomy, look: look)), held("empty-missing", EmptyFrame(missing, look: look))])
     }

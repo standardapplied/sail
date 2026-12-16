@@ -108,7 +108,7 @@ package final class TemplateTerminal: NSView {
     private func say(_ title: String, body: String, again: Bool) {
         unsay()
         let action = again ? Kit.EmptyAction(Said.tryAgain) { [weak self] in self?.tryAgain() } : nil
-        let made = EmptyState(title: title, body: body, action: action, missing: true, look: look, titleFont: titleFont)
+        let made = EmptyState(title: title, body: body, action: action, look: look, titleFont: titleFont)
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         addSubview(made)
         said = made

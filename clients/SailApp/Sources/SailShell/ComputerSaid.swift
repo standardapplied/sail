@@ -26,7 +26,7 @@ package enum ComputerSaid: Equatable {
         case let .failed(reason, start): (ThreadWords.couldNotStart, reason ?? "", Said.tryAgain, start)
         }
         let button = Kit.EmptyAction(verb, primary: true, busy: start == .underWay ? ThreadWords.startingWord : nil, press: press)
-        return EmptyState(title: title, body: Self.said(start) ?? body, action: button, missing: { if case .failed = self { true } else { false } }(), look: look, titleFont: titleFont)
+        return EmptyState(title: title, body: Self.said(start) ?? body, action: button, look: look, titleFont: titleFont)
     }
 
     /// What became of a start that failed, said in place of the body: the server's words, or that it is not known.

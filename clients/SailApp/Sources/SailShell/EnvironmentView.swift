@@ -187,7 +187,7 @@ package final class EnvironmentView: NSView {
         case .reading: column = BlockColumn(reading())
         case let .failed(error):
             let again = error.mayTryAgain ? Kit.EmptyAction(Said.tryAgain) { [weak self] in self?.tryAgain(nil) } : nil
-            state = EmptyState(title: EnvironmentWords.failed, body: error.description, action: again, missing: true, look: look, titleFont: titleFont)
+            state = EmptyState(title: EnvironmentWords.failed, body: error.description, action: again, look: look, titleFont: titleFont)
         case let .notSetUp(setsUp):
             let setUp = setsUp ? Kit.EmptyAction(EnvironmentWords.setUp, primary: true) { [weak self] in self?.setUp(nil) } : nil
             state = EmptyState(title: EnvironmentWords.notSetUp, body: setsUp ? EnvironmentWords.setsUp : EnvironmentWords.othersSetUp, action: setUp, look: look, titleFont: titleFont)

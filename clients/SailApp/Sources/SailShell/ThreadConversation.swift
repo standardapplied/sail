@@ -207,7 +207,7 @@ package final class ThreadConversation: NSView {
         for (index, line) in lines.enumerated() {
             guard let view = views[line.key] else { continue }
             y += index == 0 ? 0 : Self.above(line.facts)
-            let height = heights[line.key] ?? measure(view, column.width)
+            let height = heights[line.key] ?? measure(view, column.width - Self.lead(view))
             heights[line.key] = height
             tops[line.key] = y
             y += height
@@ -217,7 +217,8 @@ package final class ThreadConversation: NSView {
         document.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: max(content, viewport))
         for line in lines {
             guard let view = views[line.key], let top = tops[line.key], let height = heights[line.key] else { continue }
-            view.frame = NSRect(x: column.start, y: lift + Self.top + top, width: column.width, height: height)
+            let lead = Self.lead(view), start = userInterfaceLayoutDirection == .rightToLeft ? column.start : column.start + lead
+            view.frame = NSRect(x: start, y: lift + Self.top + top, width: column.width - lead, height: height)
         }
         if pinned {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, Double(document.frame.height) - viewport)))
@@ -238,6 +239,12 @@ package final class ThreadConversation: NSView {
     /// How far a line stands under the one before it: a message as its row says, an ask a row's gap.
     private static func above(_ facts: ThreadLine.Facts) -> Double {
         if case let .message(message) = facts { MessageRowMeasure.above(message) } else { ConversationMeasure.gap }
+    }
+
+    /// How far `view` stands in from the column's leading edge: an ask's card after the messages' author column, as the thread
+    /// specimen lines it up under its agent's words; a message lays its own column.
+    private static func lead(_ view: NSView) -> Double {
+        view is AskCard ? MessageRowMeasure.avatar + MessageRowMeasure.avatarGap : 0
     }
 
     /// `view`'s height `width` wide, by its component.

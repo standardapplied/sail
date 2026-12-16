@@ -27,7 +27,7 @@ extension GalleryEntry {
         }
         func said(_ label: String, title: String, body: String = "", again: Bool = false) -> Specimen {
             let action = again ? Kit.EmptyAction(Said.tryAgain) {} : nil
-            return standing(label, Column(side(.files), place: EmptyState(title: title, body: body, action: action, missing: again, look: look, titleFont: titleFont), look: look))
+            return standing(label, Column(side(.files), place: EmptyState(title: title, body: body, action: action, look: look, titleFont: titleFont), look: look))
         }
         func computer(_ label: String, _ said: ComputerSaid) -> Specimen {
             standing(label, Column(side(.files), place: said.state(in: .files, look: look, titleFont: titleFont) {}, look: look))

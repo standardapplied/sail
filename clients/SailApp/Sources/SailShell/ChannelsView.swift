@@ -697,16 +697,16 @@ public final class ChannelsView: NSView {
     /// What the main surface says in Tasks in place of the columns: that no task is on the board, or why it could not be read, with
     /// what mends it where something does; nothing while columns show or Tasks is not chosen. Made again only when that changes.
     private func sayTasks() {
-        let words: (title: String, body: String, mends: String?, missing: Bool)? = switch tasksChosen ? tasks.shows : nil {
-        case .empty?: (BoardWords.empty, BoardWords.emptyBody, nil, false)
-        case let .failed(error)?: (BoardWords.failed, error.description, error.mends, true)
+        let words: (title: String, body: String, mends: String?)? = switch tasksChosen ? tasks.shows : nil {
+        case .empty?: (BoardWords.empty, BoardWords.emptyBody, nil)
+        case let .failed(error)?: (BoardWords.failed, error.description, error.mends)
         case .reading?, .columns?, nil: nil
         }
         guard words?.body != tasksState?.body || words?.title != tasksState?.title else { return }
         tasksState?.removeFromSuperview()
         tasksState = words.map { said in
             let mends = said.mends.map { Kit.EmptyAction($0) { [weak self] in self?.mendTasks(nil) } }
-            let made = EmptyState(title: said.title, body: said.body, action: mends, missing: said.missing, look: look, titleFont: titleFont)
+            let made = EmptyState(title: said.title, body: said.body, action: mends, look: look, titleFont: titleFont)
             made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             addSubview(made, positioned: .below, relativeTo: terminals)
             return made
