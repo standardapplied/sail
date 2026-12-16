@@ -305,3 +305,40 @@ struct Hosted: NSViewRepresentable {
         proposal.replacingUnspecifiedDimensions()
     }
 }
+
+/// The side panel's trailing edge as its divider (DESIGN.md, "Dividers"): an invisible strip centred on the hairline that takes
+/// the pointer with the left-right resize cursor; a drag resizes the panel from where it began, in whole points, between its least
+/// and most, the width kept once it ends, and a click that moves nothing keeps nothing; a double-click puts its standard back;
+/// VoiceOver nudges it.
+struct SidePanelDivider: View {
+    let shell: ShellModel
+    @Environment(\.layoutDirection) private var direction
+    @State private var began: Double?
+
+    var body: some View {
+        Color.clear
+            .frame(width: DividerMeasure.hit)
+            .contentShape(Rectangle())
+            .pointerStyle(.frameResize(position: .trailing))
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { drag in
+                        guard began != nil || drag.translation.width != 0 else { return }
+                        let from = began ?? shell.sidePanelWidth
+                        began = from
+                        shell.dragSidePanel(from: from, by: Double(drag.translation.width), rightToLeft: direction == .rightToLeft)
+                    }
+                    .onEnded { _ in
+                        if began != nil { shell.keepSidePanelWidth() }
+                        began = nil
+                    }
+            )
+            .simultaneousGesture(TapGesture(count: 2).onEnded { shell.resetSidePanel() })
+            .offset(x: DividerMeasure.hit / 2)
+            .accessibilityElement()
+            .accessibilityLabel(ShellWords.sidePanelWidth)
+            .accessibilityValue("\(Int(shell.sidePanelWidth))")
+            .accessibilityAdjustableAction { step in shell.nudgeSidePanel(step == .increment ? 1 : -1) }
+            .accessibilityIdentifier(ShellIDs.sidePanelDivider)
+    }
+}

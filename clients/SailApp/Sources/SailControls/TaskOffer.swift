@@ -102,8 +102,13 @@ public enum TaskOffer: CaseIterable, Equatable, Sendable {
 
 /// The words of a channel's board, of the board of every channel (Tasks) and of a thread's task in its header, each once.
 public enum BoardWords {
-    /// The destination whose board is every channel's.
-    public static let tasks = "Tasks"
+    /// The destination whose board is every channel's; a card's ⋯.
+    public static let tasks = "Tasks", taskActions = "Task actions"
+
+    /// The board across channels' quiet line, once every card of it is read: "11 across 4 channels".
+    public static func across(_ cards: Int, channels: Int) -> String {
+        "\(cards) across \(channels) \(channels == 1 ? "channel" : "channels")"
+    }
     /// A card's channel on the board of every channel.
     public static func channel(_ name: String) -> String {
         "# \(name)"

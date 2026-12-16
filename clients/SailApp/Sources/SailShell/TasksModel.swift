@@ -128,6 +128,13 @@ package final class TasksModel {
 
     /// What the board says, as the drive reads it: each column's name, its count once every card of it is read, and its cards
     /// (``BoardTileFacts/said``); or the one line it says in place of columns.
+    /// The header's quiet line: how many cards across how many channels, once every column is read whole; nothing before.
+    package var summary: String {
+        guard case let .columns(columns, _) = shows, !columns.contains(where: \.more) else { return "" }
+        let tiles = columns.flatMap(\.tiles)
+        return BoardWords.across(tiles.count, channels: Set(tiles.compactMap(\.channel?.id)).count)
+    }
+
     package var said: [String] {
         switch shows {
         case .reading: [PanelWords.loading]

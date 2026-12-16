@@ -3,39 +3,30 @@ import SailControls
 import SailLook
 import SwiftUI
 
-/// Configure's side panel (DESIGN-SYSTEM.md section 4): its title, and a row a page, the one chosen on the chosen fill; ↑ and ↓ walk
-/// them, each page shown as the keys reach it, and entering Configure gives the list the keys.
+/// Configure's side panel (DESIGN-SYSTEM.md section 6, Configure), the kit's: its title row with no action, and a one-line row a page
+/// with its icon, the one chosen on the chosen fill; ↑ and ↓ walk them, each page shown as the keys reach it, and entering Configure
+/// gives the list the keys.
 struct ConfigurePanel: View {
     let panel: ConfigureModel
     @Environment(\.look) private var look
 
     var body: some View {
-        SidePanelFrame {
-            PanelTitle(ConfigureWords.configure)
-        } action: {
-            EmptyView()
-        } rows: {
-            VStack(spacing: 0) {
-                ForEach(panel.pages, id: \.self) { page in
-                    let chosen = page == panel.chosen
-                    Button { panel.choose(page) } label: {
-                        Text(page.title)
-                            .font(.interface(chosen ? .labelStrong : .label))
-                            .foregroundStyle(Color(chosen ? look.text : look.textSecondary))
-                            .lineLimit(1)
-                            .padding(.horizontal, RowStyle.sidebar.leading)
-                            .frame(maxWidth: .infinity, minHeight: RowStyle.sidebar.height, maxHeight: RowStyle.sidebar.height, alignment: .leading)
+        VStack(alignment: .leading, spacing: 0) {
+            Kit.PanelTitleRow(ConfigureWords.configure)
+            Scrolls {
+                VStack(spacing: 0) {
+                    ForEach(panel.pages, id: \.self) { page in
+                        Kit.ListRow(page.title, glyph: .icon(page.icon), selected: page == panel.chosen, press: { panel.choose(page) })
+                            .accessibilityIdentifier(ShellIDs.configurePage(page))
                     }
-                    .buttonStyle(TileStyle(chosen: chosen))
-                    .accessibilityLabel(page.title)
-                    .accessibilityAddTraits(chosen ? .isSelected : [])
-                    .accessibilityIdentifier(ShellIDs.configurePage(page))
+                }
+                .listKeys(panel.pages.map(\.rawValue), chosen: panel.chosen.rawValue, asked: panel.keysAsked) { id in
+                    if let page = ConfigurePage(rawValue: id) { panel.choose(page) }
                 }
             }
-            .listKeys(panel.pages.map(\.rawValue), chosen: panel.chosen.rawValue, asked: panel.keysAsked) { id in
-                if let page = ConfigurePage(rawValue: id) { panel.choose(page) }
-            }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color(look.panel))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(ShellIDs.configurePanel)
     }
@@ -118,18 +109,19 @@ struct ReadSection<Body: Decodable & Equatable & Sendable>: View {
     var body: some View {
         switch read.shows {
         case .reading:
-            Text(PanelWords.loading)
-                .font(.interface(.small))
-                .foregroundStyle(Color(look.textTertiary))
+            PageReading(PanelWords.loading)
         case let .failed(error):
-            PageNotice(.cloudOff, title: ConfigureWords.cannotRead(title), words: error.description, failed: true, action: Self.again(error), press: read.read)
+            PageNotice(title: ConfigureWords.cannotRead(title), words: error.description, failed: true, action: Self.again(error), press: read.read)
         case let .read(body, failed):
             if let failed {
-                PanelNote(words: failed.description, failed: true, action: Self.again(failed), id: ShellIDs.configureNote(page), press: read.read)
+                Kit.Banner(.error, title: ConfigureWords.cannotRead(title), sentence: failed.description) {
+                    if let again = Self.again(failed) { Kit.Button(again, size: .small, action: read.read) }
+                }
+                .accessibilityIdentifier(ShellIDs.configureNote(page))
             }
             let listed = rows(body)
             if listed.isEmpty {
-                PageNotice(.layers, title: empty.title, words: empty.words)
+                PageNotice(title: empty.title, words: empty.words)
             } else {
                 PageSection(title) {
                     PageList(listed) { ShellIDs.configureRow(page, $0) }
@@ -152,7 +144,7 @@ private struct EnvironmentsPage: View {
         PageFrame(ConfigureWords.environments) {
             let rows = ConfigureRows.environments(pages.channels)
             if rows.isEmpty {
-                PageNotice(.channel, title: ConfigureWords.noEnvironments.title, words: ConfigureWords.noEnvironments.words)
+                PageNotice(title: ConfigureWords.noEnvironments.title, words: ConfigureWords.noEnvironments.words)
             } else {
                 PageSection(ConfigureWords.environments, note: ConfigureWords.environmentsNote) {
                     PageList(rows, id: { ShellIDs.configureRow(.environments, $0) }, press: { pages.onEnvironment($0) })

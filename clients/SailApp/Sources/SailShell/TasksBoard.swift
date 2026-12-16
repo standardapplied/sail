@@ -20,8 +20,7 @@ package struct TasksBoard: View {
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PageHead(BoardWords.tasks)
-            Hairline(.across)
+            PageHead(BoardWords.tasks, detail: model.summary)
             switch model.shows {
             case let .reading(heads):
                 Columns(columns: heads.map(Self.head), model: model)
@@ -45,15 +44,18 @@ package struct TasksBoard: View {
     }
 }
 
-/// Why a later read of the board failed, over the columns it holds, with what mends it where something does.
+/// Why a later read of the board failed, the kit's banner over the columns it holds, with what mends it where something does.
 private struct ReadFailed: View {
     let error: SailError
     let model: TasksModel
 
     var body: some View {
-        let mends = error.mends
-        PanelNote(words: BoardWords.readFailed, failed: true, action: mends, id: ShellIDs.tasksNote, press: mends.map { _ in { model.tryAgain() } })
-            .padding(.horizontal, BoardMeasure.inset)
+        Kit.Banner(.error, title: BoardWords.readFailed, sentence: error.description) {
+            if let mends = error.mends { Kit.Button(mends, size: .small) { model.tryAgain() } }
+        }
+        .accessibilityIdentifier(ShellIDs.tasksNote)
+        .padding(.horizontal, BoardMeasure.inset)
+        .padding(.top, Look.Space.m)
     }
 }
 
@@ -120,29 +122,19 @@ private struct Columns: View {
     }
 }
 
-/// A column: its head over its cards, which scroll, and at its foot Show more while the next page may hold more of it, read as it
-/// comes into sight, or Not loaded yet while the pages read reach none of it.
+/// A column: its head (its name as an eyebrow and, once every card of it is read, its count) over its cards, which scroll, and at
+/// its foot Show more while the next page may hold more of it, read as it comes into sight, or Not loaded yet while the pages read
+/// reach none of it.
 private struct ColumnView: View {
     let column: BoardColumnFacts
     let model: TasksModel
-    @Environment(\.look) private var look
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: RowStyle.gap) {
-                if let glyph = column.glyph { GlyphView(glyph, side: StatusGlyph.side) }
-                Text(column.title)
-                    .font(.interface(BoardMeasure.headName))
-                    .foregroundStyle(Color(look.text))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if !column.more {
-                    Text("\(column.tiles.count)")
-                        .font(.digits(BoardMeasure.headCount))
-                        .foregroundStyle(Color(look.textTertiary))
-                }
+            HStack(spacing: Look.Space.s) {
+                Eyebrow(column.title)
+                if !column.more { Kit.Count(column.tiles.count) }
             }
-            .padding(.leading, BoardMeasure.headLeading)
             .frame(height: BoardMeasure.head)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
@@ -150,14 +142,12 @@ private struct ColumnView: View {
                 LazyVStack(alignment: .leading, spacing: BoardMeasure.cardGap) {
                     ForEach(column.tiles, id: \.id) { TaskCard(tile: $0, model: model) }
                     if column.asks {
-                        PanelNote(words: BoardWords.showMore, failed: false, action: nil, id: ShellIDs.tasksMore, press: model.more)
-                            .padding(.leading, BoardMeasure.headLeading)
+                        Kit.RowNote(BoardWords.showMore, level: 0, identifier: ShellIDs.tasksMore, press: model.more)
                             .onScrollVisibilityChange { shown in
                                 if shown { model.more() }
                             }
                     } else if column.more, column.tiles.isEmpty {
-                        PanelNote(words: BoardWords.notLoadedYet, failed: false, action: nil, id: "", press: nil)
-                            .padding(.leading, BoardMeasure.headLeading)
+                        Kit.RowNote(BoardWords.notLoadedYet, level: 0, identifier: "")
                     }
                 }
                 .padding(.bottom, BoardMeasure.inset)
@@ -168,29 +158,36 @@ private struct ColumnView: View {
     }
 }
 
-/// A task's card, as a channel's board draws its card (``BoardCardPaint``, ``BoardCardMeasure``): its title on up to two lines, its
-/// agent's state's glyph at its trailing top where it has one, its word on hover, and at its foot its channel and its claim. A click
-/// opens its thread; its menu, on a right-click and to VoiceOver, offers what the person may do with its task. Chosen where the keys
-/// stand; dimmed and offering nothing while a write of it is under way; under it, a write that failed, with Discard or Ask again.
+/// A task's card, the kit's (``Kit/Card``): its agent's state's glyph and its title on up to two lines, then `# channel` and its claim
+/// (whom an ask waits on too), and who claimed it at its foot. A click opens its thread; its ⋯ under the pointer or with the keys,
+/// its right-click menu and VoiceOver offer what the person may do with its task. The keys' card carries the focus ring; dimmed and
+/// offering nothing while a write of it is under way; under it, a write that failed, with Discard or Ask again.
 private struct TaskCard: View {
     let tile: BoardTileFacts
     let model: TasksModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: BoardMeasure.cardGap) {
-            Button { model.choose(tile.id) } label: { EmptyView() }
-                .buttonStyle(CardStyle(tile: tile, chosen: tile.id == model.keyed))
-                .disabled(tile.pending)
-                .contextMenu { if !tile.pending { menu } }
-                .accessibilityLabel(tile.voice)
-                .accessibilityAddTraits(tile.id == model.keyed ? .isSelected : [])
-                .accessibilityActions { if !tile.pending { menu } }
-                .accessibilityIdentifier(ShellIDs.task(tile.id))
+            Kit.Card(
+                glyph: tile.card.status?.glyph, said: tile.card.status?.said ?? "", title: tile.card.title, claim: claim, assignee: tile.card.claimant,
+                more: tile.offers.isEmpty ? nil : .more(TaskOffer.items(tile.offers), tip: BoardWords.taskActions) { id in
+                    if let offer = tile.offers.first(where: { $0.id == id }) { model.act(offer, on: tile.id) }
+                },
+                keyed: tile.id == model.keyed, off: tile.pending, press: { model.choose(tile.id) }
+            )
+            .accessibilityLabel(tile.voice)
+            .accessibilityAddTraits(tile.id == model.keyed ? .isSelected : [])
+            .accessibilityActions {
+                if !tile.pending {
+                    ForEach(tile.offers, id: \.self) { offer in SwiftUI.Button(offer.title) { model.act(offer, on: tile.id) } }
+                }
+            }
+            .accessibilityIdentifier(ShellIDs.task(tile.id))
             switch tile.outcome {
             case let .refused(words)?:
-                PanelNote(words: words, failed: true, action: ThreadWords.discard, id: ShellIDs.taskNote(tile.id)) { model.discard(tile.id) }
+                Kit.RowNote(words, level: 0, failed: true, action: ThreadWords.discard, identifier: ShellIDs.taskNote(tile.id)) { model.discard(tile.id) }
             case .unconfirmed?:
-                PanelNote(words: "\(BoardWords.notConfirmed). \(BoardWords.notKnown)", failed: false, action: ThreadWords.askAgain, id: ShellIDs.taskNote(tile.id)) {
+                Kit.RowNote("\(BoardWords.notConfirmed). \(BoardWords.notKnown)", level: 0, action: ThreadWords.askAgain, identifier: ShellIDs.taskNote(tile.id)) {
                     model.again(tile.id)
                 }
             case nil:
@@ -199,68 +196,8 @@ private struct TaskCard: View {
         }
     }
 
-    /// What the person may do with its task, each group after a divider, those that take it away destructive.
-    @ViewBuilder private var menu: some View {
-        ForEach(Array(TaskOffer.actions(tile.offers) { model.act($0, on: tile.id) }.enumerated()), id: \.offset) { _, action in
-            if action.startsGroup { Divider() }
-            Button(action.title, role: action.destructive ? .destructive : nil) { action.run() }
-        }
-    }
-}
-
-/// A card's face in its state (``BoardCardPaint``): the hover fill under the pointer, the pressed fill while pressed, the chosen tile
-/// where the keys stand, a box's corners and the strong hairline round it, its title at full weight chosen or under the pointer.
-private struct CardStyle: ButtonStyle {
-    let tile: BoardTileFacts
-    let chosen: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        CardFace(tile: tile, chosen: chosen, pressed: configuration.isPressed)
-    }
-}
-
-private struct CardFace: View {
-    let tile: BoardTileFacts
-    let chosen: Bool
-    let pressed: Bool
-    @Environment(\.look) private var look
-    @Environment(\.isEnabled) private var enabled
-    @State private var hovering = false
-
-    var body: some View {
-        let paint = BoardCardPaint(BoardCardState(chosen: chosen, hovered: hovering, pressed: pressed, pending: !enabled), look: look)
-        let shape = RoundedRectangle(cornerRadius: BoardCardMeasure.radius)
-        VStack(alignment: .leading, spacing: BoardCardMeasure.between) {
-            HStack(alignment: .top, spacing: BoardCardMeasure.glyphGap) {
-                Text(tile.card.title)
-                    .font(.interface(paint.strong ? BoardCardMeasure.title.weighted(.semibold) : BoardCardMeasure.title))
-                    .foregroundStyle(Color(look.text))
-                    .lineLimit(BoardCardMeasure.titleLines)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let status = tile.card.status {
-                    GlyphView(status.glyph, side: StatusGlyph.side).tip(status.said)
-                }
-            }
-            foot
-                .font(.interface(BoardCardMeasure.foot))
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .padding(BoardCardMeasure.padding + Look.hairline)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(paint.fill.map(Color.init) ?? .clear))
-        .overlay(shape.strokeBorder(Color(paint.edge), lineWidth: Look.hairline))
-        .contentShape(shape)
-        .opacity(paint.opacity)
-        .onHover { hovering = $0 }
-    }
-
-    /// Its foot: its channel in the tertiary ink, then its claim, in the secondary ink where someone holds it.
-    private var foot: Text {
-        let claim = Text(tile.card.claim).foregroundStyle(Color(tile.card.claimant == nil ? look.textTertiary : look.textSecondary))
-        guard let channel = tile.channel else { return claim }
-        let place = Text("\(BoardWords.channel(channel.name)) · ").foregroundStyle(Color(look.textTertiary))
-        return Text("\(place)\(claim)")
+    /// Its second line: its channel, then its claim.
+    private var claim: String {
+        [tile.channel.map { BoardWords.channel($0.name) }, tile.card.claim].compactMap(\.self).joined(separator: " · ")
     }
 }

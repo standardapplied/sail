@@ -12,10 +12,12 @@ extension Kit {
         let said: String
         let title: String
         let claim: String
-        let assignee: String
-        let age: String
+        let assignee: String?
+        let age: String?
         let more: RowAction?
         let lifted: Bool
+        let keyed: Bool
+        let off: Bool
         let press: () -> Void
         @State private var hovering = false
         @State private var pressed = false
@@ -29,12 +31,14 @@ extension Kit {
         }
 
         private var focused: Bool {
-            focusedCard || shows.focused
+            focusedCard || shows.focused || keyed
         }
 
+        /// `assignee` and `age` nil: its foot says none. `keyed`: the board's keys stand on it, its focus ring drawn. `off`: a write of
+        /// it is under way, dimmed and offering nothing.
         public init(
-            glyph: SailDesign.StatusGlyph?, said: String, title: String, claim: String, assignee: String, age: String, more: RowAction? = nil, lifted: Bool = false,
-            press: @escaping () -> Void = {}
+            glyph: SailDesign.StatusGlyph?, said: String, title: String, claim: String, assignee: String? = nil, age: String? = nil, more: RowAction? = nil,
+            lifted: Bool = false, keyed: Bool = false, off: Bool = false, press: @escaping () -> Void = {}
         ) {
             self.glyph = glyph
             self.said = said
@@ -44,6 +48,8 @@ extension Kit {
             self.age = age
             self.more = more
             self.lifted = lifted
+            self.keyed = keyed
+            self.off = off
             self.press = press
         }
 
@@ -60,12 +66,14 @@ extension Kit {
                     Spacer(minLength: 0)
                 }
                 Group {
-                    Text(claim).lineLimit(1)
-                    HStack(spacing: Look.Space.s) {
-                        Kit.Avatar(assignee, side: AvatarMeasure.small).environment(\.kitShows, KitShows())
-                        Text(age).font(.digits(.small))
+                    Text(claim).lineLimit(2)
+                    if assignee != nil || age != nil {
+                        HStack(spacing: Look.Space.s) {
+                            if let assignee { Kit.Avatar(assignee, side: AvatarMeasure.small).environment(\.kitShows, KitShows()) }
+                            if let age { Text(age).font(.digits(.small)) }
+                        }
+                        .padding(.top, Look.Space.s)
                     }
-                    .padding(.top, Look.Space.s)
                 }
                 .font(.interface(.small))
                 .foregroundStyle(Color(look.textTertiary))
@@ -76,7 +84,7 @@ extension Kit {
             .background(box.fill(Color(Tint(look.surface).over(pressed || shows.pressed ? look.fillHover : nil))))
             .overlay(box.strokeBorder(Color(hovered || lifted ? look.separatorDashed : look.separator), lineWidth: Look.hairline))
             .overlay(alignment: .topTrailing) {
-                if let more, hovered || focused || menuOpen {
+                if let more, !off, hovered || focused || menuOpen {
                     Kit.IconButton(more.icon, tip: more.tip, size: .row, on: menuOpen) { menuOpen.toggle() }
                         .kitMenu(isPresented: $menuOpen, from: .side, items: more.menu ?? []) { more.press($0) }
                         .padding(Look.Space.s)
@@ -84,17 +92,22 @@ extension Kit {
                 }
             }
             .modifier(Lifted(lifted: lifted))
+            .opacity(off ? Look.dim : 1)
             .contentShape(box)
-            .onHover { hovering = $0 }
-            .onTapGesture(perform: press)
+            .onHover { hovering = $0 && !off }
+            .onTapGesture { if !off { press() } }
             .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pressed = true }.onEnded { _ in pressed = false })
             .focusable(interactions: .activate)
             .focusEffectDisabled()
             .focused($focusedCard)
             .focusRing(focused, radius: Look.Corner.box)
-            .kitContextMenu(more?.menu ?? []) { more?.press($0) }
+            .kitContextMenu(off ? [] : more?.menu ?? []) { more?.press($0) }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if !off { press() } }
+            .accessibilityActions {
+                if let more, !off { SwiftUI.Button(more.tip) { menuOpen = true } }
+            }
         }
 
         private struct Lifted: ViewModifier {

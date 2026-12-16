@@ -39,6 +39,13 @@ public enum Symbol: String, CaseIterable, Sendable {
     case people = "person.2"
     case lock
     case addPerson = "person.badge.plus"
+    case company = "building.2"
+    case agent = "cpu"
+    case routine = "clock.arrow.circlepath"
+    case skill = "book"
+    case integration = "puzzlepiece"
+    case environment = "shippingbox"
+    case computer = "desktopcomputer"
 
     /// Points along the line, so it is mirrored right to left.
     public var mirrors: Bool {

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SailAPI
+import SailDesign
 import SailControls
 import SailSession
 
@@ -8,6 +9,19 @@ import SailSession
 /// foundations the server lists today (WIRE.md 4n, 4o, 4p) or the app holds (a channel's Environment), in the design's order.
 package enum ConfigurePage: String, CaseIterable, Sendable {
     case company, agents, routines, skills, integrations, environments, computers
+
+    /// Its row's icon in the side panel.
+    package var icon: KitIcon {
+        switch self {
+        case .company: .symbol(.company)
+        case .agents: .symbol(.agent)
+        case .routines: .symbol(.routine)
+        case .skills: .symbol(.skill)
+        case .integrations: .symbol(.integration)
+        case .environments: .symbol(.environment)
+        case .computers: .symbol(.computer)
+        }
+    }
 
     /// Its name, its row's in the side panel and its page's title.
     package var title: String {

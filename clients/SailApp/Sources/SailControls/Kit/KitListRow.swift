@@ -66,7 +66,7 @@ extension Kit {
     /// chosen and the pressed fills, the hover fill when chosen in a window in the back); its content 6 inside the tile; the glyph
     /// column 16 and 8 after it, each level 24 further in; its title cut at its end with the whole on its tooltip only while cut;
     /// one line 28 or two lines 52, the detail in `small` `ink-3` (`ink-2` chosen); the accessory never cut, replaced on hover by
-    /// up to two actions and ⋯, 2 apart. Its title is `ink-2` at rest and `ink` lit or by its data (600 then, never by hover or
+    /// up to two actions and ⋯, 2 apart. In the main surface a row with no glyph keeps no glyph column. Its title is `ink-2` at rest and `ink` lit or by its data (600 then, never by hover or
     /// choice). Off or pending it is dimmed with no hover actions. Renaming, its title is the row's field. Its ⋯ menu is its
     /// right-click menu too. In the main surface (`main`) it is 32 or 52 tall, its content 20 in and no tile inset.
     public struct ListRow: View {
@@ -130,7 +130,9 @@ extension Kit {
         public var body: some View {
             let paint = RowLook(state, look: look)
             HStack(alignment: detail == nil ? .center : .top, spacing: ListRowMeasure.glyphGap) {
-                glyphView(paint).padding(.top, detail == nil ? 0 : ListRowMeasure.twoLineTop / 2)
+                if !(main && glyph == .none) {
+                    glyphView(paint).padding(.top, detail == nil ? 0 : ListRowMeasure.twoLineTop / 2)
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: ListRowMeasure.glyphGap) {
                         titleView(paint)

@@ -9,23 +9,31 @@ public enum PageMeasure {
     public static let widest = 720.0
 }
 
-/// A main surface's head: its title in the strong label, a header bar's height, the hairline under it the page's.
-public struct PageHead: View {
+/// A main surface's head, the kit's header row (``Kit/HeaderBar``): its title, a quiet line after it where it has one, and its
+/// controls at its end.
+public struct PageHead<Trail: View>: View {
     let title: String
-    @Environment(\.look) private var look
+    let detail: String
+    let trail: Trail
 
-    public init(_ title: String) {
+    public init(_ title: String, detail: String = "", @ViewBuilder trail: () -> Trail) {
         self.title = title
+        self.detail = detail
+        self.trail = trail()
     }
 
     public var body: some View {
-        Text(title)
-            .font(.interface(.labelStrong))
-            .foregroundStyle(Color(look.text))
-            .lineLimit(1)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, Look.Space.l)
-            .frame(maxWidth: .infinity, minHeight: Look.Size.bar, maxHeight: Look.Size.bar, alignment: .leading)
+        Kit.HeaderBar {
+            Kit.PlaceLine(title: title, detail: detail)
+        } trail: {
+            trail
+        }
+    }
+}
+
+public extension PageHead where Trail == EmptyView {
+    init(_ title: String, detail: String = "") {
+        self.init(title, detail: detail) { EmptyView() }
     }
 }
 
@@ -44,7 +52,6 @@ public struct PageFrame<Content: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHead(title)
-            Hairline(.across)
             Scrolls {
                 VStack(alignment: .leading, spacing: Look.Space.xxl) { content }
                     .frame(maxWidth: PageMeasure.widest, alignment: .topLeading)
@@ -224,46 +231,25 @@ public struct PageList: View {
     public var body: some View {
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
             if index > 0 { Hairline(.across) }
-            Group {
-                if let press {
-                    Button { press(row.id) } label: { line(row).contentShape(Rectangle()) }
-                        .buttonStyle(TileStyle())
-                } else {
-                    line(row)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(row.said)
-            .accessibilityAddTraits(press == nil ? [] : .isButton)
-            .accessibilityIdentifier(id(row.id))
-        }
-    }
-
-    private func line(_ row: PageRowFacts) -> some View {
-        PageRow(row.title, detail: row.detail) {
-            if let note = row.note {
-                Text(note)
-                    .font(.interface(.small))
-                    .foregroundStyle(Color(look.textTertiary))
-                    .lineLimit(1)
-            }
+            Kit.ListRow(row.title, detail: row.detail, accessory: row.note.map(Kit.RowAccessory.word) ?? .none, main: true, press: { press?(row.id) })
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(row.said)
+                .accessibilityAddTraits(press == nil ? [] : .isButton)
+                .accessibilityIdentifier(id(row.id))
         }
     }
 }
 
-/// What a page says in place of its rows (DESIGN.md, "Which to use where": say there is nothing here): its icon, a title, a body,
-/// and what mends it where something does; the icon and the title in the error's ink where a read failed.
+/// What a page says in place of its rows, the kit's empty state (``Kit/EmptyState``): a title and its sentence, its tile dashed where
+/// something is missing (a read failed), and what mends it where something does.
 public struct PageNotice: View {
-    let icon: LineIcon
     let title: String
     let words: String?
     let failed: Bool
     let action: String?
     let press: (() -> Void)?
-    @Environment(\.look) private var look
 
-    public init(_ icon: LineIcon, title: String, words: String? = nil, failed: Bool = false, action: String? = nil, press: (() -> Void)? = nil) {
-        self.icon = icon
+    public init(title: String, words: String? = nil, failed: Bool = false, action: String? = nil, press: (() -> Void)? = nil) {
         self.title = title
         self.words = words
         self.failed = failed
@@ -272,26 +258,27 @@ public struct PageNotice: View {
     }
 
     public var body: some View {
-        VStack(spacing: Look.Space.s) {
-            LineIconView(icon, side: EmptyState.iconSide)
-                .foregroundStyle(failed ? Color(look.error) : Color(look.textTertiary))
-            Text(title)
-                .font(.interface(.labelStrong))
-                .foregroundStyle(failed ? Color(look.error) : Color(look.text))
-            if let words {
-                Text(words)
-                    .font(.interface(.small))
-                    .foregroundStyle(Color(look.textSecondary))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let action, let press {
-                Button(action, action: press).buttonStyle(SailButtonStyle(.secondary))
-            }
+        Kit.EmptyState(tile: failed ? .missing : .empty, title: title, sentence: words ?? "", button: action.flatMap { action in press.map { (action, false, $0) } })
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Look.Space.x3l)
+            .accessibilityElement(children: .contain)
+    }
+}
+
+/// What a page says while it is read: the kit's spinner and its word, quiet.
+public struct PageReading: View {
+    let words: String
+    @Environment(\.look) private var look
+
+    public init(_ words: String) {
+        self.words = words
+    }
+
+    public var body: some View {
+        HStack(spacing: ButtonSize.markGap) {
+            Kit.Spinner()
+            Text(words).font(.interface(.small))
         }
-        .frame(maxWidth: EmptyState.column)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Look.Space.x3l)
-        .accessibilityElement(children: .contain)
+        .foregroundStyle(Color(look.textTertiary))
     }
 }
