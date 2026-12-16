@@ -620,7 +620,7 @@ public final class TerminalSession: Sendable {
             }
             let (takes, shown, resumeFrom) = core.withLock { ($0.takes, $0.shown, $0.resumeFrom) }
             attachedShown = shown
-            try connection.request(.attach(session: session, write: write, client: client, takes: takes, shown: shown, resumeFrom: resumeFrom))
+            try connection.request(.attach(session: session, write: write, client: client, takes: takes, shown: shown, resumeFrom: resumeFrom, reads: [Frame.readCwd]))
         } catch {
             connection.close()
             return Self.outcome(of: error, at: door)

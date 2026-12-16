@@ -75,6 +75,9 @@ public final class PtySession implements AutoCloseable {
     BACKLOG
   }
 
+  /** Capabilities this host understands and retains per subscriber; unknown names are ignored. */
+  private static final Set<String> KNOWN_READS = Set.of(PtyMessage.Attach.READ_CWD);
+
   private record Subscriber(
       long id,
       Client client,
@@ -82,7 +85,12 @@ public final class PtySession implements AutoCloseable {
       String asker,
       String fde,
       boolean wantsWrite,
-      AtomicBoolean shown) {}
+      AtomicBoolean shown,
+      Set<String> reads) {
+    boolean reads(String capability) {
+      return reads.contains(capability);
+    }
+  }
 
   private record Keystroke(long seq, byte[] bytes) {}
 
@@ -577,13 +585,40 @@ public final class PtySession implements AutoCloseable {
         argv,
         env,
         cwd,
+        journalPath,
+        journalCapacity,
+        cols,
+        rows,
+        4096,
+        cwdTracking);
+  }
+
+  static PtySession start(
+      Origin origin,
+      PtyEvents events,
+      List<String> argv,
+      Map<String, String> env,
+      Path cwd,
+      Path journalPath,
+      long journalCapacity,
+      int cols,
+      int rows,
+      int queueCapacity,
+      CwdProbe.Tracking cwdTracking)
+      throws IOException {
+    return start(
+        origin,
+        events,
+        argv,
+        env,
+        cwd,
         RingJournal.open(journalPath, journalCapacity),
         SessionFiles.beside(journalPath),
         cols,
         rows,
         "",
         SdNotify.NONE,
-        4096,
+        queueCapacity,
         cwdTracking);
   }
 
@@ -604,8 +639,9 @@ public final class PtySession implements AutoCloseable {
       throws IOException {
     Pty pty;
     try {
+      PtyMessage.Resize.requireValid(cols, rows);
       pty = Pty.open(cols, rows);
-    } catch (IOException e) {
+    } catch (IOException | RuntimeException e) {
       journal.close();
       throw e;
     }
@@ -705,6 +741,16 @@ public final class PtySession implements AutoCloseable {
             files.exit());
     var tracking = Objects.requireNonNullElse(cwdTracking, CwdProbe.Tracking.LOCAL);
     var initialCwd = meta.lastCwd().isEmpty() ? tracking.initialCwd() : meta.lastCwd();
+    var cols = sanitizeCols(meta.cols());
+    var rows = sanitizeRows(meta.rows());
+    var healedGeometry = cols != meta.cols() || rows != meta.rows();
+    if (healedGeometry) {
+      try {
+        pty.resize(cols, rows);
+      } catch (IOException ignored) {
+        var unused = ignored;
+      }
+    }
     var session =
         new PtySession(
             meta.origin(),
@@ -718,18 +764,35 @@ public final class PtySession implements AutoCloseable {
             meta.hostVersion(),
             meta.createdAt(),
             queueCapacity,
-            meta.cols(),
-            meta.rows(),
+            cols,
+            rows,
             tracking,
             initialCwd);
     session.writerId = meta.writerId();
     session.writerFde = meta.writerFde();
     session.subscriberIds.set(Math.max(0, meta.writerId()));
     session.everAttached = meta.everAttached();
+    if (healedGeometry) {
+      session.persistMeta();
+    }
     session.rebuildTrackers();
     child.exited().thenRun(pty::endOnceDrained);
     session.startThreads();
     return session;
+  }
+
+  private static int sanitizeCols(int cols) {
+    if (cols < PtyMessage.Resize.MIN_COLS) {
+      return PtyMessage.Resize.DEFAULT_COLS;
+    }
+    return Math.min(cols, PtyMessage.Resize.MAX_COLS);
+  }
+
+  private static int sanitizeRows(int rows) {
+    if (rows < PtyMessage.Resize.MIN_ROWS) {
+      return PtyMessage.Resize.DEFAULT_ROWS;
+    }
+    return Math.min(rows, PtyMessage.Resize.MAX_ROWS);
   }
 
   /**
@@ -905,7 +968,9 @@ public final class PtySession implements AutoCloseable {
       if (!handedOff && endedReason == null && cwdWatcher.update(path)) {
         changed = true;
         var frame = new PtyMessage.Cwd(path);
-        subscribers.values().forEach(subscriber -> subscriber.queue().force(frame));
+        subscribers.values().stream()
+            .filter(subscriber -> subscriber.reads(PtyMessage.Attach.READ_CWD))
+            .forEach(subscriber -> subscriber.queue().force(frame));
       }
     }
     if (changed) {
@@ -978,7 +1043,11 @@ public final class PtySession implements AutoCloseable {
       try {
         var snapshot = new java.util.ArrayList<PtyMessage>();
         snapshot.add(new PtyMessage.Resized(cols, rows));
-        snapshot.addAll(replayMessages(RESYNC_TAIL, PtyMessage.Attach.NO_RESUME, true));
+        snapshot.addAll(
+            replayMessages(
+                RESYNC_TAIL,
+                PtyMessage.Attach.NO_RESUME,
+                subscriber.reads(PtyMessage.Attach.READ_CWD)));
         snapshot.add(new PtyMessage.WriterChanged(writerFde, subscriber.id() == writerId));
         subscriber.queue().replaceWith(snapshot);
       } catch (IOException e) {
@@ -1092,8 +1161,42 @@ public final class PtySession implements AutoCloseable {
       boolean takes,
       boolean shown,
       long resumeFrom,
+      Set<String> reads,
       int maxSubscribers,
-      Admitted onAdmitted) {}
+      Admitted onAdmitted) {
+
+    public AttachRequest {
+      reads =
+          reads == null || reads.isEmpty()
+              ? Set.of()
+              : reads.stream()
+                  .filter(KNOWN_READS::contains)
+                  .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    public AttachRequest(
+        Client client,
+        boolean wantsWrite,
+        String fde,
+        String asker,
+        boolean takes,
+        boolean shown,
+        long resumeFrom,
+        int maxSubscribers,
+        Admitted onAdmitted) {
+      this(
+          client,
+          wantsWrite,
+          fde,
+          asker,
+          takes,
+          shown,
+          resumeFrom,
+          Set.of(),
+          maxSubscribers,
+          onAdmitted);
+    }
+  }
 
   public long attach(
       Client client,
@@ -1105,7 +1208,8 @@ public final class PtySession implements AutoCloseable {
       long resumeFrom)
       throws IOException {
     return attach(
-        new AttachRequest(client, wantsWrite, fde, asker, takes, shown, resumeFrom, 0, null));
+        new AttachRequest(
+            client, wantsWrite, fde, asker, takes, shown, resumeFrom, Set.of(), 0, null));
   }
 
   /**
@@ -1143,10 +1247,12 @@ public final class PtySession implements AutoCloseable {
               req.asker(),
               req.fde(),
               req.wantsWrite(),
-              new AtomicBoolean(req.shown()));
+              new AtomicBoolean(req.shown()),
+              req.reads());
       synchronized (fanout) {
         subscriber.queue().force(new PtyMessage.Resized(cols, rows));
-        replayMessages(replayMax, req.resumeFrom(), true).forEach(subscriber.queue()::force);
+        replayMessages(replayMax, req.resumeFrom(), subscriber.reads(PtyMessage.Attach.READ_CWD))
+            .forEach(subscriber.queue()::force);
         subscribers.put(subscriber.id, subscriber);
         if (endedReason != null) {
           subscriber.queue().force(new PtyMessage.SessionEnded(endedReason));
@@ -1217,7 +1323,8 @@ public final class PtySession implements AutoCloseable {
             "",
             "",
             false,
-            new AtomicBoolean(true));
+            new AtomicBoolean(true),
+            Set.of());
     replay.queue().force(new PtyMessage.Resized(cols, rows));
     replayMessages(replayMax, resumeFrom, false).forEach(replay.queue()::force);
     replay.queue().force(new PtyMessage.SessionEnded(endedReason));
@@ -1367,7 +1474,7 @@ public final class PtySession implements AutoCloseable {
    * new size or is already subscribed when the broadcast goes out — never neither.
    */
   public boolean resize(long subscriberId, int cols, int rows) throws IOException {
-    if (subscriberId != writerId) {
+    if (subscriberId != writerId || !PtyMessage.Resize.isValid(cols, rows)) {
       return false;
     }
     synchronized (fanout) {

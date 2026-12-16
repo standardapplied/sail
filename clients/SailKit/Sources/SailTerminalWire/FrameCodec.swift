@@ -152,8 +152,8 @@ private extension Frame {
                 .string(create.session), .strings(create.command), .string(create.workingDirectory),
                 .string(create.project), .string(create.room),
             ] + create.size.fields + [.string(create.workspace)] + create.agent.fields
-        case let .attach(session, write, client, takes, shown, resumeFrom):
-            [.string(session), .bool(write), .string(client), .bool(takes), .bool(shown), .int64(resumeFrom)]
+        case let .attach(session, write, client, takes, shown, resumeFrom, reads):
+            [.string(session), .bool(write), .string(client), .bool(takes), .bool(shown), .int64(resumeFrom), .strings(reads)]
         case let .presence(shown): [.bool(shown)]
         case let .input(sequence, bytes): [.int64(sequence), .blob(bytes)]
         case let .resize(size), let .resized(size): size.fields
@@ -311,7 +311,8 @@ private struct Cursor {
         case 2:
             .attach(
                 session: try string(), write: try bool(), client: try string(), takes: try bool(),
-                shown: try appendedBool(true), resumeFrom: try appendedInt64(Frame.noResume)
+                shown: try appendedBool(true), resumeFrom: try appendedInt64(Frame.noResume),
+                reads: try appendedStrings([])
             )
         case 17: .presence(shown: try bool())
         case 3: .input(sequence: try int64(), bytes: try blob())
@@ -559,6 +560,10 @@ private struct Cursor {
 
     private mutating func appendedInt64(_ absent: Int64) throws(TerminalWireError) -> Int64 {
         remaining == 0 ? absent : try int64()
+    }
+
+    private mutating func appendedStrings(_ absent: [String]) throws(TerminalWireError) -> [String] {
+        remaining == 0 ? absent : try strings()
     }
 
     private mutating func bool() throws(TerminalWireError) -> Bool {

@@ -1157,7 +1157,7 @@ public final class FakeRunnerDoor: Sendable {
                 if creates.withLock({ $0.losing }) { return }
                 opened = create.session
                 answer(.accepted, on: connection)
-            case let .attach(session, write, _, takes, shown, _):
+            case let .attach(session, write, _, takes, shown, _, _):
                 state.withLock { $0.shown[session, default: []].append(shown) }
                 if !attach(session, write: write, takes: takes, on: connection, number) {
                     answer(.refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
@@ -1240,7 +1240,7 @@ public final class FakeRunnerDoor: Sendable {
                     answer(.accepted, on: connection)
                     state.attached[create.session, default: []].append(connection)
                 }
-            case let .attach(session, _, _, _, _, _):
+            case let .attach(session, _, _, _, _, _, _):
                 opened = session
                 state.withLock { state in
                     guard state.live.contains(session) else { return answer(.refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection) }
@@ -1334,7 +1334,7 @@ public final class FakeRunnerDoor: Sendable {
         let covered = switch frame {
         case let .create(create):
             if case let .open(project, workspace) = ticket { opened == nil && create.project == project && create.workspace == workspace } else { false }
-        case let .attach(session, _, _, _, _, _): session == own
+        case let .attach(session, _, _, _, _, _, _): session == own
         case let .kill(session): session == own
         default: true
         }

@@ -9,6 +9,7 @@ import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.Stty;
 import ai.singlr.sail.pty.Account;
+import ai.singlr.sail.pty.PtyMessage;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
@@ -73,7 +74,7 @@ public final class SessionCommand {
     @Override
     public Integer call() throws Exception {
       var operator = operator();
-      var size = Stty.size(new int[] {24, 80});
+      var size = clampColsRows(Stty.size(new int[] {24, 80}));
       try (var client = SessionClient.connect(socketOrDefault(socket))) {
         client.create(
             name,
@@ -81,8 +82,8 @@ public final class SessionCommand {
             System.getProperty("user.home", "/home/dev"),
             Objects.toString(project, ""),
             Objects.toString(room, ""),
-            size[1],
-            size[0]);
+            size[0],
+            size[1]);
       }
       System.out.println(
           "Session '"
@@ -192,16 +193,18 @@ public final class SessionCommand {
     try {
       sun.misc.Signal.handle(
           new sun.misc.Signal("WINCH"),
-          signal -> {
-            var size = Stty.size(fallback);
-            changes.offer(new int[] {size[1], size[0]});
-          });
+          signal -> changes.offer(clampColsRows(Stty.size(fallback))));
     } catch (IllegalArgumentException | IllegalStateException e) {
       return AttachLoop.Resizes.NONE;
     }
-    var initial = Stty.size(fallback);
-    changes.offer(new int[] {initial[1], initial[0]});
+    changes.offer(clampColsRows(Stty.size(fallback)));
     return changes::take;
+  }
+
+  private static int[] clampColsRows(int[] rowsCols) {
+    var cols = Math.clamp(rowsCols[1], PtyMessage.Resize.MIN_COLS, PtyMessage.Resize.MAX_COLS);
+    var rows = Math.clamp(rowsCols[0], PtyMessage.Resize.MIN_ROWS, PtyMessage.Resize.MAX_ROWS);
+    return new int[] {cols, rows};
   }
 
   @Command(name = "kill", description = "End a session and its process.")

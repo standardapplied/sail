@@ -428,6 +428,33 @@ class ClientGoldensTest {
         "Attach carrying shown alone (+ [0]) decodes shown=false and resumeFrom=NO_RESUME");
   }
 
+  /**
+   * Append-only wire rule ({@code SAILPT10}): every frame in the pre-reads legacy golden snapshot
+   * (captured right before {@code Attach} gained trailing {@code reads}) decodes cleanly in Java
+   * with {@code Attach.reads()} defaulting to {@link List#of()}.
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  void everyLegacyPtyFrameFromBeforeReadsDecodesWithEmptyReads() throws IOException {
+    var snapshot =
+        YamlUtil.parseMap(
+            Files.readString(GOLDENS.resolve("frames-legacy").resolve("before-reads.json")));
+    var entries = (List<Map<String, Object>>) snapshot.get("frames");
+    assertEquals(66, entries.size(), "before-reads.json holds all 66 pre-reads frames");
+    var decoded = new LinkedHashMap<String, PtyMessage>();
+    for (var entry : entries) {
+      var name = entry.get("name").toString();
+      var wire = HexFormat.of().parseHex(entry.get("hex").toString());
+      var message = PtyWire.read(Channels.newChannel(new ByteArrayInputStream(wire)));
+      assertEquals(name, message.getClass().getSimpleName(), "decoded class for " + name);
+      decoded.put(name, message);
+    }
+    assertEquals(
+        new PtyMessage.Attach("lounge", true, "pane-7f", false, false, 4096L, List.of()),
+        decoded.get("Attach"),
+        "pre-reads Attach defaults reads to List.of()");
+  }
+
   @Test
   void theVocabulariesAClientMirrorsAreTheServers() throws IOException {
     var vocabulary = new LinkedHashMap<String, Object>();
@@ -654,7 +681,8 @@ class ClientGoldensTest {
             43,
             "dock",
             new PtyMessage.Agent("codex", "full-access", true, false)),
-        new PtyMessage.Attach("lounge", true, "pane-7f", false, false, 4096L),
+        new PtyMessage.Attach(
+            "lounge", true, "pane-7f", false, false, 4096L, List.of(PtyMessage.Attach.READ_CWD)),
         new PtyMessage.Presence(false),
         new PtyMessage.Input(42, "ls -la\r".getBytes(StandardCharsets.UTF_8)),
         new PtyMessage.Resize(100, 30),

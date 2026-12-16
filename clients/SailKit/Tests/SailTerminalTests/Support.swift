@@ -187,8 +187,8 @@ func output(_ text: String, applied: Int64 = 0) -> Frame {
 extension Frame {
     /// This frame with an attach's client left out: each session names itself anew.
     var unnamed: Frame {
-        guard case let .attach(session, write, _, takes, shown, resumeFrom) = self else { return self }
-        return .attach(session: session, write: write, takes: takes, shown: shown, resumeFrom: resumeFrom)
+        guard case let .attach(session, write, _, takes, shown, resumeFrom, reads) = self else { return self }
+        return .attach(session: session, write: write, takes: takes, shown: shown, resumeFrom: resumeFrom, reads: reads)
     }
 }
 
@@ -202,7 +202,7 @@ extension FakeHost.Peer {
             try send(.accepted)
             frame = try await read()
         }
-        guard case let .attach(_, write, _, _, _, _) = frame else { throw HostError("expected an attach, got \(frame)") }
+        guard case let .attach(_, write, _, _, _, _, _) = frame else { throw HostError("expected an attach, got \(frame)") }
         try send([.accepted, .resized(TerminalSize(columns: columns, rows: rows)), .replayBegin(safe: true), .replayEnd, .writerChanged(fde: "ada", yours: write)])
         return frame
     }

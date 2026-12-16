@@ -30,10 +30,15 @@ import java.util.Set;
  *       reordered, retyped, or removed.
  *   <li>An absent appended field reads as its default on <em>both</em> host and client (for
  *       example, {@link PtyMessage.Attach}: {@code shown = true}, {@code resumeFrom =
- *       Attach.NO_RESUME}; {@link PtyMessage.ReplayBegin}: {@code resumed = false}, {@code offset =
- *       Attach.NO_RESUME}).
+ *       Attach.NO_RESUME}, {@code reads = List.of()}; {@link PtyMessage.ReplayBegin}: {@code
+ *       resumed = false}, {@code offset = Attach.NO_RESUME}).
  *   <li>Unknown trailing bytes past the last field this build knows are ignored cleanly without
  *       disturbing subsequent frames.
+ *   <li><strong>New host-to-client frame type rule:</strong> any host-to-client frame type added
+ *       after the baseline {@code SAILPT10} protocol (for example {@link PtyMessage.Cwd}, type
+ *       {@code 38}) <em>must</em> only be sent to a client that advertised its capability name in
+ *       {@link PtyMessage.Attach#reads()} (absent {@code reads} means none, so already-released
+ *       clients never receive an unknown frame type).
  *   <li>The {@code SAILPT10} magic changes <em>only</em> for a breaking change (which would strand
  *       pre-{@code 63bbb9416} hosts that have no {@code new.sock} handover and must keep serving
  *       until their sessions end).
@@ -154,7 +159,7 @@ public final class PtyWire {
       case PtyMessage.Attach m -> {
         out.type(2).string(m.session());
         out.bool(m.write()).string(m.client()).bool(m.takes());
-        out.bool(m.shown()).i64(m.resumeFrom());
+        out.bool(m.shown()).i64(m.resumeFrom()).stringList(m.reads());
       }
       case PtyMessage.Presence m -> out.type(17).bool(m.shown());
       case PtyMessage.Input m -> {
@@ -434,7 +439,8 @@ public final class PtyWire {
     var takes = in.get() == 1;
     var shown = !in.hasRemaining() || in.get() == 1;
     var resumeFrom = in.hasRemaining() ? in.getLong() : PtyMessage.Attach.NO_RESUME;
-    return new PtyMessage.Attach(session, write, client, takes, shown, resumeFrom);
+    var reads = in.hasRemaining() ? stringList(in) : List.<String>of();
+    return new PtyMessage.Attach(session, write, client, takes, shown, resumeFrom, reads);
   }
 
   private static PtyMessage.ReplayBegin decodeReplayBegin(ByteBuffer in) {

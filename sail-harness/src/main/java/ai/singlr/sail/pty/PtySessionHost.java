@@ -919,6 +919,7 @@ public final class PtySessionHost implements AutoCloseable {
                           m.takes(),
                           m.shown(),
                           m.resumeFrom(),
+                          Set.copyOf(m.reads()),
                           limits.subscribersPerSession(),
                           () -> reply(channel, new PtyMessage.Ok())));
               if (subscriberId < 0) {
@@ -967,6 +968,12 @@ public final class PtySessionHost implements AutoCloseable {
               }
             }
             case PtyMessage.Resize m -> {
+              if (!PtyMessage.Resize.isValid(m.cols(), m.rows())) {
+                reply(
+                    channel,
+                    new PtyMessage.Err(PtyMessage.Resize.invalidMessage(m.cols(), m.rows())));
+                break;
+              }
               if (attached != null) {
                 var unused = attached.resize(subscriberId, m.cols(), m.rows());
               }
@@ -1984,14 +1991,7 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   private static void requireValidGeometry(int cols, int rows) {
-    if (cols < 1 || cols > 65535 || rows < 1 || rows > 65535) {
-      throw new IllegalArgumentException(
-          "Invalid terminal size "
-              + cols
-              + "x"
-              + rows
-              + "; each of cols and rows must be 1..65535.");
-    }
+    PtyMessage.Resize.requireValid(cols, rows);
   }
 
   private static Path requireValidCwd(String cwd) {

@@ -2347,7 +2347,19 @@ class PtySessionTest {
             tracking);
     try {
       var writer = new Collector();
-      var writerId = session.attach(writer, true, "uday");
+      var writerId =
+          session.attach(
+              new PtySession.AttachRequest(
+                  writer,
+                  true,
+                  "uday",
+                  "",
+                  true,
+                  true,
+                  PtyMessage.Attach.NO_RESUME,
+                  Set.of(PtyMessage.Attach.READ_CWD),
+                  0,
+                  null));
       writer.awaitFrame(PtyMessage.WriterChanged.class);
 
       session.input(
@@ -2390,10 +2402,21 @@ class PtySessionTest {
           },
           "SessionMeta persists lastCwd=" + subB);
 
-      // Late observer receives Cwd inside the replay bracket, right before ReplayEnd (after
-      // Outputs).
+      // Late observer advertising "cwd" receives Cwd inside the replay bracket, right before
+      // ReplayEnd (after Outputs).
       var observer = new Collector();
-      session.attach(observer, false, "uday");
+      session.attach(
+          new PtySession.AttachRequest(
+              observer,
+              false,
+              "uday",
+              "",
+              true,
+              true,
+              PtyMessage.Attach.NO_RESUME,
+              Set.of(PtyMessage.Attach.READ_CWD),
+              0,
+              null));
       observer.awaitFrame(PtyMessage.WriterChanged.class);
       var frames = List.copyOf(observer.messages);
       var replayBeginIdx = -1;
@@ -2430,7 +2453,18 @@ class PtySessionTest {
               4096,
               tracking)) {
         var afterHandoff = new Collector();
-        resumed.attach(afterHandoff, true, "uday");
+        resumed.attach(
+            new PtySession.AttachRequest(
+                afterHandoff,
+                true,
+                "uday",
+                "",
+                true,
+                true,
+                PtyMessage.Attach.NO_RESUME,
+                Set.of(PtyMessage.Attach.READ_CWD),
+                0,
+                null));
         afterHandoff.awaitFrame(PtyMessage.WriterChanged.class);
         assertTrue(
             afterHandoff.messages.contains(new PtyMessage.Cwd(subB.toString())),
@@ -2470,7 +2504,19 @@ class PtySessionTest {
             24,
             tracking)) {
       var client = new Collector();
-      var id = session.attach(client, true, "uday");
+      var id =
+          session.attach(
+              new PtySession.AttachRequest(
+                  client,
+                  true,
+                  "uday",
+                  "",
+                  true,
+                  true,
+                  PtyMessage.Attach.NO_RESUME,
+                  Set.of(PtyMessage.Attach.READ_CWD),
+                  0,
+                  null));
       client.awaitFrame(PtyMessage.WriterChanged.class);
       var initial = List.copyOf(client.messages);
       var endIdx = initial.indexOf(new PtyMessage.ReplayEnd());
@@ -2531,12 +2577,323 @@ class PtySessionTest {
       assertEquals(0, probeCalls.get(), "detached session must invoke probe.read() 0 times");
 
       var reattached = new Collector();
-      session.attach(reattached, true, "uday");
+      session.attach(
+          new PtySession.AttachRequest(
+              reattached,
+              true,
+              "uday",
+              "",
+              true,
+              true,
+              PtyMessage.Attach.NO_RESUME,
+              Set.of(PtyMessage.Attach.READ_CWD),
+              0,
+              null));
       awaitCondition(
           () ->
               reattached.messages.contains(new PtyMessage.Cwd("/home/dev/workspace/after-detach")),
           "reattaching probes armed watcher and delivers updated Cwd");
       assertTrue(probeCalls.get() >= 1);
+    }
+  }
+
+  /**
+   * I24: Clients that do not advertise {@link PtyMessage.Attach#READ_CWD} (default legacy attach,
+   * empty reads, or unknown reads) receive zero {@link PtyMessage.Cwd} frames during attach replay,
+   * slow-client resync, and live CWD changes, while a sibling client advertising {@code "cwd"} on
+   * the same session receives them all, and CWD tracking/persistence still updates while only
+   * legacy clients are attached.
+   */
+  @Test
+  void cwdFramesAreDeliveredOnlyToSubscribersAdvertisingCwdAcrossAttachResyncAndLiveUpdates()
+      throws Exception {
+    var probed = new AtomicReference<>(new CwdProbe.Reading("/home/dev/workspace", true));
+    var files = SessionFiles.in(dir, "cwd-gated");
+    var origin =
+        new PtySession.Origin("cwd-gated", "inst-cwd-gated", "uday", "acme", "", List.of("sh"));
+    var argv = new ArrayList<>(PtyChildShim.onClassPath(files.exit()));
+    argv.addAll(
+        List.of(
+            "sh",
+            "-c",
+            "printf READY; read a; printf STEP1; read b; head -c 400000 /dev/zero | tr '\\0' x;"
+                + " printf BURST-END; read c"));
+    var tracking =
+        new CwdProbe.Tracking(
+            () -> Optional.of(probed.get()),
+            "/home/dev/workspace",
+            Duration.ofMillis(30),
+            Duration.ofMillis(50));
+    try (var session =
+        PtySession.start(
+            origin,
+            PtyEvents.NONE,
+            argv,
+            Map.of("TERM", "xterm-256color"),
+            dir,
+            files.ring(),
+            1024 * 1024,
+            80,
+            24,
+            1,
+            tracking)) {
+      // Legacy client (default attach, no reads) attaches alone and triggers a CWD change.
+      var legacy = new Collector();
+      var legacyId = session.attach(legacy, true, "uday");
+      legacy.awaitFrame(PtyMessage.WriterChanged.class);
+      legacy.awaitOutput("READY");
+      assertTrue(
+          legacy.messages.stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "legacy attach must receive zero Cwd frames on replay: " + legacy.messages);
+
+      probed.set(new CwdProbe.Reading("/home/dev/workspace/from-legacy", true));
+      session.input(legacyId, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      legacy.awaitOutput("STEP1");
+      awaitCondition(
+          () -> "/home/dev/workspace/from-legacy".equals(session.lastCwd()),
+          "cwd watcher still tracks CWD even when only a legacy client is attached");
+      awaitCondition(
+          () -> {
+            try {
+              return "/home/dev/workspace/from-legacy"
+                  .equals(SessionMeta.read(files.meta()).lastCwd());
+            } catch (IOException ignored) {
+              return false;
+            }
+          },
+          "SessionMeta still persists lastCwd while only a legacy client is attached");
+      assertTrue(
+          legacy.messages.stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "legacy client must receive zero Cwd frames on live update: " + legacy.messages);
+
+      // Sibling clients on the same session: empty reads, unknown reads, and cwd-capable.
+      var emptyReads = new Collector();
+      session.attach(
+          new PtySession.AttachRequest(
+              emptyReads,
+              false,
+              "uday",
+              "",
+              false,
+              true,
+              PtyMessage.Attach.NO_RESUME,
+              Set.of(),
+              0,
+              null));
+      emptyReads.awaitFrame(PtyMessage.WriterChanged.class);
+      assertTrue(
+          emptyReads.messages.stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "empty reads receives zero Cwd frames: " + emptyReads.messages);
+
+      var unknownReads = new Collector();
+      session.attach(
+          new PtySession.AttachRequest(
+              unknownReads,
+              false,
+              "uday",
+              "",
+              false,
+              true,
+              PtyMessage.Attach.NO_RESUME,
+              Set.of("something-else"),
+              0,
+              null));
+      unknownReads.awaitFrame(PtyMessage.WriterChanged.class);
+      assertTrue(
+          unknownReads.messages.stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "unknown reads receives zero Cwd frames: " + unknownReads.messages);
+
+      var capable = new Collector();
+      session.attach(
+          new PtySession.AttachRequest(
+              capable,
+              false,
+              "uday",
+              "",
+              false,
+              true,
+              PtyMessage.Attach.NO_RESUME,
+              Set.of(PtyMessage.Attach.READ_CWD),
+              0,
+              null));
+      capable.awaitFrame(PtyMessage.WriterChanged.class);
+      assertTrue(
+          capable.messages.contains(new PtyMessage.Cwd("/home/dev/workspace/from-legacy")),
+          "cwd-capable sibling immediately gets persisted latest Cwd on attach replay: "
+              + capable.messages);
+
+      // Force slow-client resync on BOTH legacy and cwd-capable subscribers simultaneously, plus
+      // trigger a live CWD change right after the burst.
+      var legacyGate = new CountDownLatch(1);
+      var capableGate = new CountDownLatch(1);
+      legacy.gate = legacyGate;
+      capable.gate = capableGate;
+      probed.set(new CwdProbe.Reading("/home/dev/workspace/after-burst", true));
+      session.input(legacyId, 2, "\n".getBytes(StandardCharsets.UTF_8));
+      awaitCondition(
+          () -> session.journaledBytes() >= 300_000,
+          "burst overflows queueCapacity=1 for both gated subscribers");
+      legacy.gate = null;
+      capable.gate = null;
+      legacyGate.countDown();
+      capableGate.countDown();
+
+      legacy.awaitOutput("BURST-END");
+      capable.awaitOutput("BURST-END");
+      awaitCondition(
+          () -> legacy.saw(PtyMessage.Continued.class) && capable.saw(PtyMessage.Continued.class),
+          "both subscribers undergo resync");
+      awaitCondition(
+          () -> capable.messages.contains(new PtyMessage.Cwd("/home/dev/workspace/after-burst")),
+          "cwd-capable subscriber receives live Cwd after burst");
+
+      assertTrue(
+          legacy.messages.stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "legacy client receives ZERO Cwd frames across attach, resync, and live update: "
+              + legacy.messages);
+      assertTrue(
+          emptyReads.messages.stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "empty-reads client receives ZERO Cwd frames across live update: " + emptyReads.messages);
+      assertTrue(
+          unknownReads.messages.stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "unknown-reads client receives ZERO Cwd frames across live update: "
+              + unknownReads.messages);
+      var capableSnapshot = List.copyOf(capable.messages);
+      var capableAfterContinued =
+          capableSnapshot.subList(
+              capableSnapshot.indexOf(new PtyMessage.Continued()), capableSnapshot.size());
+      assertTrue(
+          capableAfterContinued.stream().anyMatch(PtyMessage.Cwd.class::isInstance),
+          "cwd-capable subscriber receives Cwd during resync/after continued: "
+              + capableAfterContinued);
+    }
+  }
+
+  /**
+   * I25: {@link PtySession#resize} refuses out-of-range dimensions as defense in depth, accepts the
+   * exact {@code 1..1000} x {@code 1..500} boundaries, and {@link PtySession#resume} heals
+   * out-of-range persisted geometry left by an older host.
+   */
+  @Test
+  void resizeRefusesOutOfRangeDimensionsAndResumeHealsPoisonedMetaGeometry() throws Exception {
+    var files = SessionFiles.in(dir, "resize-bounds");
+    var origin =
+        new PtySession.Origin("resize-bounds", "inst-resize-bounds", "uday", "", "", List.of("sh"));
+    var argv = new ArrayList<>(PtyChildShim.onClassPath(files.exit()));
+    argv.addAll(List.of("sh", "-c", "printf UP; read a"));
+    var session =
+        PtySession.start(
+            origin,
+            PtyEvents.NONE,
+            argv,
+            Map.of("TERM", "xterm-256color"),
+            dir,
+            files.ring(),
+            64 * 1024,
+            80,
+            24);
+    try {
+      var writer = new Collector();
+      var writerId = session.attach(writer, true, "uday");
+      writer.awaitFrame(PtyMessage.WriterChanged.class);
+      var observer = new Collector();
+      session.attach(observer, false, "uday");
+      observer.awaitFrame(PtyMessage.WriterChanged.class);
+
+      for (var bad :
+          List.of(
+              new int[] {0, 0},
+              new int[] {-1, 24},
+              new int[] {80, 0},
+              new int[] {1001, 24},
+              new int[] {80, 501})) {
+        assertFalse(
+            session.resize(writerId, bad[0], bad[1]),
+            "out-of-range resize " + bad[0] + "x" + bad[1] + " must be refused");
+      }
+      assertEquals(80, session.meta().cols());
+      assertEquals(24, session.meta().rows());
+      assertEquals(
+          List.of(new PtyMessage.Resized(80, 24)),
+          observer.messages.stream().filter(PtyMessage.Resized.class::isInstance).toList(),
+          "out-of-range resizes must not broadcast Resized");
+
+      assertTrue(session.resize(writerId, 1, 1));
+      observer.awaitMessage(new PtyMessage.Resized(1, 1));
+      assertEquals(1, session.meta().cols());
+      assertEquals(1, session.meta().rows());
+
+      assertTrue(session.resize(writerId, 1000, 500));
+      observer.awaitMessage(new PtyMessage.Resized(1000, 500));
+      assertEquals(1000, session.meta().cols());
+      assertEquals(500, session.meta().rows());
+
+      // Handoff and simulate a poisoned 0x0 sidecar left by an older host -> resume heals to 80x24.
+      var masterFd = session.handoff();
+      session = null;
+      var saved = SessionMeta.read(files.meta());
+      var poisonedZero =
+          new SessionMeta(
+              saved.origin(),
+              saved.cwd(),
+              0,
+              0,
+              saved.writerFde(),
+              saved.writerId(),
+              saved.childPid(),
+              saved.createdAt(),
+              saved.hostVersion(),
+              saved.everAttached(),
+              saved.lastCwd());
+      poisonedZero.write(files.meta());
+      try (var healed =
+          PtySession.resume(
+              SessionMeta.read(files.meta()),
+              PtyEvents.NONE,
+              Pty.adopt(masterFd),
+              RingJournal.open(files.ring(), 64 * 1024),
+              files,
+              SdNotify.NONE)) {
+        assertEquals(80, healed.meta().cols());
+        assertEquals(24, healed.meta().rows());
+        assertEquals(80, SessionMeta.read(files.meta()).cols());
+        assertEquals(24, SessionMeta.read(files.meta()).rows());
+        var client = new Collector();
+        healed.attach(client, true, "uday");
+        client.awaitFrame(PtyMessage.WriterChanged.class);
+        assertEquals(new PtyMessage.Resized(80, 24), client.messages.peek());
+
+        // Also verify oversized sidecar dimensions clamp cleanly to 1000x500 on resume.
+        var fd2 = healed.handoff();
+        var oversized =
+            new SessionMeta(
+                saved.origin(),
+                saved.cwd(),
+                2000,
+                900,
+                saved.writerFde(),
+                saved.writerId(),
+                saved.childPid(),
+                saved.createdAt(),
+                saved.hostVersion(),
+                saved.everAttached(),
+                saved.lastCwd());
+        try (var clamped =
+            PtySession.resume(
+                oversized,
+                PtyEvents.NONE,
+                Pty.adopt(fd2),
+                RingJournal.open(files.ring(), 64 * 1024),
+                files,
+                SdNotify.NONE)) {
+          assertEquals(1000, clamped.meta().cols());
+          assertEquals(500, clamped.meta().rows());
+        }
+      }
+    } finally {
+      if (session != null) {
+        session.close();
+      }
     }
   }
 

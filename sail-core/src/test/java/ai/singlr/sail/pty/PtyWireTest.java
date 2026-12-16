@@ -7,6 +7,7 @@ package ai.singlr.sail.pty;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -1015,5 +1016,55 @@ class PtyWireTest {
     var emptyCwd = new PtyMessage.Cwd("");
     assertEquals(emptyCwd, roundTrip(emptyCwd));
     assertEquals("", new PtyMessage.Cwd(null).path());
+
+    // Attach.reads round-trips, normalizes null -> List.of(), and absent reads decodes to [].
+    var withReads =
+        new PtyMessage.Attach(
+            "lounge",
+            true,
+            "pane-1",
+            false,
+            true,
+            4096L,
+            List.of(PtyMessage.Attach.READ_CWD, "future-frame"));
+    var decodedWithReads = (PtyMessage.Attach) roundTrip(withReads);
+    assertEquals(withReads, decodedWithReads);
+    assertTrue(decodedWithReads.reads(PtyMessage.Attach.READ_CWD));
+    assertTrue(decodedWithReads.reads("future-frame"));
+    assertFalse(decodedWithReads.reads("other"));
+    var nullReads = new PtyMessage.Attach("lounge", true, "pane-1", false, true, 0L, null);
+    assertEquals(List.of(), nullReads.reads());
+    assertFalse(nullReads.reads(PtyMessage.Attach.READ_CWD));
+
+    // Legacy 6-field Attach (carrying shown and resumeFrom, absent reads) decodes reads=[].
+    var preReadsAttach = ByteBuffer.allocate(64).put((byte) 2);
+    put(preReadsAttach, "lounge");
+    preReadsAttach.put((byte) 1);
+    put(preReadsAttach, "pre-reads");
+    preReadsAttach.put((byte) 0);
+    preReadsAttach.put((byte) 0);
+    preReadsAttach.putLong(4096L);
+    assertEquals(
+        new PtyMessage.Attach("lounge", true, "pre-reads", false, false, 4096L, List.of()),
+        readPayload(preReadsAttach));
+
+    // Resize geometry validation bounds (1..1000 cols by 1..500 rows).
+    assertTrue(PtyMessage.Resize.isValid(1, 1));
+    assertTrue(PtyMessage.Resize.isValid(1000, 500));
+    PtyMessage.Resize.requireValid(1, 1);
+    PtyMessage.Resize.requireValid(1000, 500);
+    for (var bad :
+        List.of(
+            new int[] {0, 0},
+            new int[] {-1, 24},
+            new int[] {80, 0},
+            new int[] {1001, 24},
+            new int[] {80, 501})) {
+      assertFalse(PtyMessage.Resize.isValid(bad[0], bad[1]));
+      var thrown =
+          assertThrows(
+              IllegalArgumentException.class, () -> PtyMessage.Resize.requireValid(bad[0], bad[1]));
+      assertEquals(PtyMessage.Resize.invalidMessage(bad[0], bad[1]), thrown.getMessage());
+    }
   }
 }

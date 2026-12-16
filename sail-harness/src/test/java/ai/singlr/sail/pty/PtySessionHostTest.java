@@ -2993,6 +2993,245 @@ class PtySessionHostTest {
     }
   }
 
+  /**
+   * I24: over the socket, {@link PtyMessage.Cwd} frames are sent only to clients that advertised
+   * {@link PtyMessage.Attach#READ_CWD} in {@link PtyMessage.Attach#reads()}; legacy clients (no
+   * reads, empty reads, or unknown reads) attached to the same session receive zero {@code Cwd}
+   * frames on replay and on live directory changes.
+   */
+  @Test
+  void cwdFramesOverSocketReachOnlyClientsAdvertisingCwdCapability() throws Exception {
+    org.junit.jupiter.api.Assumptions.assumeTrue(
+        Native.PLATFORM == Native.LINUX, "local /proc/<pgrp>/cwd probe runs on Linux");
+    var subA = Files.createDirectory(dir.resolve("host-cwd-a")).toRealPath();
+    var subB = Files.createDirectory(dir.resolve("host-cwd-b")).toRealPath();
+    startHost();
+    try (var capable = connect("tok-mady");
+        var legacy = connect("tok-mady");
+        var unknown = connect("tok-mady")) {
+      PtyWire.write(
+          capable,
+          new PtyMessage.Create(
+              "cwd-cap", List.of("sh"), dir.toRealPath().toString(), "", "", 80, 24));
+      assertInstanceOf(PtyMessage.Ok.class, readControl(capable));
+
+      // Attach capable writer with reads=["cwd"], and legacy + unknown-reads observers on the same
+      // session.
+      PtyWire.write(
+          capable,
+          new PtyMessage.Attach(
+              "cwd-cap",
+              true,
+              "new-client",
+              true,
+              true,
+              PtyMessage.Attach.NO_RESUME,
+              List.of(PtyMessage.Attach.READ_CWD)));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(capable));
+      awaitWriterChanged(capable);
+
+      PtyWire.write(legacy, new PtyMessage.Attach("cwd-cap", false));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(legacy));
+      var legacyInitial = readUntilWriterChanged(legacy);
+      assertTrue(
+          legacyInitial.stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "legacy attach must receive no Cwd: " + legacyInitial);
+
+      PtyWire.write(
+          unknown,
+          new PtyMessage.Attach(
+              "cwd-cap",
+              false,
+              "unknown-cap",
+              false,
+              true,
+              PtyMessage.Attach.NO_RESUME,
+              List.of("other")));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(unknown));
+      var unknownInitial = readUntilWriterChanged(unknown);
+      assertTrue(
+          unknownInitial.stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "unknown-reads attach must receive no Cwd: " + unknownInitial);
+
+      // Drive cd to subA -> capable receives live Cwd(subA); legacy & unknown do NOT.
+      PtyWire.write(
+          capable,
+          new PtyMessage.Input(
+              1, ("cd '" + subA + "' && echo MARK_A\n").getBytes(StandardCharsets.UTF_8)));
+      awaitCwd(capable, subA.toString());
+
+      // Late legacy attach vs late cwd-capable attach once CWD is known.
+      try (var lateLegacy = connect("tok-mady");
+          var lateCapable = connect("tok-mady")) {
+        PtyWire.write(lateLegacy, new PtyMessage.Attach("cwd-cap", false));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(lateLegacy));
+        var lateLegacyFrames = readUntilWriterChanged(lateLegacy);
+        assertTrue(
+            lateLegacyFrames.stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+            "late legacy attach must receive ZERO Cwd frames even when CWD is known: "
+                + lateLegacyFrames);
+
+        PtyWire.write(
+            lateCapable,
+            new PtyMessage.Attach(
+                "cwd-cap",
+                false,
+                "late-new",
+                false,
+                true,
+                PtyMessage.Attach.NO_RESUME,
+                List.of(PtyMessage.Attach.READ_CWD)));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(lateCapable));
+        var lateCapableFrames = readUntilWriterChanged(lateCapable);
+        assertTrue(
+            lateCapableFrames.contains(new PtyMessage.Cwd(subA.toString())),
+            "late cwd-capable attach receives Cwd in replay: " + lateCapableFrames);
+      }
+
+      // Drive a second cd to subB and an ending sentinel so we drain every frame queued to legacy &
+      // unknown and prove neither ever received a Cwd frame.
+      PtyWire.write(
+          capable,
+          new PtyMessage.Input(
+              2, ("cd '" + subB + "' && echo MARK_B\n").getBytes(StandardCharsets.UTF_8)));
+      awaitCwd(capable, subB.toString());
+      PtyWire.write(capable, new PtyMessage.Input(3, "exit 0\n".getBytes(StandardCharsets.UTF_8)));
+
+      assertTrue(
+          drainUntilEnded(legacy).stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "legacy client received a Cwd frame");
+      assertTrue(
+          drainUntilEnded(unknown).stream().noneMatch(PtyMessage.Cwd.class::isInstance),
+          "unknown-reads client received a Cwd frame");
+    }
+  }
+
+  /**
+   * I25: host refuses out-of-range {@link PtyMessage.Create} and {@link PtyMessage.Resize} frames
+   * outside {@code 1..1000} cols by {@code 1..500} rows with {@link PtyMessage.Err}, keeping the
+   * session's geometry untouched, and accepts the exact {@code 1x1} and {@code 1000x500}
+   * boundaries.
+   */
+  @Test
+  void hostRefusesOutOfRangeCreateAndResizeWhileAcceptingBoundaries() throws Exception {
+    startHost();
+    try (var writer = connect("tok-mady");
+        var observer = connect("tok-mady")) {
+      // Out-of-range Resize before Attach is refused.
+      PtyWire.write(writer, new PtyMessage.Resize(0, 0));
+      assertEquals(
+          "Invalid terminal size 0x0; cols must be 1..1000 and rows must be 1..500.",
+          assertInstanceOf(PtyMessage.Err.class, readControl(writer)).message());
+
+      // Out-of-range Create dimensions are refused with the same 1..1000 x 1..500 bounds.
+      for (var bad :
+          List.of(
+              new int[] {0, 24},
+              new int[] {80, 0},
+              new int[] {-1, 24},
+              new int[] {1001, 24},
+              new int[] {80, 501})) {
+        PtyWire.write(
+            writer,
+            new PtyMessage.Create(
+                "bad-" + bad[0] + "-" + bad[1], List.of("sh"), "/tmp", "", "", bad[0], bad[1]));
+        assertEquals(
+            PtyMessage.Resize.invalidMessage(bad[0], bad[1]),
+            assertInstanceOf(PtyMessage.Err.class, readControl(writer)).message());
+      }
+
+      // Create valid 80x24 session and attach writer + observer.
+      PtyWire.write(
+          writer,
+          new PtyMessage.Create(
+              "sized", List.of("sh", "-c", "printf READY; read a"), "/tmp", "", "", 80, 24));
+      assertInstanceOf(PtyMessage.Ok.class, readControl(writer));
+
+      PtyWire.write(writer, new PtyMessage.Attach("sized", true));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(writer));
+      awaitWriterChanged(writer);
+
+      PtyWire.write(observer, new PtyMessage.Attach("sized", false));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(observer));
+      assertEquals(new PtyMessage.Resized(80, 24), PtyWire.read(observer));
+      awaitWriterChanged(observer);
+
+      // Every out-of-range Resize replies Err and leaves geometry unchanged.
+      for (var bad :
+          List.of(
+              new int[] {0, 0},
+              new int[] {-1, 24},
+              new int[] {80, 0},
+              new int[] {1001, 24},
+              new int[] {80, 501})) {
+        PtyWire.write(writer, new PtyMessage.Resize(bad[0], bad[1]));
+        assertEquals(
+            PtyMessage.Resize.invalidMessage(bad[0], bad[1]),
+            assertInstanceOf(PtyMessage.Err.class, readControl(writer)).message());
+      }
+
+      // A fresh attach still sees the original 80x24 geometry.
+      try (var check = connect("tok-mady")) {
+        PtyWire.write(check, new PtyMessage.Attach("sized", false));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(check));
+        assertEquals(new PtyMessage.Resized(80, 24), PtyWire.read(check));
+      }
+
+      // Boundary values 1x1 and 1000x500 are accepted and broadcast as Resized.
+      PtyWire.write(writer, new PtyMessage.Resize(1, 1));
+      assertEquals(new PtyMessage.Resized(1, 1), awaitResized(observer));
+
+      PtyWire.write(writer, new PtyMessage.Resize(1000, 500));
+      assertEquals(new PtyMessage.Resized(1000, 500), awaitResized(observer));
+
+      try (var check = connect("tok-mady")) {
+        PtyWire.write(check, new PtyMessage.Attach("sized", false));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(check));
+        assertEquals(new PtyMessage.Resized(1000, 500), PtyWire.read(check));
+      }
+    }
+  }
+
+  private static List<PtyMessage> readUntilWriterChanged(SocketChannel channel) throws IOException {
+    var frames = new ArrayList<PtyMessage>();
+    while (true) {
+      var msg = PtyWire.read(channel);
+      frames.add(msg);
+      if (msg instanceof PtyMessage.WriterChanged) {
+        return frames;
+      }
+    }
+  }
+
+  private static void awaitCwd(SocketChannel channel, String expectedPath) throws IOException {
+    while (true) {
+      var msg = PtyWire.read(channel);
+      if (msg instanceof PtyMessage.Cwd(var path) && path.equals(expectedPath)) {
+        return;
+      }
+    }
+  }
+
+  private static List<PtyMessage> drainUntilEnded(SocketChannel channel) throws IOException {
+    var frames = new ArrayList<PtyMessage>();
+    while (true) {
+      var msg = PtyWire.read(channel);
+      frames.add(msg);
+      if (msg instanceof PtyMessage.SessionEnded) {
+        return frames;
+      }
+    }
+  }
+
+  private static PtyMessage.Resized awaitResized(SocketChannel channel) throws IOException {
+    while (true) {
+      var msg = PtyWire.read(channel);
+      if (msg instanceof PtyMessage.Resized resized) {
+        return resized;
+      }
+    }
+  }
+
   private record ReplayCapture(PtyMessage.ReplayBegin begin, String text) {}
 
   private static ReplayCapture readReplay(SocketChannel channel) throws IOException {

@@ -22,7 +22,7 @@ import Testing
         #expect(try await peer.welcome() == "")
         #expect(try await peer.read() == .create(create))
         try peer.send(.accepted)
-        #expect(try await peer.read().unnamed == .attach(session: "work", write: true))
+        #expect(try await peer.read().unnamed == .attach(session: "work", write: true, reads: [Frame.readCwd]))
         try peer.send(.accepted)
         try await watch.attached()
         #expect(session.state.hostBootID == "boot-1")
@@ -42,14 +42,14 @@ import Testing
         let peer = try await host.accept()
         _ = try await peer.welcome()
         let first = try await peer.read()
-        #expect(first.unnamed == .attach(session: "work", write: true, takes: false))
+        #expect(first.unnamed == .attach(session: "work", write: true, takes: false, reads: [Frame.readCwd]))
         try peer.send(.accepted)
         try await watch.attached()
         peer.close()
         let again = try await host.accept()
         _ = try await again.welcome()
         let second = try await again.read()
-        guard case let .attach(_, _, named, _, _, _) = first, case let .attach(_, _, renamed, _, _, _) = second else { throw HostError("no attach: \(second)") }
+        guard case let .attach(_, _, named, _, _, _, _) = first, case let .attach(_, _, renamed, _, _, _, _) = second else { throw HostError("no attach: \(second)") }
         #expect(!named.isEmpty && named == renamed, "one client, one name across its reconnects")
         session.close()
     }
@@ -70,7 +70,7 @@ import Testing
         first.close()
         let second = try await host.accept()
         #expect(try await second.welcome() == "ticket-2")
-        #expect(try await second.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 0), "a reconnect never takes the keyboard from another live client")
+        #expect(try await second.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 0, reads: [Frame.readCwd]), "a reconnect never takes the keyboard from another live client")
         #expect(desk.requests == [.open(project: "", workspace: ""), .attach(session: "work")])
         session.close()
     }
@@ -96,7 +96,7 @@ import Testing
         first.close()
         let second = try await host.accept()
         _ = try await second.welcome()
-        #expect(try await second.read().unnamed == .attach(session: "work", write: true, takes: false), "a reconnect never takes the keyboard from another live client")
+        #expect(try await second.read().unnamed == .attach(session: "work", write: true, takes: false, reads: [Frame.readCwd]), "a reconnect never takes the keyboard from another live client")
         #expect(desk.requests == [.open(project: "acme", workspace: "try"), .attach(session: "work")])
         session.close()
     }
@@ -171,7 +171,7 @@ import Testing
         peer.close()
         let again = try await host.accept()
         try await again.welcome()
-        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 13))
+        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 13, reads: [Frame.readCwd]))
         try again.send(.accepted)
         try again.send(raw: Goldens.frames("replay/modes-restored.json").flatMap(\.wire))
         try await watch.until("replayed") { session.replays == 2 }
@@ -212,7 +212,7 @@ import Testing
         session.start()
         let peer = try await host.accept()
         try await peer.welcome()
-        #expect(try await peer.read().unnamed == .attach(session: "theirs", write: true))
+        #expect(try await peer.read().unnamed == .attach(session: "theirs", write: true, reads: [Frame.readCwd]))
         let refusal = HostRefusal(message: "There is no session 'theirs' on this box that you may attach.", remedy: [])
         try peer.send(.refused(refusal))
         try await watch.phase(.ended(.refused(refusal)))
@@ -274,7 +274,7 @@ import Testing
         session.reconnectNow()
         let again = try await host.accept()
         try await again.welcome()
-        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 0), "a reconnect never takes the keyboard from another live client")
+        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 0, reads: [Frame.readCwd]), "a reconnect never takes the keyboard from another live client")
         #expect(naps.durations == TerminalSession.retryWaits)
         session.close()
     }
@@ -607,7 +607,7 @@ import Testing
         session.attach()
         let again = try await host.accept()
         try await again.welcome()
-        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 0), "a reconnect never takes the keyboard from another live client")
+        #expect(try await again.read().unnamed == .attach(session: "work", write: true, takes: false, resumeFrom: 0, reads: [Frame.readCwd]), "a reconnect never takes the keyboard from another live client")
         session.close()
     }
 
@@ -705,7 +705,7 @@ import Testing
         _ = try await peer.welcome()
         _ = try await peer.read()
         try peer.send(.accepted)
-        _ = try await peer.read()
+        #expect(try await peer.read().unnamed == .attach(session: "work", write: true, reads: [Frame.readCwd]))
         try peer.send([
             .accepted,
             .resized(TerminalSize(columns: 80, rows: 24)),

@@ -8,6 +8,10 @@ public enum Frame: Equatable, Sendable {
     /// from (a host from before resuming writes none).
     public static let noResume: Int64 = -1
 
+    /// Capability name advertised in ``attach(session:write:client:takes:shown:resumeFrom:reads:)``
+    /// when this client decodes host-to-client ``cwd(_:)`` frames.
+    public static let readCwd = "cwd"
+
     case hello(token: String)
     /// The host's answer to an admitted hello: the boot id of this run of the host, which tells a
     /// session that died from one the host lost by restarting.
@@ -18,8 +22,9 @@ public enum Frame: Equatable, Sendable {
     /// own other client too. Without it a write request never takes it from another live client of
     /// theirs, and watches. `shown` says whether the attachment is actively displayed (`true`) or
     /// parked warm in the background (`false`); `resumeFrom` asks for a byte-offset delta from that
-    /// offset (`-1` for a full ring replay).
-    case attach(session: String, write: Bool, client: String = "", takes: Bool = true, shown: Bool = true, resumeFrom: Int64 = Frame.noResume)
+    /// offset (`-1` for a full ring replay); `reads` lists the optional host-to-client frame types
+    /// added since the baseline protocol that this client decodes (for example `[Frame.readCwd]`).
+    case attach(session: String, write: Bool, client: String = "", takes: Bool = true, shown: Bool = true, resumeFrom: Int64 = Frame.noResume, reads: [String] = [])
     /// Updates whether this attached connection is actively shown (`true`) or parked (`false`).
     case presence(shown: Bool)
     /// Input toward the pty; `sequence` is echoed back on output as the last input the host applied.

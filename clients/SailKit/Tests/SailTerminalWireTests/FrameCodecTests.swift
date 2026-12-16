@@ -26,10 +26,29 @@ import Testing
             #expect(messageName(of: frame) == name)
             decoded[name] = frame
         }
-        #expect(decoded["Attach"] == .attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: true, resumeFrom: Frame.noResume))
+        #expect(decoded["Attach"] == .attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: true, resumeFrom: Frame.noResume, reads: []))
         #expect(decoded["ReplayBegin"] == .replayBegin(safe: true, resumed: false, offset: Frame.noResume))
         let attach = try #require(frames.first { $0.name == "Attach" }).wire
-        #expect(try FrameCodec.decode(payload: attach.dropFirst(4) + [0]) == .attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: false, resumeFrom: Frame.noResume), "an Attach with shown alone")
+        #expect(try FrameCodec.decode(payload: attach.dropFirst(4) + [0]) == .attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: false, resumeFrom: Frame.noResume, reads: []), "an Attach with shown alone")
+    }
+
+    /// Fields are only appended: every frame as a host from before `Attach.reads` wrote it decodes as
+    /// its type with absent `reads` defaulting to `[]`, and `Attach` carrying `reads: [Frame.readCwd]`
+    /// round-trips cleanly.
+    @Test func everyFrameOfAHostFromBeforeReadsDecodesItsAbsentReadsAsEmpty() throws {
+        let frames = try Goldens.frames("frames-legacy/before-reads.json")
+        #expect(frames.count == 66)
+        var byName: [String: Frame] = [:]
+        for (name, wire) in frames {
+            let frame = try FrameCodec.decode(payload: wire.dropFirst(4))
+            #expect(messageName(of: frame) == name)
+            byName[name] = frame
+        }
+        #expect(byName["Attach"] == .attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: false, resumeFrom: 4096, reads: []))
+        let withCwd = Frame.attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: true, resumeFrom: 4096, reads: [Frame.readCwd])
+        #expect(try decoded(try FrameCodec.encode(withCwd)) == withCwd)
+        let withNone = Frame.attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: true, resumeFrom: 4096, reads: [])
+        #expect(try decoded(try FrameCodec.encode(withNone)) == withNone)
     }
 
     /// A session of a harness's own sign-in says so as the host reads it: the agent's fourth field,
@@ -53,7 +72,7 @@ import Testing
             room: "harbor-design", size: TerminalSize(columns: 132, rows: 43), workspace: "dock",
             agent: SessionAgent(harness: "codex", mode: "full-access", inside: true)
         )))
-        #expect(frames["Attach"] == .attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: false, resumeFrom: 4096))
+        #expect(frames["Attach"] == .attach(session: "lounge", write: true, client: "pane-7f", takes: false, shown: false, resumeFrom: 4096, reads: [Frame.readCwd]))
         #expect(frames["Presence"] == .presence(shown: false))
         #expect(frames["WriterChanged"] == .writerChanged(fde: "uday", yours: true))
         #expect(frames["Yield"] == .yield(session: "lounge", reason: "a dispatch took the repos", record: "A dispatch took the repos."))
@@ -234,10 +253,18 @@ import Testing
     /// A frame cut short is truncated, unless it ends where an older peer's ended, before a field appended since (its first, its
     /// bool, then the int64 after it), which is a frame of that peer's, its absent fields read as their defaults.
     @Test func everyFrameCutShortIsTruncatedNeverAFrame() throws {
-        let older = Dictionary(try Goldens.frames("frames-legacy/before-resume.json").map { ($0.name, $0.wire.count - 4) }, uniquingKeysWith: { first, _ in first })
+        let beforeResume = Dictionary(try Goldens.frames("frames-legacy/before-resume.json").map { ($0.name, $0.wire.count - 4) }, uniquingKeysWith: { first, _ in first })
+        let beforeReads = Dictionary(try Goldens.frames("frames-legacy/before-reads.json").map { ($0.name, $0.wire.count - 4) }, uniquingKeysWith: { first, _ in first })
         for (name, wire) in try Goldens.frames() {
             let payload = Array(wire.dropFirst(4))
-            let olderEnds = older[name].map { $0 < payload.count ? [$0, $0 + 1] : [] } ?? []
+            var olderEnds: Set<Int> = []
+            if let end = beforeResume[name], end < payload.count {
+                olderEnds.insert(end)
+                olderEnds.insert(end + 1)
+            }
+            if let end = beforeReads[name], end < payload.count {
+                olderEnds.insert(end)
+            }
             let ends = payload.count <= 1024
                 ? Array(0 ..< payload.count)
                 : Array(0 ..< 512) + Array(stride(from: 512, to: payload.count - 512, by: 4093)) + Array(payload.count - 512 ..< payload.count)

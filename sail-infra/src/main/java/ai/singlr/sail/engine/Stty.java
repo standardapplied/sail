@@ -48,10 +48,21 @@ public final class Stty {
 
   /** The terminal geometry as {@code {rows, cols}}, or {@code fallback} when unknowable. */
   public static int[] size(int[] fallback) {
-    var size = run("size").strip().split("\\s+");
+    return parseSize(run("size"), fallback);
+  }
+
+  static int[] parseSize(String output, int[] fallback) {
+    if (output == null) {
+      return fallback;
+    }
+    var size = output.strip().split("\\s+");
     if (size.length == 2) {
       try {
-        return new int[] {Integer.parseInt(size[0]), Integer.parseInt(size[1])};
+        var rows = Integer.parseInt(size[0]);
+        var cols = Integer.parseInt(size[1]);
+        if (rows >= 1 && cols >= 1) {
+          return new int[] {rows, cols};
+        }
       } catch (NumberFormatException ignored) {
         return fallback;
       }

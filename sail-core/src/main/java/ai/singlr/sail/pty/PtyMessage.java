@@ -157,21 +157,52 @@ public sealed interface PtyMessage {
    * parked warm in the background ({@code false}, receiving output without holding the keyboard or
    * counting as attached). {@code resumeFrom}, {@link #NO_RESUME} by default, asks the host to
    * replay only the output bytes written after that monotonic byte offset when the ring still holds
-   * it, falling back to a full ring replay otherwise.
+   * it, falling back to a full ring replay otherwise. {@code reads} lists the optional
+   * host-to-client frame types added since the baseline protocol that this client decodes (for
+   * example {@link #READ_CWD}); absent or empty means none, so older clients never receive an
+   * unknown frame type.
    */
   record Attach(
-      String session, boolean write, String client, boolean takes, boolean shown, long resumeFrom)
+      String session,
+      boolean write,
+      String client,
+      boolean takes,
+      boolean shown,
+      long resumeFrom,
+      List<String> reads)
       implements PtyMessage {
 
     /** Sentinel for {@link #resumeFrom} requesting a full ring replay (no delta resume). */
     public static final long NO_RESUME = -1L;
 
+    /** Capability name advertised in {@link #reads} when the client decodes {@link Cwd} frames. */
+    public static final String READ_CWD = "cwd";
+
+    public Attach {
+      reads = reads == null ? List.of() : List.copyOf(reads);
+    }
+
+    public Attach(
+        String session,
+        boolean write,
+        String client,
+        boolean takes,
+        boolean shown,
+        long resumeFrom) {
+      this(session, write, client, takes, shown, resumeFrom, List.of());
+    }
+
     public Attach(String session, boolean write, String client, boolean takes) {
-      this(session, write, client, takes, true, NO_RESUME);
+      this(session, write, client, takes, true, NO_RESUME, List.of());
     }
 
     public Attach(String session, boolean write) {
-      this(session, write, "", true, true, NO_RESUME);
+      this(session, write, "", true, true, NO_RESUME, List.of());
+    }
+
+    /** Whether this client advertised support for receiving {@code capability} frames. */
+    public boolean reads(String capability) {
+      return reads.contains(capability);
     }
   }
 
@@ -184,7 +215,48 @@ public sealed interface PtyMessage {
 
   record Input(long seq, byte[] bytes) implements PtyMessage {}
 
-  record Resize(int cols, int rows) implements PtyMessage {}
+  /**
+   * Resizes the session's terminal geometry. Dimensions outside {@code 1..1000} columns by {@code
+   * 1..500} rows (matching the client's largest grid) are refused with {@link Err} while keeping
+   * the session's current size untouched.
+   */
+  record Resize(int cols, int rows) implements PtyMessage {
+    public static final int MIN_COLS = 1;
+    public static final int MAX_COLS = 1000;
+    public static final int MIN_ROWS = 1;
+    public static final int MAX_ROWS = 500;
+    public static final int DEFAULT_COLS = 80;
+    public static final int DEFAULT_ROWS = 24;
+
+    /** Whether {@code cols}x{@code rows} lies within {@code 1..1000} by {@code 1..500}. */
+    public static boolean isValid(int cols, int rows) {
+      return cols >= MIN_COLS && cols <= MAX_COLS && rows >= MIN_ROWS && rows <= MAX_ROWS;
+    }
+
+    /** Human-readable refusal for dimensions outside {@code 1..1000} by {@code 1..500}. */
+    public static String invalidMessage(int cols, int rows) {
+      return "Invalid terminal size "
+          + cols
+          + "x"
+          + rows
+          + "; cols must be "
+          + MIN_COLS
+          + ".."
+          + MAX_COLS
+          + " and rows must be "
+          + MIN_ROWS
+          + ".."
+          + MAX_ROWS
+          + ".";
+    }
+
+    /** Refuses dimensions outside {@code 1..1000} columns by {@code 1..500} rows. */
+    public static void requireValid(int cols, int rows) {
+      if (!isValid(cols, rows)) {
+        throw new IllegalArgumentException(invalidMessage(cols, rows));
+      }
+    }
+  }
 
   record TakeWrite() implements PtyMessage {}
 
@@ -798,7 +870,8 @@ public sealed interface PtyMessage {
   /**
    * The session shell's current working directory, as an absolute POSIX path. Sent by the host
    * during replay (after replayed output, right before {@link ReplayEnd}) when known, and broadcast
-   * on each subsequent change.
+   * on each subsequent change, strictly to subscribers that advertised {@link Attach#READ_CWD} in
+   * {@link Attach#reads()}.
    */
   record Cwd(String path) implements PtyMessage {
     public Cwd {
