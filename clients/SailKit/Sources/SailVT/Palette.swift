@@ -11,10 +11,10 @@ public struct SelectionInk: Equatable, Sendable {
     }
 }
 
-/// The terminal's colours: light words on obsidian in both of the app's looks (`sail-plan/DESIGN-SYSTEM.md`, the `terminal`
-/// token), the cursor in the words' ink. Its sixteen colours are what programs print, content and not the app's, and stay
-/// Mast's dark set (`design-language.md` section 1.2.4, from Mast's `ansi.ts`). Slots 16 through 255 are libghostty-vt's
-/// standard ones.
+/// The terminal's colours, following the app's look (`sail-plan/DESIGN-SYSTEM.md` section 3.3, "Terminal (follows the theme)"):
+/// dark words on white in the light look, light words on obsidian in the dark; the cursor in the words' ink, the selection and the
+/// idle cursor fixed, opaque colours, and the sixteen colours a program prints each at least 4.5:1 on its ground, the light look's
+/// brights darker than its normals, black included, and the dark look's lighter. Slots 16 through 255 are libghostty-vt's standard ones.
 public struct Palette: Equatable, Sendable {
     public var foreground: RGB
     public var background: RGB
@@ -32,15 +32,25 @@ public struct Palette: Equatable, Sendable {
     /// How far a dim colour moves toward the background.
     public static let dimming = 0.45
 
-    /// Mast's dark colours, verbatim.
-    static let ansi: [RGB] = [
-        0x12171B, 0xE07B6F, 0x86B89A, 0xD2A24C, 0x93B3D7, 0xD08FA6, 0x7FBFCA, 0xC9C4BC,
-        0x4A5560, 0xF0968A, 0xA3D1B3, 0xE6BA69, 0xAEC8E8, 0xE3A8BC, 0x9CD4DE, 0xF6F1E9,
-    ].map(RGB.init)
+    /// The light look's terminal.
+    public static let light = Palette(
+        foreground: RGB(0x0E1217), background: RGB(0xFFFFFF), cursor: RGB(0x0E1217),
+        selection: SelectionInk(foreground: RGB(0x0E1217), background: RGB(0xDBDBDC)), idleCursor: RGB(0x62676C),
+        ansi: [
+            0x6D7277, 0xB6322B, 0x0A7E3A, 0x886108, 0x016ABE, 0xA43687, 0x117780, 0x5F6469,
+            0x0E1217, 0xA40007, 0x00672C, 0x6F4F07, 0x00569D, 0x930975, 0x076169, 0x383E43,
+        ].map(RGB.init),
+        isDark: false
+    )
 
     /// The dark look's terminal.
-    public static let dark = Palette(foreground: RGB(0xF5F7FF), background: RGB(0x141416), cursor: RGB(0xF5F7FF), ansi: ansi, isDark: true)
-
-    /// The light look's terminal: obsidian too, a step off the dark look's.
-    public static let light = Palette(foreground: RGB(0xF5F7FF), background: RGB(0x18181A), cursor: RGB(0xF5F7FF), ansi: ansi, isDark: true)
+    public static let dark = Palette(
+        foreground: RGB(0xF6F1E9), background: RGB(0x0E1216), cursor: RGB(0xF6F1E9),
+        selection: SelectionInk(foreground: RGB(0xF6F1E9), background: RGB(0x414344)), idleCursor: RGB(0x94999E),
+        ansi: [
+            0x858A8F, 0xEF7F72, 0x5BBD74, 0xD29922, 0x5EA8F9, 0xDE80C0, 0x17BAC8, 0xD4D0CA,
+            0x94999E, 0xFDA296, 0x7CD591, 0xE9B452, 0x8EC2FD, 0xF59CD8, 0x2AD5E5, 0xF6F1E9,
+        ].map(RGB.init),
+        isDark: true
+    )
 }

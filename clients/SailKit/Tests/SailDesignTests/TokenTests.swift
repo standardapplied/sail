@@ -31,7 +31,7 @@ import Testing
     }
 
     static let light: [String: String] = [
-        "chrome": "ECECEC", "panel": "F6F6F6", "surface": "FFFFFF", "surfacePop": "FFFFFF", "field": "FFFFFF", "canvas": "FFFFFF", "terminal": "18181A",
+        "chrome": "ECECEC", "panel": "F6F6F6", "surface": "FFFFFF", "surfacePop": "FFFFFF", "field": "FFFFFF", "canvas": "FFFFFF", "terminal": "FFFFFF",
         "text": "191919", "textSecondary": "565656", "textTertiary": "6C6C6C",
         "separator": "191919@0.090", "separatorStrong": "191919@0.150", "separatorDashed": "191919@0.300", "gridLine": "191919@0.090",
         "fillPressed": "191919@0.130", "fillChosen": "191919@0.075", "fillHover": "191919@0.045", "fillWell": "191919@0.040", "fillWellStrong": "191919@0.080",
@@ -42,7 +42,7 @@ import Testing
     ]
 
     static let dark: [String: String] = [
-        "chrome": "121212", "panel": "191919", "surface": "1E1E1E", "surfacePop": "262626", "field": "FFFFFF@0.030", "canvas": "1E1E1E", "terminal": "141416",
+        "chrome": "121212", "panel": "191919", "surface": "1E1E1E", "surfacePop": "262626", "field": "FFFFFF@0.030", "canvas": "1E1E1E", "terminal": "0E1216",
         "text": "F5F7FF", "textSecondary": "F5F7FF@0.720", "textTertiary": "F5F7FF@0.550",
         "separator": "FFFFFF@0.080", "separatorStrong": "FFFFFF@0.140", "separatorDashed": "FFFFFF@0.320", "gridLine": "FFFFFF@0.080",
         "fillPressed": "FFFFFF@0.140", "fillChosen": "FFFFFF@0.090", "fillHover": "FFFFFF@0.050", "fillWell": "FFFFFF@0.040", "fillWellStrong": "FFFFFF@0.090",
@@ -60,21 +60,30 @@ import Testing
             #expect(found[token] == value, "\(name) \(token) is \(found[token] ?? "missing"), not \(value)")
         }
         #expect(look.isDark == dark && !look.increasedContrast && look.contrasted().increasedContrast)
-        var terminal = look.palette
-        terminal.selection = nil
-        terminal.idleCursor = nil
-        #expect(terminal == (dark ? Palette.dark : Palette.light), "\(name): the terminal's colours are its palette's")
+        #expect(look.palette == (dark ? Palette.dark : Palette.light), "\(name): the terminal's colours are its palette's")
     }
 
-    /// The terminal is light words on obsidian in both looks, its cursor the words' ink and no colour; what a program prints in
-    /// its sixteen colours is content, Mast's dark set in both, and a program is told the scheme is dark in both.
-    @Test(arguments: [("light", Palette.light, "18181A"), ("dark", Palette.dark, "141416")])
-    func theTerminalIsObsidianInBothLooks(_ name: String, _ palette: Palette, _ ground: String) {
-        #expect(Self.hex(palette.background) == ground && Self.hex(palette.foreground) == "F5F7FF" && palette.cursor == palette.foreground && palette.isDark, "\(name)")
-        #expect(Self.contrast(palette.foreground, palette.background) >= 7, "\(name): the words are \(Self.contrast(palette.foreground, palette.background)):1")
-        #expect(palette.ansi.map(Self.hex) == [
-            "12171B", "E07B6F", "86B89A", "D2A24C", "93B3D7", "D08FA6", "7FBFCA", "C9C4BC", "4A5560", "F0968A", "A3D1B3", "E6BA69", "AEC8E8", "E3A8BC", "9CD4DE", "F6F1E9",
-        ])
+    /// The terminal follows the look (DESIGN-SYSTEM.md section 3.3): dark words on white in the light look, light words on obsidian
+    /// in the dark, the cursor the words' ink, a program told the look's scheme; its selection and idle cursor fixed, opaque colours;
+    /// its sixteen colours the design's, value for value, and the words, the idle cursor and each of the sixteen at least 4.5:1 on
+    /// the ground, selected words on the selection too.
+    @Test(arguments: [
+        ("light", Palette.light, ["0E1217", "FFFFFF", "DBDBDC", "62676C"], [
+            "6D7277", "B6322B", "0A7E3A", "886108", "016ABE", "A43687", "117780", "5F6469", "0E1217", "A40007", "00672C", "6F4F07", "00569D", "930975", "076169", "383E43",
+        ], false),
+        ("dark", Palette.dark, ["F6F1E9", "0E1216", "414344", "94999E"], [
+            "858A8F", "EF7F72", "5BBD74", "D29922", "5EA8F9", "DE80C0", "17BAC8", "D4D0CA", "94999E", "FDA296", "7CD591", "E9B452", "8EC2FD", "F59CD8", "2AD5E5", "F6F1E9",
+        ], true),
+    ])
+    func theTerminalFollowsTheLook(_ name: String, _ palette: Palette, _ inks: [String], _ ansi: [String], _ dark: Bool) throws {
+        let selection = try #require(palette.selection), idle = try #require(palette.idleCursor)
+        #expect([palette.foreground, palette.background, selection.background, idle].map(Self.hex) == inks, "\(name)")
+        #expect(palette.cursor == palette.foreground && selection.foreground == palette.foreground && palette.isDark == dark, "\(name)")
+        #expect(palette.ansi.map(Self.hex) == ansi, "\(name)")
+        for ink in [palette.foreground, idle] + palette.ansi {
+            #expect(Self.contrast(ink, palette.background) >= 4.5, "\(name): \(Self.hex(ink)) is \(String(format: "%.2f", Self.contrast(ink, palette.background))):1 on the ground")
+        }
+        #expect(Self.contrast(selection.foreground, selection.background) >= 4.5, "\(name): selected words are \(Self.contrast(selection.foreground, selection.background)):1")
     }
 
     /// The design's type table (`DESIGN-SYSTEM.md`, Typography), a style a line: its face, size over
@@ -202,17 +211,6 @@ import Testing
         #expect(Self.contrast(look.chrome, look.panel) > 1 && Self.luminance(look.chrome) < Self.luminance(look.panel), "\(name): the chrome is not under the panel")
     }
 
-    /// The terminal's selection and idle cursor are fixed, opaque colours of its own inks over its obsidian, the dark look's in
-    /// both looks: selected text keeps 4.5:1 on any program's colours, as it is drawn in its own.
-    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func theTerminalsSelectionIsFixedAndReadable(_ name: String, _ look: Look) throws {
-        let selection = try #require(look.palette.selection)
-        #expect(selection.background == Self.over(Look.terminalSelection, look.palette.background) && selection.foreground == look.palette.foreground)
-        #expect(Look.terminalSelection == Look.dark.textSelection)
-        #expect(Self.contrast(selection.foreground, selection.background) >= 4.5, "\(name) selected text is \(Self.contrast(selection.foreground, selection.background)):1")
-        #expect(look.palette.idleCursor == Self.over(Tint(look.palette.foreground, alpha: Look.terminalIdle.rest), look.palette.background))
-    }
-
     /// Selected text is the text's ink on the ink's own tint, never a colour: AAA (7:1) on the page and the panel, the tint off
     /// the ground (1.35:1 in light, 1.89:1 in dark), and its quiet form for a view without the keys the same ink at half the
     /// strength, still off the ground and plainly quieter.
@@ -253,12 +251,10 @@ import Testing
         #expect(look.railOpen.fill == nil && look.railOpen.edge == look.textSecondary && look.railOpen.ink == look.text)
     }
 
-    /// Increase Contrast reaches the terminal: its idle cursor is its foreground at the contrasted strength over its background.
+    /// Increase Contrast leaves the terminal's inks as the design sets them, each 4.5:1 on its ground already.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func increaseContrastReachesTheTerminalsIdleCursor(_ name: String, _ look: Look) {
-        let strong = look.contrasted()
-        #expect(strong.palette.idleCursor == Self.over(Tint(strong.palette.foreground, alpha: Look.terminalIdle.contrasted), strong.palette.background), "\(name): the contrasted idle cursor is \(String(describing: strong.palette.idleCursor))")
-        #expect(strong.palette.idleCursor != look.palette.idleCursor)
+    func increaseContrastLeavesTheTerminalsInks(_ name: String, _ look: Look) {
+        #expect(look.contrasted().palette == look.palette, "\(name)")
     }
 
     static func hue(_ rgb: RGB) -> Double {

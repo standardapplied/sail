@@ -45,7 +45,7 @@ import Testing
     @Test func aProgramAskingForTheColoursIsAnsweredWithTheNewOnesAndKeepsItsOwn() throws {
         let screen = try Screen(size: GridSize(columns: 40, rows: 4), scrollbackBytes: 1 << 20, palette: .dark)
         _ = screen.feed(Array("\u{1b}]4;5;rgb:12/34/56\u{1b}\\".utf8))
-        #expect(Self.answer(screen, "\u{1b}]11;?\u{1b}\\") == "\u{1b}]11;rgb:1414/1414/1616\u{1b}\\")
+        #expect(Self.answer(screen, "\u{1b}]11;?\u{1b}\\") == "\u{1b}]11;rgb:0e0e/1212/1616\u{1b}\\")
         #expect(Self.answer(screen, "\u{1b}[?996n") == String(decoding: Self.dark, as: UTF8.self))
 
         _ = try screen.setPalette(.paper)

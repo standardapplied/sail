@@ -1031,8 +1031,8 @@ import Testing
 
     /// The look changes while the terminal runs: the next frame is drawn in the other palette with
     /// what it showed kept; a program told of the scheme only once it subscribed (mode 2031), and
-    /// only when the scheme changed: the terminal is obsidian in both looks, so a change of look
-    /// tells it nothing, and a palette of the light scheme is reported as light.
+    /// only when the scheme changed: the terminal follows the look, so the dark look after the light
+    /// tells it dark, and another palette of the same scheme tells it nothing.
     @Test func aRunningViewTakesTheOtherPaletteAtOnce() async throws {
         let harness = try Harness()
         harness.link.output("\u{1b}[31mred\u{1b}[0m")
@@ -1052,12 +1052,13 @@ import Testing
         harness.flush()
         await harness.tick()
         #expect(await harness.until { harness.view.lastFrame?.colors.background == Palette.dark.background }, "the dark look's palette was not drawn")
-        #expect(harness.link.bytes.isEmpty, "a change of look that keeps the dark scheme told the program \(harness.link.bytes)")
-        var paper = Palette.dark
-        paper.isDark = false
-        harness.view.recolour(paper)
+        #expect(harness.link.bytes == Array("\u{1b}[?997;1n".utf8), "the dark look after the light told the program \(harness.link.bytes)")
+        harness.link.forget()
+        var other = Palette.dark
+        other.background = RGB(0x101010)
+        harness.view.recolour(other)
         harness.flush()
-        #expect(harness.link.bytes == Array("\u{1b}[?997;2n".utf8))
+        #expect(harness.link.bytes.isEmpty, "a palette that keeps the dark scheme told the program \(harness.link.bytes)")
     }
 }
 

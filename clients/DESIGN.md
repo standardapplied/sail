@@ -36,13 +36,13 @@ The tokens are `sail-plan/DESIGN-SYSTEM.md`'s table (section 3), held value for 
 | `focusHalo` (`focus`) | `#4482ad` | `#86b8d4` | the keyboard's focus ring and a field's edge while it holds the keys, opaque; nothing else |
 | `link` (`link`) | `#2f6690` | `#9cc7df` | a link's words and underline; nothing else |
 | `error` (`danger`) | `#b3261e` | `#f2938a` | wrong, refused, overdue, destroys; its hover and press darker, `onError` on it |
-| `terminal` (`terminal`) | `#18181a` | `#141416` | the terminal's obsidian, with light words, in both looks |
+| `terminal` (`terminal`) | `#ffffff` | `#0e1216` | the terminal's ground, following the look: dark words on white in light, light words on obsidian in dark; its inks and sixteen colours are DESIGN-SYSTEM.md section 3.3's (`Palette`) |
 | `diffAdd`, `diffDel` (`diff-add`, `diff-del`) | green 10 %, danger 10 % | 16 % | inside a diff, nowhere else |
 | `textSelection` | ink 15 % | white 20 % | under selected text, half as strong without the keys |
 
 The ink every strength is made of is `ink`: `#191919` in light, white in dark. Text on every ground is AA, 4.5:1; the focus ring is 3:1 on the panel and the page; `pri-ink` on `pri` and `onError` on `error` are 4.5:1 at rest, hovered and pressed. Two pairs sit at the bound: `ink-3` on the chosen tile over the page in light is 4.53:1, and on a well over the panel 4.49:1, under it, so a well's quiet words on the panel are `ink-2`.
 
-**Grounds.** Four, each a plain value: the chrome the card sits on, the panel in it, the page, and what floats. The card's edge, `separator`, stands between the chrome and the card; the panel and the page meet at one hairline. A terminal is obsidian in both looks.
+**Grounds.** Four, each a plain value: the chrome the card sits on, the panel in it, the page, and what floats. The card's edge, `separator`, stands between the chrome and the card; the panel and the page meet at one hairline. A terminal follows the look: white in light, obsidian in dark.
 
 **Wells, never tints.** Every callout, banner, checks or approval box, ask's card, code block and failed card is `fillWell` under a full 1 pt `separator`, or no edge; never a tint, never a stripe down one side. A person's message, their own too, is plain body text under its sender's line (the name in `label-strong`, the time in `small` `text-tertiary`), no bubble. A banner, a card over a pane, a toast or an error says it is one by its glyph and words: an error's glyph and title are in `error`, nothing else of it.
 

@@ -40,7 +40,7 @@ import Testing
     }
 
     private func dump(_ fixture: VTFixtures.Fixture, fed chunks: [[UInt8]]) throws -> String {
-        let screen = try Screen(size: GridSize(columns: fixture.columns, rows: fixture.rows), scrollbackBytes: 1 << 20, palette: .dark)
+        let screen = try Screen(size: GridSize(columns: fixture.columns, rows: fixture.rows), scrollbackBytes: 1 << 20, palette: .fixture)
         var effects = Effects()
         for chunk in chunks {
             let fed = screen.feed(chunk)

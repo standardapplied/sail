@@ -38,9 +38,9 @@ public struct Tint: Hashable, Sendable {
 /// to ink (`inverse`); a link has its own blue ink, and the keyboard's focus ring its own, and
 /// neither is used for anything else. A state is a glyph and a word in ink, never a hue.
 public struct Look: Equatable, Sendable {
-    /// The dark appearance: the window's, never the terminal's, which is obsidian in both.
+    /// The dark appearance, the window's and its terminal's.
     public let isDark: Bool
-    /// The terminal's colours, its selection and idle cursor its own inks over its obsidian.
+    /// The terminal's colours, following the look (``Palette``).
     public private(set) var palette: Palette
     /// The design's `chrome`: the window's band and the rail, one ground with no line, the card's ground.
     public let chrome: RGB
@@ -109,7 +109,7 @@ public struct Look: Equatable, Sendable {
         link: RGB(0x2F6690), error: RGB(0xB3261E), errorHover: RGB(0xA1221B), errorPressed: RGB(0x8F1E18), onError: RGB(0xFFFFFF),
         inverseHover: RGB(0x2F2F30), inversePressed: RGB(0x454547), onInverse: RGB(0xF5F7FF), ink: RGB(0x191919),
         diffAdd: Tint(0x2E7D4F, alpha: 0.10), diffDel: Tint(0xB3261E, alpha: 0.10)
-    ).withTerminalInk()
+    )
 
     public static let dark = Look(
         isDark: true, palette: .dark, chrome: RGB(0x121212), panel: RGB(0x191919), surface: RGB(0x1E1E1E), surfacePop: RGB(0x262626), field: Tint(0xFFFFFF, alpha: 0.03),
@@ -120,7 +120,7 @@ public struct Look: Equatable, Sendable {
         link: RGB(0x9CC7DF), error: RGB(0xF2938A), errorHover: RGB(0xDC877F), errorPressed: RGB(0xC77B73), onError: RGB(0x191919),
         inverseHover: RGB(0xDFE1E8), inversePressed: RGB(0xC9CBD1), onInverse: RGB(0x191919), ink: RGB(0xFFFFFF),
         diffAdd: Tint(0x7DBE93, alpha: 0.16), diffDel: Tint(0xF2938A, alpha: 0.16)
-    ).withTerminalInk()
+    )
 
     /// The page's ground: the design's `main`, the same as `surface`.
     public var canvas: RGB {
@@ -132,7 +132,7 @@ public struct Look: Equatable, Sendable {
         separator
     }
 
-    /// The design's `terminal`: the obsidian a terminal is drawn on in both looks.
+    /// The design's `terminal`: the ground a terminal is drawn on, white in the light look and obsidian in the dark.
     public var terminal: RGB {
         palette.background
     }
@@ -199,26 +199,8 @@ public struct Look: Equatable, Sendable {
         InkMark(fill: fillHover, ink: text, edge: separator)
     }
 
-    /// Selected text in the terminal: white at the dark look's strength over its obsidian, in both
-    /// looks, as the terminal is dark in both.
-    public static let terminalSelection = Tint(0xFFFFFF, alpha: 0.20)
-    /// The terminal's idle cursor, its foreground at the dark look's tertiary strength, and at its
-    /// secondary under Increase Contrast.
-    public static let terminalIdle = (rest: 0.55, contrasted: 0.72)
-
-    /// This look with its terminal's selection, `terminalSelection` over the terminal's background
-    /// under its own foreground, and its idle cursor, its foreground at `idle` over that background:
-    /// both opaque, fixed colours.
-    private func withTerminalInk(idle: Double = Look.terminalIdle.rest) -> Look {
-        var look = self
-        let ground = palette.background
-        look.palette.selection = SelectionInk(foreground: palette.foreground, background: ground.blended(toward: Self.terminalSelection.rgb, by: Self.terminalSelection.alpha))
-        look.palette.idleCursor = ground.blended(toward: palette.foreground, by: idle)
-        return look
-    }
-
     /// This look under Increase Contrast: lines and edges stronger, tertiary text as strong as
-    /// secondary, and the terminal's idle cursor too. The focus ring is opaque already.
+    /// secondary. The focus ring is opaque already, and the terminal's inks are each 4.5:1 on its ground already.
     public func contrasted() -> Look {
         var look = self
         look.separator = Tint(separator.rgb, alpha: isDark ? 0.32 : 0.30)
@@ -226,7 +208,7 @@ public struct Look: Equatable, Sendable {
         look.separatorDashed = look.separatorStrong
         look.textTertiary = textSecondary
         look.increasedContrast = true
-        return look.withTerminalInk(idle: Self.terminalIdle.contrasted)
+        return look
     }
 
     /// How strongly what is disabled, stale, pending or dragged is drawn: one strength for all.
