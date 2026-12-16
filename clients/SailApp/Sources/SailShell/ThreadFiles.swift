@@ -29,22 +29,22 @@ protocol ThreadFilesHolder: AnyObject {
     /// none to paste into.
     func pasteTarget() -> (@MainActor (String) -> Void)?
     /// `files`' file closed: the keys go where the holder gives them.
-    func filesClosedFile(_ files: ThreadFiles)
+    func filesClosedFile(_ files: FilesBeside)
     /// Escape in the tree: the holder puts the Files away.
     func filesDismissed()
 }
 
+/// Files standing beside what holds them (a thread's pane, or Terminals beside the terminal shown): a ``FilesStage`` once made for
+/// its place, the tree filling it and a file opened from it standing over the tree, as a file pane covers the terminals in a tab
+/// too narrow for both, with its own Preview | Raw and close; Show Files in the file's title puts the file behind the tree, its
+/// text kept, and choosing that file in the tree again, or opening another, brings a file forward; closing the file gives the tree
+/// back. Its drops and downloads are said by its own toasts at its foot. Where its files are and how they are reached is its
+/// kind's (``ThreadFiles``, a thread's computer; ``MacFiles``, this Mac's disk). Ended, its connection and its drops end, its views
+/// go, and nothing it made asks again.
 @MainActor
-final class ThreadFiles: NSView {
-    let thread: String
-    /// The thread's computer as the store told it, which every ticket after the first waits on.
-    let watch: ComputerWatch
-    /// Its tickets, once the first was answered: what its panel, drops and downloads ask through.
-    private(set) var tickets: ThreadTickets?
-    /// Its stage, once the first ticket was answered.
+class FilesBeside: NSView {
+    /// Its stage, once made for its place.
     private(set) var stage: FilesStage?
-    /// The first ticket asked, while it is.
-    private(set) var asking: Task<Void, Never>?
     /// What it says in the stage's place: connecting, or why it has no files; and its title.
     private(set) var said: EmptyState?
     private(set) var saidTitle: String?
@@ -60,35 +60,30 @@ final class ThreadFiles: NSView {
 
     /// It came into sight with something to take the keys: what holds it asks whether they may go there.
     var onArrived: @MainActor () -> Void = {}
-    /// Its first ticket was refused or could not be asked: keys kept for it settle where what holds it says.
+    /// It could not be opened: keys kept for it settle where what holds it says.
     var onRefused: @MainActor () -> Void = {}
-    private var ended = false
-    private let machine: ThreadMachine
-    private weak var holder: (any ThreadFilesHolder)?
-    private let mono: LabelFont
-    private let titleFont: TitleFont
+    private(set) var ended = false
+    weak var holder: (any ThreadFilesHolder)?
+    /// What the app gives every files stage, asked as it stands at each ask.
+    let supply: @MainActor () -> FilesSupply
+    let mono: LabelFont
+    let titleFont: TitleFont
     /// What its divider stands between, as VoiceOver says it.
     private let dividing: String
 
-    /// `current` says whether the store's stream is live now with no gap and holds the thread (``ComputerWatch``).
-    init(
-        thread: String, machine: ThreadMachine, holder: any ThreadFilesHolder, current: @escaping @MainActor () -> Bool, dividing: String, look: Look, mono: LabelFont,
-        titleFont: TitleFont
-    ) {
-        self.thread = thread
-        self.machine = machine
+    init(holder: any ThreadFilesHolder, supply: @escaping @MainActor () -> FilesSupply, dividing: String, look: Look, mono: LabelFont, titleFont: TitleFont) {
         self.holder = holder
+        self.supply = supply
         self.dividing = dividing
-        watch = ComputerWatch(current: current)
         self.look = look
         self.mono = mono
         self.titleFont = titleFont
-        toasts = ToastStack(look: look, clock: .waiting(machine.files().dropWait))
+        toasts = ToastStack(look: look, clock: .waiting(supply().dropWait))
         super.init(frame: .zero)
         addSubview(toasts)
         toasts.onAction = { [weak self] id in
             guard let self else { return }
-            DropToast.act(id, in: stage?.drops, showInFinder: machine.files().showInFinder)
+            DropToast.act(id, in: stage?.drops, showInFinder: supply().showInFinder)
         }
         toasts.onClose = { [weak self] in self?.stage?.drops?.close($0) }
         toasts.onLeft = { [weak self] in self?.stage?.drops?.close($0) }
@@ -103,47 +98,21 @@ final class ThreadFiles: NSView {
         true
     }
 
-    /// Asks the thread, as the person signed in now, for its files' first ticket, then makes the stage where it says; once until it
-    /// is answered, nothing once it ended, the stage is made, or another person signed in meanwhile.
-    func start() {
-        guard !ended, asking == nil, stage == nil else { return }
-        guard let reached = machine.signedIn() else { return say(ThreadWords.filesRefused, body: SignIn.signedOut.lines.joined(separator: " "), again: false) }
-        say(RunnerLine.connecting(to: "this thread’s computer"), body: "", again: false)
-        asking = Task { [weak self, thread] in
-            let answer: Result<ThreadFilesTicket, SailError>
-            do throws(SailError) {
-                answer = .success(try await reached.client.send(.threadFilesTicket(thread)))
-            } catch {
-                answer = .failure(error)
-            }
-            guard let self, !ended else { return }
-            asking = nil
-            guard machine.signedIn()?.handle == reached.handle else {
-                say(ThreadWords.filesRefused, body: "Someone else signed in while it was asked.", again: true)
-                return onRefused()
-            }
-            switch answer {
-            case let .success(ticket): open(ticket, as: reached.handle)
-            case let .failure(error):
-                say(ThreadWords.filesRefused, body: ChatWords.refusal(error) ?? error.description, again: true)
-                onRefused()
-            }
-        }
-    }
+    /// Opens it, its kind's way.
+    func start() {}
 
-    /// The stage made for the ticket's place, its first connection presenting that ticket, and its tree shown.
-    private func open(_ answer: ThreadFilesTicket, as handle: String) {
-        let supply = machine.files()
-        tickets = ThreadTickets(thread: thread, handle: handle, first: answer.terminal, files: true, watch: watch, current: machine.signedIn)
-        let made = FilesStage(
-            host: self, look: look, mono: mono, titles: titleFont, defaults: supply.defaults, home: supply.home, dividing: dividing,
-            behind: ThreadWords.showFiles
-        )
+    /// The stage made for `place`, its tree shown, its connection opened: `behind` what a file covering the tree says to bring it
+    /// forward.
+    func makeStage(_ place: FilesPlace, behind: String) {
+        let supply = supply()
+        let made = FilesStage(host: self, look: look, mono: mono, titles: titleFont, defaults: supply.defaults, home: supply.home, dividing: dividing, behind: behind)
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         made.stand(in: self)
         stage = made
         unsay()
-        let panel = made.makePanel(.runner(project: answer.place.project, name: answer.place.workspace))
+        let panel = made.makePanel(place)
+        if let following { panel.follow(following) }
+        following = nil
         panel.isHidden = false
         addSubview(toasts, positioned: .above, relativeTo: nil)
         panel.open()
@@ -152,8 +121,38 @@ final class ThreadFiles: NSView {
         onArrived()
     }
 
+    /// The terminal beside it went to folder `path`: the tree follows it there (``FilesPanel/follow(_:)``), or, its stage not
+    /// made yet (a thread's ticket on its way), as it is made.
+    func follow(_ path: FileName) {
+        guard let panel = stage?.panel else { return following = path }
+        panel.follow(path)
+    }
+
+    /// The folder to follow once the stage is made.
+    private var following: FileName?
+
+    /// Where its drops and downloads go: its kind's.
+    var filesDoor: Door {
+        FilesStage.unsigned
+    }
+
+    /// The tickets its runner's panel asks through: its kind's; none on this Mac.
+    var filesTickets: (any TicketSource)? {
+        nil
+    }
+
+    /// The panel's Start, where its connection found its workspace stopped: its kind's; nothing by default.
+    var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? {
+        { _, _ in nil }
+    }
+
+    /// The Mac woke or reaches its network again: a connection waiting to try again tries now.
+    func reached() {
+        stage?.panel?.reconnect()
+    }
+
     /// `title` and `body` in the stage's place, with Try Again when `again`.
-    private func say(_ title: String, body: String, again: Bool) {
+    func say(_ title: String, body: String, again: Bool) {
         unsay()
         let action = again ? Kit.EmptyAction(Said.tryAgain) { [weak self] in self?.tryAgain() } : nil
         let made = EmptyState(title: title, body: body, action: action, missing: again, look: look, titleFont: titleFont)
@@ -164,7 +163,7 @@ final class ThreadFiles: NSView {
         needsLayout = true
     }
 
-    private func unsay() {
+    func unsay() {
         said?.removeFromSuperview()
         said = nil
         saidTitle = nil
@@ -174,21 +173,6 @@ final class ThreadFiles: NSView {
     @objc private func tryAgain() {
         window?.makeFirstResponder(nil)
         start()
-    }
-
-    /// The store tells the thread's computer as it holds it now: a ticket waiting for it to run is asked once it does, and a
-    /// connection that ended as it stopped, or waits between its tries, begins again.
-    func told(_ computer: ChannelThread.Computer?) {
-        guard watch.tell(computer) else { return }
-        stage?.panel?.resume()
-        if stage == nil, asking == nil, saidTitle == ThreadWords.filesRefused { start() }
-    }
-
-    /// The Mac woke or reaches its network again: the next ticket reads the computer first, and a connection waiting to try
-    /// again tries now.
-    func reached() {
-        watch.reached()
-        stage?.panel?.reconnect()
     }
 
     /// What takes the keys in it now: the file in front, else the tree; nothing before the stage is made.
@@ -275,15 +259,12 @@ final class ThreadFiles: NSView {
         needsLayout = true
     }
 
-    /// The thread let go of it: the first ticket asked is not used, its connection, its file and its drops end.
+    /// What holds it let go of it: its connection, its file and its drops end.
     func end() {
         ended = true
-        asking?.cancel()
-        asking = nil
         stage?.end()
         stage?.putAway()
         stage = nil
-        tickets = nil
     }
 
     override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
@@ -310,6 +291,108 @@ final class ThreadFiles: NSView {
         pane.onShowBehind = { [weak self] in self?.showTree() }
         if pane.isHidden == stage.paneInFront { pane.isHidden = !stage.paneInFront }
         if pane.frame != bounds { pane.frame = bounds }
+    }
+}
+
+/// A thread's Files, in its computer, asked of the thread alone: one request (`files:ticket`) says where its computer is and opens
+/// its files connection, saying it connects meanwhile; one that fails opens nothing and says why with Try Again. Answered, it holds
+/// the stage made for that place, its host the thread's pane or Terminals. Every ticket after the first (a reconnect's, each
+/// upload's and download's) is asked by the thread alone as the person who opened it (``ThreadTickets``), only once its computer runs
+/// (``ComputerWatch``); a computer told running again has a connection that ended as it stopped begin anew.
+@MainActor
+final class ThreadFiles: FilesBeside {
+    let thread: String
+    /// The thread's computer as the store told it, which every ticket after the first waits on.
+    let watch: ComputerWatch
+    /// Its tickets, once the first was answered: what its panel, drops and downloads ask through.
+    private(set) var tickets: ThreadTickets?
+    /// The first ticket asked, while it is.
+    private(set) var asking: Task<Void, Never>?
+    private let machine: ThreadMachine
+
+    /// `current` says whether the store's stream is live now with no gap and holds the thread (``ComputerWatch``).
+    init(
+        thread: String, machine: ThreadMachine, holder: any ThreadFilesHolder, current: @escaping @MainActor () -> Bool, dividing: String, look: Look, mono: LabelFont,
+        titleFont: TitleFont
+    ) {
+        self.thread = thread
+        self.machine = machine
+        watch = ComputerWatch(current: current)
+        super.init(holder: holder, supply: machine.files, dividing: dividing, look: look, mono: mono, titleFont: titleFont)
+    }
+
+    /// Asks the thread, as the person signed in now, for its files' first ticket, then makes the stage where it says; once until it
+    /// is answered, nothing once it ended, the stage is made, or another person signed in meanwhile.
+    override func start() {
+        guard !ended, asking == nil, stage == nil else { return }
+        guard let reached = machine.signedIn() else { return say(ThreadWords.filesRefused, body: SignIn.signedOut.lines.joined(separator: " "), again: false) }
+        say(RunnerLine.connecting(to: "this thread’s computer"), body: "", again: false)
+        asking = Task { [weak self, thread] in
+            let answer: Result<ThreadFilesTicket, SailError>
+            do throws(SailError) {
+                answer = .success(try await reached.client.send(.threadFilesTicket(thread)))
+            } catch {
+                answer = .failure(error)
+            }
+            guard let self, !ended else { return }
+            asking = nil
+            guard machine.signedIn()?.handle == reached.handle else {
+                say(ThreadWords.filesRefused, body: "Someone else signed in while it was asked.", again: true)
+                return onRefused()
+            }
+            switch answer {
+            case let .success(ticket): open(ticket, as: reached.handle)
+            case let .failure(error):
+                say(ThreadWords.filesRefused, body: ChatWords.refusal(error) ?? error.description, again: true)
+                onRefused()
+            }
+        }
+    }
+
+    /// The stage made for the ticket's place, its first connection presenting that ticket, and its tree shown.
+    private func open(_ answer: ThreadFilesTicket, as handle: String) {
+        tickets = ThreadTickets(thread: thread, handle: handle, first: answer.terminal, files: true, watch: watch, current: machine.signedIn)
+        makeStage(.runner(project: answer.place.project, name: answer.place.workspace), behind: ThreadWords.showFiles)
+    }
+
+    /// The store tells the thread's computer as it holds it now: a ticket waiting for it to run is asked once it does, and a
+    /// connection that ended as it stopped, or waits between its tries, begins again.
+    func told(_ computer: ChannelThread.Computer?) {
+        guard watch.tell(computer) else { return }
+        stage?.panel?.resume()
+        if stage == nil, asking == nil, saidTitle == ThreadWords.filesRefused { start() }
+    }
+
+    /// The Mac woke or reaches its network again: the next ticket reads the computer first, and a connection waiting to try
+    /// again tries now.
+    override func reached() {
+        watch.reached()
+        super.reached()
+    }
+
+    /// The thread let go of it: the first ticket asked is not used, its connection, its file and its drops end.
+    override func end() {
+        asking?.cancel()
+        asking = nil
+        super.end()
+        tickets = nil
+    }
+
+    override var filesTickets: (any TicketSource)? {
+        tickets
+    }
+
+    override var filesDoor: Door {
+        .runner(tickets ?? FilesPanel.Unsigned())
+    }
+
+    /// The panel's Start, where its connection found the computer stopped before the store said so: the thread's computer started
+    /// by its holder; its connection then waits for the computer to run.
+    override var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? {
+        { [weak self] _, _ in
+            self?.holder?.startComputer()
+            return nil
+        }
     }
 }
 
@@ -460,53 +543,36 @@ extension ThreadWords {
     static let startFromItsThread = "Start it from its thread."
 }
 
-/// A thread's stage stands in its Files, which are its host: what the app gives every stage is the workbench's
-/// (``ThreadMachine/files``), and what only the Files' holder knows (Start, the terminal to paste into, where the keys go, Escape) it
-/// asks the holder; its drops are said by the Files' own toasts.
-extension ThreadFiles: FilesStageHost {
-    private var supply: FilesSupply {
-        machine.files()
-    }
-
-    var filesTickets: (any TicketSource)? {
-        tickets
-    }
-
+/// A stage stands in its Files, which are its host: what the app gives every stage is the supply's, and what only the Files' holder
+/// knows (the terminal to paste into, where the keys go, Escape) it asks the holder; its drops are said by the Files' own toasts;
+/// where its drops go and how a runner's tickets and Start are asked is the Files' kind's.
+extension FilesBeside: FilesStageHost {
     var filesRoots: [String: FileName] {
         get { holder?.filesRoots ?? [:] }
         set { holder?.filesRoots = newValue }
     }
 
     var reconnectWait: @Sendable (Duration) async throws -> Void {
-        supply.reconnectWait
+        supply().reconnectWait
     }
 
     var dropWait: @Sendable (Duration) async throws -> Void {
-        supply.dropWait
+        supply().dropWait
     }
 
     var downloadsFolder: String {
-        supply.downloadsFolder
+        supply().downloadsFolder
     }
 
     var windowSeen: @MainActor (NSWindow?) -> Bool {
-        supply.windowSeen
-    }
-
-    /// The panel's Start, where its connection found the computer stopped before the store said so: the thread's computer started
-    /// by its holder; its connection then waits for the computer to run.
-    var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? {
-        { [weak self] _, _ in
-            self?.holder?.startComputer()
-            return nil
-        }
+        supply().windowSeen
     }
 
     var showInFinder: @MainActor ([String]) -> Void {
-        supply.showInFinder
+        supply().showInFinder
     }
 
-    /// A thread's Files start its own computer.
+    /// A thread's Files start its own computer; this Mac's disk never asks.
     func starts(_: String) -> Bool {
         true
     }
@@ -542,7 +608,7 @@ extension ThreadFiles: FilesStageHost {
         showDrops()
     }
 
-    /// A thread's drops land in its workspace alone: none is typed at a terminal's prompt.
+    /// Drops land in their folder alone: none is typed at a terminal's prompt.
     func drop(_: DropRequest, landedAs _: [FileName], in _: FilesStage) {}
 }
 
@@ -565,7 +631,7 @@ extension ThreadPane: ThreadFilesHolder {
     }
 
     /// The file closed: the tree takes the keys where it shows, else the composer; a kept file closed lets its Files go.
-    func filesClosedFile(_ files: ThreadFiles) {
+    func filesClosedFile(_ files: FilesBeside) {
         if kept != nil, files.stage?.pane == nil || files.stage?.pane?.unsaved == false {
             closeKept()
             _ = focusComposer()
@@ -583,38 +649,46 @@ extension ThreadPane: ThreadFilesHolder {
     }
 }
 
-/// What the drive reads and does of the open thread's Files, as of a workspace tab's.
-extension ThreadPane: FilesShowing {
+/// What the drive reads and does of Files, beside a thread's conversation or a terminal.
+extension FilesBeside: FilesShowing {
     package var filesOnScreen: FilesShown? {
-        files.flatMap { $0.isHidden ? nil : $0.stage?.panel?.shown }
+        isHidden ? nil : stage?.panel?.shown
     }
 
     package var filePaneShown: FilePaneShown? {
-        files?.stage?.paneShown
+        stage?.paneShown
     }
 
     package func openFile(at path: String) -> Bool {
-        files?.stage?.openFile(at: path) ?? false
+        stage?.openFile(at: path) ?? false
     }
 
     package func saveFile() -> Bool {
-        files?.stage?.saveFile() ?? false
+        stage?.saveFile() ?? false
     }
 
     package func closeFile() -> Bool {
-        files?.stage?.closeFile() ?? false
+        stage?.closeFile() ?? false
     }
 
     package func filesRow(named name: String) -> (list: SailList, id: String)? {
-        files?.stage?.panel?.row(named: name)
+        stage?.panel?.row(named: name)
     }
 
     package func filesDrop(files paths: [String], on name: String) -> Bool {
-        files?.stage?.panel?.drop(files: paths, on: name) ?? false
+        stage?.panel?.drop(files: paths, on: name) ?? false
     }
 
     package func filesAct(_ title: String, on name: String) -> Bool {
-        files?.stage?.panel?.act(title, on: name) ?? false
+        stage?.panel?.act(title, on: name) ?? false
+    }
+}
+
+/// What the drive reads of the open thread's parts.
+extension ThreadPane {
+    /// Its Files, as the drive reads and works them.
+    package var filesShowing: (any FilesShowing)? {
+        files
     }
 
     /// The thread's Files' toasts, as each says its job.
@@ -630,5 +704,31 @@ extension ThreadPane: FilesShowing {
         if let pane = files?.stage?.pane, holder.isDescendant(of: pane) { return "file" }
         if let terminal = computer?.terminal, holder.isDescendant(of: terminal) { return "terminal" }
         return "neither"
+    }
+}
+
+/// This Mac's files beside its terminals: every folder of its disk, read and changed straight from it (``LocalFiles``), rooted at
+/// the folder of the terminal shown and following it as the person changes directory; drops copied here, Show in Finder in place of
+/// Download. Nothing is asked of a server, so it opens at once.
+@MainActor
+final class MacFiles: FilesBeside {
+    /// This Mac's terminal host, the door its drops are said to go through: they are copied on this Mac's disk, with no connection.
+    private let host: HostAddress
+    /// The folder it opens at.
+    private let root: FileName
+
+    init(root: FileName, host: HostAddress, holder: any ThreadFilesHolder, supply: @escaping @MainActor () -> FilesSupply, look: Look, mono: LabelFont, titleFont: TitleFont) {
+        self.root = root
+        self.host = host
+        super.init(holder: holder, supply: supply, dividing: "the terminal and the file", look: look, mono: mono, titleFont: titleFont)
+    }
+
+    override func start() {
+        guard !ended, stage == nil else { return }
+        makeStage(.thisMac(root: root), behind: ThreadWords.showFiles)
+    }
+
+    override var filesDoor: Door {
+        .local(host)
     }
 }

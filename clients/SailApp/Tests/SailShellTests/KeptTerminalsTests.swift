@@ -147,6 +147,25 @@ import Testing
         #expect(!view.drawingLetGo && view.metalLayer?.drawableSize == size)
     }
 
+    /// What the shell of the session shown says of its folder is told, for the Files beside it to follow; a hidden session's is
+    /// kept for when it shows again, and told then.
+    @Test func theShownSessionsFolderIsTold() async throws {
+        let kept = try await Self.kept(holding: ["app-a", "app-b"])
+        try await Self.show("app-a", kept)
+        var told = 0
+        kept.terminal.onFolder = { told += 1 }
+        let a = try #require(kept.terminal.pane)
+        a.onEvent(a, .screen(.workingDirectory("file://t-1/home/dev/workspace/x")))
+        #expect(told == 1 && kept.terminal.shownFolder == "file://t-1/home/dev/workspace/x")
+        try await Self.show("app-b", kept)
+        let b = try #require(kept.terminal.pane)
+        b.onEvent(b, .screen(.workingDirectory("file://t-1/home/dev/workspace/y")))
+        a.onEvent(a, .screen(.workingDirectory("file://t-1/home/dev/workspace/z")))
+        #expect(told == 2 && kept.terminal.shownFolder == "file://t-1/home/dev/workspace/y", "a hidden session's folder was told")
+        kept.terminal.attach("app-a")
+        #expect(told == 3 && kept.terminal.shownFolder == "file://t-1/home/dev/workspace/z")
+    }
+
     /// A session that ended while hidden shows its end as it is chosen, offering Open again, and nothing is asked.
     @Test func aSessionEndedWhileHiddenShowsItsEnd() async throws {
         let kept = try await Self.kept(holding: ["app-a", "app-b"])

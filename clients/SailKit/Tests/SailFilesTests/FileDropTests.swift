@@ -489,14 +489,6 @@ import Testing
         #expect(door.file("/home/dev/workspace/drop/a.bin") == nil)
     }
 
-    /// A drop to this Mac's own host is not offered yet: it fails at once, nothing asked.
-    @Test func aDropIntoAWorkspaceOnThisMacIsNotOfferedYet() async throws {
-        let disk = try Disk()
-        let request = DropRequest(project: "harbor", workspace: "dock", folder: "/home/dev/workspace", place: "workspace", sources: [try disk.file("a", [1])])
-        let drop = FileDrop(request, door: .local(.unix(path: "/nonexistent/sail.sock")), on: .mac)
-        #expect(await drop.run() == .failed("Dropping into a workspace on this Mac comes later; nothing was added."))
-    }
-
     /// What could not be read is said of the device the drop is made from.
     @Test(arguments: [(Device.mac, "Mac"), (.iPhone(.faceID), "iPhone"), (.iPad(.touchID), "iPad")])
     func whatCouldNotBeReadIsSaidOfItsDevice(device: Device, name: String) {

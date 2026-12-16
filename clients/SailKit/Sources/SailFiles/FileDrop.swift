@@ -150,7 +150,6 @@ public final class FileDrop: Sendable {
     /// Makes the drop, from walking its items to the runner's answer.
     public func run() async -> Outcome {
         defer { sink.finish() }
-        if case .local = door { return .failed(Self.notHere) }
         let walked = await Self.onThread { [walk] in Result { try walk.totals() } }
         let totals: DropWalk.Totals
         do {
@@ -161,6 +160,7 @@ public final class FileDrop: Sendable {
             return .failed(Self.unreadable(error, on: device))
         }
         guard totals.items > 0 else { return .failed("Nothing here can be dropped: links, and what is neither a file nor a folder, are skipped.") }
+        if case .local = door { return await Self.onThread { [self] in copyHere(totals) } }
         let begin = DropBegin(
             folder: { if case let .folder(folder) = target { folder } else { FileName("") } }(),
             session: { if case let .session(session) = target { session } else { "" } }(),
@@ -455,7 +455,41 @@ public final class FileDrop: Sendable {
         }
     }
 
-    private static let notHere = "Dropping into a workspace on \(Device.mac.this) comes later; nothing was added."
+    /// A drop into a folder of this device's own, copied here with no connection: each top-level file or folder copied beside its
+    /// place under a temporary name a listing hides (``LocalDisk/isTemporary(_:)``), then moved into place under its own, or, where
+    /// the folder holds that name, the next free one numbered as Finder numbers it (Keep Both); an item copied is in place whole or
+    /// not at all; a top-level link or anything else is skipped, as the walk counts it, and a folder is never dropped into itself.
+    /// Items copied before a failure or a stop stay, said as part of the drop.
+    private func copyHere(_ totals: DropWalk.Totals) -> Outcome {
+        guard case let .folder(folder) = target else { return .failed("A terminal of \(device.this) takes its files by their paths, so nothing was added.") }
+        let files = FileManager.default
+        let sources = zip(walk.sources, walk.names).filter { source, _ in
+            let kind = (try? files.attributesOfItem(atPath: source))?[.type] as? FileAttributeType
+            return kind == .typeRegular || kind == .typeDirectory
+        }
+        if let inside = sources.first(where: { folder.shown == $0.0 || folder.shown.hasPrefix($0.0 + "/") }) {
+            return .failed("\(inside.1) cannot be dropped into itself, so nothing was added.")
+        }
+        var landed: [FileName] = []
+        for (index, (source, name)) in sources.enumerated() {
+            if cancelled { return landed.isEmpty ? .cancelled : .partly(landed: landed.count, names: landed, rest: sources[index...].map { FileName($0.1) }, message: "The drop was stopped.") }
+            let free = (1...).lazy.map { LocalName.numbered(name, $0) }.first { !files.fileExists(atPath: folder.shown + "/" + $0) } ?? name
+            let hidden = folder.shown + "/" + String(decoding: LocalDisk.temporaryName(), as: UTF8.self)
+            do {
+                try files.copyItem(atPath: source, toPath: hidden)
+                try files.moveItem(atPath: hidden, toPath: folder.shown + "/" + free)
+            } catch {
+                try? files.removeItem(atPath: hidden)
+                let said = "\(name) could not be copied into \(folder.shown): \(error.localizedDescription)"
+                return landed.isEmpty ? .failed(said) : .partly(landed: landed.count, names: landed, rest: sources[index...].map { FileName($0.1) }, message: said)
+            }
+            landed.append(FileName(free))
+            let part = Double(landed.count) / Double(sources.count)
+            sink.yield(Progress(items: Int64(landed.count), bytes: Int64(part * Double(totals.bytes)), totalItems: Int64(sources.count), totalBytes: totals.bytes, resuming: false))
+        }
+        return .landed(names: landed, skipped: totals.skipped)
+    }
+
     private static let changed = "The files changed while they were dropped, so nothing was added; drop them again."
     private static let outOfTurn = "The runner answered the drop out of turn, so nothing was added."
 

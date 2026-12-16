@@ -307,10 +307,10 @@ public final class ChannelsView: NSView {
                 showTerminals(givingKeys: true)
             }
             guard let shown = terminals.cloud, shown.thread != group.id else { return open() }
-            terminals.askToLeaveFiles(then: open, otherwise: {})
+            terminals.askToLeaveCloudFiles(then: open, otherwise: {})
         }
         terminals.onOpenThread = { [weak self] session in
-            self?.terminals.askToLeaveFiles(then: { [weak self] in
+            self?.terminals.askToLeaveCloudFiles(then: { [weak self] in
                 self?.terminals.endCloud(session.thread)
                 self?.go(to: session.channel, part: .threads, thread: session.thread)
             }, otherwise: {})
@@ -1106,7 +1106,7 @@ public final class ChannelsView: NSView {
             showTerminals(givingKeys: !byKeys)
         }
         guard let latest = terminals.latest, latest != row.thread else { return open() }
-        terminals.askToLeaveFiles(then: open, otherwise: {})
+        terminals.askToLeaveCloudFiles(then: open, otherwise: {})
     }
 
     /// The unsaved file in the Files Terminals shows beside a Cloud session, else in the open thread's: what quitting and signing

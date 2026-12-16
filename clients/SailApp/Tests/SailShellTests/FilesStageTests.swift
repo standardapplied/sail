@@ -26,6 +26,10 @@ final class StageHost: FilesStageHost {
         nil
     }
 
+    var filesDoor: Door {
+        FilesStage.unsigned
+    }
+
     var reconnectWait: @Sendable (Duration) async throws -> Void {
         Support.unending
     }

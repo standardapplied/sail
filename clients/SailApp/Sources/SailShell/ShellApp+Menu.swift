@@ -352,13 +352,13 @@ extension ShellApp: NSMenuItemValidation {
         }
     }
 
-    /// View ▸ Show Terminal and Show Files: on for the owner of the thread shown, or Files beside a Cloud session in Terminals;
+    /// View ▸ Show Terminal and Show Files: on for the owner of the thread shown, or Files beside the terminal shown in Terminals;
     /// off, each lets go of its key, so the chord goes on to whatever holds the keys, a terminal among them.
     private func validateThreadPart(_ item: NSMenuItem, free: Bool) -> Bool {
         guard let part = Self.threadPart(of: item), let key = part.key else { return false }
         let chord = Keys.chord(key).key
         if part == .files, filesInTerminals {
-            let on = terminals.cloud != nil && free
+            let on = (terminals.cloud != nil || terminals.chosen != nil) && free
             item.title = "\(terminals.filesBeside ? "Hide" : "Show") \(part.said)"
             item.toolTip = nil
             item.keyEquivalent = on ? chord : ""

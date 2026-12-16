@@ -125,6 +125,15 @@ import Testing
         #expect(terminals.folderForNew(home: Self.home, hostNames: ["box.local"], isFolder: Self.folders.contains) == folder)
     }
 
+    /// A shell on another computer (a thread's) says its folder under that computer's own name: read with no host names, any host
+    /// is its own; a relative path or nothing still names none.
+    @Test func aCloudShellsFolderIsReadWhateverItsHost() {
+        #expect(ReportedFolder.path("file://t-1a2b3c4d/home/dev/workspace/app", hostNames: nil) == "/home/dev/workspace/app")
+        #expect(ReportedFolder.path("kitty-shell-cwd://box/home/dev", hostNames: nil) == "/home/dev")
+        #expect(ReportedFolder.path("file://t-1a2b3c4d/home/dev", hostNames: ["box.local"]) == nil)
+        #expect(ReportedFolder.path("rel", hostNames: nil) == nil && ReportedFolder.path("", hostNames: nil) == nil)
+    }
+
     /// The window lands on the channel the person last had open on this Mac while it is still theirs, else on their Inbox.
     @Test func theWindowLandsOnTheLastChannelElseTheInbox() {
         #expect(ShellApp.landing(last: "c2", channels: ["c1", "c2"]) == .channel("c2", part: .threads, thread: nil))

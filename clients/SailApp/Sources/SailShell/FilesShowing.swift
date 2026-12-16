@@ -14,6 +14,8 @@ package struct FilesShown {
     package let button: NSButton
     package let words: String?
     package let rows: [FileTree.Row]
+    /// The tree's root, as its path.
+    package let root: String
     package let new: Set<String>
     package let listingHeard: (path: String, at: Double)?
     package let changeHeard: [String: Double]
@@ -97,7 +99,7 @@ extension FilesPanel {
     var shown: FilesShown? {
         guard !isHidden else { return nil }
         return FilesShown(
-            edge: edge, list: list, scroll: scroll, button: line.button, words: shownLine?.words, rows: tree.rows, new: Set(shownNew.map(\.key)),
+            edge: edge, list: list, scroll: scroll, button: line.button, words: shownLine?.words, rows: tree.rows, root: tree.root.shown, new: Set(shownNew.map(\.key)),
             listingHeard: listingHeard, changeHeard: changeHeard, openedAt: openedAt, admittedAt: admittedAt, lastDrawn: TreeRowCell.lastDrawn, newDrawn: TreeRowCell.newDrawn,
             draws: TreeRowCell.draws, namesBuilt: TreeRowCell.namesBuilt, drawCPU: TreeRowCell.drawCPU
         )

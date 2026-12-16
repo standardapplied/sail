@@ -367,7 +367,7 @@ import Testing
         let action = try #require(panel.rowActions(FileName(Self.root + "/my notes.md")).first { $0.title == "Reveal in terminal" })
         let offered = { panel.list.rowView(atRow: 0, makeIfNecessary: true)?.accessibilityCustomActions()?.map(\.name) ?? [] }
         #expect(!panel.validateMenuItem(reveal) && !action.enabled(), "Reveal is on with no terminal in the tab")
-        #expect(offered() == ["New file", "New folder", "Rename", "Download", "Delete"], "VoiceOver offers Reveal with no terminal in the tab: \(offered())")
+        #expect(offered() == ["New file", "New folder", "Rename", "Download", "Delete", "Up one level"], "VoiceOver offers Reveal with no terminal in the tab: \(offered())")
         panel.pasteInTerminal = { { pasted.append($0) } }
         #expect(panel.validateMenuItem(reveal) && action.enabled() && offered().contains("Reveal in terminal"))
         panel.revealInTerminal(nil)

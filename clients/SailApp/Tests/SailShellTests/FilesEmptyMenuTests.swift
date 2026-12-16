@@ -28,7 +28,7 @@ import Testing
         try #require(panel.list.bounds.contains(below) && panel.list.row(at: below) == -1, "the list ends at its last row: \(panel.list.bounds)")
         let menu = try #require(try Self.menu(at: below, in: panel), "a right-click below the rows offered nothing")
         let titles = menu.items.filter { !$0.isSeparatorItem }.map(\.title)
-        #expect(titles == ["New file", "New folder", "Reveal in terminal"] && !titles.contains(FilesPanel.showInFinder), "a workspace on the runner: \(titles)")
+        #expect(titles == ["New file", "New folder", "Reveal in terminal", "Up one level"] && !titles.contains(FilesPanel.showInFinder), "a workspace on the runner: \(titles)")
         for (index, kind) in [(0, Naming.Kind.file), (1, .folder)] {
             menu.performActionForItem(at: index)
             #expect(panel.naming?.kind == kind && panel.naming?.folder == panel.tree.root, "\(menu.items[index].title) makes in \(String(describing: panel.naming))")

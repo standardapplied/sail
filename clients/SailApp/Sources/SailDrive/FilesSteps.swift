@@ -4,9 +4,10 @@ import SailKitTestSupport
 import SailShell
 import SailTerminalWire
 
-/// The drive's steps on the open thread's files, against the drive's runner door, which plays the workspace's folders
-/// (``FakeRunnerDoor/setFolder(_:_:truncated:)``) and files, and ends its files connections as a step says: the tree's rows, a file
-/// opened from it, typed in, saved and closed, a row's action, a file dropped on the tree and one downloaded from it.
+/// The drive's steps on Files: the open thread's, against the drive's runner door, which plays the workspace's folders
+/// (``FakeRunnerDoor/setFolder(_:_:truncated:)``) and files, and ends its files connections as a step says; or, while Terminals
+/// shows, the Files beside its terminal, this Mac's read from its disk: the tree's rows, a file opened from it, typed in, saved and
+/// closed, a row's action, a file dropped on the tree and one downloaded from it.
 extension Driver {
     static let filesRoot = FileTree().root.shown
     /// Where the drive's downloads land on this Mac.
@@ -25,13 +26,19 @@ extension Driver {
         folder.isEmpty ? filesRoot : filesRoot + "/" + folder
     }
 
-    /// The files the open thread shows.
-    var filesHere: any FilesShowing {
-        shell.channels.pane
+    /// The Files shown: beside the terminal Terminals shows while it shows, else the open thread's.
+    var filesHere: (any FilesShowing)? {
+        shell.channels.terminalsChosen ? shell.terminals.filesShowing : shell.channels.pane.filesShowing
     }
 
     var filesShown: FilesShown? {
-        filesHere.filesOnScreen
+        filesHere?.filesOnScreen
+    }
+
+    /// `name` as a path of the Files shown: a path as it is; else under the tree's root, the workspace's on the runner.
+    func filesPath(here name: String) -> String {
+        if name.hasPrefix("/") { return name }
+        return shell.channels.terminalsChosen ? (filesShown?.root ?? "") + "/" + name : Self.filesPath(name)
     }
 
     /// Waits for a state of the files, for all of `seconds`, a failure earlier in the run
@@ -46,7 +53,7 @@ extension Driver {
     }
 
     func performFiles(_ step: Step) async -> (Bool, String)? {
-        let pane = { self.filesHere.filePaneShown }
+        let pane = { self.filesHere?.filePaneShown }
         if let folder = step.filesFolder {
             guard let door = GoldenDesk.door else { return (false, "the drive's runner door could not listen") }
             let entries = (step.filesEntries ?? []).map(Self.fileEntry)
@@ -70,11 +77,11 @@ extension Driver {
             return (there, "the tree's rows: \(filesShown?.rows.prefix(12).map(\.name) ?? [])")
         }
         if let act = step.filesAct, act.count == 2 {
-            return (filesHere.filesAct(act[1], on: act[0]), "\(act[1]) on \(act[0])")
+            return (filesHere?.filesAct(act[1], on: act[0]) == true, "\(act[1]) on \(act[0])")
         }
         if let drop = step.filesDropFile, drop.count == 2 {
             guard let file = Self.dropFile(drop[0]) else { return (false, "\(drop[0]) could not be made on this Mac") }
-            return (filesHere.filesDrop(files: [file], on: drop[1]), "\(drop[0]) dropped on \(drop[1].isEmpty ? "the empty area" : drop[1])")
+            return (filesHere?.filesDrop(files: [file], on: drop[1]) == true, "\(drop[0]) dropped on \(drop[1].isEmpty ? "the empty area" : drop[1])")
         }
         if let file = step.downloadFile, file.count == 2, let size = Int(file[1]) {
             guard let door = GoldenDesk.door else { return (false, "the drive's runner door could not listen") }
@@ -96,7 +103,7 @@ extension Driver {
             return (true, "\(write[0]) now holds \(write[1].utf8.count) bytes")
         }
         if let name = step.fileOpen {
-            guard filesHere.openFile(at: Self.filesPath(name)) else { return (false, "no file row \(name) to open") }
+            guard filesHere?.openFile(at: filesPath(here: name)) == true else { return (false, "no file row \(name) to open") }
             let opened = await waitForState(step.seconds ?? 10) { pane().map { !$0.sliding && $0.settled && (!$0.holdsText || $0.editable) } == true }
             let said = pane().map { "\($0.text.utf8.count) bytes\($0.settled ? "" : ", still read")\($0.holdsText && !$0.editable ? ", not yet typed in" : "")" }
             return (opened, "the file pane: \(said ?? "none")")
@@ -124,7 +131,7 @@ extension Driver {
             return (held, "\(holds[0]) holds \(door.file(path).map { String(decoding: $0, as: UTF8.self).debugDescription } ?? "nothing")")
         }
         if step.fileClose == true {
-            guard filesHere.closeFile() else { return (false, "no file pane to close") }
+            guard filesHere?.closeFile() == true else { return (false, "no file pane to close") }
             let gone = await waitForState(step.seconds ?? 5) { pane() == nil }
             return (gone, gone ? "the file pane closed" : "the file pane stayed: \(pane()?.clean == false ? "unsaved" : "clean")")
         }

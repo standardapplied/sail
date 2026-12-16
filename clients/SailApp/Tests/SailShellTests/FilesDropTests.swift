@@ -181,7 +181,7 @@ import Testing
         panel.heard(.frame(.filesListing(FileListing(id: 2, version: "d1", entries: [], more: false, truncated: false))))
         panel.open(restedOver: docs.key)
         #expect(panel.tree.expanded.contains(docs), "resting over an open folder shut it")
-        #expect(panel.takesFiles && panel.list.registeredDraggedTypes.contains(.fileURL))
+        #expect(panel.list.registeredDraggedTypes.contains(.fileURL))
     }
 
     /// Files let go over the tree where no row took them are refused in the line, in the words of
@@ -454,7 +454,7 @@ import Testing
         door.setFile(Self.root + "/notes.md", Array("notes".utf8))
         let notes = FileName(Self.root + "/notes.md"), docs = FileName(Self.root + "/docs")
         try #require(await Support.until(10) { panel.tree.rows.contains { $0.path == notes } }, "the row never came")
-        #expect(panel.rowActions(notes).map(\.title) == ["New file", "New folder", "Rename", "Reveal in terminal", "Download", "Delete"])
+        #expect(panel.rowActions(notes).map(\.title) == ["New file", "New folder", "Rename", "Reveal in terminal", "Download", "Delete", "Up one level"])
         let download = try #require(panel.rowActions(notes).first { $0.title == "Download" })
         #expect(download.enabled() && download.named?() == "Download" && download.key == "s" && download.modifiers == [.shift, .command])
         #expect(panel.rowActions(docs).first { $0.title == "Download" }?.enabled() == false, "a folder's Download is offered before folders download")

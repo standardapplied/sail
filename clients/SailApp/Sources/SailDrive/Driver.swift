@@ -340,7 +340,7 @@ final class Driver {
             return (true, "")
         }
         if let wanted = step.line {
-            let line = wanted.replacingOccurrences(of: "{home}", with: NSHomeDirectory())
+            let line = wanted.replacingOccurrences(of: "{home}", with: NSHomeDirectory()).replacingOccurrences(of: "{private}", with: Self.privateFolder)
             let found = await waitUntil(step.seconds ?? 10) { self.drawnLines.contains(line) }
             return (found, found ? "" : "no line '\(line)' within \(step.seconds ?? 10) s")
         }

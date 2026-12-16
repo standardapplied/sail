@@ -96,6 +96,15 @@ final class ThreadTerminal: NSView {
     private var resumes: String?
     /// Told when a pane was let go without being asked (``letGo(_:)``).
     var onLetGo: @MainActor () -> Void = {}
+    /// What each pane's shell last said its folder is (OSC 7), by session.
+    private var reported: [String: String] = [:]
+    /// Told when the folder of the session shown may have changed: its shell said one, or another session shows.
+    var onFolder: @MainActor () -> Void = {}
+
+    /// Where the shell of the session shown last said it is, as it said it; nil before it said.
+    var shownFolder: String? {
+        pane.flatMap { reported[$0.name] }
+    }
     /// What it says in the pane's place: connecting, or why there is no terminal; and its title.
     private(set) var said: EmptyState?
     private(set) var saidTitle: String?
@@ -321,8 +330,13 @@ final class ThreadTerminal: NSView {
 
     /// The pane shown heard its session end, or its new shell attach: the sessions are listed again.
     private func heard(_ event: SessionEvent, from shown: TerminalPane) {
+        if case let .screen(.workingDirectory(folder)) = event {
+            guard reported[shown.name] != folder else { return }
+            reported[shown.name] = folder
+        }
         guard shown === pane else { return }
         switch event {
+        case .screen(.workingDirectory): onFolder()
         case .phase(.attached) where shown === unlisted:
             unlisted = nil
             relist()
@@ -430,6 +444,7 @@ final class ThreadTerminal: NSView {
         memory.keep(kept.name, thread: thread, person: kept.person)
         machine.kept.shown(kept.name, by: self)
         onSessions()
+        onFolder()
         if takingKeys { focus() } else { arrived() }
     }
 
@@ -505,6 +520,7 @@ final class ThreadTerminal: NSView {
     private func drop(_ pane: TerminalPane) {
         guard panes[pane.name] === pane else { return }
         panes[pane.name] = nil
+        reported[pane.name] = nil
         machine.kept.forget(pane.name, by: self)
         pane.detach()
         pane.removeFromSuperview()

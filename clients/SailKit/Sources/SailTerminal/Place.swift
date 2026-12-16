@@ -46,17 +46,18 @@ public enum Place: Hashable, Codable, Sendable {
 
 /// Where a shell says its folder is (OSC 7), as a path on this Mac: a `file://` URI, percent decoded, or a `kitty-shell-cwd://` URI
 /// (Ghostty's zsh integration sends it, its path raw), whose host is empty, `localhost` or one of this Mac's names; or an absolute
-/// path. Anything else, a relative path, another host or nothing, names no folder here.
+/// path. Anything else, a relative path, another host or nothing, names no folder here. A shell on another computer (a thread's) is
+/// read with no `hostNames`: any host is that computer's own.
 public enum ReportedFolder {
     private static let schemes = [("file://", true), ("kitty-shell-cwd://", false)]
 
-    public static func path(_ reported: String, hostNames: Set<String>) -> String? {
+    public static func path(_ reported: String, hostNames: Set<String>?) -> String? {
         if reported.hasPrefix("/") { return reported }
         for (scheme, decoded) in schemes where reported.hasPrefix(scheme) {
             let rest = reported.dropFirst(scheme.count)
             guard let slash = rest.firstIndex(of: "/") else { return nil }
             let host = rest[..<slash].lowercased()
-            guard host.isEmpty || host == "localhost" || hostNames.contains(where: { $0.lowercased() == host }) else { return nil }
+            guard host.isEmpty || host == "localhost" || hostNames?.contains(where: { $0.lowercased() == host }) != false else { return nil }
             let path = String(rest[slash...])
             return decoded ? path.removingPercentEncoding : path
         }

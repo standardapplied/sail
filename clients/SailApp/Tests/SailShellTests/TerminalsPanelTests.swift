@@ -356,7 +356,7 @@ import Testing
         #expect(!view.terminals.filesBeside && view.terminals.cloudFiles == nil && view.terminals.header.files == false)
         _ = try await bench.asked("GET /v1/threads/\(Wire.thread)/terminal/sessions")
         view.terminals.toggleFiles()
-        #expect(view.terminals.filesBeside && view.terminals.cloudFiles?.thread == Wire.thread && view.terminals.header.files == true)
+        #expect(view.terminals.filesBeside && view.terminals.cloudFiles?.thread == Wire.thread && view.terminals.header.files == true && view.terminals.header.opensThread)
         _ = try await bench.asked("POST /v1/threads/\(Wire.thread)/files:ticket")
         #expect(view.destination == .terminals && view.place == .cloudTerminal(session))
         view.terminals.choose("mac-none")

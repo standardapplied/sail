@@ -10,6 +10,19 @@ public enum LocalWords {
     /// What a files panel offers when this Mac's privacy keeps Sail out of a folder.
     public static let openSettings = "Open Settings"
 
+    /// Why a folder or a file of this Mac is not shown: `name` the folder macOS asks the person about, or its own.
+    public static func mayNotRead(_ name: String) -> String {
+        "Sail may not read \(name)."
+    }
+
+    /// Why a folder or a file of this Mac is not changed, as ``mayNotRead(_:)``'s.
+    public static func mayNotChange(_ name: String) -> String {
+        "Sail may not change \(name)."
+    }
+
+    /// What Files says when asked what git says changed in a folder of this Mac.
+    public static let noChanges = "Sail does not show git's changes on \(Device.mac.this)."
+
     /// This Mac as its person knows it: `computer`, its name in System Settings › General › About,
     /// else `host` without its ".local", else This Mac.
     public static func macName(computer: String?, host: String?) -> String {

@@ -390,7 +390,8 @@ package enum PlaceWords {
 
 /// The Terminals place's header row (DESIGN-SYSTEM.md section 6, Terminals), the kit's: the terminal shown, this Mac's (its state's
 /// glyph, its title, its folder) or a Cloud session's (`# channel` as a quiet button to the channel's page, `›`, its thread, its
-/// title); at its end, for a Cloud session, Files beside it (on while they show, ⌥⌘F) and Open thread. Hosted at the place's top.
+/// title); at its end Files beside the terminal shown, this Mac's or a Cloud session's (on while they show, ⌥⌘F), and for a
+/// Cloud session Open thread. Hosted at the place's top.
 @MainActor
 package final class TerminalsHeader: NSView {
     /// What it says of the terminal shown.
@@ -413,6 +414,7 @@ package final class TerminalsHeader: NSView {
     fileprivate final class Model {
         var words: Words?
         var files: Bool?
+        var opensThread = false
         var look: Look
         var rightToLeft = false
 
@@ -433,10 +435,16 @@ package final class TerminalsHeader: NSView {
         }
     }
 
-    /// Whether the Files show beside the Cloud session; nil, no Files offered (this Mac's terminal).
+    /// Whether the Files show beside the terminal shown; nil, no Files offered (no terminal shows).
     package var files: Bool? {
         get { model.files }
         set { if model.files != newValue { model.files = newValue } }
+    }
+
+    /// Whether it offers Open thread: a Cloud session shows.
+    package var opensThread: Bool {
+        get { model.opensThread }
+        set { if model.opensThread != newValue { model.opensThread = newValue } }
     }
 
     package var look: Look {
@@ -496,6 +504,8 @@ private struct TerminalsHeaderView: View {
             if let shown = model.files {
                 Kit.IconButton(.symbol(.folder), tip: shown ? PlaceWords.hide(.files) : PlaceWords.show(.files), shortcut: Keys.said(.files, in: [.terminals]), on: shown) { act(.files) }
                     .accessibilityIdentifier(HeaderIDs.terminalFiles)
+            }
+            if model.opensThread {
                 Kit.Button(TerminalsWords.openThread, kind: .quiet, size: .small) { act(.openThread) }
                     .accessibilityIdentifier(HeaderIDs.openThread)
             }

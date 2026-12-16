@@ -24,6 +24,9 @@ final class FilesBench: NSView, FilesStageHost {
     /// The stage's drops and downloads, said as a thread's Files say them.
     let toasts: ToastStack
     var filesTickets: (any TicketSource)?
+    var filesDoor: Door {
+        .runner(filesTickets ?? FilesPanel.Unsigned())
+    }
     var filesRoots: [String: FileName] = [:]
     var reconnectWait: @Sendable (Duration) async throws -> Void = Support.unending
     var dropWait: @Sendable (Duration) async throws -> Void = Support.unending {

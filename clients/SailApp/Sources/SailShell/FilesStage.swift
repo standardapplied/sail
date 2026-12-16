@@ -15,6 +15,8 @@ protocol FilesStageHost: AnyObject {
     /// Who is signed in now, as the tickets a panel, a drop or a download asks: asked as each is
     /// made, so none holds a sign-in of its own; nil while no one is.
     var filesTickets: (any TicketSource)? { get }
+    /// Where the stage's drops and downloads go: the runner, through those tickets, or this Mac's own disk.
+    var filesDoor: Door { get }
     /// The folder each workspace's panel was rooted at, by ``FilesPlace/key``: a panel made again
     /// for that workspace starts there.
     var filesRoots: [String: FileName] { get set }
@@ -156,10 +158,13 @@ final class FilesStage {
         room.addSubview(divider)
     }
 
-    /// The door to the runner as `tickets` admit, no one's while nil.
-    static func door(_ tickets: (any TicketSource)?) -> Door {
-        .runner(tickets ?? FilesPanel.Unsigned())
+    /// Where its drops and downloads go, as its host says; no one's runner while it has no host.
+    private var door: Door {
+        host?.filesDoor ?? Self.unsigned
     }
+
+    /// A runner's door no one is signed in to.
+    static let unsigned = Door.runner(FilesPanel.Unsigned())
 
     // MARK: The panel
 
@@ -174,6 +179,8 @@ final class FilesStage {
                 project: project, workspace: name, root: host?.filesRoots[place.key], tickets: host?.filesTickets, look: look, mono: mono, titleFont: titles,
                 reconnectWait: host?.reconnectWait ?? WallClock.sleep
             )
+        case let .thisMac(root):
+            panel = FilesPanel(thisMacAt: root, home: home, look: look, mono: mono, titleFont: titles)
         }
         panel.onRoot = { [weak self] root in
             guard let self else { return }
@@ -196,8 +203,11 @@ final class FilesStage {
         }
         panel.onDrop = { [weak self] request in self?.dropsMade().add(request) }
         panel.onDownload = { [weak self] paths in
-            guard let self, let host, case let .runner(project, name) = place else { return }
-            dropsMade().download(DownloadRequest(project: project, workspace: name, paths: paths, folder: host.downloadsFolder))
+            guard let self, let host else { return }
+            switch place {
+            case let .runner(project, name): dropsMade().download(DownloadRequest(project: project, workspace: name, paths: paths, folder: host.downloadsFolder))
+            case .thisMac: host.showInFinder(paths.map(\.shown))
+            }
         }
         panel.onOpenFile = { [weak self] path, entry in self?.openFile(path, entry) }
         panel.isHidden = true
@@ -279,7 +289,7 @@ final class FilesStage {
         pane.onMode = { [defaults] mode in mode.store(in: defaults) }
         pane.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         pane.send = { [weak panel] frames in panel?.send(frames) }
-        pane.downloadTitle = FilesPanel.download
+        pane.downloadTitle = panel.place.onThisMac ? FilesPanel.showInFinder : FilesPanel.download
         pane.onDownload = { [weak panel, weak pane] in
             guard let panel, let pane else { return }
             panel.onDownload([pane.path])
@@ -387,8 +397,8 @@ final class FilesStage {
     func dropsMade() -> Drops {
         if let drops { return drops }
         let made = Drops(
-            quiet: .seconds(Look.Timing.dropQuiet), start: { [weak self] in FileDrop($0, door: Self.door(self?.host?.filesTickets), on: .mac) },
-            fetch: { [weak self] in FileDownload($0, door: Self.door(self?.host?.filesTickets), on: .mac) }, sleep: host?.dropWait ?? Door.wallClock
+            quiet: .seconds(Look.Timing.dropQuiet), start: { [weak self] in FileDrop($0, door: self?.door ?? Self.unsigned, on: .mac) },
+            fetch: { [weak self] in FileDownload($0, door: self?.door ?? Self.unsigned, on: .mac) }, sleep: host?.dropWait ?? Door.wallClock
         )
         made.onChange = { [weak self] in
             guard let self else { return }
@@ -440,15 +450,23 @@ extension FilesStage {
     }
 }
 
-/// Where a stage's files are: a workspace on the runner, a thread's computer.
+/// Where a stage's files are: a workspace on the runner, a thread's computer; or this Mac's own disk, every folder of it, from
+/// `root`, as a terminal of this Mac's walks it.
 enum FilesPlace: Equatable {
     case runner(project: String, name: String)
+    case thisMac(root: FileName)
 
-    /// What it is remembered by on this Mac: the project and the workspace's name.
+    /// What it is remembered by on this Mac: the project and the workspace's name; this Mac's disk by its top, "/", which no
+    /// project's name is.
     var key: String {
         switch self {
         case let .runner(project, name): "\(project)/\(name)"
+        case .thisMac: "/"
         }
+    }
+
+    var onThisMac: Bool {
+        if case .thisMac = self { true } else { false }
     }
 }
 

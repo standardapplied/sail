@@ -156,6 +156,16 @@ final class FilesPanel: NSView {
         )
     }
 
+    /// This Mac's own disk, read and changed by the same frames and rules as a runner's workspace (``LocalFiles``), every folder
+    /// of it from `/` down, rooted at `root`, the folder of the terminal beside it; `home` the person's, by its real path.
+    convenience init(thisMacAt root: FileName, home: String, look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double = FilesPanel.monotonic) {
+        let disk = FileName("/"), name = TerminalsWords.mac
+        self.init(
+            project: "", workspace: name, place: .thisMac(root: root), source: { LocalFiles(folder: disk.shown, named: name, home: home) },
+            tree: { FileTree(folder: disk, root: $0 ?? root, home: home, openedAt: $1) }, look: look, mono: mono, titleFont: titleFont, clock: clock
+        )
+    }
+
     private init(
         project: String, workspace: String, place: FilesPlace, source: @escaping @MainActor () -> any FilesSource, tree: @escaping (FileName?, Double) -> FileTree,
         look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double
@@ -196,8 +206,7 @@ final class FilesPanel: NSView {
             if said { refresh() }
         }
         list.allowsMultipleSelection = true
-        var files: (@MainActor ([String], String) -> Void)?
-        if takesFiles { files = { [weak self] paths, into in self?.drop(files: paths, into: into) } }
+        let files: @MainActor ([String], String) -> Void = { [weak self] paths, into in self?.drop(files: paths, into: into) }
         list.moves = SailList.Moves(
             lands: { [weak self] over in self?.landing(over) }, drop: { [weak self] ids, into in self?.drop(ids, into: into) }, files: files,
             held: { [weak self] id in self?.open(restedOver: id) }, refused: { [weak self] in self?.dropRefused() }
@@ -1165,6 +1174,7 @@ extension FilesPanel {
             SailList.Action("Delete", key: Keys.chord(.delete).listKey, modifiers: Keys.chord(.delete).flags, onRow: false, startsGroup: true, destructive: true) { [weak self] in
                 self?.askToDelete(from: path)
             },
+            upAction,
         ]
     }
 
@@ -1172,7 +1182,20 @@ extension FilesPanel {
     /// Folder at the root, Reveal in Terminal, and Show in Finder for a workspace on this Mac.
     private func rootActions() -> [SailList.Action] {
         let root = tree.root
-        return newActions(at: nil, startsGroup: false) + [revealAction(from: root, startsGroup: true)]
+        return newActions(at: nil, startsGroup: false) + [revealAction(from: root, startsGroup: true)] + (place.onThisMac ? [download(from: root)] : []) + [upAction]
+    }
+
+    /// Up One Level: the folder holding the root, on while the tree reaches it.
+    private var upAction: SailList.Action {
+        SailList.Action(Self.upOneLevel, onRow: false, startsGroup: true, enabled: { [weak self] in self?.tree.up != nil }) { [weak self] in self?.goUp() }
+    }
+
+    static let upOneLevel = "Up one level"
+
+    /// Up One Level: the tree rooted at the folder holding its root, where it reaches.
+    func goUp() {
+        guard let up = tree.up else { return }
+        reroot(up)
     }
 
     /// New File and New Folder, made in row `path`'s folder, or at the root for none.
@@ -1192,7 +1215,8 @@ extension FilesPanel {
 
     /// Download, a workspace's files brought to this Mac.
     private func download(from path: FileName) -> SailList.Action {
-        SailList.Action(
+        if place.onThisMac { return SailList.Action(Self.showInFinder, onRow: false) { [weak self] in self?.bring(from: path) } }
+        return SailList.Action(
             Self.download, key: Keys.chord(.download).listKey, modifiers: Keys.chord(.download).flags, onRow: false, named: { [weak self] in self?.downloadTitle(from: path) ?? Self.download },
             enabled: { [weak self] in self?.downloads(from: path) == true }
         ) { [weak self] in self?.bring(from: path) }
@@ -1203,12 +1227,14 @@ extension FilesPanel {
     /// What bringing row `path` to this Mac is called now: with several entries acted on, how many; `titled` in the menu bar's
     /// title case.
     func downloadTitle(from path: FileName, titled: Bool = false) -> String {
+        if place.onThisMac { return Self.showInFinder }
         let count = targets(from: path).count
         return count > 1 ? "Download \(count.formatted()) \(titled ? "Items" : "items")" : Self.download
     }
 
     /// Whether what row `path` acts on can be downloaded: files, every one.
     func downloads(from path: FileName) -> Bool {
+        if place.onThisMac { return true }
         let kinds = Dictionary(shownRows.map { ($0.path, $0.kind) }, uniquingKeysWith: { first, _ in first })
         return targets(from: path).allSatisfy { kinds[$0] == .file }
     }
@@ -1266,6 +1292,17 @@ extension FilesPanel {
         }
         send(tree.reroot(path))
         refresh()
+    }
+
+    /// The terminal beside it went to folder `path` (its shell said so): the tree is rooted there, where the tree reaches, at once
+    /// while connected, else as it connects; a folder the person opened by hand stays until the terminal's next change.
+    func follow(_ path: FileName) {
+        guard path == tree.top || path.isUnder(tree.top), path != (tree.rooting ?? tree.root) else { return }
+        guard admitted else {
+            _ = tree.reroot(path)
+            return
+        }
+        reroot(path)
     }
 
     /// The tree has a new root: an open name field closes, and the rows are drawn from its top, the
@@ -1467,11 +1504,6 @@ extension FilesPanel {
 
     // MARK: Files dropped or pasted in
 
-    /// Whether files of this Mac are taken here: into a workspace on a runner, over the drop stream.
-    var takesFiles: Bool {
-        if case .runner = place { true } else { false }
-    }
-
     /// A drag rested over row `id`: a shut folder opens, as Finder's does.
     func open(restedOver id: String) {
         guard let row = shownRows.first(where: { $0.path.key == id }), row.kind == .folder, !row.expanded else { return }
@@ -1485,7 +1517,6 @@ extension FilesPanel {
         take(paths, into: folder)
     }
 
-    static let onThisMac = "Files cannot be dropped into a workspace on this Mac yet."
     static let finishName = "Finish the name, then drop again."
     static let answerFirst = "Answer the question, then drop again."
     static let notThere = "Nothing can be dropped there."
@@ -1493,7 +1524,7 @@ extension FilesPanel {
 
     /// Files were let go over the tree where no row took them: the line says why.
     func dropRefused() {
-        sayRefused(!takesFiles ? Self.onThisMac : inTheWay ?? Self.notThere)
+        sayRefused(inTheWay ?? Self.notThere)
     }
 
     /// What stands in the way of files anywhere in the tree now, in the line's words.
@@ -1516,7 +1547,7 @@ extension FilesPanel {
     /// does nothing here.
     @objc func paste(_: Any?) {
         let paths = pasteboard().filePaths
-        guard takesFiles, let path = chosenPath, !paths.isEmpty else { return }
+        guard let path = chosenPath, !paths.isEmpty else { return }
         take(paths, into: folder(of: path))
     }
 
@@ -1656,7 +1687,7 @@ extension FilesPanel: NSMenuItemValidation {
         switch item.action {
         case #selector(newFile(_:)), #selector(newFolder(_:)): return true
         case #selector(revealInTerminal(_:)): return chosenPath != nil && pasteInTerminal() != nil
-        case #selector(paste(_:)): return chosenPath != nil && takesFiles && !pasteboard().filePaths.isEmpty
+        case #selector(paste(_:)): return chosenPath != nil && !pasteboard().filePaths.isEmpty
         case #selector(downloadFiles(_:)):
             guard let chosenPath else { return false }
             item.title = downloadTitle(from: chosenPath, titled: true)
