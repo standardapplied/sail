@@ -122,6 +122,19 @@ extension ShellApp {
         }
         called = called.filter { place, _ in history.entries.contains(place) && !gone(place) }
         showTheBand()
+        showTheTitle()
+    }
+
+    /// The window named for what it shows (``windowTitle(company:place:)``), as the place is called now.
+    func showTheTitle() {
+        window.title = Self.windowTitle(company: model.company.name, place: currentPlace.map(words(of:)) ?? [])
+    }
+
+    /// What the window is called where macOS names it (Mission Control, ⌘`, the Window menu and the Dock's list; its title bar
+    /// draws none): the company, then the place shown as the place's words say it, outermost first, "·" between ("Acme · # app ·
+    /// Launch checklist", "Acme · Terminals · zsh"); the app's name alone where no place shows (the welcome).
+    package static func windowTitle(company: String, place words: [String]) -> String {
+        words.isEmpty ? title : ([company] + words).joined(separator: " · ")
     }
 
     /// What the store says of a thread: gone (a read of it refused as not found or forbidden, or

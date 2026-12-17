@@ -20,10 +20,14 @@ struct Command {
         return SystemMenu.item(title.prefix(1) + title.dropFirst().lowercased(), modifiers: [], action: action, target: target)
     }
 
+    static let undo = Command(key: .undo, action: Selector(("undo:")))
+    static let redo = Command(key: .redo, action: Selector(("redo:")))
     static let cut = Command(key: .cut, action: #selector(NSText.cut(_:)))
     static let copy = Command(key: .copy, action: #selector(NSText.copy(_:)))
     static let paste = Command(key: .paste, action: #selector(NSText.paste(_:)))
     static let selectAll = Command(key: .selectAll, action: #selector(NSText.selectAll(_:)))
+    /// The text in front's find bar shown (the file pane's; a text view with none leaves it dimmed).
+    static let find = Command(key: .find, action: #selector(NSResponder.performTextFinderAction(_:)))
 }
 
 extension TerminalsView {

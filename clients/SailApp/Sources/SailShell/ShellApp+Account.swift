@@ -25,6 +25,7 @@ extension ShellApp {
     func showTheCompany() {
         model.admin = (flow.standing.flatMap { try? $0.whoami.get() })?.capabilities.contains(.known(.admin)) == true
         model.company = companies.company
+        showTheTitle()
         logo.show(companies.server)
         model.logoSet = companies.server?.logo != nil
         model.signedIn = flow.standing != nil && !welcoming

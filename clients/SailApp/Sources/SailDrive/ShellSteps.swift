@@ -19,11 +19,19 @@ extension Driver {
             let says = await waitUntil(step.seconds ?? 5) { chosen() == name }
             return (says, "the rail chooses \(chosen()); \(name) wanted")
         }
+        if let wanted = step.theme {
+            let found = await waitUntil(step.seconds ?? 5) { self.shell.model.theme.rawValue == wanted }
+            return (found, "the theme chosen is \(shell.model.theme.rawValue); \(wanted) wanted")
+        }
+        if let wanted = step.windowTitle {
+            let found = await waitUntil(step.seconds ?? 5) { self.shell.window.title == wanted }
+            return (found, "the window is titled \(shell.window.title.debugDescription); \(wanted.debugDescription) wanted")
+        }
         if let id = step.axPress {
             return await press(id, within: step.seconds ?? 5)
         }
         if let id = step.axClick {
-            guard let (content, point) = await middle(of: id, within: step.seconds ?? 5) else { return (false, "no control \(id) is shown") }
+            guard let (content, point) = await middle(of: id, within: step.seconds ?? 5, across: step.across ?? 0.5) else { return (false, "no control \(id) is shown") }
             return (await click(content, at: point), "clicked \(id); the window shows \(placeSaid)")
         }
         if let id = step.axRightClick {
@@ -194,10 +202,10 @@ extension Driver {
         return (performed, "performed \(name) on \(id); the window shows \(placeSaid)")
     }
 
-    /// The middle of the frame of the element whose accessibility identifier is `id`, in the content view of the window shown that
+    /// A point of the frame of the element whose accessibility identifier is `id`, in the content view of the window shown that
     /// holds it (the main one first, then a kit menu's box floating over it, whose rows a person clicks too), once a window's accessibility
-    /// tree holds it within `seconds`.
-    func middle(of id: String, within seconds: Double) async -> (content: NSView, point: NSPoint)? {
+    /// tree holds it within `seconds`: halfway down it, `across` its width from its leading edge (its middle at 0.5).
+    func middle(of id: String, within seconds: Double, across: Double = 0.5) async -> (content: NSView, point: NSPoint)? {
         NSApp.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
         var found: (window: NSWindow, frame: NSRect)?
         guard await waitUntil(seconds, {
@@ -208,7 +216,7 @@ extension Driver {
             return found != nil
         }), let found, let content = found.window.contentView else { return nil }
         let local = content.convert(found.window.convertFromScreen(found.frame), from: nil)
-        return (content, NSPoint(x: local.midX, y: local.midY))
+        return (content, NSPoint(x: Double(local.minX) + Double(local.width) * across, y: local.midY))
     }
 
     /// Where a person clicks the row whose accessibility identifier is `id`, in the window's content view: 24 pt in from its leading

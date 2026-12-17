@@ -67,6 +67,8 @@ struct Step: Decodable {
     /// The window is at the place these parts say, outermost first ("# app", "Launch checklist"), within `seconds` (5 by
     /// default).
     var place: [String]?
+    /// The window's title, as Mission Control, ⌘` and the Window menu name it.
+    var windowTitle: String?
     /// The control of the rail, the band or a side panel whose accessibility identifier this is (`ShellIDs`: "rail.inbox",
     /// "band.back", "panel.channel.c1") pressed as VoiceOver presses it, once the window holds it within `seconds` (5 by default).
     var axPress: String?
@@ -74,6 +76,11 @@ struct Step: Decodable {
     /// shown holds it within `seconds` (5 by default), the main one or a kit menu's box (a menu row by its id): the click goes where
     /// that window's hit test sends it.
     var axClick: String?
+    /// Where across the control `axClick` clicks, as a share of its width from its leading edge (0.5, its middle, by default): a
+    /// segmented control's second of three segments at 0.5, its first at 0.17.
+    var across: Double?
+    /// The theme chosen: "light", "dark" or "auto" (System).
+    var theme: String?
     /// The row whose accessibility identifier this is right-clicked as a person right-clicks it, 24 pt in from its leading edge and
     /// half a one-line row down from its top.
     var axRightClick: String?
@@ -243,6 +250,8 @@ struct Step: Decodable {
     var fileType: String?
     /// The file pane is unsaved (true) or clean (false).
     var fileUnsaved: Bool?
+    /// The file pane's find bar shows (true) or not (false), within `seconds`.
+    var fileFindBar: Bool?
     /// The files panel's tree shows a row of this name (of this path under the root when it holds a
     /// "/"), within `seconds`.
     var filesRowShown: String?
@@ -400,6 +409,8 @@ struct Step: Decodable {
     var threadTerminalTyped: String?
     /// The open thread's draft, what is typed in its composer, ends with this within `seconds`.
     var threadDraftHolds: String?
+    /// The open thread's draft is exactly this ("" for none).
+    var threadDraftIs: String?
     /// The thread's terminal shows this, attached once in all.
     var threadTerminalShows: String?
     /// The Terminal drawer header's session button clicked opens its session menu, whose rows say these, each by what it runs

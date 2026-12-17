@@ -188,4 +188,12 @@ import Testing
         #expect(ranked.filter { $0.kind == .channel }.count == Jump.perKind)
         #expect(ranked.filter { $0.place == Self.flaky }.map(\.title) == ["app"])
     }
+
+    /// The window is named for the company and the place shown, outermost first; the welcome, no place, by the app's name.
+    @MainActor @Test func theWindowIsNamedForThePlaceShown() {
+        #expect(ShellApp.windowTitle(company: "Acme", place: ["# app", "Launch checklist"]) == "Acme · # app · Launch checklist")
+        #expect(ShellApp.windowTitle(company: "Acme", place: ["Terminals", "zsh"]) == "Acme · Terminals · zsh")
+        #expect(ShellApp.windowTitle(company: "Acme", place: ["Inbox"]) == "Acme · Inbox")
+        #expect(ShellApp.windowTitle(company: "Acme", place: []) == ShellApp.title)
+    }
 }

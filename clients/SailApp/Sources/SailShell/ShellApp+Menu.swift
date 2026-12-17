@@ -41,7 +41,10 @@ extension ShellApp {
             keyed(.closeTab, #selector(ShellApp.closeTab(_:)), target: self),
             keyed(.closeWindow, #selector(NSWindow.performClose(_:))),
         ]
-        let edit: [NSMenuItem] = [Command.cut, .copy, .paste, .selectAll].map { $0.item(target: nil) }
+        let find = Command.find.item(target: nil)
+        find.tag = NSTextFinder.Action.showFindInterface.rawValue
+        let edit: [NSMenuItem] = [Command.undo.item(target: nil), Command.redo.item(target: nil), .separator()]
+            + [Command.cut, .copy, .paste, .selectAll].map { $0.item(target: nil) } + [.separator(), find]
         let view: [NSMenuItem] = [
             keyed(.bigger, #selector(TerminalView.increaseFontSize(_:))), hidden(keyed(.biggerAlias, #selector(TerminalView.increaseFontSize(_:)))),
             keyed(.smaller, #selector(TerminalView.decreaseFontSize(_:))), keyed(.actualSize, #selector(TerminalView.resetFontSize(_:))), .separator(),

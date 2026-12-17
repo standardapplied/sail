@@ -164,6 +164,7 @@ private struct AccountHead: View {
             Kit.Segmented(
                 RailWords.theme, Appearance.allCases.map { ($0, $0.said) }, chosen: Binding(get: { shell.theme }, set: { actions.theme($0) }), fills: true
             )
+            .accessibilityIdentifier(ShellIDs.menuTheme)
         }
         .padding(.horizontal, MenuMeasure.edge)
         .padding(.vertical, Look.Space.s)

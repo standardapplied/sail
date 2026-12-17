@@ -67,6 +67,7 @@
   {"name": "kit-the-mark-still-and-drawing", "kit": "mark"},
   {"name": "kit-list-rows", "kit": "row"},
   {"name": "kit-the-more-click", "kit": "more-click"},
+  {"name": "kit-the-segmented-by-its-keys", "kit": "segmented-keys"},
   {"name": "kit-sidebar-rows-and-tiles", "kit": "sidebar"},
   {"name": "kit-tooltip-chips", "kit": "tooltip"},
   {"name": "kit-banners", "kit": "banner"},

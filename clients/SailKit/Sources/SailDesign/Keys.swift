@@ -79,7 +79,7 @@ public enum KeyAction: Hashable, Sendable {
     case files, terminal, expandTerminal
     case previousView, nextView
     case bigger, biggerAlias, smaller, actualSize, latency
-    case cut, copy, paste, selectAll
+    case undo, redo, cut, copy, paste, selectAll, find
     case save, preview
     case newFile, newFolder, rename, delete, download, markAllRead
     case stop, send, confirm
@@ -143,10 +143,13 @@ public enum Keys {
         bound(.smaller, "Smaller", KeyChord("-"), .terminalFocused),
         bound(.actualSize, "Actual Size", KeyChord("0"), .terminalFocused),
         bound(.latency, "Show Latency", KeyChord("l", option: true), .terminals),
+        bound(.undo, "Undo", KeyChord("z")),
+        bound(.redo, "Redo", KeyChord("Z", shift: true)),
         bound(.cut, "Cut", KeyChord("x")),
         bound(.copy, "Copy", KeyChord("c")),
         bound(.paste, "Paste", KeyChord("v")),
         bound(.selectAll, "Select All", KeyChord("a")),
+        bound(.find, "Find…", KeyChord("f"), .fileOpen),
         bound(.save, "Save", KeyChord("s"), .fileOpen),
         bound(.preview, "Show Preview", KeyChord("P", shift: true), .fileOpen),
         bound(.newFile, "New File", KeyChord("n", option: true), .filesList),

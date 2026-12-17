@@ -68,6 +68,15 @@ struct HeadPage: View {
                 line("Sub-head hover · words ink, + shows", shows: KitShows(hovered: true)) {
                     Kit.SubHead(glyph: .status(.working, said: "Working"), lead: "# sail", title: "V8c shell polish", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
                 }
+                line("Channel row · rest · no chevron, its slot kept after the name") {
+                    Kit.ListRow("app", glyph: .icon(.symbol(.hash)), disclosure: Kit.Disclosure(open: true, said: ("Expand", "Collapse")) {})
+                }
+                line("Channel row · hover · chevron after the name, down: its threads open", shows: KitShows(hovered: true)) {
+                    Kit.ListRow("app", glyph: .icon(.symbol(.hash)), disclosure: Kit.Disclosure(open: true, said: ("Expand", "Collapse")) {})
+                }
+                line("Channel row · hover · chevron pointing trailing: its threads folded", shows: KitShows(hovered: true)) {
+                    Kit.ListRow("app", glyph: .icon(.symbol(.hash)), disclosure: Kit.Disclosure(open: false, said: ("Expand", "Collapse")) {})
+                }
                 line("Live · click the head to fold") {
                     Kit.Section("Channels", action: Kit.RowAction(.symbol(.plus), tip: "New channel") {}, folded: $folded) {
                         Kit.ListRow("sail", glyph: .icon(.symbol(.hash)))
@@ -84,11 +93,12 @@ struct HeadPage: View {
                         Kit.PanelLine("Name this company") {}
                     }
                 }
-                line("Row notes · Show N more at the title column, a failure in danger with its remedy") {
+                line("Row notes · Show N more at the title column, a failure in danger with its remedy; a long one wraps, its remedy under it") {
                     VStack(spacing: 0) {
                         Kit.ListRow("Release notes 0.9", glyph: .status(.ready, said: "Ready"), level: 1)
                         Kit.RowNote("Show 3 more", level: 1, identifier: "more") {}
                         Kit.RowNote("Sail can’t list the threads", level: 1, failed: true, action: "Try again", identifier: "again") {}
+                        Kit.RowNote("Sail could not reach the control plane: The network connection was lost.", level: 0, failed: true, action: "Try again", identifier: "reach") {}
                     }
                 }
             }

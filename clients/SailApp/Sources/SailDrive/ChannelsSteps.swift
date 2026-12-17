@@ -711,6 +711,12 @@ extension Driver {
             let same = await waitUntil(step.seconds ?? 5) { typed() == wanted }
             return (same, "\(name) was typed \(typed().debugDescription); \(wanted.debugDescription) wanted")
         }
+        if let wanted = step.threadDraftIs {
+            guard case let .thread(id) = pane.showing else { return (false, "no thread is open: \(pane.showing)") }
+            let draft = { pane.drafts[id] ?? "" }
+            let holds = await waitUntil(step.seconds ?? 5) { draft() == wanted }
+            return (holds, "the thread's draft is \(draft().debugDescription); \(wanted.debugDescription) wanted")
+        }
         if let wanted = step.threadDraftHolds {
             guard case let .thread(id) = pane.showing else { return (false, "no thread is open: \(pane.showing)") }
             let draft = { pane.drafts[id] ?? "" }

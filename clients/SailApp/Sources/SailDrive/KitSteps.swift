@@ -28,6 +28,7 @@ extension Driver {
         motion.reduced = true
         defer { motion.reduced = was }
         if sheet == "more-click" { return await moreClick(mono: mono, title: title) }
+        if sheet == "segmented-keys" { return await segmentedKeys() }
         var said: [String] = []
         for (name, look) in [("light", Look.light), ("dark", Look.dark), ("light-contrast", Look.light.contrasted()), ("dark-contrast", Look.dark.contrasted())] {
             let kit = Kit(sheet, look: look, mono: mono, title: title)

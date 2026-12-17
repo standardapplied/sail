@@ -1343,6 +1343,26 @@ final class PaneTextView: NSTextView {
         ownUndo
     }
 
+    /// Edit ▸ Undo (⌘Z) undoes the file's own last edit: the menu's action stops here, so it never reaches the window's undo,
+    /// which holds other text's edits.
+    @objc func undo(_: Any?) {
+        breakUndoCoalescing()
+        ownUndo.undo()
+    }
+
+    /// Edit ▸ Redo (⇧⌘Z) redoes the file's own last undone edit.
+    @objc func redo(_: Any?) {
+        ownUndo.redo()
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(undo(_:)): ownUndo.canUndo
+        case #selector(redo(_:)): ownUndo.canRedo
+        default: super.validateUserInterfaceItem(item)
+        }
+    }
+
     /// Its ground, and over it the band of the line a ⌘-click went to.
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)

@@ -123,10 +123,14 @@ extension Kit {
         let name: String
         let fills: Bool
         @FocusState private var focused: Bool
+        /// The chosen place as the keys last left it or the choice last changed it: the keys step from here, never from the value
+        /// the key's handler was made with (a handler kept from an earlier pass read the old choice, and → stepped from it again).
+        @State private var at: Int?
         @Environment(\.look) private var look
         @Environment(\.kitShows) private var shows
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var reduced
+        @Environment(\.layoutDirection) private var direction
 
         /// `fills`: as wide as it is given (a menu's width), its segments sharing it equally; else as wide as its widest value
         /// needs, each segment that wide.
@@ -154,7 +158,13 @@ extension Kit {
                 .overlay(track.strokeBorder(Color(look.separator), lineWidth: Look.hairline))
                 .animation(reduced ? nil : KitMotion.mechanical(Look.Timing.slide), value: index)
                 .opacity(enabled ? 1 : Look.dim)
-                .modifier(Keyed(focused: $focused, shown: shows.focused, step: step))
+                .focusable(interactions: .activate)
+                .focusEffectDisabled()
+                .focused($focused)
+                .focusRing(focused || shows.focused, radius: Look.Corner.control)
+                .onKeyPress(.rightArrow) { step(direction == .leftToRight ? 1 : -1) }
+                .onKeyPress(.leftArrow) { step(direction == .leftToRight ? -1 : 1) }
+                .onChange(of: index, initial: true) { _, now in at = now }
                 .accessibilityRepresentation { radios }
         }
 
@@ -187,26 +197,12 @@ extension Kit {
             .pickerStyle(.radioGroup)
         }
 
-        /// The keys: focusable by the keyboard alone, its ring while it holds them, ← and → stepping the choice (mirrored).
-        private struct Keyed: ViewModifier {
-            let focused: FocusState<Bool>.Binding
-            let shown: Bool
-            let step: (Int) -> KeyPress.Result
-            @Environment(\.layoutDirection) private var direction
-
-            func body(content: Content) -> some View {
-                content
-                    .focusable(interactions: .activate)
-                    .focusEffectDisabled()
-                    .focused(focused)
-                    .focusRing(focused.wrappedValue || shown, radius: Look.Corner.control)
-                    .onKeyPress(.rightArrow) { step(direction == .leftToRight ? 1 : -1) }
-                    .onKeyPress(.leftArrow) { step(direction == .leftToRight ? -1 : 1) }
-            }
-        }
-
+        /// ← and → step the choice (mirrored right to left), holding at either end.
         private func step(_ by: Int) -> KeyPress.Result {
-            chosen = values[min(max(index + by, 0), values.count - 1)].value
+            guard !values.isEmpty else { return .ignored }
+            let next = min(max((at ?? index) + by, 0), values.count - 1)
+            at = next
+            chosen = values[next].value
             return .handled
         }
 

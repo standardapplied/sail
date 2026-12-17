@@ -120,6 +120,10 @@ extension Driver {
             editor.insertText(typed, replacementRange: NSRange(location: end, length: 0))
             return (true, "typed \(typed.debugDescription)")
         }
+        if let shown = step.fileFindBar {
+            let found = await waitForState(step.seconds ?? 5) { pane()?.editor.enclosingScrollView?.isFindBarVisible == shown }
+            return (found, "the file pane's find bar \(pane()?.editor.enclosingScrollView?.isFindBarVisible == true ? "shows" : "does not show")")
+        }
         if let unsaved = step.fileUnsaved {
             let found = await waitForState(step.seconds ?? 10) { pane()?.clean == !unsaved }
             return (found, "the file pane is \(pane()?.clean == true ? "clean" : "unsaved"); its line: \(pane()?.note ?? "none")")
