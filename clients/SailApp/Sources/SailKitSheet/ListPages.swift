@@ -64,9 +64,26 @@ struct HeadPage: View {
                 }
                 line("With a count") { Kit.Section("Needs you", count: 3, folded: .constant(false)) {} }
                 line("Folded · chevron always shown, pointing trailing") { Kit.Section("Cloud", folded: .constant(true)) {} }
-                line("Sub-head · not selectable · # channel ink-3, thread ink-2") { Kit.SubHead(glyph: .status(.working, said: "Working"), lead: "# sail", title: "V8c shell polish", action: Kit.RowAction(.symbol(.plus), tip: "New session") {}) }
+                line("Sub-head · not selectable · body 400 at the rows' edge · # channel ink-3, thread ink-2, its state after") { Kit.SubHead(mark: (.working, "Working"), lead: "# sail", title: "V8c shell polish", action: Kit.RowAction(.symbol(.plus), tip: "New session") {}) }
                 line("Sub-head hover · words ink, + shows", shows: KitShows(hovered: true)) {
-                    Kit.SubHead(glyph: .status(.working, said: "Working"), lead: "# sail", title: "V8c shell polish", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
+                    Kit.SubHead(mark: (.working, "Working"), lead: "# sail", title: "V8c shell polish", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
+                }
+                line("Sub-head · short of room · # channel › dropped whole, then the thread cut") {
+                    Kit.SubHead(lead: "# infra", title: "Postgres failover drill in every region", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
+                }
+                line("Sub-heads in a section · at the rows' edge, their rows one level in, 4 over each but the first") {
+                    Kit.Section("This Mac", folded: .constant(false)) {
+                        Kit.ListRow("sail", glyph: .status(.running, said: "Running"), accessory: .word("~/sail"))
+                    }
+                    Kit.Section("Cloud", folded: .constant(false)) {
+                        Kit.SubHead(lead: "# app", title: "Fix the flaky upload test", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
+                        Kit.ListRow("API server", glyph: .icon(.symbol(.terminals)), level: 1, selected: true)
+                        Kit.ListRow("Shell", glyph: .icon(.symbol(.terminals)), accessory: .word("Open elsewhere"), level: 1)
+                        Kit.SubHead(mark: (.needsYou, "Needs you"), lead: "# infra", title: "ZFS pool", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
+                            .padding(.top, SectionMeasure.subHeadAbove)
+                        Kit.ListRow("Shell", glyph: .icon(.symbol(.terminals)), level: 1)
+                    }
+                    .padding(.top, SectionMeasure.above)
                 }
                 line("Channel row · open, at rest · no chevron, its slot kept after the name") {
                     Kit.ListRow("app", glyph: .icon(.symbol(.hash)), disclosure: Kit.Disclosure(open: true, said: ("Expand", "Collapse")) {})

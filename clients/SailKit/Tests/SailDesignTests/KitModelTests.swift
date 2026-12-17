@@ -179,7 +179,7 @@ import Testing
     @Test func theKitsMeasuresAreTheSpecs() {
         #expect([ListRowMeasure.tileInset, ListRowMeasure.contentInset, ListRowMeasure.glyph, ListRowMeasure.glyphGap, ListRowMeasure.level] == [6, 6, 16, 8, 24])
         #expect([ListRowMeasure.oneLine, ListRowMeasure.twoLine, ListRowMeasure.mainOneLine, ListRowMeasure.mainInset, ListRowMeasure.dot] == [28, 52, 32, 20, 6])
-        #expect([SectionMeasure.head, SectionMeasure.inset, SectionMeasure.chevron, SectionMeasure.slot, SectionMeasure.above, SectionMeasure.titleRow] == [28, 12, 10, 20, 8, 44])
+        #expect([SectionMeasure.head, SectionMeasure.inset, SectionMeasure.chevron, SectionMeasure.slot, SectionMeasure.above, SectionMeasure.subHeadAbove, SectionMeasure.titleRow] == [28, 12, 10, 20, 8, 4, 44])
         #expect([TabsMeasure.between, TabsMeasure.margin, TabsMeasure.underline, TabsMeasure.panel, TabsMeasure.header] == [16, 8, 2, 32, 44])
         #expect([MenuMeasure.padding, MenuMeasure.least, MenuMeasure.most, MenuMeasure.row, MenuMeasure.head, MenuMeasure.divider] == [4, 200, 360, 28, 24, 9])
         #expect(Symbol.allCases.allSatisfy { !$0.rawValue.hasSuffix(".fill") }, "a symbol is an outline")

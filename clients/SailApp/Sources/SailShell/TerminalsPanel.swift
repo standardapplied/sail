@@ -5,8 +5,8 @@ import SwiftUI
 
 /// Terminals' side panel (DESIGN-SYSTEM.md section 6, Terminals), built from the kit on the panel's ground: its title row, with no
 /// action; This Mac, folding, New terminal on its head and the Mac's name on its tooltip, a one-line row a terminal; then, signed in,
-/// the Cloud, folding, each running thread computer under its sub-head (`# channel › thread`, with New terminal in this thread) and
-/// its sessions one line each under it, or the one line that says they load, there are none, or why they could not be read with
+/// the Cloud, folding, each running thread computer under its sub-head (`# channel › thread`, a label at the rows' edge, with New
+/// terminal in this thread) and its sessions one line each one level in under it, or the one line that says they load, there are none, or why they could not be read with
 /// Try again. The one row chosen is the terminal the main surface shows; a click shows it there, a double-click, F2 or its menu
 /// renames it.
 struct TerminalsPanel: View {
@@ -82,7 +82,8 @@ private struct LocalRowView: View {
     }
 }
 
-/// The Cloud section's lines: each computer's sub-head and its sessions, or one quiet line.
+/// The Cloud section's lines: each computer's sub-head at the section's rows' edge, 4 over each but the first, and its sessions one
+/// level in under it, or one quiet line.
 private struct CloudLines: View {
     let panel: TerminalsPanelModel
 
@@ -99,9 +100,10 @@ private struct CloudLines: View {
         case let .listed(groups):
             ForEach(groups) { group in
                 Kit.SubHead(
-                    glyph: group.status.map { .status($0.glyph, said: $0.said) } ?? .none, lead: group.channelSaid, title: group.title,
+                    mark: group.status.map { ($0.glyph, $0.said) }, lead: group.channelSaid, title: group.title,
                     action: Kit.RowAction(.symbol(.plus), tip: TerminalsWords.newSession) { panel.onNewSession(group) }
                 )
+                .padding(.top, group.id == groups.first?.id ? 0 : SectionMeasure.subHeadAbove)
                 .accessibilityAction(named: TerminalsWords.newSession) { panel.onNewSession(group) }
                 .accessibilityIdentifier(ShellIDs.cloudThread(group.id))
                 ForEach(group.rows) { row in CloudRowView(row: row, panel: panel) }
@@ -110,8 +112,8 @@ private struct CloudLines: View {
     }
 }
 
-/// A Cloud session's row (level 1, one line): a terminal's glyph, its title, at its end what it runs where it was renamed and Open
-/// elsewhere while another client holds it (``TerminalsPanelModel/CloudRow/detail``), as a terminal of this Mac's says its folder;
+/// A Cloud session's row (level 1, one line): a terminal's glyph, its title, at its end Open elsewhere while another client holds it
+/// (``TerminalsPanelModel/CloudRow/detail``), as a terminal of this Mac's says its folder;
 /// under the pointer ⋯ (Rename); why the server refused its rename under it. A click shows it in place in the main surface.
 private struct CloudRowView: View {
     let row: TerminalsPanelModel.CloudRow

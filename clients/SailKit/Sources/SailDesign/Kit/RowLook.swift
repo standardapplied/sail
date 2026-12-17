@@ -81,9 +81,10 @@ public enum ListRowMeasure {
 }
 
 /// A side panel's section head and its title row (DESIGN-SYSTEM.md section 6): the head 28 tall, its words at the content inset
-/// (12), the chevron 10 and 4 after them, the action's 20 slot at its end, 8 over every head but the first; the title row 44, its
-/// title at 12 and its action 6 in from its end.
+/// (12), the chevron 10 and 4 after them, the action's 20 slot at its end, 8 over every head but the first; 4 over every sub-head
+/// but its section's first; the title row 44, its title at 12 and its action 6 in from its end.
 public enum SectionMeasure {
     public static let head = Look.Size.head, inset = Look.Space.m, chevron = 10.0, chevronGap = Look.Space.xs, slot = Look.Size.controlRow, above = Look.Space.s
+    public static let subHeadAbove = Look.Space.xs
     public static let titleRow = Look.Size.bar, titleAction = 6.0
 }

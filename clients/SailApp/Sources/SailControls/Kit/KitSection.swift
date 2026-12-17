@@ -102,15 +102,21 @@ extension Kit {
         }
     }
 
-    /// A group inside a section (DESIGN-SYSTEM.md section 6, Sub-head): a level-0 row that cannot be chosen, its state's glyph in
-    /// `ink-3`, needs you in its own flare (section 3.2); `# channel` in `ink-3`, which gives way first, ` › `, then its title in `ink-2`, all the row's width at rest; its words
-    /// `ink` under the pointer with no fill, and its action shown, taking its room only then.
+    /// A group inside a section (DESIGN-SYSTEM.md section 6, Sub-head): a label over its rows, not a row; it cannot be chosen. Its
+    /// words start at the level-0 glyph's edge (the content inset, 12), where a section's rows start, so its rows one level in
+    /// stand under it: `# channel ›` in `ink-3`, then its title in `ink-2`, all in `body` (13, 400) under the rows' `label` 500;
+    /// where the line cannot hold them whole, `# channel ›` gives way first, dropped whole rather than cut to an ellipsis, and the
+    /// title is cut at its end, the whole on its tooltip. Its state's glyph (`mark`) 6 after its words in `ink-3`, needs you in its
+    /// own flare (section 3.2), as a channel row's paused mark. Its words `ink` under the pointer with no fill, and its action shown,
+    /// taking its room only then: what fits is decided at rest, so the action cuts the title and never takes the channel away.
+    /// 4 over every sub-head but its section's first (``SectionMeasure/subHeadAbove``), which the list it stands in puts there.
     public struct SubHead: View {
-        let glyph: RowGlyph
+        let mark: (glyph: SailDesign.StatusGlyph, said: String)?
         let lead: String?
         let title: String
         let action: RowAction?
         @State private var over = false
+        @State private var leadFits = true
         @Environment(\.look) private var look
         @Environment(\.kitShows) private var shows
 
@@ -118,9 +124,9 @@ extension Kit {
             over || shows.hovered
         }
 
-        /// `lead` nil: no `# channel` and no `›`, the title alone.
-        public init(glyph: RowGlyph = .none, lead: String?, title: String, action: RowAction? = nil) {
-            self.glyph = glyph
+        /// `lead` nil: no `# channel` and no `›`, the title alone. `mark`: the group's state, nil for none.
+        public init(mark: (glyph: SailDesign.StatusGlyph, said: String)? = nil, lead: String?, title: String, action: RowAction? = nil) {
+            self.mark = mark
             self.lead = lead
             self.title = title
             self.action = action
@@ -128,27 +134,38 @@ extension Kit {
 
         public var body: some View {
             HStack(spacing: ListRowMeasure.glyphGap) {
-                Group {
-                    switch glyph {
-                    case .none: Color.clear
-                    case let .status(status, said): Kit.StatusGlyph(status, said: said, ink: status == .needsYou ? nil : look.textTertiary)
-                    case let .icon(icon): Kit.Icon(icon, side: ListRowMeasure.glyph)
+                HStack(spacing: ButtonSize.markGap) {
+                    HStack(spacing: 0) {
+                        if let lead, leadFits {
+                            Text("\(lead) \(ShellWords.between) ").foregroundStyle(Color(hovering ? look.text : look.textTertiary)).fixedSize()
+                        }
+                        Text(title).foregroundStyle(Color(hovering ? look.text : look.textSecondary)).truncationMode(.tail)
+                    }
+                    .font(.interface(.body))
+                    .lineLimit(1)
+                    if let mark {
+                        Kit.StatusGlyph(mark.glyph, said: mark.said, ink: mark.glyph == .needsYou ? nil : look.textTertiary)
                     }
                 }
-                .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)
-                .foregroundStyle(Color(look.textTertiary))
-                HStack(spacing: 0) {
-                    if let lead {
-                        Text(lead).foregroundStyle(Color(hovering ? look.text : look.textTertiary)).layoutPriority(0)
-                        Text(" \(ShellWords.between) ").foregroundStyle(Color(look.textTertiary))
-                    }
-                    Text(title).foregroundStyle(Color(hovering ? look.text : look.textSecondary)).layoutPriority(1)
-                }
-                .font(.interface(.label))
-                .lineLimit(1)
                 Spacer(minLength: 0)
                 if let action, hovering {
                     action.button { action.press("") }.environment(\.kitShows, KitShows()).environment(\.kitInRow, true)
+                }
+            }
+            .background {
+                // Whether `# channel ›` and the title fit whole at rest: decided on the line's whole width, so the action shown
+                // under the pointer cuts the title and never takes the channel away.
+                if let lead {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: ButtonSize.markGap) {
+                            Text("\(lead) \(ShellWords.between) \(title)").font(.interface(.body)).fixedSize()
+                            if mark != nil { Color.clear.frame(width: SailDesign.StatusGlyph.side) }
+                        }
+                        .hidden()
+                        .onAppear { leadFits = true }
+                        Color.clear.onAppear { leadFits = false }
+                    }
+                    .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, ListRowMeasure.contentInset)

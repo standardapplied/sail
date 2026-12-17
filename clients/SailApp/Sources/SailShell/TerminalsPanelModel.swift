@@ -17,7 +17,7 @@ import SailSession
 @MainActor
 package final class TerminalsPanelModel {
     /// A Cloud session's row: its thread and channel, its session, the title its owner gave it (nil for none), the words it is said
-    /// by (its title, else what it runs), whether another client holds it and what it runs.
+    /// by (its title, else what it runs) and whether another client holds it.
     package struct CloudRow: Equatable, Identifiable, Sendable {
         package let thread: String
         package let channel: String
@@ -25,18 +25,15 @@ package final class TerminalsPanelModel {
         package let given: String?
         package let title: String
         package let elsewhere: Bool
-        package let runs: String
 
         package var id: String {
             "\(thread)/\(session)"
         }
 
-        /// What its row says after its title, only where it informs: what it runs where its title is one its owner gave, and
-        /// Open elsewhere while another client holds it, both where both hold ("Claude Code · Open elsewhere"); nil where the title
-        /// already says what it runs and no other client holds it.
+        /// What its row says after its title: Open elsewhere while another client holds it, else nothing. A renamed row does not
+        /// add what it runs: its glyph is a terminal's, and its title is the one its owner chose to know it by.
         package var detail: String? {
-            let said = [given == nil ? nil : runs, elsewhere ? ThreadWords.openElsewhere : nil].compactMap(\.self)
-            return said.isEmpty ? nil : said.joined(separator: " · ")
+            elsewhere ? ThreadWords.openElsewhere : nil
         }
 
         /// The session as the window's place holds it.
@@ -238,8 +235,7 @@ package final class TerminalsPanelModel {
                 let given = sent.keys.contains(id) ? sent[id] ?? nil : answered[id].map(\.title) ?? session.title
                 return CloudRow(
                     thread: computer.threadID, channel: computer.channelID, session: session.name, given: given,
-                    title: given ?? ThreadWords.runs(session), elsewhere: session.attached - (heldHere(computer.threadID, session.name) ? 1 : 0) > 0,
-                    runs: ThreadWords.runs(session)
+                    title: given ?? ThreadWords.runs(session), elsewhere: session.attached - (heldHere(computer.threadID, session.name) ? 1 : 0) > 0
                 )
             }, status: Self.status(computer.threadState))
         })
