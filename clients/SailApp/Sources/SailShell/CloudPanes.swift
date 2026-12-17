@@ -144,6 +144,16 @@ final class CloudPanes {
         }
     }
 
+    /// The sessions whose programs ended by themselves (``Ending``) while this app showed them, so a terminal they were borrowed
+    /// from closes as it comes back into sight rather than saying they ended.
+    private(set) var exited: Set<Key> = []
+
+    /// The program of `key`'s session ended by itself: its pane ended, and the session remembered as exited.
+    func exit(_ key: Key) {
+        exited.insert(key)
+        end(key)
+    }
+
     /// The session of `key` ended or was closed: its pane detached and forgotten, its borrower told (``PaneBorrower/paneEnded(_:)``)
     /// where it did not end it itself.
     func end(_ key: Key) {
@@ -167,6 +177,7 @@ final class CloudPanes {
 
     /// No one is signed in: every pane detached and forgotten, nothing told.
     func endAll() {
+        exited = []
         for (key, pane) in kept.removeAll() {
             lent[key] = nil
             pane.detach()

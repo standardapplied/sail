@@ -53,12 +53,13 @@ final class PaneWatch {
 /// (``PaneWatch``), what it says, and whether a Cloud row says it is open elsewhere.
 extension Driver {
     func performLifecycle(_ step: Step) async -> (Bool, String)? {
-        if let held = step.doorReplaysSlowly, held.count == 3, let columns = Int32(held[1]), let rows = Int32(held[2]) {
+        if let held = step.doorReplaysSlowly, held.count >= 3, let columns = Int32(held[1]), let rows = Int32(held[2]) {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            let every = held.count > 3 ? Double(held[3]) ?? 0.15 : 0.15
             door.hold(held[0])
             door.size(held[0], TerminalSize(columns: columns, rows: rows))
-            door.replayOnAttach(held[0], chunks: Self.oldFrame(columns: Int(columns), rows: Int(rows)), every: 0.15, redraw: Self.redrawn)
-            return (true, "\(held[0]) held at \(columns)x\(rows), its next attach replaying an old full-screen frame slowly")
+            door.replayOnAttach(held[0], chunks: Self.oldFrame(columns: Int(columns), rows: Int(rows)), every: every, redraw: Self.redrawn)
+            return (true, "\(held[0]) held at \(columns)x\(rows), its next attach replaying an old full-screen frame in chunks \(every) s apart")
         }
         if let parks = step.doorParksKeyboards {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }

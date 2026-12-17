@@ -111,7 +111,7 @@ public final class TerminalPane: NSView {
     private var latencyTimer: Timer?
     /// The terminal's ground, over its screen until the screen first shows (``FirstShow``): what a first attach draws meanwhile,
     /// its replay of bytes written at other sizes among it, is never seen.
-    private let cover = NSView()
+    private let cover = Ground()
     private var firstShow = FirstShow()
     /// How many first attaches it began: a wait of an earlier one does nothing.
     private var firsts = 0
@@ -199,6 +199,7 @@ public final class TerminalPane: NSView {
         }
         session = next
         if place.onRunner { next.setShown(!isHiddenOrHasHiddenAncestor) }
+        if isHiddenOrHasHiddenAncestor { keyboardWords.hidden(yours: false) }
         conceal()
         terminal.onEvent = { [weak self] event in self?.handle(event) }
         terminal.recolour(look.palette)
@@ -302,7 +303,8 @@ public final class TerminalPane: NSView {
         guard place.onRunner else { return }
         let shown = !isHiddenOrHasHiddenAncestor
         if shown { keyboardWords.shown(free: keyboard.free) } else { keyboardWords.hidden(yours: keyboard.yours) }
-        sayKeyboard()
+        if session?.state.phase == .attached, banner.isHidden || banner.shown == keyboardShown { sayKeyboard() }
+        if shown, keyboardWords.awaiting { settleKeyboard() }
         session?.setShown(shown)
     }
 
@@ -536,6 +538,18 @@ public final class TerminalPane: NSView {
         if keyboard.needsOpener { Task { await learnOpener() } }
     }
 
+    /// A keyboard awaited after the pane was shown again that the host never settles (a host that gives back only its owner's):
+    /// said as it stands once ``Look/Timing/firstShown`` passed.
+    private func settleKeyboard() {
+        let wait = showWait
+        Task { [weak self] in
+            await wait(.seconds(Look.Timing.firstShown))
+            guard let self, keyboardWords.awaiting, !keyboardWords.parked else { return }
+            keyboardWords.writerChanged()
+            sayKeyboard()
+        }
+    }
+
     /// What the keyboard does, said where the pane is seen and its host has settled it (``KeyboardWords``); else, or once it is
     /// here or free again, the words it said go.
     private func sayKeyboard() {
@@ -756,7 +770,7 @@ struct FirstShow: Equatable {
 struct KeyboardWords: Equatable {
     private(set) var parked = false
     private var heldWhenParked = false
-    private var awaiting = false
+    private(set) var awaiting = false
 
     /// The pane went out of sight, holding the keyboard (`yours`) or not.
     mutating func hidden(yours: Bool) {
@@ -771,13 +785,20 @@ struct KeyboardWords: Equatable {
         awaiting = heldWhenParked && free
     }
 
-    /// The host said who holds the keyboard: seen, that settles it.
+    /// The host said who holds the keyboard: that settles any wait for it (seen again, ``shown(free:)`` asks anew).
     mutating func writerChanged() {
-        if !parked { awaiting = false }
+        awaiting = false
     }
 
     /// Whether the keyboard's words are said now.
     var says: Bool {
         !parked && !awaiting
+    }
+}
+
+/// The terminal's ground over its screen until the screen first shows: drawn, never hit, so a click reaches the terminal under it.
+private final class Ground: NSView {
+    override func hitTest(_: NSPoint) -> NSView? {
+        nil
     }
 }

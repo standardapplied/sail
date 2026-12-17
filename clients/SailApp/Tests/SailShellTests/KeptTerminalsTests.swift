@@ -225,6 +225,30 @@ import Testing
         #expect(kept.terminal.pane == nil && kept.terminal.panes.isEmpty && kept.terminal.said == nil && kept.kept.sessions.isEmpty)
     }
 
+    /// A session borrowed away whose program then ends where it shows closes the terminal it was borrowed from too, as that
+    /// terminal comes back into sight: it says no "session ended", it closes.
+    @Test func aSessionThatEndedWhereItWasBorrowedClosesWhereItCameFrom() async throws {
+        let kept = try await Self.kept(holding: ["app-a"])
+        var closed: [String] = []
+        kept.terminal.onClosed = { closed.append($0) }
+        try await Self.show("app-a", kept)
+        let bench = kept.bench.view.pane, machine = try #require(bench.machine)
+        let other = ThreadTerminal(
+            thread: ThreadPaneTests.asking, machine: machine, memory: bench.sessionMemory, holder: bench, current: { true }, look: .light, mono: bench.mono,
+            titleFont: bench.titleFont
+        )
+        kept.terminal.isHidden = true
+        other.attach("app-a")
+        #expect(other.pane?.name == "app-a" && kept.terminal.pane == nil, "the session was not borrowed")
+        kept.door.exit("app-a", saying: "exited(0)")
+        #expect(await Support.until { other.pane == nil }, "the borrower kept the exited session")
+        kept.terminal.isHidden = false
+        kept.terminal.resume()
+        Computer.list(try await kept.bench.asked(Computer.sessions), [])
+        #expect(await Support.until { closed == ["app-a"] }, "the terminal it came from was told \(closed), saying \(kept.terminal.saidTitle ?? "nothing")")
+        other.end()
+    }
+
     /// A session that ended while hidden shows its end as it is chosen, offering Open again, and nothing is asked.
     @Test func aSessionEndedWhileHiddenShowsItsEnd() async throws {
         let kept = try await Self.kept(holding: ["app-a", "app-b"])

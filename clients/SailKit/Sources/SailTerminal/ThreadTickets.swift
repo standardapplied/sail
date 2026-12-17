@@ -111,6 +111,11 @@ public final class ComputerWatch {
         wakes += 1
     }
 
+    /// The thread's computer as the store last told it.
+    public var told: ChannelThread.Computer? {
+        held
+    }
+
     /// Whether the store last told it running.
     public var running: Bool {
         held?.state == .known(.running)

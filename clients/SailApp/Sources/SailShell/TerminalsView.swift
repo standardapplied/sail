@@ -390,7 +390,8 @@ package final class TerminalsView: NSView {
     }
 
     /// Row `id` shown in the place of a terminal that closed, given the keys as the closed one held them: one of this Mac's chosen,
-    /// a Cloud session opened; none, the place's empty state.
+    /// a Cloud session opened where the place shows (out of sight, nothing is opened behind the person's back: the place shows this
+    /// Mac's chosen terminal when it next shows); none, the place's empty state.
     private func show(_ id: String?) {
         guard let id else {
             if cloud != nil { (cloud, opening) = (nil, nil) }
@@ -398,6 +399,10 @@ package final class TerminalsView: NSView {
             return giveKeys()
         }
         if model.terminal(id) != nil { return choose(id) }
+        guard !isHiddenOrHasHiddenAncestor else {
+            if cloud != nil { (cloud, opening) = (nil, nil) }
+            return changed()
+        }
         onShowCloud(id)
     }
 

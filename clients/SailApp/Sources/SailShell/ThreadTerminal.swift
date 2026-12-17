@@ -137,6 +137,9 @@ final class ThreadTerminal: NSView, PaneBorrower {
     private(set) var panes: [String: TerminalPane] = [:]
     /// The session the pane shown held when it was let go out of sight: attached again as the terminal comes back into sight.
     private var resumes: String?
+    /// The session it went back to as it came into sight: one that ended meanwhile, shown elsewhere when its program ended, closes
+    /// here too, as it would have had it been shown here.
+    private var resumed: String?
     /// Told when a pane went from it without being asked: let go by the app, or borrowed by another terminal.
     var onLetGo: @MainActor () -> Void = {}
     /// Told, with its session's name, when the session it showed ended by its program's own end (`exit` typed, an agent run
@@ -287,6 +290,10 @@ final class ThreadTerminal: NSView, PaneBorrower {
             if let kept = held(name) { show(kept, takingKeys: false) } else if resumes != name { go(.listed(name)) }
         case .success(.heldElsewhere): sayHeldElsewhere()
         case .failure(Self.endedMeanwhile):
+            if case let .listed(name) = want, name == resumed, machine.panes.exited.contains(key(name)) {
+                resumed = nil
+                return onClosed(name)
+            }
             if case .listed = want { sayChosenEnded() } else { say(ThreadWords.sessionEnded, body: ThreadWords.sessionEndedBody, again: true) }
         case let .failure(error):
             let named = switch want {
@@ -655,8 +662,14 @@ final class ThreadTerminal: NSView, PaneBorrower {
     private func closed(_ pane: TerminalPane) {
         let shown = pane === self.pane, name = pane.name
         if resumes == name { resumes = nil }
-        drop(pane)
-        if shown { onClosed(name) }
+        if let person, memory.remembered(thread: thread, person: person) == name { memory.forget(thread: thread, person: person) }
+        guard panes[name] === pane else { return }
+        (panes[name], reported[name]) = (nil, nil)
+        machine.panes.exit(key(name))
+        guard shown else { return }
+        (self.pane, current) = (nil, nil)
+        onSessions()
+        onClosed(name)
     }
 
     /// Its pane of `session` let go by the app, unasked (the least recent, memory short): detached already, its session living on
@@ -707,6 +720,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
     func resume() {
         guard !ended, pane == nil, asking == nil, let name = resumes, !isHiddenOrHasHiddenAncestor else { return }
         resumes = nil
+        resumed = name
         pressed(.listed(name), takingKeys: false)
     }
 
@@ -739,12 +753,19 @@ final class ThreadTerminal: NSView, PaneBorrower {
     func told(_ computer: ChannelThread.Computer?) {
         let newly = computer?.state == .known(.running) && (toldComputer?.state != .known(.running) || toldComputer?.since != computer?.since)
         toldComputer = computer
-        if let computer, watch.tell(computer) { machine.panes.reconnect(thread: thread) }
+        if let computer, !Self.older(computer, than: watch.told), watch.tell(computer) { machine.panes.reconnect(thread: thread) }
         if newly { relist() }
         guard opensOnceRunning, watch.running else { return }
         opensOnceRunning = false
         guard !ended, asking == nil, pane == nil else { return }
         go(.opening)
+    }
+
+    /// Whether `computer` is older word than `held`, as a read answered late after the store told a newer one: the thread's one
+    /// watch keeps the newer.
+    static func older(_ computer: ChannelThread.Computer, than held: ChannelThread.Computer?) -> Bool {
+        guard let said = computer.since, let known = held?.since else { return false }
+        return said < known
     }
 
     /// The person asked for the terminal, while it is shown: it takes the keys now; with no view yet (its ticket still asked), the
@@ -768,7 +789,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
     /// The Mac woke or reaches its network again: every session it holds waiting to try again tries now, reading its computer first.
     func reached() {
         watch.reached()
-        panes.values.forEach { $0.reconnect() }
+        machine.panes.reconnect(thread: thread)
     }
 
     /// The person signed in again: each session it holds, ended for want of their sign-in, attaches again when it is theirs.
