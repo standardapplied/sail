@@ -14,7 +14,8 @@ public final class ThreadTickets: TicketSource {
     public let handle: String
     private let current: @MainActor @Sendable () -> (handle: String, client: SailClient)?
     private let first: Mutex<(files: Bool, ticket: TerminalTicket)?>
-    private let watch: ComputerWatch
+    /// The watch of the thread's computer its asks wait on: the terminal's that shows its session now (``watch(_:)``).
+    private let watching: Mutex<ComputerWatch>
 
     /// `first` is the ticket the Terminal or the Files opened on, handed to the first ask of its kind (`files` or a terminal's).
     public init(
@@ -24,8 +25,13 @@ public final class ThreadTickets: TicketSource {
         self.thread = thread
         self.handle = handle
         self.first = Mutex((files, first))
-        self.watch = watch
+        watching = Mutex(watch)
         self.current = current
+    }
+
+    /// Its asks wait on `watch` from now on: its session's pane went to another terminal of its thread, which the store tells.
+    public func watch(_ watch: ComputerWatch) {
+        watching.withLock { $0 = watch }
     }
 
     public func ticket(for request: TicketRequest) async throws(SailError) -> TerminalTicket {
@@ -36,7 +42,7 @@ public final class ThreadTickets: TicketSource {
         }) { return first }
         guard let signedIn = await current() else { throw .signIn(.signedOut) }
         guard signedIn.handle == handle else { throw .signIn(.another(owner: handle, signedIn: signedIn.handle)) }
-        try await watch.runs(thread, client: signedIn.client)
+        try await watching.withLock { $0 }.runs(thread, client: signedIn.client)
         switch request {
         case let .attach(session): return try await signedIn.client.send(try .threadTerminalTicket(thread, session: session)).terminal
         case .open: return try await signedIn.client.send(try .threadTerminalTicket(thread, open: true)).terminal
