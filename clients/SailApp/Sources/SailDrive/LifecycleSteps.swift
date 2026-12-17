@@ -76,6 +76,22 @@ extension Driver {
             let held = await waitUntil(step.seconds ?? 5) { door.attaches(to: wanted[0]) == count && door.left(wanted[0]) == 0 }
             return (held, "\(wanted[0]) attached \(door.attaches(to: wanted[0])) times at the door, left \(door.left(wanted[0])) times; \(count) attach and none left wanted")
         }
+        if let names = step.doorMark {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            for name in names { doorMarks[name] = (door.attaches(to: name), door.left(name)) }
+            return (names.allSatisfy { door.attached($0) }, "noted \(names.map { "\($0): \(door.attaches(to: $0)) attaches, \(door.left($0)) left" }); each attached now wanted")
+        }
+        if let names = step.doorUnchanged {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            let now = names.map { ($0, door.attaches(to: $0), door.left($0)) }
+            let same = now.allSatisfy { name, attaches, left in doorMarks[name].map { $0.attaches == attaches && $0.left == left } ?? false }
+            return (same, "now \(now.map { "\($0.0): \($0.1) attaches, \($0.2) left" }); noted \(names.map { "\($0): \(doorMarks[$0].map { "\($0.attaches) attaches, \($0.left) left" } ?? "nothing")" })")
+        }
+        if let name = step.paneSession {
+            let shown = { self.pane?.session?.state.session ?? "" }
+            let holds = await waitUntil(step.seconds ?? 5) { shown() == name }
+            return (holds, "the terminal shown holds \(shown().isEmpty ? "no session" : shown()); \(name) wanted")
+        }
         if step.watchPane == true {
             paneWatch?.stop()
             paneWatch = PaneWatch { [weak self] in self?.pane }

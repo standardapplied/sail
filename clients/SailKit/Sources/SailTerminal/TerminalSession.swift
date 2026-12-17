@@ -753,11 +753,12 @@ public final class TerminalSession: Sendable {
                 return .finished(.protocolViolation("it named input \(applied) applied, outside -1 through \(Self.largestApplied)"))
             }
             account(applied)
-            core.withLock { core in
-                if !core.replaying, core.resumeFrom >= 0 { core.resumeFrom += Int64(bytes.count) }
-            }
             tap(bytes)
             let effects = Signposts.outputToScreen { screen.feed(bytes) }
+            core.withLock { core in
+                if !core.replaying, core.resumeFrom >= 0 { core.resumeFrom += Int64(bytes.count) }
+                core.state.outputs += 1
+            }
             let updated = now()
             latency.withLock { $0.screenUpdated(at: updated) }
             sendInput(effects.reply, handedIn: nil)

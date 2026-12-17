@@ -94,6 +94,8 @@ package final class TerminalsView: NSView {
     /// The Cloud rows the side panel lists, by their ids, in its order: with this Mac's, what the place shows once the terminal it
     /// shows closes (``TerminalChoice``).
     var cloudOrder: @MainActor () -> [String] = { [] }
+    /// This app's hold on a Cloud session changed: a pane of a thread shown here attached, or was borrowed or let go.
+    var onHeld: @MainActor () -> Void = {}
     /// A Cloud row, by its id, to show in the place: the neighbour of a terminal that closed.
     var onShowCloud: @MainActor (String) -> Void = { _ in }
     /// What the header says of a new Cloud session until it attaches and is listed: its thread's channel and title.
@@ -497,7 +499,10 @@ package final class TerminalsView: NSView {
             guard let path = made?.shownFolder.flatMap({ ReportedFolder.path($0, hostNames: nil) }) else { return }
             self?.filesOf[thread]?.follow(FileName(path))
         }
-        made.onSessions = { [weak self, weak made] in if let made { self?.named(made, of: thread) } }
+        made.onSessions = { [weak self, weak made] in
+            if let made { self?.named(made, of: thread) }
+            self?.onHeld()
+        }
         addSubview(made, positioned: .below, relativeTo: banner.superview === self ? banner : nil)
         cloudTerminals[thread] = made
         return made

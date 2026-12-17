@@ -431,12 +431,12 @@ public final class TerminalPane: NSView {
     }
 
     private func heardOutput() {
-        firstShows(firstShow.output())
+        firstShows(firstShow.output(through: session?.state.outputs ?? 0))
         onOutput()
     }
 
     private func handle(_ event: SessionEvent) {
-        firstShows(firstShow.heard(event))
+        firstShows(firstShow.heard(event, outputs: session?.state.outputs ?? 0))
         if case .phase(.ended) = event { terminal.inert = true } else if case .phase(.attached) = event { terminal.inert = false }
         switch event {
         case .phase(.attached):
@@ -728,28 +728,31 @@ struct FirstShow: Equatable {
     }
 
     private(set) var stage = Stage.waiting
+    /// How many outputs the screen had taken when the redraw was asked for: only one after them is the redraw.
+    private var before = 0
 
     var shown: Bool {
         stage == .shown
     }
 
-    /// The session said `event`.
-    mutating func heard(_ event: SessionEvent) -> Step {
+    /// The session said `event`, its screen having taken `outputs` outputs by now (``SessionState/outputs``): a replay's output
+    /// whose drawing is told after the keyboard's change is never taken for the redraw.
+    mutating func heard(_ event: SessionEvent, outputs: Int) -> Step {
         guard stage == .waiting else { return .none }
         switch event {
         case .phase(.attached): return .wait(Look.Timing.firstShown)
         case .phase(.ended): return show()
         case let .writerChanged(_, yours) where yours:
-            stage = .redrawing
+            (stage, before) = (.redrawing, outputs)
             return .wait(Look.Timing.redraw)
         case .writerChanged: return show()
         default: return .none
         }
     }
 
-    /// Output reached the screen: the redraw waited for, where one is.
-    mutating func output() -> Step {
-        stage == .redrawing ? show() : .none
+    /// Output reached the screen, its outputs `through` that many: the redraw waited for, where one is and this is after it.
+    mutating func output(through outputs: Int) -> Step {
+        stage == .redrawing && outputs > before ? show() : .none
     }
 
     /// A wait it asked for ended.

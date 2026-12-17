@@ -349,6 +349,13 @@ struct Step: Decodable {
     var firstShown: [String]?
     /// The terminal shown's own banner says this within `seconds` (5 by default), "" for nothing.
     var paneSays: String?
+    /// These sessions' attaches and leavings at the drive's runner door are noted now, for ``doorUnchanged``.
+    var doorMark: [String]?
+    /// These sessions were attached and left at the drive's runner door no more times than when ``doorMark`` noted them: each the
+    /// one attachment it was, wherever it showed since.
+    var doorUnchanged: [String]?
+    /// The terminal shown holds this session within `seconds` (5 by default).
+    var paneSession: String?
     /// File ▸ Close says this as the menu validates it now, " (off)" after it where it does nothing, within `seconds`.
     var fileMenuClose: String?
     /// `[session, "true" | "false"]`: Terminals' Cloud row of that session says Open elsewhere, or not, within `seconds`.

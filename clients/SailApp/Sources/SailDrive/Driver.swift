@@ -60,6 +60,8 @@ final class Driver {
     var remembered: String?
     /// What the terminal shown showed since a step began watching it.
     var paneWatch: PaneWatch?
+    /// Each session's attaches and leavings at the runner's door, as a step noted them.
+    var doorMarks: [String: (attaches: Int, left: Int)] = [:]
     lazy var standIn: TerminalView = {
         guard let fonts = Bundle.main.resourceURL.flatMap({ try? TerminalFonts(directory: $0.appending(path: "Fonts")) }),
               let view = try? TerminalView(fonts: fonts)

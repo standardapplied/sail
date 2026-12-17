@@ -349,8 +349,10 @@ public final class ChannelsView: NSView {
         configure.onLeave = { [weak self] in self?.leaveToMain() }
         channelsPanel.onAddPeople = { [weak self] id in self?.addPeople(to: id) }
         channelsPanel.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
+        terminals.onHeld = { [weak self] in self?.terminalsPanel.heldChanged() }
         terminals.onChange = { [weak self] in
             guard let self else { return }
+            terminalsPanel.heldChanged()
             drawPanels()
             onPlace()
         }

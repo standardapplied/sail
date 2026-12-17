@@ -246,6 +246,19 @@ package final class TerminalsPanelModel {
         onCloudChanged()
     }
 
+    /// This app's own hold on the Cloud's sessions changed (a pane attached, borrowed, let go): the rows drawn again where one would
+    /// now say Open elsewhere differently, so a session only this app shows never says it is open elsewhere.
+    package func heldChanged() {
+        guard let listed, case let .listed(groups) = cloud else { return }
+        let changed = listed.computers.contains { computer in
+            computer.sessions.contains { session in
+                let elsewhere = session.attached - (heldHere(computer.threadID, session.name) ? 1 : 0) > 0
+                return groups.lazy.flatMap(\.rows).first { $0.thread == computer.threadID && $0.session == session.name }.map { $0.elsewhere != elsewhere } ?? false
+            }
+        }
+        if changed { draw() }
+    }
+
     /// A thread's state as `GET /v1/terminals` sends it (`thread_state`, I21), as its sub-head shows it: the state glyph a thread's
     /// row shows for the same state; none while quiet, or for a state this app does not know.
     package static func status(_ state: Open<ThreadTerminals.State>?) -> Status? {

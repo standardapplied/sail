@@ -27,6 +27,8 @@ public struct SessionState: Equatable, Sendable {
     /// The session shell's current working directory as the host last reported it (`SAILPT10`
     /// `Cwd`), nil before any report.
     public var cwd: String?
+    /// How many `Output` frames the screen took, replays' and live alike: what came after a moment is told by a count read then.
+    public var outputs = 0
 
     public init(
         phase: SessionPhase, session: String, droppedInputs: Int = 0, possiblyLostInputs: Int = 0, hostBootID: String? = nil,
