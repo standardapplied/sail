@@ -1,1 +1,0 @@
-- **A click into an empty composer places the caret again.** Since the composer was redrawn in 0.84.10 its placeholder covered the whole one-line field and took the click itself, so clicking into an empty composer did nothing; a click anywhere on the composer that none of its buttons takes now goes to its field.

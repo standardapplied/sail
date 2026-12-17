@@ -1,1 +1,0 @@
-- **Esc in a file's find bar returns you to the text.** Putting the find bar away (Esc or Done) gives the keys back to the file's text, instead of whatever came next in the window.

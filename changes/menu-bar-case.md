@@ -1,1 +1,0 @@
-- **The menu bar keeps title case, as macOS does.** Change Server is title case again in the menu bar; the account menu inside the window stays sentence case.
