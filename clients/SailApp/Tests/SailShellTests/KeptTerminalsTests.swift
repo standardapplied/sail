@@ -331,6 +331,23 @@ import Testing
         #expect(others.allSatisfy { $0.ended }, "Files given back after a sign-out were parked")
     }
 
+    /// Files held out of sight, as Terminals holds each thread's it showed, end past the cap as parked ones do, their holder told
+    /// first, so it makes or borrows the thread's Files again as they next show rather than standing ended ones beside the terminal.
+    @Test func filesHeldOutOfSightEndPastTheCapTellingTheirHolder() async throws {
+        let kept = try await Self.kept(holding: [])
+        let machine = try #require(kept.bench.view.pane.machine), pane = kept.bench.view.pane
+        let holder = FilesSpy(), away = NSView(frame: kept.holder.bounds)
+        away.isHidden = true
+        let held = (1 ... CloudFiles.cap + 1).map { index in
+            let files = ThreadFiles(thread: "thread-\(index)", machine: machine, holder: holder, current: { true }, look: .light, mono: pane.mono, titleFont: pane.titleFont)
+            away.addSubview(files)
+            machine.keptFiles.keep(files)
+            return files
+        }
+        #expect(held[0].ended && holder.taken == [held[0]], "the least recent Files ended under their holder, untold")
+        #expect(held.dropFirst().allSatisfy { !$0.ended })
+    }
+
     /// A thread's drawer opened on a session Terminals shows borrows the app's one pane of it: no ticket, no second attach, the
     /// same pane and screen; Terminals' terminal is told and shows nothing in its place; chosen again there, it borrows the pane back,
     /// the drawer told. One attachment throughout, never said open elsewhere.
@@ -447,6 +464,84 @@ import Testing
         #expect(view.terminals.cloudTerminals.isEmpty && view.terminals.cloud == nil)
         #expect(await Support.until { door.left("app-a") == 1 && door.left("app-b") == 1 })
         withExtendedLifetime(unanswered) {}
+    }
+
+    /// Terminals keeps six Cloud sessions across threads, two in each of three: back to the first asks nothing and attaches nothing
+    /// again, each attached once and none left; a seventh, of a fourth thread, lets go of the least recently shown alone.
+    @Test func terminalsKeepsSixSessionsAcrossThreads() async throws {
+        let bench = try ChannelsViewTests.Bench()
+        try await bench.launch()
+        try await bench.answerChannel()
+        let view = bench.view, client = SailClient(transport: bench.desk, token: "tok"), door = try FakeRunnerDoor(person: "ada")
+        view.terminals.machine = ThreadMachine(
+            signedIn: { ("ada", client) }, host: try LocalHost(binary: nil), fonts: try TerminalFonts(directory: LookTests.fonts), reconnectWait: Support.unending
+        )
+        view.show(.terminals)
+        let threads = [Wire.thread] + (2 ... 4).map { "00000000-0000-7000-8000-0000000000f\($0)" }
+        let sessions = (0 ..< 7).map { CloudSession(thread: threads[$0 / 2], channel: Wire.channel, session: "app-\($0 + 1)") }
+        sessions.forEach { door.hold($0.session) }
+        var unanswered: [StreamDesk.Asked] = []
+        func open(_ session: CloudSession) async throws {
+            view.openTerminal(session)
+            while true {
+                let asked = try #require(await bench.desk.asked.next())
+                if asked.line == "GET /v1/threads/\(session.thread)/terminal/sessions" {
+                    Computer.list(asked, sessions.filter { $0.thread == session.thread }.map { Computer.row($0.session) })
+                } else if asked.line == "POST /v1/threads/\(session.thread)/terminal:ticket" {
+                    Computer.answer(asked, at: door, attach: session.session)
+                    break
+                } else {
+                    unanswered.append(asked)
+                }
+            }
+            try #require(await Support.until { view.terminals.cloudTerminal?.pane?.name == session.session && view.terminals.cloudTerminal?.pane?.attachedOnce == true })
+        }
+        for session in sessions.prefix(6) {
+            try await open(session)
+        }
+        let first = try #require(view.terminals.cloudTerminals[Wire.thread]?.panes["app-1"])
+        let tickets = Computer.requests(bench).filter { $0.hasSuffix("/terminal:ticket") }.count
+        for session in sessions.prefix(6) {
+            view.openTerminal(session)
+            #expect(view.terminals.cloudTerminal?.pane?.name == session.session && view.terminals.cloud == session, "\(session.session) was not shown at once")
+        }
+        view.openTerminal(sessions[0])
+        #expect(view.terminals.cloudTerminal?.pane === first)
+        #expect(Computer.requests(bench).filter { $0.hasSuffix("/terminal:ticket") }.count == tickets, "a kept session asked a ticket")
+        #expect(sessions.prefix(6).allSatisfy { door.attaches(to: $0.session) == 1 && door.left($0.session) == 0 })
+        try await open(sessions[6])
+        #expect(await Support.until { door.left("app-2") == 1 }, "the least recently shown was not let go")
+        #expect(sessions.prefix(7).filter { $0.session != "app-2" }.allSatisfy { door.attaches(to: $0.session) == 1 && door.left($0.session) == 0 })
+        #expect(view.terminals.machine?.panes.sessions.count == KeptTerminals.cloudPanes)
+        view.store = nil
+        withExtendedLifetime(unanswered) {}
+    }
+
+    /// A thread opened again shows at once what was held of it, its computer as it was then: a `none` held from before its computer
+    /// was made is no word that the computer is gone, and ends no Cloud pane of the thread kept elsewhere; the thread's read, which
+    /// says it runs, keeps it as it was, attached once.
+    @Test func aThreadShownAgainFromWhatWasHeldEndsNoPaneOfIts() async throws {
+        let kept = try await Self.kept(holding: ["app-a"])
+        let bench = kept.bench, asking = ThreadPaneTests.asking
+        func reopen(computer: [String: Any]) async throws {
+            bench.view.channelsPanel.choose(asking)
+            try await bench.asked("GET /v1/threads/\(asking)").answer(try Wire.answer("thread-ask-open", seq: 30) { $0["computer"] = computer })
+            try await bench.asked("GET /v1/threads/\(asking)/messages?limit=50").answer(try Wire.answer("thread-messages-ask", seq: 30, ThreadPaneTests.askOpen))
+            await bench.until { bench.store.thread?.id == asking && bench.store.writable }
+        }
+        try await Computer.turn(bench, computer: ["kind": "workspace", "state": "running"])
+        try await reopen(computer: ["kind": "none", "state": "none"])
+        try await Computer.turn(bench, computer: ["kind": "workspace", "state": "running"])
+        try await Self.show("app-a", kept)
+        let key = CloudPanes.Key(thread: asking, session: "app-a"), pane = try #require(kept.kept.pane(key))
+        bench.view.channelsPanel.choose(asking)
+        await bench.until { bench.store.thread?.id == asking }
+        #expect(bench.store.thread?.computer.state == .known(.none) && !bench.store.writable, "the thread was not shown from what was held of it")
+        #expect(kept.kept.pane(key) === pane && kept.terminal.pane === pane, "a computer held from before ended the thread's pane")
+        try await bench.asked("GET /v1/threads/\(asking)").answer(try Wire.answer("thread-ask-open", seq: 31) { $0["computer"] = ["kind": "workspace", "state": "running"] })
+        try await bench.asked("GET /v1/threads/\(asking)/messages?limit=50").answer(try Wire.answer("thread-messages-ask", seq: 31, ThreadPaneTests.askOpen))
+        await bench.until { bench.store.writable }
+        #expect(kept.kept.pane(key) === pane && kept.door.attaches(to: "app-a") == 1 && kept.door.left("app-a") == 0 && pane.attaches == 1)
     }
 
     /// A pane given back is parked attached; its connection lost, it stays parked and reconnects on the thread's one watch, and it

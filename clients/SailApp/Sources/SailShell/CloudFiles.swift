@@ -23,7 +23,12 @@ final class CloudFiles {
     /// How many threads' Files are kept.
     static let cap = 4
 
-    private lazy var kept = RecentlyKept<String, ThreadFiles>(cap: Self.cap, keeps: Self.keeps) { _, files in Self.end(files) }
+    /// Files let go past the cap or at a memory warning, parked or held out of sight (Terminals holds each thread's it showed):
+    /// ended, their holder told first, so it makes or borrows them again as they next show.
+    private lazy var kept = RecentlyKept<String, ThreadFiles>(cap: Self.cap, keeps: Self.keeps) { _, files in
+        files.holder?.filesTaken(files)
+        Self.end(files)
+    }
 
     /// Who keeps Files with unsaved text that no place holds.
     weak var keeper: (any UnsavedFilesKeeper)?

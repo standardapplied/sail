@@ -72,10 +72,15 @@ extension Driver {
             door.exit(name, saying: "exited(0)")
             return (true, "\(name)'s program exited")
         }
-        if let wanted = step.doorAttaches, wanted.count == 2, let count = Int(wanted[1]) {
+        if let wanted = step.doorAttaches, wanted.count >= 2, let count = Int(wanted[1]), let left = wanted.count > 2 ? Int(wanted[2]) : 0 {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
-            let held = await waitUntil(step.seconds ?? 5) { door.attaches(to: wanted[0]) == count && door.left(wanted[0]) == 0 }
-            return (held, "\(wanted[0]) attached \(door.attaches(to: wanted[0])) times at the door, left \(door.left(wanted[0])) times; \(count) attach and none left wanted")
+            let held = await waitUntil(step.seconds ?? 5) { door.attaches(to: wanted[0]) == count && door.left(wanted[0]) == left }
+            return (held, "\(wanted[0]) attached \(door.attaches(to: wanted[0])) times at the door, left \(door.left(wanted[0])) times; \(count) attaches and \(left) left wanted")
+        }
+        if let names = step.doorHolds {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            names.forEach(door.hold)
+            return (true, "the door holds \(names) live")
         }
         if let names = step.doorMark {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }

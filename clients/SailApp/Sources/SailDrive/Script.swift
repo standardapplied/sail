@@ -371,8 +371,11 @@ struct Step: Decodable {
     var doorParksKeyboards: Bool?
     /// This session's program exits at the drive's runner door (`exited(0)`).
     var doorExits: String?
-    /// `[session, n]`: the drive's runner door attached that session `n` times in all and none of them left, within `seconds`.
+    /// `[session, n, left?]`: the drive's runner door attached that session `n` times in all and saw `left` of them leave (none by
+    /// default), within `seconds`.
     var doorAttaches: [String]?
+    /// The drive's runner door holds these sessions live from now on, as ones their person opened from another Mac.
+    var doorHolds: [String]?
     /// What the terminal shown shows is watched from now on, every frame (``PaneWatch``).
     var watchPane: Bool?
     /// Since the watch began, no banner offering Take keyboard showed over the terminal shown.

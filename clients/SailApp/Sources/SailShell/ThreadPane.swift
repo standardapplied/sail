@@ -1003,14 +1003,17 @@ package final class ThreadPane: NSView {
     /// drawer does not show. Opened by a person on a stopped computer whose terminal is made, it stays shown through the start that
     /// gesture asks, and answers true: the caller asks it, outside this pass. One made for another thread, while the store no longer
     /// asks, or once the computer is none or failed, is ended first; one made stays while the computer starts or stops, told the
-    /// computer as the store holds it, and a start of a stopped one refused or not known says so in its place. Coming into sight, made
-    /// or shown again, it takes only keys no view holds (``ThreadTerminal/arrived()``); going from sight, the keys it held are given
-    /// back (``giveKeysBack(leaving:)``). Not `making` (inside a layout pass), none is made: one made is only shown or hidden.
+    /// computer as the store holds it, and a start of a stopped one refused or not known says so in its place. A computer none ends
+    /// every pane and Files of the thread the app keeps, wherever they show, only as the store holds the thread current (read, its
+    /// stream live): what was held of a thread opened again, shown before its read answers, may be from before its computer was
+    /// made, and is no word that it is gone. Coming into sight, made or shown again, it takes only keys no view holds
+    /// (``ThreadTerminal/arrived()``); going from sight, the keys it held are given back (``giveKeysBack(leaving:)``). Not `making`
+    /// (inside a layout pass), none is made: one made is only shown or hidden.
     @discardableResult
     private func showComputer(pressed: Bool = false, making: Bool = true) -> Bool {
         guard let screen, let store, let machine, let held = screen.computer, store.asks, Self.keepsTerminal(held.state) else {
             endComputer()
-            if let screen, screen.computer?.state == ThreadComputerFacts.State.none { endKept(of: screen.id) }
+            if let screen, screen.computer?.state == ThreadComputerFacts.State.none, store?.holdsCurrent(thread: screen.id) == true { endKept(of: screen.id) }
             return false
         }
         if self.computer.map({ $0.thread != screen.id }) == true { endComputer() }
