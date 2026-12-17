@@ -1,1 +1,0 @@
-- **Live always-on main loop and scoped company sockets (ML-3c)** Wired `WakeWorker` (multi-worker leased execution + container-isolated prechecks + proactive turn preparation and dispatch), `SailCompanySocket` (`CompanySocketMount` + `CompanySocketHub` + built-in `sail-company` skill), `ColdTraceStore`, and `child_settled` parent wake callbacks live into `sail server`.

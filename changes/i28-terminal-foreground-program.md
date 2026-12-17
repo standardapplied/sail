@@ -1,1 +1,0 @@
-- **Cloud terminal foreground program (I28):** report the live foreground program of Cloud terminal sessions over `SAILPT10` (`Program` frame, type 39, capability-gated via `Attach.reads` `"program"`), `SessionMeta`, `GET /v1/terminals`, `GET /v1/threads/{t}/terminal/sessions`, and debounced `terminal.sessions.changed` events.
