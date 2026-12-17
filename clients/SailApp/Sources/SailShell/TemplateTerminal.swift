@@ -90,9 +90,10 @@ package final class TemplateTerminal: NSView {
                 runner: tickets, person: handle, fonts: machine.fonts, points: FontLadder.standard, mono: mono, look: look,
                 reconnectWait: machine.reconnectWait
             )
-            pane.onSignIn = machine.onSignIn
-            pane.onClose = { [weak self] (_: TerminalPane) in self?.again() }
-            pane.onOpenAgain = { [weak self] (_: TerminalPane) in self?.again() }
+            pane.wire(PaneWiring(
+                onEvent: { _, _ in }, onSignIn: machine.onSignIn, onClose: { [weak self] _ in self?.again() }, onOpenAgain: { [weak self] _ in self?.again() },
+                onDrop: { [weak pane] _ in _ = pane?.tell(TemplateWords.noDrops) }, onRefused: nil, menu: { TerminalPane.menu(closing: nil) }, openPath: nil
+            ))
             pane.frame = bounds
             unsay()
             addSubview(pane)

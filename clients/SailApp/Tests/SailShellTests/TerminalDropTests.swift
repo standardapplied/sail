@@ -18,8 +18,11 @@ import Testing
         var refused: [String] = []
 
         init(_ pane: TerminalPane) {
-            pane.onDrop = { [unowned self] in drops.append($0) }
-            pane.onRefused = { [unowned self] in refused.append($0) }
+            let wired = pane.wiring
+            pane.wire(PaneWiring(
+                onEvent: wired.onEvent, onSignIn: wired.onSignIn, onClose: wired.onClose, onOpenAgain: wired.onOpenAgain,
+                onDrop: { [unowned self] in drops.append($0) }, onRefused: { [unowned self] in refused.append($0) }, menu: wired.menu, openPath: wired.openPath
+            ))
         }
     }
 
@@ -195,7 +198,11 @@ import Testing
         let pane = try #require(terminals.chosen)
         try #require(await Support.until(10) { pane.attachedOnce && pane.status.says == nil }, "attached: \(pane.status.says ?? "nothing said")")
         var asked = 0
-        pane.onDrop = { _ in asked += 1 }
+        let wired = pane.wiring
+        pane.wire(PaneWiring(
+            onEvent: wired.onEvent, onSignIn: wired.onSignIn, onClose: wired.onClose, onOpenAgain: wired.onOpenAgain, onDrop: { _ in asked += 1 },
+            onRefused: wired.onRefused, menu: wired.menu, openPath: wired.openPath
+        ))
         #expect(pane.drag(over: Self.files(["/tmp/a b.png"])) == .copy)
         #expect(pane.take(Self.files(["/tmp/a b.png", "/tmp/c.png"]), dropped: true))
         try #require(await Support.until(10) { !door.typed(into: pane.name).isEmpty }, "nothing was typed; inert \(pane.terminal.inert), said \(pane.status.says ?? "nothing")")
@@ -206,40 +213,4 @@ import Testing
         #expect(pane.terminal.pasteTypes == [.string, .rtf, .fileURL])
         terminals.detachAll()
     }
-}
-
-/// A drag as AppKit hands it to a view it is over, holding `draggingPasteboard`.
-@MainActor final class Dragged: NSObject, @preconcurrency NSDraggingInfo {
-    let draggingPasteboard: NSPasteboard
-
-    init(_ pasteboard: NSPasteboard) {
-        draggingPasteboard = pasteboard
-    }
-
-    var draggingSource: Any? { nil }
-    var draggingDestinationWindow: NSWindow? { nil }
-    var draggingSourceOperationMask: NSDragOperation { .copy }
-    var draggingLocation: NSPoint { .zero }
-    var draggedImageLocation: NSPoint { .zero }
-    var draggedImage: NSImage? { nil }
-    var draggingSequenceNumber: Int { 1 }
-    var draggingFormation: NSDraggingFormation {
-        get { .default }
-        set {}
-    }
-    var animatesToDestination: Bool {
-        get { false }
-        set {}
-    }
-    var numberOfValidItemsForDrop: Int {
-        get { 1 }
-        set {}
-    }
-    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
-    func slideDraggedImage(to _: NSPoint) {}
-    func enumerateDraggingItems(
-        options _: NSDraggingItemEnumerationOptions, for _: NSView?, classes _: [AnyClass], searchOptions _: [NSPasteboard.ReadingOptionKey: Any],
-        using _: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
-    ) {}
-    func resetSpringLoading() {}
 }

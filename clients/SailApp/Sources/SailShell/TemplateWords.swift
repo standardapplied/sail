@@ -4,6 +4,9 @@ import SailAPI
 /// The words of a channel's template where it is built and edited: its card's actions and banners, its edit session and its sheets,
 /// each once.
 package enum TemplateWords {
+    /// What a file dropped or pasted on a template's terminal says: nothing is uploaded there.
+    package static let noDrops = "Files can’t be dropped on a template’s terminal."
+
     package static let build = "Build", buildAgain = "Build again", edit = "Edit", continueEditing = "Continue editing", takeOver = "Take over"
     package static let building = "Building", opening = "Opening", takingOver = "Taking over"
     package static let didNotStart = "The template did not start"

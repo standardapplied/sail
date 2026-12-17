@@ -78,8 +78,7 @@ struct FilesStageTests {
     static func stage(_ host: StageHost) throws -> FilesStage {
         let defaults = try #require(UserDefaults(suiteName: "sail.stage-\(UUID().uuidString)"))
         return FilesStage(
-            host: host, look: .light, mono: try LabelFont(directory: LookTests.fonts), titles: try TitleFont(directory: LookTests.fonts), defaults: defaults, home: NSHomeDirectory(),
-            dividing: "the conversation and the file"
+            host: host, look: .light, mono: try LabelFont(directory: LookTests.fonts), titles: try TitleFont(directory: LookTests.fonts), defaults: defaults, home: NSHomeDirectory()
         )
     }
 
@@ -89,14 +88,14 @@ struct FilesStageTests {
     @Test func itsViewsStandHiddenWhereItIsPutUntilItIsPutAway() throws {
         let host = StageHost(), stage = try Self.stage(host), room = NSView()
         stage.stand(in: room)
-        #expect(room.subviews == [stage.divider] && stage.divider.isHidden && stage.divider.accessibilityLabel() == "Divider between the conversation and the file", "\(room.subviews)")
+        #expect(room.subviews.isEmpty, "\(room.subviews)")
         let panel = stage.makePanel(Self.dock)
-        #expect(stage.panel === panel && room.subviews == [stage.divider, panel.shadowView, panel, panel.edge] && panel.isHidden && panel.edge.isHidden, "\(room.subviews)")
+        #expect(stage.panel === panel && room.subviews == [panel.shadowView, panel] && panel.isHidden, "\(room.subviews)")
         #expect(host.told.isEmpty && !stage.wantsConnection, "making the panel told the host \(host.told)")
         panel.onDismiss()
         #expect(host.told == [.dismissed])
         stage.putAway()
-        #expect(stage.panel == nil && room.subviews == [stage.divider], "\(room.subviews)")
+        #expect(stage.panel == nil && room.subviews.isEmpty, "\(room.subviews)")
     }
 
     /// A root the person opens is kept by the host, which a panel made again for that workspace
@@ -136,9 +135,9 @@ struct FilesStageTests {
         stage.showFile(FileName(FilesPanelTests.root + "/notes.txt"), entry)
         let pane = try #require(stage.pane)
         #expect(host.told == [.following, .slid, .redraw] && stage.slide == nil && stage.wantsConnection && panel.filePane === pane && stage.paneInFront, "opened, the host was told \(host.told)")
-        #expect(room.subviews == [stage.divider, panel.shadowView, panel, pane, panel.edge], "\(room.subviews)")
+        #expect(room.subviews == [panel.shadowView, panel, pane], "\(room.subviews)")
         host.told = []
         pane.onClose(false)
-        #expect(host.told == [.following, .redraw, .keys] && stage.pane == nil && pane.superview == nil && stage.divider.isHidden && panel.filePane == nil, "closed, the host was told \(host.told)")
+        #expect(host.told == [.following, .redraw, .keys] && stage.pane == nil && pane.superview == nil && panel.filePane == nil, "closed, the host was told \(host.told)")
     }
 }

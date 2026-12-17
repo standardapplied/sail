@@ -149,3 +149,40 @@ enum PastedImage {
         return file.path
     }
 }
+
+/// A drag as AppKit hands it to a view it is over, holding `draggingPasteboard`: the drive's drops and the tests', which AppKit's
+/// own drag session, run only by a person's pointer, cannot stand in for.
+@MainActor package final class Dragged: NSObject, @preconcurrency NSDraggingInfo {
+    package let draggingPasteboard: NSPasteboard
+
+    package init(_ pasteboard: NSPasteboard) {
+        draggingPasteboard = pasteboard
+    }
+
+    package var draggingSource: Any? { nil }
+    package var draggingDestinationWindow: NSWindow? { nil }
+    package var draggingSourceOperationMask: NSDragOperation { .copy }
+    package var draggingLocation: NSPoint { .zero }
+    package var draggedImageLocation: NSPoint { .zero }
+    package var draggedImage: NSImage? { nil }
+    package var draggingSequenceNumber: Int { 1 }
+    package var draggingFormation: NSDraggingFormation {
+        get { .default }
+        set {}
+    }
+    package var animatesToDestination: Bool {
+        get { false }
+        set {}
+    }
+    package var numberOfValidItemsForDrop: Int {
+        get { 1 }
+        set {}
+    }
+    package var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    package func slideDraggedImage(to _: NSPoint) {}
+    package func enumerateDraggingItems(
+        options _: NSDraggingItemEnumerationOptions, for _: NSView?, classes _: [AnyClass], searchOptions _: [NSPasteboard.ReadingOptionKey: Any],
+        using _: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+    ) {}
+    package func resetSpringLoading() {}
+}

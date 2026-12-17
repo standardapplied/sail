@@ -36,14 +36,21 @@ extension TerminalsView {
     func menu(for session: String) -> NSMenu {
         let close = SystemMenu.item(TerminalsWords.close, action: #selector(closeFromMenu(_:)), target: self)
         close.representedObject = session
-        return SystemMenu.menu(groups: [
-            [Command.copy.item(target: nil, keyed: false), Command.paste.item(target: nil, keyed: false), Command.selectAll.item(target: nil, keyed: false)],
-            [close],
-        ])
+        return TerminalPane.menu(closing: close)
     }
 
     @objc private func closeFromMenu(_ sender: NSMenuItem) {
         guard let session = sender.representedObject as? String else { return }
         close(session)
+    }
+}
+
+extension TerminalPane {
+    /// A terminal's context menu, every route's: the edit commands, then `close` where closing it means something there. Copy and
+    /// Paste stay, dimmed when they do not apply, the exception Apple's guidelines make ("Hide unavailable menu items, don't dim
+    /// them").
+    static func menu(closing close: NSMenuItem?) -> NSMenu {
+        let edit = [Command.copy.item(target: nil, keyed: false), Command.paste.item(target: nil, keyed: false), Command.selectAll.item(target: nil, keyed: false)]
+        return SystemMenu.menu(groups: [edit] + (close.map { [[$0]] } ?? []))
     }
 }

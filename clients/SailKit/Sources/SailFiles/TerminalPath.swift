@@ -66,7 +66,7 @@ public struct TerminalPath: Equatable, Sendable {
     public static func resolved(_ path: String, in folder: String, home: String, within bound: String) -> String? {
         let joined = path.hasPrefix("/") ? path : path.hasPrefix("~/") ? home + path.dropFirst() : folder + "/" + path
         let resolved = Paths.lexical(joined)
-        return resolved == bound || resolved.hasPrefix(bound + "/") ? resolved : nil
+        return bound == "/" || resolved == bound || resolved.hasPrefix(bound + "/") ? resolved : nil
     }
 
     /// Looking for a path, one place at a time, the first file the workspace finds being the one:
@@ -106,12 +106,17 @@ public struct TerminalPath: Equatable, Sendable {
             let absolute = path.hasPrefix("/") || path.hasPrefix("~/")
             let folder = absolute ? nil : cwd.flatMap { Self.plain($0) ? TerminalPath.resolved(".", in: $0, home: home, within: bound) : nil }
             var named: [String] = []
-            for (place, name) in [(folder, folder.map { Self.name(of: $0, workspace: workspace, root: top, home: home) }), (top, workspace)] {
+            // A tree of the whole disk (this Mac's) asks, after the folder the terminal reported, the folder its explorer is rooted at,
+            // named as itself: the disk's root is no workspace's.
+            let shown = tree.root.shown
+            let rooted = top == "/" ? [(Optional(shown), Optional(Self.name(of: shown, workspace: workspace, root: top, home: home)))] : [(Optional(top), Optional(workspace))]
+            for (place, name) in [(folder, folder.map { Self.name(of: $0, workspace: workspace, root: top, home: home) })] + rooted {
                 guard let place, let name, let resolved = TerminalPath.resolved(path, in: place, home: home, within: bound).map({ FileName($0) }), !queue.contains(resolved) else { continue }
                 queue.append(resolved)
                 named.append(name)
             }
-            unfound = "No file at \(path) in " + (named.count == 2 ? "\(named[0]) or in \(workspace)'s root" : named.first ?? workspace) + "."
+            let second = top == "/" ? named.last ?? "" : "\(workspace)'s root"
+            unfound = "No file at \(path) in " + (named.count == 2 ? "\(named[0]) or in \(second)" : named.first ?? workspace) + "."
         }
 
         /// Whether a reported folder holds no control or format character (a newline, a bidi
@@ -126,7 +131,7 @@ public struct TerminalPath: Equatable, Sendable {
         private static func name(of folder: String, workspace: String, root: String, home: String) -> String {
             if folder == root { return workspace }
             if folder.hasPrefix(root + "/") { return String(folder.dropFirst(root.count + 1)) }
-            return folder == home ? folder : "~" + folder.dropFirst(home.count)
+            return folder.hasPrefix(home + "/") ? "~" + folder.dropFirst(home.count) : folder
         }
 
         /// What it asks first, or says at once of a path leaving the home.

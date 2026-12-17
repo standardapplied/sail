@@ -34,8 +34,6 @@ final class FilesPanel: NSView {
     var onRoot: @MainActor (FileName) -> Void = { _ in }
     /// Why Up One Level is off changed (``upOff``): the bar's head says it again.
     var onUpOff: @MainActor () -> Void = {}
-    /// The strip over its inner edge that drags its width, in its superview beside it.
-    let edge = DividerLine(between: "the terminals and the files", lined: false)
     /// Starts the workspace, answering nil once started or what refused it.
     var onStart: @MainActor (_ project: String, _ name: String) async -> [String]? = { _, _ in nil }
     /// Whether its line offers Start where the connection finds the workspace stopped; off, it says what starts it instead.

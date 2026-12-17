@@ -179,4 +179,18 @@ import Testing
         #expect(inside.receive(.filesRefused(id: 1, kind: .known(.notFound), message: "")) == .ask(.filesStat(id: 2, path: "/Volumes/Ext/proj/a.ts")))
         #expect(inside.receive(.filesRefused(id: 2, kind: .known(.notFound), message: "")) == .said("No file at a.ts in src or in proj's root."))
     }
+
+    /// This Mac's tree is its whole disk: a relative path is looked for in the folder the terminal reported, wherever on the
+    /// disk, then in the folder its explorer is rooted at; never said outside anything, the disk's root never asked.
+    @Test func thisMacsDiskLooksInTheTerminalsFolderAlone() {
+        let disk = FileTree(folder: "/", root: "/private/tmp/explore", home: "/Users/ud")
+        var relative = TerminalPath.Lookup(path: "lines.txt", cwd: "/private/tmp/explore/inner", workspace: "This Mac", in: disk, firstID: 0)
+        #expect(relative.start() == .ask(.filesStat(id: 1, path: "/private/tmp/explore/inner/lines.txt")))
+        #expect(relative.receive(.filesRefused(id: 1, kind: .known(.notFound), message: "")) == .ask(.filesStat(id: 2, path: "/private/tmp/explore/lines.txt")))
+        #expect(relative.receive(.filesRefused(id: 2, kind: .known(.notFound), message: "")) == .said("No file at lines.txt in /private/tmp/explore/inner or in /private/tmp/explore."))
+        var homeward = TerminalPath.Lookup(path: "../a.ts", cwd: "/Users/ud/proj/src", workspace: "This Mac", in: disk, firstID: 0)
+        #expect(homeward.start() == .ask(.filesStat(id: 1, path: "/Users/ud/proj/a.ts")))
+        var bare = TerminalPath.Lookup(path: "a.ts", cwd: nil, workspace: "This Mac", in: disk, firstID: 0)
+        #expect(bare.start() == .ask(.filesStat(id: 1, path: "/private/tmp/explore/a.ts")))
+    }
 }

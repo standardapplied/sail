@@ -35,18 +35,34 @@ public final class TerminalPane: NSView {
     public let place: Place
     public let opened = ContinuousClock.now
     public private(set) var session: TerminalSession?
-    var onEvent: @MainActor (TerminalPane, SessionEvent) -> Void = { _, _ in }
+    /// What it answers to, every hook at once, set by whatever shows it (``wire(_:)``): none is left at nothing by a route that
+    /// forgot one.
+    private(set) var wiring = PaneWiring.none
+    /// What its session said, told its owner.
+    var onEvent: @MainActor (TerminalPane, SessionEvent) -> Void {
+        wiring.onEvent
+    }
     /// Asked to sign in again, its Sign In pressed where its sign-in lapsed.
-    var onSignIn: @MainActor () -> Void = {}
+    var onSignIn: @MainActor () -> Void {
+        wiring.onSignIn
+    }
     /// Asked to close the pane, its session already over: Close on an ended or gone runner terminal.
-    var onClose: @MainActor (TerminalPane) -> Void = { _ in }
-    /// Asked to open the ended session again, as Open Again says: by default a new session in the same place; a pane whose place may
-    /// have changed under it asks its owner.
-    var onOpenAgain: @MainActor (TerminalPane) -> Void = { $0.openAgain() }
+    var onClose: @MainActor (TerminalPane) -> Void {
+        wiring.onClose
+    }
+    /// Asked to open the ended session again, as Open Again says.
+    var onOpenAgain: @MainActor (TerminalPane) -> Void {
+        wiring.onOpenAgain
+    }
     /// Files dropped or pasted here are to be uploaded into its session: its owner's drops take them.
-    var onDrop: @MainActor (DropRequest) -> Void = { _ in }
-    /// A drop or a paste of files that is not sent, in words: its owner says it.
-    var onRefused: @MainActor (String) -> Void = { _ in }
+    var onDrop: @MainActor (DropRequest) -> Void {
+        wiring.onDrop
+    }
+    /// A drop or a paste of files that is not sent, in words: told where its wiring says, else said in its own card.
+    func onRefused(_ words: String) {
+        guard let told = wiring.onRefused else { return _ = tell(words) }
+        told(words)
+    }
     /// How many items its session's drops folder was sent, so the next ones are numbered on.
     var taken = 0
     let dropEdge = DropEdge()
@@ -89,6 +105,27 @@ public final class TerminalPane: NSView {
     var toldWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     private let latency = NSTextField(labelWithString: "")
     private var latencyTimer: Timer?
+
+    /// Its reconnects wait on `watch` from now on, a thread's computer's as the terminal showing it now is told it.
+    func rewatch(_ watch: ComputerWatch) {
+        (tickets as? ThreadTickets)?.watch(watch)
+    }
+
+    /// What shows it now answers for it from now on, every hook at once: its session's events, Sign In, Close and Open Again on an
+    /// ended session, files dropped or pasted, its context menu, and a ⌘-click on a path in it.
+    func wire(_ wiring: PaneWiring) {
+        self.wiring = wiring
+        terminal.contextMenu = wiring.menu
+        guard wiring.openPath != nil else {
+            terminal.linkIn = { _, _ in nil }
+            return
+        }
+        terminal.linkIn = { text, column in TerminalPath.find(in: text, at: column)?.range }
+        terminal.onLink = { [weak self] text, column in
+            guard let self, let found = TerminalPath.find(in: text, at: column) else { return }
+            self.wiring.openPath?(found, self)
+        }
+    }
 
     init(
         _ pane: Pane, start: Start, host: LocalHost, runner: (any TicketSource)?, person: String, fonts: TerminalFonts, points: Double,
@@ -546,5 +583,45 @@ public struct Pane: Equatable, Sendable {
     /// A terminal of this Mac's, of session `session`, opened in `folder`: a terminal of the Terminals place.
     public static func local(session: String, in folder: String) -> Pane {
         Pane(session: session, place: .thisMac(folder: folder))
+    }
+}
+
+/// Every hook a pane answers to, given all at once by what shows it (``TerminalPane/wire(_:)``), which has no default for any: a route
+/// that makes or borrows a pane says what each does there, so none is left at nothing. One for this Mac's terminals in Terminals,
+/// one for a thread's terminal, wherever it shows, one for a template's.
+struct PaneWiring {
+    /// What its session said: a title, a folder, an end, an attach.
+    let onEvent: @MainActor (TerminalPane, SessionEvent) -> Void
+    /// Sign In, pressed where its sign-in lapsed.
+    let onSignIn: @MainActor () -> Void
+    /// Close on an ended or gone session.
+    let onClose: @MainActor (TerminalPane) -> Void
+    /// Open Again on an ended session.
+    let onOpenAgain: @MainActor (TerminalPane) -> Void
+    /// Files dropped or pasted, to be uploaded into its session (a runner's; this Mac's terminals type paths and send none).
+    let onDrop: @MainActor (DropRequest) -> Void
+    /// A drop or a paste not sent, in words; nil: said in the pane's own card, as every route says it.
+    let onRefused: (@MainActor (String) -> Void)?
+    /// Its context menu.
+    let menu: @MainActor () -> NSMenu?
+    /// A ⌘-click on a path printed in it (``TerminalPath``): opened in the Files beside it, at its line; nil where it has no Files
+    /// beside it, and no path is offered.
+    let openPath: (@MainActor (TerminalPath, TerminalPane) -> Void)?
+
+    /// What a pane answers to before anything shows it: nothing.
+    static let none = PaneWiring(
+        onEvent: { _, _ in }, onSignIn: {}, onClose: { _ in }, onOpenAgain: { _ in }, onDrop: { _ in }, onRefused: nil, menu: { nil }, openPath: nil
+    )
+
+    /// What a pane parked with the app answers to (``CloudPanes/giveBack(_:by:)``): nothing shows it, so nothing; `lost` told
+    /// once it is attached no longer, after the event's turn.
+    static func parked(lost: @escaping @MainActor () -> Void) -> PaneWiring {
+        PaneWiring(
+            onEvent: { _, event in
+                guard case let .phase(phase) = event, phase != .attached else { return }
+                Task { @MainActor in lost() }
+            },
+            onSignIn: {}, onClose: { _ in }, onOpenAgain: { _ in }, onDrop: { _ in }, onRefused: nil, menu: { nil }, openPath: nil
+        )
     }
 }

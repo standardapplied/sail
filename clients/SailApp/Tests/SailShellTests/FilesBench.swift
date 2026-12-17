@@ -59,7 +59,7 @@ final class FilesBench: NSView, FilesStageHost {
         filesTickets = door.map { DoorTickets($0) }
         super.init(frame: NSRect(x: 0, y: 0, width: 600, height: 600))
         stage = FilesStage(
-            host: self, look: look, mono: mono, titles: titles, defaults: self.defaults, home: home, dividing: "the tree and the file",
+            host: self, look: look, mono: mono, titles: titles, defaults: self.defaults, home: home,
             behind: ThreadWords.showFiles
         )
         stage.stand(in: self)

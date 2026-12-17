@@ -7,8 +7,6 @@ import SailTerminalWire
 /// What the drive reads of the files panel shown: its views, its line and rows, and when
 /// it last heard a listing and a change and drew a row, on the main thread's media clock.
 package struct FilesShown {
-    /// The strip over its inner edge that drags its width.
-    package let edge: NSView
     package let list: SailList
     package let scroll: NSScrollView
     package let button: NSButton
@@ -52,7 +50,17 @@ package struct FilePaneShown {
     /// The file's first read has settled (``FilePane/settled``), and whether the file is text, which is typed in once it has.
     package let settled: Bool
     package let holdsText: Bool
+    let readLines: @MainActor () -> (at: Int?, caret: Int)
     let readTheirs: @MainActor () -> String?
+
+    /// The line a ⌘-clicked path went to, on its band (nil for none), and the 1-based line the caret is on, counted when asked.
+    @MainActor package var atLine: Int? {
+        readLines().at
+    }
+
+    @MainActor package var caretLine: Int {
+        readLines().caret
+    }
 
     /// The workspace's bytes the pane holds for Compare, as text, decoded when asked.
     @MainActor package var theirs: String? {
@@ -67,6 +75,8 @@ package protocol FilesShowing: AnyObject {
     var filesOnScreen: FilesShown? { get }
     /// The file pane open.
     var filePaneShown: FilePaneShown? { get }
+    /// Its toasts, as each says its drop or download.
+    var toastsSaid: [String] { get }
     /// Opens `path` from the tree into the file pane, as ⏎ on its row does.
     func openFile(at path: String) -> Bool
     /// ⌘S in the file pane.
@@ -99,7 +109,7 @@ extension FilesPanel {
     var shown: FilesShown? {
         guard !isHidden else { return nil }
         return FilesShown(
-            edge: edge, list: list, scroll: scroll, button: line.button, words: shownLine?.words, rows: tree.rows, root: tree.root.shown, new: Set(shownNew.map(\.key)),
+            list: list, scroll: scroll, button: line.button, words: shownLine?.words, rows: tree.rows, root: tree.root.shown, new: Set(shownNew.map(\.key)),
             listingHeard: listingHeard, changeHeard: changeHeard, openedAt: openedAt, admittedAt: admittedAt, lastDrawn: TreeRowCell.lastDrawn, newDrawn: TreeRowCell.newDrawn,
             draws: TreeRowCell.draws, namesBuilt: TreeRowCell.namesBuilt, drawCPU: TreeRowCell.drawCPU
         )

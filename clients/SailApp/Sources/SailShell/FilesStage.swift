@@ -84,7 +84,7 @@ package struct FilesSupply {
 }
 
 /// A workspace's files as one stage: its files panel (``FilesPanel``), once made for a place, the
-/// file pane (``FilePane``) open from it, the divider before the pane and the pane's slide, and the
+/// file pane (``FilePane``) open from it and the pane's slide, and the
 /// drops and downloads (``Drops``) taken into the workspace and out of it. It holds its views in the
 /// view it stands in (``stand(in:)``) and never frames them: its host places them, beside whatever
 /// it keeps there or over it, and is told when they are to be placed again (``FilesStageHost``).
@@ -97,9 +97,8 @@ final class FilesStage {
     private weak var host: (any FilesStageHost)?
     /// The panel, once made, for the place it was made for (``FilesPanel/place``).
     private(set) var panel: FilesPanel?
-    /// The file pane, while a file is open, and the divider before it.
+    /// The file pane, while a file is open.
     private(set) var pane: FilePane?
-    let divider: DividerLine
     /// Whether the pane is in front where it takes the place of what the host keeps beside it.
     var paneInFront = true
     /// The pane's slide in or out, while it moves.
@@ -110,7 +109,6 @@ final class FilesStage {
         didSet {
             panel?.look = look
             pane?.look = look
-            divider.look = look
         }
     }
 
@@ -133,16 +131,10 @@ final class FilesStage {
     /// What a covering pane's button says.
     private let behind: String
 
-    /// `dividing` names what its divider stands between, as VoiceOver says it ("the terminals and
-    /// the file"), and `behind` what a pane covering its host's own views says to bring them forward
-    /// (``FileHeader/showTerminal``).
-    init(
-        host: any FilesStageHost, look: Look, mono: LabelFont, titles: TitleFont, defaults: UserDefaults, home: String, dividing: String,
-        behind: String = FileHeader.showTerminal
-    ) {
+    /// `behind` is what a pane covering its host's own views says to bring them forward (``FileHeader/showTerminal``).
+    init(host: any FilesStageHost, look: Look, mono: LabelFont, titles: TitleFont, defaults: UserDefaults, home: String, behind: String = FileHeader.showTerminal) {
         self.host = host
         self.behind = behind
-        divider = DividerLine(between: dividing)
         self.look = look
         self.mono = mono
         self.titles = titles
@@ -150,12 +142,9 @@ final class FilesStage {
         self.home = home
     }
 
-    /// Its views stand in `room` from now on: the divider at once, hidden, the panel and the pane
-    /// as they are made, the pane under the panel's edge.
+    /// Its views stand in `room` from now on: the panel and the pane as they are made, the pane over the panel.
     func stand(in room: NSView) {
         self.room = room
-        divider.isHidden = true
-        room.addSubview(divider)
     }
 
     /// Where its drops and downloads go, as its host says; no one's runner while it has no host.
@@ -211,11 +200,9 @@ final class FilesStage {
         }
         panel.onOpenFile = { [weak self] path, entry in self?.openFile(path, entry) }
         panel.isHidden = true
-        panel.edge.isHidden = true
         panel.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         room?.addSubview(panel.shadowView)
         room?.addSubview(panel)
-        room?.addSubview(panel.edge)
         self.panel = panel
         return panel
     }
@@ -227,12 +214,10 @@ final class FilesStage {
             pane.forgetUndo()
             pane.removeFromSuperview()
             self.pane = nil
-            divider.isHidden = true
         }
         guard let panel else { return }
         panel.close()
         panel.shadowView.removeFromSuperview()
-        panel.edge.removeFromSuperview()
         panel.removeFromSuperview()
         self.panel = nil
     }
@@ -310,11 +295,9 @@ final class FilesStage {
                 pane?.removeFromSuperview()
                 guard let self else { return }
                 self.pane = nil
-                divider.isHidden = true
                 host?.filesFollowingChanged(in: self)
                 host?.filesRedraw(self)
             }
-            divider.isHidden = true
             host?.filesGaveUpKeys(in: self)
         }
         pane.onCompare = { [weak self, weak pane] theirs, again in
@@ -322,7 +305,7 @@ final class FilesStage {
             compare(pane, theirs: theirs, again: again)
         }
         panel.filePane = pane
-        room?.addSubview(pane, positioned: .below, relativeTo: panel.edge)
+        room?.addSubview(pane, positioned: .above, relativeTo: panel)
         self.pane = pane
         host?.filesFollowingChanged(in: self)
         pane.open()
@@ -426,7 +409,8 @@ extension FilesStage {
         guard let pane else { return nil }
         return FilePaneShown(
             view: pane, editor: pane.editor, text: pane.editor.string, clean: !pane.unsaved, editable: pane.editor.isEditable, note: pane.noteWords, sentence: pane.sentenceWords,
-            facts: pane.factsWords, image: pane.image, sliding: slide != nil, settled: pane.settled, holdsText: pane.holdsText, readTheirs: { [weak pane] in pane?.theirs?.text }
+            facts: pane.factsWords, image: pane.image, sliding: slide != nil, settled: pane.settled, holdsText: pane.holdsText,
+            readLines: { [weak pane] in (pane?.atLine, pane?.caretLine ?? 0) }, readTheirs: { [weak pane] in pane?.theirs?.text }
         )
     }
 
@@ -527,64 +511,6 @@ final class FileSlide {
         motion.fillMode = .both
         motion.isRemovedOnCompletion = false
         return motion
-    }
-}
-
-/// The 1 pt line between the terminals and the file pane, on a strip as wide as the pointer's hit
-/// area, which drags: its colour its layer's, so a change of look paints nothing. Over an edge that
-/// draws its own line (the files panel's) it is the strip alone, `lined` off; a double-click asks
-/// for the side's own width again.
-@MainActor
-final class DividerLine: NSView {
-    static let width = 6.0
-    var onDrag: @MainActor (Double) -> Void = { _ in }
-    var onReset: @MainActor () -> Void = {}
-    var look = Look.light {
-        didSet { line.layer?.backgroundColor = NSColor(look.separator).cgColor }
-    }
-
-    private let line = NSView()
-    private var last: Double?
-
-    init(between: String, lined: Bool = true) {
-        super.init(frame: .zero)
-        line.wantsLayer = true
-        line.layer?.backgroundColor = NSColor(look.separator).cgColor
-        line.isHidden = !lined
-        addSubview(line)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.splitter)
-        setAccessibilityLabel("Divider between \(between)")
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        nil
-    }
-
-    override func layout() {
-        super.layout()
-        LayoutPasses.ran(in: self)
-        line.frame = NSRect(x: (Double(bounds.width) - 1) / 2, y: 0, width: 1, height: Double(bounds.height))
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .resizeLeftRight)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        last = Double(event.locationInWindow.x)
-        if event.clickCount == 2 { onReset() }
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        let at = Double(event.locationInWindow.x)
-        if let last { onDrag(at - last) }
-        last = at
-    }
-
-    override func mouseUp(with _: NSEvent) {
-        last = nil
     }
 }
 
