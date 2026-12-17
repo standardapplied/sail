@@ -136,10 +136,14 @@ public final class AskStore {
   private static final String OPEN_ASK_TO_SQL =
       """
       SELECT json_extract(o.detail, '$.ask.to')
-      FROM thread_turns u
-      JOIN messages o
-        ON o.thread_id = u.thread_id AND o.seq > u.handed_to AND o.turn = u.turn
-      WHERE u.thread_id = ?1 AND u.ended_at IS NULL AND %s
+      FROM messages o
+      LEFT JOIN thread_turns u
+        ON u.thread_id = o.thread_id AND u.turn = o.turn AND u.ended_at IS NULL
+      WHERE o.thread_id = ?1
+        AND %s
+        AND ((u.turn IS NOT NULL AND o.seq > u.handed_to)
+             OR json_extract(o.detail, '$.ask.request_id') LIKE 'approval-%%'
+             OR json_extract(o.detail, '$.ask.request_id') LIKE 'ask-%%')
       ORDER BY o.seq ASC
       LIMIT 1"""
           .formatted(AskDetail.open("o"));
@@ -397,6 +401,34 @@ public final class AskStore {
         .orElse(0);
   }
 
+  /** Request-id prefix for durable company-action approval asks that outlive a suspended turn. */
+  public static final String COMPANY_APPROVAL_PREFIX = "approval-";
+
+  /** Request-id prefix for durable company-action human question asks that outlive a turn. */
+  public static final String COMPANY_ASK_PREFIX = "ask-";
+
+  /** Returns whether {@code requestId} belongs to a durable company-action ask or approval. */
+  public static boolean isCompanyAsk(String requestId) {
+    return requestId != null
+        && (requestId.startsWith(COMPANY_APPROVAL_PREFIX)
+            || requestId.startsWith(COMPANY_ASK_PREFIX));
+  }
+
+  /**
+   * Extracts the embedded canonical single-use approval key from a company approval {@code
+   * requestId} of the form {@code approval-<approvalKey>@<uuid>}, or {@code null} otherwise.
+   */
+  public static String approvalKeyOf(String requestId) {
+    if (requestId == null || !requestId.startsWith(COMPANY_APPROVAL_PREFIX)) {
+      return null;
+    }
+    var sep = requestId.indexOf('@', COMPANY_APPROVAL_PREFIX.length());
+    if (sep <= COMPANY_APPROVAL_PREFIX.length()) {
+      return null;
+    }
+    return requestId.substring(COMPANY_APPROVAL_PREFIX.length(), sep);
+  }
+
   int withdrawOpenInTurn(
       String threadId,
       long turn,
@@ -406,7 +438,11 @@ public final class AskStore {
       Instant at) {
     var openAsks =
         db.query(OPEN_ASKS_OF_TURN_SQL, ThreadMessages::mapMessage, threadId, handedTo, turn);
-    if (openAsks.isEmpty()) {
+    var toWithdraw =
+        openAsks.stream()
+            .filter(ask -> !isCompanyAsk(AskDetail.parseAsk(ask.detail()).requestId()))
+            .toList();
+    if (toWithdraw.isEmpty()) {
       return 0;
     }
     var state =
@@ -417,14 +453,18 @@ public final class AskStore {
             ? ChannelNeedsYou.snapshot(
                 db, audience.channelId(), Arrays.asList(state.openAskTo(), state.taskNeeds()))
             : Map.<String, Boolean>of();
-    for (var ask : openAsks) {
+    for (var ask : toWithdraw) {
       withdrawOne(ask, audience, words, at);
     }
-    db.execute(UPDATE_OPEN_ASK_TO_SQL, null, threadId);
+    if (toWithdraw.size() == openAsks.size()) {
+      db.execute(UPDATE_OPEN_ASK_TO_SQL, null, threadId);
+    } else {
+      syncOpenAskTo(threadId, state.openAskTo());
+    }
     if (!beforeNeedsYou.isEmpty()) {
       ChannelNeedsYou.announceFlips(db, streamLog, audience.channelId(), beforeNeedsYou, at);
     }
-    return openAsks.size();
+    return toWithdraw.size();
   }
 
   /**

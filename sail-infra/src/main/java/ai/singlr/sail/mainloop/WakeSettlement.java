@@ -6,17 +6,15 @@
 package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.common.Strings;
-import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
+import ai.singlr.sail.routine.RoutineTypes.RunStatus;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
 import ai.singlr.sail.store.WakeStore;
-import ai.singlr.sail.store.WakeStore.ChannelState;
 import ai.singlr.sail.store.WakeStore.FailureOutcome;
 import ai.singlr.sail.traces.ColdTraceStore;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
 
 /**
  * Lease-fenced terminal settlement for executed wakes: fences all side effects on lease ownership,
@@ -29,12 +27,10 @@ final class WakeSettlement {
   private static final double MICRO_USD_PER_USD = 1_000_000.0;
 
   private final WakeStores stores;
-  private final String leaseOwner;
   private final int autoPauseThreshold;
 
-  WakeSettlement(WakeStores stores, String leaseOwner, int autoPauseThreshold) {
+  WakeSettlement(WakeStores stores, int autoPauseThreshold) {
     this.stores = stores;
-    this.leaseOwner = leaseOwner;
     this.autoPauseThreshold = autoPauseThreshold;
   }
 
@@ -42,18 +38,28 @@ final class WakeSettlement {
       WakeStore.Wake wake,
       ThreadStore.Thread thread,
       Routine routine,
+      String runId,
+      String leaseOwner,
       TurnStore.Claimed turn,
       ColdTraceStore.TraceRecord trace,
       WakeExecutor.WakeOutcome outcome) {
     var now = stores.clock().instant();
     switch (outcome.result()) {
-      case DONE -> settleDone(wake, thread, routine, turn, trace, outcome, now);
+      case DONE -> settleDone(wake, thread, routine, leaseOwner, turn, trace, outcome, now);
       case SUSPENDED_ON_APPROVAL ->
-          settleSuspended(wake, thread, routine, turn, trace, outcome, now);
+          settleSuspended(wake, thread, routine, leaseOwner, turn, trace, outcome, now);
       case TRANSIENT_FAILURE ->
-          settleFailure(wake, thread, routine, turn, trace, outcome, now, true);
-      case HARD_FAILURE -> settleFailure(wake, thread, routine, turn, trace, outcome, now, false);
+          settleFailure(wake, thread, routine, runId, leaseOwner, turn, trace, outcome, now, true);
+      case HARD_FAILURE ->
+          settleFailure(wake, thread, routine, runId, leaseOwner, turn, trace, outcome, now, false);
     }
+  }
+
+  void failActiveRoutineRun(String runId, String errorMsg, Instant now) {
+    if (runId == null || stores.routines() == null) {
+      return;
+    }
+    stores.routines().completeActiveRun(runId, RunStatus.FAILED, 0L, null, errorMsg, now);
   }
 
   void recordRoutineHardFailure(Routine routine, ThreadStore.Thread thread, String reason) {
@@ -80,6 +86,7 @@ final class WakeSettlement {
       WakeStore.Wake wake,
       ThreadStore.Thread thread,
       Routine routine,
+      String leaseOwner,
       TurnStore.Claimed turn,
       ColdTraceStore.TraceRecord trace,
       WakeExecutor.WakeOutcome outcome,
@@ -109,7 +116,7 @@ final class WakeSettlement {
     if (routine != null && stores.routines() != null) {
       stores.routines().recordRunSuccess(routine.id());
     }
-    enqueueChildSettledIfNeeded(thread, now);
+    ChildSettlement.enqueueIfNeeded(stores.threads(), stores.wakes(), thread, "done", now);
     finishTraceBestEffort(trace, "done", outcome);
   }
 
@@ -117,6 +124,7 @@ final class WakeSettlement {
       WakeStore.Wake wake,
       ThreadStore.Thread thread,
       Routine routine,
+      String leaseOwner,
       TurnStore.Claimed turn,
       ColdTraceStore.TraceRecord trace,
       WakeExecutor.WakeOutcome outcome,
@@ -136,6 +144,8 @@ final class WakeSettlement {
       WakeStore.Wake wake,
       ThreadStore.Thread thread,
       Routine routine,
+      String runId,
+      String leaseOwner,
       TurnStore.Claimed turn,
       ColdTraceStore.TraceRecord trace,
       WakeExecutor.WakeOutcome outcome,
@@ -151,7 +161,9 @@ final class WakeSettlement {
     }
     stores.turns().releaseTurn(turn.threadId(), turn.turn(), turn.wakeId(), now);
     if (failResult.outcome() == FailureOutcome.DEAD_LETTER) {
+      failActiveRoutineRun(runId, errorMsg, now);
       recordRoutineHardFailure(routine, thread, errorMsg);
+      ChildSettlement.enqueueIfNeeded(stores.threads(), stores.wakes(), thread, "failed", now);
     }
     finishTraceBestEffort(trace, transientRetryable ? "transient_failure" : "failed", outcome);
   }
@@ -178,47 +190,7 @@ final class WakeSettlement {
               outcome.tokensOut(),
               outcome.costMicroUsd());
     } catch (RuntimeException ignored) {
-      // Cold trace persistence is best-effort and must never strand a wake or turn.
+      var unused = ignored;
     }
-  }
-
-  private void enqueueChildSettledIfNeeded(ThreadStore.Thread thread, Instant now) {
-    if (Strings.isBlank(thread.parentThreadId())) {
-      return;
-    }
-    var parentOpt = stores.threads().findShared(thread.parentThreadId());
-    if (parentOpt.isEmpty()) {
-      return;
-    }
-    var parent = parentOpt.get();
-    if (stores.wakes().channelState(parent.channelId()) != ChannelState.ACTIVE) {
-      return;
-    }
-    var parentAgent = resolveParentAgent(parent);
-    if (parentAgent == null) {
-      return;
-    }
-    var coalesceKey = "child_settled:" + parent.id() + ":" + thread.id();
-    var payload =
-        YamlUtil.dumpJson(
-            Map.of(
-                "child_thread_id", thread.id(), "parent_thread_id", parent.id(), "status", "done"));
-    stores
-        .wakes()
-        .enqueue(
-            parentAgent,
-            parent.id(),
-            WakeStore.TriggerKind.CHILD_SETTLED,
-            coalesceKey,
-            payload,
-            now,
-            WakeStore.DEFAULT_MAX_ATTEMPTS);
-  }
-
-  private static String resolveParentAgent(ThreadStore.Thread parent) {
-    if (!Strings.isBlank(parent.agent())) {
-      return parent.agent();
-    }
-    return parent.agents().isEmpty() ? null : parent.agents().getFirst();
   }
 }

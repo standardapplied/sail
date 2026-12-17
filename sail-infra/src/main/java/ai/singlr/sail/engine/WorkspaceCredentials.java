@@ -278,6 +278,7 @@ final class WorkspaceCredentials {
       throws IOException, InterruptedException, TimeoutException {
     try (var held = PersonAuthMount.hold(shell, SailPaths.locksDir(), instance)) {
       PersonAuthMount.detach(shell, instance);
+      CompanySocketMount.detach(shell, SailPaths.locksDir(), instance);
       run(
           shell,
           instance,

@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Positioned;
@@ -23,13 +22,12 @@ import java.util.function.Consumer;
  */
 final class TurnRunner {
 
-  private record SessionTarget(String session, ThreadStore.Computer computer) {}
-
   private final MessagingRouter.Stores stores;
   private final TurnStore turnStore;
   private final ChatOfThread seam;
   private final TurnComputers computers;
   private final ThreadTurnTap tap;
+  private final TurnSessions sessions;
   private final TurnSettling settling;
   private final BooleanSupplier closing;
   private final ConcurrentHashMap<String, Object> threadLocks = new ConcurrentHashMap<>();
@@ -47,6 +45,7 @@ final class TurnRunner {
     this.seam = Objects.requireNonNull(seam, "seam");
     this.computers = Objects.requireNonNull(computers, "computers");
     this.tap = Objects.requireNonNull(tap, "tap");
+    this.sessions = new TurnSessions(stores, seam, computers, tap);
     this.closing = Objects.requireNonNull(closing, "closing");
     this.settling = new TurnSettling(stores, turnStore, seam, tap, this::threadLock, wake);
   }
@@ -146,7 +145,7 @@ final class TurnRunner {
     if (tap.policy().isChannelPaused(waiting.channelId())) {
       return;
     }
-    var target = ensureSession(waiting);
+    var target = sessions.resolve(waiting, true).target();
     if (target == null || closing.getAsBoolean()) {
       return;
     }
@@ -162,90 +161,39 @@ final class TurnRunner {
     var computer = target.computer();
     computers.beforeTurn(
         threadId, computer.project(), computer.workspace(), waiting.ownerId(), claimed.turnId());
+    tap.policy()
+        .onTurnStarting(
+            threadId, target.session(), computer.project() + "-" + computer.workspace());
     try {
       seam.say(target.session(), ThreadWorkspaces.batch(claimed.handed()), clientId);
     } catch (ApiException | IllegalArgumentException refused) {
       if (!seam.sent(target.session(), clientId) && turnStore.unclaim(threadId, claimed.turn())) {
         stores.messages().note(threadId, waiting.agent(), refused.getMessage());
-        tap.policy().onTurnFailed(threadId, refused.getMessage());
+        tap.policy().onTurnFailed(threadId, target.session(), refused.getMessage());
       }
     }
   }
 
-  /**
-   * The conversation to hand {@code waiting}'s turn to: the thread's open one while it is the
-   * agent's and in the thread's computer; otherwise it is ended and one is opened in the computer
-   * the thread has now. Null when the thread has no computer running yet, which is asked for, or
-   * none can be had, the reason noted to the thread. An open conversation in the computer the
-   * thread still has, though not running now (stopped, starting, a shared one Incus does not list
-   * this once), is kept for when it runs, so the agent resumes it with all it was told; one in
-   * another place, or of a computer gone, is ended.
-   */
-  private SessionTarget ensureSession(TurnStore.Waiting waiting) {
-    for (var open : seam.openSessions(waiting.threadId())) {
-      if (!open.harness().equals(waiting.agent())
-          && !stores.agents().participating(waiting.threadId(), open.harness())) {
-        seam.end(open.id());
-      }
-    }
-    var existing = seam.openSession(waiting.threadId(), waiting.agent()).orElse(null);
-    ThreadStore.Computer computer;
-    try {
-      computer = computers.of(waiting);
-    } catch (ApiException | IllegalArgumentException refused) {
-      stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
-      tap.policy().onTurnFailed(waiting.threadId(), refused.getMessage());
-      return null;
-    }
-    if (computer == null) {
-      if (existing != null && !waitsIn(existing, waiting)) {
-        seam.end(existing.id());
-      }
-      return null;
-    }
-    var sameBox =
-        existing != null
-            && existing.harness().equals(waiting.agent())
-            && existing.project().equals(computer.project())
-            && existing.workspace().equals(computer.workspace());
-    var mcpChanged = tap.prepareTurn(waiting, computer, !sameBox);
-    if (mcpChanged == null) {
-      return null;
-    }
-    if (sameBox && !mcpChanged) {
-      return new SessionTarget(existing.id(), computer);
-    }
-    if (existing != null) {
-      seam.end(existing.id());
-    }
-    try {
-      var session =
-          seam.open(
-              waiting.threadId(),
-              waiting.ownerId(),
-              computer.project(),
-              computer.workspace(),
-              waiting.agent(),
-              ThreadWorkspaces.hasStoredLogin(stores.fdes(), waiting.ownerId(), waiting.agent()));
-      tap.track(session);
-      return new SessionTarget(session, computer);
-    } catch (ApiException | IllegalArgumentException refused) {
-      stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
-      tap.policy().onTurnFailed(waiting.threadId(), refused.getMessage());
-      return null;
-    }
+  MessagingRouter.Stores stores() {
+    return stores;
   }
 
-  /**
-   * Whether {@code existing} is the agent's, in the computer {@code waiting}'s thread still has.
-   */
-  private static boolean waitsIn(ChatStore.Chat existing, TurnStore.Waiting waiting) {
-    var held = waiting.computer();
-    return held != null
-        && held.present()
-        && existing.harness().equals(waiting.agent())
-        && existing.project().equals(held.project())
-        && existing.workspace().equals(held.workspace());
+  TurnComputers computers() {
+    return computers;
+  }
+
+  ChatOfThread seam() {
+    return seam;
+  }
+
+  TurnSessions sessions() {
+    return sessions;
+  }
+
+  void underLocks(String threadId, Runnable work) {
+    synchronized (threadLock(threadId)) {
+      computers.exclusive(threadId, work);
+    }
   }
 
   private Object threadLock(String threadId) {

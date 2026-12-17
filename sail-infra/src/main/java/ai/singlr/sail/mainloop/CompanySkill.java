@@ -18,7 +18,7 @@ public final class CompanySkill {
   public static final String SKILL_MD =
       """
       # Sail Company CLI
-      Scoped to your owner's Sail permissions over `$SAIL_COMPANY_SOCKET` (default `/run/sail/company.sock`; zero tokens):
+      Scoped to your owner's Sail permissions over `$SAIL_COMPANY_SOCKET` (zero tokens):
       - `%s` — list visible channels
       - `%s [--channel <id>]` — list threads in a channel
       - `%s` — read a thread and its messages

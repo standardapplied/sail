@@ -1,0 +1,140 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.mainloop;
+
+import ai.singlr.sail.engine.CompanySocketMount;
+import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.store.ChatStore;
+import ai.singlr.sail.store.DatabaseCatalog;
+import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.TurnStore;
+import ai.singlr.sail.store.WakeStore;
+import ai.singlr.sail.traces.ColdTraceStore;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.InstantSource;
+import java.util.Objects;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/**
+ * Production main-loop wiring bundle: sweeps stale company sockets on boot, opens {@link
+ * ColdTraceStore}, {@link CompanySocketHub}, and {@link MainLoopLifecycle}, and constructs the live
+ * multi-worker {@link WakeWorker}. Lives in {@code ai.singlr.sail.mainloop} so command classes
+ * never directly instantiate stores.
+ */
+public final class MainLoopOnTheBox implements AutoCloseable {
+
+  /** Input dependencies required to open the live main-loop subsystem. */
+  public record Inputs(
+      Sqlite db,
+      StreamLog streamLog,
+      RoutineStore routines,
+      WakeStore wakes,
+      InstantSource clock,
+      ShellExec shell,
+      Path locksDir,
+      Path companySocketsDir,
+      Path tracesDir,
+      BiConsumer<String, String> wakeSpawnedChild,
+      Predicate<String> isRemoteThread) {}
+
+  private final Inputs inputs;
+  private final CompanyStores companyStores;
+  private final CompanySocketHub sockets;
+  private final MainLoopLifecycle lifecycle;
+  private final ColdTraceStore traces;
+
+  private MainLoopOnTheBox(
+      Inputs inputs,
+      CompanyStores companyStores,
+      CompanySocketHub sockets,
+      MainLoopLifecycle lifecycle,
+      ColdTraceStore traces) {
+    this.inputs = inputs;
+    this.companyStores = companyStores;
+    this.sockets = sockets;
+    this.lifecycle = lifecycle;
+    this.traces = traces;
+  }
+
+  public static MainLoopOnTheBox open(Inputs inputs) {
+    Objects.requireNonNull(inputs, "inputs");
+    sweepQuietly(inputs.companySocketsDir());
+    var traces = new ColdTraceStore(inputs.tracesDir(), inputs.clock());
+    var companyStores = CompanyStores.open(inputs.db(), inputs.streamLog(), inputs.clock());
+    var sockets =
+        new CompanySocketHub(
+            companyStores,
+            new ThreadAgents(inputs.db(), inputs.streamLog()),
+            inputs.routines(),
+            inputs.shell(),
+            inputs.locksDir(),
+            inputs.companySocketsDir(),
+            inputs.wakeSpawnedChild(),
+            inputs.isRemoteThread());
+    var lifecycle =
+        new MainLoopLifecycle(companyStores.threads(), inputs.wakes(), sockets, inputs.clock());
+    return new MainLoopOnTheBox(inputs, companyStores, sockets, lifecycle, traces);
+  }
+
+  public MainLoopLifecycle lifecycle() {
+    return lifecycle;
+  }
+
+  public Function<String, String> companySocketResolver() {
+    return sockets::containerSocketPath;
+  }
+
+  public WakeWorker createWakeWorker(
+      SessionPreparer sessionPreparer,
+      LiveWakeExecutor.ProactiveDispatcher dispatcher,
+      BooleanSupplier isClosing,
+      String leaseOwner) {
+    var wakeStores =
+        new WakeStores(
+            inputs.wakes(),
+            inputs.routines(),
+            companyStores.threads(),
+            new TurnStore(inputs.db(), inputs.streamLog()),
+            new ChatStore(inputs.db()),
+            new DatabaseCatalog(inputs.db()),
+            traces,
+            companyStores.inbox(),
+            inputs.clock());
+    var precheck = new ContainerPrecheckRunner(inputs.isRemoteThread());
+    var executor = new LiveWakeExecutor(dispatcher, lifecycle, isClosing);
+    return new WakeWorker(
+        wakeStores,
+        precheck,
+        executor,
+        sessionPreparer,
+        leaseOwner,
+        WakeWorker.DEFAULT_WORKER_COUNT);
+  }
+
+  @Override
+  public void close() {
+    try {
+      lifecycle.close();
+    } finally {
+      traces.close();
+    }
+  }
+
+  private static void sweepQuietly(Path companySocketsDir) {
+    try {
+      CompanySocketMount.sweepStaleSockets(companySocketsDir);
+    } catch (IOException ignored) {
+      var unused = ignored;
+    }
+  }
+}

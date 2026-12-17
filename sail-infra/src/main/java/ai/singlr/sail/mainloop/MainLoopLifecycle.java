@@ -1,0 +1,275 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.mainloop;
+
+import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.TurnStore;
+import ai.singlr.sail.store.WakeStore;
+import ai.singlr.sail.store.WakeStore.ChannelState;
+import java.time.InstantSource;
+import java.util.LinkedHashMap;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Live {@link TurnLifecycle} coordinating scoped {@link CompanySocketHub} sockets across
+ * interactive and proactive thread turns, automatic {@code child_settled} parent wakes for
+ * interactive child turns (while lease-fenced {@link WakeSettlement} remains the single owner for
+ * proactive child turns), durable company-ask resumption, and one-shot completion futures backing
+ * {@link LiveWakeExecutor}.
+ */
+public final class MainLoopLifecycle implements TurnLifecycle, AutoCloseable {
+
+  private static final double MICRO_USD_PER_USD = 1_000_000.0;
+
+  /** Outcome observed on a proactive turn's live lifecycle callbacks. */
+  public enum OutcomeKind {
+    DONE,
+    SUSPENDED_ON_APPROVAL,
+    CUT,
+    FAILED,
+    SHUTTING_DOWN
+  }
+
+  /** Structured turn completion delivered to an awaiting {@link LiveWakeExecutor}. */
+  public record ObservedTurn(
+      OutcomeKind kind,
+      long tokensIn,
+      long tokensOut,
+      long costMicroUsd,
+      long lastChatItemSeq,
+      String error) {
+
+    public static ObservedTurn done(
+        long tokensIn, long tokensOut, long costMicroUsd, long lastChatItemSeq) {
+      return new ObservedTurn(
+          OutcomeKind.DONE, tokensIn, tokensOut, costMicroUsd, lastChatItemSeq, null);
+    }
+
+    public static ObservedTurn suspendedOnApproval() {
+      return new ObservedTurn(OutcomeKind.SUSPENDED_ON_APPROVAL, 0L, 0L, 0L, 0L, null);
+    }
+
+    public static ObservedTurn cut(String error) {
+      return new ObservedTurn(OutcomeKind.CUT, 0L, 0L, 0L, 0L, error);
+    }
+
+    public static ObservedTurn failed(String error) {
+      return new ObservedTurn(OutcomeKind.FAILED, 0L, 0L, 0L, 0L, error);
+    }
+
+    public static ObservedTurn shuttingDown() {
+      return new ObservedTurn(
+          OutcomeKind.SHUTTING_DOWN, 0L, 0L, 0L, 0L, "Server shutting down during wake.");
+    }
+  }
+
+  private final ThreadStore threads;
+  private final WakeStore wakes;
+  private final CompanySocketHub sockets;
+  private final InstantSource clock;
+  private final ConcurrentHashMap<String, CompletableFuture<ObservedTurn>> awaiting =
+      new ConcurrentHashMap<>();
+
+  public MainLoopLifecycle(
+      ThreadStore threads, WakeStore wakes, CompanySocketHub sockets, InstantSource clock) {
+    this.threads = Objects.requireNonNull(threads, "threads");
+    this.wakes = wakes;
+    this.sockets = sockets;
+    this.clock = Objects.requireNonNull(clock, "clock");
+  }
+
+  /** Registers a one-shot completion future for {@code threadId} prior to dispatching a turn. */
+  public CompletableFuture<ObservedTurn> registerAwaiting(String threadId) {
+    var future = new CompletableFuture<ObservedTurn>();
+    var prior = awaiting.put(threadId, future);
+    if (prior != null) {
+      prior.complete(ObservedTurn.failed("Superseded by a newer proactive turn."));
+    }
+    return future;
+  }
+
+  /** Removes {@code future} if it is still the registered waiter for {@code threadId}. */
+  public void clearAwaiting(String threadId, CompletableFuture<ObservedTurn> future) {
+    awaiting.remove(threadId, future);
+  }
+
+  /** Grants a single-use approved action key for {@code threadId}'s next turn. */
+  public void grantApprovalKey(String threadId, String approvalKey) {
+    if (sockets != null) {
+      sockets.grantApprovalKey(threadId, approvalKey);
+    }
+  }
+
+  /**
+   * Session-fenced socket cleanup without triggering turn-failure or child-settlement side effects.
+   */
+  public void closeSocket(String threadId, String session) {
+    if (sockets != null) {
+      sockets.closeForThread(threadId, session);
+    }
+  }
+
+  @Override
+  public boolean hasPendingApproval(String threadId) {
+    return sockets != null
+        && sockets.activeActions(threadId).map(SailCompanyActions::pendingApproval).isPresent();
+  }
+
+  @Override
+  public boolean isAwaitingProactive(String threadId) {
+    return threadId != null && awaiting.containsKey(threadId);
+  }
+
+  @Override
+  public void onTurnStarting(String threadId, String session, String container) {
+    if (sockets != null) {
+      sockets.openForTurn(threadId, session, container);
+    }
+  }
+
+  @Override
+  public void onAskOpened(String threadId) {
+    var waiter = awaiting.remove(threadId);
+    if (waiter != null) {
+      waiter.complete(ObservedTurn.suspendedOnApproval());
+    }
+  }
+
+  @Override
+  public void onAskAnswered(String threadId) {
+    onAskAnswered(threadId, null);
+  }
+
+  @Override
+  public void onAskAnswered(String threadId, String approvedKey) {
+    if (!Strings.isBlank(approvedKey)) {
+      grantApprovalKey(threadId, approvedKey);
+    }
+    if (wakes == null || Strings.isBlank(threadId)) {
+      return;
+    }
+    var threadOpt = threads.findShared(threadId);
+    if (threadOpt.isEmpty()) {
+      return;
+    }
+    var thread = threadOpt.get();
+    if (thread.turnOpen() || wakes.channelState(thread.channelId()) != ChannelState.ACTIVE) {
+      return;
+    }
+    var agent =
+        !Strings.isBlank(thread.agent())
+            ? thread.agent()
+            : (thread.agents().isEmpty() ? null : thread.agents().getFirst());
+    if (agent == null) {
+      return;
+    }
+    var payloadMap = new LinkedHashMap<String, Object>();
+    payloadMap.put(
+        "prompt",
+        "The owner answered your pending Sail Inbox request in this thread. Read the latest thread"
+            + " messages and continue accordingly.");
+    if (!Strings.isBlank(approvedKey)) {
+      payloadMap.put("approved_key", approvedKey);
+    }
+    wakes.enqueue(
+        agent,
+        thread.id(),
+        WakeStore.TriggerKind.EVENT,
+        "ask_answered:" + thread.id(),
+        YamlUtil.dumpJson(payloadMap),
+        clock.instant(),
+        WakeStore.DEFAULT_MAX_ATTEMPTS);
+  }
+
+  @Override
+  public void onTurnClosed(
+      String threadId, String session, long lastItemSeq, TurnStore.Usage usage) {
+    var pendingApproval = hasPendingApproval(threadId);
+    if (sockets != null) {
+      sockets.closeForThread(threadId, session);
+    }
+    var waiter = awaiting.remove(threadId);
+    if (pendingApproval) {
+      if (waiter != null) {
+        waiter.complete(ObservedTurn.suspendedOnApproval());
+      }
+      return;
+    }
+    if (waiter == null) {
+      threads
+          .findShared(threadId)
+          .ifPresent(
+              child ->
+                  ChildSettlement.enqueueIfNeeded(threads, wakes, child, "done", clock.instant()));
+      return;
+    }
+    var tokensIn = usage != null && usage.tokensIn() != null ? usage.tokensIn() : 0L;
+    var tokensOut = usage != null && usage.tokensOut() != null ? usage.tokensOut() : 0L;
+    var costMicro =
+        usage != null && usage.costUsd() != null
+            ? Math.round(usage.costUsd() * MICRO_USD_PER_USD)
+            : 0L;
+    waiter.complete(ObservedTurn.done(tokensIn, tokensOut, costMicro, lastItemSeq));
+  }
+
+  @Override
+  public void onTurnCut(String threadId, String session, String reason) {
+    if (sockets != null) {
+      sockets.closeForThread(threadId, session);
+    }
+    var waiter = awaiting.remove(threadId);
+    if (waiter != null) {
+      waiter.complete(
+          ObservedTurn.cut(Strings.isBlank(reason) ? "Turn was cut or interrupted." : reason));
+      return;
+    }
+    threads
+        .findShared(threadId)
+        .ifPresent(
+            child ->
+                ChildSettlement.enqueueIfNeeded(threads, wakes, child, "failed", clock.instant()));
+  }
+
+  @Override
+  public void onTurnFailed(String threadId, String reason) {
+    onTurnFailed(threadId, null, reason);
+  }
+
+  @Override
+  public void onTurnFailed(String threadId, String session, String reason) {
+    if (sockets != null) {
+      sockets.closeForThread(threadId, session);
+    }
+    var waiter = awaiting.remove(threadId);
+    if (waiter != null) {
+      waiter.complete(ObservedTurn.failed(reason));
+      return;
+    }
+    threads
+        .findShared(threadId)
+        .ifPresent(
+            child ->
+                ChildSettlement.enqueueIfNeeded(threads, wakes, child, "failed", clock.instant()));
+  }
+
+  @Override
+  public void close() {
+    for (var threadId : Set.copyOf(awaiting.keySet())) {
+      var waiter = awaiting.remove(threadId);
+      if (waiter != null) {
+        waiter.complete(ObservedTurn.shuttingDown());
+      }
+    }
+    if (sockets != null) {
+      sockets.close();
+    }
+  }
+}

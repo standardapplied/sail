@@ -63,22 +63,6 @@ final class ThreadTurnTap implements ChatLog.Tap {
     return asks.policy();
   }
 
-  /**
-   * Prepares capabilities for {@code waiting} in {@code computer}, noting and failing the routine
-   * run when materialization refuses. Returns {@code null} on failure, otherwise whether MCP config
-   * changed.
-   */
-  Boolean prepareTurn(TurnStore.Waiting waiting, ThreadStore.Computer computer, boolean force) {
-    try {
-      var container = computer.project() + "-" + computer.workspace();
-      return asks.policy().prepareTurn(waiting.channelId(), container, waiting.agent(), force);
-    } catch (ApiException | IllegalArgumentException refused) {
-      stores.messages().note(waiting.threadId(), waiting.agent(), refused.getMessage());
-      asks.policy().onTurnFailed(waiting.threadId(), refused.getMessage());
-      return null;
-    }
-  }
-
   /** Records {@code session} as belonging to a thread so future log events are observed. */
   void track(String session) {
     turnStore.asks().sessionAgent(session).ifPresent(agent -> sessionAgents.put(session, agent));
@@ -189,7 +173,11 @@ final class ThreadTurnTap implements ChatLog.Tap {
             clock.get(),
             done -> {
               drop(session);
-              asks.policy().onTurnClosed(done.threadId(), usage);
+              if (ended == null) {
+                asks.policy().onTurnCut(done.threadId(), session, "Turn was cut or interrupted.");
+              } else {
+                asks.policy().onTurnClosed(done.threadId(), session, item, usage);
+              }
               wake.accept(done.threadId());
             });
     if (closed.isEmpty()) {

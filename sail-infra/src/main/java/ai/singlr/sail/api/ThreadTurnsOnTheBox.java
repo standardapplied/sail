@@ -10,12 +10,16 @@ import ai.singlr.sail.engine.CapabilityMaterializer;
 import ai.singlr.sail.engine.IncusDocumentBackend;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.SnapshotManager;
+import ai.singlr.sail.mainloop.CompanySkill;
+import ai.singlr.sail.mainloop.TurnLifecycle;
 import ai.singlr.sail.runner.CompositeComputerMaker;
 import ai.singlr.sail.runner.RunnerRegistry;
 import ai.singlr.sail.store.CheckpointStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TurnStore;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * The production {@link ThreadTurns}, wired to this box's chats, database, Incus, unified runner
@@ -83,6 +87,34 @@ public final class ThreadTurnsOnTheBox {
       RunnerRegistry runnerRegistry,
       SailApiServer.Automation automation,
       ShellExec shell) {
+    return open(
+        stores,
+        chats,
+        db,
+        instances,
+        machines,
+        runnerRegistry,
+        automation,
+        shell,
+        TurnLifecycle.NOOP,
+        null);
+  }
+
+  /**
+   * Builds and wires a production {@link ThreadTurns} with live main-loop {@code lifecycle} hooks
+   * and an optional {@code companySocket} resolver for {@code SAIL_COMPANY_SOCKET} injection.
+   */
+  public static ThreadTurns open(
+      MessagingRouter.Stores stores,
+      ChatHost chats,
+      Sqlite db,
+      BoxInstances instances,
+      ThreadMachines machines,
+      RunnerRegistry runnerRegistry,
+      SailApiServer.Automation automation,
+      ShellExec shell,
+      TurnLifecycle lifecycle,
+      Function<String, String> companySocket) {
     Objects.requireNonNull(stores, "stores");
     Objects.requireNonNull(chats, "chats");
     Objects.requireNonNull(db, "db");
@@ -90,6 +122,7 @@ public final class ThreadTurnsOnTheBox {
     Objects.requireNonNull(machines, "machines");
     Objects.requireNonNull(runnerRegistry, "runnerRegistry");
     Objects.requireNonNull(automation, "automation");
+    Objects.requireNonNull(lifecycle, "lifecycle");
     var withHook =
         shell != null
             ? machines.withPreTurn(
@@ -108,10 +141,16 @@ public final class ThreadTurnsOnTheBox {
             withHook.preTurn());
     var materializer =
         shell != null
-            ? new CapabilityMaterializer(automation.skills(), automation.integrations())
+            ? new CapabilityMaterializer(
+                automation.skills(),
+                automation.integrations(),
+                Map.of("sail-company", CompanySkill.SKILL_MD))
             : null;
     if (materializer != null) {
       chats.getLaunch().useMcpConfig(materializer::mcpConfigPath);
+    }
+    if (companySocket != null) {
+      chats.getLaunch().useCompanySocket(companySocket);
     }
     var policy =
         new ChannelTurnPolicy(
@@ -121,7 +160,8 @@ public final class ThreadTurnsOnTheBox {
             stores.messages(),
             stores.clock(),
             materializer,
-            shell);
+            shell,
+            lifecycle);
     var turns =
         new ThreadTurns(
             stores,

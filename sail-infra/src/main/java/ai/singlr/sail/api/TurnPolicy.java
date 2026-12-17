@@ -53,6 +53,10 @@ interface TurnPolicy {
 
   void onAskAnswered(String threadId);
 
+  default void onAskAnswered(String threadId, String approvedKey) {
+    onAskAnswered(threadId);
+  }
+
   void onAskWithdrawn(String threadId);
 
   void onTurnClosed(String threadId, TurnStore.Usage usage);
@@ -65,5 +69,24 @@ interface TurnPolicy {
 
   default boolean prepareTurn(String channelId, String container, String harness, boolean force) {
     return false;
+  }
+
+  default void onTurnStarting(String threadId, String session, String container) {}
+
+  default boolean hasPendingApproval(String threadId) {
+    return false;
+  }
+
+  default void onTurnClosed(
+      String threadId, String session, long lastItemSeq, TurnStore.Usage usage) {
+    onTurnClosed(threadId, usage);
+  }
+
+  default void onTurnCut(String threadId, String session, String reason) {
+    onTurnFailed(threadId, session, reason);
+  }
+
+  default void onTurnFailed(String threadId, String session, String reason) {
+    onTurnFailed(threadId, reason);
   }
 }

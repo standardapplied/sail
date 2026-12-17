@@ -7,6 +7,7 @@ package ai.singlr.sail.routine;
 
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.routine.RoutineTypes.ClaimedRun;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
@@ -16,7 +17,9 @@ import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.WakeStore;
 import java.time.InstantSource;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 
@@ -37,6 +40,7 @@ public final class RoutineRunner {
   private final ThreadMessages messages;
   private final ThreadAgents agents;
   private final TurnTrigger turns;
+  private final WakeStore wakes;
   private final InstantSource clock;
 
   public RoutineRunner(
@@ -46,11 +50,23 @@ public final class RoutineRunner {
       ThreadAgents agents,
       TurnTrigger turns,
       InstantSource clock) {
+    this(routines, threads, messages, agents, turns, null, clock);
+  }
+
+  public RoutineRunner(
+      RoutineStore routines,
+      ThreadStore threads,
+      ThreadMessages messages,
+      ThreadAgents agents,
+      TurnTrigger turns,
+      WakeStore wakes,
+      InstantSource clock) {
     this.routines = Objects.requireNonNull(routines, "routines");
     this.threads = Objects.requireNonNull(threads, "threads");
     this.messages = Objects.requireNonNull(messages, "messages");
     this.agents = Objects.requireNonNull(agents, "agents");
     this.turns = Objects.requireNonNull(turns, "turns");
+    this.wakes = wakes;
     this.clock = Objects.requireNonNull(clock, "clock");
   }
 
@@ -85,6 +101,13 @@ public final class RoutineRunner {
     }
     var promptText = buildPrompt(routine, triggerPayload);
     try {
+      if (wakes != null) {
+        var threadId = ensureThreadForWake(routine);
+        routines.attachThread(
+            run.id(), routine.id(), threadId, routine.threadMode() == ThreadMode.REUSE_THREAD);
+        enqueueWake(routine, run.id(), run.triggerSource(), threadId, promptText);
+        return threadId;
+      }
       var threadId = dispatchToThread(routine, promptText);
       routines.attachThread(
           run.id(), routine.id(), threadId, routine.threadMode() == ThreadMode.REUSE_THREAD);
@@ -102,6 +125,62 @@ public final class RoutineRunner {
           clock.instant());
       return null;
     }
+  }
+
+  private String ensureThreadForWake(Routine routine) {
+    if (routine.threadMode() == ThreadMode.REUSE_THREAD && routine.threadId() != null) {
+      try {
+        var existing = threads.thread(routine.ownerId(), routine.threadId()).value();
+        if (!existing.agents().contains(routine.agent())) {
+          agents.addAgent(routine.ownerId(), existing.id(), routine.agent());
+        }
+        return existing.id();
+      } catch (MessagingNotFoundException | MessagingRefusedException gone) {
+        return createProactiveThread(routine);
+      }
+    }
+    return createProactiveThread(routine);
+  }
+
+  private String createProactiveThread(Routine routine) {
+    return threads
+        .createProactiveThread(
+            routine.ownerId(),
+            routine.channelId(),
+            routine.name(),
+            ThreadStore.Visibility.CHANNEL,
+            routine.agent())
+        .id();
+  }
+
+  private void enqueueWake(
+      Routine routine, String runId, String triggerKind, String threadId, String promptText) {
+    var wakeKind = mapTriggerKind(triggerKind);
+    var payload = new LinkedHashMap<String, Object>();
+    payload.put("routine_id", routine.id());
+    payload.put("run_id", runId);
+    payload.put("prompt", promptText);
+    payload.put("silent_on_noop", routine.silentOnNoop());
+    payload.put("trigger_kind", wakeKind.wire());
+    var coalesceKey = "routine:" + routine.id() + ":" + threadId;
+    wakes.enqueue(
+        routine.agent(),
+        threadId,
+        wakeKind,
+        coalesceKey,
+        YamlUtil.dumpJson(payload),
+        clock.instant(),
+        WakeStore.DEFAULT_MAX_ATTEMPTS);
+  }
+
+  private static WakeStore.TriggerKind mapTriggerKind(String triggerKind) {
+    if ("schedule".equalsIgnoreCase(triggerKind)) {
+      return WakeStore.TriggerKind.SCHEDULE;
+    }
+    if ("webhook".equalsIgnoreCase(triggerKind)) {
+      return WakeStore.TriggerKind.WEBHOOK;
+    }
+    return WakeStore.TriggerKind.MANUAL;
   }
 
   private String dispatchToThread(Routine routine, String promptText) {

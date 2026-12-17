@@ -57,6 +57,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Help.Ansi;
@@ -188,10 +189,20 @@ public final class ServerStartCommand implements Runnable {
     var automation = SailApiServer.Automation.open(messaging);
     var environmentBox = operations.environmentBox();
     var wakeThread = new AtomicReference<Consumer<String>>(id -> {});
+    var wakeSpawnedChild = new AtomicReference<BiConsumer<String, String>>((id, owner) -> {});
     var defaultWarmer =
         DefaultTemplateWarmer.onTheBox(
             db, messaging, projectStore, environmentBox, id -> wakeThread.get().accept(id));
     var machines = operations.threadMachines(defaultWarmer::isWarming);
+    var mainLoop =
+        ServerMainLoop.open(
+            messaging,
+            automation,
+            shell,
+            SailPaths.locksDir(),
+            SailPaths.companySocketsHostDir(),
+            SailPaths.tracesDir(),
+            (childId, ownerId) -> wakeSpawnedChild.get().accept(childId, ownerId));
     var threadTurns =
         ThreadTurnsOnTheBox.open(
             messaging,
@@ -201,9 +212,14 @@ public final class ServerStartCommand implements Runnable {
             machines,
             serverRunners.registry(),
             automation,
-            shell);
+            shell,
+            mainLoop.lifecycle(),
+            mainLoop.companySocketResolver());
     wakeThread.set(threadTurns::wake);
-    shutdown.register(threadTurns);
+    wakeSpawnedChild.set((childId, ownerId) -> threadTurns.posted(childId, ownerId, false));
+    var wakeWorker =
+        mainLoop.createWakeWorker(threadTurns, "sail-server-" + ProcessHandle.current().pid());
+    shutdown.register(mainLoop).register(wakeWorker).register(threadTurns);
     var environments = Environments.onTheBox(messaging, environmentBox, threadTurns::wake);
     var portalsAndDocs = PortalsAndDocs.onTheBox(messaging, threadTurns, shell, roles);
     RoutineSeeder.seedForDefaultChannel(db, messaging.clock().instant());
@@ -216,6 +232,7 @@ public final class ServerStartCommand implements Runnable {
                 messaging.messages(),
                 messaging.agents(),
                 threadTurns::posted,
+                automation.wakes(),
                 messaging.clock()),
             messaging.clock(),
             4);
@@ -256,6 +273,7 @@ public final class ServerStartCommand implements Runnable {
       operations.chats().deliverWaiting();
       threadTurns.start(CHAT_SWEEP);
       routineScheduler.start();
+      wakeWorker.start();
       sweeper.start();
       var refreshed =
           ContainerSetupSweep.sweep(

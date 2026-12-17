@@ -149,6 +149,14 @@ public final class ThreadTurns implements MessagingRouter.Turns, AutoCloseable {
     executor.execute(() -> runner.start(threadId));
   }
 
+  TurnRunner runner() {
+    return runner;
+  }
+
+  boolean isClosing() {
+    return closing;
+  }
+
   @Override
   public void settle() {
     executor.execute(this::settleNow);

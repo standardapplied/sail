@@ -14,7 +14,7 @@ import java.util.Objects;
 
 /**
  * Seam for spawning a child thread under an existing parent thread. Production callers delegate
- * directly to {@link ThreadStore#createChild}.
+ * directly to {@link ThreadStore#createChildWithAgent}.
  */
 @FunctionalInterface
 public interface ThreadSpawner {
@@ -74,15 +74,7 @@ public interface ThreadSpawner {
     Objects.requireNonNull(threads, "threads");
     return (channelId, parentThreadId, title, prompt, agent, runtime, creatorId) -> {
       var created = threads.createChild(channelId, parentThreadId, title, creatorId);
-      if (messages != null && !Strings.isBlank(prompt)) {
-        messages.postMessage(
-            creatorId,
-            created.id(),
-            "spawn-prompt-" + Ids.newId(),
-            prompt,
-            ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
-            List.of());
-      }
+      postInitialPrompt(messages, creatorId, created.id(), prompt);
       return new SpawnedThread(
           created.id(),
           created.channelId(),
@@ -93,5 +85,43 @@ public interface ThreadSpawner {
           runtime,
           created.spawnDepth());
     };
+  }
+
+  /**
+   * Production adapter delegating to {@link ThreadStore#createChildWithAgent} so agent validation
+   * and attachment commit atomically with the child thread in one transaction (never leaving an
+   * orphan empty child thread on an invalid or unoffered agent), then posting the initial prompt
+   * message as {@code creatorId}.
+   */
+  static ThreadSpawner overThreadStoreAtomic(ThreadStore threads, ThreadMessages messages) {
+    Objects.requireNonNull(threads, "threads");
+    return (channelId, parentThreadId, title, prompt, agent, runtime, creatorId) -> {
+      var requestedAgent = Strings.isBlank(agent) ? null : agent.trim();
+      var created =
+          threads.createChildWithAgent(channelId, parentThreadId, title, creatorId, requestedAgent);
+      postInitialPrompt(messages, creatorId, created.id(), prompt);
+      return new SpawnedThread(
+          created.id(),
+          created.channelId(),
+          created.parentThreadId(),
+          created.title(),
+          prompt,
+          created.agent(),
+          runtime,
+          created.spawnDepth());
+    };
+  }
+
+  private static void postInitialPrompt(
+      ThreadMessages messages, String creatorId, String threadId, String prompt) {
+    if (messages != null && !Strings.isBlank(prompt)) {
+      messages.postMessage(
+          creatorId,
+          threadId,
+          "spawn-prompt-" + Ids.newId(),
+          prompt,
+          ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
+          List.of());
+    }
   }
 }

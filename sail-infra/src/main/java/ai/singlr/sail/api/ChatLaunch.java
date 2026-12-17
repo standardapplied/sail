@@ -22,6 +22,7 @@ import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.harness.SessionForm;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.RoleRule;
+import ai.singlr.sail.mainloop.CompanySocketClient;
 import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.pty.PtyMessage;
@@ -77,6 +78,7 @@ final class ChatLaunch {
   private final RoleRule roles;
   private final Function<String, Harness> harnesses;
   private volatile Function<String, String> mcpConfig = ignored -> null;
+  private volatile Function<String, String> companySocket = ignored -> null;
 
   /**
    * Admits through {@code doors}, as the FDEs {@code fdes} holds, chats of the projects {@code
@@ -106,6 +108,14 @@ final class ChatLaunch {
    */
   void useMcpConfig(Function<String, String> resolver) {
     this.mcpConfig = Objects.requireNonNull(resolver, "resolver");
+  }
+
+  /**
+   * Installs a resolver returning the container-side scoped company socket path for a thread chat
+   * session id, or null when no company socket is mounted.
+   */
+  void useCompanySocket(Function<String, String> resolver) {
+    this.companySocket = Objects.requireNonNull(resolver, "resolver");
   }
 
   /**
@@ -268,11 +278,16 @@ final class ChatLaunch {
               login.isPresent(),
               chat.thread() != null ? mcpConfig.apply(instance) : null);
       var wire = form.wire(launch);
+      var companySock = chat.thread() != null ? companySocket.apply(chat.id()) : null;
+      var extraEnv =
+          Strings.isBlank(companySock)
+              ? Map.<String, String>of()
+              : Map.of(CompanySocketClient.SOCKET_ENV, companySock);
       return new Started(
           processes.start(
               instance,
               WORKSPACE,
-              Map.of(),
+              extraEnv,
               form.argv(launch),
               unit.pidPath(),
               unit.logPath(),

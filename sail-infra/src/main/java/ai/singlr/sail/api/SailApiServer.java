@@ -13,6 +13,7 @@ import ai.singlr.sail.common.Rebinding;
 import ai.singlr.sail.config.ListenConfig;
 import ai.singlr.sail.routine.RoutineRunner;
 import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.store.WakeStore;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -47,10 +48,19 @@ public final class SailApiServer implements AutoCloseable {
       RoutineStore routines,
       SkillRegistryStore skills,
       IntegrationStore integrations,
-      RateLimiter webhookLimiter) {
+      RateLimiter webhookLimiter,
+      WakeStore wakes) {
 
     private static final int WEBHOOK_RPM = 30;
     private static final int WEBHOOK_BURST = 10;
+
+    public Automation(
+        RoutineStore routines,
+        SkillRegistryStore skills,
+        IntegrationStore integrations,
+        RateLimiter webhookLimiter) {
+      this(routines, skills, integrations, webhookLimiter, null);
+    }
 
     public Automation {
       Objects.requireNonNull(routines, "routines");
@@ -68,7 +78,8 @@ public final class SailApiServer implements AutoCloseable {
               IntegrationSecrets.defaultKey(),
               TransportValidator.strict(),
               stores.clock()),
-          RateLimiter.perMinute(WEBHOOK_RPM, WEBHOOK_BURST));
+          RateLimiter.perMinute(WEBHOOK_RPM, WEBHOOK_BURST),
+          new WakeStore(stores.db(), stores.clock()));
     }
   }
 
@@ -225,6 +236,7 @@ public final class SailApiServer implements AutoCloseable {
               mounted.stores().messages(),
               mounted.stores().agents(),
               mounted.turns()::posted,
+              auto.wakes(),
               mounted.stores().clock());
       var routines =
           new RoutinesRouter(

@@ -355,6 +355,29 @@ public final class SailPaths {
   }
 
   /**
+   * Host directory holding per-container subdirectories for scoped {@code SailCompanySocket}
+   * listeners ({@code <dataDir>/co}). Owned {@code 0700} by the host user so no other host user can
+   * traverse into container sockets, and intentionally short to stay well under the 104-byte POSIX
+   * {@code sun_path} limit.
+   */
+  public static Path companySocketsHostDir() {
+    return companySocketsHostDir(dataDir());
+  }
+
+  /** {@link #companySocketsHostDir()} of the server whose data directory is {@code dataDir}. */
+  public static Path companySocketsHostDir(Path dataDir) {
+    return dataDir.resolve("co");
+  }
+
+  /**
+   * Container-side mount point for the container's scoped company socket directory. Off {@code
+   * /run} so the guest's tmpfs can neither shadow nor race the Incus bind-mount on reboot.
+   */
+  public static Path companySocketContainerDir() {
+    return SYSTEM_DATA_DIR.resolve("co");
+  }
+
+  /**
    * Whether {@code $SAIL_DATA_DIR} names a directory other than the provisioned system data
    * directory — a rehearsal against a copy of the database, which must converge that copy and leave
    * the box's host state alone.

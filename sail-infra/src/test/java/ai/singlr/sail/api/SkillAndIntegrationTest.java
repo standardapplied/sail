@@ -27,6 +27,7 @@ import ai.singlr.sail.engine.ProjectSkillInstaller;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.Harnesses;
+import ai.singlr.sail.mainloop.CompanySkill;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
@@ -719,6 +720,18 @@ class SkillAndIntegrationTest {
     assertTrue(
         stampedQueries.stream().allMatch(ProjectSkillInstaller.COMPANY_STAMP::equals),
         "company skill pruning only inspects .sail-company-skill and never touches .sail-skill");
+
+    var withBuiltIn =
+        new CapabilityMaterializer(
+            skillStore, integrationStore, Map.of("sail-company", CompanySkill.SKILL_MD));
+    var builtInOutcome =
+        withBuiltIn.materializeContainer(fakeShell, "built-in-box", claude, channelB, false);
+    assertTrue(builtInOutcome.changed());
+    assertTrue(installedCompanySkills.contains("sail-company"));
+    assertFalse(
+        withBuiltIn
+            .materializeContainer(fakeShell, "built-in-box", claude, channelB, false)
+            .changed());
   }
 
   private HttpResponse<String> send(

@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
@@ -31,6 +32,7 @@ import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.WakeStore;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
@@ -556,5 +558,63 @@ class RoutineStoreTest {
     assertEquals(0, resumed.consecutiveFailures());
     assertNull(resumed.pausedReason());
     assertNotNull(resumed.nextRunAt());
+  }
+
+  @Test
+  void routineRunnerInWakeModeEnqueuesDurableWakeWithoutSyntheticHumanMessages() {
+    var wakes = new WakeStore(db, clock);
+    var runner =
+        new RoutineRunner(
+            routines, threads, messages, agents, (tid, author, nowFlag) -> {}, wakes, clock);
+    var created =
+        routines
+            .create(
+                adaId,
+                new CreateSpec(
+                    "wake-briefing",
+                    "Wake Briefing",
+                    null,
+                    true,
+                    TriggerKind.SCHEDULE,
+                    "0 8 * * *",
+                    "UTC",
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Morning check",
+                    ThreadMode.REUSE_THREAD,
+                    100L,
+                    ApprovalPolicy.ASK_OUTBOUND,
+                    "git status --porcelain",
+                    true),
+                true)
+            .value()
+            .routine();
+
+    var firstClaim =
+        routines.claimTriggered(created.id(), "schedule", false, now.get()).orElseThrow();
+    var firstThreadId = runner.execute(firstClaim, null);
+    assertNotNull(firstThreadId);
+    var thread = threads.findShared(firstThreadId).orElseThrow();
+    assertEquals(
+        0L, thread.last().seq(), "proactive thread must not synthesize fake human messages");
+    assertEquals(List.of("claude-code"), thread.agents());
+
+    var firstWakes = wakes.listByThread(firstThreadId);
+    assertEquals(1, firstWakes.size());
+    assertEquals(WakeStore.TriggerKind.SCHEDULE, firstWakes.getFirst().triggerKind());
+    var parsedPayload = YamlUtil.parseMap(firstWakes.getFirst().payloadJson());
+    assertEquals(created.id(), parsedPayload.get("routine_id"));
+    assertEquals(firstClaim.run().id(), parsedPayload.get("run_id"));
+
+    routines.completeRun(
+        firstClaim.run().id(), RunStatus.COMPLETED, 0L, "done", null, now.get().plusSeconds(5));
+    var manualClaim =
+        routines
+            .claimTriggered(created.id(), "manual", false, now.get().plusSeconds(10))
+            .orElseThrow();
+    var reusedThreadId = runner.execute(manualClaim, "{\"event\":\"push\"}");
+    assertEquals(firstThreadId, reusedThreadId);
+    assertEquals(0L, threads.findShared(firstThreadId).orElseThrow().last().seq());
   }
 }

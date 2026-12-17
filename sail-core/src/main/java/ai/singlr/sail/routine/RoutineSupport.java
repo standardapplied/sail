@@ -222,13 +222,22 @@ final class RoutineSupport {
                 AND NOT EXISTS (
                     SELECT 1 FROM thread_turns tt
                     WHERE tt.thread_id = routine_runs.thread_id AND tt.ended_at IS NULL)
-                AND (status = 'waiting_approval'
-                     OR NOT EXISTS (
-                         SELECT 1 FROM messages m
-                         JOIN thread_agents ta ON ta.thread_id = m.thread_id
-                         WHERE m.thread_id = routine_runs.thread_id
-                           AND m.kind = 'text'
-                           AND m.seq > ta.handed)))
+                AND NOT EXISTS (
+                    SELECT 1 FROM agent_wakes w
+                    WHERE w.thread_id = routine_runs.thread_id
+                      AND w.status IN ('pending', 'running'))
+                AND ((status = 'waiting_approval'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM threads t
+                          WHERE t.id = routine_runs.thread_id
+                            AND t.open_ask_to IS NOT NULL))
+                     OR (status != 'waiting_approval'
+                         AND NOT EXISTS (
+                             SELECT 1 FROM messages m
+                             JOIN thread_agents ta ON ta.thread_id = m.thread_id
+                             WHERE m.thread_id = routine_runs.thread_id
+                               AND m.kind = 'text'
+                               AND m.seq > ta.handed))))
           )""",
         now,
         ttlCutoff,

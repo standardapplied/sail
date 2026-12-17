@@ -9,6 +9,7 @@ import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
+import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingMentionException;
@@ -40,7 +41,7 @@ final class CompanyApprovals {
       String summary,
       Map<String, Object> canonicalArgs) {
     var sessionId = requireChatSessionId(scope);
-    var requestId = "approval-" + Ids.newId();
+    var requestId = AskStore.COMPANY_APPROVAL_PREFIX + approvalKey + "@" + Ids.newId();
     var detail = new ChatItem.Detail.Other(action, YamlUtil.dumpJson(canonicalArgs), false);
     var permission =
         new ChatItem.Permission(

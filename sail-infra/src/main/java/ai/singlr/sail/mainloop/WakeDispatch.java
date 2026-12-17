@@ -9,6 +9,7 @@ import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
+import ai.singlr.sail.routine.RoutineTypes.RunStatus;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
@@ -17,6 +18,7 @@ import ai.singlr.sail.store.WakeStore.ChannelState;
 import ai.singlr.sail.store.WakeStore.FailureOutcome;
 import ai.singlr.sail.traces.ColdTraceStore;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -26,21 +28,21 @@ final class WakeDispatch {
 
   private final WakeStores stores;
   private final WakeExecutor executor;
+  private final SessionPreparer sessionPreparer;
   private final WakeSettlement settlement;
-  private final String leaseOwner;
   private final Duration turnBusyBackoff;
 
   WakeDispatch(
       WakeStores stores,
       WakeExecutor executor,
-      String leaseOwner,
+      SessionPreparer sessionPreparer,
       Duration turnBusyBackoff,
       int autoPauseThreshold) {
     this.stores = stores;
     this.executor = executor;
-    this.leaseOwner = leaseOwner;
+    this.sessionPreparer = sessionPreparer;
     this.turnBusyBackoff = turnBusyBackoff;
-    this.settlement = new WakeSettlement(stores, leaseOwner, autoPauseThreshold);
+    this.settlement = new WakeSettlement(stores, autoPauseThreshold);
   }
 
   static Map<String, Object> parsePayload(String payloadJson) {
@@ -60,10 +62,13 @@ final class WakeDispatch {
     return raw instanceof String text && !Strings.isBlank(text) ? text.trim() : fallback;
   }
 
-  void executeClaimed(WakeStore.Wake wake, Routine routine, Map<String, Object> payload) {
+  void executeClaimed(
+      WakeStore.Wake wake, Routine routine, Map<String, Object> payload, String workerLeaseOwner) {
+    var runId = stringField(payload, "run_id", null);
     var threadOpt = stores.threads().findShared(wake.threadId());
     if (threadOpt.isEmpty()) {
-      failPermanent(wake, routine, null, "Thread not found: " + wake.threadId());
+      failPermanent(
+          wake, routine, null, runId, workerLeaseOwner, "Thread not found: " + wake.threadId());
       return;
     }
     var thread = threadOpt.get();
@@ -71,31 +76,75 @@ final class WakeDispatch {
     if (channelState != ChannelState.ACTIVE) {
       var reason =
           channelState == ChannelState.PAUSED ? "Channel agents are paused" : "Channel archived";
-      stores.wakes().markSkippedPrecheck(wake.id(), leaseOwner, reason);
+      if (stores.wakes().markSkippedPrecheck(wake.id(), workerLeaseOwner, reason)
+          && runId != null
+          && stores.routines() != null) {
+        stores
+            .routines()
+            .completeActiveRun(
+                runId,
+                RunStatus.CANCELLED,
+                0L,
+                "Skipped: " + reason,
+                null,
+                stores.clock().instant());
+      }
       return;
     }
     if (thread.turnOpen()) {
       stores
           .wakes()
-          .reschedule(wake.id(), leaseOwner, turnBusyBackoff, "Thread has an active open turn");
+          .reschedule(
+              wake.id(), workerLeaseOwner, turnBusyBackoff, "Thread has an active open turn");
       return;
     }
     var permanentMiss = permanentClaimBlock(thread, wake.agentId());
     if (permanentMiss != null) {
-      failPermanent(wake, routine, thread, permanentMiss);
+      failPermanent(wake, routine, thread, runId, workerLeaseOwner, permanentMiss);
       return;
     }
 
-    var sessionId = ensureChatSession(thread, wake.agentId());
+    var effectivePayload = payload;
+    String sessionId;
+    if (sessionPreparer != null) {
+      var prepared = sessionPreparer.prepare(thread, wake.agentId());
+      if (prepared.status() == SessionPreparer.Status.STARTING) {
+        var detail =
+            Strings.isBlank(prepared.detail())
+                ? "Waiting for thread computer to start"
+                : prepared.detail();
+        stores.wakes().reschedule(wake.id(), workerLeaseOwner, turnBusyBackoff, detail);
+        return;
+      }
+      if (prepared.status() == SessionPreparer.Status.UNAVAILABLE) {
+        var detail =
+            Strings.isBlank(prepared.detail())
+                ? "Thread session unavailable for proactive wake"
+                : prepared.detail();
+        failPermanent(wake, routine, thread, runId, workerLeaseOwner, detail);
+        return;
+      }
+      sessionId = prepared.sessionId();
+      thread = stores.threads().findShared(thread.id()).orElse(thread);
+      if (!Strings.isBlank(prepared.container())) {
+        var enriched = new LinkedHashMap<>(payload);
+        enriched.put("container", prepared.container());
+        effectivePayload = Map.copyOf(enriched);
+      }
+    } else {
+      sessionId = ensureChatSession(thread, wake.agentId());
+    }
+
     var claimToken = wake.id() + "#" + wake.attempt();
     var claimedOpt =
         stores.turns().claimProactive(thread.id(), wake.agentId(), sessionId, claimToken);
     if (claimedOpt.isEmpty()) {
-      handleClaimMiss(wake, routine, thread);
+      handleClaimMiss(wake, routine, thread, runId, workerLeaseOwner);
       return;
     }
 
-    runClaimedTurn(wake, thread, routine, claimedOpt.get(), payload);
+    runClaimedTurn(
+        wake, thread, routine, claimedOpt.get(), effectivePayload, runId, workerLeaseOwner);
   }
 
   private void runClaimedTurn(
@@ -103,7 +152,9 @@ final class WakeDispatch {
       ThreadStore.Thread thread,
       Routine routine,
       TurnStore.Claimed claimedTurn,
-      Map<String, Object> payload) {
+      Map<String, Object> payload,
+      String runId,
+      String workerLeaseOwner) {
     ColdTraceStore.TraceRecord trace = null;
     try {
       trace = openColdTrace(wake, thread, claimedTurn, payload);
@@ -114,24 +165,38 @@ final class WakeDispatch {
           raw != null
               ? raw
               : WakeExecutor.WakeOutcome.hardFailure("WakeExecutor returned null outcome");
-      settlement.settle(wake, thread, routine, claimedTurn, trace, outcome);
+      settlement.settle(
+          wake, thread, routine, runId, workerLeaseOwner, claimedTurn, trace, outcome);
     } catch (Throwable failure) {
       var msg =
           Strings.isBlank(failure.getMessage())
               ? failure.getClass().getSimpleName()
               : failure.getMessage();
       settlement.settle(
-          wake, thread, routine, claimedTurn, trace, WakeExecutor.WakeOutcome.hardFailure(msg));
+          wake,
+          thread,
+          routine,
+          runId,
+          workerLeaseOwner,
+          claimedTurn,
+          trace,
+          WakeExecutor.WakeOutcome.hardFailure(msg));
       if (failure instanceof Error err) {
         throw err;
       }
     }
   }
 
-  private void handleClaimMiss(WakeStore.Wake wake, Routine routine, ThreadStore.Thread original) {
+  private void handleClaimMiss(
+      WakeStore.Wake wake,
+      Routine routine,
+      ThreadStore.Thread original,
+      String runId,
+      String workerLeaseOwner) {
     var refreshed = stores.threads().findShared(original.id());
     if (refreshed.isEmpty()) {
-      failPermanent(wake, routine, original, "Thread not found: " + original.id());
+      failPermanent(
+          wake, routine, original, runId, workerLeaseOwner, "Thread not found: " + original.id());
       return;
     }
     var current = refreshed.get();
@@ -139,15 +204,29 @@ final class WakeDispatch {
     if (channelState != ChannelState.ACTIVE) {
       var reason =
           channelState == ChannelState.PAUSED ? "Channel agents are paused" : "Channel archived";
-      stores.wakes().markSkippedPrecheck(wake.id(), leaseOwner, reason);
+      if (stores.wakes().markSkippedPrecheck(wake.id(), workerLeaseOwner, reason)
+          && runId != null
+          && stores.routines() != null) {
+        stores
+            .routines()
+            .completeActiveRun(
+                runId,
+                RunStatus.CANCELLED,
+                0L,
+                "Skipped: " + reason,
+                null,
+                stores.clock().instant());
+      }
       return;
     }
     var permanentMiss = permanentClaimBlock(current, wake.agentId());
     if (permanentMiss != null) {
-      failPermanent(wake, routine, current, permanentMiss);
+      failPermanent(wake, routine, current, runId, workerLeaseOwner, permanentMiss);
       return;
     }
-    stores.wakes().reschedule(wake.id(), leaseOwner, turnBusyBackoff, "Concurrent turn collision");
+    stores
+        .wakes()
+        .reschedule(wake.id(), workerLeaseOwner, turnBusyBackoff, "Concurrent turn collision");
   }
 
   private String permanentClaimBlock(ThreadStore.Thread thread, String agentId) {
@@ -161,10 +240,18 @@ final class WakeDispatch {
   }
 
   private void failPermanent(
-      WakeStore.Wake wake, Routine routine, ThreadStore.Thread thread, String reason) {
-    var fail = stores.wakes().markFailed(wake.id(), leaseOwner, reason, false);
-    if (fail.outcome() == FailureOutcome.DEAD_LETTER && thread != null) {
-      settlement.recordRoutineHardFailure(routine, thread, reason);
+      WakeStore.Wake wake,
+      Routine routine,
+      ThreadStore.Thread thread,
+      String runId,
+      String workerLeaseOwner,
+      String reason) {
+    var fail = stores.wakes().markFailed(wake.id(), workerLeaseOwner, reason, false);
+    if (fail.outcome() == FailureOutcome.DEAD_LETTER) {
+      settlement.failActiveRoutineRun(runId, reason, stores.clock().instant());
+      if (thread != null) {
+        settlement.recordRoutineHardFailure(routine, thread, reason);
+      }
     }
   }
 

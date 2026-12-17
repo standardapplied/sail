@@ -52,6 +52,10 @@ final class CompanyWire {
       Files.createDirectories(parent);
       Files.setPosixFilePermissions(parent, OWNER_DIR);
     }
+    cleanStaleSocket(socketPath);
+  }
+
+  static void cleanStaleSocket(Path socketPath) throws IOException {
     BasicFileAttributes attrs;
     try {
       attrs =

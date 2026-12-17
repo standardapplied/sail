@@ -137,6 +137,22 @@ final class ThreadAsks {
     if (ask.withdrawn() != null) {
       throw new MessagingConflictException(ask.withdrawn());
     }
+    if (AskStore.isCompanyAsk(ask.requestId())) {
+      var answered =
+          asks.answered(
+              answering.personId(),
+              answering.threadId(),
+              answering.askSeq(),
+              answering.clientId(),
+              answering.reply(),
+              stores.clock().instant());
+      var approvedKey =
+          answering.reply().decision() == ChatWire.Decision.ALLOW
+              ? AskStore.approvalKeyOf(ask.requestId())
+              : null;
+      policy.onAskAnswered(answering.threadId(), approvedKey);
+      return answered;
+    }
     try {
       ScopedValue.where(ANSWERING, answering)
           .run(() -> seam.answer(ask.session(), ask.requestId(), answering.reply()));

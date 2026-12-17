@@ -44,13 +44,24 @@ public final class CapabilityMaterializer {
 
   private final SkillRegistryStore skills;
   private final IntegrationStore integrations;
+  private final Map<String, String> builtInSkills;
   private final Map<String, String> lastFingerprints;
   private final Map<String, String> lastMcpFingerprints;
   private final Set<String> containersWithMcp = ConcurrentHashMap.newKeySet();
 
   public CapabilityMaterializer(SkillRegistryStore skills, IntegrationStore integrations) {
+    this(skills, integrations, Map.of());
+  }
+
+  /**
+   * Creates a materializer that also installs {@code builtInSkills} (slug to raw {@code SKILL.md}
+   * content) under the company stamp unless overridden by a channel skill of the same slug.
+   */
+  public CapabilityMaterializer(
+      SkillRegistryStore skills, IntegrationStore integrations, Map<String, String> builtInSkills) {
     this.skills = Objects.requireNonNull(skills, "skills");
     this.integrations = Objects.requireNonNull(integrations, "integrations");
+    this.builtInSkills = Map.copyOf(Objects.requireNonNull(builtInSkills, "builtInSkills"));
     this.lastFingerprints = boundedLru();
     this.lastMcpFingerprints = boundedLru();
   }
@@ -110,15 +121,19 @@ public final class CapabilityMaterializer {
       return new Outcome(false, false);
     }
     var byName = new LinkedHashMap<String, byte[]>();
-    var stageSkills = new ArrayList<StageSkill>(effectiveSkills.size());
+    var stageSkills = new ArrayList<StageSkill>(effectiveSkills.size() + builtInSkills.size());
     for (var skill : effectiveSkills) {
       var rendered = renderSkillMd(skill);
-      var bytes = rendered.getBytes(StandardCharsets.UTF_8);
-      byName.put(skill.slug(), bytes);
-      var file =
-          new StageSkill.File(
-              StageSkill.MANIFEST, Secrets.hash(rendered), bytes.length, SKILL_FILE_MODE);
-      stageSkills.add(StageSkill.of(skill.slug(), rendered, List.of(file)));
+      addSkill(byName, stageSkills, skill.slug(), rendered);
+    }
+    for (var builtIn : new TreeMap<>(builtInSkills).entrySet()) {
+      if (!byName.containsKey(builtIn.getKey())) {
+        addSkill(
+            byName,
+            stageSkills,
+            builtIn.getKey(),
+            renderBuiltInSkillMd(builtIn.getKey(), builtIn.getValue()));
+      }
     }
     ProjectSkillInstaller.installAll(
         shell,
@@ -176,6 +191,19 @@ public final class CapabilityMaterializer {
         skill.slug(), skill.name(), skill.description(), skill.contentMd());
   }
 
+  private static String renderBuiltInSkillMd(String slug, String content) {
+    if (content.startsWith("---\n") || content.startsWith("---\r\n")) {
+      return content;
+    }
+    return SkillRegistryStore.renderSkillMd(
+        slug,
+        slug,
+        "Interact with Sail channels, threads, tasks, Inbox, and child agents via "
+            + OperatorCommand.client("company")
+            + ".",
+        content);
+  }
+
   private static void pushContainerMcpJson(
       ShellExec shell, String container, List<EffectiveIntegration> effective)
       throws IOException, InterruptedException, TimeoutException {
@@ -200,14 +228,31 @@ public final class CapabilityMaterializer {
     }
   }
 
-  private static String computeFingerprint(
+  private String computeFingerprint(
       List<Skill> effectiveSkills, List<EffectiveIntegration> effectiveIntegrations) {
     var sb = new StringBuilder();
     for (var s : effectiveSkills) {
       sb.append("S:").append(s.slug()).append(':').append(s.contentSha256()).append('\n');
     }
+    for (var builtIn : new TreeMap<>(builtInSkills).entrySet()) {
+      sb.append("B:")
+          .append(builtIn.getKey())
+          .append(':')
+          .append(Secrets.hash(builtIn.getValue()))
+          .append('\n');
+    }
     sb.append(computeMcpFingerprint(effectiveIntegrations));
     return Secrets.hash(sb.toString());
+  }
+
+  private static void addSkill(
+      Map<String, byte[]> byName, List<StageSkill> stageSkills, String slug, String content) {
+    var bytes = content.getBytes(StandardCharsets.UTF_8);
+    byName.put(slug, bytes);
+    var file =
+        new StageSkill.File(
+            StageSkill.MANIFEST, Secrets.hash(content), bytes.length, SKILL_FILE_MODE);
+    stageSkills.add(StageSkill.of(slug, content, List.of(file)));
   }
 
   private static String computeMcpFingerprint(List<EffectiveIntegration> effectiveIntegrations) {

@@ -11,6 +11,7 @@ import ai.singlr.sail.engine.CapabilityMaterializer;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.harness.Harnesses;
+import ai.singlr.sail.mainloop.TurnLifecycle;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.store.Sqlite;
@@ -35,6 +36,7 @@ final class ChannelTurnPolicy implements TurnPolicy {
   private final InstantSource clock;
   private final CapabilityMaterializer materializer;
   private final ShellExec shell;
+  private final TurnLifecycle lifecycle;
 
   ChannelTurnPolicy(
       Sqlite db,
@@ -42,7 +44,7 @@ final class ChannelTurnPolicy implements TurnPolicy {
       IntegrationStore integrations,
       ThreadMessages messages,
       InstantSource clock) {
-    this(db, routines, integrations, messages, clock, null, null);
+    this(db, routines, integrations, messages, clock, null, null, TurnLifecycle.NOOP);
   }
 
   ChannelTurnPolicy(
@@ -53,6 +55,18 @@ final class ChannelTurnPolicy implements TurnPolicy {
       InstantSource clock,
       CapabilityMaterializer materializer,
       ShellExec shell) {
+    this(db, routines, integrations, messages, clock, materializer, shell, TurnLifecycle.NOOP);
+  }
+
+  ChannelTurnPolicy(
+      Sqlite db,
+      RoutineStore routines,
+      IntegrationStore integrations,
+      ThreadMessages messages,
+      InstantSource clock,
+      CapabilityMaterializer materializer,
+      ShellExec shell,
+      TurnLifecycle lifecycle) {
     this.db = Objects.requireNonNull(db, "db");
     this.routines = Objects.requireNonNull(routines, "routines");
     this.integrations = Objects.requireNonNull(integrations, "integrations");
@@ -60,6 +74,7 @@ final class ChannelTurnPolicy implements TurnPolicy {
     this.clock = Objects.requireNonNull(clock, "clock");
     this.materializer = materializer;
     this.shell = shell;
+    this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
   }
 
   @Override
@@ -103,18 +118,46 @@ final class ChannelTurnPolicy implements TurnPolicy {
   }
 
   @Override
+  public void onTurnStarting(String threadId, String session, String container) {
+    lifecycle.onTurnStarting(threadId, session, container);
+  }
+
+  @Override
+  public boolean hasPendingApproval(String threadId) {
+    return lifecycle.hasPendingApproval(threadId);
+  }
+
+  @Override
   public void onAskOpened(String threadId) {
     routines.markWaitingApproval(threadId);
+    lifecycle.onAskOpened(threadId);
   }
 
   @Override
   public void onAskAnswered(String threadId) {
+    onAskAnswered(threadId, null);
+  }
+
+  @Override
+  public void onAskAnswered(String threadId, String approvedKey) {
     routines.markResumed(threadId);
+    lifecycle.onAskAnswered(threadId, approvedKey);
   }
 
   @Override
   public void onAskWithdrawn(String threadId) {
     routines.markResumed(threadId);
+  }
+
+  @Override
+  public void onTurnClosed(
+      String threadId, String session, long lastItemSeq, TurnStore.Usage usage) {
+    if (lifecycle.hasPendingApproval(threadId)) {
+      routines.markWaitingApproval(threadId);
+    } else {
+      onTurnClosed(threadId, usage);
+    }
+    lifecycle.onTurnClosed(threadId, session, lastItemSeq, usage);
   }
 
   @Override
@@ -132,8 +175,24 @@ final class ChannelTurnPolicy implements TurnPolicy {
   }
 
   @Override
+  public void onTurnCut(String threadId, String session, String reason) {
+    if (!lifecycle.isAwaitingProactive(threadId)) {
+      routines.failActiveRunForThread(threadId, reason, clock.instant());
+    }
+    lifecycle.onTurnCut(threadId, session, reason);
+  }
+
+  @Override
   public void onTurnFailed(String threadId, String reason) {
-    routines.failActiveRunForThread(threadId, reason, clock.instant());
+    onTurnFailed(threadId, null, reason);
+  }
+
+  @Override
+  public void onTurnFailed(String threadId, String session, String reason) {
+    if (!lifecycle.isAwaitingProactive(threadId)) {
+      routines.failActiveRunForThread(threadId, reason, clock.instant());
+    }
+    lifecycle.onTurnFailed(threadId, session, reason);
   }
 
   private Decision decidePermission(String threadId, ChatItem.Permission permission) {

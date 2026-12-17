@@ -8,6 +8,8 @@ package ai.singlr.sail.mainloop;
 import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.InboxStore;
+import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.TaskBoard;
 import ai.singlr.sail.store.TaskStore;
 import ai.singlr.sail.store.ThreadMessages;
@@ -35,5 +37,21 @@ public record CompanyStores(
     Objects.requireNonNull(inbox, "inbox");
     Objects.requireNonNull(asks, "asks");
     Objects.requireNonNull(clock, "clock");
+  }
+
+  /** Opens a {@link CompanyStores} bundle over {@code db}, {@code streamLog}, and {@code clock}. */
+  public static CompanyStores open(Sqlite db, StreamLog streamLog, InstantSource clock) {
+    Objects.requireNonNull(db, "db");
+    Objects.requireNonNull(streamLog, "streamLog");
+    Objects.requireNonNull(clock, "clock");
+    return new CompanyStores(
+        new ChannelStore(db, streamLog),
+        new ThreadStore(db, streamLog),
+        new ThreadMessages(db, streamLog),
+        new TaskStore(db, streamLog, clock),
+        new TaskBoard(db, streamLog),
+        new InboxStore(db, streamLog, clock),
+        new AskStore(db, streamLog),
+        clock);
   }
 }

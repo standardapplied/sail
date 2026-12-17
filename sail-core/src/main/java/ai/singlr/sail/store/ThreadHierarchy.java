@@ -26,8 +26,14 @@ final class ThreadHierarchy {
       "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
           + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
           + " agent, direct, agent_handed, parent_thread_id, spawn_depth, cloak_override)"
-          + " VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0, ?6, '', ?7, ?8, ?9, NULL, ?10, 0,"
-          + " ?11, ?12, NULL)";
+          + " VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0, ?6, '', ?7, ?8, ?9, ?10, ?11, 0,"
+          + " ?12, ?13, NULL)";
+
+  private static final String INSERT_PROACTIVE_THREAD_SQL =
+      "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+          + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
+          + " agent, direct, agent_handed, parent_thread_id, spawn_depth, cloak_override)"
+          + " VALUES (?1, ?2, ?3, ?4, ?5, NULL, 0, ?6, '', ?7, ?8, ?9, ?10, ?11, 0, NULL, 0, NULL)";
 
   private static final String ACTIVE_ADMIN_SQL =
       "SELECT 1 FROM fdes WHERE id = ?1 AND role = 'admin' AND status = 'active'";
@@ -41,22 +47,39 @@ final class ThreadHierarchy {
       String channelId,
       String parentThreadId,
       String title,
-      String creatorId) {
+      String creatorId,
+      String agent,
+      boolean resolveDefaultAgent) {
     MessagingLimits.requireChannelId(channelId);
     MessagingLimits.requireThreadId(parentThreadId);
     var cleanTitle = MessagingLimits.requireTitle(title);
     MessagingLimits.requirePersonId(creatorId, "Creator id");
+    if (agent != null && !ChannelAgents.NONE.equals(agent)) {
+      MessagingLimits.requirePersonId(agent, "Agent id");
+    }
     return db.transaction(
         () -> {
           var parent = access.requireThread(creatorId, parentThreadId);
-          access.requireChannelMember(creatorId, parent.channelId());
-          if (!parent.channelId().equals(channelId)) {
-            access.requireChannelMember(creatorId, channelId);
-          }
+          var parentAccess = access.requireChannelMember(creatorId, parent.channelId());
+          var targetAccess =
+              parent.channelId().equals(channelId)
+                  ? parentAccess
+                  : access.requireChannelMember(creatorId, channelId);
           if (parent.spawnDepth() >= ThreadStore.MAX_SPAWN_DEPTH) {
             throw new IllegalArgumentException(
                 "Maximum spawn depth (" + ThreadStore.MAX_SPAWN_DEPTH + ") exceeded.");
           }
+          var initialAgents =
+              agent != null || resolveDefaultAgent
+                  ? ChannelAgents.resolveInitialAgents(
+                      db, channelId, targetAccess.defaultAgent(), List.of(), agent)
+                  : List.<String>of();
+          if (resolveDefaultAgent && initialAgents.isEmpty()) {
+            throw new IllegalArgumentException(
+                "No agent could be attached to child thread: specify --agent or set a channel"
+                    + " default agent.");
+          }
+          var activeAgent = initialAgents.isEmpty() ? null : initialAgents.getLast();
           var nextDepth = parent.spawnDepth() + 1;
           var vis = parent.visibility();
           var participants =
@@ -74,8 +97,8 @@ final class ThreadHierarchy {
                   vis,
                   creatorId,
                   participants,
-                  null,
-                  List.of(),
+                  activeAgent,
+                  initialAgents,
                   ThreadAgents.Direct.OF_A_NEW_THREAD,
                   0L,
                   null,
@@ -113,12 +136,110 @@ final class ThreadHierarchy {
               now,
               activity,
               now,
+              activeAgent,
               ThreadAgents.Direct.OF_A_NEW_THREAD.wire(),
               parentThreadId,
               nextDepth);
+          for (var i = 0; i < initialAgents.size(); i++) {
+            db.execute(
+                ThreadAgents.INSERT_THREAD_AGENT_SQL,
+                threadId,
+                initialAgents.get(i),
+                0L,
+                now.toEpochMilli() + i);
+          }
           for (var participant : participants) {
             db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, participant, activity);
           }
+          return draft.withActivity(activity);
+        });
+  }
+
+  static ThreadStore.Thread createProactiveThread(
+      Sqlite db,
+      StreamLog streamLog,
+      MessagingAccess access,
+      String personId,
+      String channelId,
+      String title,
+      ThreadStore.Visibility visibility,
+      String agent) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireChannelId(channelId);
+    var cleanTitle = MessagingLimits.requireTitle(title);
+    var vis = visibility == null ? ThreadStore.Visibility.CHANNEL : visibility;
+    if (agent != null && !ChannelAgents.NONE.equals(agent)) {
+      MessagingLimits.requirePersonId(agent, "Agent id");
+    }
+    return db.transaction(
+        () -> {
+          var channelAccess = access.requireChannelMember(personId, channelId);
+          var initialAgents =
+              ChannelAgents.resolveInitialAgents(
+                  db, channelId, channelAccess.defaultAgent(), List.of(), agent);
+          var activeAgent = initialAgents.isEmpty() ? null : initialAgents.getLast();
+          var threadId = Ids.newId().toString();
+          var now = DateTimeUtils.now();
+          var participants = List.of(personId);
+          var draft =
+              new ThreadStore.Thread(
+                  threadId,
+                  null,
+                  channelId,
+                  cleanTitle,
+                  vis,
+                  personId,
+                  participants,
+                  activeAgent,
+                  initialAgents,
+                  ThreadAgents.Direct.OF_A_NEW_THREAD,
+                  0L,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  new ThreadStore.LastMessage(0L, personId, "", now),
+                  0L,
+                  0L,
+                  now,
+                  false,
+                  null,
+                  0,
+                  null);
+          var audience =
+              StreamLog.Audience.thread(
+                  channelId,
+                  threadId,
+                  vis == ThreadStore.Visibility.RESTRICTED ? participants : null);
+          var activity =
+              streamLog.appendMoving(
+                  audience,
+                  StreamLog.EventType.THREAD_ADDED,
+                  seq -> MessagingObjects.threadObject(draft.withActivity(seq), false),
+                  now);
+          db.execute(
+              INSERT_PROACTIVE_THREAD_SQL,
+              threadId,
+              channelId,
+              cleanTitle,
+              vis.wire(),
+              personId,
+              personId,
+              now,
+              activity,
+              now,
+              activeAgent,
+              ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
+          for (var i = 0; i < initialAgents.size(); i++) {
+            db.execute(
+                ThreadAgents.INSERT_THREAD_AGENT_SQL,
+                threadId,
+                initialAgents.get(i),
+                0L,
+                now.toEpochMilli() + i);
+          }
+          db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, personId, activity);
           return draft.withActivity(activity);
         });
   }

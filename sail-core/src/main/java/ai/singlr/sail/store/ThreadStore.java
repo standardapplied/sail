@@ -614,6 +614,16 @@ public final class ThreadStore {
   }
 
   /**
+   * Creates a proactive root thread (with {@code last_seq = 0}, {@code agent_handed = 0}, and no
+   * synthetic human chat message) and attaches {@code agent} when offered in {@code channelId}.
+   */
+  public Thread createProactiveThread(
+      String personId, String channelId, String title, Visibility visibility, String agent) {
+    return ThreadHierarchy.createProactiveThread(
+        db, streamLog, access, personId, channelId, title, visibility, agent);
+  }
+
+  /**
    * Creates a child thread nested under {@code parentThreadId} inside one write transaction,
    * enforcing caller visibility of the parent, active membership in the target channel, and {@code
    * spawn_depth = parent.spawnDepth() + 1 <= MAX_SPAWN_DEPTH}.
@@ -621,7 +631,18 @@ public final class ThreadStore {
   public Thread createChild(
       String channelId, String parentThreadId, String title, String creatorId) {
     return ThreadHierarchy.createChild(
-        db, streamLog, access, channelId, parentThreadId, title, creatorId);
+        db, streamLog, access, channelId, parentThreadId, title, creatorId, null, false);
+  }
+
+  /**
+   * Creates a child thread nested under {@code parentThreadId} and atomically resolves and attaches
+   * {@code agent} (or the target channel's default agent when {@code agent} is null) inside the
+   * same write transaction so an invalid or unoffered agent never leaves an orphan child thread.
+   */
+  public Thread createChildWithAgent(
+      String channelId, String parentThreadId, String title, String creatorId, String agent) {
+    return ThreadHierarchy.createChild(
+        db, streamLog, access, channelId, parentThreadId, title, creatorId, agent, true);
   }
 
   /**

@@ -7,6 +7,7 @@ package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.ShellExecutor;
+import ai.singlr.sail.store.ThreadStore;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
@@ -58,6 +59,14 @@ public interface PrecheckRunner {
 
   /** Runs {@code command} and decides whether the wake should proceed or skip. */
   PrecheckOutcome run(String command);
+
+  /**
+   * Runs {@code command} in the context of {@code thread} (e.g., inside its isolated container).
+   * Defaults to {@link #run(String)} for stateless or test implementations.
+   */
+  default PrecheckOutcome run(ThreadStore.Thread thread, String command) {
+    return run(command);
+  }
 
   /** Local production runner executing {@code sh -c <command>} with 10 s timeout and 8 KiB cap. */
   static PrecheckRunner local() {

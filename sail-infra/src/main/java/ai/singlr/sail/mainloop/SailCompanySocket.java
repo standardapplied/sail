@@ -6,6 +6,7 @@
 package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.engine.CompanySocketMount;
 import java.io.IOException;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
@@ -47,6 +48,14 @@ public final class SailCompanySocket implements AutoCloseable {
   private static final Duration CLOSE_JOIN_TIMEOUT = Duration.ofSeconds(2);
   private static final Set<PosixFilePermission> OWNER_ONLY =
       Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
+  private static final Set<PosixFilePermission> CONTAINER_SOCK =
+      Set.of(
+          PosixFilePermission.OWNER_READ,
+          PosixFilePermission.OWNER_WRITE,
+          PosixFilePermission.GROUP_READ,
+          PosixFilePermission.GROUP_WRITE,
+          PosixFilePermission.OTHERS_READ,
+          PosixFilePermission.OTHERS_WRITE);
 
   private final Path socketPath;
   private final SailCompanyActions actions;
@@ -79,18 +88,46 @@ public final class SailCompanySocket implements AutoCloseable {
     return start(socketPath, actions, DEFAULT_REQUEST_TIMEOUT);
   }
 
+  /**
+   * Binds and starts a scoped Unix domain socket inside a container-mounted leaf directory whose
+   * grandparent is {@code 0700} host-only, setting {@code 0666} on the socket so the mounted
+   * container's unprivileged {@code dev} user can connect cleanly.
+   */
+  public static SailCompanySocket startForContainer(Path socketPath, SailCompanyActions actions)
+      throws IOException {
+    return start(socketPath, actions, DEFAULT_REQUEST_TIMEOUT, true);
+  }
+
   static SailCompanySocket start(
       Path socketPath, SailCompanyActions actions, Duration requestTimeout) throws IOException {
+    return start(socketPath, actions, requestTimeout, false);
+  }
+
+  private static SailCompanySocket start(
+      Path socketPath,
+      SailCompanyActions actions,
+      Duration requestTimeout,
+      boolean containerMounted)
+      throws IOException {
     Objects.requireNonNull(socketPath, "socketPath");
     Objects.requireNonNull(actions, "actions");
     Objects.requireNonNull(requestTimeout, "requestTimeout");
-    CompanyWire.prepareSocketPath(socketPath);
+    if (containerMounted) {
+      var parent = socketPath.getParent();
+      if (parent == null) {
+        throw new IOException("Container company socket path must have a parent: " + socketPath);
+      }
+      CompanySocketMount.prepareContainerDirs(parent.getParent(), parent);
+      CompanyWire.cleanStaleSocket(socketPath);
+    } else {
+      CompanyWire.prepareSocketPath(socketPath);
+    }
     var server = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
     var bound = false;
     try {
       server.bind(UnixDomainSocketAddress.of(socketPath));
       bound = true;
-      Files.setPosixFilePermissions(socketPath, OWNER_ONLY);
+      Files.setPosixFilePermissions(socketPath, containerMounted ? CONTAINER_SOCK : OWNER_ONLY);
     } catch (IOException | RuntimeException failed) {
       closeQuietly(server);
       if (bound) {
@@ -174,6 +211,29 @@ public final class SailCompanySocket implements AutoCloseable {
       resource.close();
     } catch (Exception ignored) {
       // Best-effort cleanup during bind failure or shutdown.
+    }
+  }
+
+  /**
+   * Immediately stops accepting connections and unlinks {@code socketPath} synchronously so a
+   * subsequent turn can rebind cleanly, while draining in-flight handlers on a background virtual
+   * thread so non-blocking callers (such as {@code ChatLog.Tap}) never stall.
+   */
+  public void closeNonBlocking() throws IOException {
+    if (closed.compareAndSet(false, true)) {
+      try {
+        server.close();
+      } finally {
+        Files.deleteIfExists(socketPath);
+        Thread.ofVirtual()
+            .name("sail-co-sock-drain")
+            .start(
+                () -> {
+                  activeClients.forEach(SailCompanySocket::closeQuietly);
+                  acceptThread.interrupt();
+                  awaitShutdown();
+                });
+      }
     }
   }
 

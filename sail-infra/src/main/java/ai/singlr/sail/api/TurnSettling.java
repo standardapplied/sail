@@ -73,6 +73,7 @@ final class TurnSettling {
         turnStore.abandon(orphan.threadId(), orphan.turn(), now);
       }
       tap.dropTurn(orphan.threadId() + "." + orphan.turn());
+      tap.policy().onTurnFailed(orphan.threadId(), "Turn orphaned because its chat ended.");
     }
     unsettled.unsent().forEach(this::settleNeverTaken);
   }
@@ -102,9 +103,14 @@ final class TurnSettling {
       var session = claimed.session();
       if (seam.sent(session, ThreadWorkspaces.clientIdOf(claimed.turnId())) && seam.idle(session)) {
         seam.end(session);
-        if (turnStore.unclaim(claimed.threadId(), claimed.turn())) {
-          messages.note(
-              claimed.threadId(), claimed.agent(), ThreadWorkspaces.neverTaken(claimed.agent()));
+        var reason = ThreadWorkspaces.neverTaken(claimed.agent());
+        if (claimed.proactive()) {
+          if (turnStore.releaseTurn(claimed.threadId(), claimed.turn(), clock.get())) {
+            tap.policy().onTurnFailed(claimed.threadId(), session, reason);
+          }
+        } else if (turnStore.unclaim(claimed.threadId(), claimed.turn())) {
+          messages.note(claimed.threadId(), claimed.agent(), reason);
+          tap.policy().onTurnFailed(claimed.threadId(), session, reason);
           wake.accept(claimed.threadId());
         }
       }

@@ -596,8 +596,36 @@ public final class RoutineStore {
   }
 
   /**
+   * Completes {@code runId} only while it is still active ({@code queued}, {@code running}, or
+   * {@code waiting_approval}) so a stale worker never overwrites an already-terminal run.
+   */
+  public boolean completeActiveRun(
+      String runId,
+      RunStatus status,
+      long costCents,
+      String summary,
+      String error,
+      Instant endedAt) {
+    return db.transaction(
+        () -> {
+          db.execute(
+              "UPDATE routine_runs"
+                  + " SET status = ?2, cost_cents = ?3, summary = ?4, error = ?5, ended_at = ?6"
+                  + " WHERE id = ?1 AND status IN ('queued', 'running', 'waiting_approval')",
+              runId,
+              status.wire(),
+              Math.max(0L, costCents),
+              summary,
+              error,
+              endedAt);
+          return db.changes() > 0;
+        });
+  }
+
+  /**
    * Fails stale active runs on server boot before the routine scheduler starts, so no routine stays
    * wedged in {@code queued}, {@code running}, or orphaned {@code waiting_approval} after a crash.
+   * Preserves runs backed by pending/running durable wakes or threads awaiting a durable ask.
    */
   public int recoverStaleRuns(Instant now) {
     Objects.requireNonNull(now, "now");
@@ -607,13 +635,22 @@ public final class RoutineStore {
               """
               UPDATE routine_runs
               SET status = 'failed', error = 'Interrupted by server restart.', ended_at = ?1
-              WHERE status IN ('queued', 'running')
-                 OR (status = 'waiting_approval'
+              WHERE (status IN ('queued', 'running')
                      AND (thread_id IS NULL
                           OR NOT EXISTS (
-                              SELECT 1 FROM thread_turns tt
-                              WHERE tt.thread_id = routine_runs.thread_id
-                                AND tt.ended_at IS NULL)))""",
+                              SELECT 1 FROM agent_wakes w
+                              WHERE w.thread_id = routine_runs.thread_id
+                                AND w.status IN ('pending', 'running'))))
+                 OR (status = 'waiting_approval'
+                     AND (thread_id IS NULL
+                          OR (NOT EXISTS (
+                                  SELECT 1 FROM thread_turns tt
+                                  WHERE tt.thread_id = routine_runs.thread_id
+                                    AND tt.ended_at IS NULL)
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM threads t
+                                  WHERE t.id = routine_runs.thread_id
+                                    AND t.open_ask_to IS NOT NULL))))""",
               now);
           return db.changes();
         });
@@ -711,6 +748,9 @@ public final class RoutineStore {
               current.runId(),
               totalCost,
               endedAt);
+          db.execute(
+              "UPDATE routines SET consecutive_failures = 0, paused_reason = NULL WHERE id = ?1",
+              current.routineId());
           return Optional.empty();
         });
   }
