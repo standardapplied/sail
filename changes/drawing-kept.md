@@ -1,1 +1,0 @@
-- **A terminal put away shows at once.** A hidden terminal keeps its drawing for 30 minutes, not one: a terminal shown again within a working session shows at once, with no old frame drawn again.

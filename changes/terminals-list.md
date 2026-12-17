@@ -1,1 +1,0 @@
-- **The Terminals list reads by indent.** A Cloud thread's head is a quiet label at the same left edge as This Mac's terminals, with its sessions one step in beneath it and its state after its name; a renamed Cloud terminal no longer says "Shell" or what it runs at its end, only Open elsewhere when another device has it.

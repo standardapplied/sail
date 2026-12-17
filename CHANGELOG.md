@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.84.13
+
+- **The app proof's suites run three at a time.** The VM proof can run the app suites in parallel jobs (VM_PROOF_APP_JOBS=3), and ci/fast runs the headless suites on the host in seconds.
+- **The Terminals list reads by indent.** A Cloud thread's head is a quiet label at the same left edge as This Mac's terminals, with its sessions one step in beneath it and its state after its name; a renamed Cloud terminal no longer says "Shell" or what it runs at its end, only Open elsewhere when another device has it.
+- **Cloud terminals stay kept when a thread opens again.** A thread opened again shows what was held of it at once; a computer held as none from before it was made no longer ends that thread's Cloud terminals kept in Terminals, only the thread's current word does. Terminals' Files of a fifth thread no longer leave the least recent thread's Files ended beside its terminal: they are made again as they next show. The drive now proves six Cloud sessions across three threads kept with one attach each, and a seventh letting go of the least recently shown.
+- **A terminal put away shows at once.** A hidden terminal keeps its drawing for 30 minutes, not one: a terminal shown again within a working session shows at once, with no old frame drawn again.
+
 ## 0.84.12
 
 - **Documented the `SAILPT10` multi-client session geometry wire contract and recorded real session-size goldens (`I26`).** Updated `PtyWire` Javadoc with single-PTY resize ownership, attach frame ordering, and raw-stream replay semantics, recorded real `PtySession` goldens under `clients/SailKit/Tests/Goldens/session-size/`, and added Java socket and Swift `FrameCodecTests` coverage.
