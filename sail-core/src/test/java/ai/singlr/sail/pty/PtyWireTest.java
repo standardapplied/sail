@@ -1067,4 +1067,52 @@ class PtyWireTest {
       assertEquals(PtyMessage.Resize.invalidMessage(bad[0], bad[1]), thrown.getMessage());
     }
   }
+
+  @Test
+  void programFramesAndSessionInfoProgramRoundTripAndRejectMismatchedPageCount() throws Exception {
+    assertEquals(
+        new PtyMessage.Program("node", "codex"),
+        roundTrip(new PtyMessage.Program("node", "codex")));
+    assertEquals(PtyMessage.Program.NONE, roundTrip(PtyMessage.Program.NONE));
+    assertEquals(PtyMessage.Program.NONE, new PtyMessage.Program(null, null));
+
+    var attachBoth =
+        new PtyMessage.Attach(
+            "lounge",
+            true,
+            "pane-1",
+            false,
+            true,
+            12L,
+            List.of(PtyMessage.Attach.READ_CWD, PtyMessage.Attach.READ_PROGRAM));
+    var decodedAttach = (PtyMessage.Attach) roundTrip(attachBoth);
+    assertEquals(attachBoth, decodedAttach);
+    assertTrue(decodedAttach.reads(PtyMessage.Attach.READ_PROGRAM));
+
+    var withProg =
+        new PtyMessage.SessionInfo("s1", "i1", true, 1, "uday", "", List.of("bash", "-l"))
+            .placed("acme", "ws", "uday")
+            .lived(1_700_000_000_000L, "")
+            .inFront(new PtyMessage.Program("node", "codex"));
+    var plain =
+        new PtyMessage.SessionInfo("s2", "i2", true, 0, "", "", List.of("bash", "-l"))
+            .placed("acme", "ws", "uday")
+            .lived(1_700_000_000_000L, "");
+    assertEquals(withProg, roundTrip(withProg));
+    var page = new PtyMessage.Sessions(List.of(withProg, plain), "s2");
+    assertEquals(page, roundTrip(page));
+
+    // Corrupt trailing programs count in Sessions frame must be rejected cleanly.
+    var raw = new java.io.ByteArrayOutputStream();
+    PtyWire.write(Channels.newChannel(raw), page);
+    var wire = raw.toByteArray();
+    var programsBytes = 4 + (4 + 4) + (4 + 5) + (4 + 0) + (4 + 0);
+    var countOffset = wire.length - programsBytes;
+    ByteBuffer.wrap(wire, countOffset, 4).putInt(99);
+    var refused =
+        assertThrows(
+            IOException.class,
+            () -> PtyWire.read(Channels.newChannel(new java.io.ByteArrayInputStream(wire))));
+    assertTrue(refused.getMessage().contains("99 programs"), refused.getMessage());
+  }
 }

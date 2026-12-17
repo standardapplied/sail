@@ -12,6 +12,10 @@ public enum Frame: Equatable, Sendable {
     /// when this client decodes host-to-client ``cwd(_:)`` frames.
     public static let readCwd = "cwd"
 
+    /// Capability name advertised in ``attach(session:write:client:takes:shown:resumeFrom:reads:)``
+    /// when this client decodes host-to-client ``program(argv0:argv1:)`` frames.
+    public static let readProgram = "program"
+
     case hello(token: String)
     /// The host's answer to an admitted hello: the boot id of this run of the host, which tells a
     /// session that died from one the host lost by restarting.
@@ -152,6 +156,11 @@ public enum Frame: Equatable, Sendable {
     /// The session shell's current working directory, as an absolute POSIX path. Sent by the host
     /// after ``replayBegin(safe:resumed:offset:)`` when known and on each subsequent change.
     case cwd(String)
+    /// The program currently in front in the session, as basenames only (`argv0`, and optional
+    /// script name `argv1` for runtimes like `node`, `bun`, or `python`). Two empty strings mean
+    /// the shell itself is in front. Sent by the host before ``replayEnd`` when known and on each
+    /// change, strictly to clients advertising ``Frame/readProgram``.
+    case program(argv0: String, argv1: String)
     /// `fde` holds the keyboard now; `yours` when it is this connection that holds it.
     case writerChanged(fde: String, yours: Bool)
     case resized(TerminalSize)
@@ -468,11 +477,15 @@ public struct SessionInfo: Equatable, Sendable {
     public var endedReason: String
     /// The harness it runs, ``SessionAgent/none`` for a command; `command` is then the harness's own.
     public var agent: SessionAgent
+    /// The foreground program currently running in the session, ``SessionProgram/none`` when the
+    /// shell itself is in front or unknown.
+    public var program: SessionProgram
 
     public init(
         name: String, instanceID: String, live: Bool, attached: Int32, writerFDE: String, room: String,
         command: [String], project: String = "", workspace: String = "", opener: String = "",
-        createdAtMillis: Int64 = 0, endedReason: String = "", agent: SessionAgent = .none
+        createdAtMillis: Int64 = 0, endedReason: String = "", agent: SessionAgent = .none,
+        program: SessionProgram = .none
     ) {
         self.name = name
         self.instanceID = instanceID
@@ -487,6 +500,26 @@ public struct SessionInfo: Equatable, Sendable {
         self.createdAtMillis = createdAtMillis
         self.endedReason = endedReason
         self.agent = agent
+        self.program = program
+    }
+}
+
+/// The foreground program currently running in a session, as basenames only (`argv0`, and optional
+/// script basename `argv1` for runtimes like `node`, `bun`, or `python`). Both empty means the
+/// shell itself is in front (or unknown).
+public struct SessionProgram: Equatable, Sendable {
+    public var argv0: String
+    public var argv1: String
+
+    public static let none = SessionProgram(argv0: "", argv1: "")
+
+    public var isEmpty: Bool {
+        argv0.isEmpty && argv1.isEmpty
+    }
+
+    public init(argv0: String, argv1: String = "") {
+        self.argv0 = argv0
+        self.argv1 = argv1
     }
 }
 

@@ -34,12 +34,41 @@ public record SessionMeta(
     long createdAt,
     String hostVersion,
     boolean everAttached,
-    String lastCwd) {
+    String lastCwd,
+    PtyMessage.Program lastProgram) {
 
   private static final int VERSION = 1;
 
   public SessionMeta {
     lastCwd = Objects.toString(lastCwd, "");
+    lastProgram = Objects.requireNonNullElse(lastProgram, PtyMessage.Program.NONE);
+  }
+
+  public SessionMeta(
+      PtySession.Origin origin,
+      String cwd,
+      int cols,
+      int rows,
+      String writerFde,
+      long writerId,
+      long childPid,
+      long createdAt,
+      String hostVersion,
+      boolean everAttached,
+      String lastCwd) {
+    this(
+        origin,
+        cwd,
+        cols,
+        rows,
+        writerFde,
+        writerId,
+        childPid,
+        createdAt,
+        hostVersion,
+        everAttached,
+        lastCwd,
+        PtyMessage.Program.NONE);
   }
 
   public SessionMeta(
@@ -64,7 +93,8 @@ public record SessionMeta(
         createdAt,
         hostVersion,
         everAttached,
-        "");
+        "",
+        PtyMessage.Program.NONE);
   }
 
   public void write(Path path) throws IOException {
@@ -92,6 +122,12 @@ public record SessionMeta(
     map.put("ever_attached", everAttached);
     if (!lastCwd.isEmpty()) {
       map.put("last_cwd", lastCwd);
+    }
+    if (!lastProgram.isEmpty()) {
+      map.put("last_program_argv0", lastProgram.argv0());
+      if (!lastProgram.argv1().isEmpty()) {
+        map.put("last_program_argv1", lastProgram.argv1());
+      }
     }
     var temp = path.resolveSibling(path.getFileName() + ".tmp");
     Files.deleteIfExists(temp);
@@ -135,7 +171,8 @@ public record SessionMeta(
           number(map, "created_at"),
           string(map, "host_version"),
           Boolean.TRUE.equals(map.get("ever_attached")),
-          map.get("last_cwd") instanceof String value ? value : "");
+          map.get("last_cwd") instanceof String value ? value : "",
+          program(map));
     } catch (IOException e) {
       throw new IOException("Session sidecar " + path + " is unreadable: " + e.getMessage(), e);
     } catch (RuntimeException e) {
@@ -153,6 +190,14 @@ public record SessionMeta(
         map.get("agent_mode") instanceof String mode ? mode : "",
         Boolean.TRUE.equals(map.get("agent_inside")),
         Boolean.TRUE.equals(map.get("agent_sign_in")));
+  }
+
+  private static PtyMessage.Program program(Map<String, Object> map) {
+    var argv0 = map.get("last_program_argv0") instanceof String value ? value : "";
+    var argv1 = map.get("last_program_argv1") instanceof String value ? value : "";
+    return argv0.isEmpty() && argv1.isEmpty()
+        ? PtyMessage.Program.NONE
+        : new PtyMessage.Program(argv0, argv1);
   }
 
   private static String string(Map<String, Object> map, String key) throws IOException {

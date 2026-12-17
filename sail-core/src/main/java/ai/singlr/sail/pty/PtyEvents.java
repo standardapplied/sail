@@ -47,4 +47,10 @@ public interface PtyEvents {
    * and detaches.
    */
   default void attachmentChanged(PtySession.Origin origin) {}
+
+  /**
+   * The foreground program in {@code origin} changed (e.g. a user started or exited an agent inside
+   * a shell). Never called when the probed foreground program is unchanged.
+   */
+  default void programChanged(PtySession.Origin origin) {}
 }

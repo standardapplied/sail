@@ -782,7 +782,16 @@ class ChatListingTest {
 
   private static WorkspaceSessionsResponse.Session terminal(String name, Instant at) {
     return new WorkspaceSessionsResponse.Session(
-        name, true, 0, "", "sam", List.of(), PtyMessage.Agent.NONE, at, null);
+        name,
+        true,
+        0,
+        "",
+        "sam",
+        List.of(),
+        PtyMessage.Agent.NONE,
+        at,
+        null,
+        PtyMessage.Program.NONE);
   }
 
   private static ChatStore.Chat chat(

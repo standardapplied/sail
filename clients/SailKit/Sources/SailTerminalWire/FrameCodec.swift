@@ -108,6 +108,7 @@ private extension Frame {
         case .replayBegin: 21
         case .replayEnd: 22
         case .cwd: 38
+        case .program: 39
         case .writerChanged: 23
         case .resized: 24
         case .paused: 25
@@ -189,12 +190,11 @@ private extension Frame {
         case let .output(lastInputSequence, bytes): [.int64(lastInputSequence), .blob(bytes)]
         case let .replayBegin(safe, resumed, offset): [.bool(safe), .bool(resumed), .int64(offset)]
         case let .cwd(path): [.string(path)]
+        case let .program(argv0, argv1): [.string(argv0), .string(argv1)]
         case let .writerChanged(fde, yours): [.string(fde), .bool(yours)]
         case let .sessionEnded(reason): [.string(reason)]
-        case let .sessionInfo(info): info.fields + info.place
-        case let .sessions(page):
-            [.count(page.sessions.count)] + page.sessions.flatMap(\.fields) + [.string(page.next)]
-                + [.count(page.sessions.count)] + page.sessions.flatMap(\.place)
+        case let .sessionInfo(info): info.fields + info.place + info.program.fields
+        case let .sessions(page): page.fields
         case let .refused(refusal):
             [.string(refusal.message), .count(refusal.remedy.count)] + refusal.remedy.flatMap(\.fields) + [.string(refusal.code)]
         case let .yieldWorkspace(project, workspace, reason, record):
@@ -282,6 +282,26 @@ private extension SessionAgent {
     }
 }
 
+private extension SessionProgram {
+    var fields: [Field] {
+        [.string(argv0), .string(argv1)]
+    }
+}
+
+private extension SessionPage {
+    var fields: [Field] {
+        let count = Field.count(sessions.count)
+        var out: [Field] = [count]
+        out += sessions.flatMap(\.fields)
+        out.append(.string(next))
+        out.append(count)
+        out += sessions.flatMap(\.place)
+        out.append(count)
+        out += sessions.flatMap(\.program.fields)
+        return out
+    }
+}
+
 private extension RemedyPart {
     var fields: [Field] {
         switch self {
@@ -358,12 +378,13 @@ private struct Cursor {
         case 21: .replayBegin(safe: try bool(), resumed: try appendedBool(false), offset: try appendedInt64(Frame.noResume))
         case 22: .replayEnd
         case 38: .cwd(try string())
+        case 39: .program(argv0: try string(), argv1: try string())
         case 23: .writerChanged(fde: try string(), yours: try bool())
         case 24: .resized(try size())
         case 25: .paused
         case 26: .continued
         case 27: .sessionEnded(reason: try string())
-        case 28: .sessionInfo(try placed(try session()))
+        case 28: .sessionInfo(try withProgram(try placed(try session())))
         case 29: .sessions(try page())
         case 30: .accepted
         case 31: .refused(try refusal())
@@ -506,7 +527,15 @@ private struct Cursor {
         return placed
     }
 
-    /// A page of sessions, each given the place the page ends with.
+    /// `info` with the foreground program its frame ends with, or `.none` for a peer from before `Program`.
+    private mutating func withProgram(_ info: SessionInfo) throws(TerminalWireError) -> SessionInfo {
+        guard remaining > 0 else { return info }
+        var updated = info
+        updated.program = SessionProgram(argv0: try string(), argv1: try string())
+        return updated
+    }
+
+    /// A page of sessions, each given the place and optional foreground program the page ends with.
     private mutating func page() throws(TerminalWireError) -> SessionPage {
         var sessions = try list { (cursor: inout Cursor) throws(TerminalWireError) in try cursor.session() }
         let next = try string()
@@ -516,6 +545,15 @@ private struct Cursor {
         }
         for index in sessions.indices {
             sessions[index] = try placed(sessions[index])
+        }
+        if remaining > 0 {
+            let programs = try int32()
+            guard programs == sessions.count else {
+                throw .malformed("a page names \(programs) programs but holds \(sessions.count)")
+            }
+            for index in sessions.indices {
+                sessions[index].program = SessionProgram(argv0: try string(), argv1: try string())
+            }
         }
         return SessionPage(sessions: sessions, next: next)
     }

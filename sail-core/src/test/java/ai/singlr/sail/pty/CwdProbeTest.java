@@ -287,4 +287,87 @@ class CwdProbeTest {
       watcher.stop();
     }
   }
+
+  @Test
+  void transientEmptyProbeKeepsForegroundWatcherArmedAndBoundedRetriesStopWhenDead()
+      throws Exception {
+    var calls = new AtomicInteger();
+    var recovered = new CountDownLatch(1);
+    var watcher =
+        new CwdWatcher(
+            "transient-empty",
+            () -> {
+              var n = calls.incrementAndGet();
+              if (n == 1) {
+                return Optional.of(new CwdProbe.Reading("/home/dev/workspace", false));
+              }
+              if (n == 2) {
+                return Optional.empty();
+              }
+              return Optional.of(new CwdProbe.Reading("/home/dev/workspace/recovered", true));
+            },
+            "",
+            Duration.ofMillis(20),
+            Duration.ofMillis(30),
+            () -> true,
+            path -> {
+              if (path.equals("/home/dev/workspace/recovered")) {
+                recovered.countDown();
+              }
+            });
+    try {
+      watcher.noteInput();
+      awaitCalls(calls, 1);
+      // Output triggers probe #2 which transiently returns empty; watcher must stay armed.
+      watcher.noteOutput();
+      awaitCalls(calls, 2);
+      // Next quiet output (e.g. shell prompt) triggers probe #3 and recovers cleanly.
+      watcher.noteOutput();
+      assertTrue(recovered.await(5, TimeUnit.SECONDS), "expected recovery after transient empty");
+    } finally {
+      watcher.stop();
+    }
+
+    // Permanently empty probe stops retrying after MAX_EMPTY_RETRIES consecutive empty reads.
+    var deadCalls = new AtomicInteger();
+    var dead =
+        new CwdWatcher(
+            "dead-probe",
+            () -> {
+              if (deadCalls.incrementAndGet() == 1) {
+                return Optional.of(new CwdProbe.Reading("/home/dev/workspace", false));
+              }
+              return Optional.empty();
+            },
+            "",
+            Duration.ofMillis(15),
+            Duration.ofMillis(20),
+            () -> true,
+            path -> {});
+    try {
+      dead.noteInput();
+      awaitCalls(deadCalls, 1);
+      for (var i = 0; i < CwdWatcher.MAX_EMPTY_RETRIES + 3; i++) {
+        dead.noteOutput();
+        Thread.sleep(45);
+      }
+      assertEquals(
+          1 + CwdWatcher.MAX_EMPTY_RETRIES + 1,
+          deadCalls.get(),
+          "dead probe must stop after bounded empty retries");
+    } finally {
+      dead.stop();
+    }
+  }
+
+  private static void awaitCalls(AtomicInteger calls, int min) throws InterruptedException {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (calls.get() < min) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError(
+            "timed out waiting for " + min + " calls (got " + calls.get() + ")");
+      }
+      Thread.sleep(10);
+    }
+  }
 }

@@ -46,4 +46,9 @@ final class EndingEvents implements PtyEvents {
   public void attachmentChanged(PtySession.Origin origin) {
     events.attachmentChanged(origin);
   }
+
+  @Override
+  public void programChanged(PtySession.Origin origin) {
+    events.programChanged(origin);
+  }
 }

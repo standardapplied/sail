@@ -5,8 +5,8 @@ import SailTerminalWire
 /// client whose attach says it reads it (I24), and a host from before `Cwd` sends none, so a shell that says none is followed
 /// nowhere there.
 public enum SessionFolder {
-    /// What every attach says this client reads (`Attach.reads`): the host's `Cwd`.
-    public static let reads = [Frame.readCwd]
+    /// What every attach says this client reads (`Attach.reads`): the host's `Cwd` and `Program`.
+    public static let reads = [Frame.readCwd, Frame.readProgram]
 
     /// The folder `event` tells the session's shell is in, as it was told: a shell's OSC 7 report or the host's absolute path.
     public static func told(by event: SessionEvent) -> String? {

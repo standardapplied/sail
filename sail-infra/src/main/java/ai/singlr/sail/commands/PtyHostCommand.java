@@ -92,11 +92,15 @@ public final class PtyHostCommand implements Callable<Integer> {
             handoff,
             network);
     return () -> {
-      if (handoff.store().enabled() && !SystemdStop.stoppingForGood(new ShellExecutor(false))) {
-        var handed = host.handoff();
-        System.err.println("pty-host: handed off " + handed.size() + " session(s) to the store");
-      } else {
-        host.stop(STOPPED_REASON);
+      try {
+        if (handoff.store().enabled() && !SystemdStop.stoppingForGood(new ShellExecutor(false))) {
+          var handed = host.handoff();
+          System.err.println("pty-host: handed off " + handed.size() + " session(s) to the store");
+        } else {
+          host.stop(STOPPED_REASON);
+        }
+      } finally {
+        access.close();
       }
     };
   }

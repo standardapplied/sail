@@ -40,14 +40,20 @@ import java.util.function.Supplier;
  * room id enter the child's environment or the room's event history.
  */
 final class PtyHostAccess
-    implements PtyIdentity.Resolver, PtyIdentity.Holders, PtyAdmission, PtyEvents {
+    implements PtyIdentity.Resolver, PtyIdentity.Holders, PtyAdmission, PtyEvents, AutoCloseable {
 
   private final Supplier<HostOperations> operations;
   private final PersonAuthCapturer authCapturer = new PersonAuthCapturer();
+  private final TerminalSessionsDebouncer programChanges;
 
   /** The door over the operations {@code operations} opens for each question. */
   PtyHostAccess(Supplier<HostOperations> operations) {
+    this(operations, new TerminalSessionsDebouncer());
+  }
+
+  PtyHostAccess(Supplier<HostOperations> operations, TerminalSessionsDebouncer programChanges) {
     this.operations = operations;
+    this.programChanges = programChanges;
   }
 
   /** The door over this box's control plane. */
@@ -204,10 +210,33 @@ final class PtyHostAccess
     if (origin.agent().signIn()) {
       return;
     }
+    notifySessionsChanged(origin);
+  }
+
+  @Override
+  public void programChanged(PtySession.Origin origin) {
+    if (origin.agent().signIn()
+        || origin.project().isBlank()
+        || origin.workspace().isBlank()
+        || PtyMessage.TEMPLATE_PLACE.equals(origin.workspace())) {
+      return;
+    }
+    var key =
+        new TerminalSessionsDebouncer.Key(origin.project(), origin.workspace(), origin.ownerFde());
+    programChanges.schedule(key, () -> notifySessionsChanged(origin));
+  }
+
+  private void notifySessionsChanged(PtySession.Origin origin) {
     try (var opened = operations.get()) {
       opened
           .pty()
           .notifyTerminalSessionsChanged(origin.project(), origin.workspace(), origin.ownerFde());
     }
+  }
+
+  @Override
+  public void close() {
+    programChanges.close();
+    authCapturer.close();
   }
 }

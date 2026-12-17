@@ -5,7 +5,6 @@
 
 package ai.singlr.sail.pty;
 
-import ai.singlr.sail.common.Remedy;
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
@@ -14,7 +13,6 @@ import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
@@ -36,9 +34,9 @@ import java.util.Set;
  *       disturbing subsequent frames.
  *   <li><strong>New host-to-client frame type rule:</strong> any host-to-client frame type added
  *       after the baseline {@code SAILPT10} protocol (for example {@link PtyMessage.Cwd}, type
- *       {@code 38}) <em>must</em> only be sent to a client that advertised its capability name in
- *       {@link PtyMessage.Attach#reads()} (absent {@code reads} means none, so already-released
- *       clients never receive an unknown frame type).
+ *       {@code 38}, or {@link PtyMessage.Program}, type {@code 39}) <em>must</em> only be sent to a
+ *       client that advertised its capability name in {@link PtyMessage.Attach#reads()} (absent
+ *       {@code reads} means none, so already-released clients never receive an unknown frame type).
  *   <li>The {@code SAILPT10} magic changes <em>only</em> for a breaking change (which would strand
  *       pre-{@code 63bbb9416} hosts that have no {@code new.sock} handover and must keep serving
  *       until their sessions end).
@@ -62,9 +60,10 @@ import java.util.Set;
  *   <li><strong>Attach order:</strong> {@link PtyMessage.Ok}, {@link PtyMessage.Resized}, {@link
  *       PtyMessage.ReplayBegin}, zero or more {@link PtyMessage.Output} frames, optional {@link
  *       PtyMessage.Cwd} (only when {@code "cwd"} was advertised in {@link
- *       PtyMessage.Attach#reads()}), {@link PtyMessage.ReplayEnd}, {@link
- *       PtyMessage.WriterChanged}. {@link PtyMessage.TakeWrite} sends {@code WriterChanged} only,
- *       never {@code Resized}.
+ *       PtyMessage.Attach#reads()}), optional {@link PtyMessage.Program} (only when {@code
+ *       "program"} was advertised in {@link PtyMessage.Attach#reads()}), {@link
+ *       PtyMessage.ReplayEnd}, {@link PtyMessage.WriterChanged}. {@link PtyMessage.TakeWrite} sends
+ *       {@code WriterChanged} only, never {@code Resized}.
  *   <li><strong>Replay semantics:</strong> replay carries the raw PTY byte stream as written (no
  *       server-side VT emulator); {@link PtyMessage.ReplayBegin#safe()} marks a clean UTF-8 and
  *       escape-sequence parser boundary ({@link TermBoundary}), not a screen snapshot at current
@@ -78,7 +77,7 @@ public final class PtyWire {
 
   /** The kinds a {@link PtyMessage.DropInPlace} is said in. */
   private static final Set<PtyMessage.FilesRefusal> IN_PLACE =
-      EnumSet.of(
+      Set.of(
           PtyMessage.FilesRefusal.PARTLY,
           PtyMessage.FilesRefusal.UNSURE,
           PtyMessage.FilesRefusal.UNFLUSHED);
@@ -219,7 +218,7 @@ public final class PtyWire {
       case PtyMessage.PutAck m -> out.type(35).i32(m.id()).i64(m.received());
       case PtyMessage.Ticket m -> out.type(33).string(m.ticket());
       case PtyMessage.TicketRefused m ->
-          encodeRemedy(out.type(34).string(m.kind().wire()).string(m.reason()), m.remedy());
+          PtyRemedyWire.encode(out.type(34).string(m.kind().wire()).string(m.reason()), m.remedy());
       case PtyMessage.Output m -> {
         out.type(20);
         out.i64(m.lastInputSeq());
@@ -231,6 +230,7 @@ public final class PtyWire {
       }
       case PtyMessage.ReplayEnd m -> out.type(22);
       case PtyMessage.Cwd m -> out.type(38).string(m.path());
+      case PtyMessage.Program m -> out.type(39).string(m.argv0()).string(m.argv1());
       case PtyMessage.WriterChanged m -> out.type(23).string(m.fde()).bool(m.yours());
       case PtyMessage.Resized m -> {
         out.type(24);
@@ -239,7 +239,8 @@ public final class PtyWire {
       case PtyMessage.Paused m -> out.type(25);
       case PtyMessage.Continued m -> out.type(26);
       case PtyMessage.SessionEnded m -> out.type(27).string(m.reason());
-      case PtyMessage.SessionInfo m -> encodePlace(encodeInfo(out.type(28), m), m);
+      case PtyMessage.SessionInfo m ->
+          encodeProgram(encodePlace(encodeInfo(out.type(28), m), m), m.program());
       case PtyMessage.Sessions m -> {
         out.type(29);
         out.i32(m.sessions().size());
@@ -251,10 +252,14 @@ public final class PtyWire {
         for (var info : m.sessions()) {
           encodePlace(out, info);
         }
+        out.i32(m.sessions().size());
+        for (var info : m.sessions()) {
+          encodeProgram(out, info.program());
+        }
       }
       case PtyMessage.Ok m -> out.type(30);
       case PtyMessage.Err m -> {
-        encodeRemedy(out.type(31).string(m.reason()), m.remedy());
+        PtyRemedyWire.encode(out.type(31).string(m.reason()), m.remedy());
         out.string(m.code());
       }
       case PtyMessage.Welcome m -> out.type(32).string(m.hostBootId());
@@ -434,26 +439,8 @@ public final class PtyWire {
     };
   }
 
-  /**
-   * A refusal's remedy, after its reason: each part as words ({@code 0, text}) or a command ({@code
-   * 1, runs, verb, args}).
-   */
-  private static void encodeRemedy(Writer out, Remedy remedy) {
-    out.i32(remedy.parts().size());
-    for (var part : remedy.parts()) {
-      switch (part) {
-        case Remedy.Words words -> out.bool(false).string(words.text());
-        case Remedy.Command command ->
-            out.bool(true)
-                .string(command.runs().name())
-                .string(command.verb())
-                .stringList(command.args());
-      }
-    }
-  }
-
   private static PtyMessage.Err decodeErr(ByteBuffer in) throws IOException {
-    return new PtyMessage.Err(string(in), remedy(in), string(in));
+    return new PtyMessage.Err(string(in), PtyRemedyWire.decode(in), string(in));
   }
 
   private static PtyMessage.Attach decodeAttach(ByteBuffer in) throws IOException {
@@ -472,35 +459,6 @@ public final class PtyWire {
     var resumed = in.hasRemaining() && in.get() == 1;
     var offset = in.hasRemaining() ? in.getLong() : PtyMessage.Attach.NO_RESUME;
     return new PtyMessage.ReplayBegin(safe, resumed, offset);
-  }
-
-  /** A refusal's remedy as {@link #encodeRemedy} writes it: its parts, each words or a command. */
-  private static Remedy remedy(ByteBuffer in) throws IOException {
-    var count = bounded(in);
-    var parts = new ArrayList<Remedy.Part>(count);
-    for (var i = 0; i < count; i++) {
-      var kind = in.get();
-      parts.add(
-          switch (kind) {
-            case 0 -> new Remedy.Words(string(in));
-            case 1 -> command(in);
-            default ->
-                throw new IOException("Corrupt pty frame: a refusal part of kind " + kind + ".");
-          });
-    }
-    return new Remedy(parts);
-  }
-
-  private static Remedy.Command command(ByteBuffer in) throws IOException {
-    var runs = string(in);
-    var verb = string(in);
-    var args = stringList(in);
-    try {
-      return new Remedy.Command(Remedy.Runs.valueOf(runs), verb, args);
-    } catch (IllegalArgumentException corrupt) {
-      throw new IOException(
-          "Corrupt pty frame: a refusal names a command '" + verb + "' run by '" + runs + "'.");
-    }
   }
 
   private static Writer encodeInfo(Writer out, PtyMessage.SessionInfo info) {
@@ -568,17 +526,24 @@ public final class PtyWire {
       case 33 -> new PtyMessage.Ticket(string(in));
       case 34 ->
           new PtyMessage.TicketRefused(
-              PtyMessage.TicketRefusal.of(string(in)), string(in), remedy(in));
+              PtyMessage.TicketRefusal.of(string(in)), string(in), PtyRemedyWire.decode(in));
       case 20 -> new PtyMessage.Output(in.getLong(), bytes(in));
       case 21 -> decodeReplayBegin(in);
       case 22 -> new PtyMessage.ReplayEnd();
       case 38 -> new PtyMessage.Cwd(string(in));
+      case 39 -> new PtyMessage.Program(string(in), string(in));
       case 23 -> new PtyMessage.WriterChanged(string(in), in.get() == 1);
       case 24 -> new PtyMessage.Resized(in.getInt(), in.getInt());
       case 25 -> new PtyMessage.Paused();
       case 26 -> new PtyMessage.Continued();
       case 27 -> new PtyMessage.SessionEnded(string(in));
-      case 28 -> placed(decodeInfo(in), in);
+      case 28 -> {
+        var info = placed(decodeInfo(in), in);
+        if (in.hasRemaining()) {
+          info = info.inFront(new PtyMessage.Program(string(in), string(in)));
+        }
+        yield info;
+      }
       case 29 -> {
         var count = bounded(in);
         var sessions = new ArrayList<PtyMessage.SessionInfo>(count);
@@ -593,6 +558,21 @@ public final class PtyWire {
         }
         for (var i = 0; i < count; i++) {
           sessions.set(i, placed(sessions.get(i), in));
+        }
+        if (in.hasRemaining()) {
+          var programs = in.getInt();
+          if (programs != count) {
+            throw new IOException(
+                "Corrupt pty frame: a page names "
+                    + programs
+                    + " programs but holds "
+                    + count
+                    + ".");
+          }
+          for (var i = 0; i < count; i++) {
+            sessions.set(
+                i, sessions.get(i).inFront(new PtyMessage.Program(string(in), string(in))));
+          }
         }
         yield new PtyMessage.Sessions(List.copyOf(sessions), next);
       }
@@ -652,12 +632,17 @@ public final class PtyWire {
         .running(agent(in));
   }
 
+  private static Writer encodeProgram(Writer out, PtyMessage.Program program) {
+    var value = program == null ? PtyMessage.Program.NONE : program;
+    return out.string(value.argv0()).string(value.argv1());
+  }
+
   private static PtyMessage.SessionInfo decodeInfo(ByteBuffer in) throws IOException {
     return new PtyMessage.SessionInfo(
         string(in), string(in), in.get() == 1, in.getInt(), string(in), string(in), stringList(in));
   }
 
-  private static String string(ByteBuffer in) throws IOException {
+  static String string(ByteBuffer in) throws IOException {
     var bytes = bytes(in);
     return bytes.length == 0 ? "" : new String(bytes, StandardCharsets.UTF_8);
   }
@@ -692,7 +677,7 @@ public final class PtyWire {
     return List.copyOf(values);
   }
 
-  private static List<String> stringList(ByteBuffer in) throws IOException {
+  static List<String> stringList(ByteBuffer in) throws IOException {
     var count = bounded(in);
     var values = new ArrayList<String>(count);
     for (var i = 0; i < count; i++) {
@@ -707,7 +692,7 @@ public final class PtyWire {
    * frame can never drive a giant array. Fails loud rather than throwing an unchecked {@code
    * NegativeArraySizeException} or {@code OutOfMemoryError} past the {@code read} contract.
    */
-  private static int bounded(ByteBuffer in) throws IOException {
+  static int bounded(ByteBuffer in) throws IOException {
     var value = in.getInt();
     if (value < 0 || value > in.remaining()) {
       throw new IOException(
@@ -739,7 +724,7 @@ public final class PtyWire {
    * size hint guessed — an overflow here is a RuntimeException the host answers with a generic
    * refusal, and a listing that overflowed by a few bytes refused the same way on every retry.
    */
-  private static final class Writer {
+  static final class Writer {
     private ByteBuffer buffer;
 
     Writer(int initialCapacity) {

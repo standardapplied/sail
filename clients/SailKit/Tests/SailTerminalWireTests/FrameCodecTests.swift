@@ -6,7 +6,7 @@ import Testing
 @Suite struct FrameCodecTests {
     @Test func everyFrameTheHostWritesDecodesAsItsTypeAndEncodesToTheSameBytes() throws {
         let frames = try Goldens.frames()
-        #expect(frames.count == 66)
+        #expect(frames.count == 67)
         for (name, wire) in frames {
             let frame = try FrameCodec.decode(payload: wire.dropFirst(4))
             #expect(messageName(of: frame) == name)
@@ -51,6 +51,29 @@ import Testing
         #expect(try decoded(try FrameCodec.encode(withNone)) == withNone)
     }
 
+    /// Fields are only appended: every frame as a host from before `Program` wrote it decodes as
+    /// its type with absent trailing `program` defaulting to `.none`, and `Attach` carrying
+    /// `[Frame.readCwd, Frame.readProgram]` round-trips cleanly.
+    @Test func everyFrameOfAHostFromBeforeProgramDecodesItsAbsentProgramAsNone() throws {
+        let frames = try Goldens.frames("frames-legacy/before-program.json")
+        #expect(frames.count == 66)
+        var byName: [String: Frame] = [:]
+        for (name, wire) in frames {
+            let frame = try FrameCodec.decode(payload: wire.dropFirst(4))
+            #expect(messageName(of: frame) == name)
+            byName[name] = frame
+        }
+        var loungeBeforeProgram = lounge
+        loungeBeforeProgram.program = .none
+        #expect(byName["SessionInfo"] == .sessionInfo(loungeBeforeProgram))
+        #expect(byName["Sessions"] == .sessions(SessionPage(sessions: [loungeBeforeProgram, shell], next: "shell")))
+        let withProgram = Frame.attach(
+            session: "lounge", write: true, client: "pane-7f", takes: false, shown: true, resumeFrom: 4096,
+            reads: [Frame.readCwd, Frame.readProgram]
+        )
+        #expect(try decoded(try FrameCodec.encode(withProgram)) == withProgram)
+    }
+
     /// A session of a harness's own sign-in says so as the host reads it: the agent's fourth field,
     /// after whether it signs in inside, as the golden's agent carries it false.
     @Test func aSignInSessionCarriesItsSignInAfterItsInside() throws {
@@ -81,6 +104,7 @@ import Testing
         #expect(frames["Resize"] == .resize(TerminalSize(columns: 100, rows: 30)))
         #expect(frames["ReplayBegin"] == .replayBegin(safe: true, resumed: true, offset: 4096))
         #expect(frames["Cwd"] == .cwd("/home/dev/workspace/app"))
+        #expect(frames["Program"] == .program(argv0: "node", argv1: "codex"))
         #expect(frames["ListSessions"] == .listSessions(after: "", limit: 16))
         #expect(frames["Sessions"] == .sessions(SessionPage(sessions: [lounge, shell], next: "shell")))
         #expect(frames["SessionInfo"] == .sessionInfo(lounge))
@@ -255,6 +279,7 @@ import Testing
     @Test func everyFrameCutShortIsTruncatedNeverAFrame() throws {
         let beforeResume = Dictionary(try Goldens.frames("frames-legacy/before-resume.json").map { ($0.name, $0.wire.count - 4) }, uniquingKeysWith: { first, _ in first })
         let beforeReads = Dictionary(try Goldens.frames("frames-legacy/before-reads.json").map { ($0.name, $0.wire.count - 4) }, uniquingKeysWith: { first, _ in first })
+        let beforeProgram = Dictionary(try Goldens.frames("frames-legacy/before-program.json").map { ($0.name, $0.wire.count - 4) }, uniquingKeysWith: { first, _ in first })
         for (name, wire) in try Goldens.frames() {
             let payload = Array(wire.dropFirst(4))
             var olderEnds: Set<Int> = []
@@ -263,6 +288,9 @@ import Testing
                 olderEnds.insert(end + 1)
             }
             if let end = beforeReads[name], end < payload.count {
+                olderEnds.insert(end)
+            }
+            if let end = beforeProgram[name], end < payload.count {
                 olderEnds.insert(end)
             }
             let ends = payload.count <= 1024
@@ -281,9 +309,20 @@ import Testing
         let loungePlace = field("harbor") + field("dock") + field("uday") + 8 + field("")
             + field("claude-code") + field("bypassPermissions") + 2
         let shellPlace = 3 * field("") + 8 + field("") + 2 * field("") + 2
-        let places = page.count - 4 - loungePlace - shellPlace
+        let programs = 4 + field("claude") + field("") + field("") + field("")
+        let places = page.count - programs - 4 - loungePlace - shellPlace
         page.replaceSubrange(places ..< places + 4, with: [0, 0, 0, 3])
         #expect(throws: TerminalWireError.malformed("a page places 3 sessions but holds 2")) {
+            try FrameCodec.decode(payload: page)
+        }
+    }
+
+    @Test func aPageNamingOtherThanItsSessionsProgramsIsMalformed() throws {
+        var page = Array(try golden("Sessions").dropFirst(4))
+        let programs = 4 + field("claude") + field("") + field("") + field("")
+        let start = page.count - programs
+        page.replaceSubrange(start ..< start + 4, with: [0, 0, 0, 3])
+        #expect(throws: TerminalWireError.malformed("a page names 3 programs but holds 2")) {
             try FrameCodec.decode(payload: page)
         }
     }
@@ -420,7 +459,8 @@ let lounge = SessionInfo(
     name: "lounge", instanceID: "inst-1", live: true, attached: 2, writerFDE: "uday",
     room: "harbor-design", command: ["claude", "--permission-mode", "bypassPermissions"], project: "harbor",
     workspace: "dock", opener: "uday", createdAtMillis: 1_763_460_000_000,
-    agent: SessionAgent(harness: "claude-code", mode: "bypassPermissions")
+    agent: SessionAgent(harness: "claude-code", mode: "bypassPermissions"),
+    program: SessionProgram(argv0: "claude", argv1: "")
 )
 let shell = SessionInfo(
     name: "shell", instanceID: "inst-2", live: false, attached: 0, writerFDE: "", room: "", command: ["bash"]

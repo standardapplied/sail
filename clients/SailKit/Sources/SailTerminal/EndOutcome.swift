@@ -171,7 +171,7 @@ extension Door {
             case .accepted?: return
             case let .refused(refusal)?: throw .refused(refusal)
             case nil: throw .closed
-            case .output?, .replayBegin?, .replayEnd?, .cwd?, .writerChanged?, .resized?, .paused?, .continued?, .sessionEnded?:
+            case .output?, .replayBegin?, .replayEnd?, .cwd?, .program?, .writerChanged?, .resized?, .paused?, .continued?, .sessionEnded?:
                 guard ContinuousClock.now < deadline else { throw .timedOut(what) }
             case let other?: throw .protocolViolation("it answered \(what) with \(other.name)")
             }

@@ -26,6 +26,7 @@ public func messageName(of frame: Frame) -> String {
     case .replayBegin: "ReplayBegin"
     case .replayEnd: "ReplayEnd"
     case .cwd: "Cwd"
+    case .program: "Program"
     case .writerChanged: "WriterChanged"
     case .resized: "Resized"
     case .paused: "Paused"

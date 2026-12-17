@@ -2076,7 +2076,8 @@ public final class PtySessionHost implements AutoCloseable {
         .lived(
             session.createdAtMillis(),
             java.util.Objects.requireNonNullElse(session.endedRecord(), ""))
-        .running(session.origin().agent());
+        .running(session.origin().agent())
+        .inFront(session.lastProgram());
   }
 
   /**

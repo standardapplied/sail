@@ -178,6 +178,11 @@ public sealed interface PtyMessage {
     /** Capability name advertised in {@link #reads} when the client decodes {@link Cwd} frames. */
     public static final String READ_CWD = "cwd";
 
+    /**
+     * Capability name advertised in {@link #reads} when the client decodes {@link Program} frames.
+     */
+    public static final String READ_PROGRAM = "program";
+
     public Attach {
       reads = reads == null ? List.of() : List.copyOf(reads);
     }
@@ -880,6 +885,30 @@ public sealed interface PtyMessage {
   }
 
   /**
+   * The program currently holding the session's foreground process group, as basenames only ({@code
+   * argv0} and optional {@code argv1} script name for runtimes like {@code node}, {@code bun}, or
+   * {@code python}; full arguments are never carried). Two empty strings ({@link #NONE}) mean the
+   * shell itself is in front. Sent by the host during replay (after replayed output, right before
+   * {@link ReplayEnd}) when known, and broadcast on each subsequent change, strictly to subscribers
+   * that advertised {@link Attach#READ_PROGRAM} in {@link Attach#reads()}.
+   */
+  record Program(String argv0, String argv1) implements PtyMessage {
+
+    /** The shell itself is in front (or no foreground program has been observed). */
+    public static final Program NONE = new Program("", "");
+
+    public Program {
+      argv0 = Objects.toString(argv0, "");
+      argv1 = Objects.toString(argv1, "");
+    }
+
+    /** Whether no foreground program is named (two empty strings). */
+    public boolean isEmpty() {
+      return argv0.isEmpty() && argv1.isEmpty();
+    }
+  }
+
+  /**
    * {@code fde} holds the keyboard now; {@code yours} when it is the receiving connection that
    * holds it, so two clients of one person each know which of them types.
    */
@@ -917,11 +946,45 @@ public sealed interface PtyMessage {
       String opener,
       long createdAtMillis,
       String endedReason,
-      Agent agent)
+      Agent agent,
+      Program program)
       implements PtyMessage {
 
     public SessionInfo {
       agent = Objects.requireNonNullElse(agent, Agent.NONE);
+      program = Objects.requireNonNullElse(program, Program.NONE);
+    }
+
+    /** A session whose foreground program is not reported (backward-compatible constructor). */
+    public SessionInfo(
+        String name,
+        String instanceId,
+        boolean live,
+        int attached,
+        String writerFde,
+        String room,
+        List<String> command,
+        String project,
+        String workspace,
+        String opener,
+        long createdAtMillis,
+        String endedReason,
+        Agent agent) {
+      this(
+          name,
+          instanceId,
+          live,
+          attached,
+          writerFde,
+          room,
+          command,
+          project,
+          workspace,
+          opener,
+          createdAtMillis,
+          endedReason,
+          agent,
+          Program.NONE);
     }
 
     /** A session in no workspace, its opener unsaid. */
@@ -946,7 +1009,8 @@ public sealed interface PtyMessage {
           "",
           0,
           "",
-          Agent.NONE);
+          Agent.NONE,
+          Program.NONE);
     }
 
     /**
@@ -967,7 +1031,8 @@ public sealed interface PtyMessage {
           opener,
           createdAtMillis,
           endedReason,
-          agent);
+          agent,
+          program);
     }
 
     /** This session, opened at {@code createdAtMillis} and ended for {@code endedReason}. */
@@ -985,7 +1050,8 @@ public sealed interface PtyMessage {
           opener,
           createdAtMillis,
           endedReason,
-          agent);
+          agent,
+          program);
     }
 
     /** This session, running {@code agent}. */
@@ -1003,7 +1069,27 @@ public sealed interface PtyMessage {
           opener,
           createdAtMillis,
           endedReason,
-          agent);
+          agent,
+          program);
+    }
+
+    /** This session, with {@code program} currently in front. */
+    public SessionInfo inFront(Program program) {
+      return new SessionInfo(
+          name,
+          instanceId,
+          live,
+          attached,
+          writerFde,
+          room,
+          command,
+          project,
+          workspace,
+          opener,
+          createdAtMillis,
+          endedReason,
+          agent,
+          program);
     }
   }
 

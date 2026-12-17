@@ -777,6 +777,9 @@ public final class TerminalSession: Sendable {
             guard !path.isEmpty else { break }
             core.withLock { $0.state.cwd = path }
             emit(.cwd(path))
+        case let .program(argv0, argv1):
+            core.withLock { $0.state.program = SessionProgram(argv0: argv0, argv1: argv1) }
+            emit(.program(argv0: argv0, argv1: argv1))
         case .replayEnd:
             screen.endReplay(scrolling: !core.withLock { $0.replayResumed })
             let (focused, refit) = core.withLock { core in

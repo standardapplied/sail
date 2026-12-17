@@ -76,7 +76,8 @@ public final class PtySession implements AutoCloseable {
   }
 
   /** Capabilities this host understands and retains per subscriber; unknown names are ignored. */
-  private static final Set<String> KNOWN_READS = Set.of(PtyMessage.Attach.READ_CWD);
+  private static final Set<String> KNOWN_READS =
+      Set.of(PtyMessage.Attach.READ_CWD, PtyMessage.Attach.READ_PROGRAM);
 
   private record Subscriber(
       long id,
@@ -388,6 +389,7 @@ public final class PtySession implements AutoCloseable {
   private volatile boolean released;
 
   private volatile boolean handedOff;
+  private volatile PtyMessage.Program currentProgram;
 
   private PtySession(
       Origin origin,
@@ -405,6 +407,7 @@ public final class PtySession implements AutoCloseable {
       int rows,
       CwdProbe.Tracking cwdTracking,
       String initialCwd,
+      PtyMessage.Program initialProgram,
       Runnable sameSizeWinch) {
     this.origin = origin;
     this.events = events;
@@ -421,6 +424,7 @@ public final class PtySession implements AutoCloseable {
     this.rows = rows;
     this.replayMax = (int) Math.min(journal.capacity(), Integer.MAX_VALUE);
     this.modes = new TermModes(journal.capacity());
+    this.currentProgram = initialProgram;
     var tracking = Objects.requireNonNullElse(cwdTracking, CwdProbe.Tracking.LOCAL);
     this.cwdWatcher =
         new CwdWatcher(
@@ -429,8 +433,9 @@ public final class PtySession implements AutoCloseable {
             initialCwd,
             tracking.settle(),
             tracking.cooldown(),
-            () -> !subscribers.isEmpty(),
-            this::updateCwd);
+            () -> true,
+            this::updateReading,
+            true);
     this.sameSizeWinch = Objects.requireNonNullElse(sameSizeWinch, NO_OP);
   }
 
@@ -718,8 +723,10 @@ public final class PtySession implements AutoCloseable {
             rows,
             tracking,
             tracking.initialCwd(),
+            null,
             sameSizeWinch);
     session.persistMeta();
+    session.cwdWatcher.armOnOutput();
     session.startThreads();
     emitQuietly(() -> events.sessionStarted(origin));
     return session;
@@ -845,6 +852,7 @@ public final class PtySession implements AutoCloseable {
             rows,
             tracking,
             initialCwd,
+            meta.lastProgram().isEmpty() ? null : meta.lastProgram(),
             sameSizeWinch);
     session.writerId = meta.writerId();
     session.writerFde = meta.writerFde();
@@ -854,6 +862,7 @@ public final class PtySession implements AutoCloseable {
       session.persistMeta();
     }
     session.rebuildTrackers();
+    session.cwdWatcher.armOnOutput();
     child.exited().thenRun(pty::endOnceDrained);
     session.startThreads();
     return session;
@@ -914,7 +923,7 @@ public final class PtySession implements AutoCloseable {
   }
 
   /** The sidecar as of now — geometry, keyboard and attachment included. */
-  public SessionMeta meta() {
+  public synchronized SessionMeta meta() {
     return new SessionMeta(
         origin,
         cwd,
@@ -926,12 +935,21 @@ public final class PtySession implements AutoCloseable {
         createdAtMillis,
         hostVersion,
         everAttached,
-        cwdWatcher.current());
+        cwdWatcher.current(),
+        lastProgram());
   }
 
   /** The last known shell working directory, or blank when none has been observed yet. */
   public String lastCwd() {
     return cwdWatcher.current();
+  }
+
+  /**
+   * The last known foreground program, or {@link PtyMessage.Program#NONE} when the shell itself is
+   * in front or no foreground program has been observed yet.
+   */
+  public PtyMessage.Program lastProgram() {
+    return Objects.requireNonNullElse(currentProgram, PtyMessage.Program.NONE);
   }
 
   /**
@@ -1023,9 +1041,7 @@ public final class PtySession implements AutoCloseable {
           var output = new PtyMessage.Output(lastInputSeq.get(), chunk);
           subscribers.values().forEach(subscriber -> subscriber.queue().enqueue(output));
         }
-        if (!subscribers.isEmpty()) {
-          cwdWatcher.noteOutput();
-        }
+        cwdWatcher.noteOutput();
       }
     } catch (IOException e) {
       failure = handedOff ? null : IO_ERROR + e.getMessage();
@@ -1040,19 +1056,40 @@ public final class PtySession implements AutoCloseable {
     }
   }
 
-  private void updateCwd(String path) {
-    var changed = false;
-    synchronized (fanout) {
-      if (!handedOff && endedReason == null && cwdWatcher.update(path)) {
-        changed = true;
-        var frame = new PtyMessage.Cwd(path);
-        subscribers.values().stream()
-            .filter(subscriber -> subscriber.reads(PtyMessage.Attach.READ_CWD))
-            .forEach(subscriber -> subscriber.queue().force(frame));
+  private void updateReading(CwdProbe.Reading reading) {
+    var programChanged = false;
+    synchronized (this) {
+      var cwdChanged = false;
+      synchronized (fanout) {
+        if (!handedOff && endedReason == null) {
+          if (CwdProbe.isValidPath(reading.path()) && cwdWatcher.update(reading.path())) {
+            cwdChanged = true;
+            var frame = new PtyMessage.Cwd(reading.path());
+            subscribers.values().stream()
+                .filter(subscriber -> subscriber.reads(PtyMessage.Attach.READ_CWD))
+                .forEach(subscriber -> subscriber.queue().force(frame));
+          }
+          var nextProgram = reading.program();
+          if (nextProgram != null) {
+            var previous = Objects.requireNonNullElse(currentProgram, PtyMessage.Program.NONE);
+            var valueChanged = !nextProgram.equals(previous);
+            var firstObserved = currentProgram == null;
+            if (valueChanged || firstObserved) {
+              currentProgram = nextProgram;
+              programChanged = valueChanged;
+              subscribers.values().stream()
+                  .filter(subscriber -> subscriber.reads(PtyMessage.Attach.READ_PROGRAM))
+                  .forEach(subscriber -> subscriber.queue().force(nextProgram));
+            }
+          }
+        }
+      }
+      if (cwdChanged || programChanged) {
+        persistMeta();
       }
     }
-    if (changed) {
-      persistMeta();
+    if (programChanged) {
+      emitQuietly(() -> events.programChanged(origin));
     }
   }
 
@@ -1125,7 +1162,8 @@ public final class PtySession implements AutoCloseable {
             replayMessages(
                 RESYNC_TAIL,
                 PtyMessage.Attach.NO_RESUME,
-                subscriber.reads(PtyMessage.Attach.READ_CWD)));
+                subscriber.reads(PtyMessage.Attach.READ_CWD),
+                subscriber.reads(PtyMessage.Attach.READ_PROGRAM)));
         snapshot.add(new PtyMessage.WriterChanged(writerFde, subscriber.id() == writerId));
         subscriber.queue().replaceWith(snapshot);
       } catch (IOException e) {
@@ -1146,10 +1184,12 @@ public final class PtySession implements AutoCloseable {
    * ReplayBegin}); then {@code ReplayEnd}. Must be called under {@link #fanout} so {@code offset}
    * and the bytes align atomically with the live stream.
    */
-  private List<PtyMessage> replayMessages(int maxBytes, long resumeFrom, boolean includeCwd)
+  private List<PtyMessage> replayMessages(
+      int maxBytes, long resumeFrom, boolean includeCwd, boolean includeProgram)
       throws IOException {
     var endOffset = journal.totalWritten();
     var currentCwd = includeCwd ? cwdWatcher.current() : "";
+    var replayProgram = includeProgram ? currentProgram : null;
     if (resumeFrom >= 0) {
       var delta = journal.since(resumeFrom);
       if (delta.isPresent()) {
@@ -1158,6 +1198,9 @@ public final class PtySession implements AutoCloseable {
         appendChunks(messages, delta.get());
         if (!currentCwd.isEmpty()) {
           messages.add(new PtyMessage.Cwd(currentCwd));
+        }
+        if (replayProgram != null) {
+          messages.add(replayProgram);
         }
         messages.add(new PtyMessage.ReplayEnd());
         return List.copyOf(messages);
@@ -1173,6 +1216,9 @@ public final class PtySession implements AutoCloseable {
     appendChunks(messages, tail.bytes());
     if (!currentCwd.isEmpty()) {
       messages.add(new PtyMessage.Cwd(currentCwd));
+    }
+    if (replayProgram != null) {
+      messages.add(replayProgram);
     }
     messages.add(new PtyMessage.ReplayEnd());
     return List.copyOf(messages);
@@ -1329,7 +1375,11 @@ public final class PtySession implements AutoCloseable {
               req.reads());
       synchronized (fanout) {
         subscriber.queue().force(new PtyMessage.Resized(cols, rows));
-        replayMessages(replayMax, req.resumeFrom(), subscriber.reads(PtyMessage.Attach.READ_CWD))
+        replayMessages(
+                replayMax,
+                req.resumeFrom(),
+                subscriber.reads(PtyMessage.Attach.READ_CWD),
+                subscriber.reads(PtyMessage.Attach.READ_PROGRAM))
             .forEach(subscriber.queue()::force);
         subscribers.put(subscriber.id, subscriber);
         if (endedReason != null) {
@@ -1404,7 +1454,7 @@ public final class PtySession implements AutoCloseable {
             new AtomicBoolean(true),
             Set.of());
     replay.queue().force(new PtyMessage.Resized(cols, rows));
-    replayMessages(replayMax, resumeFrom, false).forEach(replay.queue()::force);
+    replayMessages(replayMax, resumeFrom, false, false).forEach(replay.queue()::force);
     replay.queue().force(new PtyMessage.SessionEnded(endedReason));
     replaying.incrementAndGet();
     startSender(replay, replaying::decrementAndGet);

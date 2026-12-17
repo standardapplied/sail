@@ -302,7 +302,8 @@ final class ComputerWireGoldens {
                   "sam",
                   nowMs - 120_000L,
                   null,
-                  PtyMessage.Agent.NONE)));
+                  PtyMessage.Agent.NONE,
+                  new PtyMessage.Program("node", "codex"))));
 
       try (var live = http.openStream("/v1/stream", sam)) {
         live.live(WAIT);

@@ -15,6 +15,11 @@
     "allRecordComponents": true
   },
   {
+    "name": "ai.singlr.sail.pty.PtyMessage$Program",
+    "allDeclaredMethods": true,
+    "allRecordComponents": true
+  },
+  {
     "name": "ai.singlr.sail.engine.WorkspaceTemplate$Template",
     "allDeclaredMethods": true,
     "allRecordComponents": true

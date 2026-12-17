@@ -235,6 +235,12 @@ public final class FakeRunnerDoor: Sendable {
         connections.forEach { answer(.cwd(path), on: $0) }
     }
 
+    /// Session `session`'s foreground program is `(argv0, argv1)` (SAILPT10 `Program`).
+    public func program(_ session: String, _ argv0: String, _ argv1: String = "") {
+        let connections = state.withLock { $0.attached[session] ?? [] }
+        connections.forEach { answer(.program(argv0: argv0, argv1: argv1), on: $0) }
+    }
+
     // MARK: Files
 
     /// Folder `path` of a files ticket's workspace now holds `entries` (more than 50,000 when

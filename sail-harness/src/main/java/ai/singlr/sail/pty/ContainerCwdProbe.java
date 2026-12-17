@@ -77,15 +77,34 @@ final class ContainerCwdProbe {
           nl='
           '
           front=1
+          prog_pid=$sid
+          cwd=""
           if [ -n "$tpgid" ] && [ "$tpgid" -gt 0 ] 2>/dev/null; then
             [ "$tpgid" = "$sid" ] || front=0
-            if cwd=$(readlink "/proc/$tpgid/cwd" 2>/dev/null && printf x); then
-              printf '%s\\n%s' "$front" "${cwd%"${nl}x"}"
-              exit 0
+            prog_pid=$tpgid
+            cwd=$(readlink "/proc/$tpgid/cwd" 2>/dev/null && printf x) || cwd=""
+          fi
+          if [ -z "$cwd" ]; then
+            cwd=$(readlink "/proc/$sid/cwd" 2>/dev/null && printf x) || exit 1
+          fi
+          has_prog=0
+          a0=""
+          a1=""
+          if [ -r "/proc/$prog_pid/cmdline" ]; then
+            cmd=$(dd bs=4096 count=1 < "/proc/$prog_pid/cmdline" 2>/dev/null | tr '\\n\\r\\0' '  \\n')
+            if [ -n "$cmd" ]; then
+              has_prog=1
+              a0=${cmd%%"$nl"*}
+              if [ "$a0" != "$cmd" ]; then
+                rest=${cmd#*"$nl"}
+                a1=${rest%%"$nl"*}
+              fi
+              case "$a1" in
+                -*|*=*|*:*|*' '*|*'	'*) a1="" ;;
+              esac
             fi
           fi
-          cwd=$(readlink "/proc/$sid/cwd" 2>/dev/null && printf x) || exit 1
-          printf '%s\\n%s' "$front" "${cwd%"${nl}x"}"
+          printf '%s\\n%s\\n%s\\n%s\\n%s' "$front" "$has_prog" "$a0" "$a1" "${cwd%"${nl}x"}"
           """;
 
   private ContainerCwdProbe() {}
@@ -195,7 +214,10 @@ final class ContainerCwdProbe {
     }
   }
 
-  /** Parses {@code "<0|1>\n<abs-path>"} produced by {@link #SCRIPT}. */
+  /**
+   * Parses {@code "<0|1>\n<0|1>\n<argv0>\n<argv1>\n<abs-path>"} produced by {@link #SCRIPT} (or the
+   * legacy {@code "<0|1>\n<abs-path>"} two-line format with {@code program = null}).
+   */
   static Optional<CwdProbe.Reading> parse(String output) {
     if (output == null || output.length() < 3) {
       return Optional.empty();
@@ -204,10 +226,31 @@ final class ContainerCwdProbe {
     if ((front != '0' && front != '1') || output.charAt(1) != '\n') {
       return Optional.empty();
     }
-    var path = output.substring(2);
+    if (output.charAt(2) == '/') {
+      var path = output.substring(2);
+      return CwdProbe.isValidPath(path)
+          ? Optional.of(new CwdProbe.Reading(path, front == '1', null))
+          : Optional.empty();
+    }
+    var hasProg = output.charAt(2);
+    if ((hasProg != '0' && hasProg != '1') || output.length() < 6 || output.charAt(3) != '\n') {
+      return Optional.empty();
+    }
+    var nl2 = output.indexOf('\n', 4);
+    if (nl2 < 0) {
+      return Optional.empty();
+    }
+    var nl3 = output.indexOf('\n', nl2 + 1);
+    if (nl3 < 0 || nl3 + 1 >= output.length()) {
+      return Optional.empty();
+    }
+    var a0 = output.substring(4, nl2);
+    var a1 = output.substring(nl2 + 1, nl3);
+    var path = output.substring(nl3 + 1);
     if (!CwdProbe.isValidPath(path)) {
       return Optional.empty();
     }
-    return Optional.of(new CwdProbe.Reading(path, front == '1'));
+    var program = hasProg == '1' ? ForegroundProgram.of(a0, a1) : null;
+    return Optional.of(new CwdProbe.Reading(path, front == '1', program));
   }
 }

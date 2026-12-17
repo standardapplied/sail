@@ -6,6 +6,7 @@
 package ai.singlr.sail.pty;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,11 +23,16 @@ import java.util.Optional;
 public interface CwdProbe {
 
   /**
-   * One folder reading: {@code path} as an absolute POSIX path, and {@code inFront} when the
-   * session's own shell is the foreground process group leader (nothing it started currently holds
-   * the terminal).
+   * One probe reading: {@code path} as an absolute POSIX path, {@code inFront} when the session's
+   * own shell is the foreground process group leader (nothing it started currently holds the
+   * terminal), and {@code program} as the foreground program ({@code null} when unreadable/unknown,
+   * {@link PtyMessage.Program#NONE} when the shell itself was observed in front).
    */
-  record Reading(String path, boolean inFront) {}
+  record Reading(String path, boolean inFront, PtyMessage.Program program) {
+    public Reading(String path, boolean inFront) {
+      this(path, inFront, null);
+    }
+  }
 
   /**
    * How a {@link PtySession} tracks its shell's folder: {@code probe} ({@code null} to resolve
@@ -89,17 +95,34 @@ public interface CwdProbe {
     if (pgrp <= 0) {
       return Optional.empty();
     }
+    var program = readLocalProgram(pgrp, shimPid);
     try {
       var target = Files.readSymbolicLink(Path.of("/proc/" + pgrp + "/cwd")).toString();
       if (!isValidPath(target)) {
         return Optional.empty();
       }
       var inFront = shimPid <= 0 || pgrp == shimPid || isDirectChild(pgrp, shimPid);
-      return Optional.of(new Reading(target, inFront));
+      return Optional.of(new Reading(target, inFront, program));
     } catch (AccessDeniedException denied) {
-      return readShellFallback(shimPid, pgrp);
+      return readShellFallback(shimPid, pgrp, program);
     } catch (IOException unreadable) {
       return Optional.empty();
+    }
+  }
+
+  private static PtyMessage.Program readLocalProgram(int pgrp, long shimPid) {
+    var targetPid = (long) pgrp;
+    if (shimPid > 0 && pgrp == shimPid) {
+      var child = ProcessHandle.of(shimPid).flatMap(handle -> handle.children().findFirst());
+      if (child.isEmpty()) {
+        return null;
+      }
+      targetPid = child.get().pid();
+    }
+    try (InputStream in = Files.newInputStream(Path.of("/proc/" + targetPid + "/cmdline"))) {
+      return ForegroundProgram.fromCmdline(in.readNBytes(ForegroundProgram.MAX_CMDLINE_BYTES));
+    } catch (IOException unreadable) {
+      return null;
     }
   }
 
@@ -108,7 +131,8 @@ public interface CwdProbe {
    * cd /tmp}), falls back to the shell child of {@code shimPid} with {@code inFront = false} so the
    * watcher stays armed and catches the folder change once the privileged command exits.
    */
-  private static Optional<Reading> readShellFallback(long shimPid, int pgrp) {
+  private static Optional<Reading> readShellFallback(
+      long shimPid, int pgrp, PtyMessage.Program program) {
     if (shimPid <= 0) {
       return Optional.empty();
     }
@@ -119,7 +143,9 @@ public interface CwdProbe {
     try {
       var target =
           Files.readSymbolicLink(Path.of("/proc/" + shell.get().pid() + "/cwd")).toString();
-      return isValidPath(target) ? Optional.of(new Reading(target, false)) : Optional.empty();
+      return isValidPath(target)
+          ? Optional.of(new Reading(target, false, program))
+          : Optional.empty();
     } catch (IOException unreadable) {
       return Optional.empty();
     }

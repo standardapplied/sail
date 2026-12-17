@@ -26,12 +26,15 @@ final class CwdWatcher {
   /** Minimum interval between probes while a foreground child keeps producing output. */
   static final Duration NOT_IN_FRONT_COOLDOWN = Duration.ofSeconds(2);
 
+  /** Bounded transient empty-read retries while a foreground command was last known in front. */
+  static final int MAX_EMPTY_RETRIES = 3;
+
   private final String sessionName;
   private final CwdProbe probe;
   private final long settleNanos;
   private final long cooldownNanos;
   private final BooleanSupplier hasSubscribers;
-  private final Consumer<String> onCwd;
+  private final Consumer<CwdProbe.Reading> onReading;
 
   private final Object lock = new Object();
   private volatile String current;
@@ -43,6 +46,8 @@ final class CwdWatcher {
   private boolean hasDeadline;
   private long deadlineNanos;
   private long lastNotInFrontNanos;
+  private boolean lastInFront = true;
+  private int consecutiveEmptyReads;
   private boolean workerActive;
   private Thread workerThread;
 
@@ -54,13 +59,55 @@ final class CwdWatcher {
       Duration cooldown,
       BooleanSupplier hasSubscribers,
       Consumer<String> onCwd) {
+    this(
+        sessionName,
+        probe,
+        initialCwd,
+        settle,
+        cooldown,
+        hasSubscribers,
+        (CwdProbe.Reading reading) -> {
+          if (CwdProbe.isValidPath(reading.path())) {
+            onCwd.accept(reading.path());
+          }
+        },
+        true);
+  }
+
+  CwdWatcher(
+      String sessionName,
+      CwdProbe probe,
+      String initialCwd,
+      Duration settle,
+      Duration cooldown,
+      BooleanSupplier hasSubscribers,
+      Consumer<CwdProbe.Reading> onReading,
+      boolean ignored) {
     this.sessionName = sessionName;
     this.probe = probe;
     this.current = CwdProbe.isValidPath(initialCwd) ? initialCwd : "";
     this.settleNanos = Math.max(1L, settle.toNanos());
     this.cooldownNanos = Math.max(1L, cooldown.toNanos());
     this.hasSubscribers = hasSubscribers;
-    this.onCwd = onCwd;
+    this.onReading = onReading;
+  }
+
+  /**
+   * Arms a one-shot check to fire once terminal output arrives and settles, without spawning a
+   * worker thread while the session is silent (used on session start and when resuming a session
+   * whose persisted foreground program was non-empty).
+   */
+  void armOnOutput() {
+    if (probe == CwdProbe.NONE || stopped) {
+      return;
+    }
+    synchronized (lock) {
+      if (stopped) {
+        return;
+      }
+      pending = true;
+      watchActive = true;
+    }
   }
 
   /** The last known folder of this session, or blank when none has been observed yet. */
@@ -92,6 +139,7 @@ final class CwdWatcher {
       pending = true;
       watchActive = true;
       lastNotInFrontNanos = 0L;
+      consecutiveEmptyReads = 0;
       hasDeadline = true;
       deadlineNanos = System.nanoTime() + settleNanos;
       ensureWorkerLocked();
@@ -201,9 +249,7 @@ final class CwdWatcher {
       var inFront = true;
       if (reading.isPresent()) {
         var found = reading.get();
-        if (CwdProbe.isValidPath(found.path())) {
-          onCwd.accept(found.path());
-        }
+        onReading.accept(found);
         inFront = found.inFront();
       }
       synchronized (lock) {
@@ -215,6 +261,16 @@ final class CwdWatcher {
           workerThread = null;
           watchActive = false;
           return;
+        }
+        if (reading.isPresent()) {
+          lastInFront = inFront;
+          consecutiveEmptyReads = 0;
+        } else if (!lastInFront && consecutiveEmptyReads < MAX_EMPTY_RETRIES) {
+          consecutiveEmptyReads++;
+          inFront = false;
+        } else {
+          lastInFront = true;
+          consecutiveEmptyReads = 0;
         }
         if (!inFront) {
           if (!pending) {

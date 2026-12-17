@@ -2535,8 +2535,10 @@ class PtySessionTest {
   }
 
   @Test
-  void detachedSessionNeverProbesDuringStreamingOutputAndProbesOnReattach() throws Exception {
+  void detachedSessionDoesNotProbeDuringStreamingAndProbesOnceQuietForProgramUpdates()
+      throws Exception {
     var probeCalls = new java.util.concurrent.atomic.AtomicInteger();
+    var programEvents = new java.util.concurrent.atomic.AtomicInteger();
     var files = SessionFiles.in(dir, "cwd-detached");
     var origin =
         new PtySession.Origin(
@@ -2546,20 +2548,40 @@ class PtySessionTest {
         List.of(
             "sh",
             "-c",
-            "printf READY; read a; i=0; while [ $i -lt 8 ]; do printf 'tick\\n'; sleep 0.04; i=$((i+1)); done; printf FIN; read b"));
+            "printf READY; read a; i=0; while [ $i -lt 10 ]; do printf 'tick\\n'; sleep 0.025; i=$((i+1)); done; printf FIN; read b"));
     var tracking =
         new CwdProbe.Tracking(
             () -> {
               probeCalls.incrementAndGet();
-              return Optional.of(new CwdProbe.Reading("/home/dev/workspace/after-detach", true));
+              return Optional.of(
+                  new CwdProbe.Reading(
+                      "/home/dev/workspace/after-detach",
+                      true,
+                      new PtyMessage.Program("node", "codex")));
             },
             "/home/dev/workspace",
-            Duration.ofMillis(30),
-            Duration.ofMillis(40));
+            Duration.ofMillis(120),
+            Duration.ofMillis(150));
+    var events =
+        new PtyEvents() {
+          @Override
+          public void sessionStarted(PtySession.Origin o) {}
+
+          @Override
+          public void sessionAttached(PtySession.Origin o, String fde) {}
+
+          @Override
+          public void sessionEnded(PtySession.Origin o, String reason) {}
+
+          @Override
+          public void programChanged(PtySession.Origin o) {
+            programEvents.incrementAndGet();
+          }
+        };
     try (var session =
         PtySession.start(
             origin,
-            PtyEvents.NONE,
+            events,
             argv,
             Map.of("TERM", "xterm-256color"),
             dir,
@@ -2574,8 +2596,17 @@ class PtySessionTest {
       // Send input and detach immediately so the session streams while detached.
       session.input(firstId, 1, "\n".getBytes(StandardCharsets.UTF_8));
       session.detach(firstId);
-      Thread.sleep(450);
-      assertEquals(0, probeCalls.get(), "detached session must invoke probe.read() 0 times");
+      // During continuous streaming (chunks every ~25ms < 120ms settle), probe stays deferred.
+      Thread.sleep(100);
+      assertEquals(0, probeCalls.get(), "continuous streaming must defer probe until quiet");
+
+      // Once output goes quiet while detached (I28), one probe updates Cwd + Program + events.
+      awaitCondition(
+          () ->
+              new PtyMessage.Program("node", "codex").equals(session.lastProgram())
+                  && "/home/dev/workspace/after-detach".equals(session.lastCwd()),
+          "detached quiet settle probes updated Cwd and Program");
+      assertEquals(1, programEvents.get(), "programChanged fired once for detached transition");
 
       var reattached = new Collector();
       session.attach(
@@ -2587,14 +2618,15 @@ class PtySessionTest {
               true,
               true,
               PtyMessage.Attach.NO_RESUME,
-              Set.of(PtyMessage.Attach.READ_CWD),
+              Set.of(PtyMessage.Attach.READ_CWD, PtyMessage.Attach.READ_PROGRAM),
               0,
               null));
-      awaitCondition(
-          () ->
-              reattached.messages.contains(new PtyMessage.Cwd("/home/dev/workspace/after-detach")),
-          "reattaching probes armed watcher and delivers updated Cwd");
-      assertTrue(probeCalls.get() >= 1);
+      reattached.awaitFrame(PtyMessage.WriterChanged.class);
+      var frames = List.copyOf(reattached.messages);
+      var endIdx = frames.indexOf(new PtyMessage.ReplayEnd());
+      assertTrue(endIdx >= 3, frames.toString());
+      assertEquals(new PtyMessage.Cwd("/home/dev/workspace/after-detach"), frames.get(endIdx - 2));
+      assertEquals(new PtyMessage.Program("node", "codex"), frames.get(endIdx - 1));
     }
   }
 
@@ -3086,6 +3118,177 @@ class PtySessionTest {
       assertEquals(1, hookCalls.get());
     } finally {
       session.close();
+    }
+  }
+
+  @Test
+  void programFramesAreCapabilityGatedPersistedAcrossHandoffAndTrackDetachedExit()
+      throws Exception {
+    var probed =
+        new java.util.concurrent.atomic.AtomicReference<>(
+            new CwdProbe.Reading("/home/dev/workspace", true, PtyMessage.Program.NONE));
+    var programEvents = new java.util.concurrent.atomic.AtomicInteger();
+    var events =
+        new PtyEvents() {
+          @Override
+          public void sessionStarted(PtySession.Origin o) {}
+
+          @Override
+          public void sessionAttached(PtySession.Origin o, String fde) {}
+
+          @Override
+          public void sessionEnded(PtySession.Origin o, String reason) {}
+
+          @Override
+          public void programChanged(PtySession.Origin o) {
+            programEvents.incrementAndGet();
+          }
+        };
+    var files = SessionFiles.in(dir, "prog-gated");
+    var origin =
+        new PtySession.Origin("prog-gated", "inst-prog-gated", "uday", "acme", "", List.of("sh"));
+    var argv = new ArrayList<>(PtyChildShim.onClassPath(files.exit()));
+    argv.addAll(
+        List.of(
+            "sh",
+            "-c",
+            "printf READY; read a; printf LAUNCHED; sleep 0.35; printf PROMPT; read b"));
+    var tracking =
+        new CwdProbe.Tracking(
+            () -> Optional.of(probed.get()),
+            "/home/dev/workspace",
+            Duration.ofMillis(30),
+            Duration.ofMillis(40));
+
+    var session =
+        PtySession.start(
+            origin,
+            events,
+            argv,
+            Map.of("TERM", "xterm-256color"),
+            dir,
+            files,
+            64 * 1024,
+            80,
+            24,
+            "0.84.13",
+            SdNotify.NONE,
+            tracking);
+    PtySession resumed = null;
+    try {
+      var cwdOnly = new Collector();
+      var cwdOnlyId =
+          session.attach(
+              new PtySession.AttachRequest(
+                  cwdOnly,
+                  true,
+                  "uday",
+                  "",
+                  true,
+                  true,
+                  PtyMessage.Attach.NO_RESUME,
+                  Set.of(PtyMessage.Attach.READ_CWD),
+                  0,
+                  null));
+      cwdOnly.awaitOutput("READY");
+      cwdOnly.awaitFrame(PtyMessage.WriterChanged.class);
+
+      var progClient = new Collector();
+      var progId =
+          session.attach(
+              new PtySession.AttachRequest(
+                  progClient,
+                  false,
+                  "mady",
+                  "",
+                  true,
+                  true,
+                  PtyMessage.Attach.NO_RESUME,
+                  Set.of(PtyMessage.Attach.READ_CWD, PtyMessage.Attach.READ_PROGRAM),
+                  0,
+                  null));
+      progClient.awaitFrame(PtyMessage.WriterChanged.class);
+      awaitCondition(
+          () -> progClient.messages.contains(PtyMessage.Program.NONE),
+          "initial startup probe observes shell in front without firing programChanged");
+      assertEquals(0, programEvents.get(), "plain shell startup must not fire programChanged");
+
+      // User starts claude via node: Program("node", "claude") broadcasts only to "program" client.
+      probed.set(
+          new CwdProbe.Reading(
+              "/home/dev/workspace", false, new PtyMessage.Program("node", "claude")));
+      session.input(cwdOnlyId, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      cwdOnly.awaitOutput("LAUNCHED");
+      awaitCondition(
+          () -> progClient.messages.contains(new PtyMessage.Program("node", "claude")),
+          "program-capable subscriber receives live Program frame");
+      assertEquals(1, programEvents.get(), "programChanged fired on NONE -> claude");
+      assertEquals(new PtyMessage.Program("node", "claude"), session.lastProgram());
+      assertTrue(
+          cwdOnly.messages.stream().noneMatch(PtyMessage.Program.class::isInstance),
+          "cwd-only client must receive zero Program frames: " + cwdOnly.messages);
+      awaitCondition(
+          () -> {
+            try {
+              return new PtyMessage.Program("node", "claude")
+                  .equals(SessionMeta.read(files.meta()).lastProgram());
+            } catch (IOException e) {
+              return false;
+            }
+          },
+          "SessionMeta persists lastProgram");
+
+      // Hand off to a successor host while detached and let the program exit with zero typing.
+      session.detach(cwdOnlyId);
+      session.detach(progId);
+      var fd = session.handoff();
+      var meta = SessionMeta.read(files.meta());
+      assertEquals(new PtyMessage.Program("node", "claude"), meta.lastProgram());
+      resumed =
+          PtySession.resume(
+              meta,
+              events,
+              Pty.adopt(fd),
+              RingJournal.open(files.ring(), 64 * 1024),
+              files,
+              SdNotify.NONE,
+              tracking);
+
+      // Client attaching right after handoff immediately gets persisted Program before ReplayEnd.
+      var afterHandoff = new Collector();
+      var afterId =
+          resumed.attach(
+              new PtySession.AttachRequest(
+                  afterHandoff,
+                  false,
+                  "uday",
+                  "",
+                  true,
+                  true,
+                  PtyMessage.Attach.NO_RESUME,
+                  Set.of(PtyMessage.Attach.READ_PROGRAM),
+                  0,
+                  null));
+      afterHandoff.awaitFrame(PtyMessage.WriterChanged.class);
+      var handoffFrames = List.copyOf(afterHandoff.messages);
+      var endIdx = handoffFrames.indexOf(new PtyMessage.ReplayEnd());
+      assertTrue(endIdx >= 2, handoffFrames.toString());
+      assertEquals(new PtyMessage.Program("node", "claude"), handoffFrames.get(endIdx - 1));
+      resumed.detach(afterId);
+
+      // Now program exits while detached (zero typing, only shell prompt output).
+      probed.set(new CwdProbe.Reading("/home/dev/workspace", true, PtyMessage.Program.NONE));
+      var resumedFinal = resumed;
+      awaitCondition(
+          () -> PtyMessage.Program.NONE.equals(resumedFinal.lastProgram()),
+          "detached exit after handoff transitions lastProgram back to NONE");
+      assertEquals(2, programEvents.get(), "programChanged fired on claude -> NONE");
+    } finally {
+      if (resumed != null) {
+        resumed.close();
+      } else {
+        session.close();
+      }
     }
   }
 

@@ -45,7 +45,11 @@
           ],
           "created_at": "2026-11-27T08:58:00.000Z",
           "name": "app-held",
-          "opener": "sam"
+          "opener": "sam",
+          "program": {
+            "argv0": "node",
+            "argv1": "codex"
+          }
         }
       ]
     },

@@ -27,6 +27,7 @@ struct TerminalsTests {
         ))
         #expect(computer.sessions.map(\.name) == ["app-claude", "app-shell", "app-held"] && computer.sessions.map(\.title) == ["API server", nil, nil])
         #expect(computer.sessions.map(\.attached) == [0, 0, 1])
+        #expect(computer.sessions.map(\.program) == [nil, nil, ForegroundProgram(argv0: "node", argv1: "codex")])
         let request = try #require(await server.requests.first)
         #expect(request.method == .get && request.path == "/v1/terminals" && request.body == nil)
     }

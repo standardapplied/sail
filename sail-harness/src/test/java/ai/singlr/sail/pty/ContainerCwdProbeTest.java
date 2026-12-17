@@ -33,12 +33,30 @@ class ContainerCwdProbeTest {
     assertEquals(
         Optional.of(new CwdProbe.Reading("/home/dev/my folder", false)),
         ContainerCwdProbe.parse("0\n/home/dev/my folder"));
+    assertEquals(
+        Optional.of(
+            new CwdProbe.Reading(
+                "/home/dev/workspace", false, new PtyMessage.Program("node", "codex.js"))),
+        ContainerCwdProbe.parse("0\n1\n/usr/bin/node\n/opt/codex/codex.js\n/home/dev/workspace"));
+    assertEquals(
+        Optional.of(new CwdProbe.Reading("/home/dev/workspace", true, PtyMessage.Program.NONE)),
+        ContainerCwdProbe.parse("1\n1\n-bash\n\n/home/dev/workspace"));
+    assertEquals(
+        Optional.of(new CwdProbe.Reading("/home/dev/dir\nwith\nlines", false, null)),
+        ContainerCwdProbe.parse("0\n0\n\n\n/home/dev/dir\nwith\nlines"));
+    assertEquals(
+        Optional.of(
+            new CwdProbe.Reading("/home/dev/workspace", false, new PtyMessage.Program("curl", ""))),
+        ContainerCwdProbe.parse("0\n1\ncurl\n--token=secret\n/home/dev/workspace"));
     assertEquals(Optional.empty(), ContainerCwdProbe.parse(null));
     assertEquals(Optional.empty(), ContainerCwdProbe.parse(""));
     assertEquals(Optional.empty(), ContainerCwdProbe.parse("2\n/home/dev"));
     assertEquals(Optional.empty(), ContainerCwdProbe.parse("1 /home/dev"));
     assertEquals(Optional.empty(), ContainerCwdProbe.parse("1\nrelative/dir"));
     assertEquals(Optional.empty(), ContainerCwdProbe.parse("1\n/tmp/gone (deleted)"));
+    assertEquals(Optional.empty(), ContainerCwdProbe.parse("1\n2\na\nb\n/home/dev"));
+    assertEquals(Optional.empty(), ContainerCwdProbe.parse("1\n1\nmissing-lines"));
+    assertEquals(Optional.empty(), ContainerCwdProbe.parse("1\n1\na\nb\nrelative"));
   }
 
   @Test
@@ -101,11 +119,86 @@ class ContainerCwdProbeTest {
       var initial = probe.read();
       assertEquals(Optional.of(dir.toRealPath().toString()), initial.map(CwdProbe.Reading::path));
       assertFalse(initial.orElseThrow().inFront(), "PtyChildShim sid differs from sh tpgid");
+      assertEquals(PtyMessage.Program.NONE, initial.orElseThrow().program());
 
       session.input(id, 2, ("cd '" + sub + "' && echo MOVED\n").getBytes(StandardCharsets.UTF_8));
       awaitText(out, "MOVED");
       assertEquals(Optional.of(sub.toString()), probe.read().map(CwdProbe.Reading::path));
     }
+  }
+
+  @Test
+  void scriptDetectsForegroundProgramAndReturnToShellOnLinux() throws Exception {
+    org.junit.jupiter.api.Assumptions.assumeTrue(
+        System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("linux"),
+        "Linux /proc required");
+    var localScripts =
+        new FileScripts(
+            command ->
+                new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start(),
+            new FileScripts.Place(container -> List.of(), Duration.ofSeconds(5)),
+            dir.toString());
+    var sessionId = "inst-prog-" + System.nanoTime();
+    var files = SessionFiles.in(dir, "tagged-prog");
+    var origin =
+        new PtySession.Origin("tagged-prog", sessionId, "uday", "", "", List.of("bash", "-i"));
+    var argv = new ArrayList<>(PtyChildShim.onClassPath(files.exit()));
+    argv.addAll(List.of("bash", "--norc", "--noprofile", "-i"));
+    try (var session =
+        PtySession.start(
+            origin,
+            PtyEvents.NONE,
+            argv,
+            Map.of("TERM", "xterm-256color", ContainerCwdProbe.SESSION_ID_ENV, sessionId),
+            dir.toRealPath(),
+            files,
+            64 * 1024,
+            80,
+            24,
+            "test",
+            SdNotify.NONE,
+            CwdProbe.Tracking.NONE)) {
+      var probe = ContainerCwdProbe.of(localScripts, "ignored-local", sessionId);
+      var out = new StringBuilder();
+      var id =
+          session.attach(
+              msg -> {
+                if (msg instanceof PtyMessage.Output(var seq, var bytes)) {
+                  synchronized (out) {
+                    out.append(new String(bytes, StandardCharsets.UTF_8));
+                  }
+                }
+              },
+              true,
+              "uday");
+      session.input(id, 1, "echo READY\n".getBytes(StandardCharsets.UTF_8));
+      awaitText(out, "READY");
+      assertEquals(
+          Optional.of(PtyMessage.Program.NONE), probe.read().map(CwdProbe.Reading::program));
+
+      // Interactive bash gives foreground children their own process group (tpgid).
+      session.input(id, 2, "echo RUN; sleep 30\n".getBytes(StandardCharsets.UTF_8));
+      awaitText(out, "RUN");
+      awaitProgram(probe, new PtyMessage.Program("sleep", "30"));
+
+      // Ctrl-C returns the shell to the foreground -> Program.NONE.
+      session.input(id, 3, new byte[] {3});
+      awaitProgram(probe, PtyMessage.Program.NONE);
+    }
+  }
+
+  private static void awaitProgram(CwdProbe probe, PtyMessage.Program expected)
+      throws InterruptedException {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    PtyMessage.Program last = null;
+    while (System.nanoTime() < deadline) {
+      last = probe.read().map(CwdProbe.Reading::program).orElse(null);
+      if (expected.equals(last)) {
+        return;
+      }
+      Thread.sleep(25);
+    }
+    assertEquals(expected, last);
   }
 
   @Test
@@ -193,7 +286,7 @@ class ContainerCwdProbeTest {
   }
 
   @Test
-  void ticketsRefuseClientSentCwdFrame() {
+  void ticketsRefuseClientSentCwdAndProgramFrames() {
     var open = new PtyTickets.Ticket(PtyMessage.TicketAction.OPEN, "harbor", "h1", "dock");
     var attach = new PtyTickets.Ticket(PtyMessage.TicketAction.ATTACH, "s1", "h1");
     var files = new PtyTickets.Ticket(PtyMessage.TicketAction.FILES, "harbor", "h1", "dock");
@@ -201,6 +294,10 @@ class ContainerCwdProbeTest {
     assertTrue(open.refusal(cwd, "s1", "s1") != null);
     assertTrue(attach.refusal(cwd, null, "s1") != null);
     assertTrue(files.refusal(cwd, null, null) != null);
+    var program = new PtyMessage.Program("node", "codex");
+    assertTrue(open.refusal(program, "s1", "s1") != null);
+    assertTrue(attach.refusal(program, null, "s1") != null);
+    assertTrue(files.refusal(program, null, null) != null);
   }
 
   private static void awaitText(StringBuilder out, String marker) throws InterruptedException {

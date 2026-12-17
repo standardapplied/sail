@@ -91,7 +91,8 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
       List<String> command,
       PtyMessage.Agent agent,
       Instant createdAt,
-      String endedReason)
+      String endedReason,
+      PtyMessage.Program program)
       implements Listed {
     static Session of(PtyMessage.SessionInfo info) {
       return new Session(
@@ -103,7 +104,8 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
           info.command(),
           info.agent(),
           DateTimeUtils.ofMillis(info.createdAtMillis()),
-          Strings.isBlank(info.endedReason()) ? null : info.endedReason());
+          Strings.isBlank(info.endedReason()) ? null : info.endedReason(),
+          info.program());
     }
 
     @Override
@@ -129,7 +131,7 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
 
     /**
      * Thread-terminal wire shape: {@code name}, optional {@code title}, {@code opener}, {@code
-     * attached}, {@code created_at}, {@code command}, {@code agent}.
+     * attached}, {@code created_at}, {@code command}, {@code agent}, and optional {@code program}.
      */
     Map<String, Object> toThreadSessionMap(String title) {
       var m = new LinkedHashMap<String, Object>();
@@ -147,6 +149,9 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
               ? null
               : WorkspaceSessionsResponse.agent(
                   agent.harness(), agent.mode(), agent.inside(), agent.signIn()));
+      if (!program.isEmpty()) {
+        m.put("program", Map.of("argv0", program.argv0(), "argv1", program.argv1()));
+      }
       return m;
     }
 

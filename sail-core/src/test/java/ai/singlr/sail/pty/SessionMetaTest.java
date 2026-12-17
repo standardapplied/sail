@@ -143,4 +143,37 @@ class SessionMetaTest {
     Files.writeString(path, without);
     assertEquals("", SessionMeta.read(path).lastCwd());
   }
+
+  @Test
+  void lastProgramRoundTripsOmitsWhenEmptyAndDefaultsNoneForLegacySidecars() throws Exception {
+    var path = dir.resolve("prog.meta");
+    var withProgram =
+        new SessionMeta(
+            sample().origin(),
+            "/",
+            80,
+            24,
+            "uday",
+            1L,
+            4242L,
+            1L,
+            "0.84.13",
+            true,
+            "/home/dev/workspace",
+            new PtyMessage.Program("node", "codex"));
+    withProgram.write(path);
+    assertEquals(new PtyMessage.Program("node", "codex"), SessionMeta.read(path).lastProgram());
+    assertEquals(withProgram, SessionMeta.read(path));
+
+    var stripped =
+        Files.readString(path).replaceAll(",\\s*\"last_program_argv[01]\"\\s*:\\s*\"[^\"]*\"", "");
+    assertFalse(stripped.contains("last_program_"), stripped);
+    Files.writeString(path, stripped);
+    assertEquals(PtyMessage.Program.NONE, SessionMeta.read(path).lastProgram());
+
+    var emptyPath = dir.resolve("empty-prog.meta");
+    sample().write(emptyPath);
+    assertFalse(Files.readString(emptyPath).contains("last_program_"));
+    assertEquals(PtyMessage.Program.NONE, SessionMeta.read(emptyPath).lastProgram());
+  }
 }

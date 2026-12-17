@@ -644,8 +644,22 @@ public struct ThreadSessions: Codable, Equatable, Sendable {
     }
 }
 
+/// The foreground program currently running in a Cloud terminal session, as basenames only (`argv0`
+/// and optional script name `argv1` for runtimes like `node`, `bun`, or `python`). Omitted on the
+/// wire when the shell itself is in front or unknown.
+public struct ForegroundProgram: Codable, Equatable, Sendable {
+    public let argv0: String
+    public let argv1: String
+
+    public init(argv0: String, argv1: String = "") {
+        self.argv0 = argv0
+        self.argv1 = argv1
+    }
+}
+
 /// One live session in a thread's computer: who opened it and when, how many clients it has, what it runs, the harness it runs
-/// (nil for a shell), and the title its owner gave it (nil while they gave none).
+/// (nil for a shell), the title its owner gave it (nil while they gave none), and the foreground program currently in front (nil
+/// when the shell itself is in front or unknown).
 public struct ThreadSession: Codable, Equatable, Sendable {
     public let name: String
     public let opener: String
@@ -654,8 +668,12 @@ public struct ThreadSession: Codable, Equatable, Sendable {
     public let command: [String]
     public let agent: RunnerAgent?
     public let title: String?
+    public let program: ForegroundProgram?
 
-    public init(name: String, opener: String, attached: Int, createdAt: Date, command: [String], agent: RunnerAgent? = nil, title: String? = nil) {
+    public init(
+        name: String, opener: String, attached: Int, createdAt: Date, command: [String],
+        agent: RunnerAgent? = nil, title: String? = nil, program: ForegroundProgram? = nil
+    ) {
         self.name = name
         self.opener = opener
         self.attached = attached
@@ -663,10 +681,11 @@ public struct ThreadSession: Codable, Equatable, Sendable {
         self.command = command
         self.agent = agent
         self.title = title
+        self.program = program
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, opener, attached, command, agent, title
+        case name, opener, attached, command, agent, title, program
         case createdAt = "created_at"
     }
 }

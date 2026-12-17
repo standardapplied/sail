@@ -27,12 +27,15 @@ public struct SessionState: Equatable, Sendable {
     /// The session shell's current working directory as the host last reported it (`SAILPT10`
     /// `Cwd`), nil before any report.
     public var cwd: String?
+    /// The foreground program as the host last reported it (`SAILPT10` `Program`), nil before any
+    /// report (`SessionProgram.none` once the host reports the shell itself is in front).
+    public var program: SessionProgram?
     /// How many `Output` frames the screen took, replays' and live alike: what came after a moment is told by a count read then.
     public var outputs = 0
 
     public init(
         phase: SessionPhase, session: String, droppedInputs: Int = 0, possiblyLostInputs: Int = 0, hostBootID: String? = nil,
-        writer: String? = nil, paused: Bool = false, cwd: String? = nil
+        writer: String? = nil, paused: Bool = false, cwd: String? = nil, program: SessionProgram? = nil
     ) {
         self.phase = phase
         self.session = session
@@ -42,6 +45,7 @@ public struct SessionState: Equatable, Sendable {
         self.writer = writer
         self.paused = paused
         self.cwd = cwd
+        self.program = program
     }
 }
 
@@ -114,6 +118,9 @@ public enum SessionEvent: Equatable, Sendable {
     case replay(safe: Bool)
     /// The host reported the session shell's current working directory, as an absolute POSIX path.
     case cwd(String)
+    /// The host reported the foreground program in front in the session, basenames only (two empty
+    /// strings mean the shell itself is in front).
+    case program(argv0: String, argv1: String)
     /// The host refused a frame of this client's while attached (input without the write token, say).
     case refused(HostRefusal)
     case screen(ScreenEvent)

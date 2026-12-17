@@ -455,6 +455,38 @@ class ClientGoldensTest {
         "pre-reads Attach defaults reads to List.of()");
   }
 
+  /**
+   * Append-only wire rule ({@code SAILPT10}): every frame in the pre-program legacy golden snapshot
+   * (captured right before {@code SessionInfo} and {@code Sessions} gained trailing foreground
+   * {@code program}) decodes cleanly in Java with {@code program} defaulting to {@link
+   * PtyMessage.Program#NONE}.
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  void everyLegacyPtyFrameFromBeforeProgramDecodesWithNoProgram() throws IOException {
+    var snapshot =
+        YamlUtil.parseMap(
+            Files.readString(GOLDENS.resolve("frames-legacy").resolve("before-program.json")));
+    var entries = (List<Map<String, Object>>) snapshot.get("frames");
+    assertEquals(66, entries.size(), "before-program.json holds all 66 pre-program frames");
+    var decoded = new LinkedHashMap<String, PtyMessage>();
+    for (var entry : entries) {
+      var name = entry.get("name").toString();
+      var wire = HexFormat.of().parseHex(entry.get("hex").toString());
+      var message = PtyWire.read(Channels.newChannel(new ByteArrayInputStream(wire)));
+      assertEquals(name, message.getClass().getSimpleName(), "decoded class for " + name);
+      decoded.put(name, message);
+    }
+    var info = (PtyMessage.SessionInfo) decoded.get("SessionInfo");
+    assertEquals(PtyMessage.Program.NONE, info.program(), "pre-program SessionInfo defaults NONE");
+    var page = (PtyMessage.Sessions) decoded.get("Sessions");
+    assertEquals(2, page.sessions().size());
+    for (var session : page.sessions()) {
+      assertEquals(
+          PtyMessage.Program.NONE, session.program(), "pre-program Sessions entry defaults NONE");
+    }
+  }
+
   @Test
   void theVocabulariesAClientMirrorsAreTheServers() throws IOException {
     var vocabulary = new LinkedHashMap<String, Object>();
@@ -666,7 +698,8 @@ class ClientGoldensTest {
                 List.of("claude", "--permission-mode", "bypassPermissions"))
             .placed(PROJECT, "dock", "uday")
             .lived(1_763_460_000_000L, "")
-            .running(new PtyMessage.Agent("claude-code", "bypassPermissions", false, false));
+            .running(new PtyMessage.Agent("claude-code", "bypassPermissions", false, false))
+            .inFront(new PtyMessage.Program("claude", ""));
     var shell = new PtyMessage.SessionInfo("shell", "inst-2", false, 0, "", "", List.of("bash"));
     return List.of(
         new PtyMessage.Hello("tok-uday"),
@@ -705,6 +738,7 @@ class ClientGoldensTest {
         new PtyMessage.ReplayBegin(true, true, 4096L),
         new PtyMessage.ReplayEnd(),
         new PtyMessage.Cwd("/home/dev/workspace/app"),
+        new PtyMessage.Program("node", "codex"),
         new PtyMessage.WriterChanged("uday", true),
         new PtyMessage.Resized(100, 30),
         new PtyMessage.Paused(),
