@@ -150,6 +150,8 @@ final class ThreadTerminal: NSView, PaneBorrower {
     private var reported: [String: String] = [:]
     /// Told when the folder of the session shown may have changed: its shell said one, or another session shows.
     var onFolder: @MainActor () -> Void = {}
+    /// Told, with its session's name, the program a pane's host reports in front (two empty names: the shell).
+    var onProgram: @MainActor (_ session: String, _ argv0: String, _ argv1: String) -> Void = { _, _, _ in }
 
     /// Where the shell of the session shown last said it is, as it said it; nil before it said.
     var shownFolder: String? {
@@ -460,6 +462,9 @@ final class ThreadTerminal: NSView, PaneBorrower {
             reported[shown.name] = folder
             if shown === pane { onFolder() }
             return
+        }
+        if case let .program(argv0, argv1) = event {
+            return onProgram(shown.name, argv0, argv1)
         }
         if case let .phase(.ended(end)) = event, Ending.closes(end, lived: ContinuousClock.now - shown.opened) {
             return closed(shown)

@@ -389,6 +389,10 @@ struct Step: Decodable {
     var windowMenuTerminals: [String]?
     /// The door's other client lets go of this session's keyboard.
     var doorReleases: String?
+    /// The drive's runner reports `[0]` (and `[1]`, its script, "" for none) in front of the Cloud session Terminals shows
+    /// (SAILPT10 `Program`; "" and "" the shell) to every client attached to it, again until that session's row in the side panel
+    /// shows the family `[2]`, within `seconds` (10 by default).
+    var doorProgram: [String]?
     /// `[session, columns, rows, seconds?, redraw?]`: the drive's runner door holds that session live (where it does not already), its pty at that size and its
     /// keyboard free; its next attach replays a full-screen frame drawn at that size (`OLD-FRAME` on every row) in six chunks that
     /// many seconds apart (0.15 by default), and once the keyboard's holder gives the pty its own size the program draws `REDRAWN`,

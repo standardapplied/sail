@@ -121,6 +121,22 @@ extension Driver {
             door.holdWrite(sized[0])
             return (true, "\(sized[0]) held at \(columns)x\(rows), its keyboard elsewhere")
         }
+        if let told = step.doorProgram, told.count == 3 {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            let panel = shell.channels.terminalsPanel, cloud = shell.terminals
+            let session = { cloud.cloud?.session ?? "" }
+            let mark = { () -> String in
+                guard case let .listed(groups) = panel.cloud else { return "not listed" }
+                return groups.flatMap(\.rows).first { $0.thread == cloud.cloud?.thread && $0.session == session() }?.program.family.rawValue ?? "no row"
+            }
+            let deadline = ContinuousClock.now + .seconds(step.seconds ?? 10)
+            while mark() != told[2], ContinuousClock.now < deadline {
+                if !session().isEmpty { door.program(session(), told[0], told[1]) }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            let phase = cloud.cloudPane?.session.map { "\($0.state.phase)" } ?? "no pane"
+            return (mark() == told[2], "\(session())'s row shows \(mark()) with \(told[0]) \(told[1]) reported in front (its pane \(phase), \(door.attaches(to: session())) attaches at the door); \(told[2]) wanted")
+        }
         if let name = step.doorReleases {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
             door.leaveKeyboard(name)

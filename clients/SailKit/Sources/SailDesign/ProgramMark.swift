@@ -56,6 +56,13 @@ public struct ProgramMark: Equatable, Sendable {
         return ProgramMark(family, said: EnvironmentWords.agent(harness))
     }
 
+    /// The mark of a Cloud session: the program its host reports in front (basenames, BACKEND-GAPS I28), a program no family names
+    /// the plain terminal; where none is reported (the shell in front, or a host that does not say), what it was launched as.
+    public static func of(program: ForegroundProgram?, harness: String?) -> ProgramMark {
+        guard let program, !program.argv0.isEmpty else { return of(harness: harness) }
+        return of(arguments: [program.argv0] + (program.argv1.isEmpty ? [] : [program.argv1])) ?? .shell
+    }
+
     /// The mark of the program a process runs, by its arguments: argv[0]'s name, or, where that is an interpreter, its script's
     /// (argv[1], unless an option); nil for a program no family names. An interpreter whose script names none is its own mark
     /// (a shell running a script shows the shell).

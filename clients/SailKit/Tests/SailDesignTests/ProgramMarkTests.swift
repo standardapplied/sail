@@ -1,3 +1,4 @@
+import SailAPI
 @testable import SailDesign
 import Testing
 
@@ -82,6 +83,16 @@ import Testing
         running.announce("codex")
         running.read(nil)
         #expect(running.mark == .shell && running.announced == nil, "the shell back in front kept a program's name")
+    }
+
+    /// A Cloud session by the program its host reports in front, else what it was launched as; one reported that no family names
+    /// is the plain terminal, never its launch's mark.
+    @Test func aCloudSessionByItsProgramElseItsLaunch() {
+        #expect(ProgramMark.of(program: ForegroundProgram(argv0: "node", argv1: "codex"), harness: nil).family == .codex)
+        #expect(ProgramMark.of(program: ForegroundProgram(argv0: "vim"), harness: "claude-code").family == .editor)
+        #expect(ProgramMark.of(program: nil, harness: "claude-code").family == .claudeCode && ProgramMark.of(program: nil, harness: nil) == .shell)
+        #expect(ProgramMark.of(program: ForegroundProgram(argv0: ""), harness: "codex").family == .codex)
+        #expect(ProgramMark.of(program: ForegroundProgram(argv0: "top"), harness: "claude-code") == .shell)
     }
 
     /// Every family's icon is its own, the shell's the terminal's.

@@ -97,6 +97,8 @@ package final class TerminalsView: NSView {
     var cloudOrder: @MainActor () -> [String] = { [] }
     /// This app's hold on a Cloud session changed: a pane of a thread shown here attached, or was borrowed or let go.
     var onHeld: @MainActor () -> Void = {}
+    /// A Cloud session's host reported the program in front of it: thread, session, and its names (two empty: the shell).
+    var onCloudProgram: @MainActor (_ thread: String, _ session: String, _ argv0: String, _ argv1: String) -> Void = { _, _, _, _ in }
     /// A Cloud row, by its id, to show in the place: the neighbour of a terminal that closed.
     var onShowCloud: @MainActor (String) -> Void = { _ in }
     /// What the header says of a new Cloud session until it attaches and is listed: its thread's channel and title.
@@ -776,6 +778,7 @@ package final class TerminalsView: NSView {
         made.isHidden = true
         made.onLetGo = { [weak self] in self?.prune(thread) }
         made.onClosed = { [weak self] session in self?.cloudClosed(session, of: thread) }
+        made.onProgram = { [weak self] session, argv0, argv1 in self?.onCloudProgram(thread, session, argv0, argv1) }
         made.onFolder = { [weak self, weak made] in
             guard let path = made?.shownFolder.flatMap({ ReportedFolder.path($0, hostNames: nil) }) else { return }
             self?.filesOf[thread]?.follow(FileName(path))

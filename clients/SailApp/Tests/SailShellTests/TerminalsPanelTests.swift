@@ -282,12 +282,31 @@ import Testing
         await panel.refresh()?.value
         let rows = ["app-claude", "app-shell", "app-held"].map { panel.cloudRow(Self.id($0)) }
         #expect(rows.map { $0?.title } == ["API server", "Shell", "Shell"] && rows.map { $0?.detail } == [nil, nil, ThreadWords.openElsewhere])
-        #expect(rows.map { $0?.program } == [ProgramMark(.claudeCode, said: "Claude Code"), .shell, .shell], "a row's mark is not what it was launched as")
+        #expect(rows.map { $0?.program } == [ProgramMark(.claudeCode, said: "Claude Code"), .shell, ProgramMark(.codex, said: "Codex")], "a row's mark is not what runs in it")
         let held = TerminalsPanelModel.CloudRow(thread: "t", channel: "c", session: "s", given: "API server", title: "API server", elsewhere: true)
         #expect(held.detail == ThreadWords.openElsewhere, "a renamed row held elsewhere says other than Open elsewhere alone")
         let words = panel.words(of: Self.id("app-claude"))
         #expect(words?.channel == "# app" && words?.thread == "Fix the flaky upload test" && words?.session == "API server" && words?.program.family == .claudeCode)
         #expect(panel.words(of: Self.id("gone")) == nil)
+    }
+
+    /// A Cloud row shows the program its host reports in front: the listing's, else what it was launched as; an attached pane's
+    /// report at once, over a read asked before it and under one asked after; the shell reported, its launch's mark again.
+    @Test func aCloudRowFollowsTheProgramItsHostReports() async throws {
+        let panel = Self.panel(try Self.recorded("terminals", "terminals", "terminals"))
+        await panel.refresh()?.value
+        let shell = Self.id("app-shell"), claude = Self.id("app-claude")
+        #expect(panel.cloudRow(shell)?.program == .shell && panel.cloudRow(claude)?.program.family == .claudeCode)
+        let stale = panel.refresh()
+        panel.ran("vim", "", thread: Self.thread, session: "app-shell")
+        panel.ran("python3", "", thread: Self.thread, session: "app-claude")
+        #expect(panel.cloudRow(shell)?.program == ProgramMark(.editor, said: "vim") && panel.cloudRow(claude)?.program.family == .runtime)
+        await stale?.value
+        #expect(panel.cloudRow(shell)?.program.family == .editor, "a read asked before the report took its place")
+        panel.ran("", "", thread: Self.thread, session: "app-claude")
+        #expect(panel.cloudRow(claude)?.program.family == .claudeCode, "the shell reported did not give back the launch's mark")
+        await panel.refresh()?.value
+        #expect(panel.cloudRow(shell)?.program == .shell, "a read asked after the report did not take its place")
     }
 
     /// A section folded by its head drops its rows from the walk of the arrow keys and stays folded on this Mac; opened, they come

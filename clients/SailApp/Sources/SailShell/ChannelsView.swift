@@ -310,6 +310,7 @@ public final class ChannelsView: NSView {
             self?.pane.machine?.panes.holds(CloudPanes.Key(thread: thread, session: session)) ?? false
         }
         terminals.cloudWords = { [weak self] session in self?.terminalsPanel.words(of: session.id) }
+        terminals.onCloudProgram = { [weak self] thread, session, argv0, argv1 in self?.terminalsPanel.ran(argv0, argv1, thread: thread, session: session) }
         terminals.cloudOrder = { [weak self] in
             guard let self, case let .listed(groups) = terminalsPanel.cloud else { return [] }
             return groups.flatMap(\.rows).map(\.id)

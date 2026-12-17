@@ -133,7 +133,7 @@ private struct CloudLines: View {
     static let reading: [SkeletonRow] = [.subHead, .list(level: 1, glyph: true), .list(level: 1, glyph: true)]
 }
 
-/// A Cloud session's row (level 1, one line): the mark of what it was launched as (its harness's, else the terminal's), its title, at its end Open elsewhere while another client holds it
+/// A Cloud session's row (level 1, one line): the mark of what runs in it (its host's report, else its harness's, else the terminal's), its title, at its end Open elsewhere while another client holds it
 /// (``TerminalsPanelModel/CloudRow/detail``), as a terminal of this Mac's says its folder;
 /// under the pointer ⋯ (Rename); why the server refused its rename under it. A click shows it in place in the main surface.
 private struct CloudRowView: View {

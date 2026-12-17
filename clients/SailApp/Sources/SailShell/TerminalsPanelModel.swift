@@ -17,8 +17,8 @@ import SailSession
 @MainActor
 package final class TerminalsPanelModel {
     /// A Cloud session's row: its thread and channel, its session, the title its owner gave it (nil for none), the words it is said
-    /// by (its title, else what it runs), whether another client holds it, and the mark of what it was launched as (its harness's,
-    /// a launch fact: what runs in it now is not reported for a Cloud session, BACKEND-GAPS I28).
+    /// by (its title, else what it runs), whether another client holds it, and the mark of what runs in it: the program its host
+    /// reports in front, else what it was launched as (its harness's).
     package struct CloudRow: Equatable, Identifiable, Sendable {
         package let thread: String
         package let channel: String
@@ -146,6 +146,9 @@ package final class TerminalsPanelModel {
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var renames: [String: Int] = [:]
+    /// By row, the program an attached pane's host reported in front (nil: the shell) and the count when it did, which stands over
+    /// every read asked before it.
+    @ObservationIgnored private var running: [String: (program: ForegroundProgram?, read: Int)] = [:]
     /// The row a run of clicks began on, which its second click renames.
     @ObservationIgnored private var pressed: String?
 
@@ -224,6 +227,7 @@ package final class TerminalsPanelModel {
         reads = asked
         guard let client = reach() else {
             (listed, sent, answered, renames, refused, renaming, cloud) = (nil, [:], [:], [:], nil, nil, .signedOut)
+            running = [:]
             return nil
         }
         if listed == nil { cloud = .loading }
@@ -255,6 +259,7 @@ package final class TerminalsPanelModel {
         case let .success(terminals):
             listed = (read, terminals.terminals)
             answered = answered.filter { $0.value.read >= read }
+            running = running.filter { $0.value.read >= read }
             draw()
         case let .failure(error):
             listed = nil
@@ -273,11 +278,18 @@ package final class TerminalsPanelModel {
                 return CloudRow(
                     thread: computer.threadID, channel: computer.channelID, session: session.name, given: given,
                     title: given ?? ThreadWords.runs(session), elsewhere: session.attached - (heldHere(computer.threadID, session.name) ? 1 : 0) > 0,
-                    program: ProgramMark.of(harness: session.agent?.harness)
+                    program: ProgramMark.of(program: running[id].map(\.program) ?? session.program, harness: session.agent?.harness)
                 )
             }, status: Self.status(computer.threadState))
         })
         onCloudChanged()
+    }
+
+    /// An attached pane's host reported the program in front of Cloud session `session` of thread `thread` (SAILPT10 `Program`;
+    /// two empty names, the shell): its row shows it at once, over every read asked before now.
+    package func ran(_ argv0: String, _ argv1: String, thread: String, session: String) {
+        running["\(thread)/\(session)"] = (argv0.isEmpty ? nil : ForegroundProgram(argv0: argv0, argv1: argv1), asked)
+        draw()
     }
 
     /// This app's own hold on the Cloud's sessions changed (a pane attached, borrowed, let go): the rows drawn again where one would
