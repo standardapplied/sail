@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# The builder's inner loop on the host: an incremental build of the test bundle, then the suites
+# that cannot open a window, in one process, in seconds. Every other suite is skipped and listed, so
+# nothing is silently dropped; those run in the VM (vm-proof). Name suites to run them here too:
+#   ci/fast                       the headless suites
+#   ci/fast --list                the split, nothing run
+#   ci/fast --suite Module.Name   (repeatable) run that suite here, one at a time; a window suite
+#                                 opens real windows on this Mac, and it is said before it runs
+#   ci/fast --skip-build          skip the build (the test bundle is already current)
+# A suite counts as headless only when its own source file holds none of the words of the deny
+# lists below (a window, any NSView, a helper of another suite, Metal goldens, the Keychain, a
+# process); the lists are broad on purpose, a suite wrongly skipped costs only its wait in the VM.
+# Never runs the drive or the sail binary. Take the host build lock first (mkdir the day's vm.lock)
+# and build with -j 6, as every host build.
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 2
+skip_build=0 list=0 named=()
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --skip-build) skip_build=1 ;;
+    --list) list=1 ;;
+    --suite) [[ $# -ge 2 ]] || { echo "ci/fast: --suite wants Module.Name" >&2; exit 2; }; named+=("$2"); shift ;;
+    *) echo "usage: ci/fast [--skip-build] [--list] [--suite Module.Name]..." >&2; exit 2 ;;
+  esac
+  shift
+done
+
+readonly WINDOWS='orderFront|makeKey|NSWindow|NSPanel|KeyWindow|TestWindow|GalleryWindow|NSApp|NSHosting|\bwindow\b|\.window\b|Support\.|NSView|NSPasteboard|NSOpenPanel|NSSavePanel|NSAlert|NSWorkspace|NSStatusItem|NSMenu|NSEvent|NSTextField|NSButton|SailTextField|NSScrollView|NSPopover|NSCursor|NSSound|NSScreen|shell\(|[A-Z][A-Za-z]+Tests\.[a-z]|Gallery\.render|ShellApp|MTL|Metal|Harness'
+readonly OUTSIDE='Golden|SAIL_FRAMES_OUT|Keychain|SAIL_BINARY|_pty|LocalHost|Process\(|posix_openpt|forkpty|sail-term|NSHomeDirectory|\.standard\b'
+
+[[ $skip_build == 1 ]] || swift build --build-tests -j 6 > /dev/null || { echo "ci/fast: the build failed; run swift build --build-tests -j 6 to see why" >&2; exit 1; }
+
+listed=$(swift test list --skip-build | sed -nE 's#^([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)/.*#\1.\2#p' | sort -u)
+[[ -n $listed ]] || { echo "ci/fast: the package lists no test suite" >&2; exit 1; }
+
+run=() windows=() outside=() unknown=()
+for suite in $listed; do
+  module=${suite%%.*} name=${suite#*.}
+  file=$(grep -rlE "(struct|class|enum|actor) $name\b" "Tests/$module" 2> /dev/null | head -1)
+  if [[ -z $file ]]; then unknown+=("$suite")
+  elif grep -qE "$WINDOWS" "$file"; then windows+=("$suite")
+  elif grep -qE "$OUTSIDE" "$file"; then outside+=("$suite")
+  else run+=("$suite"); fi
+done
+
+echo "ci/fast: ${#run[@]} of $(wc -w <<< "$listed" | tr -d ' ') suites are headless"
+echo "ci/fast: not run by default, may open windows (${#windows[@]}): ${windows[*]-}"
+echo "ci/fast: not run by default, Keychain, a process, user settings or the VM's GPU goldens (${#outside[@]}): ${outside[*]-}"
+[[ ${#unknown[@]} == 0 ]] || echo "ci/fast: not run, source file not found (${#unknown[@]}): ${unknown[*]}"
+[[ $list == 0 ]] || exit 0
+
+status=0
+if [[ ${#named[@]} -gt 0 ]]; then
+  for suite in "${named[@]}"; do
+    grep -qxF "$suite" <<< "$listed" || { echo "ci/fast: no such suite $suite" >&2; exit 2; }
+    case " ${run[*]-} " in *" $suite "*) ;; *) echo "ci/fast: $suite may open windows or touch this Mac; running it here, as asked" ;; esac
+    perl -e 'alarm shift; exec @ARGV' 240 swift test --skip-build --filter "^${suite//./\\.}/" || status=1
+  done
+  exit $status
+fi
+[[ ${#run[@]} -gt 0 ]] || { echo "ci/fast: no headless suite"; exit 0; }
+filter=$(printf '%s\n' "${run[@]}" | sed 's/\./\\./' | paste -sd '|' -)
+perl -e 'alarm shift; exec @ARGV' 120 swift test --skip-build --filter "^($filter)/"

@@ -31,6 +31,22 @@ if [[ $# -eq 2 ]]; then
 fi
 readonly shard shards
 mkdir -p "$logs"
+jobs=${SUITE_JOBS:-1}
+readonly serial="SailShellTests.ThreadComputerTests"
+if [[ $jobs =~ ^[1-9][0-9]*$ ]] && (( jobs > 1 )) && [[ $# -eq 1 ]]; then
+  pids=()
+  for job in $(seq 1 "$jobs"); do
+    SUITE_SKIP=$serial SUITE_IN_JOBS=1 "$0" "$logs/job$job" "$job/$jobs" > "$logs/job$job.out" 2>&1 &
+    pids+=($!)
+  done
+  failed=0
+  for index in "${!pids[@]}"; do
+    wait "${pids[$index]}" || failed=1
+    cat "$logs/job$((index + 1)).out"
+  done
+  SUITE_ONLY=$serial "$0" "$logs/serial" 1/1 || failed=1
+  exit $failed
+fi
 "$(dirname "$0")/window-server-check" || exit 1
 "$(dirname "$0")/drive-check" || exit 1
 "$(dirname "$0")/crash-reports-check" || exit 1
@@ -55,6 +71,10 @@ outlived() {
 tests=$(swift test list --skip-build)
 listed=$(sed -nE 's#^([A-Za-z0-9_]+\.[A-Za-z0-9_]+)/.*#\1#p' <<< "$tests" | sort -u)
 [[ -n $listed ]] || { echo "ci/test-suites: the package lists no test suite" >&2; exit 1; }
+# Suites that cannot run beside another test process (they fail when one does): run alone, after
+# the shards, in a run of their own. SUITE_SKIP and SUITE_ONLY are how the shards and that run say it.
+if [[ -n ${SUITE_SKIP:-} ]]; then listed=$(grep -vxF -f <(tr ' ' '\n' <<< "$SUITE_SKIP") <<< "$listed"); fi
+if [[ -n ${SUITE_ONLY:-} ]]; then listed=$(grep -xF -f <(tr ' ' '\n' <<< "$SUITE_ONLY") <<< "$listed"); fi
 total=$(wc -w <<< "$listed" | tr -d ' ')
 part=
 if (( shards > 1 )); then
@@ -63,6 +83,9 @@ if (( shards > 1 )); then
   [[ -n $listed ]] || { echo "ci/test-suites: shard $shard of $shards holds no suite of the $total the package lists" >&2; exit 1; }
 fi
 
+# Only a run beside others skips SwiftPM's lock on .build; a lone run keeps it.
+lock=()
+[[ -z ${SUITE_IN_JOBS:-} ]] || lock=(--ignore-lock)
 failed=0
 ran=()
 if outside=$(grep -Ev '^[A-Za-z0-9_]+\.[A-Za-z0-9_]+/' <<< "$tests" | grep .); then
@@ -78,9 +101,9 @@ for suite in $listed; do
   events=(--event-stream-output-path "$logs/$suite.events" --event-stream-version 0)
   status=0
   if [[ $(uname) == Darwin ]]; then
-    perl -e 'alarm shift; exec @ARGV' 240 script -q "$log" swift test --skip-build --filter "$filter" "${events[@]}" || status=$?
+    perl -e 'alarm shift; exec @ARGV' 240 script -q "$log" swift test --skip-build ${lock[@]+"${lock[@]}"} --filter "$filter" "${events[@]}" || status=$?
   else
-    perl -e 'alarm shift; exec @ARGV' 240 swift test --skip-build --filter "$filter" "${events[@]}" > "$log" 2>&1 || status=$?
+    perl -e 'alarm shift; exec @ARGV' 240 swift test --skip-build ${lock[@]+"${lock[@]}"} --filter "$filter" "${events[@]}" > "$log" 2>&1 || status=$?
     cat "$log"
   fi
   echo "$status" > "$logs/$suite.status"
@@ -104,7 +127,7 @@ done
 
 for suite in "${ran[@]}"; do
   log=$logs/$suite.log
-  if ! grep -E 'Test [A-Za-z_][^ ]*\(' "$log" 2> /dev/null | grep -q 'passed after' || ! grep -Eq 'Test run with [1-9][0-9]* tests? in .* passed' "$log"; then
+  if ! grep -aE 'Test [A-Za-z_][^ ]*\(' "$log" 2> /dev/null | grep -aq 'passed after' || ! grep -aEq 'Test run with [1-9][0-9]* tests? in .* passed' "$log"; then
     status=$(cat "$logs/$suite.status")
     if (( status == 142 )); then ended="was ended by its 240 s alarm (signal 14)"
     elif (( status > 128 )); then ended="was ended by signal $((status - 128))"
