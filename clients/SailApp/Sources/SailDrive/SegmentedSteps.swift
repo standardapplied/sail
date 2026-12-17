@@ -24,7 +24,8 @@ private struct SegmentStage: View {
 
 extension Driver {
     /// The kit's segmented control in a window of its own, driven by real events with keyboard navigation on (the kit run's): Tab
-    /// gives it the keys, then → and ← step its value, holding at the end, and a click on a segment chooses it.
+    /// gives it the keys, then the arrow toward its trailing end (→, ← right to left, as the control mirrors them) and back step
+    /// its value, holding at the end, and a click on its leading segment chooses it.
     func segmentedKeys() async -> (Bool, String) {
         let titles = ["Light", "Dark", "System"]
         let choice = SegmentChoice()
@@ -37,7 +38,9 @@ extension Driver {
         guard await waitUntil(5, { window.isKeyWindow }) else { return (false, "the segmented control's window never became key") }
         window.makeFirstResponder(host)
         var said: [String] = []
-        for (key, wanted) in [("tab", 0), ("arrowRight", 1), ("arrowRight", 2), ("arrowRight", 2), ("arrowLeft", 1)] {
+        let rightToLeft = host.userInterfaceLayoutDirection == .rightToLeft
+        let onward = rightToLeft ? "arrowLeft" : "arrowRight", back = rightToLeft ? "arrowRight" : "arrowLeft"
+        for (key, wanted) in [("tab", 0), (onward, 1), (onward, 2), (onward, 2), (back, 1)] {
             guard let pressed = Keys.named(key, modifiers: []) else { return (false, "no key named \(key)") }
             if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
             guard await waitUntil(2, { window.isKeyWindow }) else { return (false, said.joined(separator: ", ") + "; the control's window lost the keys") }
@@ -47,7 +50,8 @@ extension Driver {
             guard held else { return (false, said.joined(separator: ", ") + "; \(titles[wanted]) wanted") }
         }
         host.layoutSubtreeIfNeeded()
-        let light = NSPoint(x: Double(host.bounds.minX) + Look.Space.xl + 12, y: Double(host.bounds.midY))
+        let inset = Look.Space.xl + 12
+        let light = NSPoint(x: rightToLeft ? Double(host.bounds.maxX) - inset : Double(host.bounds.minX) + inset, y: Double(host.bounds.midY))
         guard await click(host, at: light), await waitUntil(2, { choice.value == 0 }) else {
             return (false, said.joined(separator: ", ") + "; a click on Light left \(titles[choice.value])")
         }
