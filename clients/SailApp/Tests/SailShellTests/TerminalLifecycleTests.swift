@@ -12,22 +12,22 @@ import Testing
     /// there is; and nothing before shows it, nor hides it again after.
     @Test func aPanesScreenFirstShowsOnceItsReplayAndRedrawAreDone() {
         var gate = FirstShow()
-        #expect(gate.heard(.phase(.connecting), outputs: 0) == .none && gate.heard(.phase(.attached), outputs: 0) == .wait(Look.Timing.firstShown))
+        #expect(gate.heard(.phase(.connecting), outputs: 0) == .none && gate.heard(.phase(.attached), outputs: 0) == .wait(Look.Timing.firstShown, .settled))
         #expect(gate.heard(.replay(safe: true), outputs: 0) == .none && gate.heard(.resized(TerminalSize(columns: 56, rows: 24)), outputs: 0) == .none)
         #expect(gate.output(through: 2) == .none && !gate.shown, "the replay's output showed the screen")
-        #expect(gate.heard(.writerChanged("ada", yours: true), outputs: 3) == .wait(Look.Timing.redraw) && !gate.shown)
+        #expect(gate.heard(.writerChanged("ada", yours: true), outputs: 3) == .wait(Look.Timing.redraw, .redraw) && !gate.shown)
         #expect(gate.output(through: 3) == .none, "a replay output told late showed the screen")
         #expect(gate.output(through: 4) == .show && gate.shown)
-        #expect(gate.heard(.phase(.reconnecting(attempt: 1)), outputs: 0) == .none && gate.output(through: 9) == .none && gate.waited() == .none && gate.shown)
+        #expect(gate.heard(.phase(.reconnecting(attempt: 1)), outputs: 0) == .none && gate.output(through: 9) == .none && gate.waited(.redraw, outputs: 9) == .none && gate.shown)
 
         var watching = FirstShow()
         #expect(watching.heard(.writerChanged("grace", yours: false), outputs: 0) == .show)
         var quiet = FirstShow()
-        #expect(quiet.heard(.writerChanged("ada", yours: true), outputs: 3) == .wait(Look.Timing.redraw) && quiet.waited() == .show)
+        #expect(quiet.heard(.writerChanged("ada", yours: true), outputs: 3) == .wait(Look.Timing.redraw, .redraw) && quiet.waited(.settled, outputs: 3) == .none && quiet.waited(.redraw, outputs: 3) == .show)
         var ended = FirstShow()
         #expect(ended.heard(.phase(.ended(.closed)), outputs: 0) == .show)
         var unsaid = FirstShow()
-        #expect(unsaid.heard(.phase(.attached), outputs: 0) == .wait(Look.Timing.firstShown) && unsaid.waited() == .show && unsaid.waited() == .none)
+        #expect(unsaid.heard(.phase(.attached), outputs: 0) == .wait(Look.Timing.firstShown, .settled) && unsaid.waited(.settled, outputs: 4) == .wait(Look.Timing.firstShown, .settled) && unsaid.waited(.settled, outputs: 4) == .show && unsaid.waited(.settled, outputs: 4) == .none)
     }
 
     /// Out of sight nothing is said of the keyboard; seen again, a keyboard it held and let go of by parking is said only once the

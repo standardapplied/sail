@@ -415,12 +415,12 @@ public final class TerminalPane: NSView {
         switch step {
         case .none: break
         case .show: reveal()
-        case let .wait(seconds):
+        case let .wait(seconds, kind):
             let first = firsts, wait = showWait
             Task { [weak self] in
                 await wait(.seconds(seconds))
                 guard let self, first == firsts else { return }
-                firstShows(firstShow.waited())
+                firstShows(firstShow.waited(kind, outputs: session?.state.outputs ?? 0))
             }
         }
     }
@@ -714,21 +714,26 @@ struct PaneWiring {
 /// who holds the keyboard (`WriterChanged`, sent after the replay on every attach, I26 and the hosts before it); and, where this
 /// client took the keyboard (which has the host raise `SIGWINCH`, I27, so a full-screen program redraws at its size), not before
 /// that redraw reached the screen, waiting for it at most ``Look/Timing/redraw``. A session that ends shows what it has; one that
-/// never says who holds the keyboard shows ``Look/Timing/firstShown`` after attaching. A pane shown once shows from then on,
+/// never says who holds the keyboard shows once ``Look/Timing/firstShown`` passed after attaching with no output meanwhile. A pane shown once shows from then on,
 /// whatever follows (a reconnect's replay, another place borrowing it).
 struct FirstShow: Equatable {
     enum Stage: Equatable {
         case waiting, redrawing, shown
     }
 
-    /// What the pane does now: nothing, show its screen, or wait this many seconds and then tell it ``waited()``.
+    /// What it waits for: the session to settle after attaching (``Look/Timing/firstShown`` with no output), or a redraw.
+    enum Wait: Equatable {
+        case settled, redraw
+    }
+
+    /// What the pane does now: nothing, show its screen, or wait this many seconds and then tell it ``waited(_:outputs:)``.
     enum Step: Equatable {
         case none, show
-        case wait(Double)
+        case wait(Double, Wait)
     }
 
     private(set) var stage = Stage.waiting
-    /// How many outputs the screen had taken when the redraw was asked for: only one after them is the redraw.
+    /// How many outputs the screen had taken when the redraw was asked for, or the wait to settle began: only one after them counts.
     private var before = 0
 
     var shown: Bool {
@@ -740,11 +745,13 @@ struct FirstShow: Equatable {
     mutating func heard(_ event: SessionEvent, outputs: Int) -> Step {
         guard stage == .waiting else { return .none }
         switch event {
-        case .phase(.attached): return .wait(Look.Timing.firstShown)
+        case .phase(.attached):
+            before = outputs
+            return .wait(Look.Timing.firstShown, .settled)
         case .phase(.ended): return show()
         case let .writerChanged(_, yours) where yours:
             (stage, before) = (.redrawing, outputs)
-            return .wait(Look.Timing.redraw)
+            return .wait(Look.Timing.redraw, .redraw)
         case .writerChanged: return show()
         default: return .none
         }
@@ -755,9 +762,19 @@ struct FirstShow: Equatable {
         stage == .redrawing && outputs > before ? show() : .none
     }
 
-    /// A wait it asked for ended.
-    mutating func waited() -> Step {
-        stage == .shown ? .none : show()
+    /// A wait it asked for ended, the screen having taken `outputs` outputs by now: the redraw's shows the screen; the wait to
+    /// settle shows it only where no output came during it (a replay still arriving waits on), and only while no redraw is awaited.
+    mutating func waited(_ wait: Wait, outputs: Int) -> Step {
+        switch (wait, stage) {
+        case (_, .shown), (.settled, .redrawing): return .none
+        case (.redraw, _): return show()
+        case (.settled, .waiting):
+            guard outputs == before else {
+                before = outputs
+                return .wait(Look.Timing.firstShown, .settled)
+            }
+            return show()
+        }
     }
 
     private mutating func show() -> Step {
