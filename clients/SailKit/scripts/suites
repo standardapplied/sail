@@ -8,7 +8,7 @@ set -euo pipefail
 # descriptor watch (scripts/descriptor-watch) said a close of a descriptor its closer did not own.
 # Both fail when a suite or a test started and never ended, read from the test library's own event
 # stream (scripts/ends).
-readonly EXHAUSTIVE='SailEventsTests.EventStreamParserTests SailTerminalWireTests.FrameReaderTests SailVTTests.FixtureTests'
+readonly EXHAUSTIVE='SailEventsTests.EventStreamParserTests SailTerminalWireTests.FrameReaderTests SailVTTests.FixtureTests SailTerminalTests.SplitsWholenessTests SailTerminalTests.SplitsReviewPropertyTests'
 FILTER="^($(echo "$EXHAUSTIVE" | tr ' ' '|' | sed 's/\./\\./g'))/"
 readonly FILTER
 
@@ -48,8 +48,10 @@ case $1 in
     frames=$(grep -oE "FrameReaderTests (cut the host's frames at [0-9]+ of [0-9]+ offsets|read the host's frames in [0-9]+ of 500 seeded)" "$log" | awk '$7 == $9' | wc -l)
     fixtures=$(grep -oE 'FixtureTests fed [^ ]+ in [0-9]+ of 500 seeded' "$log" | awk '$5 == 500' | wc -l)
     sizes=$(grep -c . Tests/Fixtures/vt/sizes)
-    echo "cut at every offset: $cuts of 2 goldens; ended otherwise: $endings of 2 endings; host frames cut and chunked: $frames of 2; fixtures fed in 500 chunkings: $fixtures of $sizes"
-    [[ $cuts -eq 2 && $endings -eq 2 && $frames -eq 2 && $fixtures -eq $sizes ]]
+    walks=$(grep -oE 'SplitsWholenessTests walked [0-9]+ of 10000 seeded' "$log" | awk '$3 == 10000' | wc -l)
+    shards=$(grep -oE 'SplitsReviewPropertyTests shard [0-3] ran [0-9]+ of 5000 seeded' "$log" | awk '$5 == 5000' | sort -u | wc -l)
+    echo "cut at every offset: $cuts of 2 goldens; ended otherwise: $endings of 2 endings; host frames cut and chunked: $frames of 2; fixtures fed in 500 chunkings: $fixtures of $sizes; split walks: $walks of 1; split review shards: $shards of 4"
+    [[ $cuts -eq 2 && $endings -eq 2 && $frames -eq 2 && $fixtures -eq $sizes && $walks -eq 1 && $shards -eq 4 ]]
     ;;
   *)
     usage

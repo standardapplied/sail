@@ -1,0 +1,1 @@
+- **Terminal splits have their model back.** The split tree, its layout against a minimum pane size, focus by direction and in order, dividers, equal shares, zoom and what a split keeps between launches are back in SailKit, keyed by session name and held by the property tests that ran before the shell was rewritten. Nothing in the app uses them yet.
