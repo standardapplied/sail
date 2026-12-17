@@ -81,6 +81,8 @@ public final class FakeRunnerDoor: Sendable {
         /// What each session's next attach replays, in its chunks and the seconds between them, and what its program draws once
         /// the keyboard's new holder gives the pty its size (``replayOnAttach(_:chunks:every:redraw:after:)``).
         var replays: [String: Replay] = [:]
+        /// The sessions whose attaches are held unanswered until ``releaseAttaches(_:)`` names them.
+        var attachesHeld: Set<String> = []
         /// The redraw each session's program draws at its writer's next size, and the seconds it takes to draw it.
         var redraws: [String: (bytes: [UInt8], after: Double)] = [:]
         /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
@@ -997,6 +999,17 @@ public final class FakeRunnerDoor: Sendable {
         }
     }
 
+    /// `session`'s attaches go unanswered from now on, the connection made and its attach read, as a runner slow to answer leaves
+    /// them, until ``releaseAttaches(_:)``: a client waits in its connecting for as long as a test likes, on no clock.
+    public func holdAttaches(_ session: String) {
+        state.withLock { _ = $0.attachesHeld.insert(session) }
+    }
+
+    /// `session`'s held attaches are answered now, and its later ones at once.
+    public func releaseAttaches(_ session: String) {
+        state.withLock { _ = $0.attachesHeld.remove(session) }
+    }
+
     /// The runner holds `session` from now on, as one its person opened from another Mac.
     public func hold(_ session: String) {
         state.withLock { state in
@@ -1215,6 +1228,9 @@ public final class FakeRunnerDoor: Sendable {
                 answer(.accepted, on: connection)
             case let .attach(session, write, _, takes, shown, _, _):
                 state.withLock { $0.shown[session, default: []].append(shown) }
+                while state.withLock({ $0.attachesHeld.contains(session) }) {
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
                 if !attach(session, write: write, takes: takes, on: connection, number) {
                     answer(.refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
                 }

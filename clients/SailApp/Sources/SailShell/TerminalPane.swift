@@ -155,9 +155,11 @@ public final class TerminalPane: NSView {
         cover.covers && !cover.hushed ? cover.loader.lines : []
     }
 
-    /// Whether the loader said anything in the last first attach, and whether its cursor and dots move now.
-    package var loader: (said: Bool, moving: Bool) {
-        (cover.loader.said, cover.typing)
+    /// Whether the loader said anything in the last first attach; whether its cursor and dots move now; and whether they move
+    /// as they should: while it says a line, unless motion is reduced or the pane is not seen in a window on screen.
+    package var loader: (said: Bool, moving: Bool, movesAsItShould: Bool) {
+        let should = !loaderSays.isEmpty && TypedDots.mayRun(in: cover, motion: .shared)
+        return (cover.loader.said, cover.typing, cover.typing == should)
     }
 
     /// Whether its last screen is washed with its ground while it reconnects.
@@ -623,7 +625,7 @@ public final class TerminalPane: NSView {
     /// once it is here again, the line goes.
     private func showKeyboard(_ writer: String, yours: Bool) {
         keyboard.writerChanged(to: writer, yours: yours, me: person)
-        keyboardWords.writerChanged()
+        keyboardWords.writerChanged(free: keyboard.free)
         refusedSaid = false
         sayKeyboard()
         if keyboard.needsOpener { Task { await learnOpener() } }
@@ -636,7 +638,7 @@ public final class TerminalPane: NSView {
         Task { [weak self] in
             await wait(.seconds(Look.Timing.firstShown))
             guard let self, keyboardWords.awaiting, !keyboardWords.parked else { return }
-            keyboardWords.writerChanged()
+            keyboardWords.settle()
             sayKeyboard()
         }
     }
@@ -890,28 +892,42 @@ struct FirstShow: Equatable {
 
 /// Whether a runner pane says who holds its keyboard (``Keyboard/said``): never while it is out of sight, parked at its host, which
 /// lets go of the keyboard a parked connection held (WIRE.md 4n, `Presence`); and, seen again, not while the keyboard it held as it
-/// parked is still free, which the host gives back as the pane is shown, until the host says who holds it. So switching between
-/// kept Cloud terminals says nothing of a keyboard only this app let go of for a moment; one another device took meanwhile is said.
+/// parked may still be on its way back, until the host says someone holds it. The host answers a park and an unpark in order on the
+/// connection, so a pane shown again before it heard its park's release hears that release (a free keyboard) after it is shown and
+/// the keyboard given back after that: a free keyboard heard while it waits is that release, not the host's last word, and is not
+/// said. So switching between kept Cloud terminals says nothing of a keyboard only this app let go of for a moment, however fast
+/// the switch or slow the host; one another device took meanwhile is said, and a keyboard the host never gives back is said once
+/// the pane's wait ends (``settle()``).
 struct KeyboardWords: Equatable {
     private(set) var parked = false
     private var heldWhenParked = false
+    /// Whether the host said who holds the keyboard since the pane parked.
+    private var heardWhileParked = false
     private(set) var awaiting = false
 
     /// The pane went out of sight, holding the keyboard (`yours`) or not.
     mutating func hidden(yours: Bool) {
         guard !parked else { return }
-        (parked, heldWhenParked) = (true, yours)
+        (parked, heldWhenParked, heardWhileParked) = (true, yours, false)
     }
 
-    /// The pane is seen again, its keyboard free (`free`) or not as last heard.
+    /// The pane is seen again, its keyboard free (`free`) or not as last heard: it waits for the keyboard it held where the host
+    /// let it go, or where its release is not heard yet.
     mutating func shown(free: Bool) {
         guard parked else { return }
         parked = false
-        awaiting = heldWhenParked && free
+        awaiting = heldWhenParked && (free || !heardWhileParked)
     }
 
-    /// The host said who holds the keyboard: that settles any wait for it (seen again, ``shown(free:)`` asks anew).
-    mutating func writerChanged() {
+    /// The host said who holds the keyboard, `free` when no one: that settles a wait for it, unless it says the keyboard is free,
+    /// which a wait takes for the park's release still arriving.
+    mutating func writerChanged(free: Bool) {
+        if parked { heardWhileParked = true }
+        if !free || parked { awaiting = false }
+    }
+
+    /// The wait for the keyboard ends with the host saying nothing more: it is said as it stands.
+    mutating func settle() {
         awaiting = false
     }
 

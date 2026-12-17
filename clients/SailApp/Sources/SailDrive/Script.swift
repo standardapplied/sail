@@ -413,9 +413,17 @@ struct Step: Decodable {
     var firstShown: [String]?
     /// The terminal shown's own banner says this within `seconds` (5 by default), "" for nothing.
     var paneSays: String?
-    /// The terminal shown's loader shows these lines within `seconds` (5 by default), its cursor and dots moving: none, its
+    /// The terminal shown's loader shows these lines within `seconds` (5 by default), its cursor and dots moving where they may (not with motion reduced or the window off screen): none, its
     /// ground alone or its screen shown.
     var paneLoader: [String]?
+    /// The terminal shown's loader shows this first line within `seconds` (5 by default), its cursor and dots moving where they may, whether or
+    /// not it has added its slow line yet: read however late a slow machine reads it.
+    var paneLoaderSaid: String?
+    /// This session's attaches at the drive's runner door go unanswered until ``doorReleasesAttaches`` names it: the app waits in
+    /// its connecting on no clock but its own.
+    var doorHoldsAttaches: String?
+    /// This session's held attaches at the drive's runner door are answered now.
+    var doorReleasesAttaches: String?
     /// The terminal shown's last screen is washed with its ground while it reconnects (true), or not (false), within `seconds`
     /// (5 by default).
     var paneLostWashed: Bool?

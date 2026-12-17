@@ -132,9 +132,24 @@ extension Driver {
             return (says, "the terminal shown says \(said().isEmpty ? "nothing" : said().debugDescription); \(wanted.isEmpty ? "nothing" : wanted.debugDescription) wanted")
         }
         if let wanted = step.paneLoader {
-            let said = { self.pane.map { ($0.loaderSays, $0.loader.moving) } ?? ([], false) }
-            let says = await waitUntil(step.seconds ?? 5) { said().0 == wanted && said().1 == !wanted.isEmpty }
+            let said = { self.pane.map { ($0.loaderSays, $0.loader.moving, $0.loader.movesAsItShould) } ?? ([], false, true) }
+            let says = await waitUntil(step.seconds ?? 5) { said().0 == wanted && said().2 }
             return (says, "the terminal shown's loader says \(said().0), \(said().1 ? "moving" : "still"); \(wanted) wanted")
+        }
+        if let wanted = step.paneLoaderSaid {
+            let said = { self.pane.map { ($0.loaderSays, $0.loader.moving, $0.loader.movesAsItShould) } ?? ([], false, true) }
+            let says = await waitUntil(step.seconds ?? 5) { said().0.first == wanted && said().2 }
+            return (says, "the terminal shown's loader says \(said().0), \(said().1 ? "moving" : "still"); first \(wanted.debugDescription) wanted")
+        }
+        if let name = step.doorHoldsAttaches {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            door.holdAttaches(name)
+            return (true, "\(name)'s attaches held unanswered")
+        }
+        if let name = step.doorReleasesAttaches {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            door.releaseAttaches(name)
+            return (true, "\(name)'s attaches answered")
         }
         if let wanted = step.paneLostWashed {
             let dimmed = { self.pane?.lostWashed == true }

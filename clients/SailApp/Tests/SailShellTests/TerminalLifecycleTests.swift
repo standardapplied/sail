@@ -70,13 +70,14 @@ import Testing
         #expect(words.says)
         words.hidden(yours: true)
         #expect(!words.says && words.parked)
-        words.writerChanged()
+        words.writerChanged(free: true)
         #expect(!words.says, "a keyboard let go of by parking was said out of sight")
         words.shown(free: true)
         #expect(!words.says, "the keyboard its own unpark takes back was said")
-        words.writerChanged()
+        words.writerChanged(free: false)
         #expect(words.says)
         words.hidden(yours: true)
+        words.writerChanged(free: false)
         words.shown(free: false)
         #expect(words.says, "a keyboard another took meanwhile was not said")
         words.hidden(yours: false)
@@ -85,8 +86,36 @@ import Testing
         words.shown(free: true)
         words.hidden(yours: false)
         words.hidden(yours: true)
+        words.writerChanged(free: false)
         words.shown(free: true)
         #expect(words.says, "a second hide changed what it held as it parked")
+    }
+
+    /// The hosted runner's flash (17 Dec): a pane shown again before it heard its park's release hears that release, a free
+    /// keyboard, after it is shown, and the keyboard given back after that. The release is not said; the give-back settles it. A
+    /// keyboard the host never gives back is said once the wait ends; one another device took is said as it comes.
+    @Test func aParksReleaseHeardAfterThePaneIsShownAgainIsNotSaid() {
+        var words = KeyboardWords()
+        words.hidden(yours: true)
+        words.shown(free: false)
+        #expect(!words.says && words.awaiting, "a pane shown before its park's release arrived said the keyboard")
+        words.writerChanged(free: true)
+        #expect(!words.says, "the park's release, heard late, was said as No one holds the keyboard")
+        words.writerChanged(free: false)
+        #expect(words.says && !words.awaiting)
+
+        var never = KeyboardWords()
+        never.hidden(yours: true)
+        never.shown(free: false)
+        never.writerChanged(free: true)
+        never.settle()
+        #expect(never.says, "a keyboard the host never gave back stayed unsaid past the wait")
+
+        var taken = KeyboardWords()
+        taken.hidden(yours: true)
+        taken.shown(free: false)
+        taken.writerChanged(free: false)
+        #expect(taken.says, "a keyboard another device took was not said")
     }
 
     /// A first attach's loader, by a test clock: its ground alone for 150 ms, so an attach ready sooner lifts it at once having said

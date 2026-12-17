@@ -59,6 +59,8 @@ public final class Card: NSView {
     /// Typed after the words, over the room the words hold for them, while it says a wait in the terminal's motif.
     private let typed = (0 ..< TypedDots.count).map { _ in LoaderGlyph() }
     private var typing = false
+    /// Each typed dot's baseline down from its box's top, as its words laid it out.
+    private var dotBaselines: [Double] = []
     private let motion: Motion
     private let primary: SailButton
     private let secondary: SailButton
@@ -260,7 +262,7 @@ public final class Card: NSView {
         let words = NSMutableAttributedString(attributedString: Self.words(text, ink: paint.title))
         if typing { words.append(NSAttributedString(string: String(repeating: ".", count: TypedDots.count), attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor.clear])) }
         said.show(words, command: command)
-        needsLayout = true
+        inkDots()
         spinner.look = look
         primary.look = look
         secondary.look = look
@@ -348,12 +350,22 @@ public final class Card: NSView {
     /// The dots over the room its words hold for them, each drawn as the words draw a full stop, in their ink.
     private func placeDots() {
         said.layoutSubtreeIfNeeded()
-        let scale = Double(window?.backingScaleFactor ?? 2), ink = NSColor(bannerPaint.title).cgColor
-        for (dot, room) in zip(typed, said.lastBoxes(TypedDots.count)) {
+        let rooms = said.lastBoxes(TypedDots.count)
+        for (dot, room) in zip(typed, rooms) {
             dot.frame = NSRect(x: Double(said.frame.minX) + Double(room.box.minX), y: Double(said.frame.minY) + Double(room.box.minY), width: Double(room.box.width), height: Double(room.box.height))
+        }
+        dotBaselines = rooms.map(\.baseline)
+        inkDots()
+    }
+
+    /// The dots drawn in the words' ink where they stand: a change of look draws them again and lays nothing out.
+    private func inkDots() {
+        guard typing else { return }
+        let scale = Double(window?.backingScaleFactor ?? 2), ink = NSColor(bannerPaint.title).cgColor
+        for (dot, baseline) in zip(typed, dotBaselines) where dot.frame.width > 0 {
             dot.image = GlyphImage.draw(
-                ".", font: NSFont.interface(.label), ink: ink, width: Int((Double(room.box.width) * scale).rounded(.up)),
-                height: Int((Double(room.box.height) * scale).rounded(.up)), scale: scale, baseline: room.baseline, cell: nil
+                ".", font: NSFont.interface(.label), ink: ink, width: Int((Double(dot.frame.width) * scale).rounded(.up)),
+                height: Int((Double(dot.frame.height) * scale).rounded(.up)), scale: scale, baseline: baseline, cell: nil
             )
         }
     }
