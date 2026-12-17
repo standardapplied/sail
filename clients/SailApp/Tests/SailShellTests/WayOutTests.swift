@@ -125,11 +125,11 @@ struct StubbornVault: TokenVault {
     @Test func theMenuBarOffersChangeServerAboveSignOutOnlyWhereThereIsASessionToForget() async throws {
         let signedOut = try Support.shell(.light)
         let titles = try #require(signedOut.menu().items.first?.submenu).items.map(\.title)
-        let at = try #require(titles.firstIndex(of: "Change server"))
+        let at = try #require(titles.firstIndex(of: "Change Server"))
         #expect(titles[at + 1] == "Sign Out")
         func enabled(_ shell: ShellApp) throws -> [Bool] {
             let app = try #require(shell.menu().items.first?.submenu)
-            return try ["Change server", "Sign Out"].map { title in
+            return try ["Change Server", "Sign Out"].map { title in
                 let item = try #require(app.items.first { $0.title == title })
                 return item.target === shell && shell.validateMenuItem(item)
             }
@@ -157,7 +157,7 @@ struct StubbornVault: TokenVault {
         await transport.arrived(during: shell.flow.underWay)
         try #require(shell.flow.isActing)
         let app = try #require(shell.menu().items.first?.submenu)
-        #expect(["Change server", "Sign Out"].allSatisfy { title in app.items.first { $0.title == title }.map { !shell.validateMenuItem($0) } == true })
+        #expect(["Change Server", "Sign Out"].allSatisfy { title in app.items.first { $0.title == title }.map { !shell.validateMenuItem($0) } == true })
         transport.release()
         await shell.flow.underWay?.value
     }
