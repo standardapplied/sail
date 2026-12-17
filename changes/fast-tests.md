@@ -1,0 +1,1 @@
+- **The app proof's suites run three at a time.** The VM proof can run the app suites in parallel jobs (VM_PROOF_APP_JOBS=3), and ci/fast runs the headless suites on the host in seconds.
