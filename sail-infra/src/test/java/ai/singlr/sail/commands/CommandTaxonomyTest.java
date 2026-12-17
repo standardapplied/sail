@@ -55,7 +55,7 @@ class CommandTaxonomyTest {
     assertEquals(
         Set.of(
             "init", "client", "host", "git", "project", "server", "runner", "fde", "login",
-            "enroll", "session", "agent", "migrate", "upgrade"),
+            "enroll", "session", "agent", "company", "migrate", "upgrade"),
         userFacing);
   }
 
@@ -86,6 +86,15 @@ class CommandTaxonomyTest {
     var agent = new CommandLine(new AgentCommand());
 
     assertTrue(agent.getSubcommands().keySet().contains("login"));
+  }
+
+  @Test
+  void companyCommandsExposeScopedActions() {
+    var company = new CommandLine(new CompanyCommand());
+
+    assertEquals(
+        Set.of("channels", "threads", "thread", "tasks", "inbox", "spawn", "post", "task", "ask"),
+        company.getSubcommands().keySet());
   }
 
   @Test

@@ -33,7 +33,7 @@ public final class RemoteCommandRunner {
 
   private static final Set<String> LOCAL_COMMANDS =
       Set.of("--version", "-V", "upgrade", "init", "client", "login", "enroll");
-  private static final Set<String> MACHINE_VERBS = Set.of("_pty-child", "_pty-selftest");
+  private static final Set<String> MACHINE_VERBS = Set.of("_pty-child", "_pty-selftest", "company");
   private static final List<String> LOCAL_TERMINAL_HOST = List.of("_pty-host", "--local");
   private static final List<String> LOCAL_HANDOVER = List.of("session", "handover");
   private static final Set<String> INTERACTIVE_COMMANDS = Set.of("shell", "exec");
@@ -62,9 +62,10 @@ public final class RemoteCommandRunner {
    * <ul>
    *   <li>Local: {@code --version}, {@code upgrade}, {@code init}, {@code client}, {@code login},
    *       {@code enroll}, {@code _pty-host --local}, {@code session handover}, {@code _pty-child},
-   *       {@code _pty-selftest} — run on the client, not forwarded ({@code login} and {@code
-   *       enroll} drive the client's browser, a loopback callback, and their own SSH tunnel; {@code
-   *       client} writes this machine's client config; the terminal host of this machine, its
+   *       {@code _pty-selftest}, {@code company} — run on the client, not forwarded ({@code login}
+   *       and {@code enroll} drive the client's browser, a loopback callback, and their own SSH
+   *       tunnel; {@code client} writes this machine's client config; {@code company} speaks to
+   *       this machine's local scoped company socket; the terminal host of this machine, its
    *       handover to another binary, the shim it spawns every session under, and the binary's
    *       self-test have nothing to do on a server)
    *   <li>Host-only: {@code host init}, {@code host config} — error with guidance
@@ -225,7 +226,8 @@ public final class RemoteCommandRunner {
   /**
    * Whether {@code args} name what only this machine can run, whoever else holds its state: its own
    * terminal host ({@code _pty-host --local}), that host's handover to another binary ({@code
-   * session handover}), the shim that host spawns every session under and the binary's self-test.
+   * session handover}), the shim that host spawns every session under, the binary's self-test, and
+   * {@code company} over a local scoped Unix socket.
    */
   public static boolean runsOnThisMachine(String... args) {
     var words = List.of(args);

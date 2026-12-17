@@ -29,7 +29,8 @@ import picocli.CommandLine.Help.Ansi;
  */
 public final class AutoUpgrader {
 
-  private static final Set<String> SKIP_ARGS = Set.of("upgrade", "--version", "-V", "--help", "-h");
+  private static final Set<String> SKIP_ARGS =
+      Set.of("upgrade", "company", "--version", "-V", "--help", "-h");
 
   private AutoUpgrader() {}
 

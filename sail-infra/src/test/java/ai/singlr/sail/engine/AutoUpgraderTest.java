@@ -50,7 +50,7 @@ class AutoUpgraderTest {
 
   @Test
   void skipsTheSelfHandlingAndInformationalSubcommands() {
-    for (var arg : new String[] {"upgrade", "--version", "-V", "--help", "-h"}) {
+    for (var arg : new String[] {"upgrade", "company", "--version", "-V", "--help", "-h"}) {
       assertTrue(AutoUpgrader.shouldSkip("0.13.0", NO_ENV, true, new String[] {arg}), arg);
     }
   }

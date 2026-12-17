@@ -7,6 +7,7 @@ package ai.singlr.sail;
 
 import ai.singlr.sail.commands.AgentCommand;
 import ai.singlr.sail.commands.ClientInitCommand;
+import ai.singlr.sail.commands.CompanyCommand;
 import ai.singlr.sail.commands.DialCommand;
 import ai.singlr.sail.commands.EnrollCommand;
 import ai.singlr.sail.commands.FdeCommand;
@@ -54,6 +55,7 @@ import picocli.CommandLine.Help.Ansi;
       PtyChildCommand.class,
       PtySelfTestCommand.class,
       DialCommand.class,
+      CompanyCommand.class,
     })
 public final class Sail implements Runnable {
 
