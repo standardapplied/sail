@@ -5,12 +5,30 @@
 /// parked: hidden, out of every view, their connection open, so their tree keeps up meanwhile. At most ``cap`` are kept, the most
 /// recently shown; the least recent past them, and every one not shown at a memory warning, ends, unless its file holds unsaved
 /// text, which is never lost unasked. Signing out ends every one parked.
+///
+/// Files holding unsaved text are never left parked where an end would discard them: given back, or their thread gone, they are
+/// handed to the ``keeper`` (the thread pane, which keeps them over itself for their owner, ``ThreadPane/letGoFiles(gone:)``).
+/// While it keeps another, they stay kept here, never let go and past the cap if need be, and are handed over as it frees
+/// (``shelterNext()``). What bounds them: one per thread whose Files were left with unsaved text while the keeper was busy, each
+/// such leave unasked (Terminals asks before it lets a thread's Files go).
+@MainActor
+protocol UnsavedFilesKeeper: AnyObject {
+    /// `files`, holding unsaved text and held by no one, kept for their owner, `gone` their thread or its computer; false where
+    /// the keeper keeps others already.
+    func keepUnsaved(_ files: ThreadFiles, gone: Bool) -> Bool
+}
+
 @MainActor
 final class CloudFiles {
     /// How many threads' Files are kept.
     static let cap = 4
 
     private lazy var kept = RecentlyKept<String, ThreadFiles>(cap: Self.cap, keeps: Self.keeps) { _, files in Self.end(files) }
+
+    /// Who keeps Files with unsaved text that no place holds.
+    weak var keeper: (any UnsavedFilesKeeper)?
+    /// The threads gone whose Files with unsaved text wait for the keeper.
+    private var gone: Set<String> = []
 
     nonisolated init() {}
 
@@ -47,6 +65,7 @@ final class CloudFiles {
         guard kept[files.thread] === files else { return Self.end(files) }
         guard files.holder === holder else { return }
         files.holder = nil
+        if files.unsavedFile != nil, shelter(files) { return }
         files.isHidden = true
         files.removeFromSuperview()
     }
@@ -59,11 +78,36 @@ final class CloudFiles {
     }
 
     /// Thread `thread`'s Files ended, whoever holds them, their holder told first: their computer gone, or their thread deleted or
-    /// left. Ones a holder holds with unsaved text are left to it, which keeps the text for its owner (``ThreadPane/letGoFiles(gone:)``).
+    /// left. Ones with unsaved text are never ended: a holder keeps the text for its owner (``ThreadPane/letGoFiles(gone:)``), and
+    /// parked ones are handed to the keeper.
     func end(thread: String) {
-        guard let files = kept.forget(thread), files.unsavedFile == nil || files.holder == nil else { return }
+        guard let files = kept[thread] else { return }
+        guard files.unsavedFile == nil else {
+            // Held, its holder keeps the text for its owner as its thread goes; parked, the keeper is handed it, said gone.
+            if files.holder != nil {
+                kept.forget(thread)
+            } else {
+                gone.insert(thread)
+                _ = shelter(files)
+            }
+            return
+        }
+        kept.forget(thread)
         files.holder?.filesTaken(files)
         Self.end(files)
+    }
+
+    /// Parked Files with unsaved text handed to the keeper, the next of them, as it frees.
+    func shelterNext() {
+        guard let files = kept.all.lazy.map(\.item).first(where: { $0.holder == nil && $0.unsavedFile != nil }) else { return }
+        _ = shelter(files)
+    }
+
+    /// `files`, unsaved and held by no one, handed to the keeper; kept parked here where it keeps others.
+    private func shelter(_ files: ThreadFiles) -> Bool {
+        guard let keeper, keeper.keepUnsaved(files, gone: gone.contains(files.thread)) else { return false }
+        gone.remove(files.thread)
+        return true
     }
 
     /// The system warned that memory is short: every Files not shown and holding nothing unsaved ended.
@@ -74,9 +118,10 @@ final class CloudFiles {
     /// No one is signed in, or another person is: every Files parked ended, and every one a holder holds left to it, which keeps
     /// one holding unsaved text for its owner (``ThreadPane/letGoFiles(gone:)``) and ends the others.
     func endAll() {
-        for (thread, files) in kept.all {
+        for (thread, files) in kept.all where files.holder != nil || files.unsavedFile == nil {
             kept.forget(thread)
             if files.holder == nil { Self.end(files) }
         }
+        shelterNext()
     }
 }

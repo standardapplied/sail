@@ -453,4 +453,39 @@ import Testing
         #expect(await Support.until { bench.window.attachedSheet == nil })
         #expect(bench.store.openThread == ThreadPaneTests.asking && pane.unsaved)
     }
+
+    /// Files with unsaved text that no place holds are never let go unasked: given back by the place that held them, the thread
+    /// pane keeps them for their owner over itself; while it cannot, they stay kept, through a memory warning and past the cap;
+    /// their thread gone meanwhile, they are kept said gone as soon as it can.
+    @Test func unsavedFilesNoPlaceHoldsAreKeptForTheirOwner() async throws {
+        let (bench, _, _, files, _) = try await Self.unsaved()
+        let pane = bench.view.pane, machine = try #require(pane.machine), spy = KeptTerminalsTests.FilesSpy()
+        #expect(machine.keptFiles.borrow(files.thread, by: spy) === files && pane.files == nil, "the thread pane kept Files another place borrowed")
+        machine.keptFiles.giveBack(files, by: spy)
+        #expect(pane.files === files && pane.kept != nil && !files.ended && files.unsavedFile != nil, "unsaved Files given back were not kept for their owner")
+        pane.closeKept()
+        #expect(files.ended)
+    }
+
+    @Test func unsavedFilesWaitForTheKeeperThroughPressureThePastCapAndTheirThreadGone() async throws {
+        let (bench, _, _, files, _) = try await Self.unsaved()
+        let pane = bench.view.pane, machine = try #require(pane.machine), spy = KeptTerminalsTests.FilesSpy()
+        #expect(machine.keptFiles.borrow(files.thread, by: spy) === files)
+        machine.keptFiles.keeper = nil
+        machine.keptFiles.giveBack(files, by: spy)
+        machine.keptFiles.relieve()
+        #expect(!files.ended && machine.keptFiles.borrow(files.thread, by: spy) === files, "a memory warning let unsaved Files go")
+        machine.keptFiles.giveBack(files, by: spy)
+        let others = (1 ... CloudFiles.cap).map { index in
+            ThreadFiles(thread: "other-\(index)", machine: machine, holder: spy, current: { true }, look: .light, mono: pane.mono, titleFont: pane.titleFont)
+        }
+        others.forEach(machine.keptFiles.keep)
+        #expect(!files.ended, "the cap let unsaved Files go")
+        machine.keptFiles.end(thread: files.thread)
+        #expect(!files.ended && pane.kept == nil, "a gone thread ended its unsaved Files")
+        machine.keptFiles.keeper = pane
+        machine.keptFiles.shelterNext()
+        #expect(pane.files === files && pane.kept?.why == .gone, "the gone thread's unsaved Files were not kept said gone")
+        others.forEach { machine.keptFiles.giveBack($0, by: spy) }
+    }
 }

@@ -679,6 +679,18 @@ extension FilesBeside: FilesStageHost {
 
 /// The thread's pane holds its Files in their drawer: Start starts the thread's computer, Paste in Terminal pastes into the
 /// thread's terminal and shows its drawer, a closed file gives the keys to the tree, else the composer, and Escape closes the drawer.
+/// The thread pane keeps Files with unsaved text that no place holds, as it keeps its own past their thread: over the pane, for
+/// their owner, Save or Discard (``letGoFiles(gone:)``), one at a time.
+extension ThreadPane: UnsavedFilesKeeper {
+    func keepUnsaved(_ orphan: ThreadFiles, gone: Bool) -> Bool {
+        guard files == nil, kept == nil, orphan.tickets?.handle != nil else { return false }
+        orphan.holder = self
+        take(orphan)
+        letGoFiles(gone: gone)
+        return kept != nil
+    }
+}
+
 extension ThreadPane: ThreadFilesHolder {
     func startComputer() {
         startComputer(for: .files)

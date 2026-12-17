@@ -109,8 +109,10 @@ package final class ThreadPane: NSView {
             withdrawDelete()
         }
     }
-    /// What the owner's Terminal is made with; nil, none is.
-    var machine: ThreadMachine?
+    /// What the owner's Terminal is made with; nil, none is. It keeps the app's Files with unsaved text that no place holds.
+    var machine: ThreadMachine? {
+        didSet { machine?.keptFiles.keeper = self }
+    }
     /// The thread's Terminal, once made, in its computer.
     private(set) var computer: (thread: String, terminal: ThreadTerminal?)?
     /// How the Terminal a person opened on a stopped computer starts it; nil, it starts nothing.
@@ -1060,6 +1062,7 @@ package final class ThreadPane: NSView {
     func closeKept() {
         kept = nil
         endFiles()
+        machine?.keptFiles.shelterNext()
     }
 
     /// The kept Files closed unseen when another person than their owner is signed in now.
