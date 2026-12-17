@@ -31,11 +31,12 @@ package final class TerminalsPanelModel {
             "\(thread)/\(session)"
         }
 
-        /// Its second line, only where it informs: Open elsewhere while another client holds it, else what it runs where its title
-        /// is one its owner gave; nil where the title already says what it runs.
+        /// What its row says after its title, only where it informs: what it runs where its title is one its owner gave, and
+        /// Open elsewhere while another client holds it, both where both hold ("Claude Code · Open elsewhere"); nil where the title
+        /// already says what it runs and no other client holds it.
         package var detail: String? {
-            if elsewhere { return ThreadWords.openElsewhere }
-            return given == nil ? nil : runs
+            let said = [given == nil ? nil : runs, elsewhere ? ThreadWords.openElsewhere : nil].compactMap(\.self)
+            return said.isEmpty ? nil : said.joined(separator: " · ")
         }
 
         /// The session as the window's place holds it.

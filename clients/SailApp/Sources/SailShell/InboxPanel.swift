@@ -17,7 +17,8 @@ struct InboxPanel: View {
             Kit.PanelTitleRow(InboxWords.inbox)
             Kit.Tabs(
                 InboxTab.allCases.map { Kit.Tabs.Tab($0.rawValue, $0.title, count: $0 == .open && panel.count > 0 ? panel.count : nil, identifier: ShellIDs.inboxTab($0)) },
-                chosen: Binding(get: { panel.tab.rawValue }, set: { InboxTab(rawValue: $0).map(panel.choose) })
+                chosen: Binding(get: { panel.tab.rawValue }, set: { InboxTab(rawValue: $0).map(panel.choose) }),
+                stepKeys: Command.siblingKeys
             )
             .padding(.horizontal, SectionMeasure.inset)
             .frame(maxWidth: .infinity, alignment: .leading)

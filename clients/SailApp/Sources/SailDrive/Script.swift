@@ -88,6 +88,9 @@ struct Step: Decodable {
     /// The row whose accessibility identifier this is right-clicked as a person right-clicks it, 24 pt in from its leading edge and
     /// half a one-line row down from its top.
     var axRightClick: String?
+    /// The row or card whose accessibility identifier this is right-clicked as `axRightClick` clicks it, and no kit menu opens
+    /// within a second: a sheet over the window, or nothing to offer.
+    var axRightClickOpensNothing: String?
     /// Right-clicks as a person makes them in this Mac's terminal shown, 40 pt in from its leading edge at each of these distances
     /// from its top: each opens the terminal's own menu, which is put away unchosen, and no kit menu.
     var terminalRightClicks: [Double]?

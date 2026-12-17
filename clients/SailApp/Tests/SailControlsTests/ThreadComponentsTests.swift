@@ -174,6 +174,16 @@ import Testing
         #expect(colour(.stopped, at: NSPoint(x: middle, y: middle - 3.5)).near(white) && ControlsTests.tells(colour(.stopped, at: NSPoint(x: middle, y: middle)), ink, from: white))
     }
 
+    /// The terminal drawer's Expand names its key, ⌥⌘E (Keys' Expand Terminal), in its tooltip, collapsing as expanding.
+    @Test func expandNamesItsKey() throws {
+        TooltipChip.mono = try ControlsTests.mono()
+        let header = DrawerHeader(.terminal, look: .light)
+        let expand = try #require(header.expand)
+        #expect(expand.shortcutWords == Keys.chord(.expandTerminal).said)
+        header.expanded = true
+        #expect(expand.shortcutWords == Keys.chord(.expandTerminal).said, "Collapse lost its key")
+    }
+
     static func drawer(_ part: ThreadPart, width: Double = 360, direction: NSUserInterfaceLayoutDirection = .leftToRight) -> DrawerHeader {
         let header = DrawerHeader(part, look: .light)
         header.userInterfaceLayoutDirection = direction

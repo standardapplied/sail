@@ -27,22 +27,26 @@ extension Kit {
         let tabs: [Tab]
         @Binding var chosen: String
         let height: Double
+        let stepKeys: (previous: String, next: String)?
         @Namespace private var underline
         @FocusState private var focused: Bool
         @Environment(\.layoutDirection) private var direction
         @Environment(\.accessibilityReduceMotion) private var reduced
 
         /// `height`: `TabsMeasure.panel` in a side panel, `TabsMeasure.header` in a header, where the underline lies on its hairline.
-        public init(_ tabs: [Tab], chosen: Binding<String>, height: Double = TabsMeasure.panel) {
+        /// `stepKeys`: the keys of the window's previous and next sibling views, where they step these tabs: the tab each reaches
+        /// from the chosen one names it in its tooltip.
+        public init(_ tabs: [Tab], chosen: Binding<String>, height: Double = TabsMeasure.panel, stepKeys: (previous: String, next: String)? = nil) {
             self.tabs = tabs
             _chosen = chosen
             self.height = height
+            self.stepKeys = stepKeys
         }
 
         public var body: some View {
             HStack(spacing: TabsMeasure.between - 2 * TabsMeasure.margin) {
-                ForEach(tabs) { tab in
-                    TabLabel(tab: tab, chosen: tab.id == chosen, focused: focused && tab.id == chosen, underline: underline) { choose(tab.id) }
+                ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                    TabLabel(tab: tab, chosen: tab.id == chosen, focused: focused && tab.id == chosen, key: key(reaching: index), underline: underline) { choose(tab.id) }
                 }
             }
             .padding(.horizontal, -TabsMeasure.margin)
@@ -61,6 +65,12 @@ extension Kit {
             chosen = id
         }
 
+        /// The sibling views' key that reaches the tab at `index` from the chosen one, if the tabs are stepped by them.
+        private func key(reaching index: Int) -> String? {
+            guard let stepKeys, let at = tabs.firstIndex(where: { $0.id == chosen }) else { return nil }
+            return TabsKeys.step(to: index, from: at, of: tabs.count).map { $0 == .next ? stepKeys.next : stepKeys.previous }
+        }
+
         private func step(forward: Bool) -> KeyPress.Result {
             chosen = TabsKeys.next(after: chosen, forward: forward, rightToLeft: direction == .rightToLeft, in: tabs.map { ($0.id, $0.enabled) })
             return .handled
@@ -71,6 +81,7 @@ extension Kit {
         let tab: Tabs.Tab
         let chosen: Bool
         let focused: Bool
+        let key: String?
         let underline: Namespace.ID
         let choose: () -> Void
         @State private var hovering = false
@@ -107,6 +118,7 @@ extension Kit {
             .disabled(!tab.enabled)
             .opacity(tab.enabled ? 1 : Look.dim)
             .onHover { hovering = $0 }
+            .tip(key == nil ? nil : tab.title, key: key)
             .accessibilityLabel(tab.count.map { "\(tab.title), \($0)" } ?? tab.title)
             .accessibilityAddTraits(chosen ? [.isSelected, .isButton] : .isButton)
             .accessibilityIdentifier(tab.identifier ?? tab.id)

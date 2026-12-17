@@ -254,14 +254,16 @@ import Testing
         #expect(panel.renaming == Self.id("app-claude"))
     }
 
-    /// A Cloud row's second line says only what informs: what it runs where its owner titled it, Open elsewhere where another
-    /// client holds it, nothing where its title already says what it runs; a computer's head is `# channel › thread`, and the main
+    /// A Cloud row says after its title only what informs: what it runs where its owner titled it, Open elsewhere where another
+    /// client holds it, both where both hold, nothing where its title already says what it runs; a computer's head is `# channel › thread`, and the main
     /// surface's header says where the session is and its title.
     @Test func aCloudRowSaysWhatInformsUnderItsTitle() async throws {
         let panel = Self.panel(try Self.recorded("terminals"))
         await panel.refresh()?.value
         let rows = ["app-claude", "app-shell", "app-held"].map { panel.cloudRow(Self.id($0)) }
         #expect(rows.map { $0?.title } == ["API server", "Shell", "Shell"] && rows.map { $0?.detail } == ["Claude Code", nil, ThreadWords.openElsewhere])
+        let both = TerminalsPanelModel.CloudRow(thread: "t", channel: "c", session: "s", given: "API server", title: "API server", elsewhere: true, runs: "Claude Code")
+        #expect(both.detail == "Claude Code · \(ThreadWords.openElsewhere)", "Open elsewhere hid what a renamed session runs")
         let words = panel.words(of: Self.id("app-claude"))
         #expect(words?.channel == "# app" && words?.thread == "Fix the flaky upload test" && words?.session == "API server")
         #expect(panel.words(of: Self.id("gone")) == nil)

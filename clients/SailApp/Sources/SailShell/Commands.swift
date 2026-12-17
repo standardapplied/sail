@@ -20,6 +20,11 @@ struct Command {
         return SystemMenu.item(title.prefix(1) + title.dropFirst().lowercased(), modifiers: [], action: action, target: target)
     }
 
+    /// Window ▸ Show Previous View and Show Next View's keys, as a strip of tabs they step names them on the tabs they reach.
+    static var siblingKeys: (previous: String, next: String) {
+        (Keys.chord(.previousView).said, Keys.chord(.nextView).said)
+    }
+
     static let undo = Command(key: .undo, action: Selector(("undo:")))
     static let redo = Command(key: .redo, action: Selector(("redo:")))
     static let cut = Command(key: .cut, action: #selector(NSText.cut(_:)))

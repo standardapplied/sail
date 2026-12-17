@@ -223,7 +223,7 @@ extension Kit {
                 HStack(spacing: ButtonSize.markGap) {
                     HStack(spacing: SectionMeasure.chevronGap) {
                         CutText(title, font: .interface(TextStyle.label.weighted(paint.weight)), ink: paint.title, fills: false)
-                        if let disclosure { chevron(disclosure, shown: state.hovered) }
+                        if let disclosure { chevron(disclosure, shown: state.hovered || !disclosure.open) }
                     }
                     if let mark { Kit.StatusGlyph(mark.glyph, said: mark.said, ink: paint.detail) }
                     Spacer(minLength: 0)
@@ -233,7 +233,8 @@ extension Kit {
             }
         }
 
-        /// The disclosure's chevron, `shown` under the pointer; its slot always kept and always reached by a click.
+        /// The disclosure's chevron, `shown` under the pointer and always while folded (as a section head's); its slot always kept
+        /// and always reached by a click.
         private func chevron(_ disclosure: Disclosure, shown: Bool) -> some View {
             Kit.Icon(.symbol(.chevronTrailing), side: SectionMeasure.chevron)
                 .rotationEffect(.degrees(disclosure.open ? 90 : 0))

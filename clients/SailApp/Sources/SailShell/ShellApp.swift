@@ -555,6 +555,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         channels.onSignInAgain = { [weak self] in self?.signInAgain() }
         channels.onPlace = { [weak self] in self?.placeChanged() }
         channels.onCloudListed = { [weak self] in self?.listTerminals() }
+        channels.onWords = { [weak self] in self?.showTheTitle() }
         terminals.keysElsewhere = { [weak self] in self?.jumpField.isOpen == true }
         line.onEditing = { [weak self] editing in self?.model.searching = editing }
         jumpField.targets = { [weak self] in self?.jumpTargets() ?? [] }

@@ -68,8 +68,11 @@ struct HeadPage: View {
                 line("Sub-head hover · words ink, + shows", shows: KitShows(hovered: true)) {
                     Kit.SubHead(glyph: .status(.working, said: "Working"), lead: "# sail", title: "V8c shell polish", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
                 }
-                line("Channel row · rest · no chevron, its slot kept after the name") {
+                line("Channel row · open, at rest · no chevron, its slot kept after the name") {
                     Kit.ListRow("app", glyph: .icon(.symbol(.hash)), disclosure: Kit.Disclosure(open: true, said: ("Expand", "Collapse")) {})
+                }
+                line("Channel row · folded, at rest · chevron always shown, pointing trailing") {
+                    Kit.ListRow("app", glyph: .icon(.symbol(.hash)), disclosure: Kit.Disclosure(open: false, said: ("Expand", "Collapse")) {})
                 }
                 line("Channel row · hover · chevron after the name, down: its threads open", shows: KitShows(hovered: true)) {
                     Kit.ListRow("app", glyph: .icon(.symbol(.hash)), disclosure: Kit.Disclosure(open: true, said: ("Expand", "Collapse")) {})

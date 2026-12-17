@@ -41,6 +41,15 @@ extension Driver {
             guard let point = await rowPoint(of: id, within: step.seconds ?? 5), let content = shell.window.contentView else { return (false, "no row \(id) in the window") }
             return (rightClick(point, in: content), "right-clicked \(id)")
         }
+        if let id = step.axRightClickOpensNothing {
+            guard let point = await rowPoint(of: id, within: step.seconds ?? 5), let content = shell.window.contentView else { return (false, "no row \(id) in the window") }
+            guard rightClick(point, in: content) else { return (false, "no right-click could be made on \(id)") }
+            _ = await waitUntil(1) { MenuPresenter.shown?.isShowing == true }
+            guard let menu = MenuPresenter.shown, menu.isShowing else { return (true, "right-clicked \(id); no menu opened") }
+            let offered = menu.items.compactMap(\.choice?.title)
+            menu.close()
+            return (false, "right-clicking \(id) opened a kit menu of \(offered)")
+        }
         if let tops = step.terminalRightClicks {
             return await rightClickTerminal(at: tops, within: step.seconds ?? 3)
         }

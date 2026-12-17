@@ -38,7 +38,7 @@ struct ChannelsPanel: View {
     }
 
     private var newChannel: Kit.RowAction {
-        Kit.RowAction(.symbol(.plus), tip: ChannelWords.newChannel, offBecause: panel.createsChannels ? nil : PanelWords.notReached) { panel.onNewChannel() }
+        Kit.RowAction(.symbol(.plus), tip: ChannelWords.newChannel, shortcut: Keys.said(.newChannel), offBecause: panel.createsChannels ? nil : PanelWords.notReached) { panel.onNewChannel() }
     }
 }
 

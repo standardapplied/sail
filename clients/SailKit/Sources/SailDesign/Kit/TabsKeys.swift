@@ -13,6 +13,19 @@ public enum TabsKeys {
         }
         return chosen
     }
+
+    /// Which of the sibling views' keys (⇧⌘[ and ⇧⌘], which wrap round) reaches the tab at `index` from the one chosen at
+    /// `chosen` among `count`: the next where both do (two tabs); none for the chosen tab, or one the keys pass over.
+    public static func step(to index: Int, from chosen: Int, of count: Int) -> Step? {
+        guard count > 1, index != chosen else { return nil }
+        if (chosen + 1) % count == index { return .next }
+        return (chosen - 1 + count) % count == index ? .previous : nil
+    }
+
+    /// One of the sibling views' keys.
+    public enum Step: Equatable, Sendable {
+        case previous, next
+    }
 }
 
 /// A strip of tabs' measures: labels 16 apart, each with an 8 pt hit margin either side, a count 4 after its label, the underline

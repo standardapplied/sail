@@ -336,10 +336,10 @@ class PassThroughView: NSView {
     }
 }
 
-/// Opens its menu at a right-click on its owner, which goes no further: inside its frame, its owner in reach (not disabled) and
-/// drawn (nothing it stands in made transparent), as a side panel set aside is neither, and nothing else in front at that point,
-/// the window's own hit test landing on the SwiftUI content it stands in, not on a view over it (a terminal over a side panel laid
-/// out of sight). Its owner put out of reach closes the menu it opened.
+/// Opens its menu at a right-click on its owner, which goes no further: no sheet over its window, inside its frame, its owner in
+/// reach (not disabled) and drawn (nothing it stands in made transparent), as a side panel set aside is neither, and nothing else
+/// in front at that point, the window's own hit test landing on the SwiftUI content it stands in, not on a view over it (a
+/// terminal over a side panel laid out of sight). Its owner put out of reach closes the menu it opened.
 final class ContextWatch: PassThroughView {
     var items: [MenuItem] = []
     var choose: (String) -> Void = { _ in }
@@ -362,7 +362,8 @@ final class ContextWatch: PassThroughView {
     }
 
     private func open(at event: NSEvent) -> Bool {
-        guard !items.isEmpty, reached, let window, event.window === window, !isHiddenOrHasHiddenAncestor, drawn, bounds.contains(convert(event.locationInWindow, from: nil)),
+        guard !items.isEmpty, reached, let window, event.window === window, window.attachedSheet == nil, !isHiddenOrHasHiddenAncestor, drawn,
+              bounds.contains(convert(event.locationInWindow, from: nil)),
               let front = window.contentView?.superview?.hitTest(event.locationInWindow), isDescendant(of: front) else { return false }
         let menu = MenuPresenter(items, look: Look.of(effectiveAppearance), byKeys: false, choose: choose)
         presenter = menu

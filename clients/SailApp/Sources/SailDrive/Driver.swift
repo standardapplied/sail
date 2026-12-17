@@ -256,7 +256,7 @@ final class Driver {
         "sheet", "asking", "seconds", "name", "press", "modifiers", "shot", "shotScreen", "fileHolds", "fileWrite", "filesAct", "filesDropFile", "golden",
         "proxyFails", "holdAnswers", "releaseAnswers", "window", "leastWindow", "newChannelType", "newChannelClick", "newChannelIs", "addPeopleType", "addPeopleClick",
         "addPeopleIs", "membersSay", "channelsAsked", "channelsSidebar", "wireAnswers", "channelsSessionEnds", "streamEnds", "threadsSay", "environmentSheetType",
-        "environmentSheetClick", "environmentSheetIs", "templateSheetIs", "templateSheetType", "templateSheetClick",
+        "environmentSheetClick", "environmentSheetIs", "templateSheetIs", "templateSheetType", "templateSheetClick", "axRightClickOpensNothing",
     ]
 
     /// The step's keys that are set.

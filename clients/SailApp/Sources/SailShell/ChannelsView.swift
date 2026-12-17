@@ -117,6 +117,8 @@ public final class ChannelsView: NSView {
     var onPlace: @MainActor () -> Void = {}
     /// The Cloud sessions Terminals lists changed: the Window menu lists them again.
     var onCloudListed: @MainActor () -> Void = {}
+    /// What the place shown is called may have changed without the place (a Cloud session renamed).
+    var onWords: @MainActor () -> Void = {}
     /// Sign In Again pressed where the server ended the store's sign-in.
     var onSignInAgain: @MainActor () -> Void = {}
     /// The time the rows' times are said as of.
@@ -1146,6 +1148,7 @@ public final class ChannelsView: NSView {
         guard let cloud = terminals.cloud else { return }
         terminals.tellCloud(cloudComputer(cloud.thread))
         terminals.relabel()
+        onWords()
     }
 
     /// Signed out, the welcome shown in place of Terminals: the user menu's Sign In.

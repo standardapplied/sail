@@ -145,6 +145,16 @@ import Testing
         #expect(TabsKeys.next(after: "open", forward: true, rightToLeft: true, in: tabs) == "open" && TabsKeys.next(after: "open", forward: false, rightToLeft: true, in: tabs) == "done")
     }
 
+    /// A tab's tooltip names the sibling views' key that reaches it from the chosen one, as Window ▸ Show Previous View and Show
+    /// Next View step, round the ends: the one after names ⇧⌘], the one before ⇧⌘[, the next where two tabs make both reach it.
+    @Test func aTabNamesTheSiblingKeyThatReachesIt() {
+        #expect((0 ..< 3).map { TabsKeys.step(to: $0, from: 0, of: 3) } == [nil, .next, .previous])
+        #expect((0 ..< 3).map { TabsKeys.step(to: $0, from: 2, of: 3) } == [.next, .previous, nil])
+        #expect((0 ..< 2).map { TabsKeys.step(to: $0, from: 0, of: 2) } == [nil, .next])
+        #expect((0 ..< 4).map { TabsKeys.step(to: $0, from: 0, of: 4) } == [nil, .next, nil, .previous])
+        #expect(TabsKeys.step(to: 0, from: 0, of: 1) == nil)
+    }
+
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func aRowsStateResolvesToTheTablesLook(_ name: String, _ look: Look) {
         let rest = RowLook(ListRowState(), look: look)

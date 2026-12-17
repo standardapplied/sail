@@ -110,15 +110,16 @@ private struct CloudLines: View {
     }
 }
 
-/// A Cloud session's row (level 1, one line): a terminal's glyph, its title, Open elsewhere at its end while another client holds
-/// it; under the pointer ⋯ (Rename); why the server refused its rename under it. A click shows it in place in the main surface.
+/// A Cloud session's row (level 1, one line): a terminal's glyph, its title, at its end what it runs where it was renamed and Open
+/// elsewhere while another client holds it (``TerminalsPanelModel/CloudRow/detail``), as a terminal of this Mac's says its folder;
+/// under the pointer ⋯ (Rename); why the server refused its rename under it. A click shows it in place in the main surface.
 private struct CloudRowView: View {
     let row: TerminalsPanelModel.CloudRow
     let panel: TerminalsPanelModel
 
     var body: some View {
         Kit.ListRow(
-            row.title, glyph: .icon(.symbol(.terminals)), accessory: row.elsewhere ? .word(ThreadWords.openElsewhere) : .none,
+            row.title, glyph: .icon(.symbol(.terminals)), accessory: row.detail.map { .word($0) } ?? .none,
             actions: panel.renaming == row.id ? [] : [.more(panel.menu(row.id)) { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.id) } }],
             level: 1, selected: panel.isChosen(row.id), rename: renaming, again: { panel.clicked(row.id, count: 2) }, press: { panel.clicked(row.id, count: 1) }
         )

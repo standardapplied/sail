@@ -85,6 +85,7 @@ public final class DrawerHeader: NSView {
         expand?.action = #selector(expanded(_:))
         expand?.setAccessibilitySubrole(.toggle)
         expand?.setAccessibilityValue(0)
+        if let mono = TooltipChip.mono { expand?.says(menuKey: Keys.said(.expandTerminal, in: [.thread]), mono: mono) }
         sessions?.target = self
         sessions?.action = #selector(sessionsPressed(_:))
         sessions?.setAccessibilityRole(.menuButton)

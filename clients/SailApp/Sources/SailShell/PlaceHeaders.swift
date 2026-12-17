@@ -347,7 +347,7 @@ private struct ChannelHeaderView: View {
             }
         } trail: {
             if parts.count > 1 {
-                Kit.Tabs(parts.map { Kit.Tabs.Tab($0.said, $0.said, identifier: HeaderIDs.view($0)) }, chosen: chosen, height: TabsMeasure.header)
+                Kit.Tabs(parts.map { Kit.Tabs.Tab($0.said, $0.said, identifier: HeaderIDs.view($0)) }, chosen: chosen, height: TabsMeasure.header, stepKeys: Command.siblingKeys)
                     .padding(.trailing, HeaderMeasure.gap - HeaderMeasure.controlGap)
             }
             Kit.Button(model.members.said, kind: .quiet, size: .small, icon: .symbol(.people), on: model.membersOpen) { model.membersOpen.toggle() }
