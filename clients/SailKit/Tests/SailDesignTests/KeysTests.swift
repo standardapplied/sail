@@ -57,13 +57,16 @@ import Testing
     /// The split keys fire in Terminals alone, each with ⌘ so it reaches over a terminal, and none takes a key macOS or the app
     /// holds: ⌘[ and ⌘] stay Back and Forward, ⌥⌘W stays macOS's Close All.
     @Test func theSplitKeysAreTerminalsOwn() {
-        let splits: [KeyAction] = [.splitRight, .splitDown]
+        let splits: [KeyAction] = [
+            .splitRight, .splitDown, .zoomSplit, .equalizeSplits, .selectSplitLeft, .selectSplitRight, .selectSplitAbove, .selectSplitBelow,
+            .moveDividerLeft, .moveDividerRight, .moveDividerUp, .moveDividerDown,
+        ]
         let terminals: Set<KeyContext> = [.everywhere, .terminals, .terminalFocused]
         for action in splits {
             #expect(Keys.binding(action).contexts == [.terminals] && Keys.chord(action).firesOverTerminal)
             #expect(Keys.resolve(Keys.chord(action), in: terminals) == action && Keys.resolve(Keys.chord(action), in: [.everywhere]) == nil)
         }
-        #expect(splits.map { Keys.chord($0).said } == ["⌘D", "⇧⌘D"])
+        #expect(splits.map { Keys.chord($0).said } == ["⌘D", "⇧⌘D", "⇧⌘⏎", "⌃⌘=", "⌥⌘←", "⌥⌘→", "⌥⌘↑", "⌥⌘↓", "⌃⌘←", "⌃⌘→", "⌃⌘↑", "⌃⌘↓"])
         #expect(Keys.resolve(KeyChord("["), in: terminals) == .back && Keys.resolve(KeyChord("]"), in: terminals) == .forward)
         #expect(Keys.resolve(KeyChord("w", option: true), in: terminals) == nil && Keys.resolve(KeyChord("="), in: terminals) == .biggerAlias)
     }

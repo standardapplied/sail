@@ -79,6 +79,12 @@ import Testing
         shell.splitRight(nil)
         try #require(await Support.until(10) { shell.terminals.model.terminals.count == 2 }, "Split Right opened none")
         #expect(shell.terminals.model.shownSplit?.sessions.first == session)
+        for action in [zoom, select, #selector(ShellApp.equalizeSplits(_:)), #selector(ShellApp.moveDivider(_:))] {
+            #expect(Self.validated(shell, action) == (true, .off, nil), "\(action) is off")
+        }
+        shell.zoomSplit(nil)
+        let item = NSMenuItem(title: "", action: zoom, keyEquivalent: "")
+        #expect(shell.validateMenuItem(item) && item.title == ShellWords.unzoomSplit)
         shell.show(.inbox)
         #expect(Self.validated(shell, right) == (false, .off, SplitCommand.noneReason))
     }
@@ -172,7 +178,7 @@ import Testing
         let first = try await Self.opened(shell), second = try await Self.opened(shell)
         let window = try #require(shell.menu().items.last?.submenu)
         let listed = Array(window.items.drop { $0.action != #selector(ShellApp.showNextView(_:)) }.dropFirst().filter(ShellApp.isListed))
-        #expect(window.items.filter { !ShellApp.isListed($0) && !$0.isSeparatorItem }.suffix(2).map(\.title) == ["Split Right", "Split Down"])
+        #expect(window.items.filter { !ShellApp.isListed($0) && !$0.isSeparatorItem }.suffix(5).map(\.title) == ["Split Right", "Split Down", "Zoom Split", "Select Split", "Resize Split"])
         #expect(listed.map(\.title) == ["", LocalWords.home, "\(LocalWords.home) 2", "\(LocalWords.home) 2"] && listed.first?.isSeparatorItem == true)
         #expect(listed.map(\.keyEquivalent) == ["", "1", "2", "9"], "keyed as the registry declares them")
         #expect(listed.map(\.isHidden) == [false, false, false, true])

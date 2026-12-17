@@ -170,6 +170,7 @@
   {"name": "s-in-its-terminal", "place": ["Terminals", "Home"]},
   {"name": "s-it-holds-the-keys", "keysWith": "terminal"},
   {"name": "sp-split-right-on-for-this-macs", "windowMenuItem": ["Split Right", "on"]},
+  {"name": "sp-zoom-off-for-one", "windowMenuItem": ["Zoom Split", "off", "This terminal isn’t split."]},
   {"name": "h-the-side-panel-put-away", "axPress": "band.sidebar"},
   {"name": "h-the-side-panel-hidden", "sidebarShown": false},
   {"name": "h-right-clicks-reach-the-terminal", "terminalRightClicks": [10, 40, 70, 100, 130, 160, 190, 220]},

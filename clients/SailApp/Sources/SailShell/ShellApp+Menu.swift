@@ -89,7 +89,18 @@ extension ShellApp {
             made.tag = tag
             return made
         }
-        return [keyed(.splitRight, #selector(ShellApp.splitRight(_:))), keyed(.splitDown, #selector(ShellApp.splitDown(_:)))]
+        let ways: [(KeyAction, KeyAction, String)] = [
+            (.selectSplitLeft, .moveDividerLeft, "Left"), (.selectSplitRight, .moveDividerRight, "Right"),
+            (.selectSplitAbove, .moveDividerUp, "Above"), (.selectSplitBelow, .moveDividerDown, "Below"),
+        ]
+        let select = ways.enumerated().map { index, way in keyed(way.0, #selector(ShellApp.selectSplit(_:)), title: way.2, tag: index) }
+        let resize = [keyed(.equalizeSplits, #selector(ShellApp.equalizeSplits(_:))), .separator()]
+            + ways.enumerated().map { index, way in keyed(way.1, #selector(ShellApp.moveDivider(_:)), tag: index) }
+        return [
+            keyed(.splitRight, #selector(ShellApp.splitRight(_:))), keyed(.splitDown, #selector(ShellApp.splitDown(_:))),
+            keyed(.zoomSplit, #selector(ShellApp.zoomSplit(_:))),
+            SystemMenu.submenu(ShellWords.selectSplit, select), SystemMenu.submenu(ShellWords.resizeSplit, resize),
+        ]
     }
 
     /// The directions of Select Split's and Move Divider's items, by their tags.
@@ -466,6 +477,7 @@ extension ShellApp: NSMenuItemValidation {
         case #selector(splitRight(_:)), #selector(splitDown(_:)), #selector(zoomSplit(_:)), #selector(equalizeSplits(_:)), #selector(selectSplit(_:)), #selector(moveDivider(_:)):
             guard let command = Self.splitCommand(of: item) else { return false }
             let off = command.off(inTerminals && free ? terminals.splitShown : .none)
+            if command == .zoom { item.title = off == nil && terminals.model.shownSplit?.zoomed != nil ? ShellWords.unzoomSplit : Keys.binding(.zoomSplit).title }
             item.toolTip = off
             return off == nil
         case #selector(toggleSidebar(_:)):

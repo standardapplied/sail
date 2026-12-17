@@ -83,8 +83,11 @@ public enum KeyAction: Hashable, Sendable {
     case save, preview
     case newFile, newFolder, rename, delete, download, markAllRead
     case stop, send, confirm
-    /// This Mac's terminal shown split in two.
-    case splitRight, splitDown
+    /// This Mac's terminal shown split in two, and the splits' own: focus moved to the split that way, the focused one zoomed to
+    /// fill the place and back, every split given an equal share, the nearest divider moved.
+    case splitRight, splitDown, zoomSplit, equalizeSplits
+    case selectSplitLeft, selectSplitRight, selectSplitAbove, selectSplitBelow
+    case moveDividerLeft, moveDividerRight, moveDividerUp, moveDividerDown
     /// Terminals' terminal at this place in its list, from 1; the ninth is the last.
     case pickTerminal(Int)
 
@@ -165,7 +168,22 @@ public enum Keys {
         bound(.confirm, "Confirm", KeyChord("\r", command: false), .sheet),
         bound(.splitRight, "Split Right", KeyChord("d"), .terminals),
         bound(.splitDown, "Split Down", KeyChord("D", shift: true), .terminals),
+        bound(.zoomSplit, "Zoom Split", KeyChord("\r", shift: true), .terminals),
+        bound(.equalizeSplits, "Equalize Splits", KeyChord("=", control: true), .terminals),
+        bound(.selectSplitLeft, "Select Split Left", KeyChord(Arrow.left, option: true), .terminals),
+        bound(.selectSplitRight, "Select Split Right", KeyChord(Arrow.right, option: true), .terminals),
+        bound(.selectSplitAbove, "Select Split Above", KeyChord(Arrow.up, option: true), .terminals),
+        bound(.selectSplitBelow, "Select Split Below", KeyChord(Arrow.down, option: true), .terminals),
+        bound(.moveDividerLeft, "Move Divider Left", KeyChord(Arrow.left, control: true), .terminals),
+        bound(.moveDividerRight, "Move Divider Right", KeyChord(Arrow.right, control: true), .terminals),
+        bound(.moveDividerUp, "Move Divider Up", KeyChord(Arrow.up, control: true), .terminals),
+        bound(.moveDividerDown, "Move Divider Down", KeyChord(Arrow.down, control: true), .terminals),
     ] + (1 ... 9).map { place in bound(.pickTerminal(place), "Terminal \(place)", KeyChord("\(place)"), .terminals) }
+
+    /// The arrow keys as AppKit's key equivalents name them.
+    public enum Arrow {
+        public static let up = "\u{F700}", down = "\u{F701}", left = "\u{F702}", right = "\u{F703}"
+    }
 
     /// The binding of `action`; every action has one.
     public static func binding(_ action: KeyAction) -> KeyBinding {
