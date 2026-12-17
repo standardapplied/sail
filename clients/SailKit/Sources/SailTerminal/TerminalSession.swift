@@ -819,10 +819,14 @@ public final class TerminalSession: Sendable {
             let (granted, fit) = core.withLock { core -> (Bool, TerminalSize?) in
                 core.state.writer = fde
                 let granted = yours && !core.writing
+                // Becoming the writer on this connection (its attach, or taking the keyboard) gives the pty the view's size even
+                // when it is the pty's own: the host then raises `SIGWINCH`, so a full-screen program redraws (WIRE.md 4n, I27).
+                // Once per becoming: a resync's `WriterChanged` to a client that already writes gives a size only if it differs.
+                let becoming = yours && !core.writerConfirmed
                 (core.writing, core.writerConfirmed) = (yours, yours)
                 guard yours else { return (false, nil) }
                 if granted, case let .attach(session, _) = core.intent { core.intent = .attach(session: session, write: true) }
-                guard let view = core.viewSize, view != core.ptySize else { return (granted, nil) }
+                guard let view = core.viewSize, becoming || view != core.ptySize else { return (granted, nil) }
                 core.ptySize = view
                 return (granted, view)
             }
@@ -841,7 +845,7 @@ public final class TerminalSession: Sendable {
             return .finished(.ended(reason))
         case let .refused(refusal):
             if refusal.message == Self.notWriter {
-                core.withLock { $0.writing = false }
+                core.withLock { ($0.writing, $0.writerConfirmed) = (false, false) }
                 try? settleScreen()
             }
             emit(.refused(refusal))

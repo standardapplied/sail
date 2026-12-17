@@ -201,6 +201,7 @@
   {"name": "z-the-other-device-lets-the-keyboard-go", "doorReleases": "app-held"},
   {"name": "z-a-key-takes-it", "type": "x"},
   {"name": "z-settled-at-its-own-size", "terminalSettles": "view"},
+  {"name": "z-taken-and-given-back-at-its-own-size", "doorTakenBack": "app-held"},
   {"name": "z-its-files-beside", "terminalsFiles": true},
   {"name": "z-still-at-its-own-size", "terminalSettles": "view"},
   {"name": "z-its-files-away", "terminalsFiles": false},

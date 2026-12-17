@@ -693,15 +693,31 @@ import Testing
         _ = host
     }
 
-    /// The gap WIRE.md 4n leaves: a client that takes the keyboard with its view already the pty's size sends no `Resize`, the
-    /// kernel would deliver no `SIGWINCH` for the same size anyway, and the host draws nothing itself, so a full-screen program
-    /// is never asked to redraw. What the replay laid out stays as it was, bytes written at older sizes wrapped as they were.
-    @Test func takingTheKeyboardAtThePtysOwnSizeSendsNoSize() async throws {
-        let (host, session, peer, watch) = try await Self.attaching(view: GridSize(columns: 110, rows: 32), pty: TerminalSize(columns: 110, rows: 32))
-        try peer.send(.writerChanged(fde: "eng", yours: false))
-        try await watch.until("observing") { watch.seen.contains(.writerChanged("eng", yours: false)) }
-        try peer.send(.writerChanged(fde: "ada", yours: true))
-        try await watch.until("writing") { watch.seen.contains(.writerChanged("ada", yours: true)) }
+    /// WIRE.md 4n, I27: a client that takes the keyboard with its view already the pty's size still gives the pty that size, once,
+    /// so the host raises `SIGWINCH` and a full-screen program redraws over what the replay laid out. From the host's recordings
+    /// (`session-size/`): attached as an observer of a 110x32 pty at a 110x32 view it sends no size, takes the keyboard and sends
+    /// 110x32; a resync's `WriterChanged` to it, already the writer, and its own keys send no second one.
+    @Test func takingTheKeyboardAtThePtysOwnSizeAsksTheProgramToRedraw() async throws {
+        let host = try FakeHost()
+        let size = GridSize(columns: 110, rows: 32)
+        let session = TerminalSession(
+            attach: "work", write: false, door: .local(host.address), screen: try screen(columns: size.columns, rows: size.rows),
+            timeout: Patience.answer, stableAfter: .zero, sleep: Timeline().sleep
+        )
+        // The view's own size goes to the host only once it has held, a wait held here: what goes is what becoming the writer sends.
+        try session.resize(size)
+        let watch = Watch(session)
+        session.start()
+        let peer = try await host.accept()
+        try await peer.welcome()
+        _ = try await peer.read()
+        try peer.send(.accepted)
+        for (_, wire) in try Goldens.frames("session-size/observer-attach.json") { try peer.send(raw: wire) }
+        try await watch.until("observing") { watch.seen.contains(.writerChanged("uday", yours: false)) }
+        for (_, wire) in try Goldens.frames("session-size/client-b-after-takeover.json") { try peer.send(raw: wire) }
+        #expect(try await Self.nextResize(peer) == TerminalSize(columns: 110, rows: 32))
+        try peer.send([.paused, .continued, .resized(TerminalSize(columns: 110, rows: 32)), .replayBegin(safe: true), .replayEnd, .writerChanged(fde: "uday", yours: true)])
+        try await watch.until("resynced") { watch.seen.filter { $0 == .writerChanged("uday", yours: true) }.count == 2 }
         session.send(KeyInput(key: .q, text: "q"))
         var sent: [Frame] = []
         while true {
@@ -709,7 +725,8 @@ import Testing
             sent.append(frame)
             if case let .input(_, bytes) = frame, bytes == Array("q".utf8) { break }
         }
-        #expect(!sent.contains { if case .resize = $0 { true } else { false } }, "a size went to the host: \(sent)")
+        #expect(!sent.contains { if case .resize = $0 { true } else { false } }, "a second size went to the host: \(sent)")
+        #expect(try session.screen.frame().size == size)
         session.close()
         _ = host
     }

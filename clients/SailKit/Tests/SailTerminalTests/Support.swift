@@ -195,7 +195,7 @@ extension Frame {
 extension FakeHost.Peer {
     /// Takes an attach (the create before it too, when there is one) and accepts it, then sends the
     /// attach's prologue: the geometry, an empty replay and the writer, which is this client when it
-    /// asked to write.
+    /// asked to write; then takes the size such a client gives the pty on becoming its writer (WIRE.md 4n, I27).
     func acceptAttach(columns: Int32 = 80, rows: Int32 = 24) async throws -> Frame {
         var frame = try await read()
         if case .create = frame {
@@ -204,6 +204,10 @@ extension FakeHost.Peer {
         }
         guard case let .attach(_, write, _, _, _, _, _) = frame else { throw HostError("expected an attach, got \(frame)") }
         try send([.accepted, .resized(TerminalSize(columns: columns, rows: rows)), .replayBegin(safe: true), .replayEnd, .writerChanged(fde: "ada", yours: write)])
+        if write {
+            let sized = try await read()
+            guard case .resize = sized else { throw HostError("expected the writer's size, got \(sized)") }
+        }
         return frame
     }
 }

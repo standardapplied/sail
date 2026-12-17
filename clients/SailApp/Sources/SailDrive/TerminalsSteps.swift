@@ -81,8 +81,14 @@ extension Driver {
             }
             return (once, "\(name().isEmpty ? "no session" : name()): attached \(door.attaches(to: name())) times at the door, left it \(door.left(name())) times, its pane attached \(pane?.attaches ?? 0) times; \(terminalsSaid)")
         }
+        if let name = step.doorTakenBack {
+            return await doorTakenBack(name, within: step.seconds ?? 10)
+        }
         if step.ptyFollows == true {
             return await ptyFollows(within: step.seconds ?? 10)
+        }
+        if step.winchOnTake == true {
+            return await winchOnTake(within: step.seconds ?? 10)
         }
         if let wanted = step.terminalSettles {
             return await settles(wanted, within: step.seconds ?? 10)
@@ -290,6 +296,56 @@ extension Driver {
             read = await waitUntil(1) { self.drawnLines.last { $0.range(of: #"^\d+ \d+$"#, options: .regularExpression) != nil } == said }
         }
         return (read, "the view and the screen \(size.columns)x\(size.rows); the pty says \(read ? said : "otherwise: \(self.drawnLines.suffix(4))")")
+    }
+
+    /// ``Step/winchOnTake``: a second client of this Mac's host attaches to the chosen terminal's session taking its keyboard, with
+    /// no view of its own, so it gives the pty no size; the terminal then takes the keyboard back, its view the pty's size. The
+    /// `WINCHED` lines the program prints are counted from before the take: one more, and only one, once the terminal writes again.
+    private func winchOnTake(within seconds: Double) async -> (Bool, String) {
+        guard let pane, let mine = pane.session, let size = (try? mine.screen.frame())?.size else { return (false, "no terminal") }
+        let winched = { self.drawnLines.count { $0 == "WINCHED" } }
+        let before = winched()
+        guard let screen = try? Screen(size: size, scrollbackBytes: 0, palette: .dark) else { return (false, "no screen at \(size)") }
+        let other = TerminalSession(attach: mine.state.session, write: true, door: .local(shell.terminals.host.address), screen: screen)
+        let took = Mutex(false)
+        let heard = Task {
+            for await event in other.events {
+                if case .writerChanged(_, yours: true) = event { took.withLock { $0 = true } }
+            }
+        }
+        defer {
+            other.close()
+            heard.cancel()
+        }
+        other.start()
+        guard await waitUntil(seconds, { took.withLock { $0 } }) else { return (false, "the other client never took the keyboard: \(other.state.phase)") }
+        guard mine.takeWrite() else { return (false, "the terminal has no connection to take the keyboard back on") }
+        let once = await waitUntil(seconds) { winched() > before }
+        try? await Task.sleep(for: .seconds(1))
+        let after = winched()
+        return (
+            once && after == before + 1,
+            "taken by another client and back at \(size.columns)x\(size.rows), the pty's own size: the program said WINCHED \(after - before) times; "
+                + "the screen's last lines \(drawnLines.suffix(4))"
+        )
+    }
+
+    /// ``Step/doorTakenBack``: someone else takes `name`'s keyboard at the door and lets it go, and a key takes it back; the sizes
+    /// the door hears from then are the app's, as the pty's own size once, and the pty is left at it.
+    private func doorTakenBack(_ name: String, within seconds: Double) async -> (Bool, String) {
+        guard let door = GoldenDesk.door, let pty = door.ptySize(name) else { return (false, "the drive's runner door holds no size for \(name)") }
+        door.takeKeyboard(name, by: "someone")
+        door.leaveKeyboard(name)
+        let before = door.resizes(of: name).count
+        key("x")
+        let heard = await waitUntil(seconds) { door.resizes(of: name).count > before }
+        try? await Task.sleep(for: .seconds(1))
+        let sizes = door.resizes(of: name).dropFirst(before)
+        return (
+            heard && Array(sizes) == [pty] && door.ptySize(name) == pty,
+            "the pty at \(pty.columns)x\(pty.rows); taken back, the door heard \(sizes.map { "\($0.columns)x\($0.rows)" }); "
+                + "the pty now \(door.ptySize(name).map { "\($0.columns)x\($0.rows)" } ?? "none")"
+        )
     }
 
     /// The terminal shown (a Cloud one in Terminals, else the one the steps act on) settled as `wanted` says: its screen the

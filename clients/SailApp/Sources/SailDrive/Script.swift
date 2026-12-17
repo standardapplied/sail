@@ -321,6 +321,13 @@ struct Step: Decodable {
     var windowMenuTerminals: [String]?
     /// The door's other client lets go of this session's keyboard.
     var doorReleases: String?
+    /// Another client of this Mac's host takes the chosen terminal's keyboard, giving the pty no size, and the terminal takes it
+    /// back at the pty's own size: the program in it, which prints `WINCHED` on each `SIGWINCH`, prints it exactly once within
+    /// `seconds` (10 by default), as becoming the writer asks the program to redraw (WIRE.md 4n, I27).
+    var winchOnTake: Bool?
+    /// Someone else takes this session's keyboard at the drive's runner door and lets it go, then a key takes it back: the door
+    /// hears the pty's own size from the app exactly once, within `seconds` (10 by default), its pty left at it (WIRE.md 4n, I27).
+    var doorTakenBack: String?
     /// The app's window as the screen shows it (`screencapture -l`, so what AppKit draws in the
     /// title bar and the Metal layers are in it), in the light look and the dark, saved as
     /// `window/<this>-light.png` and `-dark.png` beside the runs' folders.
