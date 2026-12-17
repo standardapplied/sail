@@ -4,6 +4,8 @@ import SailAPI
 import SailControls
 import SailKitTestSupport
 import SailLook
+import SailDesign
+import SailTerminal
 @testable import SailShell
 import Testing
 
@@ -62,6 +64,23 @@ import Testing
         let item = NSMenuItem(title: "", action: #selector(ShellApp.closeTab(_:)), keyEquivalent: "")
         let on = shell.validateMenuItem(item)
         return item.title + (on ? "" : " (off)")
+    }
+
+    /// Window's split items: off, saying why, with no terminal of this Mac's shown (another place, or none yet); Split Right and
+    /// Down on once one shows, the split's own items off, saying it is not split, until it is; then on, Zoom Split saying Show All
+    /// Splits while the split is zoomed. Split Right by the menu bar opens the split.
+    @Test func theSplitItemsAreOnWhereThisMacsTerminalShows() async throws {
+        let (shell, _, _) = try await Self.shell()
+        let right = #selector(ShellApp.splitRight(_:)), zoom = #selector(ShellApp.zoomSplit(_:)), select = #selector(ShellApp.selectSplit(_:))
+        #expect(Self.validated(shell, right) == (false, .off, SplitCommand.noneReason))
+        let session = try await Self.opened(shell)
+        #expect(Self.validated(shell, right) == (true, .off, nil) && Self.validated(shell, #selector(ShellApp.splitDown(_:))).on)
+        #expect(Self.validated(shell, zoom) == (false, .off, SplitCommand.aloneReason) && !Self.validated(shell, select).on)
+        shell.splitRight(nil)
+        try #require(await Support.until(10) { shell.terminals.model.terminals.count == 2 }, "Split Right opened none")
+        #expect(shell.terminals.model.shownSplit?.sessions.first == session)
+        shell.show(.inbox)
+        #expect(Self.validated(shell, right) == (false, .off, SplitCommand.noneReason))
     }
 
     /// Signed out, the window can show Terminals again, which need no sign-in, and none of its other places; signed in, the
@@ -152,7 +171,8 @@ import Testing
         let (shell, _, _) = try await Self.shell()
         let first = try await Self.opened(shell), second = try await Self.opened(shell)
         let window = try #require(shell.menu().items.last?.submenu)
-        let listed = Array(window.items.drop { $0.action != #selector(ShellApp.showNextView(_:)) }.dropFirst())
+        let listed = Array(window.items.drop { $0.action != #selector(ShellApp.showNextView(_:)) }.dropFirst().filter(ShellApp.isListed))
+        #expect(window.items.filter { !ShellApp.isListed($0) && !$0.isSeparatorItem }.suffix(2).map(\.title) == ["Split Right", "Split Down"])
         #expect(listed.map(\.title) == ["", LocalWords.home, "\(LocalWords.home) 2", "\(LocalWords.home) 2"] && listed.first?.isSeparatorItem == true)
         #expect(listed.map(\.keyEquivalent) == ["", "1", "2", "9"], "keyed as the registry declares them")
         #expect(listed.map(\.isHidden) == [false, false, false, true])

@@ -137,6 +137,16 @@ package enum ShellIDs {
         "account.loader.\(section)"
     }
 
+    /// This Mac's terminal of session `session` in Terminals' canvas, alone or one of a split's.
+    package static func shownTerminal(_ session: String) -> String {
+        "terminals.terminal.\(session)"
+    }
+
+    /// The shown split's divider at this place among its dividers (its layout's, depth first).
+    package static func splitDivider(_ index: Int) -> String {
+        "terminals.split.divider.\(index)"
+    }
+
     package static func channel(_ id: String) -> String {
         "panel.channel.\(id)"
     }

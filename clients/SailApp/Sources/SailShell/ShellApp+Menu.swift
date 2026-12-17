@@ -71,13 +71,72 @@ extension ShellApp {
         var windows: [NSMenuItem] = [
             keyed(.minimize, #selector(NSWindow.performMiniaturize(_:))), .separator(),
             keyed(.previousView, #selector(ShellApp.showPreviousView(_:)), target: self),
-            keyed(.nextView, #selector(ShellApp.showNextView(_:)), target: self),
-        ]
+            keyed(.nextView, #selector(ShellApp.showNextView(_:)), target: self), .separator(),
+        ] + splitItems()
         windowShipped = windows.count
         windows += listed()
         let windowItem = submenu("Window", windows)
         windowMenu = windowItem.submenu
         return SystemMenu.menu("", [submenu(Self.title, app), submenu("File", file), submenu("Edit", edit), submenu("View", view), submenu(ShellWords.go, go), windowItem])
+    }
+
+    /// Window's split items (DESIGN-SYSTEM.md section 6a): Split Right and Split Down, Zoom Split, then Select Split and Resize
+    /// Split, each a submenu of its keys, the direction's word alone in it. In the Window menu, as the arrangement of what the window
+    /// shows, beside Show Previous and Next View, which step through the same terminals.
+    private func splitItems() -> [NSMenuItem] {
+        func keyed(_ action: KeyAction, _ selector: Selector, title: String? = nil, tag: Int = 0) -> NSMenuItem {
+            let made = SystemMenu.item(action, title: title, selector: selector, target: self)
+            made.tag = tag
+            return made
+        }
+        return [keyed(.splitRight, #selector(ShellApp.splitRight(_:))), keyed(.splitDown, #selector(ShellApp.splitDown(_:)))]
+    }
+
+    /// The directions of Select Split's and Move Divider's items, by their tags.
+    static let splitWays: [SplitLayout.Direction] = [.left, .right, .up, .down]
+
+    /// Window ▸ Split Right (⌘D) and Split Down (⇧⌘D): this Mac's terminal shown split, a new terminal in its folder taking the new
+    /// half (``TerminalsView/split(_:)``).
+    @objc func splitRight(_: Any?) {
+        terminals.split(.sideBySide)
+    }
+
+    @objc func splitDown(_: Any?) {
+        terminals.split(.stacked)
+    }
+
+    /// Window ▸ Zoom Split (⇧⌘Return): the focused split filling the place, or giving the room back.
+    @objc func zoomSplit(_: Any?) {
+        terminals.zoomSplit()
+    }
+
+    /// Window ▸ Resize Split ▸ Equalize Splits (⌃⌘=).
+    @objc func equalizeSplits(_: Any?) {
+        terminals.equalizeSplits()
+    }
+
+    /// Window ▸ Select Split ▸ Left, Right, Above, Below (⌥⌘ and an arrow).
+    @objc func selectSplit(_ sender: NSMenuItem) {
+        guard Self.splitWays.indices.contains(sender.tag) else { return }
+        terminals.selectSplit(Self.splitWays[sender.tag])
+    }
+
+    /// Window ▸ Resize Split ▸ Move Divider Left, Right, Up, Down (⌃⌘ and an arrow).
+    @objc func moveDivider(_ sender: NSMenuItem) {
+        guard Self.splitWays.indices.contains(sender.tag) else { return }
+        terminals.moveDivider(Self.splitWays[sender.tag])
+    }
+
+    /// Which split command a Window item is, nil for any other item.
+    static func splitCommand(of item: NSMenuItem) -> SplitCommand? {
+        switch item.action {
+        case #selector(splitRight(_:)), #selector(splitDown(_:)): .split
+        case #selector(zoomSplit(_:)): .zoom
+        case #selector(equalizeSplits(_:)): .equalize
+        case #selector(selectSplit(_:)): .select
+        case #selector(moveDivider(_:)): .resize
+        default: nil
+        }
     }
 
     /// What marks the Window menu's items for the terminals, so a relisting removes only those.
@@ -404,6 +463,11 @@ extension ShellApp: NSMenuItemValidation {
             return inTerminals && terminals.chosen != nil && free
         case #selector(showPreviousView(_:)), #selector(showNextView(_:)):
             return siblings != nil
+        case #selector(splitRight(_:)), #selector(splitDown(_:)), #selector(zoomSplit(_:)), #selector(equalizeSplits(_:)), #selector(selectSplit(_:)), #selector(moveDivider(_:)):
+            guard let command = Self.splitCommand(of: item) else { return false }
+            let off = command.off(inTerminals && free ? terminals.splitShown : .none)
+            item.toolTip = off
+            return off == nil
         case #selector(toggleSidebar(_:)):
             let command = sidebarCommand
             item.title = command.hides ? ShellWords.hideSidebarItem : ShellWords.showSidebarItem

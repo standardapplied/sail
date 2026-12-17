@@ -10,6 +10,7 @@ import SailRenderer
 import SailSurface
 import SailTerminal
 import SailTerminalView
+import SailVT
 
 /// The Terminals place's canvas: this Mac's terminals (``LocalTerminals``), the chosen one filling it on its own ground, edge to
 /// edge, under one quiet header line saying its title and where it is, where that informs; the side panel lists them all. With
@@ -174,6 +175,14 @@ package final class TerminalsView: NSView {
     /// The sentence told and not yet said, held until the place shows.
     private var held: (sentence: String, tone: BannerTone)?
     private var told = 0
+    /// The shown split's dividers, one a divider of its layout, made as it shows and let go as it goes.
+    private var dividers: [SplitDivider] = []
+    /// The room this Mac's terminals stood in at the last layout, from the view's top left: what a split is laid out in.
+    package private(set) var terminalRoom = NSRect.zero
+    /// How many changes of a split's geometry were asked to be kept: only the last, once it settles, writes.
+    private var settling = 0
+    /// How long a change of a split's geometry waits before it is kept, so a drag or a held key writes once: a test's to hold.
+    var settleWait: @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(Look.Timing.panel)) }
 
     init(host: LocalHost, fonts: TerminalFonts, look: Look, mono: LabelFont, titleFont: TitleFont, defaults: UserDefaults, home: String) {
         self.host = host
@@ -391,6 +400,211 @@ package final class TerminalsView: NSView {
         if givingKeys { giveKeys() }
     }
 
+    // MARK: Splits
+
+    /// The sessions of this Mac's terminals the canvas shows: the chosen one's split, all of it (the zoomed one alone while one is),
+    /// else the chosen one; none while a Cloud session shows.
+    package var shownSessions: Set<String> {
+        guard cloud == nil, let chosen = model.chosen else { return [] }
+        guard let split = model.shownSplit else { return [chosen] }
+        return split.zoomed.map { [$0] } ?? Set(split.sessions)
+    }
+
+    /// What the split commands act on now (``SplitCommand``): a Cloud session, this Mac's terminal in a split of so many, or none.
+    package var splitShown: SplitCommand.Shown {
+        if cloud != nil { return .cloud }
+        guard listing == .listed, let chosen = model.chosen, panes[chosen] != nil else { return .none }
+        return .mac(panes: model.shownSplit?.sessions.count ?? 1, zoomed: model.shownSplit?.zoomed != nil)
+    }
+
+    /// The least a split's terminal may be, at the largest text among `sessions`' terminals: ``leastGrid`` cells and the terminal's
+    /// padding, in points.
+    func least(_ sessions: [String]) -> SplitLayout.Size {
+        Self.least(of: sessions.compactMap { panes[$0]?.terminal.metrics })
+    }
+
+    /// The fewest columns and rows a split's terminal keeps: a split, a divider's drag or a key leaving one smaller is refused.
+    static let leastGrid = GridSize(columns: 10, rows: 3)
+
+    static func least(of metrics: [CellMetrics]) -> SplitLayout.Size {
+        metrics.reduce(SplitLayout.Size.zero) { least, cells in
+            SplitLayout.Size(
+                width: max(least.width, Double(leastGrid.columns * cells.width + 2 * cells.padding.width) / cells.scale),
+                height: max(least.height, Double(leastGrid.rows * cells.height + 2 * cells.padding.height) / cells.scale)
+            )
+        }
+    }
+
+    /// The display's pixels to a point, which every split's edge is rounded to.
+    private var scale: Double {
+        Double(window?.backingScaleFactor ?? 2)
+    }
+
+    /// The room a split is laid out in: this Mac's terminals' room at the last layout, as a size.
+    private var splitSize: SplitLayout.Size {
+        SplitLayout.Size(width: Double(terminalRoom.width), height: Double(terminalRoom.height))
+    }
+
+    /// Split Right (⌘D) and Split Down (⇧⌘D), from the Window menu or the terminal's own: the chosen terminal of this Mac's halved,
+    /// a new terminal taking the new half, opened in its folder (where its shell said it is, else where it opened), at its text
+    /// size, chosen and given the keys. Refused, with the system's beep and nothing changed, where a half would be under the least
+    /// a terminal keeps, or no terminal of this Mac's shows.
+    @objc package func splitRight(_: Any?) {
+        split(.sideBySide)
+    }
+
+    @objc package func splitDown(_: Any?) {
+        split(.stacked)
+    }
+
+    package func split(_ axis: SplitLayout.Axis) {
+        guard SplitCommand.split.off(splitShown) == nil, let chosen else { return beep() }
+        let folder = model.folderForNew(home: home, hostNames: hostNames, isFolder: knownFolder)
+        let session = Place.thisMac(folder: folder).newSessionName
+        var next = model
+        let minimum = least((model.shownSplit?.sessions ?? [chosen.name]))
+        guard next.split(axis, opening: session, in: folder, size: splitSize, minimum: minimum, scale: scale) else { return beep() }
+        let frame = next.shownSplit?.frames(in: splitSize, scale: scale).panes[session].map { place($0) }
+        guard open(LocalTerminals.Terminal(session: session, folder: folder), start: .open, points: chosen.terminal.fontPoints, frame: frame) else { return }
+        model = next
+        changed()
+        giveKeys()
+    }
+
+    /// A command refused: the system's alert sound, as a Mac says a key that does nothing (a test's to hear).
+    var beep: @MainActor () -> Void = { NSSound.beep() }
+
+    /// Terminal `session` took the keys (a click in it, or the keys given it): where it is one of the shown split's and not the
+    /// one chosen, it is now, its row chosen and the Files beside following it.
+    private func focused(_ session: String) {
+        guard cloud == nil, model.chosen != session, shownSessions.contains(session), window?.firstResponder === panes[session]?.terminal else { return }
+        model.choose(session)
+        changed()
+    }
+
+    /// `body` done to the shown split; what it changes drawn, and kept once it settles. A change of the terminal chosen is told
+    /// the side panel, and the keys follow it.
+    private func changeSplit(_ body: (inout SplitView) -> Void) {
+        let before = model
+        model.changeSplit(body)
+        guard model != before else { return }
+        if model.chosen != before.chosen || model.shownSplit?.zoomed != before.shownSplit?.zoomed {
+            changed()
+            giveKeys()
+        } else {
+            say()
+        }
+        keepSoon()
+    }
+
+    /// Window ▸ Select Split (⌥⌘ and an arrow): the split's terminal past the focused one's edge that way given the keys; at an
+    /// edge, the beep.
+    package func selectSplit(_ direction: SplitLayout.Direction) {
+        guard SplitCommand.select.off(splitShown) == nil else { return beep() }
+        var moved = false
+        changeSplit { moved = $0.moveFocus(direction, in: splitSize, scale: scale) }
+        if !moved { beep() }
+    }
+
+    /// Window ▸ Zoom Split (⇧⌘Return): the focused split's terminal fills the place, or gives the room back.
+    package func zoomSplit() {
+        guard SplitCommand.zoom.off(splitShown) == nil else { return beep() }
+        changeSplit { $0.toggleZoom() }
+    }
+
+    /// Window ▸ Equalize Splits (⌃⌘=), and a double-click on a divider: each terminal of the split an equal share.
+    package func equalizeSplits() {
+        guard SplitCommand.equalize.off(splitShown) == nil, let split = model.shownSplit else { return beep() }
+        let minimum = least(split.sessions)
+        changeSplit { $0.equalize(in: splitSize, minimum: minimum, scale: scale) }
+    }
+
+    /// How far Window ▸ Move Divider (⌃⌘ and an arrow) moves the focused terminal's nearest divider, in points.
+    package static let dividerStep = 10.0
+
+    /// Window ▸ Move Divider: the focused terminal's nearest divider across `direction`'s axis moved ``dividerStep`` that way; with
+    /// none to move, or at the least a terminal keeps, the beep.
+    package func moveDivider(_ direction: SplitLayout.Direction) {
+        guard SplitCommand.resize.off(splitShown) == nil, let split = model.shownSplit else { return beep() }
+        let minimum = least(split.sessions)
+        var moved = false
+        changeSplit { moved = $0.moveDivider(direction, by: Self.dividerStep, in: splitSize, minimum: minimum, scale: scale) }
+        if !moved { beep() }
+    }
+
+    /// The divider at `path` dragged to `position` along its axis, live: the terminals beside it resize as the room of any does.
+    private func dragDivider(_ path: [SplitLayout.Side], to position: Double) {
+        guard let split = model.shownSplit else { return }
+        let minimum = least(split.sessions)
+        changeSplit { $0.drag(path, to: position, in: splitSize, minimum: minimum, scale: scale) }
+    }
+
+    /// A rect of the split's room as one of this view's.
+    private func place(_ rect: SplitLayout.Rect) -> NSRect {
+        NSRect(x: Double(terminalRoom.minX) + rect.x, y: Double(terminalRoom.minY) + rect.y, width: rect.width, height: rect.height)
+    }
+
+    /// What a split keeps written once its changes settle (``settleWait`` after the last): a drag or a held key writes once.
+    private func keepSoon() {
+        settling += 1
+        let settle = settling, wait = settleWait
+        Task { [weak self] in
+            await wait()
+            guard let self, settle == settling else { return }
+            keep()
+        }
+    }
+
+    /// The shown split's frames laid out in `room`, fitted to a room too small for its shares (``SplitView/fit(in:minimum:scale:)``)
+    /// without changing them: each of its terminals placed, its dividers made or let go, standing over the terminals.
+    private func laySplit(in room: NSRect) -> [String: NSRect] {
+        guard cloud == nil, let split = model.shownSplit, room.width > 0, room.height > 0 else {
+            placeDividers([])
+            return [:]
+        }
+        // Fitted for this room only: the shares the person made stay in the model and are kept, and come back as the room grows.
+        var fitted = split
+        fitted.fit(in: splitSize, minimum: least(split.sessions), scale: scale)
+        if fitted.focused != split.focused {
+            let room = fitted.focused
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.model.shownSplit?.holds(room) == true, self.model.chosen != room else { return }
+                    self.model.choose(room)
+                    self.changed()
+                    self.giveKeys()
+                }
+            }
+        }
+        let frames = fitted.frames(in: splitSize, scale: scale)
+        placeDividers(frames.dividers)
+        return frames.panes.mapValues(place)
+    }
+
+    private func placeDividers(_ wanted: [SplitLayout.Divider]) {
+        while dividers.count > wanted.count {
+            dividers.removeLast().removeFromSuperview()
+        }
+        while dividers.count < wanted.count, let first = wanted.first {
+            let made = SplitDivider(first, look: look)
+            made.onDrag = { [weak self] path, position in self?.dragDivider(path, to: position) }
+            made.onEqualize = { [weak self] in self?.equalizeSplits() }
+            made.onNudge = { [weak self] path, steps in
+                guard let self, let divider = model.shownSplit?.frames(in: splitSize, scale: scale).dividers.first(where: { $0.path == path }) else { return }
+                dragDivider(path, to: (divider.axis == .sideBySide ? divider.line.minX : divider.line.minY) + Double(steps) * Self.dividerStep)
+            }
+            dividers.append(made)
+        }
+        let top = subviews.lastIndex { $0 is TerminalPane }.map { subviews[$0] }
+        for (index, divider) in dividers.enumerated() {
+            divider.setAccessibilityIdentifier(ShellIDs.splitDivider(index))
+            divider.place(wanted[index], at: terminalRoom.origin)
+            // Over every terminal, whose edge its grip overlaps: a terminal made after it is added under it again.
+            let at = subviews.firstIndex(of: divider), over = top.flatMap { subviews.firstIndex(of: $0) } ?? -1
+            if at.map({ $0 < over }) ?? true { addSubview(divider, positioned: .above, relativeTo: top) }
+        }
+    }
+
     /// Terminal `session` named `name` by the person, from its row; a name of nothing but spaces clears it. Kept between launches.
     package func rename(_ session: String, to name: String) {
         let before = model
@@ -437,7 +651,7 @@ package final class TerminalsView: NSView {
     private func remove(_ pane: TerminalPane) {
         guard panes[pane.name] === pane else { return }
         let shown = cloud == nil && model.chosen == pane.name
-        let next = shown ? TerminalChoice.after(closing: pane.name, in: order) : nil
+        let next = shown ? model.next(afterClosing: pane.name, in: order) : nil
         pane.detach()
         pane.removeFromSuperview()
         panes[pane.name] = nil
@@ -721,7 +935,8 @@ package final class TerminalsView: NSView {
     /// This Mac's Files beside its terminal shown, shown where they are put away: a path ⌘-clicked on `pane` opened in them, from
     /// the folder its shell is in.
     private func openHere(_ path: TerminalPath, from pane: TerminalPane) {
-        guard cloud == nil, model.chosen == pane.name else { return }
+        guard cloud == nil, model.chosen == pane.name || model.shownSplit?.holds(pane.name) == true else { return }
+        if model.chosen != pane.name { choose(pane.name) }
         if !filesShown { toggleFiles() }
         macFiles?.open(path, cwd: chosenFolder, from: pane)
     }
@@ -858,7 +1073,7 @@ package final class TerminalsView: NSView {
     // MARK: Panes
 
     /// `terminal`'s pane at `points`, made and added once; false, told why, where it cannot be made.
-    private func open(_ terminal: LocalTerminals.Terminal, start: TerminalPane.Start, points: Double) -> Bool {
+    private func open(_ terminal: LocalTerminals.Terminal, start: TerminalPane.Start, points: Double, frame: NSRect? = nil) -> Bool {
         let made = Pane.local(session: terminal.session, in: terminal.folder)
         let pane: TerminalPane
         do throws(ShellError) {
@@ -890,8 +1105,12 @@ package final class TerminalsView: NSView {
         folderWatches[terminal.session] = watch
         pane.terminal.onInput = { [weak watch] in watch?.typedIn() }
         pane.onOutput = { [weak watch] in watch?.output() }
+        pane.terminal.onFocus = { [weak self, session = terminal.session] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.focused(session) } }
+        }
+        pane.setAccessibilityIdentifier(ShellIDs.shownTerminal(terminal.session))
         pane.isHidden = true
-        pane.frame = canvas
+        pane.frame = frame ?? canvas
         addSubview(pane, positioned: .below, relativeTo: banner.superview === self ? banner : nil)
         panes[terminal.session] = pane
         pane.begin()
@@ -973,12 +1192,26 @@ package final class TerminalsView: NSView {
         var file = 0.0
     }
 
-    static func filesLaid(width: Double, chosen: Double, file: Double? = nil) -> FilesLaid {
-        let wanted = ThreadDrawers.files.clamped(chosen), terminal = ThreadDrawers.terminal
-        guard width >= terminal.least + ThreadDrawers.files.least else { return FilesLaid(width: min(wanted, width), floats: true) }
-        let tree = min(wanted, width - terminal.least)
-        guard let file, let beside = FilesColumn.fileWidth(room: width - tree, least: terminal.least, chosen: file) else { return FilesLaid(width: tree, floats: false) }
+    /// `least` is the least the terminals keep beside the Files: one terminal's, or a split's, side by side (``splitLeast(_:least:)``).
+    static func filesLaid(width: Double, chosen: Double, file: Double? = nil, least: Double = ThreadDrawers.terminal.least) -> FilesLaid {
+        let wanted = ThreadDrawers.files.clamped(chosen)
+        guard width >= least + ThreadDrawers.files.least else { return FilesLaid(width: min(wanted, width), floats: true) }
+        let tree = min(wanted, width - least)
+        guard let file, let beside = FilesColumn.fileWidth(room: width - tree, least: least, chosen: file) else { return FilesLaid(width: tree, floats: false) }
         return FilesLaid(width: tree + beside, floats: false, file: beside)
+    }
+
+    /// The least width this Mac's terminals shown keep beside the Files: a terminal's own, or a split's (``splitLeast(_:least:)``).
+    private var terminalsLeast: Double {
+        guard cloud == nil, let split = model.shownSplit, split.zoomed == nil else { return ThreadDrawers.terminal.least }
+        return Self.splitLeast(split.layout, least: least(split.sessions).width)
+    }
+
+    /// The least width a split keeps beside the Files: a terminal's least once, or as many of a split's least terminals as stand
+    /// side by side, with the dividers between them, where that is more.
+    static func splitLeast(_ layout: SplitLayout, least: Double) -> Double {
+        let across = layout.weight(along: .sideBySide)
+        return max(ThreadDrawers.terminal.least, across * least + (across - 1) * SplitLayout.dividerWidth)
     }
 
     // MARK: Drawing
@@ -1014,8 +1247,13 @@ package final class TerminalsView: NSView {
     /// The terminal shown, the others hidden, under its header: the Cloud session, with Open thread; else this Mac's chosen one;
     /// with none, what the place says in its place.
     private func say() {
+        let shown = shownSessions
         for (session, pane) in panes {
-            pane.isHidden = cloud != nil || session != model.chosen
+            // Hidden first, or washed first: a wash changes with no fade where it is out of sight.
+            let hides = cloud != nil || !shown.contains(session)
+            if hides { pane.isHidden = true }
+            pane.dimmed = !hides && shown.count > 1 && session != model.chosen
+            if !hides { pane.isHidden = false }
         }
         watchFolders()
         let cloudShown = cloudTerminal.map { !$0.isHidden } ?? false
@@ -1104,12 +1342,15 @@ package final class TerminalsView: NSView {
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         let room = canvas
         let standing = shownFiles.flatMap { $0.standsAFile ? $0.fileChosen : nil }
-        let laid = filesBeside ? Self.filesLaid(width: Double(room.width), chosen: filesWidth, file: standing) : FilesLaid(width: 0, floats: false)
+        let laid = filesBeside ? Self.filesLaid(width: Double(room.width), chosen: filesWidth, file: standing, least: terminalsLeast) : FilesLaid(width: 0, floats: false)
         shownFiles?.fileWidth = laid.file > 0 ? laid.file : nil
         let files = laid.width, kept = laid.floats ? 0 : files
         let terminalRoom = NSRect(x: rightToLeft ? Double(room.minX) + kept : Double(room.minX), y: Double(room.minY), width: Double(room.width) - kept, height: Double(room.height))
-        for pane in panes.values where pane.frame != terminalRoom {
-            pane.frame = terminalRoom
+        self.terminalRoom = terminalRoom
+        let split = laySplit(in: terminalRoom)
+        for (session, pane) in panes {
+            let frame = split[session] ?? terminalRoom
+            if pane.frame != frame { pane.frame = frame }
         }
         for terminal in cloudTerminals.values where terminal.frame != terminalRoom {
             terminal.frame = terminalRoom
@@ -1150,6 +1391,7 @@ package final class TerminalsView: NSView {
         macFiles?.look = look
         filesShadow.look = look
         filesDivider.look = look
+        dividers.forEach { $0.look = look }
         needsDisplay = true
     }
 }
@@ -1170,6 +1412,9 @@ package enum TerminalsWords {
     package static let none = "No terminals on this Mac", unreached = "Sail can’t reach this Mac’s terminals"
     /// A terminal whose end the host did not confirm offers these.
     package static let endAgain = "End again", closeAnyway = "Close anyway"
+    /// The terminal's menu's split items, as every word inside the window, in sentence case; and how VoiceOver names a divider.
+    package static let splitRight = "Split right", splitDown = "Split down", zoomSplit = "Zoom split", unzoomSplit = "Show all splits"
+    package static let splitDividerSideBySide = "Divider between splits side by side", splitDividerStacked = "Divider between stacked splits"
     /// The head of this Mac's terminals: this Mac as its person knows it, its name in System Settings read as it is now, never
     /// asked of the network, else its host name.
     package static var mac: String {

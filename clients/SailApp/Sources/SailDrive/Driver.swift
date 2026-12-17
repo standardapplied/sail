@@ -291,6 +291,9 @@ final class Driver {
         if let terminals = await performTerminals(step) {
             return terminals
         }
+        if let splits = await performSplits(step) {
+            return splits
+        }
         if let pane = await performPane(step) {
             return pane
         }

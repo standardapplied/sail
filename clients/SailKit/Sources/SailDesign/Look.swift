@@ -240,6 +240,15 @@ public struct Look: Equatable, Sendable {
     /// How strongly ink covers a pane that cannot take input.
     public static let scrim = 0.3
 
+    /// How strongly a split's terminals without the focus are washed with their own ground, light look and dark (DESIGN-SYSTEM.md
+    /// section 3.3, `split-wash`): the focused one is the one left clear.
+    public static let splitWash = (light: 0.20, dark: 0.25)
+
+    /// The wash over a split's terminal without the focus: the terminal's own ground at ``splitWash``'s strength.
+    public var splitWash: Tint {
+        Tint(terminal, alpha: isDark ? Look.splitWash.dark : Look.splitWash.light)
+    }
+
     /// The ink laid over a pane that cannot take input until something over it is done: the ink of
     /// this look's shadows, so the pane falls back in both looks.
     public var scrim: Tint {

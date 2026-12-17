@@ -120,6 +120,18 @@ public final class TerminalPane: NSView {
     /// Output reached its screen, after the pane's own look at it: what else follows its output (this Mac's folder watch).
     var onOutput: @MainActor () -> Void = {}
 
+    /// Whether it is one of a split's terminals without the focus: washed with its own ground (``Look/splitWash``), the wash fading
+    /// in and out over ``Look/Timing/fade``, never a flare. A click on it only focuses it, its program getting none; a right-click
+    /// focuses it and offers its menu; the wheel still scrolls it; a drop still lands in it.
+    package var dimmed = false {
+        didSet {
+            guard dimmed != oldValue else { return }
+            wash.show(dimmed, fading: !isHiddenOrHasHiddenAncestor)
+        }
+    }
+
+    private let wash = Wash()
+
     /// Whether its screen shows: false from a first attach until its screen first shows, a quiet ground in its place.
     package var screenShown: Bool {
         cover.isHidden
@@ -594,6 +606,10 @@ public final class TerminalPane: NSView {
         cover.autoresizingMask = [.width, .height]
         cover.isHidden = true
         addSubview(cover)
+        wash.frame = bounds
+        wash.autoresizingMask = [.width, .height]
+        wash.terminal = terminal
+        addSubview(wash)
         terminal.onOutput = { [weak self] in self?.heardOutput() }
         terminal.onDrawn = { [weak self] in self?.drawn() }
         dropEdge.frame = bounds
@@ -624,6 +640,7 @@ public final class TerminalPane: NSView {
     private func paint() {
         layer?.backgroundColor = NSColor(look.palette.background).cgColor
         cover.layer?.backgroundColor = layer?.backgroundColor
+        wash.layer?.backgroundColor = NSColor(look.splitWash).cgColor
         terminal.recolour(look.palette)
         banner.look = look
         dropEdge.ink = look.text
@@ -825,6 +842,67 @@ struct KeyboardWords: Equatable {
     /// Whether the keyboard's words are said now.
     var says: Bool {
         !parked && !awaiting
+    }
+}
+
+/// The wash over a split's terminal without the focus: a click on it gives its terminal the keys and goes no further, so the first
+/// click on a split only focuses it; a right-click focuses it and opens its menu, and the wheel scrolls it as over the terminal.
+/// Hidden while it does not wash, so nothing of it is hit then.
+private final class Wash: NSView {
+    weak var terminal: TerminalView?
+    /// Each fade's own number: a fade out hides it only where no fade in came after.
+    private var fades = 0
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        alphaValue = 0
+        isHidden = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        nil
+    }
+
+    /// Washing or not, fading over ``Look/Timing/fade`` where `fading`, else at once (its pane out of sight).
+    func show(_ shows: Bool, fading: Bool) {
+        fades += 1
+        let fade = fades
+        guard fading else {
+            alphaValue = shows ? 1 : 0
+            isHidden = !shows
+            return
+        }
+        if shows { isHidden = false }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Look.Timing.fade
+            context.timingFunction = CAMediaTimingFunction(name: .linear)
+            animator().alphaValue = shows ? 1 : 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, fade == self.fades, !shows else { return }
+                self.isHidden = true
+            }
+        }
+    }
+
+    override func mouseDown(with _: NSEvent) {
+        guard let terminal else { return }
+        window?.makeFirstResponder(terminal)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        terminal?.menu(for: event)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        terminal?.scrollWheel(with: event)
+    }
+
+    override var mouseDownCanMoveWindow: Bool {
+        false
     }
 }
 

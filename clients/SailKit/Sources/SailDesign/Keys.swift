@@ -83,6 +83,8 @@ public enum KeyAction: Hashable, Sendable {
     case save, preview
     case newFile, newFolder, rename, delete, download, markAllRead
     case stop, send, confirm
+    /// This Mac's terminal shown split in two.
+    case splitRight, splitDown
     /// Terminals' terminal at this place in its list, from 1; the ninth is the last.
     case pickTerminal(Int)
 
@@ -161,6 +163,8 @@ public enum Keys {
         bound(.stop, "Stop", KeyChord("."), .composer),
         bound(.send, "Send", KeyChord("\r", command: false), .composer),
         bound(.confirm, "Confirm", KeyChord("\r", command: false), .sheet),
+        bound(.splitRight, "Split Right", KeyChord("d"), .terminals),
+        bound(.splitDown, "Split Down", KeyChord("D", shift: true), .terminals),
     ] + (1 ... 9).map { place in bound(.pickTerminal(place), "Terminal \(place)", KeyChord("\(place)"), .terminals) }
 
     /// The binding of `action`; every action has one.

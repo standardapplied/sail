@@ -2,6 +2,7 @@ import AppKit
 import SailAPI
 import SailControls
 import SailDesign
+import SailTerminal
 
 /// A command of the menu bar that a context menu offers too, defined once (P1): both places make
 /// their item from it, with the same action and target, so both are validated alike; its title and key are the shortcut
@@ -36,12 +37,40 @@ struct Command {
 }
 
 extension TerminalsView {
-    /// A terminal's context menu: the edit commands, then Close for that terminal. Copy and Paste stay, dimmed when they do not
-    /// apply, the exception Apple's guidelines make ("Hide unavailable menu items, don't dim them").
+    /// A terminal's context menu: the edit commands, then Split right and Split down, and Zoom split (Show all splits while it is
+    /// zoomed) where it is one of a split's, then Close for that terminal. Copy and Paste stay, dimmed when they do not apply, the
+    /// exception Apple's guidelines make ("Hide unavailable menu items, don't dim them"); Zoom split, which never applies to a
+    /// terminal alone, is left out there.
     func menu(for session: String) -> NSMenu {
-        let close = SystemMenu.item(TerminalsWords.close, action: #selector(closeFromMenu(_:)), target: self)
-        close.representedObject = session
-        return TerminalPane.menu(closing: close)
+        func item(_ title: String, _ action: Selector) -> NSMenuItem {
+            let made = SystemMenu.item(title, action: action, target: self)
+            made.representedObject = session
+            return made
+        }
+        var splits = [item(TerminalsWords.splitRight, #selector(splitRightFromMenu(_:))), item(TerminalsWords.splitDown, #selector(splitDownFromMenu(_:)))]
+        if let split = model.splits.view(holding: session) {
+            splits.append(item(split.zoomed == nil ? TerminalsWords.zoomSplit : TerminalsWords.unzoomSplit, #selector(zoomFromMenu(_:))))
+        }
+        return TerminalPane.menu(closing: item(TerminalsWords.close, #selector(closeFromMenu(_:))), splits: splits)
+    }
+
+    /// Terminal `sender`'s split's command: that terminal chosen first, as the right-click that opened its menu focused it.
+    private func chosen(by sender: NSMenuItem) -> Bool {
+        guard let session = sender.representedObject as? String, model.terminal(session) != nil else { return false }
+        choose(session)
+        return true
+    }
+
+    @objc private func splitRightFromMenu(_ sender: NSMenuItem) {
+        if chosen(by: sender) { split(.sideBySide) }
+    }
+
+    @objc private func splitDownFromMenu(_ sender: NSMenuItem) {
+        if chosen(by: sender) { split(.stacked) }
+    }
+
+    @objc private func zoomFromMenu(_ sender: NSMenuItem) {
+        if chosen(by: sender) { zoomSplit() }
     }
 
     @objc private func closeFromMenu(_ sender: NSMenuItem) {
@@ -51,11 +80,11 @@ extension TerminalsView {
 }
 
 extension TerminalPane {
-    /// A terminal's context menu, every route's: the edit commands, then `close` where closing it means something there. Copy and
+    /// A terminal's context menu, every route's: the edit commands, then `splits` where it splits (this Mac's), then `close` where closing it means something there. Copy and
     /// Paste stay, dimmed when they do not apply, the exception Apple's guidelines make ("Hide unavailable menu items, don't dim
     /// them").
-    static func menu(closing close: NSMenuItem?) -> NSMenu {
+    static func menu(closing close: NSMenuItem?, splits: [NSMenuItem] = []) -> NSMenu {
         let edit = [Command.copy.item(target: nil, keyed: false), Command.paste.item(target: nil, keyed: false), Command.selectAll.item(target: nil, keyed: false)]
-        return SystemMenu.menu(groups: [edit] + (close.map { [[$0]] } ?? []))
+        return SystemMenu.menu(groups: [edit] + (splits.isEmpty ? [] : [splits]) + (close.map { [[$0]] } ?? []))
     }
 }

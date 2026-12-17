@@ -71,10 +71,11 @@ extension Driver {
     }
 
     /// A file of `name` made on this Mac dropped on the terminal shown, as AppKit hands a drag from Finder to the pane it is over
-    /// (its edge shown as the drag enters, then the drop), and its path typed at the prompt: this Mac's path in its own shell; on a
+    /// (its edge shown as the drag enters, then the drop), or on `target`, one of a split's, and its path typed at the prompt: this
+    /// Mac's path in its own shell; on a
     /// Cloud session, once it landed in the session's drops folder, the stored path, as the runner's door reads its typing.
-    private func dropOnTerminal(_ name: String, within seconds: Double, landing: Bool = true) async -> (Bool, String) {
-        guard let pane else { return (false, "no terminal shows") }
+    func dropOnTerminal(_ name: String, within seconds: Double, landing: Bool = true, on target: TerminalPane? = nil) async -> (Bool, String) {
+        guard let pane = target ?? pane else { return (false, "no terminal shows") }
         guard let file = Self.dropFile(name) else { return (false, "\(name) could not be made on this Mac") }
         let board = NSPasteboard(name: NSPasteboard.Name("sail.drive.drop.\(UUID().uuidString)"))
         defer { board.releaseGlobally() }

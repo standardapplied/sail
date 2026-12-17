@@ -5,8 +5,9 @@ import SailTerminal
 /// This Mac's terminals as the Terminals place lists them: each a session of this Mac's terminal host the app opened (a `mac-`
 /// name), in the order they were opened, and the one chosen. A value: the place's view holds one and draws it. What is kept of it
 /// between launches is ``Kept``: its order, where each opened, what its program last called it and the name the person gave it, and
-/// the one chosen; a relaunch
-/// lists the host and brings back each kept terminal the host still runs, in its place, then every other `mac-` session it runs.
+/// the one chosen, and its splits (``SplitViews``); a relaunch lists the host and brings back each kept terminal the host still runs,
+/// in its place, then every other `mac-` session it runs, and each split of those it still runs. The terminal chosen is always its
+/// split's focused one, so the list's choice, the header, ⌘1 to ⌘9 and the Files beside it keep one meaning.
 package struct LocalTerminals: Equatable, Sendable {
     /// One terminal: its session, the folder it opened in, what its program last called it (OSC 0 or 2, "" for nothing), the name
     /// the person gave it (nil for none), the folder its shell last reported (OSC 7, as sent, "" for none), and how its session ended
@@ -33,10 +34,18 @@ package struct LocalTerminals: Equatable, Sendable {
         }
     }
 
-    /// What is kept between launches: the terminals in their order, how each ended left out, and the one chosen.
+    /// What is kept between launches: the terminals in their order, how each ended left out, the one chosen, and the splits, nil
+    /// for none (a value kept before splits came back reads so).
     package struct Kept: Equatable, Codable, Sendable {
         package let terminals: [Terminal]
         package let chosen: String?
+        package var splits: [SplitView.Kept]?
+
+        package init(terminals: [Terminal], chosen: String?, splits: [SplitView.Kept]? = nil) {
+            self.terminals = terminals
+            self.chosen = chosen
+            self.splits = splits
+        }
     }
 
     /// A row of the side panel's list: its session, its title (numbered where another row has the same), and under it where it
@@ -62,6 +71,8 @@ package struct LocalTerminals: Equatable, Sendable {
 
     package private(set) var terminals: [Terminal] = []
     package private(set) var chosen: String?
+    /// The terminals split side by side.
+    package private(set) var splits = SplitViews()
 
     package init() {}
 
@@ -74,12 +85,24 @@ package struct LocalTerminals: Equatable, Sendable {
         let held = Set(made.terminals.map(\.session))
         made.terminals += live.filter { $0.hasPrefix(Place.thisMacSessions) && !held.contains($0) }.map { Terminal(session: $0, folder: home) }
         made.chosen = kept?.chosen.flatMap { chosen in held.contains(chosen) ? chosen : nil } ?? made.terminals.first?.session
+        made.splits = SplitViews.restored(kept?.splits ?? [], live: made.terminals.map(\.session))
+        if let chosen = made.chosen { made.splits.focus(chosen) }
         return made
     }
 
     /// What is kept of it between launches.
     package var kept: Kept {
-        Kept(terminals: terminals, chosen: chosen)
+        Kept(terminals: terminals, chosen: chosen, splits: splits.isEmpty ? nil : splits.kept)
+    }
+
+    /// The split the chosen terminal is in, nil where it shows alone.
+    package var shownSplit: SplitView? {
+        chosen.flatMap(splits.view(holding:))
+    }
+
+    /// The sessions in the list's order: each split's together (``SplitViews/ordered(_:)``).
+    package var order: [String] {
+        splits.ordered(terminals.map(\.session))
     }
 
     /// The terminal chosen.
@@ -97,26 +120,59 @@ package struct LocalTerminals: Equatable, Sendable {
         chosen = session
     }
 
-    /// Terminal `session` chosen, where it is listed.
+    /// Terminal `session` chosen, where it is listed: in a split, its split shows with it focused.
     package mutating func choose(_ session: String) {
         guard terminal(session) != nil else { return }
         chosen = session
+        splits.focus(session)
     }
 
-    /// The terminal `step` rows from the one chosen, wrapping round: Show Next and Show Previous Terminal.
+    /// The chosen terminal's half split off along `axis` for a new terminal of session `session`, opened in `folder`, last in the
+    /// terminals' order and listed beside its split, chosen and focused; false, nothing changed, where no terminal is chosen or a
+    /// half would be under `minimum` in `size` (``SplitViews/split(_:_:adding:in:minimum:scale:)``).
+    package mutating func split(_ axis: SplitLayout.Axis, opening session: String, in folder: String, size: SplitLayout.Size, minimum: SplitLayout.Size, scale: Double) -> Bool {
+        guard let chosen, terminal(session) == nil, splits.split(chosen, axis, adding: session, in: size, minimum: minimum, scale: scale) else { return false }
+        open(session, in: folder)
+        return true
+    }
+
+    /// `body` done to the chosen terminal's split, the terminal it then focuses chosen: a move of focus, a divider, equal shares,
+    /// zoom, a smaller room. Nothing where the chosen terminal is in none.
+    package mutating func changeSplit(_ body: (inout SplitView) -> Void) {
+        guard let shown = chosen else { return }
+        var focused = shown
+        splits.change(shown) { view in
+            body(&view)
+            focused = view.focused
+        }
+        chosen = focused
+    }
+
+    /// The terminal `step` rows from the one chosen in the list's order, wrapping round: Show Next and Show Previous Terminal.
     package mutating func step(_ step: Int) {
-        guard !terminals.isEmpty else { return }
-        let at = terminals.firstIndex { $0.session == chosen } ?? 0
-        chosen = terminals[((at + step) % terminals.count + terminals.count) % terminals.count].session
+        let order = order
+        guard !order.isEmpty else { return }
+        let at = order.firstIndex { $0 == chosen } ?? 0
+        choose(order[((at + step) % order.count + order.count) % order.count])
     }
 
-    /// Terminal `session` taken out of the list; while it was chosen, the one after it is, else the one before (``TerminalChoice``).
+    /// Which terminal shows once `session` goes from the shown place, `rows` the side panel's order (this Mac's, then the Cloud's):
+    /// in a split, the one its split focuses after (the most recently focused of the rest, ``SplitView/afterClosing(_:)``); else
+    /// ``TerminalChoice``'s.
+    package func next(afterClosing session: String, in rows: [String]) -> String? {
+        splits.view(holding: session)?.afterClosing(session) ?? TerminalChoice.after(closing: session, in: rows)
+    }
+
+    /// Terminal `session` taken out of the list and its split, its sibling taking its room; while it was chosen, the terminal
+    /// ``next(afterClosing:in:)`` names is.
     package mutating func close(_ session: String) {
-        let before = terminals.map(\.session)
+        let before = order
         guard before.contains(session) else { return }
+        let next = chosen == session ? next(afterClosing: session, in: before) : chosen
         terminals.removeAll { $0.session == session }
-        guard chosen == session else { return }
-        chosen = TerminalChoice.after(closing: session, in: before)
+        splits.close(session)
+        chosen = next
+        if let next { splits.focus(next) }
     }
 
     /// Its program called terminal `session` `title`.
@@ -163,7 +219,7 @@ package struct LocalTerminals: Equatable, Sendable {
     /// informs: its folder as a path, the home written `~` at its start, none where it is the home, and how it ended where it did.
     package func rows(home: String, hostNames: Set<String>, isFolder: (String) -> Bool) -> [Row] {
         var seen: [String: Int] = [:]
-        return terminals.map { terminal in
+        return order.compactMap(terminal(_:)).map { terminal in
             let folder = Self.folder(of: terminal, hostNames: hostNames, isFolder: isFolder)
             let detail = [Self.said(folder, home: home), terminal.ended].compactMap(\.self).joined(separator: " · ")
             let ended = terminal.ended != nil

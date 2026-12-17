@@ -25,6 +25,8 @@ public enum ShellWords {
     public static func gone(_ title: String) -> (title: String, about: String) {
         ("\(title) is no longer here", "It was closed, or you can no longer see it.")
     }
+    /// Window's split submenus, and Zoom Split's title while a split is zoomed, in the menu bar's title case.
+    public static let selectSplit = "Select Split", resizeSplit = "Resize Split", unzoomSplit = "Show All Splits"
     /// The eyebrows over the jump field's groups.
     public static let recent = "Recent", channels = "Channels", threads = "Threads", terminals = "Terminals"
     /// What the search line is called to VoiceOver.

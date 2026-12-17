@@ -438,6 +438,33 @@ struct Step: Decodable {
     /// Every process of this account whose command line holds this is ended (`pkill -U <uid> -f`);
     /// none running is no failure.
     var kill: String?
+    /// This Mac's terminal shown is in a split of `[0]` terminals, the one `[1]` in its reading order (from 0) focused, within
+    /// `seconds` (5 by default): each terminal's frame the model's to the point, the others hidden, every one but the focused
+    /// washed, the focused one holding the keys, the split's rows together in the side panel and the focused one's chosen; `[0]` of
+    /// 1, the terminal alone, filling the room.
+    var splits: [Int]?
+    /// The shown split is zoomed (its focused terminal alone filling the room), or not.
+    var splitZoomed: Bool?
+    /// The shown split's terminals have equal shares, by weight (``SplitView/equalize(in:minimum:scale:)`` would change nothing).
+    var splitsEqual: Bool?
+    /// The shown split's terminal at this place in its reading order clicked as a person clicks it, in its middle.
+    var clickSplit: Int?
+    /// The shown split's divider at `[0]` (its layout's, depth first) dragged `[1]` points along its axis by the pointer, from its
+    /// middle: it moves that far, the terminals each side resizing.
+    var dragDivider: [Double]?
+    /// ⌃⌘ and the arrow `[0]` ("arrowLeft") pressed: the focused split's nearest divider across that way moves `[1]` points, and
+    /// no other.
+    var dividerKey: [String]?
+    /// `[1]` drawn as a line of the shown split's terminal at `[0]` in its reading order, within `seconds` (10 by default).
+    var splitLine: [String]?
+    /// A file `[1]` made on this Mac dropped at the middle of the shown split's terminal at `[0]`, onto the pane the window finds
+    /// there, as AppKit hands a drag from Finder: its path typed at that terminal's prompt.
+    var splitDrop: [String]?
+    /// The side panel's row of this Mac's terminal titled this clicked as a person clicks it.
+    var terminalRowClick: String?
+    /// The menu bar's Window item titled `[0]` (in it or a submenu of it) validated as AppKit validates it before it shows: `[1]`
+    /// "on", or "off" saying the tooltip `[2]`.
+    var windowMenuItem: [String]?
     /// The Terminals place's side panel lists terminals of these titles, in order, within `seconds` (10 by default).
     var terminalRows: [String]?
     /// Terminals' side panel lists Cloud sessions of these titles, in order across their computers, within `seconds` (10 by default).

@@ -54,6 +54,20 @@ import Testing
         #expect(Keys.said(.files) == nil && Keys.said(.files, in: [.thread]) == "⌥⌘F" && Keys.said(.newThread) == "⌘N")
     }
 
+    /// The split keys fire in Terminals alone, each with ⌘ so it reaches over a terminal, and none takes a key macOS or the app
+    /// holds: ⌘[ and ⌘] stay Back and Forward, ⌥⌘W stays macOS's Close All.
+    @Test func theSplitKeysAreTerminalsOwn() {
+        let splits: [KeyAction] = [.splitRight, .splitDown]
+        let terminals: Set<KeyContext> = [.everywhere, .terminals, .terminalFocused]
+        for action in splits {
+            #expect(Keys.binding(action).contexts == [.terminals] && Keys.chord(action).firesOverTerminal)
+            #expect(Keys.resolve(Keys.chord(action), in: terminals) == action && Keys.resolve(Keys.chord(action), in: [.everywhere]) == nil)
+        }
+        #expect(splits.map { Keys.chord($0).said } == ["⌘D", "⇧⌘D"])
+        #expect(Keys.resolve(KeyChord("["), in: terminals) == .back && Keys.resolve(KeyChord("]"), in: terminals) == .forward)
+        #expect(Keys.resolve(KeyChord("w", option: true), in: terminals) == nil && Keys.resolve(KeyChord("="), in: terminals) == .biggerAlias)
+    }
+
     /// ⌘W closes the file holding the keys first, else the terminal in front, else nothing while a company or Terminals show, and
     /// the window only where neither does; the File menu says which, off where it does nothing.
     @Test func commandWClosesTheTabInFocusNeverTheWindowOverTheWork() {
