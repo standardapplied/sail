@@ -93,6 +93,7 @@ final class Floating {
     func close() {
         guard isOpen, !closing else { return }
         closing = true
+        popover.leaving()
         let layer = popover.panel.contentView?.layer
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Motion.shared.reduced ? 0 : Look.Timing.menuOut

@@ -340,6 +340,25 @@ extension ControlsTests {
         #expect(!stage.picker.isOpen && !button.held && closed == 2, "the window giving up the keys left it open")
     }
 
+    /// A floating box going away (its fade out under way, still shown) takes no click and swallows none: a click made at once after
+    /// a menu's choice reaches what it is on. Opened again, it takes clicks and swallows its dismissing one as before.
+    @Test func aBoxGoingAwayTakesNoClick() throws {
+        let stage = try PickerStage()
+        defer { stage.shut() }
+        let popover = stage.picker.popover
+        popover.swallowsDismissingClick = true
+        stage.picker.open(Self.modes, from: stage.anchor, withKeys: false) { _ in }
+        popover.leaving()
+        let outside = try Self.mouse(.leftMouseDown, at: NSPoint(x: 2, y: 2), in: try #require(stage.window.contentView))
+        #expect(!popover.swallows(outside), "a click elsewhere stopped at a box going away")
+        #expect(popover.panel.ignoresMouseEvents, "a box going away still takes clicks")
+        #expect(stage.picker.isOpen, "the click was taken as the box's to dismiss")
+        stage.picker.close()
+        stage.picker.open(Self.modes, from: stage.anchor, withKeys: false) { _ in }
+        #expect(!popover.panel.ignoresMouseEvents, "opened again, it takes no click")
+        #expect(popover.swallows(outside) && !stage.picker.isOpen, "opened again, a click elsewhere does not dismiss it and stop")
+    }
+
     /// A row under the pointer or the keys sits on the neutral chosen fill and the value in force
     /// shows an ink check at its end, in both looks: no accent pixel anywhere in the list.
     @Test(arguments: [Look.light, .dark])

@@ -46,6 +46,8 @@ package final class Popover: NSObject {
     private var selection: NSRange?
     private var withKeys = false
     private var mouseWatch: Any?
+    /// Going away (its owner's fade out under way): it takes no click, and a click elsewhere is not its to dismiss and swallow.
+    private var going = false
     private var resignWatch: (any NSObjectProtocol)?
 
     /// Floats `content` in its box, its keys taken by `keys`.
@@ -99,12 +101,14 @@ package final class Popover: NSObject {
         self.window = window
         self.anchor = anchor
         self.withKeys = withKeys
+        going = false
+        panel.ignoresMouseEvents = false
         place(frame)
         (anchor?.window ?? window).addChildWindow(panel, ordered: .above)
         panel.orderFront(nil)
         if takingKeys { takeKeys(in: window) }
         mouseWatch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            let swallowed = MainActor.assumeIsolated { self.map { $0.clickedAnywhere(event) && $0.swallowsDismissingClick } ?? false }
+            let swallowed = MainActor.assumeIsolated { self?.swallows(event) ?? false }
             return swallowed ? nil : event
         }
         resignWatch = NotificationCenter.default.addObserver(forName: keysLeft, object: window, queue: nil) { [weak self] _ in
@@ -156,6 +160,20 @@ package final class Popover: NSObject {
         if button == nil, back === restore, let selection, let editor = (back as? NSTextField)?.currentEditor() {
             editor.choose(selection)
         }
+    }
+
+    /// Going away while it still shows, as its owner fades it out: a click from now on goes where it would with the box gone, a
+    /// click made at once after a menu's choice included (one was lost to the closing menu, its fade's end still to come).
+    package func leaving() {
+        going = true
+        panel.ignoresMouseEvents = true
+    }
+
+    /// Whether `event`, a press anywhere in the app, stops here: one outside the box that dismisses it, when the box swallows its
+    /// dismissing click and is not going away already.
+    package func swallows(_ event: NSEvent) -> Bool {
+        guard !going else { return false }
+        return clickedAnywhere(event) && swallowsDismissingClick
     }
 
     /// A click outside the box dismisses it, on its shadow too; one on the anchor is the anchor's own
