@@ -29,7 +29,8 @@ import Testing
         var said: String?
         func walk(_ node: AnyObject, _ depth: Int) {
             guard depth < 64 else { return }
-            if node.accessibilityRole?() == .button, said == nil { said = node.accessibilityLabel?() }
+            // The row is a button on some systems and a plain element on others: what it is called is its label either way.
+            if said == nil, let role = node.accessibilityRole?(), role != .staticText, role != .window, let label = node.accessibilityLabel?(), !label.isEmpty { said = label }
             if node.accessibilityRole?() == .staticText, let words = node.perform(#selector(NSAccessibilityProtocol.accessibilityValue))?.takeUnretainedValue() as? String {
                 found.append((words, Double(node.accessibilityFrame?().width ?? 0)))
             }
