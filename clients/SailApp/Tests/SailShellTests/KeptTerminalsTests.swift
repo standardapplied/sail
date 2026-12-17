@@ -138,8 +138,8 @@ import Testing
         holder.isHidden = false
         #expect(await Support.until { clock.sleeping == 0 })
         holder.isHidden = true
-        #expect(await clock.sleeps.next() == .seconds(60))
-        clock.advance(by: .seconds(59))
+        #expect(await clock.sleeps.next() == KeptTerminals.drawingKept)
+        clock.advance(by: KeptTerminals.drawingKept - .seconds(1))
         #expect(!view.drawingLetGo && view.renderer.holdsAtlases)
         clock.advance(by: .seconds(1))
         #expect(await Support.until { view.drawingLetGo })

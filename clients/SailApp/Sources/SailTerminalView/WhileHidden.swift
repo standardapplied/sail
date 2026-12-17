@@ -3,8 +3,9 @@ public enum KeptTerminals {
     /// The Cloud panes kept attached while hidden, the most recently shown; the least recent beyond them is let go, its session
     /// living on at the host.
     public static let cloudPanes = 6
-    /// How long a hidden terminal keeps its glyph atlases and drawables; it makes them again as it shows.
-    public static let drawingKept = Duration.seconds(60)
+    /// How long a hidden terminal keeps its glyph atlases and drawables; it makes them again as it shows, which is seen (its old
+    /// frame, then the screen drawn again), so one put away for a while within a working session shows at once.
+    public static let drawingKept = Duration.seconds(30 * 60)
 }
 
 /// What a view does once it has stayed hidden a while, hidden itself or under a hidden ancestor: each plan once, its own length
