@@ -725,7 +725,8 @@ extension Driver {
         }
         if let wanted = step.threadKeysIn {
             let holds = await waitUntil(step.seconds ?? 5) { pane.keysHeldBy == wanted }
-            return (holds, "the keys are with the \(pane.keysHeldBy); the \(wanted) wanted, first responder \(String(describing: shell.window.firstResponder))")
+            let said = { (holder: String) in holder == "neither" ? "neither" : "the \(holder)" }
+            return (holds, "the keys are with \(said(pane.keysHeldBy)); \(said(wanted)) wanted, first responder \(String(describing: shell.window.firstResponder))")
         }
         if let wanted = step.threadToasts {
             let says = await waitUntil(step.seconds ?? 10) { wanted.allSatisfy { word in pane.filesToastsSaid.contains { $0.contains(word) } } }

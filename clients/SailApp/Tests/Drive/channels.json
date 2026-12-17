@@ -213,7 +213,7 @@
   {"name": "f-the-find-bar-shows", "fileFindBar": true},
   {"name": "f-the-find-bar-put-away", "press": "escape"},
   {"name": "f-no-find-bar", "fileFindBar": false},
-  {"name": "f-the-file-has-the-keys-after-find", "threadKeysIn": "file"},
+  {"name": "f-the-files-text-has-the-keys-after-find", "fileTextHasKeys": true},
   {"name": "f-the-preview-again", "press": "p", "modifiers": ["command", "shift"]},
   {"name": "f-edit", "fileType": "More.\n"},
   {"name": "f-unsaved", "fileUnsaved": true},

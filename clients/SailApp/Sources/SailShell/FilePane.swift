@@ -19,6 +19,8 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// accessors below, whether it is unsaved only through ``unsaved``, which decides an edit no
     /// delegate heard first.
     private var file: OpenFile
+    /// The editor's find bar watched: put away (Esc in it, its Done), it gives the text the keys back (``findBarPutAway()``).
+    private var findBarWatch: NSKeyValueObservation?
     let workspace: String
     var look: Look {
         didSet { if look != oldValue { paint() } }
@@ -157,6 +159,10 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
 
     private func build() {
         editor.userInterfaceLayoutDirection = .leftToRight
+        findBarWatch = scroll.observe(\.isFindBarVisible, options: [.old, .new]) { [weak self] _, change in
+            guard change.oldValue == true, change.newValue == false else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.findBarPutAway() } }
+        }
         title()
         header.showBehind.target = self
         header.showBehind.action = #selector(showBehindPressed)
@@ -643,6 +649,14 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         numbers.at = nil
         let step = PanePhases.timed("model: a key decided") { file.edited(units: editor.textStorage?.length ?? 0) ?? file.edited(wholeText) }
         apply(step)
+    }
+
+    /// The find bar put away while the text is shown: the text takes the keys back, as a person finding in it goes back to it.
+    /// AppKit leaves them on whatever comes next in the window's key loop otherwise (the preview hidden behind, or a SwiftUI view
+    /// outside the pane on another Mac).
+    private func findBarPutAway() {
+        guard let window = editor.window, !editor.isHiddenOrHasHiddenAncestor, window.attachedSheet == nil else { return }
+        window.makeFirstResponder(editor)
     }
 
     /// An edit of the text that no `textDidChange` follows, as the text view's own undo and redo:

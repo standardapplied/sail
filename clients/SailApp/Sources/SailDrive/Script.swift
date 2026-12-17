@@ -252,6 +252,8 @@ struct Step: Decodable {
     var fileUnsaved: Bool?
     /// The file pane's find bar shows (true) or not (false), within `seconds`.
     var fileFindBar: Bool?
+    /// The file pane's own text holds the keys (true), not merely something in the pane, within `seconds`.
+    var fileTextHasKeys: Bool?
     /// The files panel's tree shows a row of this name (of this path under the root when it holds a
     /// "/"), within `seconds`.
     var filesRowShown: String?

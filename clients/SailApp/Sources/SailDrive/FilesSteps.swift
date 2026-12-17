@@ -120,6 +120,11 @@ extension Driver {
             editor.insertText(typed, replacementRange: NSRange(location: end, length: 0))
             return (true, "typed \(typed.debugDescription)")
         }
+        if let wanted = step.fileTextHasKeys {
+            let holds = { pane().map { $0.editor.window?.firstResponder === $0.editor } ?? false }
+            let found = await waitForState(step.seconds ?? 5) { holds() == wanted }
+            return (found, "the file's text \(holds() ? "holds" : "does not hold") the keys; the first responder is \(String(describing: shell.window.firstResponder))")
+        }
         if let shown = step.fileFindBar {
             let found = await waitForState(step.seconds ?? 5) { pane()?.editor.enclosingScrollView?.isFindBarVisible == shown }
             return (found, "the file pane's find bar \(pane()?.editor.enclosingScrollView?.isFindBarVisible == true ? "shows" : "does not show")")
