@@ -38,7 +38,7 @@ package final class SearchLine: NSView {
     /// The field's words and placeholder in the look's inks.
     private func paintField() {
         field.textColor = NSColor(look.text)
-        field.placeholderAttributedString = Draw.text(words, .interface(.label), look.textTertiary)
+        field.placeholder(words, font: .interface(.label)) { [weak self] in self?.look.textTertiary ?? Look.light.textTertiary }
     }
 
     /// The jump field, shown while ``editing``.

@@ -39,7 +39,16 @@ package final class ComposerView: NSView {
     let notice = Words.wrapping(copyable: true)
 
     let box = FlippedView()
-    private let ink: ChatInk
+    private var ink: ChatInk
+    /// Its look: a change repaints it where it stands, its words, their selection, the keys and what floats over it kept.
+    package var look: Look {
+        get { ink.look }
+        set {
+            guard newValue != ink.look else { return }
+            ink = ChatInk(look: newValue, mono: ink.mono, titles: ink.titles)
+            paint()
+        }
+    }
     /// A card waits on the person: its button is the one primary.
     private var answering = false
     /// The pane's height it may grow to a share of (``ConversationMeasure/composer``); none, one line's.
@@ -67,15 +76,11 @@ package final class ComposerView: NSView {
         box.wantsLayer = true
         box.layer?.cornerRadius = Look.Corner.chatBox
         box.layer?.borderWidth = Look.hairline
-        box.layer?.borderColor = NSColor(FieldPaint.quiet(look: ink.look)).cgColor
-        box.layer?.backgroundColor = NSColor(Tint(ink.look.surface).over(ink.look.field)).cgColor
         raised.radius = Look.Corner.chatBox
         field.composer = self
         field.font = ink.bodyFont
-        field.textColor = NSColor(ink.look.text)
-        field.insertionPointColor = NSColor(ink.look.text)
-        field.typingAttributes = [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: Self.lines(ink)]
-        field.paintSelection(ink.look)
+        field.typingAttributes = [.font: ink.bodyFont, .paragraphStyle: Self.lines(ink)]
+        paint()
         field.delegate = self
         fieldScroll.documentView = field
         fieldScroll.hasVerticalScroller = true
@@ -103,6 +108,28 @@ package final class ComposerView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    /// Its box, its field's words, caret and selection, its placeholder and its buttons in its look's inks: what a change of look
+    /// changes, and nothing else.
+    private func paint() {
+        let look = ink.look
+        box.layer?.borderColor = NSColor(FieldPaint.quiet(look: look)).cgColor
+        box.layer?.backgroundColor = NSColor(Tint(look.surface).over(look.field)).cgColor
+        raised.look = look
+        for button in [send, stop, agent] {
+            button.look = look
+        }
+        field.textColor = NSColor(look.text)
+        field.insertionPointColor = NSColor(look.text)
+        field.typingAttributes[.foregroundColor] = NSColor(look.text)
+        field.paintSelection(look)
+        if !placeholder.stringValue.isEmpty { placeholder.attributedStringValue = placed(placeholder.stringValue) }
+    }
+
+    /// `words` as its placeholder draws them.
+    private func placed(_ words: String) -> NSAttributedString {
+        NSAttributedString(string: words, attributes: [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.textTertiary), .paragraphStyle: Self.lines(ink)])
     }
 
     /// The field's lines, which its placeholder shares so both sit on one baseline.
@@ -139,7 +166,7 @@ package final class ComposerView: NSView {
         }
         stop.fly(composer.stop == .stopping ? "Stopping" : nil)
         if placeholder.stringValue != words {
-            placeholder.attributedStringValue = NSAttributedString(string: words, attributes: [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.textTertiary), .paragraphStyle: Self.lines(ink)])
+            placeholder.attributedStringValue = placed(words)
         }
         notice.stringValue = line?.words ?? ""
         notice.textColor = line.map { NSColor($0.tone) }

@@ -85,6 +85,9 @@ struct Step: Decodable {
     var across: Double?
     /// The theme chosen: "light", "dark" or "auto" (System).
     var theme: String?
+    /// The app's look changed as the system changes it, to the other look and back, each drawn, then the system's look again:
+    /// what holds the keys, and the place shown, are judged unchanged (a change of look changes colours only).
+    var switchLook: Bool?
     /// The row whose accessibility identifier this is right-clicked as a person right-clicks it, 24 pt in from its leading edge and
     /// half a one-line row down from its top.
     var axRightClick: String?

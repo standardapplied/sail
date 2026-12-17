@@ -23,6 +23,9 @@ extension Driver {
             let found = await waitUntil(step.seconds ?? 5) { self.shell.model.theme.rawValue == wanted }
             return (found, "the theme chosen is \(shell.model.theme.rawValue); \(wanted) wanted")
         }
+        if step.switchLook == true {
+            return await switchLookTwice()
+        }
         if let wanted = step.windowTitle {
             let found = await waitUntil(step.seconds ?? 5) { self.shell.window.title == wanted }
             return (found, "the window is titled \(shell.window.title.debugDescription); \(wanted.debugDescription) wanted")
@@ -169,6 +172,27 @@ extension Driver {
             return (says, "\(whereKeysGo); \(holder) wanted")
         }
         return nil
+    }
+
+    /// The look switched to the other and back as the system switches it, then the system's again: true when each was drawn and the
+    /// keys' holder, its selection and the place shown are as they were.
+    private func switchLookTwice() async -> (Bool, String) {
+        let window = shell.window
+        func held() -> String {
+            let responder = window.firstResponder, holder = KeyHolder.of(responder)
+            let selected = (responder as? NSText).map { NSStringFromRange($0.selectedRange) } ?? "no text"
+            return "\(holder.map { "\(type(of: $0)) \(ObjectIdentifier($0).hashValue)" } ?? "nothing"), selected \(selected), at \(placeParts)"
+        }
+        let before = held(), other: NSAppearance.Name = shell.look.isDark ? .aqua : .darkAqua, back: NSAppearance.Name = shell.look.isDark ? .darkAqua : .aqua
+        var drawn = true
+        for name in [other, back] {
+            drawn = await setLook(name) && drawn
+            await drawnAndCommitted()
+        }
+        _ = await setLook(nil)
+        await drawnAndCommitted()
+        let after = held()
+        return (drawn && after == before, "keys before: \(before); after: \(after)\(drawn ? "" : "; a look was not drawn"); \(whereKeysGo)")
     }
 
     /// The pointer put on destination `name`'s rail icon, its tooltip's anchor told it is over it as SwiftUI's hover tells it, until

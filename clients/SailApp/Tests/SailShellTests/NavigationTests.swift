@@ -35,7 +35,7 @@ import Testing
         #expect(line.words == "Search Sail" && line.field.placeholderAttributedString?.string == "Search Sail")
         line.company = "Harbor Works"
         let placeholder = line.field.placeholderAttributedString
-        #expect(placeholder?.string == "Search Harbor Works" && placeholder?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textTertiary))
+        #expect(placeholder?.string == "Search Harbor Works" && (placeholder?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)?.cgColor == NSColor(Look.light.textTertiary).cgColor)
     }
 
     /// At rest the line under the band's search field is nothing of its own, to the pointer or VoiceOver; while it is the jump field

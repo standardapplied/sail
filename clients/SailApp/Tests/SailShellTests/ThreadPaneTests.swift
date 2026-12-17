@@ -805,19 +805,19 @@ import Testing
         await bench.until { bench.store.failed[.thread(thread)] != nil }
     }
 
-    /// A change of look makes no composer that does not show: it is made in the new look when it next shows, with what was typed.
-    @Test func aChangeOfLookMakesNothingHidden() async throws {
+    /// A change of look paints no composer that does not show: it is painted in the new look when it next shows. The composer is
+    /// never made again: one showing is painted where it stands, what was typed in it kept.
+    @Test func aChangeOfLookPaintsNothingHidden() async throws {
         let bench = try Bench()
         try await Self.launch(bench)
-        let pane = bench.view.pane, hidden = pane.composer
+        let pane = bench.view.pane, composer = pane.composer
         bench.view.look = .dark
-        #expect(pane.composer === hidden && hidden.isHidden)
+        #expect(composer.isHidden && composer.look == .light, "the hidden composer was painted")
         try await Self.open(bench)
-        let shown = pane.composer
-        #expect(shown !== hidden && !shown.isHidden)
-        shown.text = "Kept."
+        #expect(pane.composer === composer && !composer.isHidden && composer.look == .dark, "shown, the composer is not in the look now")
+        composer.text = "Kept."
         bench.view.look = .light
-        #expect(pane.composer !== shown && pane.composer.text == "Kept." && !pane.composer.isHidden)
+        #expect(pane.composer === composer && composer.text == "Kept." && !composer.isHidden && composer.look == .light)
     }
 
     /// The watch on its window's key state ends when the section leaves its window.

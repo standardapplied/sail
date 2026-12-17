@@ -668,7 +668,7 @@ import Testing
         let row = ChoiceRow(label: nil, about: nil, multiple: false, ink: ChatInk(look: look, mono: mono))
         row.frame = NSRect(x: 0, y: 0, width: 320, height: row.fit(320))
         let own = try #require(row.ownWords), placeholder = try #require(own.field.placeholderAttributedString)
-        #expect(own.field === row.field && placeholder.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(look.textTertiary))
+        #expect(own.field === row.field && (placeholder.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)?.cgColor == NSColor(look.textTertiary).cgColor)
         let ground = NSColor(Tint(look.surface)), backdrop = Backdrop(ground, holding: row)
         backdrop.layoutSubtreeIfNeeded()
         let ordinary = SailTextField(label: nil, placeholder: ChatWords.ownAnswer, size: .small, look: look, mono: mono)

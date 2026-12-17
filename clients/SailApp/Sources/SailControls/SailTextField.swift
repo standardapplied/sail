@@ -256,9 +256,7 @@ public final class SailTextField: NSView {
         let style = NSMutableParagraphStyle()
         style.alignment = rightToLeft ? .right : .left
         style.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
-        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
-            .font: NSFont.interface(size.text), .foregroundColor: NSColor(look.textTertiary), .paragraphStyle: style,
-        ])
+        field.placeholder(placeholder, font: .interface(size.text), style: style) { [weak self] in self?.look.textTertiary ?? Look.light.textTertiary }
         if let editor = field.currentEditor() as? NSTextView {
             editor.paintSelection(look)
             editor.insertionPointColor = NSColor(look.text)
@@ -304,5 +302,23 @@ extension SailTextField: Marked {
     /// Its focus edge while it holds the keys; its error edge and sentence when refused.
     package var drawnMarks: [Mark] {
         look.marks(line: paint.edge) + (error == nil ? [] : [.errorInk])
+    }
+}
+
+public extension NSTextField {
+    /// `words` its placeholder, in `font` and laid by `style`, drawn in the ink `ink` gives when it is drawn: a change of look only
+    /// draws it again. Setting a placeholder ends the edit under way and begins it again (AppKit's `_restartEditingWithTextView:`,
+    /// the delegate told the edit ended), so a placeholder set for each look would take an edit from the field holding the keys; it
+    /// is set only when its words, font or lines change.
+    func placeholder(_ words: String, font: NSFont, style: NSParagraphStyle? = nil, ink: @escaping @MainActor () -> Tint) {
+        if let shown = placeholderAttributedString, shown.string == words, shown.length > 0,
+           shown.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == font, shown.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle == style {
+            needsDisplay = true
+            return
+        }
+        let drawn = NSColor(name: nil) { _ in MainActor.assumeIsolated { NSColor(ink()) } }
+        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: drawn]
+        if let style { attributes[.paragraphStyle] = style }
+        placeholderAttributedString = NSAttributedString(string: words, attributes: attributes)
     }
 }

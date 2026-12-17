@@ -153,7 +153,7 @@ package final class ThreadPane: NSView {
     }
     package private(set) var header: ThreadHeader?
     package let conversation: ThreadConversation
-    private(set) var composer: ComposerView
+    let composer: ComposerView
     /// A new thread's title, while one is written.
     package let title: SailTextField
     /// What the pane says in place of a thread: choose one, gone, or its read failed; and its title.
@@ -196,7 +196,7 @@ package final class ThreadPane: NSView {
     /// The thread whose computer's delete was confirmed while the store no longer asked the server, which sent nothing: said under
     /// the header line until Discard, or until the store asks again.
     private var unsent: String?
-    /// The composer was made in a look before the one shown, while it was hidden.
+    /// The composer was painted in a look before the one shown, while it was hidden.
     private var composerStale = false
     private(set) var screen: ThreadScreen?
     let mono: LabelFont
@@ -1408,7 +1408,7 @@ package final class ThreadPane: NSView {
             said.view.isHidden = keptShows
         }
         let hidden = !thread || showing == .none || showing == .gone || !conversationShows
-        if !hidden, composerStale { remakeComposer() }
+        if !hidden, composerStale { recolourComposer() }
         composer.isHidden = hidden
         title.isHidden = !isComposing || keptShows
         needsLayout = true
@@ -1503,8 +1503,8 @@ package final class ThreadPane: NSView {
         store?.retry(.thread(id))
     }
 
-    /// Each part painted in the look where it is; the composer, made in its look, is made again now while it shows, else when it
-    /// next does, so a change of look lays out and makes nothing that does not show.
+    /// Each part painted in the look where it is; the composer now while it shows, else when it next does, so a change of look
+    /// paints nothing that does not show.
     private func relook() {
         conversation.look = look
         computer?.terminal?.look = look
@@ -1520,23 +1520,17 @@ package final class ThreadPane: NSView {
         banner?.look = look
         taskNote?.look = look
         deleting?.asked.look = look
-        if composer.isHidden { composerStale = true } else { remakeComposer() }
+        if composer.isHidden { composerStale = true } else { recolourComposer() }
         needsDisplay = true
     }
 
-    /// The composer made again in the look, keeping its words, the keys and what it offers.
-    private func remakeComposer() {
+    /// The composer and its `@` list repainted in the look where they stand, and what it says above it in that look's inks: its
+    /// words, their selection, the keys and the list open kept, as a change of look changes colours only.
+    private func recolourComposer() {
         composerStale = false
-        let text = composer.text, held = KeyHolder.isFirst(composer.field), hidden = composer.isHidden
-        composer.removeFromSuperview()
-        composer = ComposerView(ink: ChatInk(look: look, mono: mono))
-        composer.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-        composer.isHidden = hidden
-        addSubview(composer, positioned: .below, relativeTo: drawerHeaders[.files])
-        wire()
-        composer.text = text
+        composer.look = look
+        agents.picker.look = look
         if isComposing { composed() } else if let screen { offer(screen) }
-        if held { window?.makeFirstResponder(composer.field) }
     }
 
     override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {

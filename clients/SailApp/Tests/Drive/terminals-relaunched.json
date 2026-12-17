@@ -1,8 +1,8 @@
-{"opening": "r-landed-on-the-inbox", "steps": [
+{"opening": "r-landed-on-the-last-channel", "steps": [
   {"name": "r-unsigned-kept-no-sign-in-a-passkey", "signed": false, "passkey": "credential"},
   {"name": "r-unsigned-kept-no-sign-in-sign-in-again", "signed": false, "clickButton": "Sign in with passkey"},
   {"name": "r-signed-in", "pane": "Uday", "seconds": 20},
-  {"name": "r-landed-on-the-inbox", "place": ["Inbox"]},
+  {"name": "r-landed-on-the-last-channel", "place": ["# app"]},
   {"name": "r-terminals", "select": "terminals"},
   {"name": "r-the-terminal-kept", "terminalRows": ["Home"], "seconds": 20},
   {"name": "r-reattached", "attached": true, "seconds": 30},
