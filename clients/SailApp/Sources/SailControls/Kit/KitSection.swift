@@ -6,9 +6,11 @@ extension Kit {
     /// tall, its words `small` 500 `ink-3` in sentence case at the content inset (12), `ink-2` under the pointer with no fill; a 10
     /// chevron 4 after the words, shown on hover, on keyboard focus and always while folded, pointing trailing folded and down open,
     /// turning over `Look.Timing.chevron`; at its end an optional count, then the action's 20 slot, always kept so nothing shifts,
-    /// its action shown on hover or keyboard focus anywhere in the section. A click on the head but the action folds it; the rows'
-    /// height and opacity follow over `Look.Timing.fold`. VoiceOver hears a header with its expanded state, and its action as one of
-    /// the head's, under the action's words (DESIGN-SYSTEM.md section 5, "Actions are context-aware", 5).
+    /// its action shown on hover or keyboard focus anywhere in the section and while its menu is open, a click on the slot reaching
+    /// it even where it is not drawn. An action that carries a menu opens the app's own menu beside it, as a row's ⋯ does. A click
+    /// on the head but the action folds it; the rows' height and opacity follow over `Look.Timing.fold`. VoiceOver hears a header
+    /// with its expanded state, and its action as one of the head's, under the action's words, a menu's said as one ("New terminal
+    /// menu") (DESIGN-SYSTEM.md section 5, "Actions are context-aware", 5).
     public struct Section<Rows: View>: View {
         let title: String
         let count: Int?
@@ -18,6 +20,7 @@ extension Kit {
         let tip: String?
         let rows: Rows
         @State private var hovering = false
+        @State private var menuOpen = false
         @FocusState private var focusedHead: Bool
         @Environment(\.look) private var look
         @Environment(\.kitShows) private var shows
@@ -69,12 +72,7 @@ extension Kit {
                 .foregroundStyle(Color(hovered ? look.textSecondary : look.textTertiary))
                 Spacer(minLength: 0)
                 if let count { Kit.Count(count) }
-                ZStack {
-                    if let action, hovered || focused {
-                        action.button { action.press("") }.environment(\.kitShows, KitShows()).environment(\.kitInRow, true)
-                    }
-                }
-                .frame(width: SectionMeasure.slot, height: SectionMeasure.slot)
+                if let action { slot(action) }
             }
             .padding(.leading, SectionMeasure.inset)
             .padding(.trailing, SectionMeasure.inset - Look.Space.xs)
@@ -95,10 +93,34 @@ extension Kit {
             .accessibilityValue(folded ? KitWords.folded : KitWords.open)
             .accessibilityActions {
                 if let action, action.offBecause == nil {
-                    SwiftUI.Button(action.tip) { action.press("") }
+                    if action.menu != nil {
+                        SwiftUI.Button(KitWords.menu(action.tip)) { menuOpen = true }
+                    } else {
+                        SwiftUI.Button(action.tip) { action.press("") }
+                    }
                 }
             }
             .accessibilityIdentifier(identifier ?? title)
+        }
+
+        /// The action's 20 slot, always kept: the action drawn on hover, on keyboard focus and while its menu is open, and a click
+        /// on the slot reaching it even where it is not drawn, as a channel row's chevron does. One that carries a menu (a row's
+        /// ⋯'s kind, ``RowAction/menu(_:tip:items:choose:)``) opens the app's own menu beside it, its trigger On while it shows.
+        private func slot(_ action: RowAction) -> some View {
+            ZStack {
+                if hovered || focused || menuOpen {
+                    action.button(on: menuOpen) { act(action) }.environment(\.kitShows, KitShows()).environment(\.kitInRow, true)
+                } else {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { if action.offBecause == nil { act(action) } }
+                }
+            }
+            .frame(width: SectionMeasure.slot, height: SectionMeasure.slot)
+            .kitMenu(isPresented: $menuOpen, from: .side, items: action.menu ?? []) { action.press($0) }
+            .accessibilityHidden(true)
+        }
+
+        private func act(_ action: RowAction) {
+            if action.menu != nil { menuOpen.toggle() } else { action.press("") }
         }
     }
 
@@ -216,4 +238,9 @@ public extension Kit.PanelTitleRow where Action == EmptyView {
 
 public extension KitWords {
     static let folded = "Folded", open = "Open"
+
+    /// What VoiceOver calls an action that opens a menu: "New terminal menu".
+    static func menu(_ action: String) -> String {
+        "\(action) menu"
+    }
 }

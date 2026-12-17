@@ -254,6 +254,27 @@ import Testing
         #expect(panel.renaming == Self.id("app-claude"))
     }
 
+    /// This Mac's `+` opens a menu of two rows: New terminal, saying its key (⌘T), and New terminal in folder…, saying none; each
+    /// does what it says. Why a folder chosen made no terminal is said under This Mac's rows while the place says it.
+    @Test func thisMacsPlusOffersANewTerminalAndOneInAFolder() {
+        let panel = TerminalsPanelModel(defaults: Support.defaults())
+        var asked: [String] = []
+        panel.onNewTerminal = { asked.append("plain") }
+        panel.onNewTerminalInFolder = { asked.append("in folder") }
+        let rows = panel.newMenu.compactMap(\.choice)
+        #expect(rows.map(\.title) == [TerminalsWords.newTerminal, TerminalsWords.newTerminalInFolder])
+        #expect(rows.map(\.shortcut) == [Keys.said(.newTerminal), nil] && Keys.said(.newTerminal) == "⌘T")
+        #expect(rows.map(\.id) == [ShellIDs.newTerminalItem, ShellIDs.newTerminalInFolderItem])
+        for id in rows.map(\.id) {
+            TerminalsPanelModel.NewItem(rawValue: id).map(panel.new)
+        }
+        #expect(asked == ["plain", "in folder"])
+        panel.show(mac: "Mac", [], chosen: nil, note: "~/notes.txt is not a folder.")
+        #expect(panel.macNote == "~/notes.txt is not a folder.")
+        panel.show(mac: "Mac", [], chosen: nil)
+        #expect(panel.macNote == nil)
+    }
+
     /// A Cloud row says after its title only Open elsewhere, where another client holds it: never what it runs, renamed or not; a
     /// computer's head is `# channel › thread`, and the main surface's header says where the session is and its title.
     @Test func aCloudRowSaysWhatInformsUnderItsTitle() async throws {

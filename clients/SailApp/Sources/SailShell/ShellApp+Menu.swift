@@ -32,7 +32,8 @@ extension ShellApp {
         ]
         let file: [NSMenuItem] = [
             keyed(.newThread, #selector(ShellApp.newThread(_:)), target: self), keyed(.newChannel, #selector(ShellApp.newChannel(_:)), target: self),
-            keyed(.newTerminal, #selector(ShellApp.newTerminal(_:)), target: self), .separator(),
+            keyed(.newTerminal, #selector(ShellApp.newTerminal(_:)), target: self),
+            plain(TerminalsWords.newTerminalInFolderItem, #selector(ShellApp.newTerminalInFolder(_:)), target: self), .separator(),
             keyed(.newFile, #selector(FilesPanel.newFile(_:))), keyed(.newFolder, #selector(FilesPanel.newFolder(_:))),
             keyed(.rename, #selector(ShellApp.rename(_:)), target: self), plain("Reveal in Terminal", #selector(FilesPanel.revealInTerminal(_:))),
             SystemMenu.item(.download, title: FilesPanel.download, selector: #selector(FilesPanel.downloadFiles(_:))), keyed(.delete, #selector(FilesPanel.deleteFiles(_:))),
@@ -173,6 +174,14 @@ extension ShellApp {
         jumpField.shut()
         showWork()
         channels.newTerminal()
+    }
+
+    /// File ▸ New Terminal in Folder…: Terminals shown, the system's folder chooser asked, a terminal opened in the folder chosen,
+    /// as This Mac's `+` menu's New terminal in folder… does. No key: ⌘T makes a plain terminal in one.
+    @objc func newTerminalInFolder(_: Any?) {
+        jumpField.shut()
+        showWork()
+        channels.newTerminalInFolder()
     }
 
     /// File ▸ Close (⌘W), the tab convention (section 6a, principle 4), as ``closing`` decides: the file open in the Files holding
@@ -345,7 +354,8 @@ extension ShellApp: NSMenuItemValidation {
     /// Terminal and Show Files are on only for the owner of the thread shown in the window shown, and no sheet, while Sail asks the
     /// server or the part is open to close, each saying Hide while its part is open and why it is off where Sail does not ask the
     /// server; Expand Terminal while the thread shown offers its Terminal the whole canvas, saying Collapse while it fills it. File
-    /// ▸ New Thread and New Channel are on where Home's own buttons are, New Terminal with no sheet; Close says what it closes;
+    /// ▸ New Thread and New Channel are on where Home's own buttons are, New Terminal with no sheet, New Terminal in Folder… with no
+    /// sheet and no folder being looked at; Close says what it closes;
     /// Window's terminals (⌘1 to ⌘9, Terminals only) and Show Previous and Next View while there are sibling views to go to. Sail
     /// ▸ Check for Updates is off, with its reason, for a build that is no release or while no one is signed in; Change Server and
     /// Sign Out are off where there is no session to forget or a person's action is under way.
@@ -382,6 +392,8 @@ extension ShellApp: NSMenuItemValidation {
             return signedIn && shown(window) && channels.channelsPanel.createsChannels && free
         case #selector(newTerminal(_:)), #selector(chooseTerminal(_:)):
             return free
+        case #selector(newTerminalInFolder(_:)):
+            return free && !terminals.choosingFolder
         case #selector(closeTab(_:)):
             let closing = closing
             item.title = closing.title

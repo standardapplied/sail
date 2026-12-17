@@ -174,6 +174,10 @@ package enum ShellIDs {
     }
 
     package static let cloudNote = "panel.cloud.note"
+    /// Why a folder chosen for a new terminal made none, the one line under This Mac's rows.
+    package static let macNote = "panel.mac.note"
+    /// The rows of the menu This Mac's `+` opens: New terminal, New terminal in folder…
+    package static let newTerminalItem = TerminalsPanelModel.NewItem.terminal.rawValue, newTerminalInFolderItem = TerminalsPanelModel.NewItem.inFolder.rawValue
 
     /// A Cloud thread's sub-head in Terminals' side panel, by its thread.
     package static func cloudThread(_ thread: String) -> String {

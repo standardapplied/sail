@@ -58,6 +58,8 @@ final class Driver {
     private var started = false
     /// The session `remember` kept.
     var remembered: String?
+    /// The folder Terminals' folder chooser last opened at, as its seam was asked (``Step/chooseFolderAnswer``).
+    var chooserStart: String?
     /// What the terminal shown showed since a step began watching it.
     var paneWatch: PaneWatch?
     /// Each session's attaches and leavings at the runner's door, as a step noted them.

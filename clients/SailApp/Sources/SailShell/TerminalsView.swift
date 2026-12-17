@@ -154,8 +154,18 @@ package final class TerminalsView: NSView {
     package static let filesKey = "terminals.files", filesWidthKey = "terminals.files.width"
     /// What the place says in a terminal's place: the empty state, or why the listing failed.
     private var said: NSView?
-    /// Terminals asked for while the host was being listed, opened once it answers.
-    private var asked = 0
+    /// Terminals asked for while the host was being listed, opened once it answers, in the order asked: each in the folder chosen
+    /// for it, nil for where the chosen terminal is then.
+    private var asked: [String?] = []
+    /// A folder being chosen for a new terminal, or looked at once chosen: nothing more is asked until it answers.
+    package private(set) var choosingFolder = false
+    /// Why the folder last chosen for a new terminal made none, said under This Mac's rows until a terminal is next asked for.
+    package private(set) var refusedFolder: String?
+    /// The system's folder chooser as a sheet on the window, folders only, opening at `start`: the folder chosen, nil for Cancel.
+    /// A test's and the drive's own answers in its place: the system's panel runs outside the app.
+    package var chooseFolder: @MainActor (_ start: String, _ window: NSWindow, _ answer: @escaping @MainActor (String?) -> Void) -> Void = TerminalsView.folderChooser
+    /// How a chosen folder is looked at on the disk, off the main thread: a test's own.
+    var checkFolder: @Sendable (_ path: String, _ home: String) async -> Result<String, ChosenFolder.Refusal> = { ChosenFolder.check($0, home: $1) }
     /// What is kept now, so an unchanged list is not written again; a write asked for the next turn.
     private var kept: LocalTerminals.Kept?
     private var keeping = false
@@ -278,8 +288,8 @@ package final class TerminalsView: NSView {
             listing = .failed(Said.sentence(error.description), command: error.command)
         }
         let waiting = asked
-        asked = 0
-        if listing == .listed { (0 ..< waiting).forEach { _ in newTerminal() } }
+        asked = []
+        if listing == .listed { waiting.forEach { newTerminal(at: $0) } }
         changed()
         giveKeys()
     }
@@ -301,21 +311,73 @@ package final class TerminalsView: NSView {
     /// given the keys; a pane that cannot be made leaves the list and the choice as they were. Asked before the host was listed,
     /// it opens once it is; after a listing failed, the host is listed again first.
     @objc package func newTerminal() {
+        newTerminal(at: nil)
+    }
+
+    /// New terminal in folder…: the system's folder chooser as a sheet on the window, opening at the folder of the terminal
+    /// shown; the folder chosen looked at on the disk, then a terminal opened there as New terminal opens one (asked before the
+    /// host was listed, it opens there once it is). Cancel makes nothing; a folder that cannot be used makes nothing and says why
+    /// under This Mac's rows. Nothing is asked while a sheet is up or a folder chosen is still looked at.
+    package func newTerminalInFolder() {
+        guard let window, window.attachedSheet == nil, !choosingFolder else { return }
+        choosingFolder = true
+        chooseFolder(chosenFolder, window) { [weak self] path in
+            guard let self else { return }
+            guard let path else {
+                choosingFolder = false
+                return
+            }
+            let home = home, check = checkFolder
+            Task { [weak self] in
+                let checked = await check(path, home)
+                guard let self else { return }
+                choosingFolder = false
+                switch checked {
+                case let .success(folder): newTerminal(at: folder)
+                case let .failure(why):
+                    refusedFolder = why.description
+                    onChange()
+                }
+            }
+        }
+    }
+
+    /// A new terminal in `folder`, nil for the chosen terminal's folder, else the home; asked before the host was listed, kept
+    /// with its folder until it is.
+    private func newTerminal(at chosenFolder: String?) {
+        if refusedFolder != nil {
+            refusedFolder = nil
+            onChange()
+        }
         switch listing {
         case .listed: break
         case .listing:
-            asked += 1
+            asked.append(chosenFolder)
             return
         case .waiting, .failed:
-            asked += 1
+            asked.append(chosenFolder)
             return list()
         }
-        let folder = model.folderForNew(home: home, hostNames: hostNames, isFolder: knownFolder)
+        let folder = chosenFolder ?? model.folderForNew(home: home, hostNames: hostNames, isFolder: knownFolder)
         let session = Place.thisMac(folder: folder).newSessionName
         guard open(LocalTerminals.Terminal(session: session, folder: folder), start: .open, points: chosen?.terminal.fontPoints ?? FontLadder.standard) else { return }
         model.open(session, in: folder)
         changed()
         giveKeys()
+    }
+
+    /// The system's folder chooser, as ``chooseFolder`` runs it in the app: a sheet on `window`, folders only, one, a new folder
+    /// allowed, opening at `start`.
+    static func folderChooser(_ start: String, _ window: NSWindow, _ answer: @escaping @MainActor (String?) -> Void) {
+        let chooser = NSOpenPanel()
+        chooser.canChooseFiles = false
+        chooser.canChooseDirectories = true
+        chooser.allowsMultipleSelection = false
+        chooser.canCreateDirectories = true
+        chooser.directoryURL = URL(fileURLWithPath: start, isDirectory: true)
+        chooser.beginSheetModal(for: window) { response in
+            answer(response == .OK ? chooser.url?.path : nil)
+        }
     }
 
     /// Terminal `session` chosen, from its row or the Window menu: shown, given the keys unless `givingKeys` is false (a row
@@ -1095,6 +1157,8 @@ package final class TerminalsView: NSView {
 /// What the Terminals place and its rows say, each once.
 package enum TerminalsWords {
     package static let terminals = "Terminals", newTerminal = "New terminal", close = ThreadWords.close, rename = "Rename"
+    /// A terminal in a folder the person chooses, in the window and in the menu bar's File menu (macOS title case there).
+    package static let newTerminalInFolder = "New terminal in folder…", newTerminalInFolderItem = "New Terminal in Folder…"
     package static let newSession = "New terminal in this thread", running = "Running", ended = "Ended"
     /// A Cloud thread waiting on someone else, its sub-head's glyph said: the listing does not name whom.
     package static let waiting = "Waiting"

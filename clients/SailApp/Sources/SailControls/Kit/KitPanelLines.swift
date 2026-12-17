@@ -50,8 +50,9 @@ extension Kit {
             .frame(minHeight: ListRowMeasure.oneLine)
         }
 
+        /// Its words, found by its identifier where nothing of it is pressed (a press's link carries it then).
         private var said: some View {
-            Text(words).foregroundStyle(failed ? Color(look.error) : Color(look.textTertiary))
+            Text(words).foregroundStyle(failed ? Color(look.error) : Color(look.textTertiary)).accessibilityIdentifier(press == nil ? identifier : "")
         }
 
         @ViewBuilder private var remedy: some View {

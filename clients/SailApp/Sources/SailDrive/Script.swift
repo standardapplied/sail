@@ -78,8 +78,27 @@ struct Step: Decodable {
     var axClick: String?
     /// The menu trigger whose accessibility identifier is `[0]` opened by a real click and put away `[1]` times over, each put away
     /// in turn by a click on the trigger and by Esc, the next click coming 0 to 150 ms after (spread over the times): every click
-    /// opens the menu.
+    /// opens the menu. `section:<id>` names the action of the side panel's section head of that identifier (``sectionAction``).
     var menuStress: [String]?
+    /// The action of the side panel's section head whose accessibility identifier this is ("panel.terminals.mac", This Mac's `+`)
+    /// clicked as a person clicks it, at the middle of its 20 slot at the head's trailing end, within `seconds` (5 by default): the
+    /// slot takes a click with no pointer over it, so no hover need be made first.
+    var sectionAction: String?
+    /// The words of the side panel's section head whose accessibility identifier this is clicked as a person clicks them, 24 in
+    /// from the head's leading edge, within `seconds` (5 by default): what folds it, or, while a menu shows, a click outside it.
+    var sectionWords: String?
+    /// The system's folder chooser, which runs outside the app, answered from now on with this folder (`{home}` the home), ""
+    /// for Cancel, through Terminals' seam: everything around it is real events.
+    var chooseFolderAnswer: String?
+    /// The folder chooser last opened at this folder (`{home}` the home).
+    var chooseFolderAsked: String?
+    /// Terminals' side panel says this under This Mac's rows (why a folder chosen made no terminal), "" for nothing, within
+    /// `seconds` (5 by default).
+    var terminalsNote: String?
+    /// The item of the menu bar's File menu of this title chosen, as AppKit chooses one once it validates it on.
+    var fileMenuItem: String?
+    /// Terminals' side panel's sections folded, by name ("mac", "cloud"), within `seconds` (5 by default).
+    var terminalsFolded: [String]?
     /// Where across the control `axClick` clicks, as a share of its width from its leading edge (0.5, its middle, by default): a
     /// segmented control's second of three segments at 0.5, its first at 0.17.
     var across: Double?

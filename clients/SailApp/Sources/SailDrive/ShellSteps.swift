@@ -255,6 +255,22 @@ extension Driver {
         return (content, NSPoint(x: Double(local.minX) + Double(local.width) * across, y: local.midY))
     }
 
+    /// The middle of the action's 20 slot of the section head whose accessibility identifier is `id`, at the head's trailing end
+    /// (DESIGN-SYSTEM.md section 6, SectionHead), in the window's content view: where a person clicks a section's `+`; with
+    /// `words`, a point on the head's words, 24 in from its leading edge, which folds it. Both are half the head's height down from
+    /// its element's top, as ``rowPoint(of:within:)`` finds a row: the element's frame may reach past the head's own.
+    func actionSlot(of id: String, within seconds: Double, words: Bool = false) async -> (content: NSView, point: NSPoint)? {
+        var found: AnyObject?
+        guard await waitUntil(seconds, {
+            found = self.element(id)
+            return found != nil
+        }), let frame = found?.accessibilityFrame?(), let content = shell.window.contentView else { return nil }
+        let local = content.convert(shell.window.convertFromScreen(frame), from: nil), half = SectionMeasure.head / 2
+        let fromEnd = words ? Double(local.width) - 24 : SectionMeasure.inset - Look.Space.xs + SectionMeasure.slot / 2
+        let x = content.userInterfaceLayoutDirection == .rightToLeft ? Double(local.minX) + fromEnd : Double(local.maxX) - fromEnd
+        return (content, NSPoint(x: x, y: content.isFlipped ? Double(local.minY) + half : Double(local.maxY) - half))
+    }
+
     /// Where a person clicks the row whose accessibility identifier is `id`, in the window's content view: 24 pt in from its leading
     /// edge and half a one-line row's height down from its top, as ``clickRow(_:in:)`` clicks a list's; its element's frame may
     /// reach past the row's own.
@@ -309,7 +325,8 @@ extension Driver {
 
     /// ``Step/menuStress``: each real click on `id` opens its kit menu, however soon after the last was put away.
     private func openAndPutAway(_ id: String, times: Int) async -> (Bool, String) {
-        guard let (content, point) = await middle(of: id, within: 5) else { return (false, "no control \(id) is shown") }
+        let found = if id.hasPrefix("section:") { await actionSlot(of: String(id.dropFirst("section:".count)), within: 5) } else { await middle(of: id, within: 5) }
+        guard let (content, point) = found else { return (false, "no control \(id) is shown") }
         guard let escape = Keys.named("escape", modifiers: []) else { return (false, "no escape key") }
         for time in 0 ..< times {
             let before = MenuPresenter.shown.map { "open \($0.isOpen), showing \($0.isShowing)" } ?? "none"

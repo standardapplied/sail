@@ -302,6 +302,7 @@ public final class ChannelsView: NSView {
         }
         terminalsPanel.onClose = { [weak self] session in self?.terminals.close(session) }
         terminalsPanel.onNewTerminal = { [weak self] in self?.newTerminal() }
+        terminalsPanel.onNewTerminalInFolder = { [weak self] in self?.newTerminalInFolder() }
         terminalsPanel.onRename = { [weak self] session, name in self?.terminals.rename(session, to: name) }
         terminalsPanel.onOpen = { [weak self] row, byKeys in self?.openTerminal(row.place, byKeys: byKeys) }
         terminalsPanel.onCloudChanged = { [weak self] in self?.cloudChanged() }
@@ -1035,7 +1036,7 @@ public final class ChannelsView: NSView {
         }, uniquingKeysWith: { first, _ in first })
         channelsPanel.show(entries, chosen: chosen, open: chosenRow, threads: held, notice: notice)
         listOpened()
-        if terminalsChosen { terminalsPanel.show(mac: TerminalsWords.mac, terminals.rows, chosen: terminals.shownID) }
+        if terminalsChosen { terminalsPanel.show(mac: TerminalsWords.mac, terminals.rows, chosen: terminals.shownID, note: terminals.refusedFolder) }
         showCompose()
     }
 
@@ -1175,6 +1176,13 @@ public final class ChannelsView: NSView {
     package func newTerminal() {
         showTerminals(givingKeys: false)
         terminals.newTerminal()
+    }
+
+    /// New terminal in folder…, from This Mac's `+` menu or the File menu: Terminals shown, the system's folder chooser asked over
+    /// the window, a terminal opened in the folder chosen.
+    package func newTerminalInFolder() {
+        showTerminals(givingKeys: false)
+        terminals.newTerminalInFolder()
     }
 
     /// Home's New Thread: on while a channel shows that a thread can be written in, else off, saying why; New Channel while the

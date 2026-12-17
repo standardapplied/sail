@@ -47,6 +47,11 @@ package final class TerminalsPanelModel {
         case rename, close
     }
 
+    /// What This Mac's `+` offers in its menu: a terminal where the chosen one is (⌘T), or one in a folder the person chooses.
+    package enum NewItem: String, CaseIterable, Sendable {
+        case terminal = "panel.terminals.new", inFolder = "panel.terminals.new-in-folder"
+    }
+
     /// The panel's two sections, each folded by its head.
     package enum Section: String, CaseIterable, Sendable {
         case mac, cloud
@@ -98,11 +103,15 @@ package final class TerminalsPanelModel {
     /// The row whose title is being typed over, by its id: a terminal's session, or a Cloud row's ``CloudRow/id``.
     package private(set) var renaming: String?
     package private(set) var refused: Refused?
+    /// Why the folder last chosen for a new terminal made none, said under This Mac's rows until a terminal is next asked for.
+    package private(set) var macNote: String?
 
     /// A terminal's row chosen, and whether by the arrow keys, which leave the keys with the list.
     @ObservationIgnored var onChoose: @MainActor (String, _ byKeys: Bool) -> Void = { _, _ in }
     @ObservationIgnored var onClose: @MainActor (String) -> Void = { _ in }
     @ObservationIgnored var onNewTerminal: @MainActor () -> Void = {}
+    /// New terminal in folder…: the system's folder chooser, then a terminal opened in the folder chosen.
+    @ObservationIgnored var onNewTerminalInFolder: @MainActor () -> Void = {}
     /// New terminal in a Cloud thread, on its sub-head: a new session opened in that thread's computer, shown in place.
     @ObservationIgnored var onNewSession: @MainActor (CloudGroup) -> Void = { _ in }
     /// One of this Mac's terminals named by the person.
@@ -173,10 +182,27 @@ package final class TerminalsPanelModel {
         }
     }
 
-    package func show(mac: String, _ rows: [LocalTerminals.Row], chosen: String?) {
+    package func show(mac: String, _ rows: [LocalTerminals.Row], chosen: String?, note: String? = nil) {
         self.mac = mac
         self.rows = rows
         self.chosen = chosen
+        macNote = note
+    }
+
+    /// The menu This Mac's `+` opens: New terminal, its key said, then New terminal in folder…, which has none.
+    package var newMenu: [MenuItem] {
+        [
+            .row(MenuChoice(NewItem.terminal.rawValue, TerminalsWords.newTerminal, shortcut: Keys.said(.newTerminal))),
+            .row(MenuChoice(NewItem.inFolder.rawValue, TerminalsWords.newTerminalInFolder)),
+        ]
+    }
+
+    /// An item of This Mac's `+` menu chosen.
+    package func new(_ item: NewItem) {
+        switch item {
+        case .terminal: onNewTerminal()
+        case .inFolder: onNewTerminalInFolder()
+        }
     }
 
     /// The Cloud's terminals read again: signed out, none, and said so; the first read says it loads, a later one keeps the rows

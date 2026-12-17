@@ -15,6 +15,45 @@ import Synchronization
 extension Driver {
     func performTerminals(_ step: Step) async -> (Bool, String)? {
         let place = shell.terminals
+        if let id = step.sectionAction {
+            guard let (content, point) = await actionSlot(of: id, within: step.seconds ?? 5) else { return (false, "no section head \(id) is shown") }
+            return (await click(content, at: point), "clicked the action of \(id) at \(point)")
+        }
+        if let id = step.sectionWords {
+            guard let (content, point) = await actionSlot(of: id, within: step.seconds ?? 5, words: true) else { return (false, "no section head \(id) is shown") }
+            return (await click(content, at: point), "clicked the words of \(id) at \(point)")
+        }
+        if let answer = step.chooseFolderAnswer {
+            let folder = answer.replacingOccurrences(of: "{home}", with: NSHomeDirectory())
+            place.chooseFolder = { [weak self] start, _, answer in
+                self?.chooserStart = start
+                answer(folder.isEmpty ? nil : folder)
+            }
+            return (true, folder.isEmpty ? "the folder chooser answers Cancel" : "the folder chooser answers \(folder)")
+        }
+        if let wanted = step.chooseFolderAsked {
+            let folder = wanted.replacingOccurrences(of: "{home}", with: NSHomeDirectory())
+            return (chooserStart == folder, "the folder chooser opened at \(chooserStart ?? "nothing, never asked"); \(folder) wanted")
+        }
+        if let wanted = step.terminalsNote {
+            let panel = shell.channels.terminalsPanel
+            let says = await waitUntil(step.seconds ?? 5) { (panel.macNote ?? "") == wanted }
+            return (says, "This Mac's rows have \(panel.macNote.map { "“\($0)”" } ?? "nothing") under them; “\(wanted)” wanted")
+        }
+        if let title = step.fileMenuItem {
+            guard let file = NSApp.mainMenu?.items.first(where: { $0.title == "File" })?.submenu, let index = file.items.firstIndex(where: { $0.title == title }) else {
+                return (false, "the File menu has no \(title)")
+            }
+            guard shell.validateMenuItem(file.items[index]) else { return (false, "File ▸ \(title) is off") }
+            file.performActionForItem(at: index)
+            return (true, "chose File ▸ \(title)")
+        }
+        if let wanted = step.terminalsFolded {
+            let panel = shell.channels.terminalsPanel
+            let folded = { panel.folded.map(\.rawValue).sorted() }
+            let says = await waitUntil(step.seconds ?? 5) { folded() == wanted.sorted() }
+            return (says, "Terminals' side panel has \(folded()) folded; \(wanted) wanted")
+        }
         if let titles = step.terminalRows {
             let said = await waitUntil(step.seconds ?? 10) { place.rows.map(\.title) == titles }
             return (said, "the side panel lists \(place.rows.map { "\($0.title) (\($0.detail))" }); \(titles) wanted")

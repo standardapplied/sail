@@ -4,7 +4,8 @@ import SailLook
 import SwiftUI
 
 /// Terminals' side panel (DESIGN-SYSTEM.md section 6, Terminals), built from the kit on the panel's ground: its title row, with no
-/// action; This Mac, folding, New terminal on its head and the Mac's name on its tooltip, a one-line row a terminal; then, signed in,
+/// action; This Mac, folding, the Mac's name on its tooltip, its head's `+` a menu (New terminal, New terminal in folder…), a
+/// one-line row a terminal, and under them why a folder chosen made none; then, signed in,
 /// the Cloud, folding, each running thread computer under its sub-head (`# channel › thread`, a label at the rows' edge, with New
 /// terminal in this thread) and its sessions one line each one level in under it, or the one line that says they load, there are none, or why they could not be read with
 /// Try again. The one row chosen is the terminal the main surface shows; a click shows it there, a double-click, F2 or its menu
@@ -23,6 +24,9 @@ struct TerminalsPanel: View {
                         tip: panel.mac.isEmpty ? nil : panel.mac
                     ) {
                         ForEach(panel.rows) { row in LocalRowView(row: row, panel: panel) }
+                        if let note = panel.macNote {
+                            Kit.RowNote(note, level: 0, failed: true, identifier: ShellIDs.macNote)
+                        }
                     }
                     if panel.cloud != .signedOut {
                         Kit.Section(TerminalsWords.cloud, folded: folded(.cloud), identifier: ShellIDs.terminalsSection(TerminalsPanelModel.Section.cloud.rawValue)) {
@@ -45,8 +49,9 @@ struct TerminalsPanel: View {
         .accessibilityIdentifier(ShellIDs.terminalsPanel)
     }
 
+    /// This Mac's `+`: its menu, New terminal (⌘T) and New terminal in folder…, beside it.
     private var newTerminal: Kit.RowAction {
-        Kit.RowAction(.symbol(.plus), tip: TerminalsWords.newTerminal, shortcut: Keys.said(.newTerminal)) { panel.onNewTerminal() }
+        .menu(.symbol(.plus), tip: TerminalsWords.newTerminal, items: panel.newMenu) { id in TerminalsPanelModel.NewItem(rawValue: id).map(panel.new) }
     }
 
     private func folded(_ section: TerminalsPanelModel.Section) -> Binding<Bool> {

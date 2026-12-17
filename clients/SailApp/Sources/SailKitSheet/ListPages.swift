@@ -59,8 +59,10 @@ struct HeadPage: View {
         Stage {
             VStack(alignment: .leading, spacing: Look.Space.s) {
                 line("Rest · sentence case small 500 ink-3 · action slot reserved") { Kit.Section("Channels", action: Kit.RowAction(.symbol(.plus), tip: "New channel") {}, folded: .constant(false)) {} }
-                line("Hover · words ink-2, chevron shows (down: open), + shows", shows: KitShows(hovered: true)) {
-                    Kit.Section("This Mac", action: Kit.RowAction(.symbol(.plus), tip: "New terminal", shortcut: "⌘T") {}, folded: .constant(false)) {}
+                line("Hover · words ink-2, chevron shows (down: open), + shows; This Mac's + opens its menu beside it", shows: KitShows(hovered: true)) {
+                    Kit.Section("This Mac", action: .menu(.symbol(.plus), tip: "New terminal", items: [
+                        .row(MenuChoice("new", "New terminal", shortcut: "⌘T")), .row(MenuChoice("in-folder", "New terminal in folder…")),
+                    ]) { _ in }, folded: .constant(false)) {}
                 }
                 line("With a count") { Kit.Section("Needs you", count: 3, folded: .constant(false)) {} }
                 line("Folded · chevron always shown, pointing trailing") { Kit.Section("Cloud", folded: .constant(true)) {} }
