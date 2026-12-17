@@ -79,10 +79,10 @@ public final class FakeRunnerDoor: Sendable {
         /// Whether each session's attachments said they are shown, in order: each attach's `shown`, then each `Presence`.
         var shown: [String: [Bool]] = [:]
         /// What each session's next attach replays, in its chunks and the seconds between them, and what its program draws once
-        /// the keyboard's new holder gives the pty its size (``replayOnAttach(_:chunks:every:redraw:)``).
+        /// the keyboard's new holder gives the pty its size (``replayOnAttach(_:chunks:every:redraw:after:)``).
         var replays: [String: Replay] = [:]
-        /// The redraw each session's program draws at its writer's next size.
-        var redraws: [String: [UInt8]] = [:]
+        /// The redraw each session's program draws at its writer's next size, and the seconds it takes to draw it.
+        var redraws: [String: (bytes: [UInt8], after: Double)] = [:]
         /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
         var listingRefused: HostRefusal?
         /// Whether a ListSessions waits, unanswered, and those waiting.
@@ -983,11 +983,11 @@ public final class FakeRunnerDoor: Sendable {
 
     /// `session`'s next attach replays `chunks`, `every` seconds apart, after its size and before who holds the keyboard, as the
     /// host's attach does (I26); once the keyboard's holder then gives the pty its size, its program draws `redraw`, as a
-    /// full-screen program redraws on `SIGWINCH` (I27).
-    public func replayOnAttach(_ session: String, chunks: [[UInt8]], every: Double, redraw: [UInt8]) {
+    /// full-screen program redraws on `SIGWINCH` (I27), `after` seconds later, as a program takes a moment to draw.
+    public func replayOnAttach(_ session: String, chunks: [[UInt8]], every: Double, redraw: [UInt8], after: Double = 0) {
         state.withLock { state in
             state.replays[session] = Replay(chunks: chunks, every: every)
-            state.redraws[session] = redraw
+            state.redraws[session] = (redraw, after)
         }
     }
 
@@ -1245,13 +1245,16 @@ public final class FakeRunnerDoor: Sendable {
                 }
             case let .resize(size):
                 guard let session = opened ?? Self.session(of: ticket) else { continue }
-                let redraw = state.withLock { state -> [UInt8]? in
+                let redraw = state.withLock { state -> (bytes: [UInt8], after: Double)? in
                     state.resizes[session, default: []].append(size)
                     guard state.writers[session] == number else { return nil }
                     state.sizes[session] = size
                     return state.redraws.removeValue(forKey: session)
                 }
-                if let redraw { answer(.output(lastInputSequence: 0, bytes: redraw), on: connection) }
+                if let redraw {
+                    if redraw.after > 0 { Thread.sleep(forTimeInterval: redraw.after) }
+                    answer(.output(lastInputSequence: 0, bytes: redraw.bytes), on: connection)
+                }
             case let .presence(shown):
                 guard let session = opened ?? Self.session(of: ticket) else { continue }
                 let moved = state.withLock { state -> Bool? in

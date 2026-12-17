@@ -410,11 +410,12 @@ public final class TerminalPane: NSView {
         }
     }
 
-    /// What the first show does with `step`: the screen shown now, or once a redraw comes or its wait ends.
+    /// What the first show does with `step`: a frame of the screen as it is now asked for, the screen shown once it is drawn; or
+    /// a wait, for a redraw or for the session to settle.
     private func firstShows(_ step: FirstShow.Step) {
         switch step {
         case .none: break
-        case .show: reveal()
+        case .show: terminal.needFrame()
         case let .wait(seconds, kind):
             let first = firsts, wait = showWait
             Task { [weak self] in
@@ -425,9 +426,9 @@ public final class TerminalPane: NSView {
         }
     }
 
-    /// The screen shown, once: the ground over it goes.
-    private func reveal() {
-        cover.isHidden = true
+    /// A frame was drawn: the first after the show was decided lifts the ground over the screen, once.
+    private func drawn() {
+        if firstShow.drawn() { cover.isHidden = true }
     }
 
     private func heardOutput() {
@@ -594,6 +595,7 @@ public final class TerminalPane: NSView {
         cover.isHidden = true
         addSubview(cover)
         terminal.onOutput = { [weak self] in self?.heardOutput() }
+        terminal.onDrawn = { [weak self] in self?.drawn() }
         dropEdge.frame = bounds
         dropEdge.autoresizingMask = [.width, .height]
         dropEdge.isHidden = true
@@ -714,11 +716,13 @@ struct PaneWiring {
 /// who holds the keyboard (`WriterChanged`, sent after the replay on every attach, I26 and the hosts before it); and, where this
 /// client took the keyboard (which has the host raise `SIGWINCH`, I27, so a full-screen program redraws at its size), not before
 /// that redraw reached the screen, waiting for it at most ``Look/Timing/redraw``. A session that ends shows what it has; one that
-/// never says who holds the keyboard shows once ``Look/Timing/firstShown`` passed after attaching with no output meanwhile. A pane shown once shows from then on,
-/// whatever follows (a reconnect's replay, another place borrowing it).
+/// never says who holds the keyboard shows once ``Look/Timing/firstShown`` passed after attaching with no output meanwhile. Shown
+/// means drawn: once it is decided, the screen shows only with the next frame drawn, which reads the screen as it is then, never
+/// with the frame drawn before (the replay's, as the screen model took the redraw a frame earlier than the view drew it). A pane
+/// shown once shows from then on, whatever follows (a reconnect's replay, another place borrowing it).
 struct FirstShow: Equatable {
     enum Stage: Equatable {
-        case waiting, redrawing, shown
+        case waiting, redrawing, drawing, shown
     }
 
     /// What it waits for: the session to settle after attaching (``Look/Timing/firstShown`` with no output), or a redraw.
@@ -726,7 +730,8 @@ struct FirstShow: Equatable {
         case settled, redraw
     }
 
-    /// What the pane does now: nothing, show its screen, or wait this many seconds and then tell it ``waited(_:outputs:)``.
+    /// What the pane does now: nothing, draw its screen and tell it ``drawn()``, or wait this many seconds and then tell it
+    /// ``waited(_:outputs:)``.
     enum Step: Equatable {
         case none, show
         case wait(Double, Wait)
@@ -766,7 +771,7 @@ struct FirstShow: Equatable {
     /// settle shows it only where no output came during it (a replay still arriving waits on), and only while no redraw is awaited.
     mutating func waited(_ wait: Wait, outputs: Int) -> Step {
         switch (wait, stage) {
-        case (_, .shown), (.settled, .redrawing): return .none
+        case (_, .shown), (_, .drawing), (.settled, .redrawing): return .none
         case (.redraw, _): return show()
         case (.settled, .waiting):
             guard outputs == before else {
@@ -777,8 +782,15 @@ struct FirstShow: Equatable {
         }
     }
 
-    private mutating func show() -> Step {
+    /// A frame was drawn: true for the first one after the show was decided, which shows the screen.
+    mutating func drawn() -> Bool {
+        guard stage == .drawing else { return false }
         stage = .shown
+        return true
+    }
+
+    private mutating func show() -> Step {
+        stage = .drawing
         return .show
     }
 }

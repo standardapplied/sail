@@ -361,10 +361,10 @@ struct Step: Decodable {
     var windowMenuTerminals: [String]?
     /// The door's other client lets go of this session's keyboard.
     var doorReleases: String?
-    /// `[session, columns, rows, seconds?]`: the drive's runner door holds that session live, its pty at that size and its keyboard
-    /// free; its next attach replays a full-screen frame drawn at that size (`OLD-FRAME` on every row) in six chunks that many seconds
-    /// apart (0.15 by default), and once the
-    /// keyboard's holder gives the pty its own size the program draws `REDRAWN`, as one redraws on `SIGWINCH`.
+    /// `[session, columns, rows, seconds?, redraw?]`: the drive's runner door holds that session live, its pty at that size and its
+    /// keyboard free; its next attach replays a full-screen frame drawn at that size (`OLD-FRAME` on every row) in six chunks that
+    /// many seconds apart (0.15 by default), and once the keyboard's holder gives the pty its own size the program draws `REDRAWN`,
+    /// as one redraws on `SIGWINCH`, `redraw` seconds later (none by default).
     var doorReplaysSlowly: [String]?
     /// The drive's runner door parks keyboards as the host does (a parked connection lets go of the one it holds, one shown again
     /// takes a free one back), or only records presence.

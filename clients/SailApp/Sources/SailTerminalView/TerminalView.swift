@@ -84,6 +84,8 @@ public final class TerminalView: NSView {
     /// The program's output changed the screen, drawn or not: what reads its text as it changes,
     /// a sign-in's link.
     package var onOutput: @MainActor () -> Void = {}
+    /// A frame was drawn, of the screen as it was read for it: what shows a screen first covered once it is drawn.
+    package var onDrawn: @MainActor () -> Void = {}
     /// The person typed a key into it (a press, not a release or a modifier alone), or pasted text.
     package var onInput: @MainActor () -> Void = {}
     /// The link underlined now, ⌘ held over it.
@@ -451,7 +453,7 @@ public final class TerminalView: NSView {
     }
 
     /// Something the view shows changed: draw at the next refresh.
-    func needFrame() {
+    package func needFrame() {
         needsDraw = true
         guard !isHiddenOrHasHiddenAncestor else { return }
         pacer.resume()
@@ -557,6 +559,7 @@ public final class TerminalView: NSView {
             if let shownLink, shownLink.spans.contains(where: { frame.changed.touches($0.row) }) { lookForLinkAgain() }
             needsDraw = renderer.lastFrameWantsAnother
             updateBlink()
+            onDrawn()
             return refreshed(.drew, screenChanged || needsDraw)
         case .busy:
             marks.skipped(read: read)
