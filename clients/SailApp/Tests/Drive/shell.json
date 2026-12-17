@@ -38,6 +38,7 @@
   {"name": "a-the-account-shown-by-its-key", "place": ["Account"]},
   {"name": "a-the-inbox-once-more", "axPress": "rail.inbox"},
   {"name": "a-in-the-inbox-once-more", "place": ["Inbox"]},
+  {"name": "a-the-account-menu-opens-at-every-click", "menuStress": ["rail.account", "40"]},
   {"name": "c-channels", "chooseChannel": "app"},
   {"name": "c-the-sidebar", "channelsSidebar": ["app, unread"]},
   {"name": "c-close-app", "axAction": ["panel.channel.00000000-0000-7000-8000-000000000001", "Collapse"]},

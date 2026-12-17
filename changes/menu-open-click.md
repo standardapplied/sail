@@ -1,0 +1,1 @@
+- **A click on a menu's button always opens it.** Clicking the avatar (or any button with a menu) while its last menu was still fading out did nothing; the click now opens the menu again.

@@ -76,6 +76,10 @@ struct Step: Decodable {
     /// shown holds it within `seconds` (5 by default), the main one or a kit menu's box (a menu row by its id): the click goes where
     /// that window's hit test sends it.
     var axClick: String?
+    /// The menu trigger whose accessibility identifier is `[0]` opened by a real click and put away `[1]` times over, each put away
+    /// in turn by a click on the trigger and by Esc, the next click coming 0 to 150 ms after (spread over the times): every click
+    /// opens the menu.
+    var menuStress: [String]?
     /// Where across the control `axClick` clicks, as a share of its width from its leading edge (0.5, its middle, by default): a
     /// segmented control's second of three segments at 0.5, its first at 0.17.
     var across: Double?

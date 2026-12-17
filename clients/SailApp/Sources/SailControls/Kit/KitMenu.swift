@@ -34,11 +34,20 @@ public final class MenuPresenter {
         state.effect = { [weak self] effect in self?.act(effect) }
         state.rested = { [weak self] choice in self?.rest(on: choice) }
         floating.onClose = { [weak self] in self?.closed() }
+        floating.onGoing = { [weak self] in self?.onGoing() }
     }
 
     public var isOpen: Bool {
         floating.isOpen
     }
+
+    /// Shown and not going: a menu fading out is already put away to what opened it.
+    public var isShowing: Bool {
+        floating.isShowing
+    }
+
+    /// Told as it starts going, its fade out begun: what opened it may open it again at once.
+    public var onGoing: () -> Void = {}
 
     /// Its box on screen.
     public var frame: NSRect {
@@ -242,7 +251,7 @@ private struct MenuAnchor: NSViewRepresentable {
     /// is. Its trigger put out of reach (a side panel set aside, which stays laid out of sight) closes it, as leaving its window
     /// does, once this update is over: the close tells `isPresented`.
     func updateNSView(_ view: WindowedView, context: Context) {
-        let open = context.coordinator.menu?.isOpen == true
+        let open = context.coordinator.menu?.isShowing == true
         view.leaving = { [coordinator = context.coordinator] in coordinator.menu?.close() }
         view.inWindow = nil
         if !enabled {
@@ -257,10 +266,16 @@ private struct MenuAnchor: NSViewRepresentable {
     }
 
     private func present(from view: NSView, _ coordinator: Coordinator) {
-        guard isPresented, let window = view.window, coordinator.menu?.isOpen != true else { return }
+        guard isPresented, let window = view.window, coordinator.menu?.isShowing != true else { return }
         let byKeys = NSApp.currentEvent?.type == .keyDown || kind == .popUp
         let menu = MenuPresenter(items, head: head, look: Look.of(view.effectiveAppearance), byKeys: byKeys, choose: choose)
-        menu.onClose = { [binding = $isPresented] in binding.wrappedValue = false }
+        // Put away to its trigger as it starts going, not at its fade's end: a press on the trigger meanwhile opens it again rather
+        // than toggling a choice still standing off. Only the trigger's latest menu tells it, not one still fading out behind it.
+        let putAway = { [binding = $isPresented, weak coordinator, weak menu] in
+            if let menu, coordinator?.menu === menu { binding.wrappedValue = false }
+        }
+        menu.onGoing = putAway
+        menu.onClose = putAway
         coordinator.menu = menu
         view.layoutSubtreeIfNeeded()
         menu.open(in: window, anchor: view, trigger: MenuPresenter.local(window.convertToScreen(view.convert(view.bounds, to: nil)), in: window), kind)

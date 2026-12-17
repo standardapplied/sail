@@ -18,6 +18,8 @@ final class Floating {
     /// repaints it in the new look at once.
     private var watching: NSKeyValueObservation?
     var onClose: () -> Void = {}
+    /// Told as it starts going (its fade out begun), before ``onClose`` at the fade's end.
+    var onGoing: () -> Void = {}
 
     /// The look its content reads, observed.
     @Observable
@@ -70,6 +72,11 @@ final class Floating {
         popover.isOpen
     }
 
+    /// Shown and not going: its fade out not begun.
+    var isShowing: Bool {
+        isOpen && !closing
+    }
+
     /// Its box's size: what it holds and its padding.
     var size: CGSize {
         let fitting = host.fittingSize
@@ -94,21 +101,30 @@ final class Floating {
         guard isOpen, !closing else { return }
         closing = true
         popover.leaving()
-        let layer = popover.panel.contentView?.layer
+        onGoing()
+        let duration = Motion.shared.reduced ? 0 : Look.Timing.menuOut
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = Motion.shared.reduced ? 0 : Look.Timing.menuOut
+            context.duration = duration
             context.timingFunction = CAMediaTimingFunction(name: .linear)
             popover.panel.animator().alphaValue = 0
         } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                layer?.removeAllAnimations()
-                self.popover.close()
-                self.popover.panel.alphaValue = 1
-                self.closing = false
-                self.onClose()
-            }
+            MainActor.assumeIsolated { self?.gone() }
         }
+        // AppKit's completion has come a second and more late with the main thread busy (the drive saw a box still going then);
+        // the box is gone at its fade's end however late that word is.
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration + Look.Timing.menuOut) { [weak self] in
+            MainActor.assumeIsolated { self?.gone() }
+        }
+    }
+
+    /// Its fade out over, the first time it is told: the box taken away, its alpha put back for nothing, and ``onClose`` told.
+    private func gone() {
+        guard closing else { return }
+        popover.panel.contentView?.layer?.removeAllAnimations()
+        popover.close()
+        popover.panel.alphaValue = 1
+        closing = false
+        onClose()
     }
 
     private func appear(from corner: MenuPlacement.Corner) {

@@ -34,6 +34,9 @@ extension Driver {
             guard let (content, point) = await middle(of: id, within: step.seconds ?? 5, across: step.across ?? 0.5) else { return (false, "no control \(id) is shown") }
             return (await click(content, at: point), "clicked \(id); the window shows \(placeSaid)")
         }
+        if let stress = step.menuStress, stress.count == 2, let times = Int(stress[1]) {
+            return await openAndPutAway(stress[0], times: times)
+        }
         if let id = step.axRightClick {
             guard let point = await rowPoint(of: id, within: step.seconds ?? 5), let content = shell.window.contentView else { return (false, "no row \(id) in the window") }
             return (rightClick(point, in: content), "right-clicked \(id)")
@@ -269,5 +272,29 @@ extension Driver {
     /// Where the window is, as its place's words: "# app", "Fix the flaky upload test"; none while the welcome shows.
     var placeParts: [String] {
         shell.currentPlace.map(shell.words(of:)) ?? []
+    }
+
+    /// ``Step/menuStress``: each real click on `id` opens its kit menu, however soon after the last was put away.
+    private func openAndPutAway(_ id: String, times: Int) async -> (Bool, String) {
+        guard let (content, point) = await middle(of: id, within: 5) else { return (false, "no control \(id) is shown") }
+        guard let escape = Keys.named("escape", modifiers: []) else { return (false, "no escape key") }
+        for time in 0 ..< times {
+            let before = MenuPresenter.shown.map { "open \($0.isOpen), showing \($0.isShowing)" } ?? "none"
+            guard await click(content, at: point) else { return (false, "click \(time + 1) on \(id) could not be made") }
+            guard await waitUntil(1, { MenuPresenter.shown?.isShowing == true }) else {
+                let after = MenuPresenter.shown.map { "open \($0.isOpen), showing \($0.isShowing)" } ?? "none"
+                let hit = content.window?.contentView?.superview?.hitTest(content.convert(point, to: nil)).map { String(describing: type(of: $0)) } ?? "nothing"
+                return (false, "click \(time + 1) of \(times) on \(id) opened no menu: the last menu before it \(before), after it \(after); the window hit-tests \(hit) there")
+            }
+            if time.isMultiple(of: 2) {
+                guard await click(content, at: point) else { return (false, "the closing click \(time + 1) could not be made") }
+            } else {
+                send(escape)
+            }
+            guard await waitUntil(1, { MenuPresenter.shown?.isShowing != true }) else { return (false, "put away \(time + 1) left the menu showing") }
+            let gap = Double((time * 37) % 151) / 1000
+            if gap > 0 { try? await Task.sleep(for: .seconds(gap)) }
+        }
+        return (true, "\(times) clicks on \(id) each opened its menu, put away by its trigger and by Esc in turn, the next click 0 to 150 ms after")
     }
 }
