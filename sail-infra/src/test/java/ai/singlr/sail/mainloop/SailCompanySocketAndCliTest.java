@@ -50,8 +50,8 @@ class SailCompanySocketAndCliTest {
   @SuppressWarnings("unchecked")
   void allNineSubcommandsWorkEndToEndOverScopedUnixSocket() throws Exception {
     try (var world = new CompanyTestWorld(tempDir)) {
-      var privateDir = tempDir.resolve("run-sail");
-      var sock = privateDir.resolve("company.sock");
+      var privateDir = tempDir.resolve("r");
+      var sock = privateDir.resolve("c.sock");
       Files.createDirectories(privateDir);
       try (var stale = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
         stale.bind(UnixDomainSocketAddress.of(sock));
@@ -204,8 +204,8 @@ class SailCompanySocketAndCliTest {
       assertThrows(IOException.class, () -> SailCompanySocket.start(symlink, actions));
       assertTrue(Files.isSymbolicLink(symlink), "Refused symlink must never be deleted");
 
-      var freshDir = tempDir.resolve("fresh-private-dir");
-      var sock = freshDir.resolve("hardened.sock");
+      var freshDir = tempDir.resolve("p");
+      var sock = freshDir.resolve("s.sock");
       try (var socket = SailCompanySocket.start(sock, actions, Duration.ofMillis(200))) {
         assertEquals(
             Set.of(
@@ -273,7 +273,7 @@ class SailCompanySocketAndCliTest {
     assertTrue(bareTask.out().contains("set"));
 
     try (var world = new CompanyTestWorld(tempDir)) {
-      var sock = tempDir.resolve("spawner-dir").resolve("spawner.sock");
+      var sock = tempDir.resolve("a").resolve("s.sock");
       ThreadSpawner customSpawner =
           (ch, parent, title, prompt, agent, runtime, creator) ->
               new ThreadSpawner.SpawnedThread(
@@ -325,13 +325,13 @@ class SailCompanySocketAndCliTest {
 
     var missing =
         CompanySocketClient.call(
-            tempDir.resolve("does-not-exist.sock"), "channels", Map.of(), Duration.ofSeconds(2));
+            tempDir.resolve("no.sock"), "channels", Map.of(), Duration.ofSeconds(2));
     assertEquals(CompanySocketClient.EXIT_ERROR, missing.exitCode());
     assertEquals(false, parse(missing.rawJson()).get("ok"));
 
     var before = ClosesWhatItOpens.baseline();
     try (var world = new CompanyTestWorld(tempDir)) {
-      var sock = tempDir.resolve("fd-dir").resolve("fd-check.sock");
+      var sock = tempDir.resolve("f").resolve("s.sock");
       var actions = new SailCompanyActions(world.stores, world.scope(ApprovalPolicy.AUTO, 0));
       try (var socket = SailCompanySocket.start(sock, actions)) {
         var res = CompanySocketClient.call(sock, "channels", Map.of());
