@@ -105,6 +105,20 @@ public enum KitMotion {
         .timingCurve(Look.Ease.mechanical.x1, Look.Ease.mechanical.y1, Look.Ease.mechanical.x2, Look.Ease.mechanical.y2, duration: duration)
     }
 
+    /// The mechanical curve as a keyframe's (``Look/Ease/mechanical``).
+    public static let mechanicalCurve = UnitCurve.bezier(
+        startControlPoint: UnitPoint(x: Look.Ease.mechanical.x1, y: Look.Ease.mechanical.y1), endControlPoint: UnitPoint(x: Look.Ease.mechanical.x2, y: Look.Ease.mechanical.y2)
+    )
+
+    /// `leg` as a SwiftUI animation: its time on the mechanical curve where it travels or fades in, linear where it only fades
+    /// out; none where there is no leg.
+    @MainActor
+    package static func of(_ leg: Leg?) -> Animation? {
+        guard let leg else { return nil }
+        let duration = leg.duration * Motion.shared.pace
+        return leg.travel == nil && leg.fade?.curve == .linear ? .linear(duration: duration) : mechanical(duration)
+    }
+
     /// A hover's fill and a press: there at once, gone over `Look.Timing.fade`.
     public static func leaving(_ on: Bool) -> Animation? {
         on ? nil : .linear(duration: Look.Timing.fade)

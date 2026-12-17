@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SailFiles
 import SailControls
+import SailDesign
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
@@ -289,18 +290,24 @@ import Testing
         #expect(third.layer?.animation(forKey: "slide") == nil && third.layer?.mask == nil && bench.window?.firstResponder === third.editor)
     }
 
-    /// Under Reduce Motion a file opens and closes at once, with no slide; so too where no one sees the window.
-    @Test func underReduceMotionAFileOpensAndClosesWithoutMotion() async throws {
+    /// Under Reduce Motion a file opens and closes with no slide, fading in its slide's place over the same time (DESIGN-SYSTEM.md
+    /// section 3.6); where no one sees the window, at once.
+    @Test func underReduceMotionAFileFadesInAndOutWithoutSliding() async throws {
         let reduced = Motion.shared.reduced
         defer { Motion.shared.reduced = reduced }
         let (bench, panel, file) = try await Self.slideReady(motion: false)
         #expect(panel.openFile(FileName(file)))
         let pane = try #require(bench.stage.pane)
         bench.layoutSubtreeIfNeeded()
-        #expect(bench.stage.slide == nil && pane.layer?.animation(forKey: "slide") == nil, "the file slid in under Reduce Motion")
+        let fade = pane.layer?.animation(forKey: "fade") as? CABasicAnimation
+        #expect(pane.layer?.animation(forKey: "slide") == nil && pane.layer?.mask == nil, "the file slid in under Reduce Motion")
+        #expect(fade?.fromValue as? Double == 0 && fade?.toValue as? Double == 1 && fade?.duration == Look.Pane.file.enter, "the file did not fade in: \(String(describing: fade))")
+        bench.stage.slide?.finish()
         pane.closePressed()
-        bench.layoutSubtreeIfNeeded()
-        #expect(bench.stage.slide == nil && bench.stage.pane == nil, "the file slid out under Reduce Motion")
+        let out = pane.layer?.animation(forKey: "fade") as? CABasicAnimation
+        #expect(bench.stage.closing && out?.toValue as? Double == 0 && out?.duration == Look.Pane.file.exit, "the file did not fade out")
+        bench.stage.slide?.finish()
+        #expect(bench.stage.slide == nil && bench.stage.pane == nil, "the file stayed")
         Motion.shared.reduced = false
         bench.windowSeen = { _ in false }
         #expect(panel.openFile(FileName(file)))

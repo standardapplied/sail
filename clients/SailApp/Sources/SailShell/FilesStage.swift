@@ -222,6 +222,12 @@ final class FilesStage {
         self.panel = nil
     }
 
+    /// Whether its file is sliding out: it no longer stands beside the tree, what stands beside the Files having its room back as
+    /// the slide begins, and stays where it stood until it is gone.
+    var closing: Bool {
+        slide?.opening == false
+    }
+
     /// Whether it wants its connection whether or not its panel is shown: a file is open, which
     /// speaks over it, or a terminal path is being looked for.
     var wantsConnection: Bool {
@@ -298,6 +304,7 @@ final class FilesStage {
                 host?.filesFollowingChanged(in: self)
                 host?.filesRedraw(self)
             }
+            if slide?.opening == false { host?.filesRedraw(self) }
             host?.filesGaveUpKeys(in: self)
         }
         pane.onCompare = { [weak self, weak pane] theirs, again in
@@ -319,12 +326,12 @@ final class FilesStage {
     }
 
     /// `pane` slides in or out (``FileSlide``), any slide under way put at its end first; `end`
-    /// runs as it ends, at once where it does not slide (`sliding` off), motion is reduced or the
-    /// window is not seen.
+    /// runs as it ends, at once where it does not slide (`sliding` off) or the window is not seen. Closing, what stands beside the
+    /// Files has its room back at once (``closing``), the pane lifted over it as it leaves.
     private func slide(_ pane: FilePane, opening: Bool, sliding: Bool = true, then end: @escaping @MainActor () -> Void) {
         slide?.finish()
-        guard sliding, !Motion.shared.reduced, host?.windowSeen(room?.window) == true else { return end() }
-        slide = FileSlide(pane, opening: opening) { [weak self] in
+        guard sliding, host?.windowSeen(room?.window) == true else { return end() }
+        slide = FileSlide(pane, opening: opening, reduced: Motion.shared.reduced) { [weak self] in
             self?.slide = nil
             end()
         }
@@ -454,40 +461,55 @@ enum FilesPlace: Equatable {
     }
 }
 
-/// A file pane's slide: in from the files panel's side as it opens, out toward it as it closes,
-/// in `Look.Timing.slide` easing out, clipped to the pane's own place so it never passes over the panel,
-/// its title moving with it. ``finish()`` puts it at its end at once: when the motion
-/// ends (its completion), or when another open or close comes first.
+/// A file pane's slide (``Look/Pane/file``): in from the files panel's side as it opens, out toward it as it closes, its own width
+/// over `base` in and `baseOut` out on the mechanical curve, clipped to the pane's own place so it never passes over the panel, its
+/// title moving with it; where the person asked for less motion, a fade over the same time in its place. ``finish()`` puts it at
+/// its end at once: when the motion ends (its completion), or when another open or close comes first.
 @MainActor
 final class FileSlide {
-    private static let key = "slide"
+    private static let key = "slide", fadeKey = "fade"
     let opening: Bool
+    private let reduced: Bool
     private weak var pane: FilePane?
     private var ending: (@MainActor () -> Void)?
 
-    init(_ pane: FilePane, opening: Bool, then end: @escaping @MainActor () -> Void) {
+    /// Where the pane stood in its window as it began to slide out; nil sliding in.
+    let stood: NSRect?
+
+    init(_ pane: FilePane, opening: Bool, reduced: Bool = false, then end: @escaping @MainActor () -> Void) {
         self.pane = pane
         self.opening = opening
+        self.reduced = reduced
+        stood = opening ? nil : pane.convert(pane.bounds, to: nil)
         ending = end
     }
 
     /// Whether it is under way: begun, and not yet at its end.
     var moving: Bool {
-        ending != nil && pane?.layer?.animation(forKey: Self.key) != nil
+        ending != nil && (pane?.layer?.animation(forKey: Self.key) ?? pane?.layer?.animation(forKey: Self.fadeKey)) != nil
     }
 
     /// The motion from the pane's place now, its width toward the trailing side (the left, right
-    /// to left), under a mask held where the pane stands.
+    /// to left), under a mask held where the pane stands; or its fade.
     func start(rightToLeft: Bool) {
         guard let pane, let layer = pane.layer else { return finish() }
-        let distance = Double(pane.bounds.width) * (rightToLeft ? -1 : 1), mask = CAShapeLayer()
-        mask.frame = layer.bounds
-        mask.path = CGPath(rect: layer.bounds, transform: nil)
-        layer.mask = mask
+        let width = Double(pane.bounds.width)
+        guard let leg = Leg.of(.file, .pane, entering: opening, toward: rightToLeft ? -1 : 1, width: width, reduced: reduced) else { return finish() }
+        Motion.busy(for: leg.duration * Motion.shared.pace)
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in MainActor.assumeIsolated { self?.finish() } }
-        layer.add(motion("transform.translation.x", shown: 0, hidden: distance), forKey: Self.key)
-        mask.add(motion("transform.translation.x", shown: 0, hidden: -distance), forKey: Self.key)
+        if let travel = leg.travel {
+            let mask = CAShapeLayer()
+            mask.frame = layer.bounds
+            mask.path = CGPath(rect: layer.bounds, transform: nil)
+            layer.mask = mask
+            layer.add(motion("transform.translation.x", from: travel.from, to: travel.to, leg: leg, curve: Motion.mechanical), forKey: Self.key)
+            mask.add(motion("transform.translation.x", from: -travel.from, to: -travel.to, leg: leg, curve: Motion.mechanical), forKey: Self.key)
+        }
+        if let fade = leg.fade {
+            let curve = fade.curve == .mechanical ? Motion.mechanical : CAMediaTimingFunction(name: .linear)
+            layer.add(motion("opacity", from: fade.from, to: fade.to, leg: leg, curve: curve), forKey: Self.fadeKey)
+        }
         CATransaction.commit()
     }
 
@@ -497,15 +519,16 @@ final class FileSlide {
         self.ending = nil
         pane?.layer?.mask = nil
         pane?.layer?.removeAnimation(forKey: Self.key)
+        pane?.layer?.removeAnimation(forKey: Self.fadeKey)
         ending()
     }
 
-    private func motion(_ path: String, shown: Double, hidden: Double) -> CABasicAnimation {
+    private func motion(_ path: String, from: Double, to: Double, leg: Leg, curve: CAMediaTimingFunction) -> CABasicAnimation {
         let motion = CABasicAnimation(keyPath: path)
-        motion.fromValue = opening ? hidden : shown
-        motion.toValue = opening ? shown : hidden
-        motion.duration = Look.Timing.slide
-        motion.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        motion.fromValue = from
+        motion.toValue = to
+        motion.duration = leg.duration * Motion.shared.pace
+        motion.timingFunction = curve
         motion.fillMode = .both
         motion.isRemovedOnCompletion = false
         return motion

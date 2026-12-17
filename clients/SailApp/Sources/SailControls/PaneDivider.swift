@@ -11,6 +11,11 @@ import SailLook
 /// it never takes the keys, so a click on it leaves them where they were, and the arrow keys do not move it.
 @MainActor
 public final class PaneDivider: NSView {
+    /// Leaving with its pane (``Motion/show(_:_:leaving:)``), it takes no pointer: the room it stood on is its neighbour's already.
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        Motion.isLeaving(self) ? nil : super.hitTest(point)
+    }
+
     public let remembered: RememberedWidth
     public let edge: PaneWidth.Edge
     /// Where the pane stands now, which a drag starts from.

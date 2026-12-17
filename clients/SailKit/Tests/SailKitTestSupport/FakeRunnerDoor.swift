@@ -1357,6 +1357,9 @@ public final class FakeRunnerDoor: Sendable {
             case let .input(_, bytes):
                 guard let opened else { continue }
                 state.withLock { $0.typed[opened, default: []] += bytes }
+            case let .resize(size):
+                guard let opened else { continue }
+                state.withLock { $0.resizes[opened, default: []].append(size) }
             case let .kill(session):
                 answer(killed(session), on: connection)
             case .listSessions:

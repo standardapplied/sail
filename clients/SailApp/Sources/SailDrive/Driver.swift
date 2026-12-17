@@ -62,6 +62,9 @@ final class Driver {
     var chooserStart: String?
     /// What the terminal shown showed since a step began watching it.
     var paneWatch: PaneWatch?
+    /// What the terminal the steps act on had heard when a step marked it (``Step/motionMark``): its grid's changes, its `WINCHED`
+    /// lines, the sizes the door heard for a Cloud session.
+    var motionMark: (grids: Int, winches: Int, door: Int?)?
     /// Each session's attaches and leavings at the runner's door, as a step noted them.
     var doorMarks: [String: (attaches: Int, left: Int)] = [:]
     lazy var standIn: TerminalView = {
@@ -293,6 +296,9 @@ final class Driver {
         }
         if let splits = await performSplits(step) {
             return splits
+        }
+        if let moved = await performMotion(step) {
+            return moved
         }
         if let pane = await performPane(step) {
             return pane

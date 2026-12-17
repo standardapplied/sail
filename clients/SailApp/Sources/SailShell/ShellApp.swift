@@ -444,6 +444,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.look = look
         model.look = look
         window.backgroundColor = NSColor(look.chrome)
+        (window as? ShellWindow)?.scrimInk = NSColor(look.scrim)
         paintFieldEditor()
         accountSheets.look = look
         welcome.look = look
@@ -591,18 +592,86 @@ public enum ShellError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// The window, whose toolbar is the band and nothing else: it cannot be hidden, and offers no display modes.
+/// The window, whose toolbar is the band and nothing else: it cannot be hidden, and offers no display modes. A sheet over it lays the
+/// look's scrim over its content (DESIGN-SYSTEM.md section 3.6): fading in over `sheetIn` on the mechanical curve as the sheet
+/// begins, and out over `sheetOut`, linear, as it ends; where the person asked for less motion the same fades, which move nothing.
 final class ShellWindow: NSWindow {
+    /// The ink of the scrim: the look's.
+    var scrimInk = NSColor(Look.light.scrim) {
+        didSet { scrim.layer?.backgroundColor = scrimInk.cgColor }
+    }
+
+    /// The scrim over the content while a sheet is up; hidden while none is.
+    let scrim = Scrim()
+    private var watching: [any NSObjectProtocol] = []
+
+    override init(contentRect: NSRect, styleMask: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool) {
+        super.init(contentRect: contentRect, styleMask: styleMask, backing: backing, defer: flag)
+        scrim.wantsLayer = true
+        scrim.layer?.backgroundColor = scrimInk.cgColor
+        scrim.isHidden = true
+        let center = NotificationCenter.default
+        watching = [
+            center.addObserver(forName: NSWindow.willBeginSheetNotification, object: self, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scrimmed(true) }
+            },
+            center.addObserver(forName: NSWindow.didEndSheetNotification, object: self, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scrimmed(self?.attachedSheet != nil) }
+            },
+        ]
+    }
+
     override func toggleToolbarShown(_: Any?) {}
 
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         item.action == #selector(toggleToolbarShown(_:)) ? false : super.validateMenuItem(item)
     }
+
+    override func endSheet(_ sheetWindow: NSWindow) {
+        if sheetWindow === attachedSheet { scrimmed(false) }
+        super.endSheet(sheetWindow)
+    }
+
+    override func endSheet(_ sheetWindow: NSWindow, returnCode: NSApplication.ModalResponse) {
+        if sheetWindow === attachedSheet { scrimmed(false) }
+        super.endSheet(sheetWindow, returnCode: returnCode)
+    }
+
+    /// The scrim laid over the content, over everything in it, or taken off: by its fade where the person sees the window.
+    private func scrimmed(_ on: Bool) {
+        let leg = Motion.shared.sees(self) ? Leg.of(.sheet, .pane, entering: on, width: 0, reduced: Motion.shared.reduced) : nil
+        guard on else { return Motion.show(scrim, false, leaving: leg) }
+        guard let content = contentView else { return }
+        if content.subviews.last !== scrim {
+            scrim.frame = content.bounds
+            scrim.autoresizingMask = [.width, .height]
+            content.addSubview(scrim, positioned: .above, relativeTo: nil)
+        }
+        let arriving = scrim.isHidden
+        Motion.show(scrim, true)
+        if arriving, let leg, let layer = scrim.layer { Motion.play(leg, on: layer) }
+    }
+}
+
+/// The ink laid over the window's content while a sheet asks over it: it takes no pointer, the sheet holding the window meanwhile.
+final class Scrim: NSView {
+    override func hitTest(_: NSPoint) -> NSView? {
+        nil
+    }
 }
 
 /// The AppKit panes the card's main surface holds, each filling it: the place chosen, the Account, and the news over them. Hosted
 /// in the SwiftUI shell as one view, so each keeps its own layout, drawing and keys.
+///
+/// As ⌘\ moves the side panel (DESIGN-SYSTEM.md section 3.6, "Panels: lay out once, then move"), the main surface is laid out once at
+/// its new place, so a terminal in it takes its new grid once, at the start; then its body, and its headers' leading groups, are drawn
+/// back where they stood and glide to their place on the panel's curve, while the headers' trailing controls stand.
 final class HostedPanes: NSView {
+    /// Where it stood in the window as ⌘\ was pressed, whether that shows the side panel, and the motion it follows: its next move
+    /// glides by the distance it moved.
+    private var gliding: (x: Double, opening: Bool, motion: Motion, turn: Int)?
+    private var turns = 0
+
     init(_ panes: [NSView]) {
         super.init(frame: .zero)
         for pane in panes {
@@ -618,5 +687,66 @@ final class HostedPanes: NSView {
 
     override var isFlipped: Bool {
         true
+    }
+
+    /// ⌘\ is about to show the side panel (`opening`) or put it away: where the person sees the window, the next move of the main
+    /// surface glides, if it comes within the panel's time; else nothing glides.
+    func glideNext(opening: Bool, motion: Motion = .shared) {
+        turns += 1
+        guard motion.sees(window) else { return gliding = nil }
+        let turn = turns
+        gliding = (leadingEdge, opening, motion, turn)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Look.Timing.panel) { [weak self] in
+            if self?.gliding?.turn == turn { self?.gliding = nil }
+        }
+    }
+
+    /// Where its leading edge stands in the window, the side the side panel stands on: the left, the right right to left.
+    private var leadingEdge: Double {
+        let frame = convert(bounds, to: nil)
+        return Double(userInterfaceLayoutDirection == .rightToLeft ? frame.maxX : frame.minX)
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        glide()
+    }
+
+    /// The move ⌘\ asked for, once laid out at the new place: every block of the main surface drawn back by the distance it moved
+    /// and gliding to its place (``Look/Pane/sidePanel``, a block beside it); at once where the person asked for less motion.
+    private func glide() {
+        guard let stood = gliding else { return }
+        let distance = stood.x - leadingEdge
+        guard distance != 0 else { return }
+        gliding = nil
+        Self.glide(self, Leg.of(.sidePanel, .beside, entering: stood.opening, width: distance, reduced: stood.motion.reduced), motion: stood.motion, depth: 0)
+    }
+
+    /// `leg` played on each block shown in `view` but the places' headers, whose leading groups glide instead (``GlidesItsLead``):
+    /// a view that holds a header is walked into, its own ground standing, every other block moved whole; the news over the panes
+    /// stands.
+    private static func glide(_ view: NSView, _ leg: Leg?, motion: Motion, depth: Int) {
+        for block in view.subviews where !block.isHidden && !(block is ToastStack) && !Motion.isLeaving(block) {
+            if let header = block as? GlidesItsLead {
+                header.leadGlide.play(leg)
+            } else if depth < placesDeep, holdsHeader(block, depth: depth + 1) {
+                glide(block, leg, motion: motion, depth: depth + 1)
+            } else {
+                block.wantsLayer = true
+                block.layer.map { Motion.play(leg, on: $0, carry: true, motion: motion) }
+            }
+        }
+    }
+
+    /// How deep under the panes a place's header stands at most: a place, a pane of it, its header.
+    private static let placesDeep = 3
+
+    private static func holdsHeader(_ view: NSView, depth: Int) -> Bool {
+        view is GlidesItsLead || depth < placesDeep && view.subviews.contains { !$0.isHidden && holdsHeader($0, depth: depth + 1) }
     }
 }

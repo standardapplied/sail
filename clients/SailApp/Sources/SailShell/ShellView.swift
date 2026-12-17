@@ -296,24 +296,30 @@ private struct Card<Main: View>: View {
     var body: some View {
         GeometryReader { card in
             let width = sideWidth(in: Double(card.size.width)), shown = shell.showsSidePanel ? shell.chosen : nil
+            let standing = shell.chosen?.hasSidePanel == true ? shell.chosen : nil, hidden = shown == nil, reduced = Motion.shared.reduced
             HStack(spacing: 0) {
                 ZStack(alignment: .leading) {
-                    ChannelsPanel(shell: shell, panel: channels, actions: actions).standing(shown == .home, width: width)
-                    InboxPanel(panel: inbox).standing(shown == .inbox, width: width)
-                    TerminalsPanel(panel: terminals).standing(shown == .terminals, width: width)
-                    ConfigurePanel(panel: configure).standing(shown == .configure, width: width)
+                    ChannelsPanel(shell: shell, panel: channels, actions: actions).standing(standing == .home, live: shown == .home, width: width)
+                    InboxPanel(panel: inbox).standing(standing == .inbox, live: shown == .inbox, width: width)
+                    TerminalsPanel(panel: terminals).standing(standing == .terminals, live: shown == .terminals, width: width)
+                    ConfigurePanel(panel: configure).standing(standing == .configure, live: shown == .configure, width: width)
                 }
-                .frame(width: shown == nil ? 0 : width, alignment: .leading)
-                .clipped()
+                .frame(width: width, alignment: .leading)
                 .overlay(alignment: .trailing) {
-                    if shown != nil {
+                    if standing != nil {
                         Hairline(.down)
-                        SidePanelDivider(shell: shell)
+                        SidePanelDivider(shell: shell).allowsHitTesting(!hidden)
                     }
                 }
+                .offset(x: hidden && !reduced ? -width : 0)
+                .opacity(hidden && reduced ? 0 : 1)
+                .animation(KitMotion.of(Leg.of(.sidePanel, .pane, entering: !hidden, toward: -1, width: width, reduced: reduced)), value: shell.sidePanelHidden)
+                .frame(width: width, alignment: .leading)
+                .clipped()
+                .frame(width: hidden ? 0 : width, alignment: .leading)
                 .zIndex(1)
                 main.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: shown == nil ? Look.Corner.panel : 0))
+                    .clipShape(MainEdge(corner: hidden ? Look.Corner.panel : 0, reach: hidden ? 0 : width))
             }
         }
         .background(UnevenRoundedRectangle(topLeadingRadius: Look.Corner.panel).fill(Color(look.surface)))
@@ -328,14 +334,27 @@ private struct Card<Main: View>: View {
 }
 
 private extension View {
-    /// A side panel `width` wide, shown, or kept as it is but hidden, out of reach of the pointer, the keys and VoiceOver: no hit
-    /// lands on it, and, disabled, its rows' right-click menus watch for none and a menu open from one closes.
-    func standing(_ shown: Bool, width: Double) -> some View {
+    /// A side panel `width` wide, drawn where it is its destination's (`shown`), else kept as it is but hidden; `live` while it shows
+    /// and is not put away, else out of reach of the pointer, the keys and VoiceOver: no hit lands on it, and, disabled, its rows'
+    /// right-click menus watch for none and a menu open from one closes. One put away by ⌘\ stays drawn as it slides from sight.
+    func standing(_ shown: Bool, live: Bool, width: Double) -> some View {
         frame(width: width)
             .opacity(shown ? 1 : 0)
-            .allowsHitTesting(shown)
-            .disabled(!shown)
-            .accessibilityHidden(!shown)
+            .allowsHitTesting(live)
+            .disabled(!live)
+            .accessibilityHidden(!live)
+    }
+}
+
+/// Where the main surface is drawn: its own place, its top-leading corner rounded at a panel's corner where it meets the card's edge
+/// (`corner`), and the side panel's place beside it too (`reach`), where its body is drawn as it glides in from there (``HostedPanes``),
+/// under the panel sliding with it.
+private struct MainEdge: Shape {
+    let corner: Double
+    let reach: Double
+
+    func path(in rect: CGRect) -> Path {
+        Path(roundedRect: CGRect(x: rect.minX - reach, y: rect.minY, width: rect.width + reach, height: rect.height), cornerRadii: RectangleCornerRadii(topLeading: corner))
     }
 }
 

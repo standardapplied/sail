@@ -183,6 +183,11 @@ package final class TerminalsView: NSView {
     private var settling = 0
     /// How long a change of a split's geometry waits before it is kept, so a drag or a held key writes once: a test's to hold.
     var settleWait: @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(Look.Timing.panel)) }
+    /// Whether the person asked for less motion, and whether they see the window, which the Files coming and going follow; a test
+    /// gives one of its own.
+    var motion = Motion.shared
+    /// How the Files the person is putting away leave, while they are put away (``toggleFiles()``): nil, at once.
+    private var filesLeaving: Leg?
 
     init(host: LocalHost, fonts: TerminalFonts, look: Look, mono: LabelFont, titleFont: TitleFont, defaults: UserDefaults, home: String) {
         self.host = host
@@ -851,14 +856,31 @@ package final class TerminalsView: NSView {
 
     /// The header's Files, View ▸ Show Files (⌥⌘F) or Escape in the tree: the Files beside the terminal shown, this Mac's or a
     /// Cloud session's, or put away, kept on this Mac; shown, the tree takes the keys as they come, and put away, the terminal.
+    ///
+    /// They move as the design moves Files beside a terminal (``Look/Pane/drawer``), laid out once at their final place: the
+    /// terminal takes its new width at once, so its grid changes once, at the start, and the Files slide and fade in beside it, or
+    /// fade out lifted over it while it already has its room.
     @objc package func toggleFiles() {
         guard cloud != nil || chosen != nil else { return }
         filesShown.toggle()
         defaults.set(filesShown, forKey: Self.filesKey)
         if !filesShown, shownFiles?.holdsKeys == true { giveKeys() }
+        let moves = motion.sees(window), toward = userInterfaceLayoutDirection == .rightToLeft ? -1.0 : 1.0
+        filesLeaving = moves && !filesShown ? Leg.of(.drawer, .pane, entering: false, toward: toward, width: 0, reduced: motion.reduced) : nil
         showFiles()
         changed()
-        if filesShown { shownFiles?.focus() }
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        filesLeaving = nil
+        guard filesShown else { return }
+        if moves, let files = shownFiles, !files.isHidden {
+            let leg = Leg.of(.drawer, .pane, entering: true, toward: toward, width: 0, reduced: motion.reduced)
+            for view in [files, filesDivider, filesShadow] where !view.isHidden {
+                view.wantsLayer = true
+                view.layer.map { Motion.play(leg, on: $0, motion: motion) }
+            }
+        }
+        shownFiles?.focus()
     }
 
     /// The Files as the terminal shown and the person leave them: a Cloud session's made for its thread the first time they show,
@@ -866,7 +888,7 @@ package final class TerminalsView: NSView {
     private func showFiles() {
         showMacFiles()
         guard let cloud, filesShown, let machine else {
-            filesOf.values.forEach { $0.isHidden = true }
+            filesOf.values.forEach { Motion.show($0, false, leaving: filesLeaving) }
             return
         }
         let wanted = filesOf[cloud.thread] == nil && !isHiddenOrHasHiddenAncestor
@@ -884,7 +906,7 @@ package final class TerminalsView: NSView {
             made.start()
         }
         for (thread, files) in filesOf {
-            files.isHidden = thread != cloud.thread
+            Motion.show(files, thread == cloud.thread, leaving: filesLeaving)
         }
     }
 
@@ -905,7 +927,7 @@ package final class TerminalsView: NSView {
             followed = model.shown.map { ($0.session, folder) }
             made.start()
         }
-        macFiles?.isHidden = !shows
+        if let macFiles { Motion.show(macFiles, shows, leaving: filesLeaving) }
     }
 
     /// The folder this Mac's terminal shown is in, as its shell last said, else where it opened; the home with none shown.
@@ -1264,9 +1286,9 @@ package final class TerminalsView: NSView {
         showMacFiles()
         followChosen()
         let cloudFilesShow = cloud != nil && filesBeside
-        if let cloudFiles, cloudFiles.isHidden == cloudFilesShow {
+        if let cloudFiles, cloudFiles.isHidden == cloudFilesShow, !Motion.isLeaving(cloudFiles) || cloudFilesShow {
             if !cloudFilesShow, cloudFiles.holdsKeys { giveKeys() }
-            cloudFiles.isHidden = !cloudFilesShow
+            Motion.show(cloudFiles, cloudFilesShow, leaving: filesLeaving)
         }
         if let cloud {
             let words = cloudWords(cloud) ?? opening.map { ($0.channel, $0.thread, "") }
@@ -1359,11 +1381,11 @@ package final class TerminalsView: NSView {
         let filesFrame = NSRect(x: filesAtX, y: Double(room.minY), width: files, height: Double(room.height))
         if let shownFiles, filesBeside { shownFiles.frame = filesFrame }
         shownFiles?.stage?.panel?.floating = laid.floats
-        filesShadow.isHidden = !(filesBeside && laid.floats)
-        if !filesShadow.isHidden { filesShadow.frame = filesFrame }
-        filesDivider.isHidden = !filesBeside || laid.floats
+        Motion.show(filesShadow, filesBeside && laid.floats, leaving: filesLeaving)
+        if filesBeside, laid.floats { filesShadow.frame = filesFrame }
+        Motion.show(filesDivider, filesBeside && !laid.floats, leaving: filesLeaving)
         let line = rightToLeft ? filesAtX + files : filesAtX, tree = rightToLeft ? line - laid.file : line + laid.file
-        filesDivider.frame = PaneDivider.strip(at: tree, height: Double(room.height)).offsetBy(dx: 0, dy: Double(room.minY))
+        if filesBeside { filesDivider.frame = PaneDivider.strip(at: tree, height: Double(room.height)).offsetBy(dx: 0, dy: Double(room.minY)) }
         shownFiles?.place(fileDivider: filesBeside && laid.file > 0 ? line : nil, in: self, top: Double(room.minY), height: Double(room.height))
         switch said {
         case let state as EmptyState: ChannelsView.centre(state, in: bounds)

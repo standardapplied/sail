@@ -398,8 +398,11 @@ public struct Look: Equatable, Sendable {
         public static let fold = 0.16, chevron = 0.12
         /// The side panel hiding or showing, a sheet and its scrim, Jump to latest.
         public static let panel = 0.2
-        /// A drawer opening or closing.
+        /// A drawer opening, and Files coming beside a terminal.
         public static let drawer = 0.22
+        /// What leaves takes about two thirds of its way in, each beside its enter: a file pane closing (`slide` in), the side panel
+        /// hiding (`panel` in), a sheet and its scrim going (`panel` in), a drawer or Files beside a terminal closing (`drawer` in).
+        public static let baseOut = 0.14, paneOut = 0.16, sheetOut = 0.14, drawerOut = 0.16
         /// A toast coming and going.
         public static let toastIn = 0.18, toastOut = 0.12
         /// How long typed letters gather into one jump in a menu.
@@ -446,6 +449,26 @@ public struct Look: Equatable, Sendable {
         /// How long a drop runs before a toast says so, so a quick one never flashes it, and how
         /// long a toast says a result: two lines to read, longer than a word `said`.
         public static let dropQuiet = 0.3, toastStays = 4.0
+    }
+
+    /// A pane's way in and its way out (DESIGN-SYSTEM.md section 3.6, "Panels: lay out once, then move"): how long each takes, and how
+    /// far it travels, each by the pane that moves. Every pane is laid out once at its final place and moved there by a transform.
+    public struct Pane: Equatable, Sendable {
+        /// How long it takes coming and going.
+        public let enter: Double, exit: Double
+        /// How far it travels coming and going, in points toward its own side; nil where it travels its own width.
+        public let travelIn: Double?, travelOut: Double?
+        /// Whether it fades coming and going; one that does not fades only where motion is reduced, in place of its slide.
+        public let fadesIn: Bool, fadesOut: Bool
+
+        /// The side panel (`⌘\`): its own width from under the card's edge, no fade, `paneIn` and `paneOut`.
+        public static let sidePanel = Pane(enter: Timing.panel, exit: Timing.paneOut, travelIn: nil, travelOut: nil, fadesIn: false, fadesOut: false)
+        /// A thread's drawer, and Files beside a terminal: 16 pt and a fade in, 8 pt and a linear fade out, `drawer` and `drawerOut`.
+        public static let drawer = Pane(enter: Timing.drawer, exit: Timing.drawerOut, travelIn: 16, travelOut: 8, fadesIn: true, fadesOut: true)
+        /// A file opened from the tree: its own width from the tree's side and back, clipped to its place, `base` and `baseOut`.
+        public static let file = Pane(enter: Timing.slide, exit: Timing.baseOut, travelIn: nil, travelOut: nil, fadesIn: false, fadesOut: false)
+        /// A sheet's scrim: a fade in over `sheetIn`, a linear fade out over `sheetOut`, never moving.
+        public static let sheet = Pane(enter: Timing.panel, exit: Timing.sheetOut, travelIn: 0, travelOut: 0, fadesIn: true, fadesOut: true)
     }
 
     /// The curves: the one everything that moves into place takes, the site's `--ease-mechanical`: `cubic-bezier(0.16, 1, 0.3, 1)`;

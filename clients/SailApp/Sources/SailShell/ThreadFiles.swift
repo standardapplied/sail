@@ -283,7 +283,7 @@ class FilesBeside: NSView {
 
     /// Whether a file stands in it now, beside the tree or over it, and not kept past its thread.
     var standsAFile: Bool {
-        stage?.pane != nil && stage?.paneInFront == true && keptBecause == nil
+        stage?.pane != nil && stage?.paneInFront == true && keptBecause == nil && stage?.closing != true
     }
 
     /// Its file's divider placed in `holder`'s view at `line` (its x there), `top` down and `height` tall, while a file stands
@@ -380,6 +380,10 @@ class FilesBeside: NSView {
         if toasts.frame != bounds { toasts.frame = bounds }
         if let said { ChannelsView.centre(said, in: bounds) }
         guard let stage, let panel = stage.panel else { return }
+        if liftedForFile, !stage.closing {
+            liftedForFile = false
+            if !Motion.isLeaving(self) { layer?.zPosition = 0 }
+        }
         let pane = stage.pane, width = Double(bounds.width), height = Double(bounds.height), rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         let beside = standsAFile ? fileWidth.map { min($0, width) } : nil
         let covered = beside == nil && (pane != nil && stage.paneInFront && stage.slide == nil || keptBecause != nil)
@@ -387,12 +391,33 @@ class FilesBeside: NSView {
         let tree = beside.map { NSRect(x: rightToLeft ? 0 : $0, y: 0, width: width - $0, height: height) } ?? bounds
         if panel.frame != tree { panel.frame = tree }
         guard let pane else { return }
+        guard !stage.closing else { return keepWhereItStood(pane, at: stage.slide?.stood) }
         pane.covering = keptBecause == nil && beside == nil
         pane.onShowBehind = { [weak self] in self?.showTree() }
         pane.editor.dropTaker = self
         if pane.isHidden == stage.paneInFront { pane.isHidden = !stage.paneInFront }
         let file = beside.map { NSRect(x: rightToLeft ? width - $0 : 0, y: 0, width: $0, height: height) } ?? bounds
         if pane.frame != file { pane.frame = file }
+    }
+
+    /// Whether it is lifted over what stands beside it for its file sliding out.
+    private var liftedForFile = false
+
+    /// The file sliding out kept where it stood in the window as it began to (`at`), at its size, its text never laid out again,
+    /// while this narrows to its tree at once, lifted over what stands beside it, which already has its room.
+    private func keepWhereItStood(_ pane: FilePane, at stood: NSRect?) {
+        guard let stood else { return }
+        if !liftedForFile, !Motion.isLeaving(self) {
+            liftedForFile = true
+            layer?.zPosition = Motion.lifted
+        }
+        let frame = convert(stood, from: nil)
+        if pane.frame.origin != frame.origin { pane.setFrameOrigin(frame.origin) }
+    }
+
+    /// Leaving as it is put away (``Motion/show(_:_:leaving:)``), it takes no pointer: what it is lifted over has it already.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        Motion.isLeaving(self) ? nil : super.hitTest(point)
     }
 
     /// Hidden, its file's divider goes with it.
@@ -668,7 +693,7 @@ extension ThreadPane {
         files.told(told)
         let hidden = files.isHidden, hides = !shows(.files) || isSaid(.files)
         if hides, !hidden, files.holdsKeys { giveKeysBack(leaving: .files) }
-        files.isHidden = hides
+        Motion.show(files, !hides, leaving: leaving(.files))
         if hidden, !hides { files.arrived() }
     }
 

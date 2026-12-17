@@ -102,7 +102,7 @@ final class Floating {
         closing = true
         popover.leaving()
         onGoing()
-        let duration = Motion.shared.reduced ? 0 : Look.Timing.menuOut
+        let duration = Look.Timing.menuOut
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
             context.timingFunction = CAMediaTimingFunction(name: .linear)

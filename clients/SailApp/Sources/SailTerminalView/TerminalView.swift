@@ -28,7 +28,12 @@ public final class TerminalView: NSView {
     public private(set) var link: (any TerminalLink)?
     public private(set) var fontPoints = FontLadder.standard
     /// The grid the view last gave the session.
-    public private(set) var grid: GridSize?
+    public private(set) var grid: GridSize? {
+        didSet { if grid != oldValue { gridChanges += 1 } }
+    }
+    /// How many times its grid changed, its first included: a motion beside it changes it once, at its start. For the drive and the
+    /// tests.
+    public private(set) var gridChanges = 0
 
     let renderer: TerminalRenderer
     let pacer = FramePacer()

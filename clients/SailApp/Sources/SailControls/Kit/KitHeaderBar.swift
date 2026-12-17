@@ -1,3 +1,4 @@
+import QuartzCore
 import SailLook
 import SwiftUI
 
@@ -15,9 +16,19 @@ extension Kit {
             self.trail = trail()
         }
 
+        @Environment(\.leadGlide) private var glide
+
         public var body: some View {
             HStack(spacing: HeaderMeasure.gap) {
                 lead.frame(maxWidth: .infinity, alignment: .leading).layoutPriority(0)
+                    .keyframeAnimator(initialValue: 0.0, trigger: glide?.turn ?? 0) { content, x in
+                        content.offset(x: x)
+                    } keyframes: { _ in
+                        KeyframeTrack {
+                            MoveKeyframe(glide?.from ?? 0)
+                            LinearKeyframe(0.0, duration: glide?.duration ?? 0, timingCurve: KitMotion.mechanicalCurve)
+                        }
+                    }
                 HStack(spacing: HeaderMeasure.controlGap) { trail }.fixedSize().layoutPriority(1)
             }
             .padding(.leading, HeaderMeasure.leading)
@@ -107,5 +118,54 @@ extension Kit {
             }
             .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)
         }
+    }
+}
+
+/// A header's leading group gliding beside the side panel as it moves (DESIGN-SYSTEM.md section 3.6, "Panels: lay out once, then
+/// move"): laid out at its new place, drawn back where it stood and moved to its place on the panel's curve with the main surface's
+/// body, its trailing controls standing still. What holds the header plays it (``Kit/HeaderBar`` reads it from the environment); a
+/// header with none stands.
+@MainActor
+@Observable
+public final class LeadGlide {
+    /// How many glides were played: each a new one, from ``from``.
+    public private(set) var turn = 0
+    /// How far from its place the lead starts, and over how long it comes to it.
+    public private(set) var from = 0.0
+    public private(set) var duration = 0.0
+    @ObservationIgnored private var began = 0.0
+
+    public init() {}
+
+    /// The lead drawn `distance` back from its place, more where an earlier glide had not yet brought it there, and moved to it
+    /// over `leg`'s time; at once with none.
+    package func play(_ leg: Leg?, now: Double = CACurrentMediaTime()) {
+        let stood = at(now)
+        guard let leg, let travel = leg.travel else {
+            if stood != 0 { (from, duration, turn) = (0, 0, turn + 1) }
+            return
+        }
+        began = now
+        (from, duration) = (travel.from + stood, leg.duration * Motion.shared.pace)
+        Motion.busy(for: duration)
+        turn += 1
+    }
+
+    /// Where the lead stands from its place at `now`, on the mechanical curve.
+    package func at(_ now: Double) -> Double {
+        guard duration > 0, now < began + duration else { return 0 }
+        return from * (1 - Motion.progress(max(0, now - began) / duration))
+    }
+}
+
+private struct LeadGlideKey: EnvironmentKey {
+    static let defaultValue: LeadGlide? = nil
+}
+
+public extension EnvironmentValues {
+    /// The glide a header's leading group plays as the side panel moves beside it; none where nothing holding it plays one.
+    var leadGlide: LeadGlide? {
+        get { self[LeadGlideKey.self] }
+        set { self[LeadGlideKey.self] = newValue }
     }
 }

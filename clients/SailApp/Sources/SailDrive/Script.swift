@@ -453,6 +453,18 @@ struct Step: Decodable {
     /// Someone else takes this session's keyboard at the drive's runner door and lets it go, then a key takes it back: the door
     /// hears the pty's own size from the app exactly once, within `seconds` (10 by default), its pty left at it (WIRE.md 4n, I27).
     var doorTakenBack: String?
+    /// What the terminal the steps act on has heard is marked: its grid's changes, its `WINCHED` lines, the door's sizes for a
+    /// Cloud session (``motionResized``).
+    var motionMark: Bool?
+    /// Once every motion has come to rest, the terminal's grid changed this many times since the mark, and its program heard as many
+    /// sizes (its `WINCHED` lines where one prints them, the door's for a Cloud session), within `seconds` (10 by default): a pane
+    /// moving beside it resizes it once, at the start of its motion, never frame by frame.
+    var motionResized: Int?
+    /// Reduce Motion on, or as the system's setting has it, for the steps after, as the app follows the setting.
+    var motionReduced: Bool?
+    /// `[name, action]`: `action` ("sidebar", "files") with its motion slowed, the window taken at four moments across it as
+    /// `window/<name>-1.png` … `-4.png` where every frame is asked for; else the action alone.
+    var motionFrames: [String]?
     /// The app's window as the screen shows it (`screencapture -l`, so what AppKit draws in the
     /// title bar and the Metal layers are in it), in the light look and the dark, saved as
     /// `window/<this>-light.png` and `-dark.png` beside the runs' folders.

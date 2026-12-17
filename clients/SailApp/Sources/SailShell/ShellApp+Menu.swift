@@ -400,13 +400,15 @@ extension ShellApp {
 
     /// ⌘\, View ▸ Show Sidebar, and the band's sidebar toggle: the side panel hidden or shown again. The jump field, whose line
     /// moves with the content beside the side panel, is left first.
-    @objc func toggleSidebar(_: Any?) {
+    @objc package func toggleSidebar(_: Any?) {
         model.sheetUp = window.attachedSheet != nil
         guard sidebarCommand.enabled else { return }
         jumpField.leave()
         let panelHeld = (KeyHolder.of(window.firstResponder) as? NSView).map { held in
             window.contentView.map(held.isDescendant(of:)) == true && !held.isDescendant(of: panes)
         } == true
+        panes.glideNext(opening: model.sidePanelHidden)
+        Motion.busy(for: (model.sidePanelHidden ? Look.Pane.sidePanel.enter : Look.Pane.sidePanel.exit) * Motion.shared.pace)
         model.toggleSidePanel()
         if panelHeld, model.sidePanelHidden { channels.giveKeys() }
     }

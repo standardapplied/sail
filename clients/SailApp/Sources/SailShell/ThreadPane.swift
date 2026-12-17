@@ -143,6 +143,11 @@ package final class ThreadPane: NSView {
     var onChannel: @MainActor (String) -> Void = { _ in }
     /// Whether the person asked for less motion, which a drawer opening follows; a test gives one of its own.
     var motion = Motion.shared
+    /// The drawer the person is closing, while it is put away: its views leave by its leg (``leaving(_:)``).
+    private var closing: ThreadPart?
+    /// Where the conversation's column stood across the pane before a drawer opened or closed beside it, and which: it glides from
+    /// there once laid out at its new place (``glideColumn()``).
+    private var columnStood: (x: Double, opening: Bool)?
 
     package private(set) var showing = Showing.none {
         didSet {
@@ -655,6 +660,7 @@ package final class ThreadPane: NSView {
         guard part != .conversation, !shows(part), header.map({ $0.facts.drawers.contains(part) && (partsOff == nil || revealing) }) == true else { return }
         (keysOwed, keysKept) = (false, false)
         if expanded { endExpansion() }
+        standColumn(opening: true)
         setDrawers(drawers.filter { $0 != part } + [part])
         placeDrawers()
         if showComputer(pressed: pressed && part == .terminal), case let .thread(id) = showing {
@@ -677,12 +683,13 @@ package final class ThreadPane: NSView {
         markRead()
     }
 
-    /// `part`'s drawer sliding into its place, its header and what it holds, ``ThreadDrawers/slide`` from the trailing side (the left
-    /// right to left), as the design moves a drawer that opens; at once where the person asked for less motion.
+    /// `part`'s drawer sliding into its place, its header, its divider and what it holds, ``ThreadDrawers/slide`` from the trailing
+    /// side (the left right to left) and fading in, as the design moves a drawer that opens (``Look/Pane/drawer``); where the person
+    /// asked for less motion, the fade alone.
     private func slideIn(_ part: ThreadPart) {
         guard shows(part) else { return }
         let content: NSView? = part == .terminal ? computer?.terminal : files
-        let views = [drawerHeaders[part], content, drawerSaid[part]?.view].compactMap(\.self).filter { !$0.isHidden }
+        let views = [drawerHeaders[part], dividers[part], content, drawerSaid[part]?.view].compactMap(\.self).filter { !$0.isHidden }
         for view in views {
             view.wantsLayer = true
         }
@@ -696,8 +703,11 @@ package final class ThreadPane: NSView {
         guard drawers.contains(part) else { return }
         let held = keysIn([part])
         (keysOwed, keysKept) = (false, false)
+        standColumn(opening: false)
         setDrawers(drawers.filter { $0 != part })
+        closing = part
         refreshDrawers()
+        closing = nil
         if held { giveKeysBack(leaving: part) }
         rescueKeys()
         markRead()
@@ -757,10 +767,10 @@ package final class ThreadPane: NSView {
         let laid = self.laid
         for part in ThreadDrawers.order {
             let shows = laid.shows(part)
-            drawerHeaders[part]?.isHidden = !shows
+            if let header = drawerHeaders[part] { Motion.show(header, shows, leaving: leaving(part)) }
             drawerHeaders[part]?.inPlace = laid.inPlace == part
             drawerHeaders[part]?.expanded = expanded && part == .terminal
-            dividers[part]?.isHidden = !shows || laid.inPlace != nil || expanded
+            if let divider = dividers[part] { Motion.show(divider, shows && laid.inPlace == nil && !expanded, leaving: leaving(part)) }
         }
         actions.shown = Set(laid.drawers.map(\.part))
         shows(saying)
@@ -1048,7 +1058,7 @@ package final class ThreadPane: NSView {
         terminal.told(told)
         let hidden = terminal.isHidden, hides = !shows || isSaid(.terminal)
         if hides, !hidden, let window, (KeyHolder.of(window.firstResponder) as? NSView)?.isDescendant(of: terminal) == true { giveKeysBack(leaving: .terminal) }
-        terminal.isHidden = hides
+        Motion.show(terminal, !hides, leaving: leaving(.terminal))
         if hidden, !terminal.isHidden { terminal.arrived() }
         return restarts
     }
@@ -1599,8 +1609,38 @@ package final class ThreadPane: NSView {
         if let terminal = computer?.terminal, let inside = self.body(of: .terminal), terminal.frame != inside { terminal.frame = inside }
         if let files, let inside = keptShows ? bounds : self.body(of: .files), files.frame != inside { files.frame = inside }
         if beside == nil { files?.place(fileDivider: nil, in: self, top: 0, height: height) }
-        guard let state else { return }
-        ChannelsView.centre(state, in: NSRect(x: start, y: top, width: width, height: max(0, height - top - composerHeight)))
+        if let state { ChannelsView.centre(state, in: NSRect(x: start, y: top, width: width, height: max(0, height - top - composerHeight))) }
+        glideColumn()
+    }
+
+    /// How `part`'s views leave as they are hidden: by the drawer's way out (``Look/Pane/drawer``) while the person closes it in a
+    /// window they see, lifted over the conversation, which has its room from the first frame; else at once.
+    func leaving(_ part: ThreadPart) -> Leg? {
+        guard closing == part, motion.sees(window) else { return nil }
+        return Leg.of(.drawer, .pane, entering: false, toward: userInterfaceLayoutDirection == .rightToLeft ? -1 : 1, width: 0, reduced: motion.reduced)
+    }
+
+    /// Where the conversation's column stands now, kept for its glide as a drawer opens or closes beside it, where it shows in a
+    /// window a person sees.
+    private func standColumn(opening: Bool) {
+        columnStood = conversationShows && !conversation.isHidden && motion.sees(window) ? (Double(conversation.frame.midX), opening) : nil
+        // Laid out in this turn, or never: a layout later for another reason glides nothing.
+        DispatchQueue.main.async { [weak self] in self?.columnStood = nil }
+    }
+
+    /// The conversation's column, laid out once at its new width, glides from where it stood with the drawer's timing (DESIGN-SYSTEM.md
+    /// section 3.6): it and what stands on its column (the composer, the title, the banners, what it says in its place) drawn back
+    /// where they were and moved to their place by a transform; at once where the person asked for less motion.
+    private func glideColumn() {
+        guard let stood = columnStood else { return }
+        columnStood = nil
+        let distance = stood.x - Double(conversation.frame.midX)
+        guard distance != 0, conversationShows else { return }
+        let leg = Leg.of(.drawer, .beside, entering: stood.opening, width: distance, reduced: motion.reduced)
+        for view in [conversation, loader, composer, title, taskNote, banner, state].compactMap(\.self) where !view.isHidden && !Motion.isLeaving(view) {
+            view.wantsLayer = true
+            if let layer = view.layer { Motion.play(leg, on: layer, carry: true, motion: motion) }
+        }
     }
 
     /// Where `part`'s drawer stands in the pane while it shows, its header at its top: beside the conversation from top to foot; in

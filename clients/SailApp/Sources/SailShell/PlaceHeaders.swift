@@ -80,7 +80,7 @@ package final class ThreadActions {
 /// restricted thread's lock after them; at its trailing end the thread's controls (``ThreadActions``). Hosted in the thread's pane,
 /// which lays it at its top.
 @MainActor
-package final class ThreadHeader: NSView {
+package final class ThreadHeader: NSView, GlidesItsLead {
     @Observable
     @MainActor
     fileprivate final class Model {
@@ -89,6 +89,8 @@ package final class ThreadHeader: NSView {
         var channel: String?
         var look: Look
         var rightToLeft = false
+        /// Its leading group's glide as the side panel moves beside it.
+        @ObservationIgnored let lead = LeadGlide()
 
         init(status: Status?, look: Look) {
             self.status = status
@@ -213,6 +215,7 @@ private struct ThreadHeaderView: View {
         .environment(\.look, model.look)
         .environment(\.mono, mono)
         .environment(\.layoutDirection, model.rightToLeft ? .rightToLeft : .leftToRight)
+        .environment(\.leadGlide, model.lead)
     }
 }
 
@@ -242,7 +245,7 @@ private struct ThreadControls: View {
 /// views as the kit's underline tabs on the header's hairline, then its members, a quiet button with their count whose menu lists
 /// them and offers Add people. Hosted in the channel's place, which lays it at its top.
 @MainActor
-package final class ChannelHeader: NSView {
+package final class ChannelHeader: NSView, GlidesItsLead {
     @Observable
     @MainActor
     package final class Model {
@@ -253,6 +256,8 @@ package final class ChannelHeader: NSView {
         package var membersOpen = false
         var look: Look
         var rightToLeft = false
+        /// Its leading group's glide as the side panel moves beside it.
+        @ObservationIgnored let lead = LeadGlide()
 
         init(members: ChannelMembers, connection: ChannelConnection, chosen: ChannelPart, look: Look) {
             self.members = members
@@ -360,6 +365,7 @@ private struct ChannelHeaderView: View {
         .environment(\.look, model.look)
         .environment(\.mono, mono)
         .environment(\.layoutDirection, model.rightToLeft ? .rightToLeft : .leftToRight)
+        .environment(\.leadGlide, model.lead)
     }
 
     private var chosen: Binding<String> {
@@ -393,7 +399,7 @@ package enum PlaceWords {
 /// title); at its end Files beside the terminal shown, this Mac's or a Cloud session's (on while they show, ⌥⌘F), and for a
 /// Cloud session Open thread. Hosted at the place's top.
 @MainActor
-package final class TerminalsHeader: NSView {
+package final class TerminalsHeader: NSView, GlidesItsLead {
     /// What it says of the terminal shown.
     package struct Words: Equatable {
         package let glyph: Kit.RowGlyph
@@ -417,6 +423,8 @@ package final class TerminalsHeader: NSView {
         var opensThread = false
         var look: Look
         var rightToLeft = false
+        /// Its leading group's glide as the side panel moves beside it.
+        @ObservationIgnored let lead = LeadGlide()
 
         init(look: Look) {
             self.look = look
@@ -513,5 +521,31 @@ private struct TerminalsHeaderView: View {
         .environment(\.look, model.look)
         .environment(\.mono, mono)
         .environment(\.layoutDirection, model.rightToLeft ? .rightToLeft : .leftToRight)
+        .environment(\.leadGlide, model.lead)
+    }
+}
+
+/// A place's header in the main surface: its leading group glides as the side panel moves beside it, while its trailing controls
+/// stand (``HostedPanes``).
+@MainActor
+protocol GlidesItsLead: NSView {
+    var leadGlide: LeadGlide { get }
+}
+
+extension ThreadHeader {
+    var leadGlide: LeadGlide {
+        model.lead
+    }
+}
+
+extension ChannelHeader {
+    var leadGlide: LeadGlide {
+        model.lead
+    }
+}
+
+extension TerminalsHeader {
+    var leadGlide: LeadGlide {
+        model.lead
     }
 }

@@ -235,8 +235,8 @@ public final class ToastStack: NSView {
         rise.toValue = 0
         let arrive = CAAnimationGroup()
         arrive.animations = [fade, rise]
-        arrive.duration = Look.Timing.fade
-        arrive.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        arrive.duration = Look.Timing.toastIn
+        arrive.timingFunction = Motion.mechanical
         layer.add(arrive, forKey: Self.arriveKey)
     }
 
@@ -248,7 +248,7 @@ public final class ToastStack: NSView {
         slide.fromValue = by + under
         slide.toValue = 0
         slide.duration = Look.Timing.slide
-        slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        slide.timingFunction = Motion.mechanical
         layer.add(slide, forKey: Self.slideKey)
     }
 
@@ -260,8 +260,8 @@ public final class ToastStack: NSView {
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = layer.presentation()?.opacity ?? 1
         fade.toValue = 0
-        fade.duration = Look.Timing.fade
-        fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        fade.duration = Look.Timing.toastOut
+        fade.timingFunction = CAMediaTimingFunction(name: .linear)
         toast.alphaValue = 0
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self, weak toast] in
