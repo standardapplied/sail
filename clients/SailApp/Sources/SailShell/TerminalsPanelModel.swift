@@ -237,7 +237,8 @@ package final class TerminalsPanelModel {
                 let given = sent.keys.contains(id) ? sent[id] ?? nil : answered[id].map(\.title) ?? session.title
                 return CloudRow(
                     thread: computer.threadID, channel: computer.channelID, session: session.name, given: given,
-                    title: given ?? ThreadWords.runs(session), elsewhere: session.attached > 0, runs: ThreadWords.runs(session)
+                    title: given ?? ThreadWords.runs(session), elsewhere: session.attached - (heldHere(computer.threadID, session.name) ? 1 : 0) > 0,
+                    runs: ThreadWords.runs(session)
                 )
             }, status: Self.status(computer.threadState))
         })
@@ -288,6 +289,10 @@ package final class TerminalsPanelModel {
     package func isChosen(_ id: String) -> Bool {
         id == chosen
     }
+
+    /// Whether this app shows Cloud session `session` of thread `thread` now, which the host counts attached: it is open elsewhere
+    /// only where more than that holds it.
+    @ObservationIgnored var heldHere: @MainActor (_ thread: String, _ session: String) -> Bool = { _, _ in false }
 
     /// The Cloud row `id`, as listed now.
     package func cloudRow(_ id: String) -> CloudRow? {

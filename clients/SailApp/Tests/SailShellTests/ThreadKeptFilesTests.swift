@@ -240,7 +240,7 @@ import Testing
         bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         try Files.answer("Discard", in: bench)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
-        #expect(files.stage == nil && !undo.canUndo && !undo.canRedo, "Edit ▸ Undo still says \(undo.undoMenuItemTitle)")
+        #expect(files.stage?.pane == nil && !undo.canUndo && !undo.canRedo, "Edit ▸ Undo still says \(undo.undoMenuItemTitle)")
     }
 
     /// Choosing the channel shown again from the inbox keeps the thread and asks nothing.

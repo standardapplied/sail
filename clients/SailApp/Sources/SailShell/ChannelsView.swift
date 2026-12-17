@@ -84,6 +84,10 @@ public final class ChannelsView: NSView {
             pane.clear()
             terminals.endCloud()
             pane.store = store
+            for machine in [terminals.machine, pane.machine] {
+                machine?.panes.endAll()
+                machine?.keptFiles.endAll()
+            }
             board.store = store
             tasks.store = store
             configurePages.forget()
@@ -111,6 +115,8 @@ public final class ChannelsView: NSView {
     /// What it shows may have changed (``place``), or the count its Inbox says: told after every change of the store and every
     /// choice, once it has settled.
     var onPlace: @MainActor () -> Void = {}
+    /// The Cloud sessions Terminals lists changed: the Window menu lists them again.
+    var onCloudListed: @MainActor () -> Void = {}
     /// Sign In Again pressed where the server ended the store's sign-in.
     var onSignInAgain: @MainActor () -> Void = {}
     /// The time the rows' times are said as of.
@@ -296,6 +302,9 @@ public final class ChannelsView: NSView {
         terminalsPanel.onRename = { [weak self] session, name in self?.terminals.rename(session, to: name) }
         terminalsPanel.onOpen = { [weak self] row, byKeys in self?.openTerminal(row.place, byKeys: byKeys) }
         terminalsPanel.onCloudChanged = { [weak self] in self?.cloudChanged() }
+        terminalsPanel.heldHere = { [weak self] thread, session in
+            self?.pane.machine?.panes.holds(CloudPanes.Key(thread: thread, session: session)) ?? false
+        }
         terminals.cloudWords = { [weak self] session in self?.terminalsPanel.words(of: session.id) }
         terminals.current = { [weak self] thread in self?.store?.holdsCurrent(thread: thread) == true }
         terminals.onOpenChannel = { [weak self] session in self?.go(to: session.channel, part: .threads, thread: nil) }
@@ -1108,7 +1117,6 @@ public final class ChannelsView: NSView {
     package func openTerminal(_ row: CloudSession, byKeys: Bool = false) {
         let open: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self else { return }
-            pane.endTerminal(of: row.thread)
             terminals.showCloud(row, computer: cloudComputer(row.thread), givingKeys: false)
             showTerminals(givingKeys: !byKeys)
         }
@@ -1134,6 +1142,7 @@ public final class ChannelsView: NSView {
         for thread in terminals.cloudThreads where thread != terminals.cloud?.thread {
             if let computer = cloudComputer(thread) { terminals.tell(computer, of: thread) }
         }
+        onCloudListed()
         guard let cloud = terminals.cloud else { return }
         terminals.tellCloud(cloudComputer(cloud.thread))
         terminals.relabel()

@@ -349,6 +349,7 @@ package final class ThreadPane: NSView {
         forgetActions()
         endComputer()
         letGoFiles(gone: gone && was != .none)
+        if gone, case let .thread(id) = was { endKept(of: id) }
         header?.removeFromSuperview()
         header = nil
         screen = nil
@@ -984,6 +985,7 @@ package final class ThreadPane: NSView {
     private func showComputer(pressed: Bool = false, making: Bool = true) -> Bool {
         guard let screen, let store, let machine, let held = screen.computer, store.asks, Self.keepsTerminal(held.state) else {
             endComputer()
+            if let screen, screen.computer?.state == ThreadComputerFacts.State.none { endKept(of: screen.id) }
             return false
         }
         if self.computer.map({ $0.thread != screen.id }) == true { endComputer() }
@@ -996,7 +998,7 @@ package final class ThreadPane: NSView {
         if making, shows, self.computer?.terminal == nil, held.state == .running || held.state == .stopped && pressed {
             let id = screen.id
             let made = ThreadTerminal(
-                thread: id, machine: machine, memory: sessionMemory, current: { [weak self] in self?.store?.holdsCurrent(thread: id) == true }, look: look, mono: mono,
+                thread: id, machine: machine, memory: sessionMemory, holder: self, current: { [weak self] in self?.store?.holdsCurrent(thread: id) == true }, look: look, mono: mono,
                 titleFont: titleFont
             )
             made.now = { [weak self] in self?.now() ?? Date() }
@@ -1042,7 +1044,7 @@ package final class ThreadPane: NSView {
     /// kept from; a thread or computer gone, or changed meanwhile, is never followed again. A close, a sign-out and a quit ask
     /// first, Discard or Cancel, naming that it cannot be saved.
     func letGoFiles(gone: Bool = false) {
-        guard let files, files.unsavedFile != nil, let owner = files.tickets?.handle else { return endFiles() }
+        guard let files, files.unsavedFile != nil, let owner = files.tickets?.handle else { return endFiles(parking: !gone && store?.asks == true) }
         let why: KeptFiles.Why = gone ? .gone : store == nil || store?.connection == .signedOut || store?.asks != true ? .signedOut : .notConnected
         if var held = kept {
             if why == .gone { held.why = .gone }
@@ -1151,16 +1153,16 @@ package final class ThreadPane: NSView {
         addSubview(view, positioned: .below, relativeTo: drawerHeaders[.files])
     }
 
-    /// Thread `thread`'s Terminal let go where this pane made one: its session is shown in Terminals now, and one session has one
-    /// terminal of this app's attached, never two that fight over its size. Opened again, the drawer makes it afresh.
-    package func endTerminal(of thread: String) {
-        guard computer?.thread == thread, computer?.terminal != nil else { return }
-        endComputer()
-    }
-
-    /// Quitting: the thread's Terminal detaches every pane it keeps, each session living on at the host.
+    /// Quitting: the thread's Terminal gives back every pane it borrowed, which the app then detaches, each session living on at
+    /// the host.
     func detachTerminal() {
         computer?.terminal?.end()
+    }
+
+    /// Thread `thread` or its computer gone: every pane of its sessions and its Files the app keeps ended, wherever they are lent.
+    private func endKept(of thread: String) {
+        machine?.panes.end(thread: thread)
+        machine?.keptFiles.end(thread: thread)
     }
 
     /// The thread's Terminal ended and let go: nothing it made is asked again.
@@ -1171,6 +1173,14 @@ package final class ThreadPane: NSView {
         made.terminal?.end()
         made.terminal?.removeFromSuperview()
         drawerHeaders[.terminal]?.session = nil
+    }
+
+    /// Shown again (Terminals left for this thread): its Files borrowed back where Terminals took them meanwhile, and its terminal's
+    /// session once the layout pass has shown its drawer.
+    override package func viewDidUnhide() {
+        super.viewDidUnhide()
+        if files == nil, screen != nil { showFiles() }
+        Task { @MainActor [weak self] in self?.computer?.terminal?.resume() }
     }
 
     override package func viewDidMoveToWindow() {
@@ -1249,7 +1259,7 @@ package final class ThreadPane: NSView {
         if let sent { store?.attend(sent) }
         closeSide()
         endComputer()
-        endFiles()
+        endFiles(parking: store?.asks == true)
         screen = nil
         warn(nil)
         note(nil)

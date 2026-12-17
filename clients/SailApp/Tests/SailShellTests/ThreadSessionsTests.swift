@@ -116,8 +116,11 @@ import Testing
         #expect(terminal.pane == nil && terminal.saidTitle == ThreadWords.sessionEnded && terminal.said?.body == ThreadWords.sessionEndedBody)
         let again = try #require(terminal.said?.action)
         #expect(again.title == Said.tryAgain)
+        let tickets = Computer.requests(bench).filter { $0 == Computer.ticket }.count
         again.press()
-        #expect(Self.body(try await Computer.opening(bench, listing: [Self.claude])) == #"{"session":"app-90ee3572"}"#)
+        Computer.list(try await bench.asked(Computer.sessions), [Self.claude])
+        #expect(await Support.until { terminal.pane?.name == "app-90ee3572" && terminal.pane?.isHidden == false }, "the kept session was not shown again")
+        #expect(Computer.requests(bench).filter { $0 == Computer.ticket }.count == tickets && door.attaches(to: "app-90ee3572") == 1, "the kept pane was attached again")
     }
 
     /// The session the person last had open in this thread on this Mac is attached again by the thread's terminal opened again,
@@ -132,13 +135,15 @@ import Testing
         Computer.answer(try await bench.asked(Computer.ticket), at: door, attach: "app-shell")
         #expect(await Support.until { terminal.pane?.name == "app-shell" && terminal.pane?.attachedOnce == true })
         let made = ThreadTerminal(
-            thread: ThreadPaneTests.asking, machine: try #require(bench.view.pane.machine), memory: bench.view.pane.sessionMemory, current: { true }, look: .light,
+            thread: ThreadPaneTests.asking, machine: try #require(bench.view.pane.machine), memory: bench.view.pane.sessionMemory, holder: bench.view.pane, current: { true }, look: .light,
             mono: bench.view.pane.mono, titleFont: bench.view.pane.titleFont
         )
+        let shell = try #require(terminal.pane)
         made.told(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running)))
         made.start()
-        let asked = try await Computer.opening(bench, listing: [Self.claude, Self.shell])
-        #expect(Self.body(asked) == #"{"session":"app-shell"}"#)
+        #expect(made.pane === shell && terminal.pane == nil, "the remembered session's kept pane was not borrowed at once")
+        Computer.list(try await bench.asked(Computer.sessions), [Self.claude, Self.shell])
+        #expect(Computer.requests(bench).filter { $0 == Computer.ticket }.count == 2 && door.attaches(to: "app-shell") == 1)
         made.end()
     }
 
@@ -329,8 +334,11 @@ import Testing
         terminal.chose(1)
         try await bench.asked(Computer.ticket).answer(HTTPResponse(status: 502, headers: [:], body: Data()))
         await terminal.asking?.value
+        let tickets = Computer.requests(bench).filter { $0 == Computer.ticket }.count
         try #require(terminal.said?.action).press()
-        #expect(Self.body(try await Computer.opening(bench, listing: [Self.claude])) == #"{"session":"app-90ee3572"}"#)
+        Computer.list(try await bench.asked(Computer.sessions), [Self.claude])
+        #expect(await Support.until { terminal.pane?.name == "app-90ee3572" && terminal.pane?.isHidden == false }, "the kept session was not shown again")
+        #expect(Computer.requests(bench).filter { $0 == Computer.ticket }.count == tickets && door.attaches(to: "app-90ee3572") == 1, "the kept pane was attached again")
     }
 
     /// New terminal opened lists the sessions once it attaches, so the menu holds it without being opened first.

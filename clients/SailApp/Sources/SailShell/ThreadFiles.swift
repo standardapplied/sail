@@ -32,6 +32,9 @@ protocol ThreadFilesHolder: AnyObject {
     func filesClosedFile(_ files: FilesBeside)
     /// Escape in the tree: the holder puts the Files away.
     func filesDismissed()
+    /// `files` were borrowed by another holder, or ended under this one: no longer this one's, which draws its place without them
+    /// and acts on them no more.
+    func filesTaken(_ files: ThreadFiles)
 }
 
 /// Files standing beside what holds them (a thread's pane, or Terminals beside the terminal shown): a ``FilesStage`` once made for
@@ -69,12 +72,10 @@ class FilesBeside: NSView {
     let mono: LabelFont
     let titleFont: TitleFont
     /// What its divider stands between, as VoiceOver says it.
-    private let dividing: String
 
-    init(holder: any ThreadFilesHolder, supply: @escaping @MainActor () -> FilesSupply, dividing: String, look: Look, mono: LabelFont, titleFont: TitleFont) {
+    init(holder: any ThreadFilesHolder, supply: @escaping @MainActor () -> FilesSupply, look: Look, mono: LabelFont, titleFont: TitleFont) {
         self.holder = holder
         self.supply = supply
-        self.dividing = dividing
         self.look = look
         self.mono = mono
         self.titleFont = titleFont
@@ -105,7 +106,7 @@ class FilesBeside: NSView {
     /// forward.
     func makeStage(_ place: FilesPlace, behind: String) {
         let supply = supply()
-        let made = FilesStage(host: self, look: look, mono: mono, titles: titleFont, defaults: supply.defaults, home: supply.home, dividing: dividing, behind: behind)
+        let made = FilesStage(host: self, look: look, mono: mono, titles: titleFont, defaults: supply.defaults, home: supply.home, behind: behind)
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         made.stand(in: self)
         stage = made
@@ -119,7 +120,37 @@ class FilesBeside: NSView {
         needsLayout = true
         layoutSubtreeIfNeeded()
         onArrived()
+        let waiting = staged
+        staged = []
+        waiting.forEach { $0(made) }
     }
+
+    /// What waits for the stage: a drop on the terminal beside it, a path ⌘-clicked there.
+    private var staged: [@MainActor (FilesStage) -> Void] = []
+
+    /// `act` on the stage: now where it is made, else as it is (the first ticket on its way); nothing once ended.
+    func onceStaged(_ act: @escaping @MainActor (FilesStage) -> Void) {
+        guard !ended else { return }
+        if let stage { return act(stage) }
+        staged.append(act)
+    }
+
+    /// A path ⌘-clicked on the terminal beside it, looked for from `cwd`, the folder its shell is in, then the root: the file
+    /// found opened at its line; what was said instead told on `pane`.
+    func open(_ found: TerminalPath, cwd: String?, from pane: TerminalPane) {
+        onceStaged { [weak pane] stage in
+            stage.panel?.lookUp(found.path, cwd: cwd) { [weak stage, weak pane] next in
+                switch next {
+                case let .found(path, entry): stage?.showFile(path, entry, line: found.line)
+                case let .said(words): _ = pane?.tell(words)
+                case .ask, .nothing: break
+                }
+            }
+        }
+    }
+
+    /// A drop of the terminal beside it landed: its paths typed at that terminal's prompt by its kind (``ThreadFiles``).
+    func landed(_: DropRequest, as _: [FileName]) {}
 
     /// The terminal beside it went to folder `path`: the tree follows it there (``FilesPanel/follow(_:)``), or, its stage not
     /// made yet (a thread's ticket on its way), as it is made.
@@ -304,6 +335,21 @@ final class ThreadFiles: FilesBeside {
     let thread: String
     /// The thread's computer as the store told it, which every ticket after the first waits on.
     let watch: ComputerWatch
+
+    /// A drop on a terminal of this thread landed in its session: the paths typed at the prompt of the app's one pane of that
+    /// session, wherever it shows.
+    override func landed(_ request: DropRequest, as names: [FileName]) {
+        guard let paths = request.typed(names), case let .session(name) = request.target else { return }
+        guard let pane = machine.panes.pane(CloudPanes.Key(thread: thread, session: name)), pane.holds(request) else { return }
+        pane.type(paths)
+    }
+
+    /// Files dropped or pasted on a terminal of this thread: uploaded into its session's drops folder through these Files' drops,
+    /// once their stage is made.
+    func upload(_ request: DropRequest) {
+        onceStaged { $0.dropsMade().add(request) }
+    }
+
     /// Its tickets, once the first was answered: what its panel, drops and downloads ask through.
     private(set) var tickets: ThreadTickets?
     /// The first ticket asked, while it is.
@@ -312,13 +358,13 @@ final class ThreadFiles: FilesBeside {
 
     /// `current` says whether the store's stream is live now with no gap and holds the thread (``ComputerWatch``).
     init(
-        thread: String, machine: ThreadMachine, holder: any ThreadFilesHolder, current: @escaping @MainActor () -> Bool, dividing: String, look: Look, mono: LabelFont,
+        thread: String, machine: ThreadMachine, holder: any ThreadFilesHolder, current: @escaping @MainActor () -> Bool, look: Look, mono: LabelFont,
         titleFont: TitleFont
     ) {
         self.thread = thread
         self.machine = machine
         watch = ComputerWatch(current: current)
-        super.init(holder: holder, supply: machine.files, dividing: dividing, look: look, mono: mono, titleFont: titleFont)
+        super.init(holder: holder, supply: machine.files, look: look, mono: mono, titleFont: titleFont)
     }
 
     /// Asks the thread, as the person signed in now, for its files' first ticket, then makes the stage where it says; once until it
@@ -463,16 +509,17 @@ extension ThreadPane {
             if !shows(.files) { return openDrawer(.files) }
         }
         let told = store.thread.flatMap { $0.id == screen.id ? $0.computer : nil }
-        if making, files == nil, shows(.files), store.asks, held.state == .running {
+        let wanted = making && files == nil && shows(.files) && store.asks && held.state == .running && !isHiddenOrHasHiddenAncestor
+        if wanted, let borrowed = machine.keptFiles.borrow(screen.id, by: self) {
+            take(borrowed)
+        } else if wanted {
             let id = screen.id
             let made = ThreadFiles(
-                thread: id, machine: machine, holder: self, current: { [weak self] in self?.store?.holdsCurrent(thread: id) == true }, dividing: "the conversation and the file",
+                thread: id, machine: machine, holder: self, current: { [weak self] in self?.store?.holdsCurrent(thread: id) == true },
                 look: look, mono: mono, titleFont: titleFont
             )
-            made.onArrived = { [weak made] in made?.arrived() }
-            made.onRefused = { [weak self] in self?.settleKeys() }
-            place(made, in: .files)
-            files = made
+            machine.keptFiles.keep(made)
+            take(made)
             made.told(told)
             made.start()
         }
@@ -484,12 +531,29 @@ extension ThreadPane {
         if hidden, !hides { files.arrived() }
     }
 
-    /// The thread's Files ended and let go: nothing they made is asked again.
-    func endFiles() {
+    /// `made`, made here or borrowed from the app's kept Files, placed in the Files' drawer and answering to this pane.
+    private func take(_ made: ThreadFiles) {
+        made.onArrived = { [weak made] in made?.arrived() }
+        made.onRefused = { [weak self] in self?.settleKeys() }
+        made.look = look
+        made.isHidden = true
+        place(made, in: .files)
+        files = made
+    }
+
+    /// The thread's Files let go: parked with the app (``CloudFiles``), connected and kept, where only their thread is left
+    /// (`parking`); else ended, nothing they made asked again.
+    func endFiles(parking: Bool = false) {
         guard let made = files else { return }
         files = nil
-        made.end()
-        made.removeFromSuperview()
+        guard parking, let machine else {
+            guard let machine else {
+                made.end()
+                return made.removeFromSuperview()
+            }
+            return machine.keptFiles.end(made)
+        }
+        machine.keptFiles.giveBack(made, by: self)
     }
 
     /// The open file's unsaved text in the thread's Files, if any: what quitting, signing out and leaving the thread ask about.
@@ -608,8 +672,9 @@ extension FilesBeside: FilesStageHost {
         showDrops()
     }
 
-    /// Drops land in their folder alone: none is typed at a terminal's prompt.
-    func drop(_: DropRequest, landedAs _: [FileName], in _: FilesStage) {}
+    func drop(_ request: DropRequest, landedAs names: [FileName], in _: FilesStage) {
+        landed(request, as: names)
+    }
 }
 
 /// The thread's pane holds its Files in their drawer: Start starts the thread's computer, Paste in Terminal pastes into the
@@ -617,6 +682,13 @@ extension FilesBeside: FilesStageHost {
 extension ThreadPane: ThreadFilesHolder {
     func startComputer() {
         startComputer(for: .files)
+    }
+
+    /// The thread's Files gone to Terminals, or ended: its drawer draws its place without them, and borrows them back as it next
+    /// shows them (``showFiles(making:)``).
+    func filesTaken(_ taken: ThreadFiles) {
+        guard files === taken else { return }
+        files = nil
     }
 
     /// The thread's terminal, while it has a connection to paste over: pasted into, then its drawer shown, the terminal with the keys.
@@ -649,8 +721,44 @@ extension ThreadPane: ThreadFilesHolder {
     }
 }
 
+/// The thread's pane holds its Terminal drawer's terminal: a drop on it, or a path ⌘-clicked there, goes to the thread's Files,
+/// their drawer opened for it where it is closed.
+extension ThreadPane: ThreadTerminalHolder {
+    func upload(_ request: DropRequest, to thread: String) {
+        filesBesideTerminal(of: thread)?.upload(request)
+    }
+
+    func open(_ path: TerminalPath, cwd: String?, in thread: String, from pane: TerminalPane) {
+        filesBesideTerminal(of: thread)?.open(path, cwd: cwd, from: pane)
+    }
+
+    /// The thread's Files, their drawer opened where it is closed, while thread `thread` is the one shown.
+    private func filesBesideTerminal(of thread: String) -> ThreadFiles? {
+        guard screen?.id == thread else { return nil }
+        if !shows(.files) { openDrawer(.files, pressed: false) }
+        return files
+    }
+}
+
+/// Terminals holds the Cloud session's terminal: a drop on it, or a path ⌘-clicked there, goes to its thread's Files beside it,
+/// shown for it where they are put away.
+extension TerminalsView: ThreadTerminalHolder {
+    func upload(_ request: DropRequest, to thread: String) {
+        filesBesideCloud(of: thread)?.upload(request)
+    }
+
+    func open(_ path: TerminalPath, cwd: String?, in thread: String, from pane: TerminalPane) {
+        filesBesideCloud(of: thread)?.open(path, cwd: cwd, from: pane)
+    }
+}
+
 /// What the drive reads and does of Files, beside a thread's conversation or a terminal.
 extension FilesBeside: FilesShowing {
+    /// Its toasts, as each says its drop or download.
+    package var toastsSaid: [String] {
+        toasts.toasts.map { [$0.says.words, $0.says.detail, $0.counted].compactMap(\.self).joined(separator: " · ") }
+    }
+
     package var filesOnScreen: FilesShown? {
         isHidden ? nil : stage?.panel?.shown
     }
@@ -693,7 +801,7 @@ extension ThreadPane {
 
     /// The thread's Files' toasts, as each says its job.
     package var filesToastsSaid: [String] {
-        files?.toasts.toasts.map { [$0.says.words, $0.says.detail, $0.counted].compactMap(\.self).joined(separator: " · ") } ?? []
+        files?.toastsSaid ?? []
     }
 
     /// Who holds the keys among the thread's parts: "tree", "file", "composer", "terminal" or "neither".
@@ -720,7 +828,7 @@ final class MacFiles: FilesBeside {
     init(root: FileName, host: HostAddress, holder: any ThreadFilesHolder, supply: @escaping @MainActor () -> FilesSupply, look: Look, mono: LabelFont, titleFont: TitleFont) {
         self.root = root
         self.host = host
-        super.init(holder: holder, supply: supply, dividing: "the terminal and the file", look: look, mono: mono, titleFont: titleFont)
+        super.init(holder: holder, supply: supply, look: look, mono: mono, titleFont: titleFont)
     }
 
     override func start() {

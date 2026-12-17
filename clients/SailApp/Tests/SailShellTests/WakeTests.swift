@@ -5,6 +5,7 @@ import SailChat
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
+import SailFiles
 import SailTerminal
 import Synchronization
 import Testing
@@ -86,7 +87,7 @@ final class WakingVault: TokenVault, Sendable {
         var machine = try #require(shell.channels.pane.machine)
         machine.reconnectWait = Support.unending
         return ThreadTerminal(
-            thread: thread, machine: machine, memory: SessionMemory(defaults: Support.defaults()), current: { false }, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts)
+            thread: thread, machine: machine, memory: SessionMemory(defaults: Support.defaults()), holder: TerminalHolderSpy.shared, current: { false }, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts)
         )
     }
 
@@ -173,5 +174,21 @@ final class WakingVault: TokenVault, Sendable {
         let signingIn = try #require(shell.flow.underWay, "the check answered and nothing signed in")
         await signingIn.value
         #expect(shell.flow.standing != nil, "the sign-in did not sign in")
+    }
+}
+
+/// What a thread's terminal stands in, for a test with no Files: it records what would go to them.
+@MainActor
+final class TerminalHolderSpy: ThreadTerminalHolder {
+    static let shared = TerminalHolderSpy()
+    private(set) var uploads: [DropRequest] = []
+    private(set) var opened: [(path: String, cwd: String?)] = []
+
+    func upload(_ request: DropRequest, to _: String) {
+        uploads.append(request)
+    }
+
+    func open(_ path: TerminalPath, cwd: String?, in _: String, from _: TerminalPane) {
+        opened.append((path.path, cwd))
     }
 }

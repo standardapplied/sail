@@ -202,14 +202,17 @@ import Testing
         #expect(Self.tickets(bench) == 3 && files.toasts.items.map(\.id) == jobs.map(\.id))
     }
 
-    /// Another thread chosen ends the Files with nothing unsaved: their connection closes and nothing they made asks again.
-    @Test func anotherThreadEndsTheFiles() async throws {
+    /// Another thread chosen parks the Files with the app (``CloudFiles``): out of every view, their tree and connection kept for
+    /// the thread's return; signing out ends them, their connection closed.
+    @Test func anotherThreadParksTheFilesAndASignOutEndsThem() async throws {
         let (bench, door, _, files) = try await Self.opened()
         #expect(bench.view.pane.unsavedFile == nil)
         bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
-        #expect(bench.view.pane.files == nil && files.superview == nil && files.stage == nil)
-        #expect(await Support.until(10) { door.filesConnections == 0 }, "the connection outlived the thread")
+        #expect(bench.view.pane.files == nil && files.superview == nil && files.stage != nil && !files.ended && door.filesConnections == 1)
+        bench.view.store = nil
+        #expect(files.ended && files.stage == nil)
+        #expect(await Support.until(10) { door.filesConnections == 0 }, "the connection outlived the sign-out")
     }
 
     /// An unsaved file holds the thread: choosing another asks first, and nothing changes until the question is answered.
@@ -283,7 +286,7 @@ import Testing
         bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         try Self.answer("Discard", in: bench)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
-        #expect(bench.view.pane.files == nil && files.stage == nil)
+        #expect(bench.view.pane.files == nil && files.superview == nil && files.stage?.pane == nil && bench.view.pane.unsavedFile == nil)
     }
 
     /// Whether the question over the window says `words` in one of its lines.

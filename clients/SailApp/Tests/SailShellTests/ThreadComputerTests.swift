@@ -212,8 +212,8 @@ import Testing
         bench.view.channelsPanel.choose(ThreadPaneTests.turn)
         _ = try await bench.asked("GET /v1/threads/\(ThreadPaneTests.turn)")
         #expect(bench.view.pane.computer == nil && terminal.superview == nil)
-        #expect(await Support.until { door.left(session) == 1 }, "the terminal stayed attached")
-        #expect(door.sessions == [session], "closing the thread ended its session")
+        #expect(await Support.until { door.shown(session).last == false }, "the pane given back was not parked")
+        #expect(door.left(session) == 0 && door.sessions == [session], "closing the thread detached or ended its session")
     }
 
     /// A ticket the thread refuses opens nothing and says why, with Try Again, which asks again: a press for the terminal, which
@@ -535,14 +535,17 @@ import Testing
         #expect(!Self.requests(bench).contains { $0.hasPrefix("POST /v1/terminal") || $0.hasPrefix("GET /v1/projects") })
     }
 
-    /// The pane leaving its window ends its terminal.
+    /// The pane leaving its window ends its terminal, whose pane is given back to the app, parked and still attached; the app's
+    /// end of its panes (a sign-out, a quit) detaches it.
     @Test func thePaneLeavingItsWindowEndsTheTerminal() async throws {
         let (bench, door, _) = try await Self.opened()
         let terminal = try await Self.attached(bench, door)
         let session = try #require(door.sessions.first)
         bench.window.contentView = nil
         #expect(bench.view.pane.computer == nil && terminal.superview == nil)
-        #expect(await Support.until { door.left(session) == 1 }, "the terminal stayed attached")
+        #expect(await Support.until { door.shown(session).last == false } && door.left(session) == 0, "the pane given back was not parked")
+        try #require(bench.view.pane.machine).panes.endAll()
+        #expect(await Support.until { door.left(session) == 1 }, "the app's end left the session attached")
     }
 
     /// Where the thread has room (``ThreadDrawers/wants(_:)``), Terminal opens beside the conversation, which keeps showing with its
@@ -811,8 +814,8 @@ import Testing
         _ = try await bench.asked(ThreadFilesTests.ticket)
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "running"])
         bench.view.channelsPanel.choose(ThreadPaneTests.asking)
-        let read = "GET /v1/threads/\(ThreadPaneTests.asking)", asked = try await bench.asked(together: [read, ThreadFilesTests.ticket])
-        try #require(asked[read]).answer(try Wire.answer("thread-ask-open", seq: 23))
+        let read = "GET /v1/threads/\(ThreadPaneTests.asking)"
+        try await bench.asked(read).answer(try Wire.answer("thread-ask-open", seq: 23))
         try await bench.asked("\(read)/messages?limit=50").answer(try Wire.answer("thread-messages-ask", seq: 23, ThreadPaneTests.askOpen))
         await bench.until { bench.store.thread?.id == ThreadPaneTests.asking && !bench.store.messages.isEmpty }
         bench.view.layoutSubtreeIfNeeded()
@@ -1191,21 +1194,23 @@ import Testing
 
     /// Which drawers are open is each thread's own for this launch: another thread opens with none of them; back, the thread opens
     /// with its own again as the person left them as soon as it knows the thread is theirs (from its row, before its read answers),
-    /// its Files asking their ticket anew, the keys left where they were.
+    /// its Files the same as it left them, kept by the app (``CloudFiles``) and asking nothing, the keys left where they were.
     @Test func eachThreadKeepsItsDrawersForTheLaunch() async throws {
         let (bench, _, _) = try await Self.opened(width: Self.wide)
         let pane = bench.view.pane
         try Self.press(bench, .files)
         _ = try await bench.asked(ThreadFilesTests.ticket)
+        let files = try #require(pane.files)
         try await Self.turn(bench, computer: ["kind": "workspace", "state": "running"])
         #expect(pane.drawers.isEmpty && pane.front == nil && pane.actions.shown.isEmpty)
         #expect(bench.window.makeFirstResponder(bench.elsewhere))
         bench.view.channelsPanel.choose(ThreadPaneTests.asking)
-        let read = "GET /v1/threads/\(ThreadPaneTests.asking)", asked = try await bench.asked(together: [read, ThreadFilesTests.ticket])
-        try #require(asked[read]).answer(try Wire.answer("thread-ask-open", seq: 23))
+        let read = "GET /v1/threads/\(ThreadPaneTests.asking)"
+        try await bench.asked(read).answer(try Wire.answer("thread-ask-open", seq: 23))
         try await bench.asked("\(read)/messages?limit=50").answer(try Wire.answer("thread-messages-ask", seq: 23, ThreadPaneTests.askOpen))
         await bench.until { bench.store.thread?.id == ThreadPaneTests.asking && !bench.store.messages.isEmpty }
         #expect(pane.drawers == [.files] && pane.front == .files && pane.actions.shown == [.files] && bench.window.firstResponder === bench.elsewhere)
+        #expect(pane.files === files && Self.requests(bench).filter { $0 == ThreadFilesTests.ticket }.count == 1, "the thread's Files were made again")
     }
 
     /// Both drawers open where there is room stand beside the conversation, Files nearer it and Terminal at the far edge whichever

@@ -139,8 +139,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The Window menu of the menu bar made last, and how many of its items come before the terminals.
     weak var windowMenu: NSMenu?
     var windowShipped = 0
-    /// The terminals the Window menu lists now, by their rows, and the one chosen: it lists them again only when they change.
-    var listedRows: ([LocalTerminals.Row], String?)?
+    /// The terminals the Window menu lists now, and the one shown: it lists them again only when they change.
+    var listedRows: [ListedTerminal]?
     /// Whether the window is one the person sees: its View items for a thread's parts are off while it is not. A test, which orders
     /// no window in, says.
     package var shown: @MainActor (NSWindow) -> Bool = { $0.isVisible }
@@ -228,7 +228,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
         channels.environment.machine = channels.pane.machine
         terminals.machine = channels.pane.machine
-        channels.pane.machine?.kept.hearPressure()
+        channels.pane.machine.map { $0.panes.hearPressure(alsoRelieving: $0.keptFiles) }
     }
 
     public func applicationDidFinishLaunching(_: Notification) {
@@ -430,6 +430,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public func applicationWillTerminate(_: Notification) {
         terminals.detachAll()
         channels.pane.detachTerminal()
+        channels.pane.machine?.panes.endAll()
+        channels.pane.machine?.keptFiles.endAll()
         channels.pane.endFiles()
         guard let updates else { return }
         _ = updates.apply()
@@ -552,6 +554,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         channels.onSignInAgain = { [weak self] in self?.signInAgain() }
         channels.onPlace = { [weak self] in self?.placeChanged() }
+        channels.onCloudListed = { [weak self] in self?.listTerminals() }
         terminals.keysElsewhere = { [weak self] in self?.jumpField.isOpen == true }
         line.onEditing = { [weak self] editing in self?.model.searching = editing }
         jumpField.targets = { [weak self] in self?.jumpTargets() ?? [] }

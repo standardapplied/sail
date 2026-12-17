@@ -8,11 +8,13 @@ import SailSession
 import SailSurface
 import SailTerminal
 import SailRenderer
+import SailFiles
 import SailTerminalView
 
 /// What a thread's Terminal and Files are made with: whoever is signed in now and the API as them, this Mac's host and the
 /// terminal's fonts, what Sign In does, what the app gives every files stage (the workbench's, as it holds them at each ask), and the
-/// Cloud panes kept attached while hidden, shared by every thread's terminal it makes.
+/// app's one pane per Cloud session (``CloudPanes``) and one Files per thread (``CloudFiles``), which every thread's terminal and
+/// Files it makes borrow from.
 struct ThreadMachine {
     let signedIn: @MainActor @Sendable () -> (handle: String, client: SailClient)?
     let host: LocalHost
@@ -20,9 +22,20 @@ struct ThreadMachine {
     var onSignIn: @MainActor () -> Void = {}
     var files: @MainActor () -> FilesSupply = { .standard }
     var reconnectWait: @Sendable (Duration) async throws -> Void = Door.wallClock
-    var kept = KeptCloudPanes()
+    var panes = CloudPanes()
+    var keptFiles = CloudFiles()
     /// How a hidden pane waits out what it does once hidden a while (``WhileHidden``): a test's clock.
     var hiddenWait: WhileHidden.Wait = { try await Task.sleep(for: $0) }
+}
+
+/// What a thread's terminal stands in (a thread's pane, Terminals): it has the thread's Files, where the terminal's drops and
+/// ⌘-clicked paths go.
+@MainActor
+protocol ThreadTerminalHolder: AnyObject {
+    /// Files dropped or pasted on a terminal of thread `thread`: uploaded into its session through the thread's Files, shown here.
+    func upload(_ request: DropRequest, to thread: String)
+    /// A path ⌘-clicked on `pane`, a terminal of thread `thread` whose shell is in `cwd`: opened in the thread's Files, shown here.
+    func open(_ path: TerminalPath, cwd: String?, in thread: String, from pane: TerminalPane)
 }
 
 /// The session a person last had open in a thread's Terminal on this Mac, by thread and person, which opening it attaches to again
@@ -63,15 +76,17 @@ struct SessionMemory {
 /// that ends offers what a runner tab's does: Close opens as the drawer does, Open again a new shell. Ended, its panes are detached
 /// and their sessions live on at the host.
 ///
-/// Each session it attached keeps its pane, hidden while another shows (``panes``): choosing it again shows it, its screen and
-/// scrollback as they were, asking nothing, while ``KeptCloudPanes`` keeps it, parked at the host while hidden (``TerminalPane``);
+/// It owns no pane: each session's pane is the app's one (``CloudPanes``), made by the first terminal that attaches it and borrowed
+/// by any other that shows it, moved there with its session, screen and scrollback, never attached twice. The panes it borrowed
+/// stay with it, hidden while another shows (``panes``): choosing one again shows it as it was, asking nothing, parked at the host
+/// while hidden (``TerminalPane``); one another terminal borrowed meanwhile comes back as this one shows it again, asking nothing;
 /// one let go meanwhile (the least recent, memory short) is attached again as a choice does, and the one shown, let go while out
-/// of sight, as it comes back into sight. Its reconnects wait for its computer to run (``ComputerWatch``), and its computer told
+/// of sight, as it comes back into sight. Ended, it gives its panes back, still attached. Its reconnects wait for its computer to run (``ComputerWatch``), and its computer told
 /// newly running has a waiting one try at once. A person's press for it (Try again, Open again, a session chosen) keeps the keys
 /// for it; coming into sight it takes only keys no view holds (``arrived()``), so a store change takes none from where the person
 /// left them.
 @MainActor
-final class ThreadTerminal: NSView {
+final class ThreadTerminal: NSView, PaneBorrower {
     /// What the person asked the terminal for: what opening it does, a session of theirs they chose, or a new shell.
     /// `listed`: that session alone, where the listing holds it, else nothing, said ended; never the thread's own choice, whose
     /// ticket starts a stopped computer, which only a person's press for the thread's terminal may.
@@ -90,11 +105,11 @@ final class ThreadTerminal: NSView {
     let thread: String
     /// The pane shown, nil while none is.
     private(set) var pane: TerminalPane?
-    /// Every pane attached, by its session: the one shown and the ones kept hidden.
+    /// Every pane it borrowed, by its session: the one shown and the ones it keeps hidden.
     private(set) var panes: [String: TerminalPane] = [:]
     /// The session the pane shown held when it was let go out of sight: attached again as the terminal comes back into sight.
     private var resumes: String?
-    /// Told when a pane was let go without being asked (``letGo(_:)``).
+    /// Told when a pane went from it without being asked: let go by the app, or borrowed by another terminal.
     var onLetGo: @MainActor () -> Void = {}
     /// What each pane's shell last said its folder is (OSC 7), or its host read it to be (SAILPT10 `Cwd`), by session: the later
     /// of the two. A host from before `Cwd` tells none, so a shell that says none is not followed.
@@ -123,6 +138,8 @@ final class ThreadTerminal: NSView {
 
     private let machine: ThreadMachine
     private let memory: SessionMemory
+    /// What it stands in, which has the thread's Files: where its panes' drops and ⌘-clicked paths go.
+    private weak var holder: (any ThreadTerminalHolder)?
     private let mono: LabelFont
     private let titleFont: TitleFont
     /// What it asks for a session under way, or the last; and how many it asked, the newest the only one whose answer it takes.
@@ -154,11 +171,13 @@ final class ThreadTerminal: NSView {
 
     /// `current` says whether the store's stream is live now with no gap (``ComputerWatch``).
     init(
-        thread: String, machine: ThreadMachine, memory: SessionMemory, current: @escaping @MainActor () -> Bool, look: Look, mono: LabelFont, titleFont: TitleFont
+        thread: String, machine: ThreadMachine, memory: SessionMemory, holder: any ThreadTerminalHolder, current: @escaping @MainActor () -> Bool, look: Look,
+        mono: LabelFont, titleFont: TitleFont
     ) {
         self.thread = thread
         self.machine = machine
         self.memory = memory
+        self.holder = holder
         watch = ComputerWatch(current: current)
         self.look = look
         self.mono = mono
@@ -173,12 +192,24 @@ final class ThreadTerminal: NSView {
         nil
     }
 
-    /// Opens it as the person signed in now, once until it ends: on a running computer, their remembered session there, else the
+    /// Opens it as the person signed in now, once until it ends: their remembered session where the app still holds its pane, else
+    /// the thread's session the app holds, shown at once and borrowed, nothing asked but the listing; else on a running computer, their remembered session there, else the
     /// newest, else the thread's choice; else the thread's choice, which starts a stopped computer. Opened, it takes only keys no view
     /// holds (``arrived()``).
     func start() {
         guard !ended, asking == nil, pane == nil else { return }
+        if let handle = machine.signedIn()?.handle, let name = memory.remembered(thread: thread, person: handle) ?? keptSession, let kept = held(name) {
+            person = handle
+            show(kept, takingKeys: false)
+            return relist()
+        }
         go(.opening)
+    }
+
+    /// The session of this thread whose pane the app keeps, the most recently shown: what this terminal opens on where the person
+    /// remembers none here, as it is already open (Terminals' Open thread gives its pane back for this one).
+    private var keptSession: String? {
+        machine.panes.sessions.first { $0.thread == thread }?.session
     }
 
     /// `want` asked as the person signed in now, in place of anything asked before it: the pane shown hidden, kept, and connecting
@@ -212,6 +243,8 @@ final class ThreadTerminal: NSView {
         }
         switch outcome {
         case let .success(.ticket(ticket, row)): open(ticket, row: row, new: want == .new, as: reached.handle)
+        case let .success(.kept(name)):
+            if let kept = held(name) { show(kept, takingKeys: false) } else { go(.listed(name)) }
         case .success(.heldElsewhere): sayHeldElsewhere()
         case .failure(Self.endedMeanwhile):
             if case .listed = want { sayChosenEnded() } else { say(ThreadWords.sessionEnded, body: ThreadWords.sessionEndedBody, again: true) }
@@ -229,6 +262,8 @@ final class ThreadTerminal: NSView {
     private enum Opening {
         case ticket(ThreadTerminalTicket, ThreadSession?)
         case heldElsewhere
+        /// The session's pane is this app's already, kept: borrowed, nothing asked.
+        case kept(String)
     }
 
     /// Why an ask stops between its requests: the terminal ended, another was asked, or another person signed in.
@@ -248,6 +283,7 @@ final class ThreadTerminal: NSView {
                 if case .listed = want { throw Self.endedMeanwhile }
                 return try await opening(.opening, as: reached, ask: ask)
             }
+            if machine.panes.pane(key(row.name)) != nil { return .kept(row.name) }
             return .ticket(try await attach(row, as: reached.client), row)
         case .opening:
             guard watch.running else { return try await plain() }
@@ -255,7 +291,9 @@ final class ThreadTerminal: NSView {
             guard listed.computer.state == .known(.running) else { return try await plain() }
             guard !listed.sessions.isEmpty else { return try await plain() }
             let remembered = memory.remembered(thread: thread, person: reached.handle), free = listed.sessions.filter { $0.attached <= heldHere($0.name) }
-            guard let row = free.first(where: { $0.name == remembered }) ?? free.first else { return .heldElsewhere }
+            let kept = free.first { machine.panes.holds(key($0.name)) }
+            guard let row = free.first(where: { $0.name == remembered }) ?? kept ?? free.first else { return .heldElsewhere }
+            if machine.panes.pane(key(row.name)) != nil { return .kept(row.name) }
             return .ticket(try await attach(row, as: reached.client), row)
         }
     }
@@ -299,7 +337,7 @@ final class ThreadTerminal: NSView {
     }
 
     private func open(_ answer: ThreadTerminalTicket, row: ThreadSession?, new: Bool, as handle: String) {
-        if let kept = panes[answer.session] { return show(kept, takingKeys: false) }
+        if let kept = held(answer.session) { return show(kept, takingKeys: false) }
         let tickets = ThreadTickets(thread: thread, handle: handle, first: answer.terminal, files: false, watch: watch, current: machine.signedIn)
         do throws(ShellError) {
             let pane = try TerminalPane(
@@ -307,26 +345,62 @@ final class ThreadTerminal: NSView {
                 start: answer.start == .open ? .open : .attach, host: machine.host, runner: tickets, person: handle, fonts: machine.fonts,
                 points: FontLadder.standard, mono: mono, look: look, reconnectWait: machine.reconnectWait
             )
-            pane.onSignIn = machine.onSignIn
-            pane.onClose = { [weak self] (_: TerminalPane) in self?.again(.opening) }
-            pane.onOpenAgain = { [weak self] (_: TerminalPane) in self?.again(.new) }
-            pane.onEvent = { [weak self] pane, event in self?.heard(event, from: pane) }
-            pane.frame = bounds
             pane.terminal.whileHidden.wait = machine.hiddenWait
+            machine.panes.keep(pane, as: key(answer.session), by: self)
+            take(pane)
             unsay()
-            addSubview(pane)
+            pane.isHidden = false
             self.pane = pane
-            panes[answer.session] = pane
             memory.keep(answer.session, thread: thread, person: handle)
             current = row ?? sessions.first { $0.name == answer.session }
             unlisted = new ? pane : nil
             onSessions()
             pane.begin()
-            machine.kept.shown(answer.session, by: self)
             arrived()
         } catch {
             say(error.description)
         }
+    }
+
+    /// Session `name` of this thread, as the app's panes know it.
+    private func key(_ name: String) -> CloudPanes.Key {
+        CloudPanes.Key(thread: thread, session: name)
+    }
+
+    /// The pane of session `name` this terminal holds, else the app's kept one borrowed from wherever it is: nil where the app holds
+    /// none.
+    private func held(_ name: String) -> TerminalPane? {
+        if let mine = panes[name] { return mine }
+        guard let borrowed = machine.panes.borrow(key(name), by: self) else { return nil }
+        take(borrowed)
+        return borrowed
+    }
+
+    /// `pane`, made here or borrowed, placed in this terminal and answering to it, hidden until it is shown: its session's events,
+    /// Close and Open Again here; its drops and ⌘-clicked paths to the thread's Files where this terminal stands; the edit commands
+    /// in its menu (closing it means nothing here, its session living on).
+    private func take(_ pane: TerminalPane) {
+        pane.wire(PaneWiring(
+            onEvent: { [weak self] pane, event in self?.heard(event, from: pane) }, onSignIn: machine.onSignIn,
+            onClose: { [weak self] _ in self?.again(.opening) }, onOpenAgain: { [weak self] _ in self?.again(.new) },
+            onDrop: { [weak self] request in
+                guard let self else { return }
+                holder?.upload(request, to: thread)
+            },
+            onRefused: nil,
+            menu: { TerminalPane.menu(closing: nil) },
+            openPath: { [weak self] found, pane in
+                guard let self else { return }
+                holder?.open(found, cwd: reported[pane.name].flatMap { ReportedFolder.path($0, hostNames: nil) }, in: thread, from: pane)
+            }
+        ))
+        pane.rewatch(watch)
+        pane.look = look
+        pane.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        pane.frame = bounds
+        if pane !== self.pane { pane.isHidden = true }
+        addSubview(pane)
+        panes[pane.name] = pane
     }
 
     /// The pane shown heard its session end, or its new shell attach: the sessions are listed again.
@@ -389,10 +463,10 @@ final class ThreadTerminal: NSView {
         Self.items(sessions, showing: pane?.name, now: now(), heldHere: heldHere)
     }
 
-    /// How many of session `name`'s attachments are this Mac's own panes kept by another terminal of this thread (Terminals', or
-    /// the drawer's): one it takes over, never another client's.
+    /// How many of session `name`'s attachments are this app's own: its one pane of it, kept by the app wherever it is lent or
+    /// parked, which choosing it borrows, never another client's. A host that counts a parked one as none lists it free anyway.
     private func heldHere(_ name: String) -> Int {
-        machine.kept.holds(name, of: thread, besides: self) ? 1 : 0
+        machine.panes.holds(key(name)) ? 1 : 0
     }
 
     static func items(_ sessions: [ThreadSession], showing: String?, now: Date, heldHere: (String) -> Int = { _ in 0 }) -> [Picker.Item] {
@@ -426,7 +500,7 @@ final class ThreadTerminal: NSView {
     private func pressed(_ want: Want, takingKeys: Bool = true) {
         if case let .session(name) = want, name == pane?.name { return }
         if case let .listed(name) = want, name == pane?.name { return }
-        if let name = want.session, let kept = panes[name] { return show(kept, takingKeys: takingKeys) }
+        if let name = want.session, let kept = held(name) { return show(kept, takingKeys: takingKeys) }
         hidePane()
         if takingKeys { focus() }
         go(want)
@@ -445,7 +519,7 @@ final class ThreadTerminal: NSView {
         pane = kept
         current = sessions.first { $0.name == kept.name }
         memory.keep(kept.name, thread: thread, person: kept.person)
-        machine.kept.shown(kept.name, by: self)
+        machine.panes.shown(key(kept.name))
         onSessions()
         onFolder()
         if takingKeys { focus() } else { arrived() }
@@ -519,31 +593,42 @@ final class ThreadTerminal: NSView {
         onSessions()
     }
 
-    /// `pane` detached and let go, its session left running at the host.
+    /// `pane`, its session over, detached and let go from the app's panes.
     private func drop(_ pane: TerminalPane) {
         guard panes[pane.name] === pane else { return }
         panes[pane.name] = nil
         reported[pane.name] = nil
-        machine.kept.forget(pane.name, by: self)
-        pane.detach()
-        pane.removeFromSuperview()
+        machine.panes.end(key(pane.name))
         guard pane === self.pane else { return }
         self.pane = nil
         current = nil
         onSessions()
     }
 
-    /// Its pane of `session` let go, unasked (``KeptCloudPanes``): detached, its session living on at the host.
-    /// The one shown, let go out of sight, is attached again as the terminal comes back into sight, unless another terminal of this
-    /// Mac took it (`takenHere`), which it then says, attaching nothing back.
-    func letGo(_ session: String, takenHere: Bool = false) {
-        guard let kept = panes[session] else { return }
-        let shown = kept === pane
-        if shown, !takenHere { resumes = session }
-        drop(kept)
-        if shown, takenHere { sayHeldElsewhere() }
+    /// Its pane of `session` let go by the app, unasked (the least recent, memory short): detached already, its session living on
+    /// at the host. The one shown, let go out of sight, is attached again as the terminal comes back into sight.
+    func paneLetGo(_ session: String) {
+        guard let kept = panes.removeValue(forKey: session) else { return }
+        reported[session] = nil
+        if kept === pane { lose(session) }
         onLetGo()
         resume()
+    }
+
+    /// `pane` borrowed by another terminal of this app, with its session and screen: no longer this one's. The one shown is borrowed
+    /// back as this terminal comes back into sight.
+    func paneTaken(_ pane: TerminalPane) {
+        guard panes[pane.name] === pane else { return }
+        panes[pane.name] = nil
+        if pane === self.pane { lose(pane.name) }
+        onLetGo()
+    }
+
+    /// The pane shown, of `session`, gone from this terminal: nothing shown, and that session shown again as it comes back into
+    /// sight.
+    private func lose(_ session: String) {
+        (pane, current, resumes) = (nil, nil, session)
+        onSessions()
     }
 
     /// Whether its pane of `session` is out of sight now; true for one it does not hold.
@@ -551,11 +636,13 @@ final class ThreadTerminal: NSView {
         panes[session]?.isHiddenOrHasHiddenAncestor ?? true
     }
 
-    /// Back in sight with the session it showed let go meanwhile: that session attached again, as its choice does.
-    private func resume() {
+    /// Back in sight with the session it showed let go or borrowed meanwhile: that session shown again, as its choice does,
+    /// borrowed back where the app still holds its pane. Its holder says so as its place shows again, as an ancestor's unhiding
+    /// is not told to every view.
+    func resume() {
         guard !ended, pane == nil, asking == nil, let name = resumes, !isHiddenOrHasHiddenAncestor else { return }
         resumes = nil
-        go(.listed(name))
+        pressed(.listed(name), takingKeys: false)
     }
 
     override func viewDidUnhide() {
@@ -605,6 +692,7 @@ final class ThreadTerminal: NSView {
     /// is shown and they are held by no view or in it, kept for it since the person asked for it, never from a view the person gave
     /// them to meanwhile, the composer beside it among them; so a terminal a store change brings takes nothing held elsewhere.
     func arrived() {
+        resume()
         guard let pane, let window, !isHiddenOrHasHiddenAncestor else { return }
         let holder = KeyHolder.of(window.firstResponder) as? NSView
         guard holder == nil || holder?.isDescendant(of: self) == true else { return }
@@ -632,15 +720,21 @@ final class ThreadTerminal: NSView {
         go(want)
     }
 
-    /// The thread let go of it: nothing asked is used, its menu closes, and every pane is detached, its session left running.
+    /// Freed without ``end()``: every pane it still borrowed reclaimed by the app, parked, never left lent to no one.
+    isolated deinit {
+        guard !ended else { return }
+        for name in panes.keys { machine.panes.reclaim(key(name)) }
+    }
+
+    /// The thread let go of it: nothing asked is used, its menu closes, and every pane it borrowed is given back to the app, parked,
+    /// still attached.
     func end() {
         ended = true
         asking?.cancel()
         listing?.cancel()
         picker.close()
-        panes.values.forEach { $0.detach() }
+        for name in panes.keys { machine.panes.giveBack(key(name), by: self) }
         (panes, pane, resumes) = ([:], nil, nil)
-        machine.kept.forget(self)
     }
 
     override func layout() {

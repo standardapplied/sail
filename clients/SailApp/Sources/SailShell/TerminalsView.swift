@@ -18,9 +18,10 @@ import SailTerminalView
 /// elsewhere, its computer not running, the sign-in ended, the attach refused), the header saying `# channel › thread · session`
 /// with Open thread at its end. Each terminal is a ``TerminalPane`` on this Mac's host (``LocalHost``), made once and kept attached while
 /// another terminal or another place shows, so its program runs on and its screen is current when it shows again. They are the
-/// person's own shells: no sign-in is asked for, and signing out leaves them attached. A Cloud session's pane is kept so too, by its
-/// thread's terminal, while ``KeptCloudPanes`` keeps it: the thread shown last keeps its terminal and Files, and every other thread
-/// whose terminal still holds a pane keeps them hidden; signing out, another sign-in or company, and quitting let every one go.
+/// person's own shells: no sign-in is asked for, and signing out leaves them attached. A Cloud session's pane is the app's one
+/// (``CloudPanes``), borrowed by its thread's terminal here as by the thread's Terminal drawer, never attached twice: the thread
+/// shown last keeps its terminal and Files, and every other thread whose terminal still holds a pane keeps them hidden; signing out,
+/// another sign-in or company, and quitting let every one go.
 ///
 /// At launch the host is made to serve and listed (``restore()``): each terminal kept from the last run that the host still runs
 /// comes back attached, as does every other session of this Mac's the app opened. A sentence told meanwhile (the host's own, as
@@ -437,7 +438,7 @@ package final class TerminalsView: NSView {
 
     private func makeCloud(_ thread: String, machine: ThreadMachine) -> ThreadTerminal {
         let made = ThreadTerminal(
-            thread: thread, machine: machine, memory: SessionMemory(defaults: defaults), current: { [weak self] in self?.current(thread) == true },
+            thread: thread, machine: machine, memory: SessionMemory(defaults: defaults), holder: self, current: { [weak self] in self?.current(thread) == true },
             look: look, mono: mono, titleFont: titleFont
         )
         made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
@@ -539,15 +540,16 @@ package final class TerminalsView: NSView {
             filesOf.values.forEach { $0.isHidden = true }
             return
         }
-        if filesOf[cloud.thread] == nil {
+        let wanted = filesOf[cloud.thread] == nil && !isHiddenOrHasHiddenAncestor
+        if wanted, let borrowed = machine.keptFiles.borrow(cloud.thread, by: self) {
+            take(borrowed, of: cloud.thread)
+        } else if wanted {
             let made = ThreadFiles(
                 thread: cloud.thread, machine: machine, holder: self, current: { [weak self] in self?.current(cloud.thread) == true },
-                dividing: "the terminal and the file", look: look, mono: mono, titleFont: titleFont
+                look: look, mono: mono, titleFont: titleFont
             )
-            made.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            made.onArrived = { [weak made] in made?.arrived() }
-            addSubview(made, positioned: .below, relativeTo: filesDivider)
-            filesOf[cloud.thread] = made
+            machine.keptFiles.keep(made)
+            take(made, of: cloud.thread)
             made.told(toldComputers[cloud.thread])
             if let path = cloudTerminals[cloud.thread]?.shownFolder.flatMap({ ReportedFolder.path($0, hostNames: nil) }) { made.follow(FileName(path)) }
             made.start()
@@ -594,10 +596,38 @@ package final class TerminalsView: NSView {
         macFiles.follow(FileName(folder))
     }
 
-    /// `files` let go with their thread; their connection and drops end.
+    /// Thread `thread`'s Files beside its Cloud session shown here, shown where they are put away; nil while another shows.
+    func filesBesideCloud(of thread: String) -> ThreadFiles? {
+        guard cloud?.thread == thread else { return nil }
+        if !filesShown { toggleFiles() }
+        return filesOf[thread]
+    }
+
+    /// This Mac's Files beside its terminal shown, shown where they are put away: a path ⌘-clicked on `pane` opened in them, from
+    /// the folder its shell is in.
+    private func openHere(_ path: TerminalPath, from pane: TerminalPane) {
+        guard cloud == nil, model.chosen == pane.name else { return }
+        if !filesShown { toggleFiles() }
+        macFiles?.open(path, cwd: chosenFolder, from: pane)
+    }
+
+    /// `files` let go with their thread here: given back to the app's kept Files (``CloudFiles``), parked and still connected.
     private func end(_ files: ThreadFiles) {
-        files.end()
-        files.removeFromSuperview()
+        guard let machine else {
+            files.end()
+            return files.removeFromSuperview()
+        }
+        machine.keptFiles.giveBack(files, by: self)
+    }
+
+    /// Thread `thread`'s Files, borrowed from the app's kept ones, placed beside the terminal and answering to this place.
+    private func take(_ files: ThreadFiles, of thread: String) {
+        files.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        files.onArrived = { [weak files] in files?.arrived() }
+        files.look = look
+        files.isHidden = true
+        addSubview(files, positioned: .below, relativeTo: filesDivider)
+        filesOf[thread] = files
     }
 
     /// The Files' open file's unsaved text, if any: the Cloud session's thread's, else this Mac's; what quitting, signing out and
@@ -679,6 +709,8 @@ package final class TerminalsView: NSView {
         super.viewDidUnhide()
         sayHeld()
         watchFolders()
+        showFiles()
+        Task { @MainActor [weak self] in self?.cloudTerminal?.resume() }
     }
 
     override package func viewDidHide() {
@@ -724,9 +756,15 @@ package final class TerminalsView: NSView {
             tell(Said.sentence(error.description), tone: .error)
             return false
         }
-        pane.onEvent = { [weak self] pane, event in self?.handle(event, from: pane) }
-        pane.onRefused = { [weak pane] words in _ = pane?.tell(words) }
-        pane.terminal.contextMenu = { [weak self, session = terminal.session] in self?.menu(for: session) }
+        pane.wire(PaneWiring(
+            onEvent: { [weak self] pane, event in self?.handle(event, from: pane) }, onSignIn: {},
+            onClose: { [weak self] pane in self?.close(pane.name) }, onOpenAgain: { $0.openAgain() },
+            // This Mac's terminal types a drop's own paths and uploads nothing (``TerminalPane/take(_:dropped:)``).
+            onDrop: { _ in },
+            onRefused: nil,
+            menu: { [weak self, session = terminal.session] in self?.menu(for: session) },
+            openPath: { [weak self] found, pane in self?.openHere(found, from: pane) }
+        ))
         pane.terminal.whileHidden.wait = hiddenWait
         let watch = ShellFolderWatch(session: terminal.session, reader: shellFolders)
         watch.wait = folderWait
@@ -1018,6 +1056,12 @@ package enum TerminalsWords {
 /// tree, else the terminal; Escape in the tree puts the Files away.
 extension TerminalsView: ThreadFilesHolder {
     func startComputer() {}
+
+    /// A thread's Files gone to its thread's drawer, or ended: no longer beside its session here until borrowed back as they next
+    /// show (``showFiles()``).
+    func filesTaken(_ taken: ThreadFiles) {
+        filesOf = filesOf.filter { $0.value !== taken }
+    }
 
     func pasteTarget() -> (@MainActor (String) -> Void)? {
         guard let terminal = cloud != nil ? cloudTerminal?.pane?.terminal : chosen?.terminal, terminal.link != nil else { return nil }

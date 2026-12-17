@@ -82,28 +82,53 @@ extension ShellApp {
     /// What marks the Window menu's items for the terminals, so a relisting removes only those.
     static let listedTerminal = NSUserInterfaceItemIdentifier("sail.listedTerminal")
 
-    /// The terminals as the Window menu lists them after its own items, signed in or not: a separator, then each, the first eight
-    /// on ⌘1 to ⌘8 and the hidden ⌘9 for the last (the registry's, firing only while Terminals shows), the one chosen ticked.
-    func listed() -> [NSMenuItem] {
-        let rows = terminals.rows
-        guard let last = rows.last else { return [] }
-        let made = rows.enumerated().map { index, row in
-            let terminal = index < 8
-                ? SystemMenu.item(.pickTerminal(index + 1), title: row.title, selector: #selector(chooseTerminal(_:)), target: self)
-                : SystemMenu.item(row.title, modifiers: [], action: #selector(chooseTerminal(_:)), target: self)
-            terminal.representedObject = row.session
-            terminal.state = row.session == terminals.model.chosen ? .on : .off
-            return terminal
+    /// A terminal as the Window menu lists it: its title, what choosing it opens (this Mac's session, or a Cloud session), and
+    /// whether it is the one shown.
+    struct ListedTerminal: Equatable {
+        let title: String
+        let opens: Opens
+        let shown: Bool
+
+        enum Opens: Equatable {
+            case mac(String)
+            case cloud(CloudSession)
         }
-        let nine = SystemMenu.hidden(SystemMenu.item(.pickTerminal(9), title: last.title, selector: #selector(chooseTerminal(_:)), target: self))
-        nine.representedObject = last.session
+    }
+
+    /// The terminals in Terminals' side panel's order: this Mac's, then each Cloud session listed.
+    var listedTerminals: [ListedTerminal] {
+        let mac = terminals.rows.map { ListedTerminal(title: $0.title, opens: .mac($0.session), shown: terminals.cloud == nil && $0.session == terminals.model.chosen) }
+        guard case let .listed(groups) = channels.terminalsPanel.cloud else { return mac }
+        return mac + groups.flatMap(\.rows).map { row in
+            let session = CloudSession(thread: row.thread, channel: row.channel, session: row.session)
+            return ListedTerminal(title: row.title, opens: .cloud(session), shown: terminals.cloud == session)
+        }
+    }
+
+    /// The terminals as the Window menu lists them after its own items, signed in or not: a separator, then each, the first eight
+    /// on ⌘1 to ⌘8 and the hidden ⌘9 for the last (the registry's, firing only while Terminals shows), the one shown ticked.
+    func listed() -> [NSMenuItem] {
+        let listed = listedTerminals
+        guard let last = listed.last else { return [] }
+        func item(_ terminal: ListedTerminal, _ made: NSMenuItem) -> NSMenuItem {
+            made.representedObject = terminal.opens
+            made.state = terminal.shown ? .on : .off
+            return made
+        }
+        let made = listed.enumerated().map { index, terminal in
+            item(terminal, index < 8
+                ? SystemMenu.item(.pickTerminal(index + 1), title: terminal.title, selector: #selector(chooseTerminal(_:)), target: self)
+                : SystemMenu.item(terminal.title, modifiers: [], action: #selector(chooseTerminal(_:)), target: self))
+        }
+        let nine = SystemMenu.hidden(item(last, SystemMenu.item(.pickTerminal(9), title: last.title, selector: #selector(chooseTerminal(_:)), target: self)))
+        nine.state = .off
         let separator = NSMenuItem.separator()
         separator.identifier = Self.listedTerminal
         return [separator] + made + [nine]
     }
 
     /// Whether `item` is one ``listed()`` made.
-    static func isListed(_ item: NSMenuItem) -> Bool {
+    package static func isListed(_ item: NSMenuItem) -> Bool {
         if item.identifier == listedTerminal { return true }
         if case .pickTerminal? = SystemMenu.action(of: item) { return true }
         return item.action == #selector(chooseTerminal(_:))
@@ -111,19 +136,24 @@ extension ShellApp {
 
     /// The Window menu's terminals listed again where they were, as they are now; any other item stays as it is.
     func listTerminals() {
-        let now = (terminals.rows, terminals.model.chosen)
-        guard let windowMenu, listedRows.map({ $0.0 != now.0 || $0.1 != now.1 }) ?? true else { return }
+        let now = listedTerminals
+        guard let windowMenu, listedRows != now else { return }
         listedRows = now
         let at = windowMenu.items.firstIndex(where: Self.isListed) ?? min(windowShipped, windowMenu.items.count)
         windowMenu.items.filter(Self.isListed).forEach(windowMenu.removeItem)
         for (offset, item) in listed().enumerated() { windowMenu.insertItem(item, at: at + offset) }
     }
 
-    /// A terminal of the Window menu's: Terminals shown with it chosen.
+    /// A terminal of the Window menu's: Terminals shown with it chosen, this Mac's or a Cloud session.
     @objc func chooseTerminal(_ sender: NSMenuItem) {
-        guard let session = sender.representedObject as? String else { return }
+        guard let opens = sender.representedObject as? ListedTerminal.Opens else { return }
         jumpField.shut()
-        show(.terminals(session))
+        switch opens {
+        case let .mac(session): show(.terminals(session))
+        case let .cloud(session):
+            showWork()
+            channels.openTerminal(session)
+        }
     }
 
     /// File ▸ New Thread: Home shown, a new thread written in the channel chosen, as Home's compose button does.
