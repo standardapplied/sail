@@ -330,12 +330,21 @@ extension Driver {
         )
     }
 
-    /// ``Step/doorTakenBack``: someone else takes `name`'s keyboard at the door and lets it go, and a key takes it back; the sizes
-    /// the door hears from then are the app's, as the pty's own size once, and the pty is left at it.
+    /// ``Step/doorTakenBack``: once the sizes the door hears have held still for a second, someone else takes `name`'s keyboard at
+    /// the door and lets it go, and, a second on, a key takes it back; the sizes the door hears from the key on are the app's, as
+    /// the pty's own size once, and the pty is left at it. Those heard while the keyboard was elsewhere are said, not judged.
     private func doorTakenBack(_ name: String, within seconds: Double) async -> (Bool, String) {
         guard let door = GoldenDesk.door, let pty = door.ptySize(name) else { return (false, "the drive's runner door holds no size for \(name)") }
+        var heardSoFar = door.resizes(of: name).count
+        let still = ContinuousClock.now + .seconds(seconds)
+        repeat {
+            heardSoFar = door.resizes(of: name).count
+            try? await Task.sleep(for: .seconds(1))
+        } while door.resizes(of: name).count != heardSoFar && ContinuousClock.now < still
         door.takeKeyboard(name, by: "someone")
         door.leaveKeyboard(name)
+        try? await Task.sleep(for: .seconds(1))
+        let elsewhere = door.resizes(of: name).dropFirst(heardSoFar).map { "\($0.columns)x\($0.rows)" }
         let before = door.resizes(of: name).count
         key("x")
         let heard = await waitUntil(seconds) { door.resizes(of: name).count > before }
@@ -343,7 +352,7 @@ extension Driver {
         let sizes = door.resizes(of: name).dropFirst(before)
         return (
             heard && Array(sizes) == [pty] && door.ptySize(name) == pty,
-            "the pty at \(pty.columns)x\(pty.rows); taken back, the door heard \(sizes.map { "\($0.columns)x\($0.rows)" }); "
+            "the pty at \(pty.columns)x\(pty.rows); while the keyboard was elsewhere the door heard \(elsewhere); taken back, it heard \(sizes.map { "\($0.columns)x\($0.rows)" }); "
                 + "the pty now \(door.ptySize(name).map { "\($0.columns)x\($0.rows)" } ?? "none")"
         )
     }
