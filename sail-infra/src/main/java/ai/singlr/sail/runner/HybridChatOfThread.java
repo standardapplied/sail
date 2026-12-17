@@ -231,7 +231,7 @@ public final class HybridChatOfThread {
             "request_id",
             requestId,
             "reply",
-            reply.toString()),
+            ChatWire.replyFields(reply)),
         rpcTimeout);
   }
 

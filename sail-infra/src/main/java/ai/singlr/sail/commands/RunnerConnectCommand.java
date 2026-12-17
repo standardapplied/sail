@@ -7,8 +7,15 @@ package ai.singlr.sail.commands;
 
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.engine.ShellExecutor;
+import ai.singlr.sail.runner.CloudIncusComputerExecutor;
+import ai.singlr.sail.runner.LocalRunnerChatExecutor;
+import ai.singlr.sail.runner.PersonalMacComputerExecutor;
+import ai.singlr.sail.runner.RunnerCapabilities;
 import ai.singlr.sail.runner.RunnerClient;
+import ai.singlr.sail.runner.RunnerComputerExecutor;
 import ai.singlr.sail.runner.RunnerEndpoint;
+import ai.singlr.sail.runner.RunnerWorker;
 import ai.singlr.sail.store.RunnerStore;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,7 +24,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.Map;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -30,6 +36,8 @@ import picocli.CommandLine.Option;
     description = "Connect this machine to a Sail server as a runner.",
     mixinStandardHelpOptions = true)
 public final class RunnerConnectCommand implements Runnable {
+
+  private static final int MAX_COMPUTERS_LIMIT = 1024;
 
   @Option(
       names = "--url",
@@ -55,6 +63,23 @@ public final class RunnerConnectCommand implements Runnable {
       defaultValue = "personal_mac")
   private String kind;
 
+  @Option(
+      names = "--pool",
+      description = "ZFS storage pool name for cloud_incus runners (auto-detected when omitted).")
+  private String pool;
+
+  @Option(
+      names = "--work-root",
+      description =
+          "Isolated workspace root directory for personal_mac runners (default:"
+              + " ~/sail-workspaces).")
+  private Path workRoot;
+
+  @Option(
+      names = "--max-computers",
+      description = "Optional worker-side computer capacity reported in runner capabilities.")
+  private Integer maxComputers;
+
   @Option(names = "--dry-run", description = "Validate connection settings without connecting.")
   private boolean dryRun;
 
@@ -77,9 +102,15 @@ public final class RunnerConnectCommand implements Runnable {
                         "Invalid runner kind '"
                             + kind
                             + "': expected personal_mac or cloud_incus."));
+    var validatedPool = RunnerCapabilities.validateOptionalPool(pool);
+    validateMaxComputers(maxComputers);
     var resolvedToken = resolveToken();
+    var resolvedWorkRoot =
+        workRoot != null ? workRoot : PersonalMacComputerExecutor.defaultWorkRoot();
     var os = detectOs();
     var arch = System.getProperty("os.arch", "");
+    var shell = new ShellExecutor(dryRun);
+    var capabilities = RunnerCapabilities.probe(resolvedKind, validatedPool, maxComputers, shell);
     var config =
         new RunnerClient.Config(
             endpoint,
@@ -87,7 +118,7 @@ public final class RunnerConnectCommand implements Runnable {
             resolvedKind.wire(),
             os,
             arch,
-            Map.of("protocol", 1),
+            capabilities,
             Duration.ofSeconds(1),
             Duration.ofSeconds(30));
     if (dryRun) {
@@ -108,13 +139,41 @@ public final class RunnerConnectCommand implements Runnable {
       summary.put("kind", resolvedKind.wire());
       summary.put("os", os);
       summary.put("arch", arch);
+      summary.put("capabilities", capabilities);
       System.out.println(YamlUtil.dumpJson(summary));
     }
-    try (var client =
-        new RunnerClient(config, RunnerConnectCommand::handleRpc, frame -> {}, () -> 0)) {
-      Runtime.getRuntime()
-          .addShutdownHook(new Thread(client::close, "sail-runner-connect-shutdown"));
-      client.runLoop();
+    var detectedPool =
+        validatedPool != null
+            ? validatedPool
+            : (capabilities.get("zfs_pool") instanceof String value ? value : null);
+    RunnerComputerExecutor computers =
+        resolvedKind == RunnerStore.Kind.CLOUD_INCUS
+            ? new CloudIncusComputerExecutor(shell, detectedPool)
+            : new PersonalMacComputerExecutor(resolvedWorkRoot);
+    var chats = new LocalRunnerChatExecutor(resolvedKind, computers::workspaceDirectory);
+    try (var worker = new RunnerWorker(computers, chats, capabilities);
+        var client =
+            new RunnerClient(
+                config, worker::handle, worker::onStreamFrame, worker::activeComputers)) {
+      worker.setTurnEventSink(client::sendTurnEvent);
+      worker.setActiveComputersListener(client::sendHeartbeat);
+      var shutdownHook =
+          new Thread(
+              () -> {
+                client.close();
+                worker.close();
+              },
+              "sail-runner-connect-shutdown");
+      Runtime.getRuntime().addShutdownHook(shutdownHook);
+      try {
+        client.runLoop();
+      } finally {
+        try {
+          Runtime.getRuntime().removeShutdownHook(shutdownHook);
+        } catch (IllegalStateException ignored) {
+          var unused = ignored;
+        }
+      }
     }
   }
 
@@ -140,6 +199,13 @@ public final class RunnerConnectCommand implements Runnable {
         "A runner token is required: pass --token-file, --token, or set SAIL_RUNNER_TOKEN.");
   }
 
+  private static void validateMaxComputers(Integer value) {
+    if (value != null && (value < 1 || value > MAX_COMPUTERS_LIMIT)) {
+      throw new IllegalArgumentException(
+          "--max-computers must be between 1 and " + MAX_COMPUTERS_LIMIT + ".");
+    }
+  }
+
   private static String detectOs() {
     var name = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
     if (name.contains("mac") || name.contains("darwin")) {
@@ -149,12 +215,5 @@ public final class RunnerConnectCommand implements Runnable {
       return "linux";
     }
     return name;
-  }
-
-  private static Map<String, Object> handleRpc(String method, Map<String, Object> params) {
-    if ("runner.ping".equals(method)) {
-      return Map.of("ok", true);
-    }
-    throw new UnsupportedOperationException("Unsupported runner RPC method: " + method);
   }
 }

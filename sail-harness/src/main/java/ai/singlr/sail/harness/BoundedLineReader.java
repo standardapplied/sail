@@ -18,14 +18,14 @@ import java.util.Objects;
  * returns) so a misbehaving subprocess can never cause unbounded memory allocation or loop forever
  * on repeated {@code \r} bytes.
  */
-final class BoundedLineReader implements Closeable {
+public final class BoundedLineReader implements Closeable {
 
   private static final int BUFFER_SIZE = 4096;
 
   /**
    * Raised when an incoming line exceeds {@code maxChars}; the remainder of the line is discarded.
    */
-  static final class LineTooLongException extends IOException {
+  public static final class LineTooLongException extends IOException {
     LineTooLongException(int maxChars) {
       super("Line exceeded maximum length of " + maxChars + " characters");
     }
@@ -37,11 +37,11 @@ final class BoundedLineReader implements Closeable {
   private int pos;
   private int limit;
 
-  BoundedLineReader(InputStream in, int maxChars) {
+  public BoundedLineReader(InputStream in, int maxChars) {
     this(new InputStreamReader(Objects.requireNonNull(in, "in"), StandardCharsets.UTF_8), maxChars);
   }
 
-  BoundedLineReader(Reader reader, int maxChars) {
+  public BoundedLineReader(Reader reader, int maxChars) {
     if (maxChars <= 0) {
       throw new IllegalArgumentException("maxChars must be positive");
     }
@@ -55,7 +55,7 @@ final class BoundedLineReader implements Closeable {
    * Throws {@link LineTooLongException} if the line exceeds {@code maxChars}, after draining up to
    * the next newline or EOF so subsequent lines remain aligned.
    */
-  String readLine() throws IOException {
+  public String readLine() throws IOException {
     var ch = nextChar();
     if (ch == -1) {
       return null;

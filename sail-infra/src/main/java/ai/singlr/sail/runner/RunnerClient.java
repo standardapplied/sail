@@ -6,7 +6,6 @@
 package ai.singlr.sail.runner;
 
 import ai.singlr.sail.config.YamlUtil;
-import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
@@ -15,8 +14,6 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -58,6 +55,8 @@ public final class RunnerClient implements AutoCloseable {
       Objects.requireNonNull(maxBackoff, "maxBackoff");
     }
   }
+
+  private static final Duration SEND_TIMEOUT = Duration.ofSeconds(10);
 
   private final Config config;
   private final RpcHandler rpcHandler;
@@ -110,16 +109,31 @@ public final class RunnerClient implements AutoCloseable {
   public void sendTurnEvent(Map<String, Object> event) {
     var msg = new LinkedHashMap<String, Object>(event);
     msg.put("type", "turn.event");
-    sendText(YamlUtil.dumpJson(msg));
+    sendTextQuietly(YamlUtil.dumpJson(msg));
+  }
+
+  public void sendHeartbeat() {
+    sendTextQuietly(
+        YamlUtil.dumpJson(
+            Map.of("type", "heartbeat", "active_computers", activeComputers.getAsInt())));
   }
 
   public void sendBinary(RunnerStreamFrame frame) {
-    var ws = activeSocket.get();
-    if (ws == null) {
-      throw new IllegalStateException("Runner client is not connected.");
-    }
     synchronized (sendLock) {
-      ws.sendBinary(ByteBuffer.wrap(frame.encode()), true).join();
+      var ws = activeSocket.get();
+      if (closed.get() || ws == null) {
+        throw new IllegalStateException("Runner client is not connected.");
+      }
+      try {
+        ws.sendBinary(ByteBuffer.wrap(frame.encode()), true)
+            .get(SEND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+      } catch (Exception e) {
+        if (e instanceof InterruptedException) {
+          Thread.currentThread().interrupt();
+        }
+        abortSocketLocked(ws);
+        throw new IllegalStateException("Failed to send runner binary frame.", e);
+      }
     }
   }
 
@@ -128,24 +142,36 @@ public final class RunnerClient implements AutoCloseable {
     if (!closed.compareAndSet(false, true)) {
       return;
     }
-    var ws = activeSocket.getAndSet(null);
-    if (ws != null) {
-      try {
-        ws.sendClose(WebSocket.NORMAL_CLOSURE, "shutdown").get(2, TimeUnit.SECONDS);
-      } catch (Exception ignored) {
-        ws.abort();
+    synchronized (sendLock) {
+      var ws = activeSocket.getAndSet(null);
+      if (ws != null) {
+        try {
+          ws.sendClose(WebSocket.NORMAL_CLOSURE, "shutdown").get(2, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+          ws.abort();
+        }
       }
     }
     var thread = loopThread;
-    if (thread != null) {
+    if (thread != null && thread != Thread.currentThread()) {
       thread.interrupt();
+      try {
+        thread.join(2000);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
     }
     httpClient.close();
   }
 
   private boolean connectOnce() {
     var disconnected = new CountDownLatch(1);
-    var listener = new FrameListener(disconnected);
+    var listener =
+        new RunnerFrameListener(
+            disconnected,
+            text ->
+                RunnerFrameListener.dispatchInboundText(text, rpcHandler, this::sendTextQuietly),
+            streamHandler);
     WebSocket ws;
     try {
       ws =
@@ -158,7 +184,13 @@ public final class RunnerClient implements AutoCloseable {
     } catch (Exception e) {
       return false;
     }
-    activeSocket.set(ws);
+    synchronized (sendLock) {
+      if (closed.get()) {
+        ws.abort();
+        return false;
+      }
+      activeSocket.set(ws);
+    }
     try {
       sendHello(ws);
       disconnected.await();
@@ -169,12 +201,14 @@ public final class RunnerClient implements AutoCloseable {
       ws.abort();
       return false;
     } finally {
-      activeSocket.compareAndSet(ws, null);
+      synchronized (sendLock) {
+        activeSocket.compareAndSet(ws, null);
+      }
     }
     return true;
   }
 
-  private void sendHello(WebSocket ws) {
+  private void sendHello(WebSocket ws) throws Exception {
     var hello = new LinkedHashMap<String, Object>();
     hello.put("type", "hello");
     hello.put("kind", config.kind());
@@ -182,130 +216,36 @@ public final class RunnerClient implements AutoCloseable {
     hello.put("arch", config.arch());
     hello.put("capabilities", config.capabilities());
     hello.put("active_computers", activeComputers.getAsInt());
+    sendText(ws, YamlUtil.dumpJson(hello));
+  }
+
+  private void sendText(WebSocket expected, String json) throws Exception {
     synchronized (sendLock) {
-      ws.sendText(YamlUtil.dumpJson(hello), true).join();
+      var ws = activeSocket.get();
+      if (closed.get() || ws == null || (expected != null && ws != expected)) {
+        return;
+      }
+      try {
+        ws.sendText(json, true).get(SEND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+      } catch (Exception e) {
+        abortSocketLocked(ws);
+        throw e;
+      }
     }
   }
 
-  private void sendText(String json) {
-    var ws = activeSocket.get();
-    if (ws == null) {
-      return;
-    }
-    synchronized (sendLock) {
-      ws.sendText(json, true).join();
-    }
+  private void abortSocketLocked(WebSocket ws) {
+    ws.abort();
+    activeSocket.compareAndSet(ws, null);
   }
 
-  @SuppressWarnings("unchecked")
-  private void handleInboundText(String text) {
-    var message = YamlUtil.parseJsonLine(text, WebSocketCodec.MAX_FRAME_BYTES);
-    if (!"rpc.req".equals(message.get("type"))) {
-      return;
-    }
-    var reqId = message.get("id") instanceof String value ? value : "";
-    var method = message.get("method") instanceof String value ? value : "";
-    var params =
-        message.get("params") instanceof Map<?, ?> map
-            ? (Map<String, Object>) map
-            : Map.<String, Object>of();
-    Thread.ofVirtual().name("sail-runner-rpc").start(() -> executeRpc(reqId, method, params));
-  }
-
-  private void executeRpc(String reqId, String method, Map<String, Object> params) {
-    var response = new LinkedHashMap<String, Object>();
-    response.put("type", "rpc.res");
-    response.put("id", reqId);
+  private void sendTextQuietly(String json) {
     try {
-      var result = rpcHandler.handle(method, params);
-      response.put("ok", true);
-      response.put("result", result == null ? Map.of() : result);
+      sendText(null, json);
     } catch (Exception e) {
-      response.put("ok", false);
-      response.put("error", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-    }
-    try {
-      sendText(YamlUtil.dumpJson(response));
-    } catch (Exception ignored) {
-      var unused = ignored;
-    }
-  }
-
-  private final class FrameListener implements WebSocket.Listener {
-
-    private final CountDownLatch disconnected;
-    private final StringBuilder textBuffer = new StringBuilder();
-    private final ByteArrayOutputStream binaryBuffer = new ByteArrayOutputStream();
-
-    private FrameListener(CountDownLatch disconnected) {
-      this.disconnected = disconnected;
-    }
-
-    @Override
-    public void onOpen(WebSocket webSocket) {
-      webSocket.request(1);
-    }
-
-    @Override
-    public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-      if (textBuffer.length() + data.length() > WebSocketCodec.MAX_FRAME_BYTES) {
-        textBuffer.setLength(0);
-        webSocket.abort();
-        disconnected.countDown();
-        return CompletableFuture.completedFuture(null);
+      if (e instanceof InterruptedException) {
+        Thread.currentThread().interrupt();
       }
-      textBuffer.append(data);
-      if (last) {
-        var complete = textBuffer.toString();
-        textBuffer.setLength(0);
-        try {
-          handleInboundText(complete);
-        } catch (RuntimeException malformed) {
-          webSocket.abort();
-          disconnected.countDown();
-          return CompletableFuture.completedFuture(null);
-        }
-      }
-      webSocket.request(1);
-      return CompletableFuture.completedFuture(null);
-    }
-
-    @Override
-    public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
-      var remaining = data.remaining();
-      if (binaryBuffer.size() + remaining > WebSocketCodec.MAX_FRAME_BYTES) {
-        binaryBuffer.reset();
-        webSocket.abort();
-        disconnected.countDown();
-        return CompletableFuture.completedFuture(null);
-      }
-      var chunk = new byte[remaining];
-      data.get(chunk);
-      binaryBuffer.writeBytes(chunk);
-      if (last) {
-        var complete = binaryBuffer.toByteArray();
-        binaryBuffer.reset();
-        try {
-          streamHandler.accept(RunnerStreamFrame.decode(complete));
-        } catch (RuntimeException malformed) {
-          webSocket.abort();
-          disconnected.countDown();
-          return CompletableFuture.completedFuture(null);
-        }
-      }
-      webSocket.request(1);
-      return CompletableFuture.completedFuture(null);
-    }
-
-    @Override
-    public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-      disconnected.countDown();
-      return CompletableFuture.completedFuture(null);
-    }
-
-    @Override
-    public void onError(WebSocket webSocket, Throwable error) {
-      disconnected.countDown();
     }
   }
 }
