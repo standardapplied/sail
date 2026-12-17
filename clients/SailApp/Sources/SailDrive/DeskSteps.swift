@@ -254,6 +254,19 @@ extension Driver {
             await GoldenDesk.shared.release(route)
             return (true, "")
         }
+        if let id = step.loaderWatched {
+            LoaderLog.shared.watch(id)
+            return (true, "")
+        }
+        if let pair = step.loaderIs, pair.count == 2 {
+            let stands = { LoaderLog.shared.standing[pair[0]].map { "\($0)" } ?? "gone" }
+            let held = await waitUntil(step.seconds ?? 5) { stands() == pair[1] }
+            return (held, "loader \(pair[0]) stands \(stands()); \(pair[1]) wanted")
+        }
+        if let pair = step.loaderShown, pair.count == 2, let wanted = Int(pair[1]) {
+            let shown = LoaderLog.shared.shown[pair[0]] ?? 0
+            return (shown == wanted, "loader \(pair[0]) showed \(shown) times since it was watched; \(wanted) wanted")
+        }
         if let route = step.proxyFails {
             await GoldenDesk.shared.fail(route.isEmpty ? nil : route)
             return (true, "")

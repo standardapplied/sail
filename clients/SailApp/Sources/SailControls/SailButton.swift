@@ -227,6 +227,7 @@ public final class SailButton: NSButton {
     /// In flight under `word` (Opening, Starting, Creating), or, given nil, back to its title.
     public func fly(_ word: String?) {
         if busyWord == nil { heldWidth = intrinsicContentSize.width }
+        if (busyWord == nil) != (word == nil) { spinner.begin(word != nil) }
         busyWord = word
         setAccessibilityLabel(word.map { "\($0), busy" } ?? title)
         NSAccessibility.post(element: self, notification: .titleChanged)

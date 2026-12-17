@@ -30,7 +30,7 @@ public final class Motion {
         }
     }
 
-    /// `layer` pulsing between full and dimmed every 1.2 s, `begin` seconds after its
+    /// `layer` pulsing between full and dimmed every 1.2 s on the breathe curve, `begin` seconds after its
     /// fellows, or still at full while motion is reduced or `on` is false.
     package static func pulse(_ layer: CALayer?, _ on: Bool, begin: Double = 0) {
         guard on, !shared.reduced else {
@@ -44,12 +44,17 @@ public final class Motion {
         pulse.duration = Look.Timing.pulse / 2
         pulse.autoreverses = true
         pulse.repeatCount = .infinity
-        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        pulse.timingFunction = breathe
         if begin > 0 { pulse.beginTime = CACurrentMediaTime() + begin }
         layer?.add(pulse, forKey: pulseKey)
     }
 
     package static let pulseKey = "pulse"
+
+    /// The curve of a loop (``Look/Ease/breathe``): a skeleton's pulse.
+    package static let breathe = CAMediaTimingFunction(
+        controlPoints: Float(Look.Ease.breathe.x1), Float(Look.Ease.breathe.y1), Float(Look.Ease.breathe.x2), Float(Look.Ease.breathe.y2)
+    )
 
     /// The one curve everything that moves into place takes (``Look/Ease/mechanical``).
     package static let mechanical = CAMediaTimingFunction(

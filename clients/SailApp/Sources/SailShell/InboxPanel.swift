@@ -31,19 +31,30 @@ struct InboxPanel: View {
     }
 }
 
-/// The list's lines as it shows them, or the one line in their place.
+/// The list's lines as it shows them, or the one line in their place; while it is read, a skeleton of three two-line rows
+/// (``Kit/Loader``), what takes its place fading in where it showed.
 private struct InboxLines: View {
     let panel: InboxPanelModel
     @State private var folded: Set<String> = []
+    /// The skeleton of this read showed.
+    @State private var arrived = false
 
     var body: some View {
+        Group { lines }
+            .onChange(of: panel.shows == .reading) { _, reading in
+                if reading { arrived = false }
+            }
+    }
+
+    @ViewBuilder private var lines: some View {
         switch panel.shows {
         case .reading:
-            Kit.RowNote(PanelWords.loading, level: 0, identifier: ShellIDs.inboxNote)
+            Kit.Loader(Self.reading, waitsOn: PanelWords.waitingForServer, said: PanelWords.loading, identifier: ShellIDs.inboxNote) { arrived = true }
         case .empty:
-            Kit.RowNote(panel.tab.empty.title, level: 0, identifier: ShellIDs.inboxNote)
+            Kit.RowNote(panel.tab.empty.title, level: 0, identifier: ShellIDs.inboxNote).transition(Kit.arrival(arrived))
         case let .failed(error):
             Kit.RowNote(InboxWords.failed, level: 0, failed: true, action: error.mayTryAgain ? Said.tryAgain : nil, identifier: ShellIDs.inboxNote) { panel.tryAgain() }
+                .transition(Kit.arrival(arrived))
         case let .items(_, more, failed):
             VStack(spacing: 0) {
                 ForEach(Array(panel.sections.enumerated()), id: \.offset) { index, section in
@@ -62,6 +73,7 @@ private struct InboxLines: View {
                 panel.openKeyed()
                 return .handled
             }
+            .transition(Kit.arrival(arrived))
             if let failed {
                 Kit.RowNote(InboxWords.readFailed, level: 0, failed: true, action: failed.mayTryAgain ? Said.tryAgain : nil, identifier: ShellIDs.inboxNote) { panel.tryAgain() }
             } else if more {
@@ -72,6 +84,9 @@ private struct InboxLines: View {
             }
         }
     }
+
+    /// The list being read: three two-line rows.
+    static let reading = Array(repeating: SkeletonRow.twoLine, count: 3)
 
     /// The rows the keys walk: the model's, less those under a folded head.
     private var walked: [String] {

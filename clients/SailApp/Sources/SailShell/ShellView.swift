@@ -127,6 +127,16 @@ package enum ShellIDs {
         "configure.\(page.rawValue).note"
     }
 
+    /// The skeleton of a Configure page's list while it is read.
+    package static func configureLoader(_ page: ConfigurePage) -> String {
+        "configure.\(page.rawValue).loader"
+    }
+
+    /// The skeleton of an Account section's rows while they are read.
+    package static func accountLoader(_ section: String) -> String {
+        "account.loader.\(section)"
+    }
+
     package static func channel(_ id: String) -> String {
         "panel.channel.\(id)"
     }

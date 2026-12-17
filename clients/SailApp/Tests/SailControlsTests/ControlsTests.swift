@@ -1243,6 +1243,42 @@ import Testing
         #expect(shown && (bar.layer?.animation(forKey: Motion.pulseKey) != nil) == !Motion.shared.reduced)
     }
 
+    /// A spinner on its own and a busy button's draw nothing for 150 ms after their work begins, so a fast act shows none, then
+    /// the ring; a button that goes busy again waits again.
+    @Test func aSpinnerShowsOnlyAfterTheDelay() async throws {
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+        let (window, _) = Self.window(holding: holder, on: .white)
+        defer { window.orderOut(nil) }
+        let spinner = Spinner(look: .light), busy = SailButton("Open", kind: .primary, look: .light, target: nil, action: nil)
+        holder.addSubview(busy)
+        holder.addSubview(spinner)
+        busy.fly("Opening")
+        #expect(spinner.ring.waiting && spinner.ring.arc.isHidden && busy.spinner.waiting && busy.spinner.track.isHidden)
+        let shown = await Self.until(2) { !spinner.ring.waiting && !busy.spinner.waiting }
+        #expect(shown && !spinner.ring.arc.isHidden && !busy.spinner.arc.isHidden)
+        busy.fly(nil)
+        busy.fly("Opening")
+        #expect(busy.spinner.waiting, "a second act waits again")
+        busy.fly(nil)
+        #expect(!busy.spinner.waiting)
+    }
+
+    /// The drive's record of loaders: each stage a loader stands at, and how often it showed past quiet since it was watched; a
+    /// loader that left stands nowhere.
+    @Test func theLoaderLogCountsShowings() {
+        let log = LoaderLog.shared, id = "test.loader"
+        log.watch(id)
+        log.stands(id, at: .quiet)
+        log.left(id)
+        #expect(log.shown[id] == 0 && log.standing[id] == nil, "a fast answer showed nothing")
+        log.stands(id, at: .quiet)
+        log.stands(id, at: .skeleton)
+        log.stands(id, at: .slow)
+        #expect(log.shown[id] == 1 && log.standing[id] == .slow)
+        log.left(id)
+        #expect(log.standing[id] == nil)
+    }
+
     /// Mast's `Logo` (`icons.tsx`) as its source writes it: the view box, the sigma's path and
     /// stroke, the flare's line and stroke.
     static let mastLogo = (viewBox: "0 0 100 100", sigma: "M 80 28 L 14 28 L 50 58 L 14 88 L 80 88", sigmaWidth: "15", flare: "32 8 68 8", flareWidth: "7")

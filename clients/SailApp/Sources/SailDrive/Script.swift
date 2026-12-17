@@ -237,6 +237,15 @@ struct Step: Decodable {
     var holdAnswers: String?
     /// The answers held for this route are given now, and its later ones at once.
     var releaseAnswers: String?
+    /// Loader `<id>`'s showings (``LoaderLog``) counted from now on: a skeleton standing for a list, a page or a conversation
+    /// while it is read.
+    var loaderWatched: String?
+    /// `[id, stage]`: loader `id` stands at this stage within `seconds` (5 by default): `quiet`, `skeleton`, `slow` (its line saying
+    /// what it waits on), or `gone` once its content took its place.
+    var loaderIs: [String]?
+    /// `[id, count]`: loader `id` showed its skeleton exactly this many times since it was watched; `0`, a fast answer never
+    /// showed one, not merely none at the end.
+    var loaderShown: [String]?
     /// The window's frame made `[width, height]`, its top left kept: each frame shot at the
     /// design's size.
     var window: [Double]?

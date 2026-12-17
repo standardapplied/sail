@@ -329,21 +329,3 @@ public struct PageNotice: View {
             .accessibilityElement(children: .contain)
     }
 }
-
-/// What a page says while it is read: the kit's spinner and its word, quiet.
-public struct PageReading: View {
-    let words: String
-    @Environment(\.look) private var look
-
-    public init(_ words: String) {
-        self.words = words
-    }
-
-    public var body: some View {
-        HStack(spacing: ButtonSize.markGap) {
-            Kit.Spinner()
-            Text(words).font(.interface(.small))
-        }
-        .foregroundStyle(Color(look.textTertiary))
-    }
-}

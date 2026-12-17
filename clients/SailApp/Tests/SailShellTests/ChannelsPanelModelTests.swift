@@ -90,9 +90,9 @@ import Testing
     @Test func eachChannelSaysWhatItsThreadsAre() throws {
         let (model, told) = Self.model()
         model.show(Self.entries, chosen: Self.app, open: nil, threads: [:])
-        #expect(model.said(of: Self.app) == [PanelWords.loading])
+        #expect(model.said(of: Self.app) == [PanelWords.loading] && model.note(Self.app)?.loading == true, "a skeleton, VoiceOver hearing Loading")
         model.show(Self.entries, chosen: Self.app, open: nil, threads: [Self.app: Self.rows(0)])
-        #expect(model.said(of: Self.app) == [PanelWords.noThreads])
+        #expect(model.said(of: Self.app) == [PanelWords.noThreads] && model.note(Self.app)?.loading == false)
         model.show(Self.entries, chosen: Self.app, open: nil, threads: [Self.app: .failed(.unreachable("gone"))])
         let failed = try #require(model.note(Self.app))
         #expect(failed.words == PanelWords.cannotList && failed.failed && failed.action == Said.tryAgain)

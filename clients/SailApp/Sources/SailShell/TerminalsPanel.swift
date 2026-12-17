@@ -91,17 +91,20 @@ private struct LocalRowView: View {
 /// level in under it, or one quiet line.
 private struct CloudLines: View {
     let panel: TerminalsPanelModel
+    /// The skeleton of its read showed, so what takes its place fades in.
+    @State private var arrived = false
 
     var body: some View {
         switch panel.cloud {
         case .signedOut:
             EmptyView()
         case .loading:
-            Kit.RowNote(TerminalsWords.loading, level: 0, identifier: ShellIDs.cloudNote)
+            Kit.Loader(Self.reading, waitsOn: PanelWords.waitingForServer, said: TerminalsWords.loading, identifier: ShellIDs.cloudNote) { arrived = true }
+                .onDisappear { DispatchQueue.main.async { arrived = false } }
         case let .failed(why):
-            Kit.RowNote(why, level: 0, failed: true, action: Said.tryAgain, identifier: ShellIDs.cloudNote) { panel.refresh() }
+            Kit.RowNote(why, level: 0, failed: true, action: Said.tryAgain, identifier: ShellIDs.cloudNote) { panel.refresh() }.transition(Kit.arrival(arrived))
         case let .listed(groups) where groups.isEmpty:
-            Kit.RowNote(TerminalsWords.noneInTheCloud, level: 0, identifier: ShellIDs.cloudNote)
+            Kit.RowNote(TerminalsWords.noneInTheCloud, level: 0, identifier: ShellIDs.cloudNote).transition(Kit.arrival(arrived))
         case let .listed(groups):
             ForEach(groups) { group in
                 Kit.SubHead(
@@ -111,10 +114,14 @@ private struct CloudLines: View {
                 .padding(.top, group.id == groups.first?.id ? 0 : SectionMeasure.subHeadAbove)
                 .accessibilityAction(named: TerminalsWords.newSession) { panel.onNewSession(group) }
                 .accessibilityIdentifier(ShellIDs.cloudThread(group.id))
-                ForEach(group.rows) { row in CloudRowView(row: row, panel: panel) }
+                .transition(Kit.arrival(arrived))
+                ForEach(group.rows) { row in CloudRowView(row: row, panel: panel).transition(Kit.arrival(arrived)) }
             }
         }
     }
+
+    /// The Cloud being read: a sub-head and two sessions one level in.
+    static let reading: [SkeletonRow] = [.subHead, .list(level: 1, glyph: true), .list(level: 1, glyph: true)]
 }
 
 /// A Cloud session's row (level 1, one line): a terminal's glyph, its title, at its end Open elsewhere while another client holds it

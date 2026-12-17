@@ -111,3 +111,58 @@ struct ToastPage: View {
         }
     }
 }
+
+/// S3.16: loading (DESIGN-SYSTEM.md section 3.6): a skeleton in the shape of each list it stands for, a page's rows under its
+/// title, a conversation's messages, the line a slow wait adds after 3 s, and a busy button's compact spinner. Drawn still: the
+/// sheet shows each stage, not the clock.
+struct LoadingPage: View {
+    static let threads = Array(repeating: SkeletonRow.list(level: 1, glyph: true), count: 3)
+    static let cloud: [SkeletonRow] = [.subHead, .list(level: 1, glyph: true), .list(level: 1, glyph: true)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Look.Space.l) {
+            HStack(alignment: .top, spacing: Look.Space.l) {
+                Stage(.panel) {
+                    Specimen("Home · a channel's threads · 3 rows at level 1") { loader(Self.threads, .skeleton).frame(width: LoadingMeasure.panel) }
+                }
+                Stage(.panel) {
+                    Specimen("Inbox · two-line rows") { loader(Array(repeating: .twoLine, count: 2), .skeleton).frame(width: LoadingMeasure.panel) }
+                }
+                Stage(.panel) {
+                    Specimen("Terminals · Cloud · sub-head and 2 rows") { loader(Self.cloud, .skeleton).frame(width: LoadingMeasure.panel) }
+                }
+            }
+            HStack(alignment: .top, spacing: Look.Space.l) {
+                Stage {
+                    Specimen("A page's rows under its real title") {
+                        PageSection("Routines") { loader(Array(repeating: .page(glyph: false), count: 3), .skeleton) }.frame(width: LoadingMeasure.page)
+                    }
+                }
+                Stage {
+                    Specimen("A thread's conversation · two messages") { loader([.message(lines: 2), .message(lines: 3)], .skeleton).frame(width: LoadingMeasure.page) }
+                }
+            }
+            HStack(alignment: .top, spacing: Look.Space.l) {
+                Stage(.panel) {
+                    Specimen("After 3 s · one line says what it waits on") { loader(Self.threads, .slow).frame(width: LoadingMeasure.panel) }
+                }
+                Stage {
+                    Specimen("Busy · the spinner in the icon's place after 150 ms, label and width held") {
+                        HStack(spacing: Look.Space.l) {
+                            Kit.Button("Push to main", icon: .symbol(.send)) {}
+                            Kit.Button("Push to main", icon: .symbol(.send), busy: true) {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func loader(_ rows: [SkeletonRow], _ stage: LoadingStage) -> some View {
+        Kit.Loader(rows, waitsOn: "Waiting for the server", said: "Loading…", identifier: "kit.loader", standing: stage)
+    }
+
+    enum LoadingMeasure {
+        static let panel = 260.0, page = 420.0
+    }
+}

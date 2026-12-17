@@ -109,7 +109,7 @@ private struct KeysSection: View {
     }
 }
 
-/// A group of the server's rows: its head and count, its rows a hairline apart, the kit's reading line until its first answer, its
+/// A group of the server's rows: its head and count, its rows a hairline apart, a skeleton of its rows until its first answer, its
 /// rows dimmed and the failure said under them while its call fails. A row holding the keys removes by ⌘⌫ as its Remove does.
 private struct GroupSection: View {
     let title: String
@@ -121,20 +121,22 @@ private struct GroupSection: View {
     let note: String?
     let glyph: KitIcon
     let account: AccountModel
+    /// The skeleton of its first read showed, so the rows that take its place fade in.
+    @State private var arrived = false
+
+    /// Its rows being read: two of them, each with its icon.
+    static let reading = Array(repeating: SkeletonRow.page(glyph: true), count: 2)
 
     var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.s) {
             PageSection(title, count: count, note: note, dimmed: dimmed) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { Hairline(.across) }
-                    AccountRow(row: row, glyph: glyph, account: account)
+                    AccountRow(row: row, glyph: glyph, account: account).transition(Kit.arrival(arrived))
                 }
                 if waiting {
-                    PageRowFrame {
-                        PageReading(PanelWords.loading)
-                    } trailing: {
-                        EmptyView()
-                    }
+                    Kit.Loader(Self.reading, waitsOn: PanelWords.waitingForServer, said: PanelWords.loading, identifier: ShellIDs.accountLoader(title)) { arrived = true }
+                        .onDisappear { DispatchQueue.main.async { arrived = false } }
                 }
             }
             if let failure {

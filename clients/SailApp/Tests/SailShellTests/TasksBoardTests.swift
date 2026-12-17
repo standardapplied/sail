@@ -40,7 +40,7 @@ import Testing
             body["next"] = nil
             body["people"] = people
         })
-        await bench.until { bench.view.tasks.said != [PanelWords.loading] }
+        await bench.until { bench.view.tasks.said != [BoardWords.reading] }
         return opened
     }
 

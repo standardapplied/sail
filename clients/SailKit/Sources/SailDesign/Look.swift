@@ -399,8 +399,10 @@ public struct Look: Equatable, Sendable {
         public static let pulse = 1.2, stagger = 0.2
         /// A row's progress line growing along its foot.
         public static let progress = 3.0
-        /// How long a skeleton waits before it shows, so a fast answer never flashes one.
+        /// How long every wait shows nothing, a skeleton or a control's spinner, so a fast answer never flashes one.
         public static let skeletonDelay = 0.15
+        /// How long a loader waits before it adds one line saying what it waits on.
+        public static let slowSaid = 3.0
         /// The brand mark's cycle, drawn by `drawn` of it and held whole until `held` (Mast's
         /// `loading-draw`).
         public static let draw = 1.8, drawn = 0.45, held = 0.7
@@ -436,6 +438,8 @@ public struct Look: Equatable, Sendable {
     /// The one curve everything that moves into place takes, the site's `--ease-mechanical`: `cubic-bezier(0.16, 1, 0.3, 1)`.
     public enum Ease {
         public static let mechanical = (x1: 0.16, y1: 1.0, x2: 0.3, y2: 1.0)
+        /// The curve of a loop only, there and back: a skeleton's pulse.
+        public static let breathe = (x1: 0.45, y1: 0.0, x2: 0.55, y2: 1.0)
         /// How far a menu or popover grows from as it opens, and how far a tooltip and a toast travel coming in.
         public static let menuScale = 0.97, tooltipTravel = 2.0, toastRise = 8.0
     }

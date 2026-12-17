@@ -137,7 +137,7 @@ package final class TasksModel {
 
     package var said: [String] {
         switch shows {
-        case .reading: [PanelWords.loading]
+        case .reading: [BoardWords.reading]
         case .empty: [BoardWords.empty]
         case .failed: [BoardWords.failed]
         case let .columns(columns, _):

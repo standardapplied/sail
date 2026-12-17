@@ -42,9 +42,12 @@ struct ChannelsPanel: View {
     }
 }
 
-/// The lines under the Channels head, walked by the keys: ↑ and ↓ choose, → and ← open and close a channel.
+/// The lines under the Channels head, walked by the keys: ↑ and ↓ choose, → and ← open and close a channel. A channel's threads
+/// being read stand as a skeleton of three thread rows (``Kit/Loader``); the rows that take its place fade in where it showed.
 private struct ChannelLines: View {
     let panel: ChannelsPanelModel
+    /// The notes whose skeleton showed, so the lines that take their place fade in.
+    @State private var arrived: Set<String> = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -52,10 +55,14 @@ private struct ChannelLines: View {
                 switch line {
                 case let .channel(id, row, open):
                     ChannelRowView(id: id, row: row, open: open, panel: panel)
-                case let .thread(facts, _):
-                    ThreadRowView(facts: facts, panel: panel)
+                case let .thread(facts, channel):
+                    ThreadRowView(facts: facts, panel: panel).transition(Kit.arrival(arrived.contains(ChannelsPanelModel.noteID(channel))))
+                case let .note(note) where note.loading:
+                    Kit.Loader(Self.threads, waitsOn: PanelWords.waitingForServer, said: note.words, identifier: note.id) { arrived.insert(note.id) }
+                        .onDisappear { DispatchQueue.main.async { arrived.remove(note.id) } }
                 case let .note(note):
                     Kit.RowNote(note.words, level: note.level ?? (note.id == ChannelsPanelModel.noticeID ? 0 : 1), failed: note.failed, action: note.action, identifier: note.id, press: note.press == nil ? nil : { panel.press(note) })
+                        .transition(Kit.arrival(arrived.contains(note.id)))
                 }
             }
         }
@@ -66,6 +73,9 @@ private struct ChannelLines: View {
         .onKey(Keys.chord(.rename)) { panel.renaming == nil && panel.keyedChannel.map { panel.beginRename($0) } != nil }
         .onKey(Keys.chord(.markAllRead)) { panel.renaming == nil && panel.keyedChannel.map { panel.act(.readAll, on: $0) } != nil }
     }
+
+    /// A channel's threads being read: three thread rows, one level in.
+    static let threads = Array(repeating: SkeletonRow.list(level: 1, glyph: true), count: 3)
 }
 
 /// A channel's row (level 0): its `#` and its name, 600 while unread, the paused glyph after it where its agents are paused; at its

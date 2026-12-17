@@ -343,7 +343,7 @@ private struct ChannelHeaderView: View {
         Kit.HeaderBar {
             HStack(spacing: HeaderMeasure.glyphGap) {
                 Kit.PlaceLine(glyph: .icon(.symbol(.hash)), title: name, detail: model.connection.said ?? "")
-                if model.connection.working { Kit.Spinner() }
+                if model.connection.working { Kit.BusyMark() }
             }
         } trail: {
             if parts.count > 1 {

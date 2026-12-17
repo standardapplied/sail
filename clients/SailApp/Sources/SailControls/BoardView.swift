@@ -446,8 +446,14 @@ package final class BoardColumn: NSView {
         }
         if reading != self.reading {
             skeletons.forEach { $0.removeFromSuperview() }
-            skeletons = reading ? BoardMeasure.skeletonWords.flatMap { [Skeleton(width: $0.title, look: look), Skeleton(width: $0.foot, height: BoardMeasure.footBar, look: look)] } : []
+            skeletons = reading ? BoardMeasure.skeletonWords.enumerated().flatMap { index, words in
+                [Skeleton(width: words.title, look: look), Skeleton(width: words.foot, height: BoardMeasure.footBar, look: look)].map { bar in
+                    bar.row = index
+                    return bar
+                }
+            } : []
             skeletons.forEach(stack.addSubview)
+            setAccessibilityValue(reading ? BoardWords.reading : nil)
         }
         self.facts = facts
         self.reading = reading

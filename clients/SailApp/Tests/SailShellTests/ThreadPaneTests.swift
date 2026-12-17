@@ -97,6 +97,35 @@ import Testing
         #expect(since == ["GET /v1/threads/\(Wire.thread)", "GET /v1/threads/\(Wire.thread)/messages?limit=50", "POST /v1/threads/\(Wire.thread):read"], "\(since)")
     }
 
+    /// A thread read for the first time stands its conversation's skeleton (``ThreadLoader``) over the conversation's foot, in the
+    /// chat's column, never inside the conversation. Read within
+    /// 150 ms, the conversation takes its place at once; read later, it fades in as the skeleton fades out.
+    @Test(arguments: [0.1, 0.4]) func aThreadBeingReadStandsItsSkeletonUntilItsRead(waited: Double) async throws {
+        let bench = try Bench()
+        try await Self.launch(bench) { $0["threads"] = [try? ChannelsViewTests.row(Wire.thread, "Launch checklist", activity: 7)].compactMap(\.self) }
+        let pane = Self.pane(bench), clock = Tick()
+        pane.loader.clock = { clock.now }
+        bench.view.channelsPanel.choose(Wire.thread)
+        let asked = try await bench.asked("GET /v1/threads/\(Wire.thread)")
+        await bench.until { pane.loader.stands }
+        bench.view.layoutSubtreeIfNeeded()
+        #expect(!pane.loader.isHidden && pane.conversation.lines.isEmpty && pane.header == nil && pane.loader.superview === pane)
+        #expect(pane.loader.frame.maxY <= pane.conversation.frame.maxY && pane.loader.frame.height == SkeletonMeasure.height(of: ThreadLoader.rows) + SkeletonMeasure.slowLine)
+        #expect(pane.loader.hitTest(NSPoint(x: pane.loader.frame.midX, y: pane.loader.frame.midY)) == nil, "the conversation under it keeps its clicks")
+        clock.now += waited
+        try asked.answer(try Wire.answer("thread", seq: 7))
+        try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 7))
+        await bench.until { pane.header != nil && !pane.conversation.lines.isEmpty }
+        let fades = pane.conversation.layer?.animation(forKey: ThreadLoader.arrivalKey) != nil
+        #expect(fades == (waited >= Look.Timing.skeletonDelay), "only a loader that showed hands over by a fade")
+        #expect(waited >= Look.Timing.skeletonDelay || !pane.loader.stands, "a fast read leaves nothing standing")
+    }
+
+    /// A clock a test moves by hand.
+    @MainActor final class Tick {
+        var now = Date(timeIntervalSince1970: 0)
+    }
+
     /// A thread open in the channel's threads stands under one header row, its own, led by `# app`, which shows the channel's page;
     /// the channel's header, with its switch and its members, stands only over that page.
     @Test func aThreadHasOneHeaderRowWhoseChannelGoesToTheChannelsPage() async throws {

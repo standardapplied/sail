@@ -153,6 +153,8 @@ package final class ThreadPane: NSView {
     }
     package private(set) var header: ThreadHeader?
     package let conversation: ThreadConversation
+    /// The conversation's skeleton while the thread is read, over the conversation's foot.
+    let loader: ThreadLoader
     let composer: ComposerView
     /// A new thread's title, while one is written.
     package let title: SailTextField
@@ -210,6 +212,7 @@ package final class ThreadPane: NSView {
         self.mono = mono
         self.titleFont = titleFont
         conversation = ThreadConversation(look: look, mono: mono)
+        loader = ThreadLoader(look: look)
         composer = ComposerView(ink: ChatInk(look: look, mono: mono))
         agents = ComposerAgents(look: look, mono: mono, memory: AgentMemory(defaults: defaults))
         title = SailTextField(label: nil, placeholder: ThreadWords.title, look: look, mono: mono)
@@ -226,7 +229,8 @@ package final class ThreadPane: NSView {
         self.dividers = dividers
         self.chosen = chosen
         super.init(frame: .zero)
-        for view: NSView in [conversation, composer, title] {
+        loader.clock = { [weak self] in self?.now() ?? Date() }
+        for view: NSView in [conversation, loader, composer, title] {
             addSubview(view)
         }
         for part in ThreadDrawers.order {
@@ -318,6 +322,7 @@ package final class ThreadPane: NSView {
             header.standing = standing
         }
         refreshDrawers()
+        loader.reading(screen.head == nil && screen.failed == nil, conversation: conversation)
         say(screen.head == nil ? screen.failed.map { .failed($0) } : nil)
         warn(screen.head == nil || !conversationShows ? nil : screen.failed)
         settleKeys()
@@ -362,6 +367,7 @@ package final class ThreadPane: NSView {
         screen = nil
         showKept()
         conversation.show([])
+        loader.reading(false, conversation: conversation)
         warn(nil)
         note(nil)
         say(gone ? .gone : .choose)
@@ -1350,6 +1356,7 @@ package final class ThreadPane: NSView {
         lock(refused ? nil : post)
         let said = post?.failed != nil && !refused ? ThreadWords.notKnownStarted : post?.failed.flatMap(ChatWords.refusal)
         let line = said.map { (words: $0, tone: Tint(look.error), tip: String?.none) }
+        loader.reading(false, conversation: conversation)
         let verb: Composer.Verb? = store?.asks == true && (sent == nil || post?.failed != nil) ? .send : nil
         composer.show(Composer(verb: verb, stop: nil), placeholder: ThreadWords.firstMessage, answering: false, line: line)
         say(nil)
@@ -1404,6 +1411,7 @@ package final class ThreadPane: NSView {
     private func shows(_ what: Said?) {
         let thread = what == nil && !keptShows
         conversation.isHidden = !thread || !conversationShows
+        loader.isHidden = conversation.isHidden || !loader.stands
         state?.isHidden = keptShows
         header?.isHidden = keptShows || expanded
         taskNote?.isHidden = expanded
@@ -1510,6 +1518,7 @@ package final class ThreadPane: NSView {
     /// paints nothing that does not show.
     private func relook() {
         conversation.look = look
+        loader.look = look
         computer?.terminal?.look = look
         files?.look = look
         title.look = look
@@ -1576,6 +1585,7 @@ package final class ThreadPane: NSView {
             body = NSRect(x: start, y: Double(title.frame.maxY), width: width, height: max(0, height - Double(title.frame.maxY) - composerHeight))
         }
         if conversation.frame != body { conversation.frame = body }
+        loader.place(in: body)
         for part in laid.drawers.map(\.part) {
             guard let drawer = drawerFrame(part) else { continue }
             drawerHeaders[part]?.frame = NSRect(x: Double(drawer.minX), y: Double(drawer.minY), width: Double(drawer.width), height: top)

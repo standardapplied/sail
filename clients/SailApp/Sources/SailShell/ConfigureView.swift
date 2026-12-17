@@ -95,7 +95,7 @@ private struct ReadPage<Body: Decodable & Equatable & Sendable>: View {
     }
 }
 
-/// A section of page `page` that lists what the server reads for it: its rows under `title`, the one line saying they are read, or
+/// A section of page `page` that lists what the server reads for it: its rows under `title`, a skeleton of them while they are read, or
 /// the page's notice that there are none or why they could not be read, with Try again where asking again may mend it; a later
 /// read's failure said over the rows.
 struct ReadSection<Body: Decodable & Equatable & Sendable>: View {
@@ -104,14 +104,20 @@ struct ReadSection<Body: Decodable & Equatable & Sendable>: View {
     let read: ConfigureRead<Body>
     let empty: (title: String, words: String)
     let rows: (Body) -> [PageRowFacts]
+    /// The skeleton of this read showed, so what takes its place fades in.
+    @State private var arrived = false
     @Environment(\.look) private var look
 
     var body: some View {
         switch read.shows {
         case .reading:
-            PageReading(PanelWords.loading)
+            PageSection(title) {
+                Kit.Loader(Self.reading, waitsOn: PanelWords.waitingForServer, said: PanelWords.loading, identifier: ShellIDs.configureLoader(page)) { arrived = true }
+                    .onDisappear { DispatchQueue.main.async { arrived = false } }
+            }
         case let .failed(error):
             PageNotice(title: ConfigureWords.cannotRead(title), words: error.description, failed: true, action: Self.again(error), press: read.read)
+                .transition(Kit.arrival(arrived))
         case let .read(body, failed):
             if let failed {
                 Kit.Banner(.error, title: ConfigureWords.cannotRead(title), sentence: failed.description) {
@@ -121,13 +127,18 @@ struct ReadSection<Body: Decodable & Equatable & Sendable>: View {
             }
             let listed = rows(body)
             if listed.isEmpty {
-                PageNotice(title: empty.title, words: empty.words)
+                PageNotice(title: empty.title, words: empty.words).transition(Kit.arrival(arrived))
             } else {
                 PageSection(title) {
-                    PageList(listed) { ShellIDs.configureRow(page, $0) }
+                    PageList(listed) { ShellIDs.configureRow(page, $0) }.transition(Kit.arrival(arrived))
                 }
             }
         }
+    }
+
+    /// A page's list being read: three of its rows under its title.
+    static var reading: [SkeletonRow] {
+        Array(repeating: .page(glyph: false), count: 3)
     }
 
     /// Try again, where asking again may mend what failed.

@@ -62,7 +62,7 @@ extension Kit {
 
         @ViewBuilder private var lead: some View {
             if busy {
-                Kit.Spinner().padding(.trailing, ButtonSize.markGap)
+                Kit.BusyMark(instead: icon).padding(.trailing, ButtonSize.markGap)
             } else if let icon {
                 Kit.Icon(icon, side: ButtonSize.mark).padding(.trailing, ButtonSize.markGap)
             }

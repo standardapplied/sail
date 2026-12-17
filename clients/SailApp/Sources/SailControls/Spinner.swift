@@ -11,6 +11,9 @@ package final class SpinnerRing {
     package let layer = CALayer()
     let arc = CAShapeLayer()
     let track = CAShapeLayer()
+    /// Its work began under ``Look/Timing/skeletonDelay`` ago: it draws nothing yet, so a fast act shows no spinner.
+    package private(set) var waiting = false
+    private var late: DispatchWorkItem?
 
     package init(size: Double = SpinnerRing.size, width: Double = SpinnerRing.width) {
         let circle = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: size, height: size).insetBy(dx: width / 2, dy: width / 2), transform: nil)
@@ -50,6 +53,29 @@ package final class SpinnerRing {
         }
     }
 
+    /// Its work began now: nothing drawn for ``Look/Timing/skeletonDelay``, then the ring; `false`, it drew at once again, as its
+    /// work ended.
+    package func begin(_ working: Bool) {
+        late?.cancel()
+        late = nil
+        if working {
+            let shown = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.wait(false) }
+            }
+            late = shown
+            DispatchQueue.main.asyncAfter(deadline: .now() + Look.Timing.skeletonDelay, execute: shown)
+        }
+        wait(working)
+    }
+
+    private func wait(_ on: Bool) {
+        waiting = on
+        still {
+            track.isHidden = on
+            arc.isHidden = on
+        }
+    }
+
     package var isTurning: Bool {
         arc.animation(forKey: Self.turnKey) != nil
     }
@@ -84,6 +110,7 @@ public final class Spinner: NSView {
     }
 
     let ring = SpinnerRing()
+    private var seen = false
 
     public init(look: Look) {
         self.look = look
@@ -131,8 +158,12 @@ public final class Spinner: NSView {
         keepTurning()
     }
 
-    /// It turns while it can be seen: in a window, neither it nor what holds it hidden.
+    /// It turns while it can be seen: in a window, neither it nor what holds it hidden; each time it comes into sight it draws
+    /// nothing for ``Look/Timing/skeletonDelay`` first, so work that ends sooner shows no spinner.
     private func keepTurning() {
-        ring.turn(window != nil && !isHiddenOrHasHiddenAncestor)
+        let now = window != nil && !isHiddenOrHasHiddenAncestor
+        if now != seen { ring.begin(now) }
+        seen = now
+        ring.turn(now)
     }
 }

@@ -69,14 +69,17 @@ package final class ChannelsPanelModel {
         package let action: String?
         /// The row level it stands at where it is not a channel's threads' (a channel's or a thread's own note).
         package let level: Int?
+        /// It stands for the channel's threads while they are read: a skeleton of them, its words only VoiceOver's.
+        package let loading: Bool
 
-        init(_ id: String, _ words: String, failed: Bool = false, press: Press? = nil, action: String? = nil, level: Int? = nil) {
+        init(_ id: String, _ words: String, failed: Bool = false, press: Press? = nil, action: String? = nil, level: Int? = nil, loading: Bool = false) {
             self.id = id
             self.words = words
             self.failed = failed
             self.press = press
             self.action = action
             self.level = level
+            self.loading = loading
         }
     }
 
@@ -508,7 +511,7 @@ package final class ChannelsPanelModel {
         }
         switch threads[id] ?? .loading {
         case .loading:
-            return [note(PanelWords.loading, false, nil, nil)]
+            return [.note(Note(Self.noteID(id), PanelWords.loading, loading: true))]
         case let .failed(error):
             return [note(PanelWords.cannotList, true, error.mayTryAgain ? .again(id) : nil, error.mayTryAgain ? Said.tryAgain : nil)]
         case let .rows(rows, more, failed):

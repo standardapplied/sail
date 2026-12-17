@@ -260,7 +260,7 @@ final class Driver {
     /// which is up, rather than every step after failing under it.
     static let underASheet: Set<String> = [
         "sheet", "asking", "seconds", "name", "press", "modifiers", "shot", "shotScreen", "fileHolds", "fileWrite", "filesAct", "filesDropFile", "golden",
-        "proxyFails", "holdAnswers", "releaseAnswers", "window", "leastWindow", "newChannelType", "newChannelClick", "newChannelIs", "addPeopleType", "addPeopleClick",
+        "proxyFails", "holdAnswers", "releaseAnswers", "loaderWatched", "loaderIs", "loaderShown", "window", "leastWindow", "newChannelType", "newChannelClick", "newChannelIs", "addPeopleType", "addPeopleClick",
         "addPeopleIs", "membersSay", "channelsAsked", "channelsSidebar", "wireAnswers", "channelsSessionEnds", "streamEnds", "threadsSay", "environmentSheetType",
         "environmentSheetClick", "environmentSheetIs", "templateSheetIs", "templateSheetType", "templateSheetClick", "axRightClickOpensNothing",
     ]

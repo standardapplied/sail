@@ -15,6 +15,7 @@ public enum KitPages {
         ("S3.7-TextField", AnyView(FieldPage())), ("S3.8-ListRow", AnyView(RowPage())), ("S3.9-SectionHead", AnyView(HeadPage())),
         ("S3.10-Badge", AnyView(BadgePage())), ("S3.11-Card", AnyView(CardPage())), ("S3.12-EmptyState", AnyView(EmptyPage())),
         ("S3.13-Banner", AnyView(BannerPage())), ("S3.14-Avatar", AnyView(AvatarPage())), ("S3.15-Toast", AnyView(ToastPage())),
+        ("S3.16-Loading", AnyView(LoadingPage())),
     ]
 
     /// The page's width, the gallery's column.
