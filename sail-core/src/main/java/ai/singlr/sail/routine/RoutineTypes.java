@@ -130,7 +130,14 @@ public final class RoutineTypes {
       Instant lastRunAt,
       String createdBy,
       Instant createdAt,
-      Instant updatedAt) {}
+      Instant updatedAt,
+      String precheckCommand,
+      boolean silentOnNoop,
+      int consecutiveFailures,
+      String pausedReason) {}
+
+  /** Outcome of recording a hard failure on a routine, including whether it auto-paused. */
+  public record HardFailureResult(int consecutiveFailures, boolean autoPaused, Routine routine) {}
 
   /** Result of creating a routine, carrying the one-time plaintext webhook secret when minted. */
   public record CreatedRoutine(Routine routine, String webhookSecret) {}
@@ -174,7 +181,44 @@ public final class RoutineTypes {
       String prompt,
       ThreadMode threadMode,
       long budgetCents,
-      ApprovalPolicy approvalPolicy) {}
+      ApprovalPolicy approvalPolicy,
+      String precheckCommand,
+      Boolean silentOnNoop) {
+
+    public CreateSpec(
+        String slug,
+        String name,
+        String description,
+        boolean enabled,
+        TriggerKind triggerKind,
+        String scheduleCron,
+        String timezone,
+        String channelId,
+        String ownerId,
+        String agent,
+        String prompt,
+        ThreadMode threadMode,
+        long budgetCents,
+        ApprovalPolicy approvalPolicy) {
+      this(
+          slug,
+          name,
+          description,
+          enabled,
+          triggerKind,
+          scheduleCron,
+          timezone,
+          channelId,
+          ownerId,
+          agent,
+          prompt,
+          threadMode,
+          budgetCents,
+          approvalPolicy,
+          null,
+          null);
+    }
+  }
 
   /** Validated input to update an existing routine. */
   public record UpdateSpec(
@@ -190,5 +234,40 @@ public final class RoutineTypes {
       String prompt,
       ThreadMode threadMode,
       Long budgetCents,
-      ApprovalPolicy approvalPolicy) {}
+      ApprovalPolicy approvalPolicy,
+      String precheckCommand,
+      Boolean silentOnNoop) {
+
+    public UpdateSpec(
+        String name,
+        String description,
+        Boolean enabled,
+        TriggerKind triggerKind,
+        String scheduleCron,
+        String timezone,
+        String channelId,
+        String ownerId,
+        String agent,
+        String prompt,
+        ThreadMode threadMode,
+        Long budgetCents,
+        ApprovalPolicy approvalPolicy) {
+      this(
+          name,
+          description,
+          enabled,
+          triggerKind,
+          scheduleCron,
+          timezone,
+          channelId,
+          ownerId,
+          agent,
+          prompt,
+          threadMode,
+          budgetCents,
+          approvalPolicy,
+          null,
+          null);
+    }
+  }
 }

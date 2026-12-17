@@ -12,6 +12,7 @@ import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.ClaimedRun;
 import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
 import ai.singlr.sail.routine.RoutineTypes.CreatedRoutine;
+import ai.singlr.sail.routine.RoutineTypes.HardFailureResult;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
@@ -24,7 +25,6 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.ZoneId;
@@ -39,20 +39,15 @@ import java.util.Optional;
  */
 public final class RoutineStore {
 
-  private static final String ROUTINE_COLS =
-      """
-      r.id, r.slug, r.name, r.description, r.enabled, r.trigger_kind, r.schedule_cron,
-      r.timezone, r.webhook_secret_hash, r.channel_id, r.owner_id, r.agent, r.prompt,
-      r.thread_mode, r.thread_id, r.budget_cents, r.approval_policy, r.next_run_at,
-      r.last_run_at, r.created_by, r.created_at, r.updated_at""";
+  /** Default consecutive hard failure count before a routine is auto-paused. */
+  public static final int DEFAULT_AUTO_PAUSE_THRESHOLD = 3;
+
+  private static final String ROUTINE_COLS = RoutineSupport.ROUTINE_COLS;
 
   private static final String RUN_COLS =
       """
       id, routine_id, trigger_source, thread_id, status, cost_cents, summary, error,
       started_at, ended_at""";
-
-  private static final Duration RUN_SAFETY_TTL = Duration.ofHours(2);
-  private static final Duration ORPHAN_GRACE = Duration.ofMinutes(2);
 
   private static final String ACTIVE_RUN_EXISTS =
       "EXISTS (SELECT 1 FROM routine_runs rr WHERE rr.routine_id = r.id"
@@ -95,7 +90,18 @@ public final class RoutineStore {
   public Optional<Routine> findForPerson(String personId, String idOrSlug) {
     MessagingLimits.requirePersonId(personId, "Person id");
     Strings.requireNonBlank(idOrSlug, "Routine id");
-    return db.read(() -> findVisibleInTx(personId, idOrSlug));
+    return db.read(() -> RoutineSupport.findVisibleInTx(db, personId, idOrSlug));
+  }
+
+  /** Host-internal lookup of a routine by id without person-specific channel filtering. */
+  public Optional<Routine> findById(String routineId) {
+    Strings.requireNonBlank(routineId, "Routine id");
+    return db.read(
+        () ->
+            db.queryOne(
+                "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                RoutineSupport::mapRoutine,
+                routineId));
   }
 
   /** Returns whether {@code id} is an enabled webhook routine with a stored secret hash. */
@@ -148,6 +154,8 @@ public final class RoutineStore {
     var threadMode = RoutineSupport.defaultThreadMode(spec.threadMode());
     var policy = RoutineSupport.defaultApproval(spec.approvalPolicy());
     RoutineSupport.requireBudget(spec.budgetCents());
+    var precheckCommand = RoutineSupport.optionalPrecheck(spec.precheckCommand());
+    var silentOnNoop = spec.silentOnNoop() == null || spec.silentOnNoop();
     var ownerId = Strings.isBlank(spec.ownerId()) ? personId : spec.ownerId();
     MessagingLimits.requirePersonId(ownerId, "owner_id");
     RoutineSupport.requireOwnerAssignment(personId, ownerId, isAdmin);
@@ -176,9 +184,9 @@ public final class RoutineStore {
                   id, slug, name, description, enabled, trigger_kind, schedule_cron, timezone,
                   webhook_secret_hash, channel_id, owner_id, agent, prompt, thread_mode,
                   thread_id, budget_cents, approval_policy, next_run_at, last_run_at,
-                  created_by, created_at, updated_at)
+                  created_by, created_at, updated_at, precheck_command, silent_on_noop)
               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL,
-                      ?15, ?16, ?17, NULL, ?18, ?19, ?19)""",
+                      ?15, ?16, ?17, NULL, ?18, ?19, ?19, ?20, ?21)""",
               id,
               slug,
               name,
@@ -197,7 +205,9 @@ public final class RoutineStore {
               policy.wire(),
               nextRunAt,
               personId,
-              now);
+              now,
+              precheckCommand,
+              silentOnNoop ? 1 : 0);
           var inserted =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -224,7 +234,8 @@ public final class RoutineStore {
     return db.transaction(
         () -> {
           var current =
-              findVisibleInTx(personId, idOrSlug).orElseThrow(MessagingNotFoundException::routine);
+              RoutineSupport.findVisibleInTx(db, personId, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::routine);
           RoutineSupport.requireOwnerOrAdmin(personId, current.ownerId(), isAdmin);
           var name =
               spec.name() != null
@@ -280,6 +291,13 @@ public final class RoutineStore {
           RoutineSupport.requireBudget(budget);
           var policy =
               spec.approvalPolicy() != null ? spec.approvalPolicy() : current.approvalPolicy();
+          var precheckCommand =
+              spec.precheckCommand() != null
+                  ? RoutineSupport.optionalPrecheck(spec.precheckCommand())
+                  : current.precheckCommand();
+          var silentOnNoop =
+              spec.silentOnNoop() != null ? spec.silentOnNoop() : current.silentOnNoop();
+          var reEnabled = enabled && !current.enabled();
           if (Objects.equals(name, current.name())
               && Objects.equals(description, current.description())
               && enabled == current.enabled()
@@ -292,11 +310,15 @@ public final class RoutineStore {
               && Objects.equals(prompt, current.prompt())
               && threadMode == current.threadMode()
               && budget == current.budgetCents()
-              && policy == current.approvalPolicy()) {
+              && policy == current.approvalPolicy()
+              && Objects.equals(precheckCommand, current.precheckCommand())
+              && silentOnNoop == current.silentOnNoop()) {
             return new Positioned<>(current, StreamLog.position(db));
           }
           var nextRunAt =
               RoutineSupport.computeNextRun(enabled, triggerKind, scheduleCron, timezone, now);
+          var consecutiveFailures = reEnabled ? 0 : current.consecutiveFailures();
+          var pausedReason = reEnabled ? null : current.pausedReason();
 
           db.execute(
               """
@@ -304,7 +326,9 @@ public final class RoutineStore {
               SET name = ?2, description = ?3, enabled = ?4, trigger_kind = ?5,
                   schedule_cron = ?6, timezone = ?7, channel_id = ?8, owner_id = ?9,
                   agent = ?10, prompt = ?11, thread_mode = ?12, budget_cents = ?13,
-                  approval_policy = ?14, next_run_at = ?15, updated_at = ?16
+                  approval_policy = ?14, next_run_at = ?15, updated_at = ?16,
+                  precheck_command = ?17, silent_on_noop = ?18,
+                  consecutive_failures = ?19, paused_reason = ?20
               WHERE id = ?1""",
               current.id(),
               name,
@@ -321,7 +345,11 @@ public final class RoutineStore {
               budget,
               policy.wire(),
               nextRunAt,
-              now);
+              now,
+              precheckCommand,
+              silentOnNoop ? 1 : 0,
+              consecutiveFailures,
+              pausedReason);
           var updated =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -348,7 +376,8 @@ public final class RoutineStore {
     return db.transaction(
         () -> {
           var current =
-              findVisibleInTx(personId, idOrSlug).orElseThrow(MessagingNotFoundException::routine);
+              RoutineSupport.findVisibleInTx(db, personId, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::routine);
           RoutineSupport.requireOwnerOrAdmin(personId, current.ownerId(), isAdmin);
           db.execute("DELETE FROM routines WHERE id = ?1", current.id());
           StreamLog.foundationChanged(
@@ -384,7 +413,8 @@ public final class RoutineStore {
     return db.read(
         () -> {
           var routine =
-              findVisibleInTx(personId, idOrSlug).orElseThrow(MessagingNotFoundException::routine);
+              RoutineSupport.findVisibleInTx(db, personId, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::routine);
           return db.query(
               "SELECT "
                   + RUN_COLS
@@ -425,7 +455,7 @@ public final class RoutineStore {
     var limit = Math.max(1, maxBatch);
     return db.transaction(
         () -> {
-          reconcileStaleRunsInTx(now);
+          RoutineSupport.reconcileStaleRunsInTx(db, now);
           var due =
               db.query(
                   "SELECT "
@@ -450,7 +480,7 @@ public final class RoutineStore {
                 routine.id(),
                 now,
                 nextRun);
-            var run = insertRunInTx(routine.id(), "schedule", now);
+            var run = RoutineSupport.insertRunInTx(db, routine.id(), "schedule", now);
             var updated =
                 db.queryOne(
                         "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -501,7 +531,7 @@ public final class RoutineStore {
               "UPDATE routines SET last_run_at = ?2, updated_at = ?2 WHERE id = ?1",
               routineId,
               now);
-          var run = insertRunInTx(routineId, triggerSource, now);
+          var run = RoutineSupport.insertRunInTx(db, routineId, triggerSource, now);
           var updated =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -704,34 +734,92 @@ public final class RoutineStore {
     return db.read(() -> isActiveMemberInTx(channelId, personId));
   }
 
-  private void reconcileStaleRunsInTx(Instant now) {
-    var ttlCutoff = now.minus(RUN_SAFETY_TTL);
-    var graceCutoff = now.minus(ORPHAN_GRACE);
-    db.execute(
-        """
-        UPDATE routine_runs
-        SET status = 'failed',
-            error = 'Routine run timed out or orphaned without an active turn.',
-            ended_at = ?1
-        WHERE status IN ('queued', 'running', 'waiting_approval')
-          AND (
-            (status IN ('queued', 'running') AND started_at <= ?2)
-            OR (thread_id IS NOT NULL
-                AND started_at <= ?3
-                AND NOT EXISTS (
-                    SELECT 1 FROM thread_turns tt
-                    WHERE tt.thread_id = routine_runs.thread_id AND tt.ended_at IS NULL)
-                AND (status = 'waiting_approval'
-                     OR NOT EXISTS (
-                         SELECT 1 FROM messages m
-                         JOIN thread_agents ta ON ta.thread_id = m.thread_id
-                         WHERE m.thread_id = routine_runs.thread_id
-                           AND m.kind = 'text'
-                           AND m.seq > ta.handed)))
-          )""",
-        now,
-        ttlCutoff,
-        graceCutoff);
+  /**
+   * Resets consecutive failure tracking after a routine completes a run cleanly, emitting {@code
+   * foundations.changed} when stored failure state actually cleared.
+   */
+  public void recordRunSuccess(String routineId) {
+    Strings.requireNonBlank(routineId, "Routine id");
+    db.transaction(
+        () -> {
+          var channelId =
+              db.queryOne(
+                  "SELECT channel_id FROM routines"
+                      + " WHERE id = ?1 AND (consecutive_failures > 0 OR paused_reason IS NOT NULL)",
+                  row -> row.text(0),
+                  routineId);
+          if (channelId.isEmpty()) {
+            return;
+          }
+          var now = clock.instant();
+          db.execute(
+              "UPDATE routines SET consecutive_failures = 0, paused_reason = NULL,"
+                  + " updated_at = ?2 WHERE id = ?1",
+              routineId,
+              now);
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.channel(channelId.get()), "routine", routineId, now);
+        });
+  }
+
+  /**
+   * Increments {@code consecutive_failures} for {@code routineId}; once it reaches {@code
+   * autoPauseThreshold} (default {@value #DEFAULT_AUTO_PAUSE_THRESHOLD}), disables the routine with
+   * {@code paused_reason} and returns {@code autoPaused = true} so the caller posts an Inbox alert.
+   */
+  public Optional<HardFailureResult> recordHardFailure(
+      String routineId, String reason, int autoPauseThreshold) {
+    Strings.requireNonBlank(routineId, "Routine id");
+    if (autoPauseThreshold < 1) {
+      throw new IllegalArgumentException(
+          "autoPauseThreshold must be at least 1: " + autoPauseThreshold);
+    }
+    var cleanReason = RoutineSupport.boundedPausedReason(reason);
+    return db.transaction(
+        () -> {
+          var currentOpt =
+              db.queryOne(
+                  "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                  RoutineSupport::mapRoutine,
+                  routineId);
+          if (currentOpt.isEmpty()) {
+            return Optional.empty();
+          }
+          var current = currentOpt.get();
+          var now = clock.instant();
+          var nextFailures = current.consecutiveFailures() + 1;
+          var shouldAutoPause = current.enabled() && nextFailures >= autoPauseThreshold;
+          var nextEnabled = shouldAutoPause ? 0 : (current.enabled() ? 1 : 0);
+          var nextPausedReason =
+              shouldAutoPause
+                  ? cleanReason
+                  : (current.pausedReason() != null
+                      ? current.pausedReason()
+                      : (nextFailures >= autoPauseThreshold ? cleanReason : null));
+          var nextRunAt = shouldAutoPause ? null : current.nextRunAt();
+          db.execute(
+              "UPDATE routines"
+                  + " SET consecutive_failures = ?2, enabled = ?3, paused_reason = ?4,"
+                  + "     next_run_at = ?5, updated_at = ?6"
+                  + " WHERE id = ?1",
+              routineId,
+              nextFailures,
+              nextEnabled,
+              nextPausedReason,
+              nextRunAt,
+              now);
+          var updated =
+              db.queryOne(
+                      "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                      RoutineSupport::mapRoutine,
+                      routineId)
+                  .orElseThrow();
+          if (shouldAutoPause) {
+            StreamLog.foundationChanged(
+                db, StreamLog.Audience.channel(updated.channelId()), "routine", updated.id(), now);
+          }
+          return Optional.of(new HardFailureResult(nextFailures, shouldAutoPause, updated));
+        });
   }
 
   private boolean isActiveMemberInTx(String channelId, String personId) {
@@ -745,34 +833,5 @@ public final class RoutineStore {
             channelId,
             personId)
         .isPresent();
-  }
-
-  private Optional<Routine> findVisibleInTx(String personId, String idOrSlug) {
-    return db.queryOne(
-        "SELECT "
-            + ROUTINE_COLS
-            + " FROM routines r"
-            + " JOIN channel_members m"
-            + "   ON m.channel_id = r.channel_id AND m.member_id = ?1 AND m.left_at IS NULL"
-            + " WHERE r.id = ?2 OR r.slug = ?2",
-        RoutineSupport::mapRoutine,
-        personId,
-        idOrSlug);
-  }
-
-  private RoutineRun insertRunInTx(String routineId, String triggerSource, Instant startedAt) {
-    var runId = Ids.newId().toString();
-    db.execute(
-        """
-        INSERT INTO routine_runs (
-            id, routine_id, trigger_source, thread_id, status, cost_cents, summary, error,
-            started_at, ended_at)
-        VALUES (?1, ?2, ?3, NULL, 'running', 0, NULL, NULL, ?4, NULL)""",
-        runId,
-        routineId,
-        triggerSource,
-        startedAt);
-    return new RoutineRun(
-        runId, routineId, triggerSource, null, RunStatus.RUNNING, 0L, null, null, startedAt, null);
   }
 }

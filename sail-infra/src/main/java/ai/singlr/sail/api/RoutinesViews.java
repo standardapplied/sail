@@ -39,7 +39,9 @@ final class RoutinesViews {
           "prompt",
           "thread_mode",
           "budget_cents",
-          "approval_policy");
+          "approval_policy",
+          "precheck_command",
+          "silent_on_noop");
 
   private static final Set<String> UPDATE_FIELDS =
       Set.of(
@@ -56,7 +58,9 @@ final class RoutinesViews {
           "prompt",
           "thread_mode",
           "budget_cents",
-          "approval_policy");
+          "approval_policy",
+          "precheck_command",
+          "silent_on_noop");
 
   private RoutinesViews() {}
 
@@ -76,7 +80,9 @@ final class RoutinesViews {
         MessagingRequest.requireString(body, "prompt"),
         parseThreadMode(MessagingRequest.optionalString(body, "thread_mode")),
         optionalLong(body, "budget_cents", 500L),
-        parseApproval(MessagingRequest.optionalString(body, "approval_policy")));
+        parseApproval(MessagingRequest.optionalString(body, "approval_policy")),
+        MessagingRequest.optionalString(body, "precheck_command"),
+        optionalNullableBoolean(body, "silent_on_noop"));
   }
 
   static UpdateSpec parseUpdate(Map<String, Object> body) {
@@ -94,7 +100,9 @@ final class RoutinesViews {
         MessagingRequest.optionalString(body, "prompt"),
         parseThreadMode(MessagingRequest.optionalString(body, "thread_mode")),
         optionalNullableLong(body, "budget_cents"),
-        parseApproval(MessagingRequest.optionalString(body, "approval_policy")));
+        parseApproval(MessagingRequest.optionalString(body, "approval_policy")),
+        MessagingRequest.optionalString(body, "precheck_command"),
+        optionalNullableBoolean(body, "silent_on_noop"));
   }
 
   static ApiResponse listResponse(List<Routine> routines) {
@@ -159,6 +167,18 @@ final class RoutinesViews {
     map.put("created_by", r.createdBy());
     map.put("created_at", DateTimeUtils.format(r.createdAt()));
     map.put("updated_at", DateTimeUtils.format(r.updatedAt()));
+    if (r.precheckCommand() != null) {
+      map.put("precheck_command", r.precheckCommand());
+    }
+    if (!r.silentOnNoop()) {
+      map.put("silent_on_noop", false);
+    }
+    if (r.consecutiveFailures() > 0) {
+      map.put("consecutive_failures", r.consecutiveFailures());
+    }
+    if (r.pausedReason() != null) {
+      map.put("paused_reason", r.pausedReason());
+    }
     return map;
   }
 

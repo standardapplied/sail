@@ -573,6 +573,62 @@ class RoutineApiTest {
     assertEquals(422, send("POST", "/v1/routines", adaToken, body, Map.of()).statusCode());
   }
 
+  @Test
+  void precheckSilentOnNoopAndAutoPauseFieldsRoundTripOverHttp() throws Exception {
+    var created =
+        send(
+            "POST",
+            "/v1/routines",
+            adaToken,
+            Map.of(
+                "slug", "precheck-routine",
+                "name", "Precheck Routine",
+                "trigger_kind", "manual",
+                "channel_id", channelId,
+                "agent", "claude-code",
+                "prompt", "Check items",
+                "precheck_command", "test -s /tmp/flag",
+                "silent_on_noop", false),
+            Map.of());
+    assertEquals(201, created.statusCode(), created.body());
+    var createdMap = YamlUtil.parseMap(created.body());
+    var routineId = createdMap.get("id").toString();
+    assertEquals("test -s /tmp/flag", createdMap.get("precheck_command"));
+    assertEquals(false, createdMap.get("silent_on_noop"));
+    assertNull(createdMap.get("consecutive_failures"));
+    assertNull(createdMap.get("paused_reason"));
+
+    routineStore.recordHardFailure(routineId, "bad credentials", 3);
+    routineStore.recordHardFailure(routineId, "bad credentials", 3);
+    routineStore.recordHardFailure(routineId, "bad credentials", 3);
+
+    var listed = send("GET", "/v1/routines", adaToken, null, Map.of());
+    assertEquals(200, listed.statusCode());
+    var found =
+        listOfMaps(YamlUtil.parseMap(listed.body()).get("routines")).stream()
+            .filter(r -> routineId.equals(r.get("id")))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(false, found.get("enabled"));
+    assertEquals(3, ((Number) found.get("consecutive_failures")).intValue());
+    assertEquals("bad credentials", found.get("paused_reason"));
+
+    var resumed =
+        send(
+            "PUT",
+            "/v1/routines/" + routineId,
+            adaToken,
+            Map.of("enabled", true, "silent_on_noop", true, "precheck_command", "echo ok"),
+            Map.of());
+    assertEquals(200, resumed.statusCode(), resumed.body());
+    var resumedMap = YamlUtil.parseMap(resumed.body());
+    assertEquals(true, resumedMap.get("enabled"));
+    assertEquals("echo ok", resumedMap.get("precheck_command"));
+    assertNull(resumedMap.get("silent_on_noop"));
+    assertNull(resumedMap.get("consecutive_failures"));
+    assertNull(resumedMap.get("paused_reason"));
+  }
+
   private HttpResponse<String> send(
       String method,
       String path,

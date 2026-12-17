@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1031;
+  public static final int CURRENT_VERSION = 1032;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1429,7 +1429,50 @@ public final class SchemaManager {
                   "ALTER TABLE catalog ADD COLUMN cloak_default INTEGER NOT NULL DEFAULT 0"
                       + " CHECK (cloak_default IN (0, 1))",
                   "ALTER TABLE catalog ADD COLUMN rl_opt_in INTEGER NOT NULL DEFAULT 0"
-                      + " CHECK (rl_opt_in IN (0, 1))")));
+                      + " CHECK (rl_opt_in IN (0, 1))")),
+          new Migration(
+              1032,
+              List.of(
+                  """
+                  CREATE TABLE agent_wakes (
+                      id TEXT PRIMARY KEY,
+                      agent_id TEXT NOT NULL,
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      trigger_kind TEXT NOT NULL
+                          CHECK (trigger_kind IN ('schedule', 'event', 'webhook', 'manual', 'child_settled')),
+                      coalesce_key TEXT,
+                      payload_json TEXT NOT NULL DEFAULT '{}',
+                      status TEXT NOT NULL DEFAULT 'pending'
+                          CHECK (status IN ('pending', 'running', 'done', 'skipped_precheck', 'failed', 'dead_letter')),
+                      attempt INTEGER NOT NULL DEFAULT 0 CHECK (attempt >= 0),
+                      max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts >= 1),
+                      available_at INTEGER NOT NULL,
+                      lease_until INTEGER,
+                      lease_owner TEXT,
+                      last_error TEXT,
+                      created_at INTEGER NOT NULL,
+                      updated_at INTEGER NOT NULL
+                  )""",
+                  "CREATE UNIQUE INDEX idx_agent_wakes_coalesce"
+                      + " ON agent_wakes(agent_id, coalesce_key)"
+                      + " WHERE status = 'pending' AND coalesce_key IS NOT NULL",
+                  "CREATE UNIQUE INDEX idx_agent_wakes_running"
+                      + " ON agent_wakes(agent_id)"
+                      + " WHERE status = 'running'",
+                  "CREATE INDEX idx_agent_wakes_due"
+                      + " ON agent_wakes(available_at, id)"
+                      + " WHERE status = 'pending'",
+                  "CREATE INDEX idx_agent_wakes_lease"
+                      + " ON agent_wakes(lease_until)"
+                      + " WHERE status = 'running'",
+                  "CREATE INDEX idx_agent_wakes_thread"
+                      + " ON agent_wakes(thread_id, created_at, id)",
+                  "ALTER TABLE routines ADD COLUMN precheck_command TEXT",
+                  "ALTER TABLE routines ADD COLUMN silent_on_noop INTEGER NOT NULL DEFAULT 1"
+                      + " CHECK (silent_on_noop IN (0, 1))",
+                  "ALTER TABLE routines ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (consecutive_failures >= 0)",
+                  "ALTER TABLE routines ADD COLUMN paused_reason TEXT")));
 
   private final Sqlite db;
 

@@ -417,6 +417,13 @@ public final class ThreadStore {
         });
   }
 
+  /** Host-internal lookup of one thread's shared state without viewer-specific access checks. */
+  public Optional<Thread> findShared(String threadId) {
+    MessagingLimits.requireThreadId(threadId);
+    return db.read(
+        () -> db.queryOne(MessagingAccess.THREAD_SHARED_SQL, ThreadStore::mapThread, threadId));
+  }
+
   public Positioned<ThreadDetail> threadDetail(String personId, String threadId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);

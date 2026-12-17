@@ -233,6 +233,9 @@ public final class TurnStore {
         ON om.channel_id = t.channel_id AND om.member_id = t.owner_id
       WHERE u.session = ?1 AND u.ended_at IS NULL""";
 
+  static final String CLOSED_BY_TURN_SQL =
+      CLOSED_LOOKUP_SQL + " AND u.thread_id = ?2 AND u.turn = ?3";
+
   static final String STEPS_OF_SQL =
       """
       SELECT u.session, u.first_item, u.last_item
@@ -440,42 +443,45 @@ public final class TurnStore {
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requirePositiveSeq(turn, "Turn");
     return db.transaction(
-        () -> {
-          var claimed =
-              db.queryOne(
-                  "DELETE FROM thread_turns"
-                      + " WHERE thread_id = ?1 AND turn = ?2"
-                      + " AND ended_at IS NULL AND first_item IS NULL"
-                      + " RETURNING agent, handed_from, handed_to",
-                  row -> new Unclaimed(row.text(0), row.integer(1), row.integer(2)),
-                  threadId,
-                  turn);
-          if (claimed.isEmpty()) {
-            return false;
-          }
-          var row = claimed.get();
-          asks.withdrawAsksOf(threadId, turn, row.handedTo(), row.agent(), DateTimeUtils.now());
-          var waitAgain = false;
-          if (row.handedTo() > row.handedFrom()) {
-            db.execute(
-                "UPDATE thread_agents SET handed = ?1"
-                    + " WHERE thread_id = ?2 AND agent = ?3 AND handed = ?4",
-                row.handedFrom(),
-                threadId,
-                row.agent(),
-                row.handedTo());
-            waitAgain = db.changes() > 0;
-            db.execute(
-                "UPDATE threads SET agent_handed = ?1"
-                    + " WHERE id = ?2 AND agent = ?3 AND agent_handed = ?4",
-                row.handedFrom(),
-                threadId,
-                row.agent(),
-                row.handedTo());
-          }
-          announceThreadChanged(db, streamLog, threadId, DateTimeUtils.now());
-          return waitAgain;
-        });
+        () -> Boolean.TRUE.equals(unclaimInTx(threadId, turn, DateTimeUtils.now())));
+  }
+
+  /** Returns {@code null} when no un-opened turn matched, else whether messages wait again. */
+  private Boolean unclaimInTx(String threadId, long turn, Instant at) {
+    var claimed =
+        db.queryOne(
+            "DELETE FROM thread_turns"
+                + " WHERE thread_id = ?1 AND turn = ?2"
+                + " AND ended_at IS NULL AND first_item IS NULL"
+                + " RETURNING agent, handed_from, handed_to",
+            row -> new Unclaimed(row.text(0), row.integer(1), row.integer(2)),
+            threadId,
+            turn);
+    if (claimed.isEmpty()) {
+      return null;
+    }
+    var row = claimed.get();
+    asks.withdrawAsksOf(threadId, turn, row.handedTo(), row.agent(), at);
+    var waitAgain = false;
+    if (row.handedTo() > row.handedFrom()) {
+      db.execute(
+          "UPDATE thread_agents SET handed = ?1"
+              + " WHERE thread_id = ?2 AND agent = ?3 AND handed = ?4",
+          row.handedFrom(),
+          threadId,
+          row.agent(),
+          row.handedTo());
+      waitAgain = db.changes() > 0;
+      db.execute(
+          "UPDATE threads SET agent_handed = ?1"
+              + " WHERE id = ?2 AND agent = ?3 AND agent_handed = ?4",
+          row.handedFrom(),
+          threadId,
+          row.agent(),
+          row.handedTo());
+    }
+    announceThreadChanged(db, streamLog, threadId, at);
+    return waitAgain;
   }
 
   /**
@@ -564,72 +570,147 @@ public final class TurnStore {
     Objects.requireNonNull(at, "at");
     return db.transaction(
         () -> {
-          var open =
-              db.queryOne(
-                      CLOSED_LOOKUP_SQL,
-                      row ->
-                          new ClosingRow(
-                              row.text(0),
-                              row.integer(1),
-                              row.text(2),
-                              row.integer(3),
-                              row.isNull(4) ? null : row.integer(4),
-                              row.instant(5),
-                              row.text(6),
-                              row.integer(7),
-                              row.isNull(8) ? null : MessagingAccess.parseParticipants(row.text(8)),
-                              row.text(9)),
-                      session)
-                  .orElse(null);
-          if (open == null) {
+          var open = db.queryOne(CLOSED_LOOKUP_SQL, TurnStore::mapClosingRow, session).orElse(null);
+          return open == null
+              ? Optional.empty()
+              : Optional.of(closeOpenInTx(open, session, item, usage, at, afterCommit));
+        });
+  }
+
+  /**
+   * Closes specifically open turn {@code (threadId, turn)} on {@code session}, optionally fenced by
+   * {@code expectedWakeId} when non-null, returning empty if that exact turn is already closed or
+   * superseded by a newer turn on the same session.
+   */
+  public Optional<Closed> closedTurn(
+      String threadId,
+      long turn,
+      String expectedWakeId,
+      String session,
+      long item,
+      Usage usage,
+      Instant at) {
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requirePositiveSeq(turn, "Turn");
+    Objects.requireNonNull(session, "session");
+    Objects.requireNonNull(at, "at");
+    return db.transaction(
+        () -> {
+          if (expectedWakeId != null && !matchesOpenWakeInTx(threadId, turn, expectedWakeId)) {
             return Optional.empty();
           }
-          var audience =
-              StreamLog.Audience.thread(open.channelId(), open.threadId(), open.restrictedTo());
-          asks.withdrawOpenInTurn(
-              open.threadId(),
-              open.turn(),
-              open.handedTo(),
-              audience,
-              AskStore.withdrawnSentence(open.agent()),
-              at);
-          var from = open.firstItem() != null ? open.firstItem() : item;
-          var folded =
-              TurnItems.fold(chats.items(), session, from, item, open.agent(), open.ownerName());
-          TurnItems.writeClosed(
-              db,
-              streamLog,
-              audience,
-              open.threadId(),
-              open.turn(),
-              open.agent(),
-              open.lastSeq(),
-              open.since(),
-              folded,
-              usage,
-              at);
-          db.execute(
-              "UPDATE thread_turns SET first_item = COALESCE(first_item, ?1), last_item = ?2,"
-                  + " ended_at = ?3, steps = ?4, tokens_in = ?5, tokens_out = ?6,"
-                  + " cost_usd = ?7, duration_ms = ?8"
-                  + " WHERE thread_id = ?9 AND turn = ?10 AND ended_at IS NULL",
-              from,
-              item,
-              at,
-              folded.steps(),
-              usage == null ? null : usage.tokensIn(),
-              usage == null ? null : usage.tokensOut(),
-              usage == null ? null : usage.costUsd(),
-              usage == null ? null : usage.durationMs(),
-              open.threadId(),
-              open.turn());
-          announceThreadChanged(db, streamLog, open.threadId(), at);
-          var result = new Closed(open.threadId(), open.turn());
-          if (afterCommit != null) {
-            db.afterCommit(() -> afterCommit.accept(result));
-          }
-          return Optional.of(result);
+          var open =
+              db.queryOne(CLOSED_BY_TURN_SQL, TurnStore::mapClosingRow, session, threadId, turn)
+                  .orElse(null);
+          return open == null
+              ? Optional.empty()
+              : Optional.of(closeOpenInTx(open, session, item, usage, at, null));
         });
+  }
+
+  /**
+   * Releases an open turn in one atomic transaction: deletes it when it never opened ({@code
+   * first_item IS NULL}), or abandons it when it had already opened; returns whether a turn row was
+   * released.
+   */
+  public boolean releaseTurn(String threadId, long turn, Instant at) {
+    return releaseTurn(threadId, turn, null, at);
+  }
+
+  /**
+   * Releases open turn {@code (threadId, turn)} only when its {@code wake_id} matches {@code
+   * expectedWakeId} (when non-null), preventing a stale worker from releasing a takeover worker's
+   * turn even if an unclaimed turn number was reused.
+   */
+  public boolean releaseTurn(String threadId, long turn, String expectedWakeId, Instant at) {
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requirePositiveSeq(turn, "Turn");
+    Objects.requireNonNull(at, "at");
+    return db.transaction(
+        () -> {
+          if (expectedWakeId != null && !matchesOpenWakeInTx(threadId, turn, expectedWakeId)) {
+            return false;
+          }
+          return unclaimInTx(threadId, turn, at) != null || abandonInTx(threadId, turn, at);
+        });
+  }
+
+  private boolean matchesOpenWakeInTx(String threadId, long turn, String expectedWakeId) {
+    return db.queryOne(
+            "SELECT 1 FROM thread_turns"
+                + " WHERE thread_id = ?1 AND turn = ?2 AND ended_at IS NULL AND wake_id = ?3",
+            row -> row.integer(0),
+            threadId,
+            turn,
+            expectedWakeId)
+        .isPresent();
+  }
+
+  private static ClosingRow mapClosingRow(Sqlite.Row row) {
+    return new ClosingRow(
+        row.text(0),
+        row.integer(1),
+        row.text(2),
+        row.integer(3),
+        row.isNull(4) ? null : row.integer(4),
+        row.instant(5),
+        row.text(6),
+        row.integer(7),
+        row.isNull(8) ? null : MessagingAccess.parseParticipants(row.text(8)),
+        row.text(9));
+  }
+
+  private Closed closeOpenInTx(
+      ClosingRow open,
+      String session,
+      long item,
+      Usage usage,
+      Instant at,
+      Consumer<Closed> afterCommit) {
+    var audience =
+        StreamLog.Audience.thread(open.channelId(), open.threadId(), open.restrictedTo());
+    asks.withdrawOpenInTurn(
+        open.threadId(),
+        open.turn(),
+        open.handedTo(),
+        audience,
+        AskStore.withdrawnSentence(open.agent()),
+        at);
+    var from = open.firstItem() != null ? open.firstItem() : item;
+    var folded = TurnItems.fold(chats.items(), session, from, item, open.agent(), open.ownerName());
+    TurnItems.writeClosed(
+        db,
+        streamLog,
+        audience,
+        open.threadId(),
+        open.turn(),
+        open.agent(),
+        open.lastSeq(),
+        open.since(),
+        folded,
+        usage,
+        at);
+    db.execute(
+        "UPDATE thread_turns SET first_item = COALESCE(first_item, ?1), last_item = ?2,"
+            + " ended_at = ?3, steps = ?4, tokens_in = ?5, tokens_out = ?6,"
+            + " cost_usd = ?7, duration_ms = ?8"
+            + " WHERE thread_id = ?9 AND turn = ?10 AND ended_at IS NULL",
+        from,
+        item,
+        at,
+        folded.steps(),
+        usage == null ? null : usage.tokensIn(),
+        usage == null ? null : usage.tokensOut(),
+        usage == null ? null : usage.costUsd(),
+        usage == null ? null : usage.durationMs(),
+        open.threadId(),
+        open.turn());
+    announceThreadChanged(db, streamLog, open.threadId(), at);
+    var result = new Closed(open.threadId(), open.turn());
+    if (afterCommit != null) {
+      db.afterCommit(() -> afterCommit.accept(result));
+    }
+    return result;
   }
 
   /**
@@ -641,30 +722,32 @@ public final class TurnStore {
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requirePositiveSeq(turn, "Turn");
     Objects.requireNonNull(at, "at");
-    db.transaction(
-        () -> {
-          var agent =
-              db.queryOne(
-                      "SELECT agent FROM thread_turns"
-                          + " WHERE thread_id = ?1 AND turn = ?2"
-                          + " AND ended_at IS NULL AND first_item IS NOT NULL",
-                      row -> row.text(0),
-                      threadId,
-                      turn)
-                  .orElse(null);
-          if (agent == null) {
-            return;
-          }
-          asks.withdrawOpen(threadId, turn, AskStore.withdrawnSentence(agent), at);
-          db.execute(
-              "UPDATE thread_turns SET ended_at = ?1, steps = 0"
-                  + " WHERE thread_id = ?2 AND turn = ?3"
-                  + " AND ended_at IS NULL AND first_item IS NOT NULL",
-              at,
-              threadId,
-              turn);
-          announceThreadChanged(db, streamLog, threadId, at);
-        });
+    db.transaction(() -> abandonInTx(threadId, turn, at));
+  }
+
+  private boolean abandonInTx(String threadId, long turn, Instant at) {
+    var agent =
+        db.queryOne(
+                "SELECT agent FROM thread_turns"
+                    + " WHERE thread_id = ?1 AND turn = ?2"
+                    + " AND ended_at IS NULL AND first_item IS NOT NULL",
+                row -> row.text(0),
+                threadId,
+                turn)
+            .orElse(null);
+    if (agent == null) {
+      return false;
+    }
+    asks.withdrawOpen(threadId, turn, AskStore.withdrawnSentence(agent), at);
+    db.execute(
+        "UPDATE thread_turns SET ended_at = ?1, steps = 0"
+            + " WHERE thread_id = ?2 AND turn = ?3"
+            + " AND ended_at IS NULL AND first_item IS NOT NULL",
+        at,
+        threadId,
+        turn);
+    announceThreadChanged(db, streamLog, threadId, at);
+    return true;
   }
 
   /**

@@ -476,4 +476,85 @@ class RoutineStoreTest {
     assertEquals(RunStatus.CANCELLED, leftRun.status());
     assertTrue(leftRun.summary().contains("no longer"));
   }
+
+  @Test
+  void precheckSilentOnNoopAndThreeFailureAutoPauseLifecycle() {
+    var created =
+        routines
+            .create(
+                adaId,
+                new CreateSpec(
+                    "heartbeat-precheck",
+                    "Heartbeat Monitor",
+                    "Checks queue depth",
+                    true,
+                    TriggerKind.SCHEDULE,
+                    "*/15 * * * *",
+                    "UTC",
+                    channelId,
+                    adaId,
+                    "claude-code",
+                    "Report backlog spikes.",
+                    ThreadMode.REUSE_THREAD,
+                    200L,
+                    ApprovalPolicy.AUTO,
+                    "test -s /tmp/queue.flag",
+                    false),
+                true)
+            .value()
+            .routine();
+    assertEquals("test -s /tmp/queue.flag", created.precheckCommand());
+    assertFalse(created.silentOnNoop());
+    assertEquals(0, created.consecutiveFailures());
+    assertNull(created.pausedReason());
+
+    // 1st and 2nd failures increment without auto-pausing
+    var f1 = routines.recordHardFailure(created.id(), "upstream 500", 3).orElseThrow();
+    assertEquals(1, f1.consecutiveFailures());
+    assertFalse(f1.autoPaused());
+    assertTrue(f1.routine().enabled());
+
+    var f2 = routines.recordHardFailure(created.id(), "upstream 500", 3).orElseThrow();
+    assertEquals(2, f2.consecutiveFailures());
+    assertFalse(f2.autoPaused());
+    assertTrue(f2.routine().enabled());
+
+    // Success resets consecutive failures back to 0
+    routines.recordRunSuccess(created.id());
+    assertEquals(0, routines.findById(created.id()).orElseThrow().consecutiveFailures());
+
+    // 3 consecutive failures auto-pause the routine
+    assertFalse(
+        routines.recordHardFailure(created.id(), "auth revoked", 3).orElseThrow().autoPaused());
+    assertFalse(
+        routines.recordHardFailure(created.id(), "auth revoked", 3).orElseThrow().autoPaused());
+    var f3 = routines.recordHardFailure(created.id(), "auth revoked", 3).orElseThrow();
+    assertEquals(3, f3.consecutiveFailures());
+    assertTrue(f3.autoPaused());
+    assertFalse(f3.routine().enabled());
+    assertEquals("auth revoked", f3.routine().pausedReason());
+    assertNull(f3.routine().nextRunAt());
+
+    // 4th failure while already paused does not re-trigger autoPaused alert
+    var f4 = routines.recordHardFailure(created.id(), "still broken", 3).orElseThrow();
+    assertEquals(4, f4.consecutiveFailures());
+    assertFalse(f4.autoPaused());
+
+    // Re-enabling via update clears paused_reason and resets consecutive_failures
+    var resumed =
+        routines
+            .update(
+                adaId,
+                created.id(),
+                new UpdateSpec(
+                    null, null, true, null, null, null, null, null, null, null, null, null, null,
+                    null, true),
+                true)
+            .value();
+    assertTrue(resumed.enabled());
+    assertTrue(resumed.silentOnNoop());
+    assertEquals(0, resumed.consecutiveFailures());
+    assertNull(resumed.pausedReason());
+    assertNotNull(resumed.nextRunAt());
+  }
 }

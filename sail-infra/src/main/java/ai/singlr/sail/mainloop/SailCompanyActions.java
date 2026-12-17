@@ -53,7 +53,7 @@ public final class SailCompanyActions {
     this(
         stores,
         scope,
-        ThreadSpawner.overThreadStore(stores.threads(), scope.spawnDepth()),
+        ThreadSpawner.overThreadStore(stores.threads(), stores.messages()),
         Set.of(),
         null);
   }

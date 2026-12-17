@@ -1,0 +1,90 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.mainloop;
+
+import ai.singlr.sail.routine.RoutineTypes.Routine;
+import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.TurnStore;
+import ai.singlr.sail.store.WakeStore;
+import ai.singlr.sail.traces.ColdTraceStore;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Execution seam invoked by {@link WakeWorker} after precheck passes and a proactive turn opens.
+ */
+@FunctionalInterface
+public interface WakeExecutor {
+
+  /** Outcome classification returned by a wake execution. */
+  enum WakeResult {
+    DONE,
+    SUSPENDED_ON_APPROVAL,
+    TRANSIENT_FAILURE,
+    HARD_FAILURE
+  }
+
+  /** Context passed to {@link #execute} once the proactive turn and cold trace are opened. */
+  record WakeContext(
+      WakeStore.Wake wake,
+      ThreadStore.Thread thread,
+      Routine routine,
+      TurnStore.Claimed turn,
+      ColdTraceStore.TraceRecord trace,
+      Map<String, Object> payload) {
+
+    public WakeContext {
+      Objects.requireNonNull(wake, "wake");
+      Objects.requireNonNull(thread, "thread");
+      Objects.requireNonNull(turn, "turn");
+      payload = payload == null ? Map.of() : Map.copyOf(payload);
+    }
+  }
+
+  /** Structured result of one wake execution. */
+  record WakeOutcome(
+      WakeResult result,
+      String error,
+      long tokensIn,
+      long tokensOut,
+      long costMicroUsd,
+      String taskOutcome,
+      long lastChatItemSeq) {
+
+    public WakeOutcome {
+      Objects.requireNonNull(result, "result");
+      tokensIn = Math.max(0L, tokensIn);
+      tokensOut = Math.max(0L, tokensOut);
+      costMicroUsd = Math.max(0L, costMicroUsd);
+      lastChatItemSeq = Math.max(0L, lastChatItemSeq);
+    }
+
+    public static WakeOutcome done() {
+      return new WakeOutcome(WakeResult.DONE, null, 0L, 0L, 0L, null, 0L);
+    }
+
+    public static WakeOutcome done(
+        long tokensIn, long tokensOut, long costMicroUsd, String taskOutcome) {
+      return new WakeOutcome(
+          WakeResult.DONE, null, tokensIn, tokensOut, costMicroUsd, taskOutcome, 0L);
+    }
+
+    public static WakeOutcome suspendedOnApproval() {
+      return new WakeOutcome(WakeResult.SUSPENDED_ON_APPROVAL, null, 0L, 0L, 0L, null, 0L);
+    }
+
+    public static WakeOutcome transientFailure(String error) {
+      return new WakeOutcome(WakeResult.TRANSIENT_FAILURE, error, 0L, 0L, 0L, null, 0L);
+    }
+
+    public static WakeOutcome hardFailure(String error) {
+      return new WakeOutcome(WakeResult.HARD_FAILURE, error, 0L, 0L, 0L, null, 0L);
+    }
+  }
+
+  /** Executes the wake inside its claimed proactive turn and returns its outcome. */
+  WakeOutcome execute(WakeContext context);
+}

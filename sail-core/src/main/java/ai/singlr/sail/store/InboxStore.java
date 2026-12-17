@@ -6,6 +6,8 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.Strings;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.temporal.ChronoUnit;
@@ -156,6 +158,22 @@ public final class InboxStore {
                    ORDER BY snoozed_until ASC, id ASC
                    LIMIT ?2)
       RETURNING id""";
+
+  private static final String ALERT_SQL =
+      """
+      INSERT INTO inbox_items
+          (id, person_id, thread_id, channel_id, cause, ask_seq, kind, message_seq, text, at)
+      SELECT ?1, ?2, t.id, t.channel_id, '%s', 0, '%s', NULL, ?4, ?5
+      FROM threads t
+      WHERE t.id = ?3 AND %s
+      ON CONFLICT (person_id, thread_id, cause, ask_seq) WHERE state != 'done' DO UPDATE
+      SET message_seq = NULL, text = excluded.text, at = excluded.at,
+          state = 'open', snoozed_until = NULL, snoozed_to_reply = 0, done_at = NULL
+      RETURNING id"""
+          .formatted(
+              InboxItems.Cause.MENTION.wire(),
+              InboxItem.Kind.MENTION.wire(),
+              MessagingAccess.acts("?2"));
 
   private final Sqlite db;
   private final StreamLog streamLog;
@@ -345,6 +363,34 @@ public final class InboxStore {
                   .toList();
           InboxItems.tell(db, streamLog, told, now);
           return told.size();
+        });
+  }
+
+  /**
+   * Posts a durable system alert into {@code personId}'s inbox scoped to {@code threadId} (such as
+   * an auto-paused routine notice), returning empty when {@code personId} no longer acts in the
+   * thread.
+   */
+  public Optional<InboxItem> postAlert(String personId, String threadId, String text) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    var preview = MessagingLimits.preview(Strings.requireNonBlank(text, "Alert text").trim());
+    return db.transaction(
+        () -> {
+          var now = now();
+          var minted = Ids.newId().toString();
+          var id =
+              db.queryOne(ALERT_SQL, row -> row.text(0), minted, personId, threadId, preview, now);
+          if (id.isEmpty()) {
+            return Optional.empty();
+          }
+          var item = InboxItems.loadOne(db, id.get());
+          var told =
+              item.id().equals(minted)
+                  ? InboxItems.Told.added(personId, item)
+                  : InboxItems.Told.replaced(personId, item);
+          InboxItems.tell(db, streamLog, List.of(told), now);
+          return Optional.of(item);
         });
   }
 

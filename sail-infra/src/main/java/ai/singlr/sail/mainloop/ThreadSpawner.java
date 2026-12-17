@@ -6,20 +6,21 @@
 package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import java.util.List;
 import java.util.Objects;
 
 /**
- * Seam for spawning a child thread under an existing parent thread. Decouples {@link
- * SailCompanyActions} from {@link ThreadStore} schema changes so production callers plug directly
- * into {@code ThreadStore.createChild}.
+ * Seam for spawning a child thread under an existing parent thread. Production callers delegate
+ * directly to {@link ThreadStore#createChild}.
  */
 @FunctionalInterface
 public interface ThreadSpawner {
 
   /** Hard invariant: agents cannot spawn deeper than depth 2 (root=0, child=1, grandchild=2). */
-  int MAX_SPAWN_DEPTH = 2;
+  int MAX_SPAWN_DEPTH = ThreadStore.MAX_SPAWN_DEPTH;
 
   /** Metadata of a spawned child thread. */
   record SpawnedThread(
@@ -55,41 +56,42 @@ public interface ThreadSpawner {
       String creatorId);
 
   /**
-   * Default adapter over {@link ThreadStore#createThread} enforcing {@link #MAX_SPAWN_DEPTH},
-   * channel membership via {@code creatorId}, and preserving restricted parent thread visibility
-   * and participants so spawning from a restricted thread never widens its audience.
+   * Default adapter delegating directly to {@link ThreadStore#createChild}, which enforces caller
+   * visibility of the parent, active membership in {@code channelId}, persisted {@code
+   * parent_thread_id} + {@code spawn_depth <= MAX_SPAWN_DEPTH}, and restricted parent visibility
+   * and participant preservation in one atomic transaction.
    */
-  static ThreadSpawner overThreadStore(ThreadStore threads, int parentSpawnDepth) {
+  static ThreadSpawner overThreadStore(ThreadStore threads) {
+    return overThreadStore(threads, null);
+  }
+
+  /**
+   * Adapter delegating to {@link ThreadStore#createChild} and, when {@code messages} is provided
+   * and {@code prompt} is non-blank, posting the initial prompt message into the spawned child
+   * thread as {@code creatorId}.
+   */
+  static ThreadSpawner overThreadStore(ThreadStore threads, ThreadMessages messages) {
     Objects.requireNonNull(threads, "threads");
     return (channelId, parentThreadId, title, prompt, agent, runtime, creatorId) -> {
-      var nextDepth = parentSpawnDepth + 1;
-      if (nextDepth > MAX_SPAWN_DEPTH) {
-        throw new IllegalStateException(
-            "Maximum spawn depth (" + MAX_SPAWN_DEPTH + ") exceeded for parent " + parentThreadId);
-      }
-      var parent = threads.thread(creatorId, parentThreadId).value();
-      var visibility = parent.visibility();
-      var created =
-          threads
-              .createThread(
-                  creatorId,
-                  channelId,
-                  "spawn-" + Ids.newId(),
-                  title,
-                  prompt,
-                  visibility,
-                  List.of(),
-                  agent)
-              .value();
-      if (visibility == ThreadStore.Visibility.RESTRICTED && parent.participants() != null) {
-        for (var participant : parent.participants()) {
-          if (!creatorId.equals(participant)) {
-            threads.addParticipant(creatorId, created.id(), participant);
-          }
-        }
+      var created = threads.createChild(channelId, parentThreadId, title, creatorId);
+      if (messages != null && !Strings.isBlank(prompt)) {
+        messages.postMessage(
+            creatorId,
+            created.id(),
+            "spawn-prompt-" + Ids.newId(),
+            prompt,
+            ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
+            List.of());
       }
       return new SpawnedThread(
-          created.id(), channelId, parentThreadId, title, prompt, agent, runtime, nextDepth);
+          created.id(),
+          created.channelId(),
+          created.parentThreadId(),
+          created.title(),
+          prompt,
+          agent,
+          runtime,
+          created.spawnDepth());
     };
   }
 }

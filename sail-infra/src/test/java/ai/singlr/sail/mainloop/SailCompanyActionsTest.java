@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.store.InboxItem;
@@ -138,6 +139,21 @@ class SailCompanyActionsTest {
       assertEquals(world.mainThreadId, data.get("parent_thread_id"));
       assertEquals("harness", data.get("runtime"));
       var childThreadId = (String) data.get("thread_id");
+      var persistedChild = world.stores.threads().thread(world.adaId, childThreadId).value();
+      assertEquals(
+          world.mainThreadId,
+          persistedChild.parentThreadId(),
+          "ThreadSpawner must persist real parent_thread_id via ThreadStore.createChild");
+      assertEquals(1, persistedChild.spawnDepth());
+      assertEquals(
+          "Audit latency spikes",
+          persistedChild.last().text(),
+          "Spawned child thread should persist its initial prompt message");
+      assertEquals(
+          List.of(childThreadId),
+          world.stores.threads().listChildren(world.adaId, world.mainThreadId).stream()
+              .map(ThreadStore.Thread::id)
+              .toList());
 
       var postChild =
           outbound.execute(
@@ -184,7 +200,7 @@ class SailCompanyActionsTest {
           new SailCompanyActions(
               world.stores,
               world.scope(ApprovalPolicy.ASK_ALL, 0),
-              ThreadSpawner.overThreadStore(world.stores.threads(), 0),
+              ThreadSpawner.overThreadStore(world.stores.threads()),
               Set.of(approvedKey),
               null);
       var tampered =
@@ -266,7 +282,7 @@ class SailCompanyActionsTest {
           new SailCompanyActions(
               world.stores,
               world.scope(ApprovalPolicy.ASK_ALL, 0),
-              ThreadSpawner.overThreadStore(world.stores.threads(), 0),
+              ThreadSpawner.overThreadStore(world.stores.threads()),
               Set.of(approvalKey),
               null);
       var executed =
@@ -411,7 +427,7 @@ class SailCompanyActionsTest {
                   List.of())
               .value()
               .id();
-      var restrictedSpawner = ThreadSpawner.overThreadStore(world.stores.threads(), 0);
+      var restrictedSpawner = ThreadSpawner.overThreadStore(world.stores.threads());
       var restrictedChild =
           restrictedSpawner.spawn(
               world.opsChannelId,
@@ -427,6 +443,39 @@ class SailCompanyActionsTest {
           ThreadStore.Visibility.RESTRICTED,
           loadedChild.visibility(),
           "Spawning under a restricted parent must preserve RESTRICTED visibility");
+      assertEquals(restrictedParent, loadedChild.parentThreadId());
+      assertEquals(1, loadedChild.spawnDepth());
+
+      var grandChild =
+          restrictedSpawner.spawn(
+              world.opsChannelId,
+              loadedChild.id(),
+              "Grandchild",
+              "Depth 2 allowed",
+              null,
+              null,
+              world.adaId);
+      assertEquals(2, grandChild.spawnDepth());
+      assertEquals(
+          loadedChild.id(),
+          world
+              .stores
+              .threads()
+              .thread(world.adaId, grandChild.threadId())
+              .value()
+              .parentThreadId());
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              restrictedSpawner.spawn(
+                  world.opsChannelId,
+                  grandChild.threadId(),
+                  "Depth 3 refused",
+                  "Must fail",
+                  null,
+                  null,
+                  world.adaId),
+          "ThreadStore.createChild must refuse depth > 2");
     }
   }
 
