@@ -82,6 +82,9 @@ final class Native {
   /** {@code SIGTERM}, the same number on every system the pty layer runs on. */
   static final int SIGTERM = 15;
 
+  /** {@code SIGWINCH}, the same number (28) on both Linux and macOS. */
+  static final int SIGWINCH = 28;
+
   static final Platform PLATFORM = platform(System.getProperty("os.name", ""));
 
   static final int O_RDWR = 2;

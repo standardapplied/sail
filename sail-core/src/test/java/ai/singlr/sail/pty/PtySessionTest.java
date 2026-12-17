@@ -37,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -2982,6 +2983,109 @@ class PtySessionTest {
                   framesGoldenJson(clientBAfterTakeover),
                   "writer-a-after-takeover.json",
                   framesGoldenJson(writerAAfterTakeover))));
+    }
+  }
+
+  /**
+   * I27: a writer's same-size {@code Resize(80, 24)} explicitly delivers {@code SIGWINCH} to the
+   * foreground child without broadcasting a redundant {@code Resized} to attached observers, while
+   * a non-writer's same-size {@code Resize} does neither.
+   */
+  @Test
+  void writerSameSizeResizeDeliversSigwinchWithoutRedundantResizedAndIgnoresNonWriter()
+      throws Exception {
+    var script =
+        "pid=''; n=0;"
+            + " trap 'kill \"$pid\" 2>/dev/null || :' EXIT;"
+            + " trap 'kill \"$pid\" 2>/dev/null || :; exit 0' HUP TERM;"
+            + " trap 'n=$((n+1)); printf \"WINCH:%d\\n\" \"$n\"' WINCH;"
+            + " sleep 30 & pid=$!;"
+            + " printf 'READY\\n';"
+            + " while :; do wait \"$pid\" || :; kill \"$pid\" 2>/dev/null || :; sleep 30 & pid=$!; done";
+    try (var session = session(script)) {
+      var writer = new Collector();
+      var writerId = session.attach(writer, true, "uday");
+      writer.awaitOutput("READY");
+      writer.awaitFrame(PtyMessage.WriterChanged.class);
+
+      var observer = new Collector();
+      var observerId = session.attach(observer, false, "mady");
+      observer.awaitFrame(PtyMessage.WriterChanged.class);
+      observer.messages.clear();
+
+      // Non-writer same-size resize returns false and raises no SIGWINCH.
+      assertFalse(session.resize(observerId, 80, 24));
+
+      // Writer same-size resize returns true, delivers WINCH:1 (proving non-writer did not raise
+      // one), and does not broadcast a redundant Resized to the observer.
+      assertTrue(session.resize(writerId, 80, 24));
+      writer.awaitOutput("WINCH:1");
+      observer.awaitOutput("WINCH:1");
+      assertFalse(
+          observer.messages.stream().anyMatch(PtyMessage.Resized.class::isInstance),
+          "same-size resize must not broadcast redundant Resized: " + observer.messages);
+
+      // A subsequent size-changing resize still broadcasts Resized to the observer.
+      assertTrue(session.resize(writerId, 96, 30));
+      observer.awaitMessage(new PtyMessage.Resized(96, 30));
+      assertEquals(96, session.meta().cols());
+      assertEquals(30, session.meta().rows());
+    }
+  }
+
+  /**
+   * I27: the optional {@code sameSizeWinch} hook fires strictly on a live session's writer
+   * same-size {@code Resize} — never on size-changing {@code Resize}, non-writer {@code Resize}, or
+   * an ended session.
+   */
+  @Test
+  void sameSizeWinchHookFiresOnlyOnLiveWriterSameSizeResize() throws Exception {
+    var hookCalls = new AtomicInteger();
+    var files = SessionFiles.in(dir, "winch-hook");
+    var session =
+        PtySession.start(
+            origin("winch-hook", "uday", "acme"),
+            PtyEvents.NONE,
+            sh("printf READY; read go; exit 0"),
+            Map.of("TERM", "dumb"),
+            Path.of("/tmp"),
+            files,
+            64 * 1024,
+            80,
+            24,
+            "0.42.0",
+            SdNotify.NONE,
+            CwdProbe.Tracking.NONE,
+            hookCalls::incrementAndGet);
+    try {
+      var writer = new Collector();
+      var writerId = session.attach(writer, true, "uday");
+      writer.awaitOutput("READY");
+      writer.awaitFrame(PtyMessage.WriterChanged.class);
+
+      var observer = new Collector();
+      var observerId = session.attach(observer, false, "mady");
+      observer.awaitFrame(PtyMessage.WriterChanged.class);
+
+      // Non-writer same-size resize -> no hook.
+      assertFalse(session.resize(observerId, 80, 24));
+      assertEquals(0, hookCalls.get());
+
+      // Writer size-changing resize -> no hook.
+      assertTrue(session.resize(writerId, 100, 30));
+      assertEquals(0, hookCalls.get());
+
+      // Writer same-size resize at new size -> hook fires once.
+      assertTrue(session.resize(writerId, 100, 30));
+      assertEquals(1, hookCalls.get());
+
+      // End session, then verify resize fails and hook does not fire.
+      session.input(writerId, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      assertTrue(writer.ended.await(10, TimeUnit.SECONDS), "session ended");
+      assertThrows(IOException.class, () -> session.resize(writerId, 100, 30));
+      assertEquals(1, hookCalls.get());
+    } finally {
+      session.close();
     }
   }
 

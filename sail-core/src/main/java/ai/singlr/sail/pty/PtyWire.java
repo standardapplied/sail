@@ -51,10 +51,14 @@ import java.util.Set;
  *
  * <ul>
  *   <li><strong>Geometry ({@code 1..1000} &times; {@code 1..500}):</strong> a session has one PTY
- *       size. Only the write-token holder's {@link PtyMessage.Resize} applies ({@code TIOCSWINSZ},
- *       delivering {@code SIGWINCH} on size change) and broadcasts {@link PtyMessage.Resized} to
- *       other subscribers (never echoed to the writer). A valid non-writer {@code Resize} is
- *       silently ignored; an out-of-range {@code Resize} replies {@link PtyMessage.Err}.
+ *       size. Only the write-token holder's {@link PtyMessage.Resize} applies: when the size
+ *       changes, {@code TIOCSWINSZ} updates the PTY (delivering {@code SIGWINCH}) and broadcasts
+ *       {@link PtyMessage.Resized} to other subscribers (never echoed to the writer); when the
+ *       writer sends the PTY's current size, the host explicitly raises {@code SIGWINCH} for the
+ *       foreground process group without broadcasting a redundant {@code Resized}, so a client
+ *       taking the keyboard at the PTY's own size can trigger a full-screen redraw by sending
+ *       {@code Resize(cols, rows)}. A valid non-writer {@code Resize} is silently ignored; an
+ *       out-of-range {@code Resize} replies {@link PtyMessage.Err}.
  *   <li><strong>Attach order:</strong> {@link PtyMessage.Ok}, {@link PtyMessage.Resized}, {@link
  *       PtyMessage.ReplayBegin}, zero or more {@link PtyMessage.Output} frames, optional {@link
  *       PtyMessage.Cwd} (only when {@code "cwd"} was advertised in {@link

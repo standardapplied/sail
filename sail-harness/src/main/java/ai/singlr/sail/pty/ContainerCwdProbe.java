@@ -29,13 +29,16 @@ final class ContainerCwdProbe {
   static final int MAX_OUTPUT_BYTES = 8192;
   private static final long KILL_REAP_MILLIS = 200L;
 
-  static final String SCRIPT =
+  /**
+   * Shared POSIX {@code sh} prefix that locates the session leader ({@code $sid}) carrying {@code
+   * SAIL_SESSION_ID=$1} in {@code /proc} and extracts its controlling terminal foreground process
+   * group ({@code $tpgid}) past the last {@code ')'} of {@code /proc/$sid/stat}.
+   */
+  static final String FIND_SESSION_SCRIPT =
       """
       PATH=/usr/bin:/bin
       LC_ALL=C
       export PATH LC_ALL
-      nl='
-      '
       target="SAIL_SESSION_ID=$1"
       sid=""
       tpgid=""
@@ -66,17 +69,24 @@ final class ContainerCwdProbe {
         tpgid=$fb_tpgid
       fi
       [ -n "$sid" ] || exit 1
-      front=1
-      if [ -n "$tpgid" ] && [ "$tpgid" -gt 0 ] 2>/dev/null; then
-        [ "$tpgid" = "$sid" ] || front=0
-        if cwd=$(readlink "/proc/$tpgid/cwd" 2>/dev/null && printf x); then
-          printf '%s\\n%s' "$front" "${cwd%"${nl}x"}"
-          exit 0
-        fi
-      fi
-      cwd=$(readlink "/proc/$sid/cwd" 2>/dev/null && printf x) || exit 1
-      printf '%s\\n%s' "$front" "${cwd%"${nl}x"}"
       """;
+
+  static final String SCRIPT =
+      FIND_SESSION_SCRIPT
+          + """
+          nl='
+          '
+          front=1
+          if [ -n "$tpgid" ] && [ "$tpgid" -gt 0 ] 2>/dev/null; then
+            [ "$tpgid" = "$sid" ] || front=0
+            if cwd=$(readlink "/proc/$tpgid/cwd" 2>/dev/null && printf x); then
+              printf '%s\\n%s' "$front" "${cwd%"${nl}x"}"
+              exit 0
+            fi
+          fi
+          cwd=$(readlink "/proc/$sid/cwd" 2>/dev/null && printf x) || exit 1
+          printf '%s\\n%s' "$front" "${cwd%"${nl}x"}"
+          """;
 
   private ContainerCwdProbe() {}
 
@@ -109,6 +119,17 @@ final class ContainerCwdProbe {
 
   private static Optional<CwdProbe.Reading> run(
       FileScripts files, String container, List<String> command, Duration timeout) {
+    return runBounded(files, container, command, timeout)
+        .flatMap(bytes -> parse(new String(bytes, StandardCharsets.UTF_8)));
+  }
+
+  /**
+   * Runs {@code command} inside {@code container} via {@code files} under a single bounded {@code
+   * timeout}, returning stdout bytes on exit status {@code 0} (capped at {@value
+   * #MAX_OUTPUT_BYTES}) or empty on error, non-zero exit, truncation, or timeout.
+   */
+  static Optional<byte[]> runBounded(
+      FileScripts files, String container, List<String> command, Duration timeout) {
     Process process;
     try {
       var full = new ArrayList<>(files.place.asDev().apply(container));
@@ -137,7 +158,7 @@ final class ContainerCwdProbe {
       if (process.exitValue() != 0) {
         return Optional.empty();
       }
-      return parse(new String(bytes, StandardCharsets.UTF_8));
+      return Optional.of(bytes);
     } catch (InterruptedException interrupted) {
       killTree(process);
       Thread.currentThread().interrupt();

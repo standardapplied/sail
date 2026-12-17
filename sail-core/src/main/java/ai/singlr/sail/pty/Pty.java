@@ -460,6 +460,18 @@ public final class Pty implements AutoCloseable {
     }
   }
 
+  /**
+   * Explicitly sends {@code SIGWINCH} to this terminal's foreground process group, for when a
+   * writer re-asserts the current window size (where {@code TIOCSWINSZ} is a kernel no-op) and
+   * wants a full-screen program to repaint.
+   */
+  public void signalWinch() {
+    var pgrp = foregroundPgrp();
+    if (pgrp > 1) {
+      Native.kill(-pgrp, Native.SIGWINCH);
+    }
+  }
+
   public String slavePath() {
     return slavePath;
   }

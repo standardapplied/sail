@@ -311,6 +311,8 @@ public final class PtySession implements AutoCloseable {
     }
   }
 
+  private static final Runnable NO_OP = () -> {};
+
   private final Origin origin;
   private final PtyEvents events;
   private final Pty pty;
@@ -324,6 +326,7 @@ public final class PtySession implements AutoCloseable {
   private final TermBoundary boundary = new TermBoundary();
   private final TermModes modes;
   private final CwdWatcher cwdWatcher;
+  private final Runnable sameSizeWinch;
 
   /**
    * Whether {@link #boundary} reflects the stream exactly. Always for a session born here; for a
@@ -401,7 +404,8 @@ public final class PtySession implements AutoCloseable {
       int cols,
       int rows,
       CwdProbe.Tracking cwdTracking,
-      String initialCwd) {
+      String initialCwd,
+      Runnable sameSizeWinch) {
     this.origin = origin;
     this.events = events;
     this.pty = pty;
@@ -427,6 +431,7 @@ public final class PtySession implements AutoCloseable {
             tracking.cooldown(),
             () -> !subscribers.isEmpty(),
             this::updateCwd);
+    this.sameSizeWinch = Objects.requireNonNullElse(sameSizeWinch, NO_OP);
   }
 
   /**
@@ -486,6 +491,42 @@ public final class PtySession implements AutoCloseable {
         argv,
         env,
         cwd,
+        files,
+        journalCapacity,
+        cols,
+        rows,
+        hostVersion,
+        notify,
+        cwdTracking,
+        NO_OP);
+  }
+
+  /**
+   * As {@link #start(Origin, PtyEvents, List, Map, Path, SessionFiles, long, int, int, String,
+   * SdNotify, CwdProbe.Tracking)}, with an optional {@code sameSizeWinch} hook invoked outside the
+   * fanout lock when the writer re-asserts the PTY's current size.
+   */
+  public static PtySession start(
+      Origin origin,
+      PtyEvents events,
+      List<String> argv,
+      Map<String, String> env,
+      Path cwd,
+      SessionFiles files,
+      long journalCapacity,
+      int cols,
+      int rows,
+      String hostVersion,
+      SdNotify notify,
+      CwdProbe.Tracking cwdTracking,
+      Runnable sameSizeWinch)
+      throws IOException {
+    return start(
+        origin,
+        events,
+        argv,
+        env,
+        cwd,
         RingJournal.open(files.ring(), journalCapacity),
         files,
         cols,
@@ -493,7 +534,8 @@ public final class PtySession implements AutoCloseable {
         hostVersion,
         notify,
         4096,
-        cwdTracking);
+        cwdTracking,
+        sameSizeWinch);
   }
 
   /** A session beside {@code journalPath}, outside any host: no version, no store. */
@@ -536,7 +578,8 @@ public final class PtySession implements AutoCloseable {
         "",
         SdNotify.NONE,
         queueCapacity,
-        CwdProbe.Tracking.LOCAL);
+        CwdProbe.Tracking.LOCAL,
+        NO_OP);
   }
 
   static PtySession start(
@@ -564,7 +607,8 @@ public final class PtySession implements AutoCloseable {
         "",
         SdNotify.NONE,
         queueCapacity,
-        CwdProbe.Tracking.LOCAL);
+        CwdProbe.Tracking.LOCAL,
+        NO_OP);
   }
 
   static PtySession start(
@@ -619,7 +663,8 @@ public final class PtySession implements AutoCloseable {
         "",
         SdNotify.NONE,
         queueCapacity,
-        cwdTracking);
+        cwdTracking,
+        NO_OP);
   }
 
   private static PtySession start(
@@ -635,7 +680,8 @@ public final class PtySession implements AutoCloseable {
       String hostVersion,
       SdNotify notify,
       int queueCapacity,
-      CwdProbe.Tracking cwdTracking)
+      CwdProbe.Tracking cwdTracking,
+      Runnable sameSizeWinch)
       throws IOException {
     Pty pty;
     try {
@@ -671,7 +717,8 @@ public final class PtySession implements AutoCloseable {
             cols,
             rows,
             tracking,
-            tracking.initialCwd());
+            tracking.initialCwd(),
+            sameSizeWinch);
     session.persistMeta();
     session.startThreads();
     emitQuietly(() -> events.sessionStarted(origin));
@@ -695,7 +742,7 @@ public final class PtySession implements AutoCloseable {
       Journal journal,
       SessionFiles files,
       SdNotify notify) {
-    return resume(meta, events, pty, journal, files, notify, 4096, CwdProbe.Tracking.LOCAL);
+    return resume(meta, events, pty, journal, files, notify, 4096, CwdProbe.Tracking.LOCAL, NO_OP);
   }
 
   /**
@@ -710,7 +757,24 @@ public final class PtySession implements AutoCloseable {
       SessionFiles files,
       SdNotify notify,
       CwdProbe.Tracking cwdTracking) {
-    return resume(meta, events, pty, journal, files, notify, 4096, cwdTracking);
+    return resume(meta, events, pty, journal, files, notify, 4096, cwdTracking, NO_OP);
+  }
+
+  /**
+   * As {@link #resume(SessionMeta, PtyEvents, Pty, Journal, SessionFiles, SdNotify,
+   * CwdProbe.Tracking)}, with an optional {@code sameSizeWinch} hook invoked outside the fanout
+   * lock when the writer re-asserts the PTY's current size.
+   */
+  public static PtySession resume(
+      SessionMeta meta,
+      PtyEvents events,
+      Pty pty,
+      Journal journal,
+      SessionFiles files,
+      SdNotify notify,
+      CwdProbe.Tracking cwdTracking,
+      Runnable sameSizeWinch) {
+    return resume(meta, events, pty, journal, files, notify, 4096, cwdTracking, sameSizeWinch);
   }
 
   static PtySession resume(
@@ -722,7 +786,7 @@ public final class PtySession implements AutoCloseable {
       SdNotify notify,
       int queueCapacity) {
     return resume(
-        meta, events, pty, journal, files, notify, queueCapacity, CwdProbe.Tracking.LOCAL);
+        meta, events, pty, journal, files, notify, queueCapacity, CwdProbe.Tracking.LOCAL, NO_OP);
   }
 
   static PtySession resume(
@@ -734,6 +798,19 @@ public final class PtySession implements AutoCloseable {
       SdNotify notify,
       int queueCapacity,
       CwdProbe.Tracking cwdTracking) {
+    return resume(meta, events, pty, journal, files, notify, queueCapacity, cwdTracking, NO_OP);
+  }
+
+  static PtySession resume(
+      SessionMeta meta,
+      PtyEvents events,
+      Pty pty,
+      Journal journal,
+      SessionFiles files,
+      SdNotify notify,
+      int queueCapacity,
+      CwdProbe.Tracking cwdTracking,
+      Runnable sameSizeWinch) {
     var child =
         new Adopted(
             meta.childPid(),
@@ -767,7 +844,8 @@ public final class PtySession implements AutoCloseable {
             cols,
             rows,
             tracking,
-            initialCwd);
+            initialCwd,
+            sameSizeWinch);
     session.writerId = meta.writerId();
     session.writerFde = meta.writerFde();
     session.subscriberIds.set(Math.max(0, meta.writerId()));
@@ -1468,7 +1546,11 @@ public final class PtySession implements AutoCloseable {
 
   /**
    * Resizes on behalf of {@code subscriberId}; only the write-token holder may, and observers hear
-   * the new geometry. Returns {@code false} — never throws — for a non-writer, so an observer's own
+   * the new geometry when it changes. When the writer sends the PTY's current size (where {@code
+   * TIOCSWINSZ} is a kernel no-op), explicitly raises {@code SIGWINCH} for the foreground process
+   * group (and invokes {@code sameSizeWinch} outside the fanout lock for container sessions)
+   * without broadcasting a redundant {@code Resized} or rewriting {@link SessionMeta}. Returns
+   * {@code false} — never throws — for a non-writer or out-of-range size, so an observer's own
    * window change is a silent no-op rather than a fatal error: the writer's window wins. The
    * geometry changes under the fanout lock, so a concurrent attach either seeds its queue with the
    * new size or is already subscribed when the broadcast goes out — never neither.
@@ -1477,16 +1559,30 @@ public final class PtySession implements AutoCloseable {
     if (subscriberId != writerId || !PtyMessage.Resize.isValid(cols, rows)) {
       return false;
     }
+    var sameSize = false;
+    var notifyContainer = false;
     synchronized (fanout) {
+      sameSize = cols == this.cols && rows == this.rows;
       pty.resize(cols, rows);
-      this.cols = cols;
-      this.rows = rows;
-      var resized = new PtyMessage.Resized(cols, rows);
-      subscribers.values().stream()
-          .filter(subscriber -> subscriber.id() != subscriberId)
-          .forEach(subscriber -> subscriber.queue().force(resized));
+      if (sameSize) {
+        pty.signalWinch();
+        notifyContainer = !handedOff && endedReason == null;
+      } else {
+        this.cols = cols;
+        this.rows = rows;
+        var resized = new PtyMessage.Resized(cols, rows);
+        subscribers.values().stream()
+            .filter(subscriber -> subscriber.id() != subscriberId)
+            .forEach(subscriber -> subscriber.queue().force(resized));
+      }
     }
-    persistMeta();
+    if (sameSize) {
+      if (notifyContainer) {
+        emitQuietly(sameSizeWinch);
+      }
+    } else {
+      persistMeta();
+    }
     return true;
   }
 

@@ -628,7 +628,14 @@ public final class PtySessionHost implements AutoCloseable {
     sessions.put(
         name,
         PtySession.resume(
-            meta, events, pty, journal, files, handoff.store(), cwdTracking(meta.origin())));
+            meta,
+            events,
+            pty,
+            journal,
+            files,
+            handoff.store(),
+            cwdTracking(meta.origin()),
+            sameSizeWinch(meta.origin())));
     if (!meta.origin().workspace().isBlank()) {
       droppedInto.add(meta.origin().instance() + "/" + name);
     }
@@ -1858,7 +1865,8 @@ public final class PtySessionHost implements AutoCloseable {
               m.rows(),
               version,
               handoff.store(),
-              cwdTracking(origin));
+              cwdTracking(origin),
+              sameSizeWinch(origin));
       sessions.put(m.session(), session);
       return new PtyMessage.Ok();
     } catch (IOException e) {
@@ -1888,6 +1896,13 @@ public final class PtySessionHost implements AutoCloseable {
     return CwdProbe.Tracking.of(
         ContainerCwdProbe.of(files, origin.instance(), origin.instanceId()),
         ai.singlr.sail.engine.ContainerExec.DEV_WORKSPACE);
+  }
+
+  private Runnable sameSizeWinch(PtySession.Origin origin) {
+    if (Strings.isBlank(origin.project()) || origin.agent().signIn()) {
+      return () -> {};
+    }
+    return ContainerWinch.of(files, origin.instance(), origin.instanceId());
   }
 
   /**

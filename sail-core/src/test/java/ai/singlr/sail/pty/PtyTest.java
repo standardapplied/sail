@@ -404,4 +404,44 @@ class PtyTest {
 
     assertThrows(IOException.class, () -> pty.write("x".getBytes(StandardCharsets.UTF_8)));
   }
+
+  @Test
+  void signalWinchDeliversSigwinchToForegroundProcessGroupWithoutSizeChange() throws Exception {
+    var script =
+        "pid=''; n=0; seen=0;"
+            + " trap 'kill \"$pid\" 2>/dev/null || :' EXIT;"
+            + " trap 'kill \"$pid\" 2>/dev/null || :; exit 0' HUP TERM;"
+            + " trap 'n=$((n+1))' WINCH;"
+            + " sleep 30 & pid=$!;"
+            + " printf 'READY\\n';"
+            + " while :; do"
+            + " while [ \"$seen\" -lt \"$n\" ]; do"
+            + " seen=$((seen+1)); printf 'WINCH:%d\\n' \"$seen\";"
+            + " done;"
+            + " if [ \"$seen\" -eq \"$n\" ]; then"
+            + " wait \"$pid\" || :;"
+            + " if ! kill -0 \"$pid\" 2>/dev/null; then sleep 30 & pid=$!; fi;"
+            + " fi;"
+            + " done";
+    Process child;
+    try (var pty = Pty.open(80, 24)) {
+      child = spawn(pty, script);
+      readUntil(pty, "READY");
+
+      pty.signalWinch();
+      readUntil(pty, "WINCH:1");
+
+      pty.signalWinch();
+      readUntil(pty, "WINCH:2");
+    }
+    assertTrue(child.waitFor(10, TimeUnit.SECONDS), "closing the master ends the child");
+  }
+
+  @Test
+  void signalWinchOnClosedPtyIsNoOp() throws Exception {
+    var pty = Pty.open(80, 24);
+    pty.close();
+
+    assertDoesNotThrow(pty::signalWinch);
+  }
 }

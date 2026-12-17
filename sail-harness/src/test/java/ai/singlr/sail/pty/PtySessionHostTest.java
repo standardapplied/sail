@@ -3277,6 +3277,99 @@ class PtySessionHostTest {
     }
   }
 
+  /**
+   * I27: over the live socket, a client that takes the keyboard at the PTY's existing size and
+   * sends {@code Resize(80, 24)} delivers {@code SIGWINCH} to the foreground child without sending
+   * {@link PtyMessage.Err} or a redundant {@link PtyMessage.Resized} to either client.
+   */
+  @Test
+  void takeWriteAtPtysExistingSizeAndSameSizeResizeDeliversSigwinchWithoutErrOrResized()
+      throws Exception {
+    startHost();
+    var script =
+        "pid=''; n=0;"
+            + " trap 'kill \"$pid\" 2>/dev/null || :' EXIT;"
+            + " trap 'kill \"$pid\" 2>/dev/null || :; exit 0' HUP TERM;"
+            + " trap 'n=$((n+1)); printf \"WINCH:%d\\n\" \"$n\"' WINCH;"
+            + " sleep 30 & pid=$!;"
+            + " printf 'READY\\n';"
+            + " while :; do wait \"$pid\" || :; kill \"$pid\" 2>/dev/null || :; sleep 30 & pid=$!; done";
+    try (var writerA = connect("tok-uday");
+        var clientB = connect("tok-uday")) {
+      PtyWire.write(
+          writerA,
+          new PtyMessage.Create("same-size", List.of("sh", "-c", script), "/tmp", "", "", 80, 24));
+      assertInstanceOf(PtyMessage.Ok.class, readControl(writerA));
+
+      PtyWire.write(writerA, new PtyMessage.Attach("same-size", true, "client-a", true));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(writerA));
+      var sawWriter = false;
+      var ready = new StringBuilder();
+      while (!sawWriter
+          || ready.indexOf("READY") < 0
+          || ready.indexOf("\n", ready.indexOf("READY")) < 0) {
+        var msg = PtyWire.read(writerA);
+        if (msg instanceof PtyMessage.WriterChanged changed) {
+          assertEquals(new PtyMessage.WriterChanged("uday", true), changed);
+          sawWriter = true;
+        } else if (msg instanceof PtyMessage.Output out) {
+          ready.append(new String(out.bytes(), StandardCharsets.UTF_8));
+        }
+      }
+
+      PtyWire.write(clientB, new PtyMessage.Attach("same-size", true, "client-b", false));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(clientB));
+      var attachFrames = readUntilWriterChanged(clientB);
+      assertEquals(new PtyMessage.Resized(80, 24), attachFrames.getFirst());
+      assertEquals(new PtyMessage.WriterChanged("uday", false), attachFrames.getLast());
+
+      // Client B takes the keyboard at the PTY's existing size (80x24) and sends Resize(80, 24).
+      PtyWire.write(clientB, new PtyMessage.TakeWrite());
+      assertEquals(new PtyMessage.WriterChanged("uday", true), PtyWire.read(clientB));
+      assertEquals(new PtyMessage.WriterChanged("uday", false), PtyWire.read(writerA));
+
+      PtyWire.write(clientB, new PtyMessage.Resize(80, 24));
+      PtyWire.write(clientB, new PtyMessage.ListSessions("", 1));
+
+      var sawWinchOnB = false;
+      var sawSessionsOnB = false;
+      var bOut = new StringBuilder();
+      while (!sawWinchOnB || !sawSessionsOnB) {
+        var msg = PtyWire.read(clientB);
+        if (msg instanceof PtyMessage.Output out) {
+          bOut.append(new String(out.bytes(), StandardCharsets.UTF_8));
+          if (bOut.toString().contains("WINCH:1")) {
+            sawWinchOnB = true;
+          }
+        } else if (msg instanceof PtyMessage.Sessions) {
+          sawSessionsOnB = true;
+        } else {
+          throw new AssertionError("unexpected frame on writer B after same-size Resize: " + msg);
+        }
+      }
+
+      // Displaced writer A receives the WINCH output and never a redundant Resized frame.
+      PtyWire.write(writerA, new PtyMessage.ListSessions("", 1));
+      var sawWinchOnA = false;
+      var sawSessionsOnA = false;
+      var aOut = new StringBuilder();
+      while (!sawWinchOnA || !sawSessionsOnA) {
+        var msg = PtyWire.read(writerA);
+        if (msg instanceof PtyMessage.Output out) {
+          aOut.append(new String(out.bytes(), StandardCharsets.UTF_8));
+          if (aOut.toString().contains("WINCH:1")) {
+            sawWinchOnA = true;
+          }
+        } else if (msg instanceof PtyMessage.Sessions) {
+          sawSessionsOnA = true;
+        } else {
+          throw new AssertionError(
+              "observer A must receive neither Err nor redundant Resized: " + msg);
+        }
+      }
+    }
+  }
+
   private static List<PtyMessage> readUntilWriterChanged(SocketChannel channel) throws IOException {
     var frames = new ArrayList<PtyMessage>();
     while (true) {
