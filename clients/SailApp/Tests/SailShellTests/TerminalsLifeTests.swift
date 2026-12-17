@@ -231,6 +231,25 @@ import Testing
         #expect(await Support.until(10) { bench.view.model.terminal(sessions[1])?.ended == nil }, "running again, it still says it ended")
     }
 
+    /// The terminal shown going, the next row of the side panel shows in its place, the Cloud's first after this Mac's last; with
+    /// no row left, the place's empty state.
+    @Test func theTerminalShownGivesWayToTheNextRowTheCloudsAfterThisMacs() async throws {
+        let bench = try Bench()
+        let sessions = try await Self.opened(2, in: bench)
+        var shown: [String] = []
+        bench.view.cloudOrder = { ["t1/s1"] }
+        bench.view.onShowCloud = { shown.append($0) }
+        bench.view.choose(sessions[1])
+        bench.door.exit(sessions[1], saying: "exited(0)")
+        #expect(await Support.until(10) { bench.view.panes[sessions[1]] == nil }, "the exited shell's terminal stayed")
+        #expect(shown == ["t1/s1"], "it showed \(shown)")
+        bench.view.cloudOrder = { [] }
+        bench.view.choose(sessions[0])
+        bench.door.exit(sessions[0], saying: "exited(0)")
+        #expect(await Support.until(10) { bench.view.panes.isEmpty }, "the exited shell's terminal stayed")
+        #expect(bench.view.shownID == nil && bench.view.model.terminals.isEmpty && shown == ["t1/s1"])
+    }
+
     /// A title or folder report that changes nothing draws nothing; one that changes the list draws it once, and asks the disk
     /// about a folder only when a shell reports one; what is kept is written once, on the next turn, however many changes come in
     /// this one.

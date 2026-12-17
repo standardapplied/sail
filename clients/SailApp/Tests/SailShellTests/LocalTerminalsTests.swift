@@ -149,4 +149,25 @@ import Testing
         #expect(ShellApp.landing(last: "c1", channels: []) == .inbox(nil))
         #expect(ShellApp.lastChannelKey(plane: "sail.example.com", handle: "ada") != ShellApp.lastChannelKey(plane: "sail.example.com", handle: "grace"))
     }
+
+    /// The terminal shown once the one shown closes is the one after it in the side panel's order (this Mac's, then the Cloud's),
+    /// else the one before, else none; one not listed gives way to the first.
+    @Test func aClosedTerminalGivesWayToTheNextElseThePrevious() {
+        let rows = ["mac-a", "mac-b", "t1/s1", "t1/s2"]
+        #expect(TerminalChoice.after(closing: "mac-a", in: rows) == "mac-b")
+        #expect(TerminalChoice.after(closing: "mac-b", in: rows) == "t1/s1")
+        #expect(TerminalChoice.after(closing: "t1/s1", in: rows) == "t1/s2")
+        #expect(TerminalChoice.after(closing: "t1/s2", in: rows) == "t1/s1")
+        #expect(TerminalChoice.after(closing: "mac-a", in: ["mac-a"]) == nil && TerminalChoice.after(closing: "x", in: []) == nil)
+        #expect(TerminalChoice.after(closing: "t1/", in: rows) == "mac-a")
+        var model = LocalTerminals()
+        ["mac-a", "mac-b", "mac-c"].forEach { model.open($0, in: "/") }
+        model.choose("mac-c")
+        model.close("mac-c")
+        #expect(model.chosen == "mac-b")
+        model.close("mac-a")
+        #expect(model.chosen == "mac-b" && model.terminals.map(\.session) == ["mac-b"])
+        model.close("mac-b")
+        #expect(model.chosen == nil)
+    }
 }

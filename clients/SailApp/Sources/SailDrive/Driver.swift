@@ -58,6 +58,8 @@ final class Driver {
     private var started = false
     /// The session `remember` kept.
     var remembered: String?
+    /// What the terminal shown showed since a step began watching it.
+    var paneWatch: PaneWatch?
     lazy var standIn: TerminalView = {
         guard let fonts = Bundle.main.resourceURL.flatMap({ try? TerminalFonts(directory: $0.appending(path: "Fonts")) }),
               let view = try? TerminalView(fonts: fonts)
@@ -287,6 +289,9 @@ final class Driver {
         }
         if let pane = await performPane(step) {
             return pane
+        }
+        if let life = await performLifecycle(step) {
+            return life
         }
         if let gallery = await performKitGallery(step) {
             return gallery

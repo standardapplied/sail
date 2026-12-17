@@ -14,7 +14,8 @@ import SailTerminalView
 /// What a thread's Terminal and Files are made with: whoever is signed in now and the API as them, this Mac's host and the
 /// terminal's fonts, what Sign In does, what the app gives every files stage (the workbench's, as it holds them at each ask), and the
 /// app's one pane per Cloud session (``CloudPanes``) and one Files per thread (``CloudFiles``), which every thread's terminal and
-/// Files it makes borrow from.
+/// Files it makes borrow from, and the app's one watch of each thread's computer (``ThreadWatches``), which every terminal of the
+/// thread tells and every pane of its sessions waits on.
 struct ThreadMachine {
     let signedIn: @MainActor @Sendable () -> (handle: String, client: SailClient)?
     let host: LocalHost
@@ -24,8 +25,34 @@ struct ThreadMachine {
     var reconnectWait: @Sendable (Duration) async throws -> Void = Door.wallClock
     var panes = CloudPanes()
     var keptFiles = CloudFiles()
+    var watches = ThreadWatches()
     /// How a hidden pane waits out what it does once hidden a while (``WhileHidden``): a test's clock.
     var hiddenWait: WhileHidden.Wait = { try await Task.sleep(for: $0) }
+}
+
+/// The app's one watch of each thread's computer (``ComputerWatch``), made the first time a terminal of the thread asks for it and
+/// shared by every terminal of the thread, wherever it shows, and by every pane of its sessions (their ``ThreadTickets``): whichever
+/// place the store's word of the computer reaches tells it, so a reconnect waiting on it wakes even after its pane was lent from the
+/// place that began it to another. Signing out, or another sign-in or company, lets every one go.
+@MainActor
+final class ThreadWatches {
+    private var watches: [String: ComputerWatch] = [:]
+
+    nonisolated init() {}
+
+    /// Thread `thread`'s watch; made now where there is none, `current` saying whether the store's stream is live now with no gap
+    /// and holds the thread.
+    func watch(_ thread: String, current: @escaping @MainActor () -> Bool) -> ComputerWatch {
+        if let made = watches[thread] { return made }
+        let made = ComputerWatch(current: current)
+        watches[thread] = made
+        return made
+    }
+
+    /// No one is signed in, or another sign-in or company took the store's place: every watch let go.
+    func endAll() {
+        watches = [:]
+    }
 }
 
 /// What a thread's terminal stands in (a thread's pane, Terminals): it has the thread's Files, where the terminal's drops and
@@ -73,8 +100,9 @@ struct SessionMemory {
 /// session left running, and attaches the chosen; one that ended meanwhile is said so in the pane's place, Try again opening as the
 /// drawer does. Every answer is taken only while the terminal lives, the person who asked is signed in, and nothing was asked after
 /// it: a slower earlier answer never replaces a later choice, and an answer for a person signed out since opens nothing. A session
-/// that ends offers what a runner tab's does: Close opens as the drawer does, Open again a new shell. Ended, its panes are detached
-/// and their sessions live on at the host.
+/// whose program ends by itself (``Ending``) closes: its pane goes and what holds the terminal is told (``onClosed``), nothing said
+/// in its place; one that ends otherwise offers what a runner tab's does: Close opens as the drawer does, Open again a new shell.
+/// Ended, its panes are given back and their sessions live on at the host.
 ///
 /// It owns no pane: each session's pane is the app's one (``CloudPanes``), made by the first terminal that attaches it and borrowed
 /// by any other that shows it, moved there with its session, screen and scrollback, never attached twice. The panes it borrowed
@@ -111,6 +139,9 @@ final class ThreadTerminal: NSView, PaneBorrower {
     private var resumes: String?
     /// Told when a pane went from it without being asked: let go by the app, or borrowed by another terminal.
     var onLetGo: @MainActor () -> Void = {}
+    /// Told, with its session's name, when the session it showed ended by its program's own end (`exit` typed, an agent run
+    /// directly that finished): its pane gone, nothing said in its place, for what holds it to close it (``Ending``).
+    var onClosed: @MainActor (String) -> Void = { _ in }
     /// What each pane's shell last said its folder is (OSC 7), or its host read it to be (SAILPT10 `Cwd`), by session: the later
     /// of the two. A host from before `Cwd` tells none, so a shell that says none is not followed.
     private var reported: [String: String] = [:]
@@ -164,7 +195,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
     private var opensOnceRunning = false
     /// The computer as the store last told it.
     private var toldComputer: ChannelThread.Computer?
-    /// The thread's computer as the store told it, which its reconnects wait on.
+    /// The thread's computer as the store told it, which its reconnects wait on: the thread's one watch (``ThreadWatches``).
     let watch: ComputerWatch
     /// Its session menu, under the drawer header's session button.
     let picker: Picker
@@ -178,7 +209,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         self.machine = machine
         self.memory = memory
         self.holder = holder
-        watch = ComputerWatch(current: current)
+        watch = machine.watches.watch(thread, current: current)
         self.look = look
         self.mono = mono
         self.titleFont = titleFont
@@ -404,7 +435,6 @@ final class ThreadTerminal: NSView, PaneBorrower {
                 holder?.open(found, cwd: reported[pane.name].flatMap { ReportedFolder.path($0, hostNames: nil) }, in: thread, from: pane)
             }
         ))
-        pane.rewatch(watch)
         pane.look = look
         pane.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         pane.frame = bounds
@@ -413,7 +443,9 @@ final class ThreadTerminal: NSView, PaneBorrower {
         panes[pane.name] = pane
     }
 
-    /// The pane shown heard its session end, or its new shell attach: the sessions are listed again.
+    /// A pane's session said something: its folder, followed; its program's own end, which closes it (the one shown told to what
+    /// holds this terminal, ``onClosed``); for the pane shown, its session's other end or its new shell attaching, the sessions
+    /// listed again.
     private func heard(_ event: SessionEvent, from shown: TerminalPane) {
         if let folder = SessionFolder.told(by: event) {
             let path = { (said: String) in ReportedFolder.path(said, hostNames: nil) ?? said }
@@ -421,6 +453,9 @@ final class ThreadTerminal: NSView, PaneBorrower {
             reported[shown.name] = folder
             if shown === pane { onFolder() }
             return
+        }
+        if case let .phase(.ended(end)) = event, Ending.closes(end, lived: ContinuousClock.now - shown.opened) {
+            return closed(shown)
         }
         guard shown === pane else { return }
         switch event {
@@ -615,6 +650,15 @@ final class ThreadTerminal: NSView, PaneBorrower {
         onSessions()
     }
 
+    /// `pane`'s program ended by itself: the pane let go for good, as its session is over; the one shown told to what holds this
+    /// terminal, which closes it, nothing said in its place.
+    private func closed(_ pane: TerminalPane) {
+        let shown = pane === self.pane, name = pane.name
+        if resumes == name { resumes = nil }
+        drop(pane)
+        if shown { onClosed(name) }
+    }
+
     /// Its pane of `session` let go by the app, unasked (the least recent, memory short): detached already, its session living on
     /// at the host. The one shown, let go out of sight, is attached again as the terminal comes back into sight.
     func paneLetGo(_ session: String) {
@@ -626,6 +670,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
 
     /// Its pane of `session` ended by the app, its thread or computer gone: let go for good, nothing shown again.
     func paneEnded(_ session: String) {
+        if resumes == session { resumes = nil }
         guard let ended = panes.removeValue(forKey: session) else { return }
         reported[session] = nil
         if ended === pane {
@@ -687,13 +732,14 @@ final class ThreadTerminal: NSView, PaneBorrower {
         say(RunnerLine.connecting(to: "this thread’s computer"), body: "", again: false)
     }
 
-    /// The store tells the thread's computer as it holds it now: a reconnect waiting for it to run asks once it does, at once, once;
-    /// a session in its wait between tries is rung to try now, the hidden ones too; a computer newly running has the sessions listed
-    /// again; and a terminal the person asked for with no session view asks for one.
+    /// The store tells the thread's computer as it holds it now: a reconnect waiting for it to run asks once it does, at once, once,
+    /// whichever terminal of the thread began it; a session of the thread in its wait between tries is rung to try now, wherever it
+    /// is, hidden or parked too; a computer newly running has the sessions listed again; and a terminal the person asked for with no
+    /// session view asks for one. A store that holds no such thread tells the thread's watch nothing: another place may hold it.
     func told(_ computer: ChannelThread.Computer?) {
         let newly = computer?.state == .known(.running) && (toldComputer?.state != .known(.running) || toldComputer?.since != computer?.since)
         toldComputer = computer
-        if watch.tell(computer) { panes.values.forEach { $0.reconnect() } }
+        if let computer, watch.tell(computer) { machine.panes.reconnect(thread: thread) }
         if newly { relist() }
         guard opensOnceRunning, watch.running else { return }
         opensOnceRunning = false

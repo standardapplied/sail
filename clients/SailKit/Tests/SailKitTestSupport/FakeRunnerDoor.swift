@@ -57,6 +57,9 @@ public final class FakeRunnerDoor: Sendable {
         var holders: [String: String] = [:]
         /// A key typed on a free keyboard takes it, as the opener's does; false models someone else.
         var typingTakes = true
+        /// A connection parked (`Presence(false)`) lets go of the keyboard it holds, and one shown again takes a free one back,
+        /// as the host does (WIRE.md 4n, parked presence); off, presence is only recorded.
+        var parksKeyboards = false
         /// The bytes typed into each session, in order.
         var typed: [String: [UInt8]] = [:]
         var connections = 0
@@ -75,6 +78,11 @@ public final class FakeRunnerDoor: Sendable {
         var sizes: [String: TerminalSize] = [:]
         /// Whether each session's attachments said they are shown, in order: each attach's `shown`, then each `Presence`.
         var shown: [String: [Bool]] = [:]
+        /// What each session's next attach replays, in its chunks and the seconds between them, and what its program draws once
+        /// the keyboard's new holder gives the pty its size (``replayOnAttach(_:chunks:every:redraw:)``).
+        var replays: [String: Replay] = [:]
+        /// The redraw each session's program draws at its writer's next size.
+        var redraws: [String: [UInt8]] = [:]
         /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
         var listingRefused: HostRefusal?
         /// Whether a ListSessions waits, unanswered, and those waiting.
@@ -966,6 +974,23 @@ public final class FakeRunnerDoor: Sendable {
         }
     }
 
+    /// What an attach replays, as the host replays the raw bytes of a session's ring (WIRE.md 4n): its chunks, sent `every` seconds
+    /// apart between `ReplayBegin` and `ReplayEnd`.
+    struct Replay {
+        let chunks: [[UInt8]]
+        let every: Double
+    }
+
+    /// `session`'s next attach replays `chunks`, `every` seconds apart, after its size and before who holds the keyboard, as the
+    /// host's attach does (I26); once the keyboard's holder then gives the pty its size, its program draws `redraw`, as a
+    /// full-screen program redraws on `SIGWINCH` (I27).
+    public func replayOnAttach(_ session: String, chunks: [[UInt8]], every: Double, redraw: [UInt8]) {
+        state.withLock { state in
+            state.replays[session] = Replay(chunks: chunks, every: every)
+            state.redraws[session] = redraw
+        }
+    }
+
     /// The runner holds `session` from now on, as one its person opened from another Mac.
     public func hold(_ session: String) {
         state.withLock { state in
@@ -1047,6 +1072,13 @@ public final class FakeRunnerDoor: Sendable {
     /// The bytes typed into session `session` so far, by whoever held its keyboard.
     public func typed(into session: String) -> [UInt8] {
         state.withLock { $0.typed[session] ?? [] }
+    }
+
+    /// Whether a connection parked lets go of the keyboard it holds, every connection hearing no one holds it, and one shown again
+    /// takes a free one back, every connection hearing so, as the host does.
+    public var parksKeyboards: Bool {
+        get { state.withLock { $0.parksKeyboards } }
+        set { state.withLock { $0.parksKeyboards = newValue } }
     }
 
     /// Whether a key typed on a free keyboard takes it, as the session's opener's does; false for
@@ -1213,13 +1245,33 @@ public final class FakeRunnerDoor: Sendable {
                 }
             case let .resize(size):
                 guard let session = opened ?? Self.session(of: ticket) else { continue }
-                state.withLock { state in
+                let redraw = state.withLock { state -> [UInt8]? in
                     state.resizes[session, default: []].append(size)
-                    if state.writers[session] == number { state.sizes[session] = size }
+                    guard state.writers[session] == number else { return nil }
+                    state.sizes[session] = size
+                    return state.redraws.removeValue(forKey: session)
                 }
+                if let redraw { answer(.output(lastInputSequence: 0, bytes: redraw), on: connection) }
             case let .presence(shown):
                 guard let session = opened ?? Self.session(of: ticket) else { continue }
-                state.withLock { $0.shown[session, default: []].append(shown) }
+                let moved = state.withLock { state -> Bool? in
+                    state.shown[session, default: []].append(shown)
+                    guard state.parksKeyboards else { return nil }
+                    if !shown, state.writers[session] == number {
+                        state.writers[session] = nil
+                        return false
+                    }
+                    if shown, state.writers[session] == nil {
+                        state.writers[session] = number
+                        return true
+                    }
+                    return nil
+                }
+                switch moved {
+                case false?: announce(session, writer: "", holder: nil)
+                case true?: if let person { announce(session, writer: person, holder: connection) }
+                case nil: continue
+                }
             default:
                 continue
             }
@@ -1238,6 +1290,14 @@ public final class FakeRunnerDoor: Sendable {
             if write, holder == nil || takes && (holder != 0 || state.holders[session] == person) { state.writers[session] = number }
             answer(.accepted, on: connection)
             if let size = state.sizes[session] { answer(.resized(size), on: connection) }
+            if let replay = state.replays.removeValue(forKey: session) {
+                answer(.replayBegin(safe: true, resumed: false, offset: -1), on: connection)
+                for chunk in replay.chunks {
+                    Thread.sleep(forTimeInterval: replay.every)
+                    answer(.output(lastInputSequence: 0, bytes: chunk), on: connection)
+                }
+                answer(.replayEnd, on: connection)
+            }
             if let person {
                 let writer = state.writers[session]
                 answer(.writerChanged(fde: writer == 0 ? state.holders[session] ?? "someone" : person, yours: writer == number), on: connection)

@@ -175,17 +175,33 @@ extension ShellApp {
         channels.newTerminal()
     }
 
-    /// File ▸ Close (⌘W), the tab convention (section 6a, principle 4): the open file holding the keys closed, as its × does;
-    /// else, in Terminals, the terminal shown, as its row's Close does; else the window.
+    /// File ▸ Close (⌘W), the tab convention (section 6a, principle 4), as ``closing`` decides: the file open in the Files holding
+    /// the keys, in it or in its tree, closed as its × does (an unsaved one asks first); else the terminal in front, closed as its
+    /// own Close does (this Mac's ended, asking first where a program runs; a Cloud session in Terminals put away, the place
+    /// showing its neighbour; a thread's Terminal drawer closed, its session living on); else nothing while a company or
+    /// Terminals show; else the window.
     @objc func closeTab(_: Any?) {
-        if let file = focusedFile { return file.closePressed() }
-        if inTerminals, terminals.chosen != nil, let session = terminals.model.chosen { return terminals.close(session) }
-        window.performClose(nil)
+        switch closing {
+        case .file: _ = filesHoldingKeys?.closeFile()
+        case .terminal where inTerminals: terminals.closeShown()
+        case .terminal: channels.pane.close(.terminal)
+        case .window: window.performClose(nil)
+        case .nothing: break
+        }
     }
 
-    /// The file pane that holds the keys, where one does.
-    var focusedFile: FilePane? {
-        (window.firstResponder as? NSView).flatMap { held in sequence(first: held, next: \.superview).lazy.compactMap { $0 as? FilePane }.first }
+    /// What ⌘W closes now (``Closing``).
+    var closing: Closing {
+        let drawer = section == .work && !channels.terminalsChosen && shown(window) && channels.pane.shows(.terminal) && !channels.pane.isHiddenOrHasHiddenAncestor
+        return Closing.of(
+            fileHoldsKeys: filesHoldingKeys?.filePaneShown != nil, terminalInFront: inTerminals && terminals.shownID != nil || drawer,
+            workShows: section == .work && (inTerminals || !welcoming)
+        )
+    }
+
+    /// The Files that hold the keys, in their tree or their file, where some do.
+    var filesHoldingKeys: FilesBeside? {
+        (window.firstResponder as? NSView).flatMap { held in sequence(first: held, next: \.superview).lazy.compactMap { $0 as? FilesBeside }.first }
     }
 
     /// File ▸ Rename (F2), the Files list's: sent on to it, so the menu validates it here, where its key is let go while no list
@@ -367,8 +383,9 @@ extension ShellApp: NSMenuItemValidation {
         case #selector(newTerminal(_:)), #selector(chooseTerminal(_:)):
             return free
         case #selector(closeTab(_:)):
-            item.title = focusedFile != nil ? "Close File" : inTerminals && terminals.chosen != nil ? "Close Terminal" : "Close Window"
-            return free
+            let closing = closing
+            item.title = closing.title
+            return closing.acts && free
         case #selector(rename(_:)):
             return keyContexts.contains(.list) && NSApp.target(forAction: #selector(FilesPanel.renameFile(_:))) != nil
         case #selector(toggleLatency(_:)):

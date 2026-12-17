@@ -110,12 +110,13 @@ package struct LocalTerminals: Equatable, Sendable {
         chosen = terminals[((at + step) % terminals.count + terminals.count) % terminals.count].session
     }
 
-    /// Terminal `session` taken out of the list; while it was chosen, the one after it is, else the one before.
+    /// Terminal `session` taken out of the list; while it was chosen, the one after it is, else the one before (``TerminalChoice``).
     package mutating func close(_ session: String) {
-        guard let at = terminals.firstIndex(where: { $0.session == session }) else { return }
-        terminals.remove(at: at)
+        let before = terminals.map(\.session)
+        guard before.contains(session) else { return }
+        terminals.removeAll { $0.session == session }
         guard chosen == session else { return }
-        chosen = terminals.isEmpty ? nil : terminals[min(at, terminals.count - 1)].session
+        chosen = TerminalChoice.after(closing: session, in: before)
     }
 
     /// Its program called terminal `session` `title`.
@@ -184,5 +185,16 @@ package struct LocalTerminals: Equatable, Sendable {
     /// real path otherwise; nothing for the home itself, which its title already says.
     package static func said(_ folder: String, home: String) -> String? {
         folder == home ? nil : LocalPlaces.shown(folder, home: home)
+    }
+}
+
+/// Which terminal Terminals shows once the one it shows closes (its program exited, or the person closed it): the one after it in
+/// `rows`, the side panel's order (this Mac's, then the Cloud's), else the one before it, else none, for the place's empty state.
+/// One not in `rows` (a new Cloud session not listed yet) gives way to the first row.
+package enum TerminalChoice {
+    package static func after(closing closed: String, in rows: [String]) -> String? {
+        guard let at = rows.firstIndex(of: closed) else { return rows.first }
+        if rows.indices.contains(at + 1) { return rows[at + 1] }
+        return at > 0 ? rows[at - 1] : nil
     }
 }

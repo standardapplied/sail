@@ -87,6 +87,7 @@ public final class ChannelsView: NSView {
             for machine in [terminals.machine, pane.machine] {
                 machine?.panes.endAll()
                 machine?.keptFiles.endAll()
+                machine?.watches.endAll()
             }
             board.store = store
             tasks.store = store
@@ -308,6 +309,14 @@ public final class ChannelsView: NSView {
             self?.pane.machine?.panes.holds(CloudPanes.Key(thread: thread, session: session)) ?? false
         }
         terminals.cloudWords = { [weak self] session in self?.terminalsPanel.words(of: session.id) }
+        terminals.cloudOrder = { [weak self] in
+            guard let self, case let .listed(groups) = terminalsPanel.cloud else { return [] }
+            return groups.flatMap(\.rows).map(\.id)
+        }
+        terminals.onShowCloud = { [weak self] id in
+            guard let self, let row = terminalsPanel.cloudRow(id) else { return }
+            openTerminal(row.place)
+        }
         terminals.current = { [weak self] thread in self?.store?.holdsCurrent(thread: thread) == true }
         terminals.onOpenChannel = { [weak self] session in self?.go(to: session.channel, part: .threads, thread: nil) }
         terminalsPanel.onNewSession = { [weak self] group in

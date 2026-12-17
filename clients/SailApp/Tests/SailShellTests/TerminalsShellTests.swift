@@ -57,10 +57,11 @@ import Testing
     }
 
     /// File ▸ Close's title as the menu validates it: what ⌘W closes now.
+    /// What File ▸ Close says now, and "(off)" after it where it does nothing.
     static func closes(_ shell: ShellApp) -> String {
         let item = NSMenuItem(title: "", action: #selector(ShellApp.closeTab(_:)), keyEquivalent: "")
-        _ = shell.validateMenuItem(item)
-        return item.title
+        let on = shell.validateMenuItem(item)
+        return item.title + (on ? "" : " (off)")
     }
 
     /// Signed out, the window can show Terminals again, which need no sign-in, and none of its other places; signed in, the
@@ -108,7 +109,8 @@ import Testing
     }
 
     /// File ▸ New Terminal and View ▸ Show Terminals are on signed in, signed out and while the launch's check is out, Show
-    /// Terminals ticked while Terminals shows; Close Terminal and Show Latency only while Terminals shows a terminal; Show Previous
+    /// Terminals ticked while Terminals shows; Close Terminal and Show Latency only while Terminals shows a terminal, Close off
+    /// otherwise while a company or Terminals show, and Close Window only on the welcome (section 6a, principle 4); Show Previous
     /// and Next Terminal while there are two to go between; Show Inbox and Show Configure only signed in, once the person is read.
     @Test func theTerminalsItemsAreOnOnlyWhereTheyAct() async throws {
         let (signedOut, _, _) = try ChannelsViewTests.shell()
@@ -122,13 +124,13 @@ import Testing
                 #expect(Self.validated(shell, action).on, "\(shell.waiting ? "checking" : "signed out"), \(action) is off")
             }
             #expect(Self.validated(shell, .terminals).on)
-            #expect(Self.closes(shell) == "Close Window" && !Self.validated(shell, .configure).on)
+            #expect(Self.closes(shell) == (shell.waiting ? "Close (off)" : "Close Window") && !Self.validated(shell, .configure).on, "\(Self.closes(shell))")
         }
         #expect(!Self.validated(signedOut, .inbox).on)
         let (shell, _, _) = try await Self.shell()
         #expect(Self.validated(shell, #selector(ShellApp.newTerminal(_:))).on && Self.validated(shell, #selector(ShellApp.chooseTerminal(_:))).on)
         #expect(Self.validated(shell, .terminals) == (true, .off, nil))
-        #expect(Self.closes(shell) == "Close Window" && !Self.validated(shell, #selector(ShellApp.toggleLatency(_:))).on)
+        #expect(Self.closes(shell) == "Close (off)" && !Self.validated(shell, #selector(ShellApp.toggleLatency(_:))).on)
         #expect(Self.validated(shell, .configure) == (true, .off, nil))
         _ = try await Self.opened(shell)
         #expect(Self.validated(shell, .terminals) == (true, .on, nil))
@@ -137,7 +139,7 @@ import Testing
         _ = try await Self.opened(shell)
         #expect(Self.validated(shell, #selector(ShellApp.showNextView(_:))).on && Self.validated(shell, #selector(ShellApp.showPreviousView(_:))).on)
         shell.show(.inbox)
-        #expect(Self.validated(shell, .terminals) == (true, .off, nil) && Self.closes(shell) == "Close Window")
+        #expect(Self.validated(shell, .terminals) == (true, .off, nil) && Self.closes(shell) == "Close (off)")
         let noChannel = try ChannelsViewTests.shell().0
         noChannel.shown = { _ in true }
         noChannel.flow.show(AccountModelTests.someone)

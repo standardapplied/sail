@@ -9,7 +9,9 @@ public struct Keyboard: Equatable, Sendable {
     /// The person this client is, as the last change was read for.
     private var me = ""
     /// No one holds the keyboard, and it is not here.
-    private var free = false
+    public private(set) var free = false
+    /// The keyboard is this client's.
+    public private(set) var yours = false
     /// The session's opener, once known: a free keyboard is said only to someone else, since the
     /// opener's typing takes it.
     public var opener: String?
@@ -26,6 +28,7 @@ public struct Keyboard: Equatable, Sendable {
         self.me = me
         elsewhere = yours || writer.isEmpty ? nil : writer
         free = !yours && writer.isEmpty
+        self.yours = yours
     }
 
     /// Who opened the session could not be learned (its listing refused, or not naming it): a free

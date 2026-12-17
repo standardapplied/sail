@@ -415,6 +415,9 @@ public struct Look: Equatable, Sendable {
         public static let told = 10.0
         /// How long a pane that is ending waits before it says so, so a quick end says nothing.
         public static let endingSaid = 0.2
+        /// How long a terminal attaching for the first time waits, its replay drawn, for the redraw it asked its program for by
+        /// taking the keyboard, before it shows its screen anyway; and how long after attaching it shows it whatever it heard.
+        public static let redraw = 0.3, firstShown = 2.0
         /// How long a workbench waits before it keeps where its panes stand, so a drag keeps once.
         public static let keep = 0.3
         /// How often a running count is read again: a second's, a stale list's ages, a terminal's

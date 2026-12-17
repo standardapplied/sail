@@ -65,14 +65,25 @@ public enum ReportedFolder {
     }
 }
 
-/// When a session that ended closes its terminal: its program exited (the host says `exited(N)`), unless with a non-zero code
-/// within ``quickFailure`` of the terminal opening, so a shell that cannot start is said rather than gone. Any other end keeps the
-/// terminal and says how it ended.
+/// When a session that ended closes its terminal, on this Mac and in the Cloud alike: its program ended by itself (`exit` typed, an
+/// agent run directly that finished), which the host says as `exited(N)` (any code), or as an exit whose status a host handoff lost;
+/// unless with a non-zero code within ``quickFailure`` of the terminal opening, so a shell that cannot start is said rather than
+/// gone. Any other end (the runner lost or restarted, the attach refused, the sign-in needed, the host not answering, the app's own
+/// close) keeps the terminal and says how it ended, with what can help.
 public enum Ending {
     public static let quickFailure = Duration.seconds(2)
+    /// How a host says a program exited whose status was lost across a handoff (`PtySession.STATUS_LOST`).
+    public static let statusLost = "exited (status lost across a host handoff)"
 
     public static func closesPane(reason: String, lived: Duration) -> Bool {
+        if reason == statusLost { return true }
         guard reason.hasPrefix("exited("), reason.hasSuffix(")"), let code = Int(reason.dropFirst(7).dropLast()) else { return false }
         return code == 0 || lived >= quickFailure
+    }
+
+    /// Whether `end`, of a session whose terminal opened `lived` ago, closes the terminal.
+    public static func closes(_ end: SessionEnd, lived: Duration) -> Bool {
+        guard case let .ended(reason) = end else { return false }
+        return closesPane(reason: reason, lived: lived)
     }
 }

@@ -14,8 +14,9 @@ public final class ThreadTickets: TicketSource {
     public let handle: String
     private let current: @MainActor @Sendable () -> (handle: String, client: SailClient)?
     private let first: Mutex<(files: Bool, ticket: TerminalTicket)?>
-    /// The watch of the thread's computer its asks wait on: the terminal's that shows its session now (``watch(_:)``).
-    private let watching: Mutex<ComputerWatch>
+    /// The watch of the thread's computer its asks wait on: the thread's one, which every place showing the thread tells, so a
+    /// wait under way wakes whichever place the store's word reaches.
+    private let watch: ComputerWatch
 
     /// `first` is the ticket the Terminal or the Files opened on, handed to the first ask of its kind (`files` or a terminal's).
     public init(
@@ -25,13 +26,8 @@ public final class ThreadTickets: TicketSource {
         self.thread = thread
         self.handle = handle
         self.first = Mutex((files, first))
-        watching = Mutex(watch)
+        self.watch = watch
         self.current = current
-    }
-
-    /// Its asks wait on `watch` from now on: its session's pane went to another terminal of its thread, which the store tells.
-    public func watch(_ watch: ComputerWatch) {
-        watching.withLock { $0 = watch }
     }
 
     public func ticket(for request: TicketRequest) async throws(SailError) -> TerminalTicket {
@@ -42,7 +38,7 @@ public final class ThreadTickets: TicketSource {
         }) { return first }
         guard let signedIn = await current() else { throw .signIn(.signedOut) }
         guard signedIn.handle == handle else { throw .signIn(.another(owner: handle, signedIn: signedIn.handle)) }
-        try await watching.withLock { $0 }.runs(thread, client: signedIn.client)
+        try await watch.runs(thread, client: signedIn.client)
         switch request {
         case let .attach(session): return try await signedIn.client.send(try .threadTerminalTicket(thread, session: session)).terminal
         case .open: return try await signedIn.client.send(try .threadTerminalTicket(thread, open: true)).terminal
@@ -72,7 +68,8 @@ extension TicketRequest {
 /// may be stale (a stop told while the Mac slept, not heard yet), so the thread is read first (`GET …/computer`, which starts
 /// nothing), and the reconnect asks two. A running told since a wait began is newer than what the wait saw and is taken as it is.
 /// A wait ends only on a computer told running since later than what was seen, so it never asks again for the same word: it waits
-/// on the stream, never on a clock. Each thing that asks keeps its own watch, told by whoever holds the store.
+/// on the stream, never on a clock. A thread has one watch, shared by everything of the thread that asks (its terminals, the app's
+/// one pane of each of its sessions), told by whoever holds the store.
 @MainActor
 public final class ComputerWatch {
     private var held: ChannelThread.Computer?

@@ -48,7 +48,9 @@ import SailTerminalWire
 /// nothing: the tree, and a file opened from it over the tree, edited, saved and compared there; they end when another thread or
 /// none is shown, the store is replaced, the computer is gone, or the pane leaves its window, a file's unsaved text asking first
 /// wherever a person leaves it (``askToLeave(then:otherwise:)``) and kept where nothing can ask (``letGoFiles(gone:)``): shown only to
-/// its owner, over all of the pane, until saved or discarded. Closing either drawer leaves them as they are. Each drawer says the
+/// its owner, over all of the pane, until saved or discarded. Closing either drawer leaves them as they are. The session the
+/// Terminal shows ending by its program's own end (`exit`, an agent run directly that finished) closes the drawer, as its Close
+/// does; opening it again opens the thread's terminal as at first. Each drawer says the
 /// computer in its place while it is not there to open (``ComputerSaid``): none yet, or failed, why, each offering Start computer;
 /// being made or started; and stopped, offering Start computer, in Files (a files ticket never starts it) and in a Terminal made
 /// before it stopped, whose reconnects wait for it to run, as Files' tickets do (``ComputerWatch``). So the header's buttons open them
@@ -633,6 +635,8 @@ package final class ThreadPane: NSView {
         if showComputer(pressed: pressed && part == .terminal), case let .thread(id) = showing {
             store?.startComputer(thread: id)
             computer?.terminal?.openOnceRunning()
+        } else if part == .terminal, pressed {
+            computer?.terminal?.openOnceRunning()
         }
         showFiles()
         sayDrawers()
@@ -1005,6 +1009,7 @@ package final class ThreadPane: NSView {
             )
             made.now = { [weak self] in self?.now() ?? Date() }
             made.onSessions = { [weak self, weak made] in self?.drawerHeaders[.terminal]?.session = made?.shown }
+            made.onClosed = { [weak self] _ in self?.close(.terminal) }
             place(made, in: .terminal)
             self.computer?.terminal = made
             startsComputer = held.state == .stopped ? .byTicket : nil

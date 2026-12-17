@@ -91,6 +91,11 @@ package final class TerminalsView: NSView {
     var onOpenThread: @MainActor (CloudSession) -> Void = { _ in }
     /// The header's `# channel` pressed on the Cloud session shown: the channel's page.
     var onOpenChannel: @MainActor (CloudSession) -> Void = { _ in }
+    /// The Cloud rows the side panel lists, by their ids, in its order: with this Mac's, what the place shows once the terminal it
+    /// shows closes (``TerminalChoice``).
+    var cloudOrder: @MainActor () -> [String] = { [] }
+    /// A Cloud row, by its id, to show in the place: the neighbour of a terminal that closed.
+    var onShowCloud: @MainActor (String) -> Void = { _ in }
     /// What the header says of a new Cloud session until it attaches and is listed: its thread's channel and title.
     private var opening: (channel: String?, thread: String)?
     /// The Cloud session the canvas shows, nil while this Mac's terminal (or none) shows.
@@ -363,16 +368,53 @@ package final class TerminalsView: NSView {
         }
     }
 
+    /// `pane` gone from the place, its session over: its row leaves the list, and, where it was shown, the neighbouring terminal
+    /// shows in its place (``TerminalChoice``), this Mac's or a Cloud session, else the place's empty state.
     private func remove(_ pane: TerminalPane) {
         guard panes[pane.name] === pane else { return }
-        let wasChosen = model.chosen == pane.name
+        let shown = cloud == nil && model.chosen == pane.name
+        let next = shown ? TerminalChoice.after(closing: pane.name, in: order) : nil
         pane.detach()
         pane.removeFromSuperview()
         panes[pane.name] = nil
         folderWatches.removeValue(forKey: pane.name)?.end()
         model.close(pane.name)
         changed()
-        if wasChosen { giveKeys() }
+        guard shown else { return }
+        show(next)
+    }
+
+    /// Every row of the side panel, by its id, in its order: this Mac's terminals, then the Cloud's sessions.
+    private var order: [String] {
+        rows.map(\.session) + cloudOrder()
+    }
+
+    /// Row `id` shown in the place of a terminal that closed, given the keys as the closed one held them: one of this Mac's chosen,
+    /// a Cloud session opened; none, the place's empty state.
+    private func show(_ id: String?) {
+        guard let id else {
+            if cloud != nil { (cloud, opening) = (nil, nil) }
+            changed()
+            return giveKeys()
+        }
+        if model.terminal(id) != nil { return choose(id) }
+        onShowCloud(id)
+    }
+
+    /// ⌘W on the terminal shown (File ▸ Close Terminal): one of this Mac's closed as its row's Close closes it, asking first where
+    /// its program may still run; a Cloud session put away, as nothing of the app's closes one but its own end: the place shows
+    /// its neighbour, the session living on at the runner, its pane kept, and its row listed still.
+    package func closeShown() {
+        if let cloud { return show(TerminalChoice.after(closing: cloud.id, in: order)) }
+        guard let session = chosen?.name else { return }
+        close(session)
+    }
+
+    /// The Cloud session `session` of thread `thread`, shown here, ended by its program's own end: its pane gone, the neighbouring
+    /// terminal shown in its place, its row leaving the list as the server's next listing no longer holds it.
+    private func cloudClosed(_ session: String, of thread: String) {
+        guard let cloud, cloud.thread == thread, cloud.session == session || cloud.session.isEmpty else { return }
+        show(TerminalChoice.after(closing: cloud.id, in: order))
     }
 
     /// The place shows: the terminal shown takes the keys.
@@ -445,6 +487,7 @@ package final class TerminalsView: NSView {
         made.frame = canvas
         made.isHidden = true
         made.onLetGo = { [weak self] in self?.prune(thread) }
+        made.onClosed = { [weak self] session in self?.cloudClosed(session, of: thread) }
         made.onFolder = { [weak self, weak made] in
             guard let path = made?.shownFolder.flatMap({ ReportedFolder.path($0, hostNames: nil) }) else { return }
             self?.filesOf[thread]?.follow(FileName(path))
@@ -774,7 +817,7 @@ package final class TerminalsView: NSView {
         }
         folderWatches[terminal.session] = watch
         pane.terminal.onInput = { [weak watch] in watch?.typedIn() }
-        pane.terminal.onOutput = { [weak watch] in watch?.output() }
+        pane.onOutput = { [weak watch] in watch?.output() }
         pane.isHidden = true
         pane.frame = canvas
         addSubview(pane, positioned: .below, relativeTo: banner.superview === self ? banner : nil)
@@ -794,7 +837,7 @@ package final class TerminalsView: NSView {
         switch event {
         case let .screen(.title(title)):
             model.title(title, of: pane.name)
-        case let .phase(.ended(.ended(reason))) where Ending.closesPane(reason: reason, lived: ContinuousClock.now - pane.opened):
+        case let .phase(.ended(end)) where Ending.closes(end, lived: ContinuousClock.now - pane.opened):
             return remove(pane)
         case let .phase(.ended(end)) where end != .closed:
             model.ended(Self.said(end, at: Date()), of: pane.name)

@@ -53,4 +53,17 @@ import Testing
         #expect(Keys.chord(.rename).said == "F2" && Keys.chord(.newChannel).said == "⌃⌘N" && Keys.chord(.closeWindow).said == "⇧⌘W")
         #expect(Keys.said(.files) == nil && Keys.said(.files, in: [.thread]) == "⌥⌘F" && Keys.said(.newThread) == "⌘N")
     }
+
+    /// ⌘W closes the file holding the keys first, else the terminal in front, else nothing while a company or Terminals show, and
+    /// the window only where neither does; the File menu says which, off where it does nothing.
+    @Test func commandWClosesTheTabInFocusNeverTheWindowOverTheWork() {
+        for work in [true, false] {
+            #expect(Closing.of(fileHoldsKeys: true, terminalInFront: true, workShows: work) == .file)
+            #expect(Closing.of(fileHoldsKeys: false, terminalInFront: true, workShows: work) == .terminal)
+        }
+        #expect(Closing.of(fileHoldsKeys: false, terminalInFront: false, workShows: true) == .nothing)
+        #expect(Closing.of(fileHoldsKeys: false, terminalInFront: false, workShows: false) == .window)
+        #expect([Closing.file, .terminal, .nothing, .window].map(\.title) == ["Close File", "Close Terminal", "Close", "Close Window"])
+        #expect([Closing.file, .terminal, .nothing, .window].map(\.acts) == [true, true, false, true])
+    }
 }

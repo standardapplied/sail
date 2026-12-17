@@ -477,6 +477,20 @@ import Testing
         #expect(!KeyHolder.isFirst(field), "no thread left the keys with the hidden composer")
     }
 
+    /// The thread's terminal whose program exits by itself (`exit` typed, an agent run directly that finished) closes the Terminal
+    /// drawer, saying nothing and offering nothing; opening the drawer again opens the thread's terminal as at first, a new pane.
+    @Test func aProgramThatExitsClosesTheTerminalDrawer() async throws {
+        let (bench, door, _) = try await Self.opened()
+        let terminal = try await Self.attached(bench, door), exited = try #require(terminal.pane)
+        door.exit("app-new", saying: "exited(0)")
+        #expect(await Support.until { !bench.view.pane.shows(.terminal) }, "the drawer stayed open, saying \(exited.status.says ?? "nothing")")
+        #expect(terminal.pane == nil && terminal.said == nil && bench.view.pane.machine?.panes.sessions.isEmpty == true)
+        try Self.press(bench, .terminal)
+        Self.answer(try await Self.opening(bench), at: door)
+        #expect(await Support.until { terminal.pane != nil && terminal.pane !== exited && terminal.pane?.attachedOnce == true }, "no new terminal")
+        #expect(bench.view.pane.shows(.terminal))
+    }
+
     /// The thread's terminal whose session ended lists the person's sessions again; its Open Again asks the thread for a new shell,
     /// to its workspace as it is now, and makes a new pane, rather than opening again in the place it was first opened.
     @Test func openAgainOnTheThreadsTerminalAsksTheThreadForANewShell() async throws {
@@ -1020,16 +1034,20 @@ import Testing
         #expect(KeyHolder.isFirst(bench.view.pane.composer.field), "the keys are with \(String(describing: bench.window.firstResponder))")
     }
 
-    /// A reconnect waiting in the watch for its computer to run is let go when the thread lets go of its terminal: it asks nothing
-    /// and waits no more.
-    @Test func aReconnectWaitingForItsComputerIsLetGoWhenTheThreadCloses() async throws {
+    /// A reconnect waiting in the thread's watch for its computer to run outlives the thread letting go of its terminal, its pane
+    /// parked with the app, asking nothing, so the thread opened again borrows it as it is; the pane ended (its thread gone), the
+    /// wait is let go, asking nothing still.
+    @Test func aReconnectWaitingForItsComputerIsLetGoOnlyWithItsPane() async throws {
         let (bench, door, stream) = try await Self.opened()
         let terminal = try await Self.cut(told: "stopped", bench, door, stream)
         let before = Self.requests(bench)
         bench.view.pane.reached()
         try #require(await Support.until { terminal.watch.waits }, "the reconnect never waited")
         bench.view.pane.clear()
-        #expect(await Support.until { !terminal.watch.waits }, "the wait outlived the terminal")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(terminal.watch.waits, "the wait of a parked pane was let go")
+        try #require(bench.view.pane.machine).panes.end(thread: ThreadPaneTests.asking)
+        #expect(await Support.until { !terminal.watch.waits }, "the wait outlived its pane")
         #expect(Self.requests(bench) == before)
     }
 

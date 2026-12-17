@@ -59,12 +59,13 @@ final class CloudPanes {
     }
 
     /// The kept pane of `key` lent to `borrower`, the most recently shown: the borrower before told it went; nil where none is
-    /// kept. The borrower places it in its view, which takes it out of any other.
-    /// Only a pane attached changes hands: one reconnecting waits on what its borrower before was told of the thread's computer,
-    /// so it is let go instead, and nil answered, for the borrower to attach the session itself.
+    /// kept. The borrower places it in its view, which takes it out of any other. A pane still connecting or reconnecting (a wake,
+    /// a network blip) changes hands as it is, its one attachment and its screen with it: its wait for the thread's computer is on
+    /// the thread's one watch (``ThreadWatches``), which the borrower tells. Only one that holds no session any more (ended,
+    /// detached) is let go instead, and nil answered, for the borrower to attach the session itself.
     func borrow(_ key: Key, by borrower: any PaneBorrower) -> TerminalPane? {
         guard let pane = kept[key] else { return nil }
-        guard pane.session?.state.phase == .attached else {
+        guard Self.holdsItsSession(pane) else {
             kept.forget(key)
             letGo(key, pane)
             return nil
@@ -99,8 +100,8 @@ final class CloudPanes {
     }
 
     /// `borrower` let go of the pane of `key` (it ended, or its thread was left): parked, hidden and out of every view, still
-    /// attached and kept, lent to no one, ended as soon as it is attached no longer (its session ended, the connection lost, the
-    /// sign-in lapsed), as no one is told the thread's computer for it to reconnect by; one not attached now is ended at once.
+    /// attached, or still reconnecting on the thread's one watch, and kept, lent to no one; ended as soon as it holds its session
+    /// no longer (the session ended, the sign-in lapsed, it was detached); one that holds none now is ended at once.
     func giveBack(_ key: Key, by borrower: any PaneBorrower) {
         guard lent[key]?.borrower === borrower else { return }
         park(key)
@@ -116,14 +117,31 @@ final class CloudPanes {
 
     private func park(_ key: Key, removing: Bool = true) {
         guard let pane = kept[key] else { return }
-        guard pane.session?.state.phase == .attached else { return end(key) }
+        guard Self.holdsItsSession(pane) else { return end(key) }
         lent[key] = nil
         pane.isHidden = true
         if removing { pane.removeFromSuperview() }
         pane.wire(.parked { [weak self, weak pane] in
-            guard let self, let pane, kept[key] === pane, lent[key] == nil, pane.session?.state.phase != .attached else { return }
+            guard let self, let pane, kept[key] === pane, lent[key] == nil, !Self.holdsItsSession(pane) else { return }
             end(key)
         })
+    }
+
+    /// Whether `pane` still holds its session: attached, connecting, or reconnecting (waiting between its tries, or for a press);
+    /// not once it ended or was detached.
+    static func holdsItsSession(_ pane: TerminalPane) -> Bool {
+        switch pane.session?.state.phase {
+        case .connecting?, .attached?, .reconnecting?, .parked?: true
+        case .detached?, .ended?, nil: false
+        }
+    }
+
+    /// The thread's computer told newly running with no reconnect waiting for it: every pane of thread `thread`'s sessions waiting
+    /// between its tries tries now, wherever it is (lent, hidden, parked).
+    func reconnect(thread: String) {
+        for key in kept.order where key.thread == thread {
+            kept[key]?.reconnect()
+        }
     }
 
     /// The session of `key` ended or was closed: its pane detached and forgotten, its borrower told (``PaneBorrower/paneEnded(_:)``)

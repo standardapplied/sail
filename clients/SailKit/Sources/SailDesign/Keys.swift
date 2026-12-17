@@ -190,3 +190,32 @@ public enum Keys {
         return all.first { $0.chord == chord && fires($0.action, in: active) }?.action
     }
 }
+
+/// What ⌘W (``KeyAction/closeTab``) closes now, the tab convention of DESIGN-SYSTEM.md section 6a, principle 4: the file open in the
+/// Files with the keys in it or in its tree; else the terminal in front (this Mac's or a Cloud session in Terminals, a thread's
+/// Terminal drawer), closed as its own Close closes it; else nothing, the item off, while a company or Terminals show, the window
+/// staying (``closeWindow`` closes it); and only with neither showing, the window. The menu item says which.
+public enum Closing: Equatable, Sendable {
+    case file, terminal, nothing, window
+
+    public static func of(fileHoldsKeys: Bool, terminalInFront: Bool, workShows: Bool) -> Closing {
+        if fileHoldsKeys { return .file }
+        if terminalInFront { return .terminal }
+        return workShows ? .nothing : .window
+    }
+
+    /// The File menu's title for it.
+    public var title: String {
+        switch self {
+        case .file: "Close File"
+        case .terminal: "Close Terminal"
+        case .nothing: Keys.binding(.closeTab).title
+        case .window: Keys.binding(.closeWindow).title
+        }
+    }
+
+    /// Whether ⌘W does anything.
+    public var acts: Bool {
+        self != .nothing
+    }
+}

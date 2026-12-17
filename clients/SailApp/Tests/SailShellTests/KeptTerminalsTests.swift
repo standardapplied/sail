@@ -209,6 +209,22 @@ import Testing
         #expect(told == 0 && kept.terminal.shownFolder == nil && a.session?.state.cwd == nil)
     }
 
+    /// A session whose program exits (`exit` typed, an agent run directly that finished) closes: its pane goes from the terminal
+    /// and the app, nothing said in its place, what holds the terminal told to close it; a hidden one's exit lets it go unsaid.
+    @Test func aSessionWhoseProgramExitsCloses() async throws {
+        let kept = try await Self.kept(holding: ["app-a", "app-b"])
+        var closed: [String] = []
+        kept.terminal.onClosed = { closed.append($0) }
+        try await Self.show("app-a", kept)
+        try await Self.show("app-b", kept)
+        kept.door.exit("app-a", saying: "exited(0)")
+        #expect(await Support.until { kept.kept.pane(CloudPanes.Key(thread: ThreadPaneTests.asking, session: "app-a")) == nil }, "the hidden exited pane was kept")
+        #expect(closed.isEmpty && kept.terminal.pane?.name == "app-b" && kept.terminal.panes["app-a"] == nil)
+        kept.door.exit("app-b", saying: "exited(0)")
+        #expect(await Support.until { closed == ["app-b"] }, "the terminal was told \(closed)")
+        #expect(kept.terminal.pane == nil && kept.terminal.panes.isEmpty && kept.terminal.said == nil && kept.kept.sessions.isEmpty)
+    }
+
     /// A session that ended while hidden shows its end as it is chosen, offering Open again, and nothing is asked.
     @Test func aSessionEndedWhileHiddenShowsItsEnd() async throws {
         let kept = try await Self.kept(holding: ["app-a", "app-b"])
@@ -409,28 +425,68 @@ import Testing
         withExtendedLifetime(unanswered) {}
     }
 
-    /// A pane given back is parked attached, and ended as soon as it is attached no longer (here its connection cut): nothing tells
-    /// it the thread's computer to reconnect by.
-    @Test func aParkedPaneThatLosesItsConnectionIsEnded() async throws {
+    /// A pane given back is parked attached; its connection lost, it stays parked and reconnects on the thread's one watch, and it
+    /// is ended as soon as its session ends.
+    @Test func aParkedPaneReconnectsAndIsEndedOnlyAsItsSessionEnds() async throws {
         let kept = try await Self.kept(holding: ["app-a"])
         try await Self.show("app-a", kept)
-        let key = CloudPanes.Key(thread: ThreadPaneTests.asking, session: "app-a")
+        let key = CloudPanes.Key(thread: ThreadPaneTests.asking, session: "app-a"), pane = try #require(kept.kept.pane(key))
         kept.terminal.end()
         #expect(kept.kept.pane(key) != nil && kept.door.left("app-a") == 0, "the pane given back was not parked")
         kept.door.cut("app-a")
-        #expect(await Support.until { kept.kept.pane(key) == nil }, "the parked pane outlived its connection")
+        #expect(await Support.until { pane.session?.state.phase != .attached })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(kept.kept.pane(key) === pane, "a parked pane reconnecting was ended")
+        pane.reconnect()
+        Computer.answer(try await kept.bench.asked(Computer.ticket), at: kept.door, attach: "app-a")
+        #expect(await Support.until { pane.attaches == 2 }, "attached \(pane.attaches) times")
+        kept.door.exit("app-a", saying: "exited(0)")
+        #expect(await Support.until { kept.kept.pane(key) == nil }, "the parked pane outlived its session")
     }
 
-    /// Only a pane attached is lent: one reconnecting is let go instead, its borrower told, for the one asking to attach the session
-    /// itself.
-    @Test func onlyAnAttachedPaneIsLent() async throws {
+    /// A pane reconnecting (a wake, a network blip) is lent as it is: the place it moves to shows the same pane and screen, and
+    /// that pane attaches the session again, once, never let go and replayed whole by a second attachment.
+    @Test func aReconnectingPaneIsLentAsItIsAndAttachesAgainOnce() async throws {
         let kept = try await Self.kept(holding: ["app-b"])
         try await Self.show("app-b", kept)
         let key = CloudPanes.Key(thread: ThreadPaneTests.asking, session: "app-b"), pane = try #require(kept.kept.pane(key))
+        let screen = try #require(pane.session?.screen)
         kept.door.cut("app-b")
         #expect(await Support.until { pane.session?.state.phase != .attached })
-        #expect(kept.kept.borrow(key, by: Spy()) == nil && kept.kept.pane(key) == nil, "a pane reconnecting was lent")
-        #expect(kept.terminal.panes["app-b"] == nil, "its borrower was not told it went")
+        let other = Spy()
+        #expect(kept.kept.borrow(key, by: other) === pane, "a pane reconnecting was not lent")
+        #expect(kept.terminal.panes["app-b"] == nil && other.letGo.isEmpty, "the borrower before still holds it, or the pane was let go")
+        pane.reconnect()
+        Computer.answer(try await kept.bench.asked(Computer.ticket), at: kept.door, attach: "app-b")
+        #expect(await Support.until { pane.attaches == 2 }, "attached \(pane.attaches) times")
+        #expect(kept.door.attaches(to: "app-b") == 2 && kept.door.left("app-b") == 1, "the door saw \(kept.door.attaches(to: "app-b")) attaches")
+        #expect(kept.kept.pane(key) === pane && pane.session?.screen === screen, "another pane or screen took its place")
+    }
+
+    /// A reconnect waiting for the thread's computer to run, begun where the pane showed, wakes when the store's word reaches
+    /// another terminal of the thread that borrowed the pane meanwhile: the thread has one watch, whichever place tells it.
+    @Test func aReconnectWaitWakesWhenAnotherTerminalOfTheThreadIsToldTheComputerRuns() async throws {
+        let kept = try await Self.kept(holding: ["app-b"])
+        try await Self.show("app-b", kept)
+        let key = CloudPanes.Key(thread: ThreadPaneTests.asking, session: "app-b"), pane = try #require(kept.kept.pane(key))
+        let stopped = Date(timeIntervalSince1970: 1_000)
+        kept.terminal.told(ChannelThread.Computer(kind: .known(.workspace), state: .known(.stopped), since: stopped))
+        kept.door.cut("app-b")
+        #expect(await Support.until { pane.session?.state.phase != .attached })
+        pane.reconnect()
+        #expect(await Support.until { kept.terminal.watch.waits }, "the reconnect did not wait for the computer")
+        let bench = kept.bench.view.pane, machine = try #require(bench.machine)
+        let other = ThreadTerminal(
+            thread: ThreadPaneTests.asking, machine: machine, memory: bench.sessionMemory, holder: bench, current: { true }, look: .light, mono: bench.mono,
+            titleFont: bench.titleFont
+        )
+        #expect(machine.panes.borrow(key, by: other) === pane && other.watch === kept.terminal.watch)
+        kept.terminal.end()
+        other.told(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running), since: stopped.addingTimeInterval(60)))
+        Computer.answer(try await kept.bench.asked(Computer.ticket), at: kept.door, attach: "app-b")
+        #expect(await Support.until { pane.attaches == 2 }, "attached \(pane.attaches) times")
+        #expect(kept.door.attaches(to: "app-b") == 2 && machine.panes.pane(key) === pane)
+        other.end()
     }
 
     /// A thread gone, or its computer: every pane of its sessions the app keeps is detached and forgotten, lent or parked.
@@ -561,14 +617,14 @@ import Testing
         #expect(await Support.until { kept.door.left("app-a") == 1 })
     }
 
-    /// A pane let go out from under the terminal showing it is not attached again at once: the terminal takes it back only as it
+    /// A pane let go out from under the terminal showing it (here one that holds its session no more) is not attached again at once: the terminal takes it back only as it
     /// next comes into sight, so a place switching to the session never races a second attach.
     @Test func aPaneLetGoIsNotAttachedAgainAtOnce() async throws {
         let kept = try await Self.kept(holding: ["app-a"])
         try await Self.show("app-a", kept)
         let key = CloudPanes.Key(thread: ThreadPaneTests.asking, session: "app-a"), pane = try #require(kept.kept.pane(key))
-        kept.door.cut("app-a")
-        #expect(await Support.until { pane.session?.state.phase != .attached })
+        pane.detach()
+        #expect(await Support.until { !CloudPanes.holdsItsSession(pane) })
         let asked = Computer.requests(kept.bench).count
         #expect(kept.kept.borrow(key, by: Spy()) == nil && kept.terminal.pane == nil)
         try await Task.sleep(for: .milliseconds(200))

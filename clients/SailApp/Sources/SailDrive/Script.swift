@@ -328,6 +328,30 @@ struct Step: Decodable {
     var windowMenuTerminals: [String]?
     /// The door's other client lets go of this session's keyboard.
     var doorReleases: String?
+    /// `[session, columns, rows]`: the drive's runner door holds that session live, its pty at that size and its keyboard free; its
+    /// next attach replays a full-screen frame drawn at that size (`OLD-FRAME` on every row) in chunks 0.15 s apart, and once the
+    /// keyboard's holder gives the pty its own size the program draws `REDRAWN`, as one redraws on `SIGWINCH`.
+    var doorReplaysSlowly: [String]?
+    /// The drive's runner door parks keyboards as the host does (a parked connection lets go of the one it holds, one shown again
+    /// takes a free one back), or only records presence.
+    var doorParksKeyboards: Bool?
+    /// This session's program exits at the drive's runner door (`exited(0)`).
+    var doorExits: String?
+    /// `[session, n]`: the drive's runner door attached that session `n` times in all and none of them left, within `seconds`.
+    var doorAttaches: [String]?
+    /// What the terminal shown shows is watched from now on, every frame (``PaneWatch``).
+    var watchPane: Bool?
+    /// Since the watch began, no banner offering Take keyboard showed over the terminal shown.
+    var noKeyboardBanner: Bool?
+    /// `[shown, never]`: within `seconds`, the terminal shown, seen concealed since the watch began, first showed its screen holding
+    /// the first, and no frame of a shown screen since the watch began held the second.
+    var firstShown: [String]?
+    /// The terminal shown's own banner says this within `seconds` (5 by default), "" for nothing.
+    var paneSays: String?
+    /// File ▸ Close says this as the menu validates it now, " (off)" after it where it does nothing, within `seconds`.
+    var fileMenuClose: String?
+    /// `[session, "true" | "false"]`: Terminals' Cloud row of that session says Open elsewhere, or not, within `seconds`.
+    var cloudElsewhere: [String]?
     /// Another client of this Mac's host takes the chosen terminal's keyboard, giving the pty no size, and the terminal takes it
     /// back at the pty's own size: the program in it, which prints `WINCHED` on each `SIGWINCH`, prints it exactly once within
     /// `seconds` (10 by default), as becoming the writer asks the program to redraw (WIRE.md 4n, I27).

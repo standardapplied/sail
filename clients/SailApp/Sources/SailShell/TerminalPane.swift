@@ -92,6 +92,10 @@ public final class TerminalPane: NSView {
     /// How its session waits between reconnects; a test or a drive holds it.
     private let reconnectWait: @Sendable (Duration) async throws -> Void
     private(set) var keyboard = Keyboard(on: .mac)
+    /// Whether what the keyboard does is said now (``KeyboardWords``).
+    private var keyboardWords = KeyboardWords()
+    /// The keyboard's words the banner shows now, nil while it shows none of them.
+    private var keyboardShown: String?
     /// A key typed while the keyboard is elsewhere was refused, and said: once until it moves again.
     private var refusedSaid = false
     /// Says a refused key: the system's alert sound, as a Mac says a key that goes nowhere.
@@ -105,10 +109,20 @@ public final class TerminalPane: NSView {
     var toldWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     private let latency = NSTextField(labelWithString: "")
     private var latencyTimer: Timer?
+    /// The terminal's ground, over its screen until the screen first shows (``FirstShow``): what a first attach draws meanwhile,
+    /// its replay of bytes written at other sizes among it, is never seen.
+    private let cover = NSView()
+    private var firstShow = FirstShow()
+    /// How many first attaches it began: a wait of an earlier one does nothing.
+    private var firsts = 0
+    /// How the first show's waits wait: a test's clock.
+    var showWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    /// Output reached its screen, after the pane's own look at it: what else follows its output (this Mac's folder watch).
+    var onOutput: @MainActor () -> Void = {}
 
-    /// Its reconnects wait on `watch` from now on, a thread's computer's as the terminal showing it now is told it.
-    func rewatch(_ watch: ComputerWatch) {
-        (tickets as? ThreadTickets)?.watch(watch)
+    /// Whether its screen shows: false from a first attach until its screen first shows, a quiet ground in its place.
+    package var screenShown: Bool {
+        cover.isHidden
     }
 
     /// What shows it now answers for it from now on, every hook at once: its session's events, Sign In, Close and Open Again on an
@@ -185,7 +199,7 @@ public final class TerminalPane: NSView {
         }
         session = next
         if place.onRunner { next.setShown(!isHiddenOrHasHiddenAncestor) }
-        banner.show(place.label(titled: nil).map(RunnerLine.connecting) ?? "Connecting to this Mac's terminals", working: true)
+        conceal()
         terminal.onEvent = { [weak self] event in self?.handle(event) }
         terminal.recolour(look.palette)
         terminal.attach(next)
@@ -286,7 +300,10 @@ public final class TerminalPane: NSView {
 
     private func tellShown() {
         guard place.onRunner else { return }
-        session?.setShown(!isHiddenOrHasHiddenAncestor)
+        let shown = !isHiddenOrHasHiddenAncestor
+        if shown { keyboardWords.shown(free: keyboard.free) } else { keyboardWords.hidden(yours: keyboard.yours) }
+        sayKeyboard()
+        session?.setShown(shown)
     }
 
     /// Ends this client's part only; the session lives on at the host. Nothing it planned for while hidden runs after.
@@ -377,7 +394,47 @@ public final class TerminalPane: NSView {
         return true
     }
 
+    /// A first attach begun: the quiet ground in the screen's place until the screen first shows (``FirstShow``), saying it
+    /// connects only once ``Look/Timing/skeletonDelay`` passed with the session still connecting, so a fast attach flashes nothing.
+    private func conceal() {
+        firstShow = FirstShow()
+        cover.isHidden = false
+        firsts += 1
+        let first = firsts, wait = showWait
+        Task { [weak self] in
+            await wait(.seconds(Look.Timing.skeletonDelay))
+            guard let self, first == firsts, !firstShow.shown, session?.state.phase == .connecting else { return }
+            banner.show(place.label(titled: nil).map(RunnerLine.connecting) ?? "Connecting to this Mac's terminals", working: true)
+        }
+    }
+
+    /// What the first show does with `step`: the screen shown now, or once a redraw comes or its wait ends.
+    private func firstShows(_ step: FirstShow.Step) {
+        switch step {
+        case .none: break
+        case .show: reveal()
+        case let .wait(seconds):
+            let first = firsts, wait = showWait
+            Task { [weak self] in
+                await wait(.seconds(seconds))
+                guard let self, first == firsts else { return }
+                firstShows(firstShow.waited())
+            }
+        }
+    }
+
+    /// The screen shown, once: the ground over it goes.
+    private func reveal() {
+        cover.isHidden = true
+    }
+
+    private func heardOutput() {
+        firstShows(firstShow.output())
+        onOutput()
+    }
+
     private func handle(_ event: SessionEvent) {
+        firstShows(firstShow.heard(event))
         if case .phase(.ended) = event { terminal.inert = true } else if case .phase(.attached) = event { terminal.inert = false }
         switch event {
         case .phase(.attached):
@@ -472,20 +529,24 @@ public final class TerminalPane: NSView {
     /// it is elsewhere the pane says so and offers to take it back, Return staying with the terminal;
     /// once it is here again, the line goes.
     private func showKeyboard(_ writer: String, yours: Bool) {
-        let wasSaid = keyboard.said
         keyboard.writerChanged(to: writer, yours: yours, me: person)
+        keyboardWords.writerChanged()
         refusedSaid = false
-        sayKeyboard(wasSaid)
+        sayKeyboard()
         if keyboard.needsOpener { Task { await learnOpener() } }
     }
 
-    private func sayKeyboard(_ wasSaid: String?) {
-        if let said = keyboard.said {
+    /// What the keyboard does, said where the pane is seen and its host has settled it (``KeyboardWords``); else, or once it is
+    /// here or free again, the words it said go.
+    private func sayKeyboard() {
+        if keyboardWords.says, let said = keyboard.said {
+            keyboardShown = said
             banner.show(said, button: Keyboard.take, returns: false) { [weak self] in
                 MainActor.assumeIsolated { self?.takeKeyboard() }
             }
-        } else if let wasSaid, banner.shown == wasSaid {
-            banner.hide()
+        } else if let shown = keyboardShown {
+            keyboardShown = nil
+            if banner.shown == shown { banner.hide() }
         }
     }
 
@@ -494,13 +555,12 @@ public final class TerminalPane: NSView {
     private func learnOpener() async {
         guard case let .workspace(project, workspace) = place, let tickets else { return }
         let listing = try? await tickets.sessions(in: project, workspace: workspace)
-        let wasSaid = keyboard.said
         if let opener = listing?.sessions.first(where: { $0.name == name })?.opener {
             keyboard.opener = opener
         } else {
             keyboard.openerNotLearned()
         }
-        sayKeyboard(wasSaid)
+        sayKeyboard()
     }
 
     /// Take Keyboard: asked of the host, or, with no connection attached, said why it cannot be yet.
@@ -514,6 +574,12 @@ public final class TerminalPane: NSView {
         terminal.frame = bounds
         terminal.autoresizingMask = [.width, .height]
         addSubview(terminal)
+        cover.wantsLayer = true
+        cover.frame = bounds
+        cover.autoresizingMask = [.width, .height]
+        cover.isHidden = true
+        addSubview(cover)
+        terminal.onOutput = { [weak self] in self?.heardOutput() }
         dropEdge.frame = bounds
         dropEdge.autoresizingMask = [.width, .height]
         dropEdge.isHidden = true
@@ -541,6 +607,7 @@ public final class TerminalPane: NSView {
 
     private func paint() {
         layer?.backgroundColor = NSColor(look.palette.background).cgColor
+        cover.layer?.backgroundColor = layer?.backgroundColor
         terminal.recolour(look.palette)
         banner.look = look
         dropEdge.ink = look.text
@@ -613,15 +680,104 @@ struct PaneWiring {
         onEvent: { _, _ in }, onSignIn: {}, onClose: { _ in }, onOpenAgain: { _ in }, onDrop: { _ in }, onRefused: nil, menu: { nil }, openPath: nil
     )
 
-    /// What a pane parked with the app answers to (``CloudPanes/giveBack(_:by:)``): nothing shows it, so nothing; `lost` told
-    /// once it is attached no longer, after the event's turn.
+    /// What a pane parked with the app answers to (``CloudPanes/giveBack(_:by:)``): nothing shows it, so nothing; `lost` told,
+    /// after the event's turn, once it may hold its session no longer (it ended or was detached), for the app to look.
     static func parked(lost: @escaping @MainActor () -> Void) -> PaneWiring {
         PaneWiring(
             onEvent: { _, event in
-                guard case let .phase(phase) = event, phase != .attached else { return }
-                Task { @MainActor in lost() }
+                switch event {
+                case .phase(.ended), .phase(.detached): Task { @MainActor in lost() }
+                default: break
+                }
             },
             onSignIn: {}, onClose: { _ in }, onOpenAgain: { _ in }, onDrop: { _ in }, onRefused: nil, menu: { nil }, openPath: nil
         )
+    }
+}
+
+/// When a pane first shows its session's screen, once, after its first attach: never while the replay paints (raw bytes, maybe
+/// written at other sizes, WIRE.md section 4n) nor before the screen took the session's size, which the host says before it says
+/// who holds the keyboard (`WriterChanged`, sent after the replay on every attach, I26 and the hosts before it); and, where this
+/// client took the keyboard (which has the host raise `SIGWINCH`, I27, so a full-screen program redraws at its size), not before
+/// that redraw reached the screen, waiting for it at most ``Look/Timing/redraw``. A session that ends shows what it has; one that
+/// never says who holds the keyboard shows ``Look/Timing/firstShown`` after attaching. A pane shown once shows from then on,
+/// whatever follows (a reconnect's replay, another place borrowing it).
+struct FirstShow: Equatable {
+    enum Stage: Equatable {
+        case waiting, redrawing, shown
+    }
+
+    /// What the pane does now: nothing, show its screen, or wait this many seconds and then tell it ``waited()``.
+    enum Step: Equatable {
+        case none, show
+        case wait(Double)
+    }
+
+    private(set) var stage = Stage.waiting
+
+    var shown: Bool {
+        stage == .shown
+    }
+
+    /// The session said `event`.
+    mutating func heard(_ event: SessionEvent) -> Step {
+        guard stage == .waiting else { return .none }
+        switch event {
+        case .phase(.attached): return .wait(Look.Timing.firstShown)
+        case .phase(.ended): return show()
+        case let .writerChanged(_, yours) where yours:
+            stage = .redrawing
+            return .wait(Look.Timing.redraw)
+        case .writerChanged: return show()
+        default: return .none
+        }
+    }
+
+    /// Output reached the screen: the redraw waited for, where one is.
+    mutating func output() -> Step {
+        stage == .redrawing ? show() : .none
+    }
+
+    /// A wait it asked for ended.
+    mutating func waited() -> Step {
+        stage == .shown ? .none : show()
+    }
+
+    private mutating func show() -> Step {
+        stage = .shown
+        return .show
+    }
+}
+
+/// Whether a runner pane says who holds its keyboard (``Keyboard/said``): never while it is out of sight, parked at its host, which
+/// lets go of the keyboard a parked connection held (WIRE.md 4n, `Presence`); and, seen again, not while the keyboard it held as it
+/// parked is still free, which the host gives back as the pane is shown, until the host says who holds it. So switching between
+/// kept Cloud terminals says nothing of a keyboard only this app let go of for a moment; one another device took meanwhile is said.
+struct KeyboardWords: Equatable {
+    private(set) var parked = false
+    private var heldWhenParked = false
+    private var awaiting = false
+
+    /// The pane went out of sight, holding the keyboard (`yours`) or not.
+    mutating func hidden(yours: Bool) {
+        guard !parked else { return }
+        (parked, heldWhenParked) = (true, yours)
+    }
+
+    /// The pane is seen again, its keyboard free (`free`) or not as last heard.
+    mutating func shown(free: Bool) {
+        guard parked else { return }
+        parked = false
+        awaiting = heldWhenParked && free
+    }
+
+    /// The host said who holds the keyboard: seen, that settles it.
+    mutating func writerChanged() {
+        if !parked { awaiting = false }
+    }
+
+    /// Whether the keyboard's words are said now.
+    var says: Bool {
+        !parked && !awaiting
     }
 }
