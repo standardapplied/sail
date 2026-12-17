@@ -35,13 +35,19 @@ protocol ThreadFilesHolder: AnyObject {
     /// `files` were borrowed by another holder, or ended under this one: no longer this one's, which draws its place without them
     /// and acts on them no more.
     func filesTaken(_ files: ThreadFiles)
+    /// A file came to stand in `files`, went, went behind their tree, or its width was dragged: the holder lays them out again,
+    /// the file beside their tree where it has room (``FilesBeside/fileWidth``).
+    func filesStandingChanged(_ files: FilesBeside)
 }
 
 /// Files standing beside what holds them (a thread's pane, or Terminals beside the terminal shown): a ``FilesStage`` once made for
-/// its place, the tree filling it and a file opened from it standing over the tree, as a file pane covers the terminals in a tab
-/// too narrow for both, with its own Preview | Raw and close; Show Files in the file's title puts the file behind the tree, its
-/// text kept, and choosing that file in the tree again, or opening another, brings a file forward; closing the file gives the tree
-/// back. Its drops and downloads are said by its own toasts at its foot. Where its files are and how they are reached is its
+/// its place, its tree, and a file opened from it standing as a column of its own at the tree's leading side, where what holds it
+/// gives the file a width (``fileWidth``, as ``FilesColumn`` decides for every place), its divider dragging the file's width and
+/// remembering it; where there is no room the file stands over the tree, its title offering Show Files, which puts the file behind
+/// the tree, its text kept, and choosing that file in the tree again, or opening another, brings a file forward; closing the file
+/// gives the tree back. A drag of files, or of the tree's rows, let go anywhere in it lands where ``FilesColumn/dropInto(over:blocked:)``
+/// says: over a folder's row in that folder, anywhere else in the folder the tree shows. Its drops and downloads are said by its
+/// own toasts at its foot. Where its files are and how they are reached is its
 /// kind's (``ThreadFiles``, a thread's computer; ``MacFiles``, this Mac's disk). Ended, its connection and its drops end, its views
 /// go, and nothing it made asks again.
 @MainActor
@@ -58,6 +64,8 @@ class FilesBeside: NSView {
             stage?.look = look
             said?.look = look
             toasts.look = look
+            fileDivider.look = look
+            dropEdge.ink = look.text
         }
     }
 
@@ -71,7 +79,20 @@ class FilesBeside: NSView {
     let supply: @MainActor () -> FilesSupply
     let mono: LabelFont
     let titleFont: TitleFont
-    /// What its divider stands between, as VoiceOver says it.
+    /// How wide its file stands beside its tree, at the tree's leading side, as what holds it lays them out; nil: a file stands
+    /// over the tree, its title offering Show Files.
+    var fileWidth: Double? {
+        didSet { if fileWidth != oldValue { needsLayout = true } }
+    }
+
+    /// The width the person gave a file beside the tree, remembered on this Mac for every place (``FilesColumn/fileKey``).
+    var fileChosen: Double {
+        fileDivider.remembered.width
+    }
+    /// The divider at the file's leading edge, where it meets what holds the Files: what holds them places it (``place(fileDivider:)``).
+    let fileDivider: PaneDivider
+    /// Where a drag let go anywhere in it lands, lit while one is over it outside the tree's rows.
+    private let dropEdge = DropEdge()
 
     init(holder: any ThreadFilesHolder, supply: @escaping @MainActor () -> FilesSupply, look: Look, mono: LabelFont, titleFont: TitleFont) {
         self.holder = holder
@@ -80,8 +101,21 @@ class FilesBeside: NSView {
         self.mono = mono
         self.titleFont = titleFont
         toasts = ToastStack(look: look, clock: .waiting(supply().dropWait))
+        let remembered = RememberedWidth(key: FilesColumn.fileKey, span: FilesColumn.file, defaults: supply().defaults)
+        fileDivider = PaneDivider(remembered, edge: .leading, label: ThreadWords.width(of: "File"), look: look)
         super.init(frame: .zero)
         addSubview(toasts)
+        dropEdge.isHidden = true
+        dropEdge.ink = look.text
+        addSubview(dropEdge)
+        fileDivider.isHidden = true
+        fileDivider.width = { [weak self] in self?.fileWidth ?? self?.fileChosen ?? 0 }
+        fileDivider.onResize = { [weak self] width in
+            guard let self else { return }
+            fileDivider.remembered.keep(width)
+            self.holder?.filesStandingChanged(self)
+        }
+        registerForDraggedTypes([SailList.rowType, .fileURL])
         toasts.onAction = { [weak self] id in
             guard let self else { return }
             DropToast.act(id, in: stage?.drops, showInFinder: supply().showInFinder)
@@ -141,7 +175,9 @@ class FilesBeside: NSView {
         onceStaged { [weak pane] stage in
             stage.panel?.lookUp(found.path, cwd: cwd) { [weak stage, weak pane] next in
                 switch next {
-                case let .found(path, entry): stage?.showFile(path, entry, line: found.line)
+                case let .found(path, entry):
+                    stage?.showFile(path, entry, line: found.line)
+                    stage?.panel?.showInTree(path)
                 case let .said(words): _ = pane?.tell(words)
                 case .ask, .nothing: break
                 }
@@ -239,15 +275,41 @@ class FilesBeside: NSView {
     func showTree() {
         guard let stage, let panel = stage.panel else { return }
         stage.paneInFront = false
+        holder?.filesStandingChanged(self)
         needsLayout = true
-        layoutSubtreeIfNeeded()
+        (superview ?? self).layoutSubtreeIfNeeded()
         window?.makeFirstResponder(panel.list)
+    }
+
+    /// Whether a file stands in it now, beside the tree or over it, and not kept past its thread.
+    var standsAFile: Bool {
+        stage?.pane != nil && stage?.paneInFront == true && keptBecause == nil
+    }
+
+    /// Its file's divider placed in `holder`'s view at `line` (its x there), `top` down and `height` tall, while a file stands
+    /// beside the tree; hidden for none.
+    func place(fileDivider line: Double?, in holder: NSView, top: Double, height: Double) {
+        guard let line, fileWidth != nil else {
+            fileDivider.isHidden = true
+            return
+        }
+        if fileDivider.superview !== holder { holder.addSubview(fileDivider, positioned: .above, relativeTo: self) }
+        fileDivider.isHidden = isHidden
+        fileDivider.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        let frame = PaneDivider.strip(at: line, height: height).offsetBy(dx: 0, dy: top)
+        if fileDivider.frame != frame { fileDivider.frame = frame }
     }
 
     /// The toasts say the stage's drops and downloads as they are now.
     func showDrops() {
         toasts.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-        toasts.show((stage?.drops?.jobs ?? []).map { ToastStack.Item(id: $0.id, says: DropToast.says($0.said)) })
+        let waiting = dropsWait
+        toasts.show((stage?.drops?.jobs ?? []).map { ToastStack.Item(id: $0.id, says: DropToast.says($0.said, waiting: waiting)) })
+    }
+
+    /// Why its drops have not begun, while something they need is awaited: its kind's; nothing by default.
+    var dropsWait: String? {
+        nil
     }
 
     /// The open file's unsaved text, if any.
@@ -279,6 +341,7 @@ class FilesBeside: NSView {
         stage?.panel?.close()
         stage?.pane?.disconnected()
         stage?.pane?.cannotSave(why)
+        holder?.filesStandingChanged(self)
         needsLayout = true
     }
 
@@ -287,12 +350,14 @@ class FilesBeside: NSView {
         keptBecause = nil
         stage?.pane?.cannotSave(nil)
         stage?.panel?.open()
+        holder?.filesStandingChanged(self)
         needsLayout = true
     }
 
     /// What holds it let go of it: its connection, its file and its drops end.
     func end() {
         ended = true
+        fileDivider.removeFromSuperview()
         stage?.end()
         stage?.putAway()
         stage = nil
@@ -306,22 +371,90 @@ class FilesBeside: NSView {
         }
     }
 
-    /// The tree fills it; a file stands over it while in front, the tree hidden under it once its slide in ends and shown again as
-    /// it slides out or goes behind; what it says, centred; its toasts over all of it.
+    /// The tree fills it. A file in front stands beside it, at its leading side, where what holds it gives the file a width
+    /// (``fileWidth``), the tree keeping the rest; else over it, the tree hidden under it once its slide in ends and shown again
+    /// as it slides out or goes behind, the file's title offering Show Files. What it says, centred; its toasts over all of it.
     override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
         if toasts.frame != bounds { toasts.frame = bounds }
         if let said { ChannelsView.centre(said, in: bounds) }
         guard let stage, let panel = stage.panel else { return }
-        let pane = stage.pane, covered = pane != nil && stage.paneInFront && stage.slide == nil || keptBecause != nil
+        let pane = stage.pane, width = Double(bounds.width), height = Double(bounds.height), rightToLeft = userInterfaceLayoutDirection == .rightToLeft
+        let beside = standsAFile ? fileWidth.map { min($0, width) } : nil
+        let covered = beside == nil && (pane != nil && stage.paneInFront && stage.slide == nil || keptBecause != nil)
         if panel.isHidden != covered { panel.isHidden = covered }
-        if panel.frame != bounds { panel.frame = bounds }
+        let tree = beside.map { NSRect(x: rightToLeft ? 0 : $0, y: 0, width: width - $0, height: height) } ?? bounds
+        if panel.frame != tree { panel.frame = tree }
         guard let pane else { return }
-        pane.covering = keptBecause == nil
+        pane.covering = keptBecause == nil && beside == nil
         pane.onShowBehind = { [weak self] in self?.showTree() }
+        pane.editor.dropTaker = self
         if pane.isHidden == stage.paneInFront { pane.isHidden = !stage.paneInFront }
-        if pane.frame != bounds { pane.frame = bounds }
+        let file = beside.map { NSRect(x: rightToLeft ? width - $0 : 0, y: 0, width: $0, height: height) } ?? bounds
+        if pane.frame != file { pane.frame = file }
+    }
+
+    /// Hidden, its file's divider goes with it.
+    override var isHidden: Bool {
+        didSet { if isHidden { fileDivider.isHidden = true } }
+    }
+
+    /// Moved to another holder or out of any: its file's divider leaves the one it stood in, the new holder placing it again.
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if fileDivider.superview !== superview { fileDivider.removeFromSuperview() }
+    }
+
+    // MARK: Drops anywhere in the column
+
+    /// The tree's list, which decides what a drag does; nil before the stage is made, when nothing is taken.
+    private var dropList: SailList? {
+        stage?.panel?.list
+    }
+
+    /// A drag over it where the tree's rows do not take it first (its head, its line, a file beside or over the tree): it lands
+    /// in the folder the tree shows (``FilesColumn``), the tree's whole list lit; nothing where the tree takes nothing now.
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation {
+        draggingUpdated(info)
+    }
+
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        guard !ended, keptBecause == nil, let panel = stage?.panel, panel.landing(nil) != nil, let operation = dropList?.dropOperation(info) else {
+            light(false)
+            return []
+        }
+        light(true)
+        panel.scrollToward(drag: info.draggingLocation)
+        return operation
+    }
+
+    override func draggingExited(_: (any NSDraggingInfo)?) {
+        light(false)
+    }
+
+    override func prepareForDragOperation(_: any NSDraggingInfo) -> Bool {
+        true
+    }
+
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
+        light(false)
+        guard !ended, keptBecause == nil, let into = stage?.panel?.landing(nil), let list = dropList else { return false }
+        return list.drop(info, into: into)
+    }
+
+    override func draggingEnded(_: any NSDraggingInfo) {
+        light(false)
+    }
+
+    /// The edge around the tree's list where a drag lands in the folder it shows, or around all of it while the tree is behind its
+    /// file; none.
+    private func light(_ on: Bool) {
+        defer { dropEdge.isHidden = !on }
+        guard on, let panel = stage?.panel else { return }
+        let around = panel.isHidden ? bounds : panel.convert(panel.scroll.frame, to: self)
+        if dropEdge.frame != around { dropEdge.frame = around }
+        addSubview(dropEdge, positioned: .above, relativeTo: nil)
     }
 }
 
@@ -365,6 +498,7 @@ final class ThreadFiles: FilesBeside {
         self.machine = machine
         watch = ComputerWatch(current: current)
         super.init(holder: holder, supply: machine.files, look: look, mono: mono, titleFont: titleFont)
+        watch.onWaits = { [weak self] in self?.showDrops() }
     }
 
     /// Asks the thread, as the person signed in now, for its files' first ticket, then makes the stage where it says; once until it
@@ -426,6 +560,13 @@ final class ThreadFiles: FilesBeside {
 
     override var filesTickets: (any TicketSource)? {
         tickets
+    }
+
+    /// What a drop's toast says while its ticket waits for the thread's computer to run, rather than sit silent at 0 bytes.
+    static let waitsForComputer = "Waits for this thread’s computer to run"
+
+    override var dropsWait: String? {
+        watch.waits ? Self.waitsForComputer : nil
     }
 
     override var filesDoor: Door {
@@ -645,22 +786,31 @@ extension FilesBeside: FilesStageHost {
         holder?.pasteTarget()
     }
 
-    /// The tree has no head of its own: nothing says its root.
+    /// The tree's own head says its root.
     func filesHeadChanged(in _: FilesStage) {}
 
-    /// The Files' connection is kept while they live, whatever their file.
-    func filesFollowingChanged(in _: FilesStage) {}
+    /// The Files' connection is kept while they live, whatever their file: a file opened or gone is laid out again by what holds
+    /// them.
+    func filesFollowingChanged(in _: FilesStage) {
+        holder?.filesStandingChanged(self)
+    }
 
+    /// Laid out with what holds them, so the file's width beside the tree is set before a slide measures it.
     func filesRedraw(_: FilesStage) {
+        holder?.filesStandingChanged(self)
         needsLayout = true
-        layoutSubtreeIfNeeded()
+        (superview ?? self).layoutSubtreeIfNeeded()
     }
 
     func filesSlid(in _: FilesStage) {
         needsLayout = true
     }
 
+    /// The file closed: what holds them is told where the keys were in them or with no view, or the file was kept past its
+    /// thread; keys a person gave the terminal or the conversation beside stay there.
     func filesGaveUpKeys(in _: FilesStage) {
+        let elsewhere = window.map { !($0.firstResponder === $0) && !holdsKeys } ?? false
+        guard keptBecause != nil || !elsewhere else { return }
         holder?.filesClosedFile(self)
     }
 
@@ -731,6 +881,10 @@ extension ThreadPane: ThreadFilesHolder {
     func filesDismissed() {
         close(.files)
     }
+
+    func filesStandingChanged(_ standing: FilesBeside) {
+        if standing === files { needsLayout = true }
+    }
 }
 
 /// The thread's pane holds its Terminal drawer's terminal: a drop on it, or a path ⌘-clicked there, goes to the thread's Files,
@@ -789,6 +943,12 @@ extension FilesBeside: FilesShowing {
 
     package func closeFile() -> Bool {
         stage?.closeFile() ?? false
+    }
+
+    package var fileStanding: FileStanding? {
+        guard let stage, let pane = stage.pane, let panel = stage.panel, !pane.isHiddenOrHasHiddenAncestor else { return nil }
+        let beside = !panel.isHidden && !pane.frame.intersects(panel.frame) && pane.frame.width > 0 && panel.frame.width > 0
+        return FileStanding(pane: pane, close: pane.header.close, showBehind: pane.header.showBehind, beside: beside, divider: fileDivider.isHidden ? nil : fileDivider)
     }
 
     package func filesRow(named name: String) -> (list: SailList, id: String)? {

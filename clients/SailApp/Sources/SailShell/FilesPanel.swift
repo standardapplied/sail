@@ -69,6 +69,8 @@ final class FilesPanel: NSView {
 
     package let list: SailList
     package let scroll: QuietScrollView
+    /// Its head: the folder it shows, and Up One Level.
+    package let head: FilesHead
     package let line: FilesLineView
     private let castShadow: ShadowView
     /// Where the tree is read from, made at each open: the workspace's files on the runner, or its
@@ -183,12 +185,16 @@ final class FilesPanel: NSView {
         list = SailList(rowStyle: .tree, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
         line = FilesLineView(look: look)
+        head = FilesHead(look: look)
         castShadow = ShadowView(.floating, look: look)
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width.standard, height: 400))
         castShadow.isHidden = true
         scroll.documentView = list
         addSubview(scroll)
+        addSubview(head)
         addSubview(line)
+        head.up.target = self
+        head.up.action = #selector(upPressed)
         list.returnKeyShown = false
         list.onKey = { [weak self] event in self?.key(event) ?? false }
         list.onKeys = { [weak self] in
@@ -405,6 +411,7 @@ final class FilesPanel: NSView {
     /// changed: a tick that changes nothing touches no view. An action's refusal is the person's own
     /// and goes ahead of the tree's standing line, behind only what the connection says while down.
     package func refresh() {
+        head.show(root: tree.rootName, path: tree.root.shown, upOff: upOff)
         if upOff != shownUpOff {
             shownUpOff = upOff
             onUpOff()
@@ -718,6 +725,7 @@ final class FilesPanel: NSView {
         let chosen = nameRow?.chosen
         list.look = look
         scroll.look = look
+        head.look = look
         line.look = look
         castShadow.look = look
         nameRow?.field.look = look
@@ -769,8 +777,9 @@ final class FilesPanel: NSView {
         super.layout()
         LayoutPasses.ran(in: self)
         let lineHeight = line.isHidden ? 0 : line.height(for: listWidth)
-        let top = FilesLineView.top
         let leading = userInterfaceLayoutDirection == .rightToLeft ? 0 : Look.hairline
+        head.frame = NSRect(x: leading, y: 0, width: listWidth, height: FilesHead.height)
+        let top = FilesHead.height + FilesLineView.top
         line.frame = NSRect(x: leading, y: top, width: listWidth, height: lineHeight)
         let below = top + lineHeight
         let rows = Double(list.rect(ofRow: max(list.numberOfRows - 1, 0)).maxY)
@@ -1008,6 +1017,70 @@ extension TreeRowCell: MarkedRow {
     }
 }
 
+/// The tree's head, over its line and its rows: Up One Level, off at the highest folder the tree may show (its tooltip then says
+/// why), and the folder the tree shows as a person reads it (`~/name` under the home), cut in its middle, whole on hover. A drag
+/// let go over it lands in that folder.
+@MainActor
+package final class FilesHead: NSView {
+    static let height = ButtonSize.small.height + 2 * Look.Space.xs
+    package let up: SailButton
+    package let root = NSTextField(labelWithString: "")
+    var look: Look {
+        didSet { if look != oldValue { paint() } }
+    }
+
+    init(look: Look) {
+        self.look = look
+        up = SailButton(icon: .up, label: FilesPanel.upOneLevel, size: .small, look: look, target: nil, action: nil)
+        super.init(frame: .zero)
+        root.lineBreakMode = .byTruncatingMiddle
+        addSubview(up)
+        addSubview(root)
+        paint()
+    }
+
+    @available(*, unavailable)
+    package required init?(coder _: NSCoder) {
+        nil
+    }
+
+    override package var isFlipped: Bool {
+        true
+    }
+
+    /// The folder shown as `words`, its whole `path` on hover; Up One Level off for `upOff`, which its tooltip says, on for nil.
+    func show(root words: String, path: String, upOff: String?) {
+        if root.stringValue != words {
+            root.stringValue = words
+            needsLayout = true
+        }
+        root.tipWhenCut(path)
+        up.isEnabled = upOff == nil
+        if up.why != upOff { up.why = upOff }
+    }
+
+    private func paint() {
+        up.look = look
+        root.textColor = NSColor(look.text)
+        root.font = .interface(.label)
+    }
+
+    /// Up One Level a row's margin and inset in from the leading edge, the folder a gap after it, both centred on the head.
+    override package func layout() {
+        super.layout()
+        LayoutPasses.ran(in: self)
+        let width = Double(bounds.width), middle = Double(bounds.height) / 2, start = FilesLineView.margin
+        let size = up.intrinsicContentSize
+        up.frame = up.frame(forAlignmentRect: NSRect(x: start, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height)))
+        let after = Double(up.alignmentRect(forFrame: up.frame).maxX) + Look.Space.xs, words = FilePane.measured(root)
+        root.frame = NSRect(x: after, y: middle - Double(words.height) / 2, width: max(min(Double(words.width), width - after - FilesLineView.margin), 0), height: Double(words.height))
+        root.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
+        if userInterfaceLayoutDirection == .rightToLeft {
+            for view in subviews { view.frame.origin.x = width - view.frame.maxX }
+        }
+    }
+}
+
 /// The panel's one quiet line, as the mockup's `.sline` draws it: 6 pt in from the panel's sides
 /// with 4 pt under it, 8 pt in, 4 pt above and 6 pt below its words, a hairline under it; a spinner
 /// while a listing is under way, the words in 12 pt secondary ink (`error` for a bad one), wrapped,
@@ -1189,6 +1262,10 @@ extension FilesPanel {
     }
 
     static let upOneLevel = "Up one level"
+
+    @objc private func upPressed() {
+        goUp()
+    }
 
     /// Up One Level: the tree rooted at the folder holding its root, where it reaches.
     func goUp() {
@@ -1466,16 +1543,57 @@ extension FilesPanel {
         if dotted { unsaved = moved }
     }
 
+    // MARK: Revealing a file
+
+    /// `path` shown and chosen in the tree, as a ⌘-clicked path opened beside it is: every folder between the root and it
+    /// opened, the tree first rooted at its folder where it is not under the root, and it chosen and scrolled to once listed.
+    func showInTree(_ path: FileName) {
+        guard let folder = path.holder else { return }
+        acts()
+        if !path.isUnder(tree.root) {
+            guard admitted, folder == tree.top || folder.isUnder(tree.top) else { return }
+            send(tree.reroot(folder))
+        } else {
+            var opens: [FileName] = []
+            var at = folder
+            while at != tree.root, at.isUnder(tree.root) {
+                opens.append(at)
+                guard let up = at.holder else { break }
+                at = up
+            }
+            for folder in opens.reversed() { send(tree.expand(folder)) }
+        }
+        choosing = path
+        refresh()
+        chooseMade()
+    }
+
+    /// A drag held over the column above the tree's rows (its head, its line): the rows scroll a row toward it, as they do under
+    /// a drag held at their own edges; `location` in the window's coordinates.
+    func scrollToward(drag location: NSPoint) {
+        let inPanel = convert(location, from: nil), visible = scroll.contentView.bounds
+        guard inPanel.y < scroll.frame.minY, visible.minY > 0 else { return }
+        scroll.contentView.scroll(to: NSPoint(x: visible.minX, y: max(visible.minY - RowStyle.tree.height, 0)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
     // MARK: Moving by a drag
 
-    /// Where a drop over row `over` goes: a folder row itself, any other row's folder, the root past
-    /// the rows; nowhere over a note, or while a name is being typed or a question is up.
+    /// Where a drop over row `over` (nil: anywhere in the column but a row) goes, as ``FilesColumn/dropInto(over:blocked:)``
+    /// decides: a folder row itself; the folder shown anywhere else, a file's row included; nowhere over a note, or while a name
+    /// is being typed or a question is up.
     func landing(_ over: String?) -> String? {
-        guard naming == nil, question == nil else { return nil }
-        guard let over else { return "" }
-        guard let row = shownRows.first(where: { $0.path.key == over }), row.kind != .note else { return nil }
-        let into = row.kind == .folder ? row.path : tree.parent(of: row.path) ?? tree.root
-        return into == tree.root ? "" : into.key
+        FilesColumn.dropInto(over: dropOver(over), blocked: naming != nil || question != nil)
+    }
+
+    /// What row `over` is to a drop: a folder's, a note, another row; nil or a row no longer listed, nothing but the column.
+    private func dropOver(_ over: String?) -> FilesColumn.Over {
+        guard let over, let row = shownRows.first(where: { $0.path.key == over }) else { return .elsewhere }
+        switch row.kind {
+        case .folder: return row.path == tree.root ? .elsewhere : .folder(row.path.key)
+        case .note: return .note
+        default: return .file
+        }
     }
 
     /// The dragged rows `ids` moved into folder `into` ("" the root), each by one move; one already

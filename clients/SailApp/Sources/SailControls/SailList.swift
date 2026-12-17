@@ -794,7 +794,8 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         }
     }
 
-    static let rowType = NSPasteboard.PasteboardType("sh.standardapplied.sail.row")
+    /// What a row dragged from a list carries: its id.
+    public static let rowType = NSPasteboard.PasteboardType("sh.standardapplied.sail.row")
     /// The row a drag rests over, and the wait until it has rested there long enough to be opened.
     package private(set) var resting: (id: String, wake: Timer)?
     /// Whether the drag last asked about held files that land nowhere here.
@@ -846,8 +847,19 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
 
     public func tableView(_: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation _: NSTableView.DropOperation) -> Bool {
         rest(over: nil)
+        return drop(info, into: item(at: row)?.id ?? "")
+    }
+
+    /// What a drag does let go beside the list rather than over it (the column around it, a file beside it): the list's own rows
+    /// move, files of this Mac are copied in; nil for a drag that does nothing here.
+    public func dropOperation(_ info: any NSDraggingInfo) -> NSDragOperation? {
+        moves == nil ? nil : operation(of: info)
+    }
+
+    /// A drag let go into folder `into` ("" the root): its files handed to `moves.files`, or the list's own rows to `moves.drop`;
+    /// false for a drag that does nothing here.
+    public func drop(_ info: any NSDraggingInfo, into: String) -> Bool {
         guard let moves, let operation = operation(of: info) else { return false }
-        let into = item(at: row)?.id ?? ""
         if operation == .copy {
             moves.files?(info.draggingPasteboard.filePaths, into)
             return true

@@ -255,6 +255,10 @@ private struct Chrome: View {
 /// leading side, flush to the window's trailing and bottom edges. In it the side panel, where the destination lays one and it is
 /// not put away, then the main surface; the side panel gives way, down to its least, before the main surface goes under its own.
 /// Every side panel stands all the time, the ones not shown closed to no width, so each keeps where it was scrolled and what it held.
+/// Each part is clipped to the corner where it stands, never the card as a whole: a clip over the whole card hosts the AppKit main
+/// surface in a container SwiftUI sizes as the main surface but places at the card's corner, so a drag over the main surface's
+/// trailing strip as wide as the side panel (where Files stand) found no view to take it, AppKit's drag search stopping at that
+/// container's edge.
 private struct Card<Main: View>: View {
     let shell: ShellModel
     let channels: ChannelsPanelModel
@@ -285,10 +289,10 @@ private struct Card<Main: View>: View {
                 }
                 .zIndex(1)
                 main.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: shown == nil ? Look.Corner.panel : 0))
             }
         }
-        .background(Color(look.surface))
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: Look.Corner.panel))
+        .background(UnevenRoundedRectangle(topLeadingRadius: Look.Corner.panel).fill(Color(look.surface)))
         .overlay(CardEdge().stroke(Color(look.separator), lineWidth: Look.hairline))
     }
 

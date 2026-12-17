@@ -48,14 +48,27 @@ import Testing
         played.sent.compactMap { if case let .filesList(_, path) = $0 { path } else { nil } }
     }
 
-    @Test func aDropGoesIntoTheFolderRowAFilesFolderOrTheRootAndTheTreeGuessesNothing() throws {
+    /// A ⌘-clicked file opened beside the tree is shown in it: its shut folder opened (its listing asked), and once listed, its
+    /// row chosen.
+    @Test func aFileShownInTheTreeOpensItsFolderAndIsChosen() throws {
+        let played = try Self.played(docs: nil), panel = played.panel, docs = Self.root + "/docs", inner = docs + "/inner.md"
+        panel.showInTree(FileName(inner))
+        #expect(Self.listsAsked(played).contains(FileName(docs)), "the folder holding it was not opened: \(Self.listsAsked(played))")
+        #expect(panel.list.chosen != inner)
+        panel.heard(.frame(.filesListing(FileListing(id: 2, version: "d1", entries: [FilesPanelTests.file("inner.md")], more: false, truncated: false))))
+        #expect(panel.list.chosen == inner, "the tree chose \(panel.list.chosen ?? "nothing")")
+    }
+
+    /// Over a folder's row a drop goes into that folder; anywhere else, a file's row included (in a folder opened under the root
+    /// too), into the folder the tree shows (``FilesColumn/dropInto(over:blocked:)``).
+    @Test func aDropGoesIntoTheFolderRowElseTheFolderShownAndTheTreeGuessesNothing() throws {
         let played = try Self.played(), panel = played.panel, asked = Asked(panel)
         let docs = Self.root + "/docs", sources = ["/Users/me/report.pdf", "/Users/me/shots"]
         for over in [docs, docs + "/inner.md", Self.root + "/a.ts", nil] {
             panel.drop(files: sources, into: try #require(panel.landing(over)))
         }
-        #expect(asked.requests.map(\.folder) == [FileName(docs), FileName(docs), FileName(Self.root), FileName(Self.root)])
-        #expect(asked.requests.map(\.place) == ["docs", "docs", "dock", "dock"])
+        #expect(asked.requests.map(\.folder) == [FileName(docs), FileName(Self.root), FileName(Self.root), FileName(Self.root)])
+        #expect(asked.requests.map(\.place) == ["docs", "dock", "dock", "dock"])
         #expect(asked.requests.allSatisfy { $0.project == "harbor" && $0.workspace == "dock" && $0.sources == sources })
         #expect(panel.tree.rows.map(\.name) == ["docs", "inner.md", "a.ts"] && played.changes.isEmpty && panel.question == nil, "the tree guessed: \(panel.tree.rows.map(\.name))")
     }

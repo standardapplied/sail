@@ -847,7 +847,7 @@ import Testing
         #expect(await Support.until(10) { pane.factsWords == "JPEG · 64 × 48 · \(OpenFile.amount(Int64(photo.count)))" }, "the line says \(pane.factsWords ?? "nothing")")
         replace(Array(photo.prefix(photo.count / 2)))
         #expect(await Support.until(10) { pane.sentenceWords == "tide.ts isn't text: a JPEG image, \(OpenFile.amount(Int64(photo.count / 2))). Sail could not draw it." }, "the pane says \(pane.sentenceWords ?? "nothing")")
-        #expect(pane.image.isHidden && !pane.image.isDrawn && pane.factsWords == nil && pane.keyView === pane.editor)
+        #expect(pane.image.isHidden && !pane.image.isDrawn && pane.factsWords == nil && pane.keyView === pane, "a pane saying why it has no text holds the keys itself")
         replace(photo)
         #expect(await Support.until(10) { pane.factsWords?.hasPrefix("JPEG · 64 × 48") == true && pane.sentenceWords == nil && pane.image.isDrawn })
         door.removeFile(Self.path)
@@ -1041,6 +1041,23 @@ import Testing
         let (_, _, _, _, pane) = try await Self.opened([0x50, 0x4B, 0x03, 0x04, 0, 1, 2, 3])
         #expect(await Support.until(10) { pane.sentenceWords == "tide.ts isn't text: a zip archive, 8 bytes." })
         #expect(pane.scroll.isHidden)
+    }
+
+    /// Every state has the same title: a PDF, which is not text, is headed by its name and Close as a text file is, over its
+    /// sentence; it holds the keys itself, and Escape pressed there closes it.
+    @Test func aFileThatIsNotTextHasItsTitleAndEscapeClosesIt() async throws {
+        let (_, window, bench, _, pane) = try await Self.opened(Array("%PDF-1.7\n".utf8) + [0, 0xFF, 0xFE, 0x01, 0x02])
+        #expect(await Support.until(10) { pane.sentenceWords?.contains("isn't text") == true }, "the pane says \(pane.sentenceWords ?? "nothing")")
+        bench.layoutSubtreeIfNeeded()
+        #expect(pane.header.superview === pane && !pane.header.isHiddenOrHasHiddenAncestor && pane.header.frame.height > 0, "the file has no title")
+        #expect(!pane.header.close.isHidden && pane.header.name.stringValue == "tide.ts")
+        #expect(pane.keyView === pane && window.makeFirstResponder(pane.keyView), "the pane could not hold the keys")
+        let escape = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+            charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53
+        ))
+        pane.keyDown(with: escape)
+        #expect(await Support.until(10) { bench.pane == nil }, "Escape left the file open")
     }
 
     /// F13: opening, typing, undoing, discarding, hiding the files and showing them again, and

@@ -7,13 +7,18 @@ import SailTerminalWire
 /// A workspace's file, open beside its terminals: typed in at once once whole (no mode), written
 /// only by ⌘S, following the file while clean and never replacing typed text by itself (the spec
 /// `sail-app-reads-a-file-and-opens-it-at-a-line-from-the-terminal`). Its title (``FileHeader``)
-/// stands in the workbench's bar over the pane, so the pane starts with the one line when the file
-/// changed or went underneath; then the text, or the sentence saying why there is none. A Markdown
+/// heads it in every state, read, text, Markdown, image or none: its name and Close, and the button
+/// that brings forward what it covers while it covers; then the one line when the file changed or
+/// went underneath; then the text, or the sentence saying why there is none. Escape or File ▸ Close
+/// (⌘W) closes it wherever it holds the keys, and it holds them in every state: its text, its
+/// image, its preview, or, with none of those, itself. A Markdown
 /// file is read as a page (``MarkdownPreview``) or as its raw text, as the title's switch says: the
 /// page shows the text as typed, saved or not, and leaves it as it was.
 @MainActor
 final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     static let lineHeight = ButtonSize.small.height + Look.Space.xs
+    /// Its title's row, the hairline under it included.
+    static let headerHeight = ButtonSize.small.height + 2 * Look.Space.s
 
     /// Its model, read and acted on only here: outside the pane what it holds is asked by the
     /// accessors below, whether it is unsaved only through ``unsaved``, which decides an edit no
@@ -59,8 +64,10 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// would stand as a second rule beside the files panel's separator.
     let scroll: QuietScrollView
     private let mono: LabelFont
-    /// Its title, which the workbench sets in its bar over the pane's column.
+    /// Its title, over all of it.
     let header: FileHeader
+    /// The hairline under its title.
+    private let headerRule = NSView()
     private let note = NSTextField(labelWithString: "")
     private let compare: SailButton
     private let discard: SailButton
@@ -206,7 +213,9 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         image.onZoom = { [weak self] in self?.show() }
         image.onKeys = { [weak self] in self?.heldKeysLast = true }
         preview.onKeys = { [weak self] in self?.heldKeysLast = true }
-        for view in [note, compare, discard, facts, scroll, image, preview, sentence, copyPath] as [NSView] { addSubview(view) }
+        editor.onEscape = { [weak self] in self?.closePressed() }
+        headerRule.wantsLayer = true
+        for view in [header, headerRule, note, compare, discard, facts, scroll, image, preview, sentence, copyPath] as [NSView] { addSubview(view) }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         show()
@@ -736,9 +745,31 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     }
 
     /// The view the keys go to when the pane takes them: the image when one is drawn, the preview
-    /// while it stands in the text's place, else the text.
+    /// while it stands in the text's place, the text while it shows, else the pane itself (a
+    /// sentence saying why there is no text: a PDF, a read that failed, a read under way).
     var keyView: NSView {
-        !image.isHidden ? image : !preview.isHidden ? preview : editor
+        !image.isHidden ? image : !preview.isHidden ? preview : !scroll.isHidden ? editor : self
+    }
+
+    /// It takes the keys itself only while it shows no text, image or preview to take them.
+    override var acceptsFirstResponder: Bool {
+        keyView === self
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        heldKeysLast = true
+        return true
+    }
+
+    /// Escape, from its image, its preview or itself: it closes, an unsaved pane asking first.
+    override func cancelOperation(_: Any?) {
+        closePressed()
+    }
+
+    /// Escape reaching it (from itself, its image or its preview) closes it; every other key goes on up the chain.
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { return cancelOperation(nil) }
+        super.keyDown(with: event)
     }
 
     /// The quiet line's words, nil while none shows.
@@ -985,6 +1016,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         layer?.backgroundColor = NSColor(Tint(look.surface)).cgColor
         if !preview.isHidden { preview.look = look }
         header.look = look
+        headerRule.layer?.backgroundColor = NSColor(look.separator).cgColor
         note.textColor = NSColor(look.text)
         sentence.textColor = NSColor(look.text)
         for button in [compare, discard, copyPath] { button.look = look }
@@ -1010,7 +1042,9 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         super.layout()
         LayoutPasses.ran(in: self)
         let width = Double(bounds.width), height = Double(bounds.height), pad = Look.Space.m
-        var top = 0.0
+        header.frame = NSRect(x: pad, y: 0, width: max(width - 2 * pad, 0), height: Self.headerHeight - Look.hairline)
+        headerRule.frame = NSRect(x: 0, y: Self.headerHeight - Look.hairline, width: width, height: Look.hairline)
+        var top = Self.headerHeight
         if !note.isHidden {
             let buttons = [discard, compare].filter { !$0.isHidden }
             let buttonsWidth = buttons.reduce(0.0) { $0 + Double($1.intrinsicContentSize.width) + Look.Space.s }
@@ -1071,8 +1105,7 @@ package enum MarkdownMode: String, CaseIterable, Sendable {
     }
 }
 
-/// An open file's title, set in the workbench's bar over its pane's column (``WorkbenchBar``), so
-/// the page has one header row: the file's folder quiet and its name in full ink, the state mark in
+/// An open file's title, over its pane in every state: the file's folder quiet and its name in full ink, the state mark in
 /// ink while it is unsaved (`StateMark`), a word of its state, for a Markdown file the switch
 /// between Preview and Raw (``Segments``, the pane's), Show Terminal while the pane covers the
 /// terminals, and Close at its trailing end. Narrow, the folder is cut at its head first, the name
@@ -1177,7 +1210,6 @@ package final class FileHeader: NSView {
         for button in [close, showBehind] { button.look = look }
         mode.look = look
         for label in [folder, name, status] { label.font = .interface(.label) }
-        needsLayout = true
     }
 
     /// Close's box at the trailing edge, Show Terminal 8 pt before it and the switch 8 pt before
@@ -1350,6 +1382,43 @@ final class LineNumbers: NSRulerView {
 @MainActor
 final class PaneTextView: NSTextView {
     var onKeys: @MainActor () -> Void = {}
+    /// Escape: the pane closes, in place of the text view's completion list.
+    var onEscape: @MainActor () -> Void = {}
+    /// What takes files of this Mac and the tree's rows dragged over the text: the Files' column, which lands them in the folder
+    /// it shows (``FilesBeside``); a drag of text stays the text's own.
+    weak var dropTaker: NSView?
+
+    override func cancelOperation(_: Any?) {
+        onEscape()
+    }
+
+    /// The column, where the drag holds files or rows: nil for one of text.
+    private func passes(_ info: (any NSDraggingInfo)?) -> NSView? {
+        guard let info, let dropTaker else { return nil }
+        let board = info.draggingPasteboard
+        return !board.filePaths.isEmpty || board.types?.contains(SailList.rowType) == true ? dropTaker : nil
+    }
+
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation {
+        passes(info)?.draggingEntered(info) ?? super.draggingEntered(info)
+    }
+
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        passes(info)?.draggingUpdated(info) ?? super.draggingUpdated(info)
+    }
+
+    override func draggingExited(_ info: (any NSDraggingInfo)?) {
+        if let taker = passes(info) { taker.draggingExited(info) } else { super.draggingExited(info) }
+    }
+
+    override func prepareForDragOperation(_ info: any NSDraggingInfo) -> Bool {
+        passes(info)?.prepareForDragOperation(info) ?? super.prepareForDragOperation(info)
+    }
+
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
+        passes(info)?.performDragOperation(info) ?? super.performDragOperation(info)
+    }
+
     /// Its own undo, not the window's: a file's edits are undone only in its pane, and go with it.
     private let ownUndo = UndoManager()
 

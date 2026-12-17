@@ -13,6 +13,9 @@ extension Driver {
         if let name = step.terminalDropFile {
             return await dropOnTerminal(name, within: step.seconds ?? 10)
         }
+        if let name = step.terminalDropUnlanded {
+            return await dropOnTerminal(name, within: 0, landing: false)
+        }
         if let text = step.terminalPrints {
             guard let door = GoldenDesk.door, let pane, let session = pane.session?.state.session else { return (false, "no Cloud terminal shows, for the runner's door to print in") }
             door.print(session, text + "\r\n")
@@ -70,7 +73,7 @@ extension Driver {
     /// A file of `name` made on this Mac dropped on the terminal shown, as AppKit hands a drag from Finder to the pane it is over
     /// (its edge shown as the drag enters, then the drop), and its path typed at the prompt: this Mac's path in its own shell; on a
     /// Cloud session, once it landed in the session's drops folder, the stored path, as the runner's door reads its typing.
-    private func dropOnTerminal(_ name: String, within seconds: Double) async -> (Bool, String) {
+    private func dropOnTerminal(_ name: String, within seconds: Double, landing: Bool = true) async -> (Bool, String) {
         guard let pane else { return (false, "no terminal shows") }
         guard let file = Self.dropFile(name) else { return (false, "\(name) could not be made on this Mac") }
         let board = NSPasteboard(name: NSPasteboard.Name("sail.drive.drop.\(UUID().uuidString)"))
@@ -80,6 +83,7 @@ extension Driver {
         let drag = Dragged(board)
         guard pane.draggingEntered(drag) == .copy else { return (false, "the terminal took no files over it") }
         guard pane.performDragOperation(drag) else { return (false, "the terminal refused the drop") }
+        guard landing else { return (true, "\(name) dropped on the terminal") }
         guard pane.place.onRunner else {
             let shown = { pane.terminal.visibleText.replacingOccurrences(of: "\n", with: "") }
             let typed = await waitUntil(seconds) { shown().contains(file) }

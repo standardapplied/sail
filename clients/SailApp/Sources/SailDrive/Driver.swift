@@ -307,6 +307,9 @@ final class Driver {
         if let files = await performFiles(step) {
             return files
         }
+        if let beside = await performFilesBeside(step) {
+            return beside
+        }
         if let band = await performShell(step) {
             return band
         }

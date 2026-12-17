@@ -324,6 +324,36 @@ struct Step: Decodable {
     var terminalMenu: [String]?
     /// The divider on the Files' inner edge dragged this many points outward, the Files that much wider, within `seconds`.
     var filesWiden: Double?
+    /// The file open stands "beside" the tree (both shown, side by side, its title without Show Files) or "over" it (its title
+    /// with Show Files), within `seconds` (5 by default); either way its title shows Close.
+    var fileStands: String?
+    /// The file's Show Files clicked: the tree comes forward, the file kept behind it.
+    var fileShowBehind: Bool?
+    /// The file's Close (×) clicked: it closes, within `seconds` (5 by default).
+    var fileCloseClick: Bool?
+    /// A file of this Mac called so dropped on the terminal shown as AppKit hands a drop to it, not waited on to land.
+    var terminalDropUnlanded: String?
+    /// The Files shown have toasts saying each of these, within `seconds` (10 by default).
+    var filesToastsSay: [String]?
+    /// No file is open in the Files shown, within `seconds` (5 by default), as Escape or Close leaves them.
+    var fileGone: Bool?
+    /// The keys are with the Files' "tree" or "file", within `seconds` (5 by default).
+    var fileKeys: String?
+    /// The file says this in its sentence, where it holds no text, within `seconds` (10 by default).
+    var fileSays: String?
+    /// The divider at the file's leading edge dragged this many points outward: the file that much wider, within `seconds`.
+    var fileWiden: Double?
+    /// `[where, name]`: a file of this Mac called `name` dragged to the Files shown and let go at `where`, handed to the view
+    /// AppKit finds there (``FilesDrag``): "head", "middle", "bottom", "row:<name>" or "file"; then, within `seconds` (10 by
+    /// default), it is in the folder `into` names ("" the folder the tree shows).
+    var dropAt: [String]?
+    var into: String?
+    /// The tree chose the row of this name, within `seconds` (10 by default), as a ⌘-clicked file opened beside it is revealed.
+    var filesChosen: String?
+    /// The tree's head names the folder it shows so, within `seconds` (10 by default).
+    var filesHeadSays: String?
+    /// The tree's head's Up One Level clicked: the tree shows another folder within `seconds` (10 by default).
+    var filesUpClick: Bool?
     /// The Window menu lists these terminals, within `seconds` (5 by default).
     var windowMenuTerminals: [String]?
     /// The door's other client lets go of this session's keyboard.

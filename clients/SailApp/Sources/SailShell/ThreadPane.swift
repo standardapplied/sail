@@ -236,7 +236,10 @@ package final class ThreadPane: NSView {
             header.onClose = { [weak self] in self?.closeFromHeader(part) }
             header.onExpand = { [weak self] in self?.toggleExpanded() }
             header.onSessions = { [weak self] button in self?.computer?.terminal?.openSessions(from: button) }
-            divider.width = { [weak self] in self?.laid.span(of: part)?.width ?? 0 }
+            divider.width = { [weak self] in
+                guard let self else { return 0 }
+                return (laid.span(of: part)?.width ?? 0) - (part == .files ? fileBeside ?? 0 : 0)
+            }
             divider.onResize = { [weak self] width in self?.resize(part, to: width) }
             addSubview(header)
             addSubview(divider)
@@ -590,7 +593,23 @@ package final class ThreadPane: NSView {
     package var laid: ThreadLaid {
         let width = Double(bounds.width)
         guard !expanded else { return ThreadLaid(conversation: 0, drawers: [ThreadLaid.Drawer(.terminal, width)]) }
-        return ThreadDrawers.laid(width: width, open: drawers, chosen: chosen)
+        let laid = ThreadDrawers.laid(width: width, open: drawers, chosen: chosen)
+        guard let file = fileBeside(in: laid) else { return laid }
+        return ThreadLaid(
+            conversation: laid.conversation - file, drawers: laid.drawers.map { $0.part == .files ? ThreadLaid.Drawer(.files, $0.width + file) : $0 }, inPlace: laid.inPlace
+        )
+    }
+
+    /// How wide the file open in the Files stands beside their tree, the conversation the surface beside it
+    /// (``FilesColumn/fileWidth(room:least:chosen:)``); nil where none stands there: no file in front, the Files not beside the
+    /// conversation, Terminal filling the canvas, or no room, the file then over the tree.
+    private var fileBeside: Double? {
+        expanded ? nil : fileBeside(in: ThreadDrawers.laid(width: Double(bounds.width), open: drawers, chosen: chosen))
+    }
+
+    private func fileBeside(in laid: ThreadLaid) -> Double? {
+        guard let files, files.standsAFile, laid.shows(.files), laid.inPlace == nil, !keptShows else { return nil }
+        return FilesColumn.fileWidth(room: laid.conversation, least: ThreadDrawers.conversationLeast, chosen: files.fileChosen)
     }
 
     /// Whether `part`'s drawer shows: open, and not set aside for want of room.
@@ -1537,7 +1556,11 @@ package final class ThreadPane: NSView {
     override package func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let laid = self.laid, height = Double(bounds.height), top = HeaderMeasure.height
+        let laid = self.laid, height = Double(bounds.height), top = HeaderMeasure.height, beside = fileBeside
+        files?.fileWidth = beside
+        func x(_ edge: Double) -> Double {
+            userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - edge - Look.hairline / 2 : edge + Look.hairline / 2
+        }
         let talk = reading(NSRect(x: 0, y: 0, width: conversationShows ? laid.conversation : Double(bounds.width), height: height))
         let start = Double(talk.minX), width = Double(talk.width)
         header?.frame = NSRect(x: start, y: 0, width: width, height: top)
@@ -1560,12 +1583,15 @@ package final class ThreadPane: NSView {
             guard let drawer = drawerFrame(part) else { continue }
             drawerHeaders[part]?.frame = NSRect(x: Double(drawer.minX), y: Double(drawer.minY), width: Double(drawer.width), height: top)
             if let edge = laid.span(of: part)?.start {
-                dividers[part]?.frame = PaneDivider.strip(at: userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - edge - Look.hairline / 2 : edge + Look.hairline / 2, height: height)
+                let tree = edge + (part == .files ? beside ?? 0 : 0)
+                dividers[part]?.frame = PaneDivider.strip(at: x(tree), height: height)
+                if part == .files { files?.place(fileDivider: beside.map { _ in x(edge) }, in: self, top: 0, height: height) }
             }
             if let said = drawerSaid[part]?.view, let inside = self.body(of: part) { ChannelsView.centre(said, in: inside) }
         }
         if let terminal = computer?.terminal, let inside = self.body(of: .terminal), terminal.frame != inside { terminal.frame = inside }
         if let files, let inside = keptShows ? bounds : self.body(of: .files), files.frame != inside { files.frame = inside }
+        if beside == nil { files?.place(fileDivider: nil, in: self, top: 0, height: height) }
         guard let state else { return }
         ChannelsView.centre(state, in: NSRect(x: start, y: top, width: width, height: max(0, height - top - composerHeight)))
     }

@@ -154,15 +154,18 @@ enum PastedImage {
 /// own drag session, run only by a person's pointer, cannot stand in for.
 @MainActor package final class Dragged: NSObject, @preconcurrency NSDraggingInfo {
     package let draggingPasteboard: NSPasteboard
+    /// Where the drag is, in `window`'s base coordinates.
+    package let draggingLocation: NSPoint
+    package let draggingDestinationWindow: NSWindow?
 
-    package init(_ pasteboard: NSPasteboard) {
+    package init(_ pasteboard: NSPasteboard, at location: NSPoint = .zero, in window: NSWindow? = nil) {
         draggingPasteboard = pasteboard
+        draggingLocation = location
+        draggingDestinationWindow = window
     }
 
     package var draggingSource: Any? { nil }
-    package var draggingDestinationWindow: NSWindow? { nil }
     package var draggingSourceOperationMask: NSDragOperation { .copy }
-    package var draggingLocation: NSPoint { .zero }
     package var draggedImageLocation: NSPoint { .zero }
     package var draggedImage: NSImage? { nil }
     package var draggingSequenceNumber: Int { 1 }

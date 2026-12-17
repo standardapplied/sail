@@ -543,6 +543,7 @@ import Testing
         func filesClosedFile(_: FilesBeside) {}
         func filesDismissed() {}
         func filesTaken(_ files: ThreadFiles) { taken.append(files) }
+        func filesStandingChanged(_: FilesBeside) {}
     }
 
     /// Files borrowed by another holder tell the one before, which acts on them no more; they end only as the ones kept, never

@@ -900,17 +900,23 @@ package final class TerminalsView: NSView {
         return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && folder.boolValue
     }
 
-    /// How the Files stand by a terminal in a room `width` wide, at the width the person `chosen` for them (clamped to their own):
-    /// beside it while the terminal keeps its least beside them; else floating over it, at most the room's width.
+    /// How the Files stand by a terminal in a room `width` wide, at the width the person `chosen` for the tree (clamped to its
+    /// own): beside it while the terminal keeps its least beside them; else floating over it, at most the room's width. With a
+    /// file standing in them at the width the person chose for it (`file`), it stands as a column of its own between the terminal
+    /// and the tree where ``FilesColumn/fileWidth(room:least:chosen:)`` finds room (`file` its width, in `width`); else over the
+    /// tree (`file` 0).
     struct FilesLaid: Equatable {
         let width: Double
         let floats: Bool
+        var file = 0.0
     }
 
-    static func filesLaid(width: Double, chosen: Double) -> FilesLaid {
-        let wanted = ThreadDrawers.files.clamped(chosen)
-        guard width >= ThreadDrawers.terminal.least + ThreadDrawers.files.least else { return FilesLaid(width: min(wanted, width), floats: true) }
-        return FilesLaid(width: min(wanted, width - ThreadDrawers.terminal.least), floats: false)
+    static func filesLaid(width: Double, chosen: Double, file: Double? = nil) -> FilesLaid {
+        let wanted = ThreadDrawers.files.clamped(chosen), terminal = ThreadDrawers.terminal
+        guard width >= terminal.least + ThreadDrawers.files.least else { return FilesLaid(width: min(wanted, width), floats: true) }
+        let tree = min(wanted, width - terminal.least)
+        guard let file, let beside = FilesColumn.fileWidth(room: width - tree, least: terminal.least, chosen: file) else { return FilesLaid(width: tree, floats: false) }
+        return FilesLaid(width: tree + beside, floats: false, file: beside)
     }
 
     // MARK: Drawing
@@ -1035,7 +1041,9 @@ package final class TerminalsView: NSView {
         header.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: HeaderMeasure.height)
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         let room = canvas
-        let laid = filesBeside ? Self.filesLaid(width: Double(room.width), chosen: filesWidth) : FilesLaid(width: 0, floats: false)
+        let standing = shownFiles.flatMap { $0.standsAFile ? $0.fileChosen : nil }
+        let laid = filesBeside ? Self.filesLaid(width: Double(room.width), chosen: filesWidth, file: standing) : FilesLaid(width: 0, floats: false)
+        shownFiles?.fileWidth = laid.file > 0 ? laid.file : nil
         let files = laid.width, kept = laid.floats ? 0 : files
         let terminalRoom = NSRect(x: rightToLeft ? Double(room.minX) + kept : Double(room.minX), y: Double(room.minY), width: Double(room.width) - kept, height: Double(room.height))
         for pane in panes.values where pane.frame != terminalRoom {
@@ -1051,8 +1059,9 @@ package final class TerminalsView: NSView {
         filesShadow.isHidden = !(filesBeside && laid.floats)
         if !filesShadow.isHidden { filesShadow.frame = filesFrame }
         filesDivider.isHidden = !filesBeside || laid.floats
-        let line = rightToLeft ? filesAtX + files : filesAtX
-        filesDivider.frame = PaneDivider.strip(at: line, height: Double(room.height)).offsetBy(dx: 0, dy: Double(room.minY))
+        let line = rightToLeft ? filesAtX + files : filesAtX, tree = rightToLeft ? line - laid.file : line + laid.file
+        filesDivider.frame = PaneDivider.strip(at: tree, height: Double(room.height)).offsetBy(dx: 0, dy: Double(room.minY))
+        shownFiles?.place(fileDivider: filesBeside && laid.file > 0 ? line : nil, in: self, top: Double(room.minY), height: Double(room.height))
         switch said {
         case let state as EmptyState: ChannelsView.centre(state, in: bounds)
         case let failed as Banner:
@@ -1136,5 +1145,9 @@ extension TerminalsView: ThreadFilesHolder {
 
     func filesDismissed() {
         toggleFiles()
+    }
+
+    func filesStandingChanged(_ files: FilesBeside) {
+        if files === shownFiles { needsLayout = true }
     }
 }

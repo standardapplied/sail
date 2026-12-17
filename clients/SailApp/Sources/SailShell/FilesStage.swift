@@ -455,8 +455,8 @@ enum FilesPlace: Equatable {
 }
 
 /// A file pane's slide: in from the files panel's side as it opens, out toward it as it closes,
-/// in `Look.Timing.slide` easing out, clipped to the pane's own place so it never passes over the panel;
-/// its header in the bar fades with it. ``finish()`` puts it at its end at once: when the motion
+/// in `Look.Timing.slide` easing out, clipped to the pane's own place so it never passes over the panel,
+/// its title moving with it. ``finish()`` puts it at its end at once: when the motion
 /// ends (its completion), or when another open or close comes first.
 @MainActor
 final class FileSlide {
@@ -479,7 +479,7 @@ final class FileSlide {
     /// The motion from the pane's place now, its width toward the trailing side (the left, right
     /// to left), under a mask held where the pane stands.
     func start(rightToLeft: Bool) {
-        guard let pane, let layer = pane.layer, let header = pane.header.layer else { return finish() }
+        guard let pane, let layer = pane.layer else { return finish() }
         let distance = Double(pane.bounds.width) * (rightToLeft ? -1 : 1), mask = CAShapeLayer()
         mask.frame = layer.bounds
         mask.path = CGPath(rect: layer.bounds, transform: nil)
@@ -488,7 +488,6 @@ final class FileSlide {
         CATransaction.setCompletionBlock { [weak self] in MainActor.assumeIsolated { self?.finish() } }
         layer.add(motion("transform.translation.x", shown: 0, hidden: distance), forKey: Self.key)
         mask.add(motion("transform.translation.x", shown: 0, hidden: -distance), forKey: Self.key)
-        header.add(motion("opacity", shown: 1, hidden: 0), forKey: Self.key)
         CATransaction.commit()
     }
 
@@ -498,7 +497,6 @@ final class FileSlide {
         self.ending = nil
         pane?.layer?.mask = nil
         pane?.layer?.removeAnimation(forKey: Self.key)
-        pane?.header.layer?.removeAnimation(forKey: Self.key)
         ending()
     }
 
@@ -517,9 +515,10 @@ final class FileSlide {
 /// What a toast says of a drop or a download (``Drops``), and what its action does: a thread's Files' toasts say them so.
 @MainActor
 enum DropToast {
-    static func says(_ said: DropSaid) -> Toast.Says {
+    /// `waiting`, when given, says why a drop under way has not begun: in place of how far it is.
+    static func says(_ said: DropSaid, waiting: String? = nil) -> Toast.Says {
         switch said.kind {
-        case let .copying(fraction): Toast.Says(.working(fraction), words: said.words, detail: said.detail, action: "Stop")
+        case let .copying(fraction): Toast.Says(.working(fraction), words: said.words, detail: waiting ?? said.detail, action: "Stop")
         case .copied: Toast.Says(.done, words: said.words, detail: said.detail)
         case .downloaded: Toast.Says(.done, words: said.words, detail: said.detail, action: FilesPanel.showInFinder)
         case let .failed(again): Toast.Says(.failed, words: said.words, detail: said.detail, action: again ? Said.tryAgain : nil)

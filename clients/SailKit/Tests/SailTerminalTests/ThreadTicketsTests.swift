@@ -94,6 +94,19 @@ import Testing
         #expect(try await asking.value.ticket == "read" && Self.requests(desk) == [Self.computer, Self.files])
     }
 
+    /// Told nothing of the computer (a thread the store does not hold, as Terminals shows a Cloud session's), an ask reads the
+    /// computer itself before any wait, never waiting in silence for a word that may not come, and asks its ticket once it reads
+    /// running: two requests.
+    @Test func toldNothingTheComputerIsReadBeforeAnyWait() async throws {
+        let desk = StreamDesk(), watch = ComputerWatch(current: { true }), client = SailClient(transport: desk, token: "tok")
+        let tickets = ThreadTickets(thread: Self.thread, handle: "ada", first: Self.first, files: true, watch: watch, current: { ("ada", client) })
+        _ = try await tickets.ticket(for: .files(project: "acme", workspace: "try"))
+        let asking = Task { try await tickets.ticket(for: .files(project: "acme", workspace: "try")) }
+        try #require(await desk.asked.next()).answer(try Wire.answer("thread-computer", seq: 9))
+        try Self.answer(try #require(await desk.asked.next()), ticket: "read")
+        #expect(try await asking.value.ticket == "read" && Self.requests(desk) == [Self.computer, Self.files])
+    }
+
     /// Signed out, or as another person, nothing is asked: the ask is refused for a sign-in.
     @Test func noOneElseAsks() async throws {
         let desk = StreamDesk(), signed = Signed(), (tickets, _) = Self.tickets(desk, signed: signed)

@@ -9,6 +9,8 @@ import SailTerminalWire
 package struct FilesShown {
     package let list: SailList
     package let scroll: NSScrollView
+    /// Its head: the folder it shows and Up One Level.
+    package let head: FilesHead
     package let button: NSButton
     package let words: String?
     package let rows: [FileTree.Row]
@@ -68,6 +70,17 @@ package struct FilePaneShown {
     }
 }
 
+/// How the file open stands in its Files, as the drive reads it: its pane, its title's Close and Show Files (shown only while it
+/// covers the tree), whether it stands beside the tree (both shown, side by side, the file at the tree's leading side), and the
+/// divider at its leading edge while it does.
+package struct FileStanding {
+    package let pane: NSView
+    package let close: NSButton
+    package let showBehind: NSButton
+    package let beside: Bool
+    package let divider: NSView?
+}
+
 /// What the drive reads and does of the files a section shows, as a person would: the open thread's (``ThreadPane``), so one step of the drive's acts on either.
 @MainActor
 package protocol FilesShowing: AnyObject {
@@ -83,6 +96,8 @@ package protocol FilesShowing: AnyObject {
     func saveFile() -> Bool
     /// The file pane's ×, as pressed: an unsaved pane asks first.
     func closeFile() -> Bool
+    /// How the file open stands; nil with none open and shown.
+    var fileStanding: FileStanding? { get }
     /// The tree's list and row `name`'s id in it, for a step that clicks the row as a person does.
     func filesRow(named name: String) -> (list: SailList, id: String)?
     /// Files of this Mac at `paths` dropped on row `name` ("" past the rows), as a drag from Finder drops them.
@@ -109,7 +124,7 @@ extension FilesPanel {
     var shown: FilesShown? {
         guard !isHidden else { return nil }
         return FilesShown(
-            list: list, scroll: scroll, button: line.button, words: shownLine?.words, rows: tree.rows, root: tree.root.shown, new: Set(shownNew.map(\.key)),
+            list: list, scroll: scroll, head: head, button: line.button, words: shownLine?.words, rows: tree.rows, root: tree.root.shown, new: Set(shownNew.map(\.key)),
             listingHeard: listingHeard, changeHeard: changeHeard, openedAt: openedAt, admittedAt: admittedAt, lastDrawn: TreeRowCell.lastDrawn, newDrawn: TreeRowCell.newDrawn,
             draws: TreeRowCell.draws, namesBuilt: TreeRowCell.namesBuilt, drawCPU: TreeRowCell.drawCPU
         )

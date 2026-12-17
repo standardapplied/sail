@@ -73,7 +73,12 @@ extension TicketRequest {
 @MainActor
 public final class ComputerWatch {
     private var held: ChannelThread.Computer?
-    private var waiting: [Int: (after: Date?, resume: CheckedContinuation<Void, Never>)] = [:]
+    private var waiting: [Int: (after: Date?, resume: CheckedContinuation<Void, Never>)] = [:] {
+        didSet { if waiting.isEmpty != oldValue.isEmpty { onWaits() } }
+    }
+
+    /// An ask began waiting for the computer to run, or none waits any more (``waits``): what asked can say why it waits.
+    public var onWaits: @MainActor () -> Void = {}
     private var made = 0
     /// Whether the store's stream is live now with no gap, and holds the thread at a cursor.
     private let current: @MainActor () -> Bool
@@ -122,15 +127,18 @@ public final class ComputerWatch {
     }
 
     /// Returns once thread `id`'s computer runs, as the store's live word, `client`'s read or the store's telling says; thrown, the
-    /// read's failure (the asker tries again as its waits say) or that the wait was let go.
+    /// read's failure (the asker tries again as its waits say) or that the wait was let go. Where the store has told it nothing of
+    /// the computer (a thread it does not hold), the computer is read once before any wait, so an ask never waits in silence on a
+    /// word that may never come.
     public func runs(_ id: String, client: SailClient) async throws(SailError) {
         var told = false
         while true {
             guard !Task.isCancelled else { throw .unsendable("The thread let go of its computer.") }
             let known = held
             var after = known?.since
-            if known?.state == .known(.running) {
-                if told || wakes == readThrough && current() { return }
+            let unknown = known == nil && !told
+            if known?.state == .known(.running) || unknown {
+                if !unknown, told || wakes == readThrough && current() { return }
                 let seen = wakes
                 let read: ThreadComputer?
                 do throws(SailError) {
