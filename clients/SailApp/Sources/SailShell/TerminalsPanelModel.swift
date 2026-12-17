@@ -17,7 +17,8 @@ import SailSession
 @MainActor
 package final class TerminalsPanelModel {
     /// A Cloud session's row: its thread and channel, its session, the title its owner gave it (nil for none), the words it is said
-    /// by (its title, else what it runs) and whether another client holds it.
+    /// by (its title, else what it runs), whether another client holds it, and the mark of what it was launched as (its harness's,
+    /// a launch fact: what runs in it now is not reported for a Cloud session, BACKEND-GAPS I28).
     package struct CloudRow: Equatable, Identifiable, Sendable {
         package let thread: String
         package let channel: String
@@ -25,6 +26,7 @@ package final class TerminalsPanelModel {
         package let given: String?
         package let title: String
         package let elsewhere: Bool
+        package var program = ProgramMark.shell
 
         package var id: String {
             "\(thread)/\(session)"
@@ -40,6 +42,15 @@ package final class TerminalsPanelModel {
         package var place: CloudSession {
             CloudSession(thread: thread, channel: channel, session: session)
         }
+    }
+
+    /// What the main surface's header says of a Cloud session: its channel (`# app`, where known), its thread, its title and the
+    /// mark of what it was launched as.
+    package struct CloudWords: Equatable, Sendable {
+        package let channel: String?
+        package let thread: String
+        package let session: String
+        package let program: ProgramMark
     }
 
     /// What a row's ⋯ menu offers: Rename, and for one of this Mac's, Close.
@@ -261,7 +272,8 @@ package final class TerminalsPanelModel {
                 let given = sent.keys.contains(id) ? sent[id] ?? nil : answered[id].map(\.title) ?? session.title
                 return CloudRow(
                     thread: computer.threadID, channel: computer.channelID, session: session.name, given: given,
-                    title: given ?? ThreadWords.runs(session), elsewhere: session.attached - (heldHere(computer.threadID, session.name) ? 1 : 0) > 0
+                    title: given ?? ThreadWords.runs(session), elsewhere: session.attached - (heldHere(computer.threadID, session.name) ? 1 : 0) > 0,
+                    program: ProgramMark.of(harness: session.agent?.harness)
                 )
             }, status: Self.status(computer.threadState))
         })
@@ -295,12 +307,12 @@ package final class TerminalsPanelModel {
         }
     }
 
-    /// What the main surface's header says of Cloud row `id`: its channel (`# app`, where known), its thread and its title; nil while
-    /// it is not listed.
-    package func words(of id: String) -> (channel: String?, thread: String, session: String)? {
+    /// What the main surface's header says of Cloud row `id`: its channel (`# app`, where known), its thread, its title and its
+    /// program's mark; nil while it is not listed.
+    package func words(of id: String) -> CloudWords? {
         guard case let .listed(groups) = cloud else { return nil }
         for group in groups {
-            if let row = group.rows.first(where: { $0.id == id }) { return (group.channelSaid, group.title, row.title) }
+            if let row = group.rows.first(where: { $0.id == id }) { return CloudWords(channel: group.channelSaid, thread: group.title, session: row.title, program: row.program) }
         }
         return nil
     }

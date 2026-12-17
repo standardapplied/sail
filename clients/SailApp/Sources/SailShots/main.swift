@@ -61,7 +61,16 @@ enum Shots {
                 ],
                 [
                     "thread_id": "th2", "channel_id": "c2", "title": "ZFS pool", "computer": ["state": "running"],
-                    "sessions": [["name": "app-zfs", "opener": "uday", "attached": 0, "created_at": "2026-12-15T07:00:00.000Z", "command": ["bash", "-l"]]],
+                    "sessions": [
+                        [
+                            "name": "app-zfs", "opener": "uday", "attached": 0, "created_at": "2026-12-15T07:00:00.000Z", "command": ["codex"],
+                            "agent": ["harness": "codex", "display": "Codex", "mode": "default", "login": "inside", "sign_in": false],
+                        ],
+                        [
+                            "name": "app-agy", "opener": "uday", "attached": 0, "created_at": "2026-12-15T06:00:00.000Z", "command": ["agy"],
+                            "agent": ["harness": "antigravity", "display": "Antigravity", "mode": "default", "login": "inside", "sign_in": false],
+                        ],
+                    ],
                 ],
             ],
             ]
@@ -246,8 +255,13 @@ enum Shots {
         channels.offer(newThreadOff: nil, createsChannels: true)
         let terminals = TerminalsPanelModel(defaults: defaults)
         terminals.show(mac: "Uday's MacBook Pro", [
-            LocalTerminals.Row(session: "t1", title: "zsh", detail: "~/Projects/sail", mark: "~/sail"),
-            LocalTerminals.Row(session: "t2", title: "ci/check quick", detail: "Ended 2 minutes ago", ended: true, mark: TerminalsWords.ended),
+            LocalTerminals.Row(session: "t1", title: "Home", detail: ""),
+            LocalTerminals.Row(session: "t2", title: "sail", detail: "~/Projects/sail", mark: "~/Projects/sail", program: ProgramMark.of(arguments: ["claude"]) ?? .shell),
+            LocalTerminals.Row(session: "t3", title: "sail-website", detail: "~/Projects/sail-website", mark: "~/Projects/sail-website", program: ProgramMark.of(arguments: ["codex"]) ?? .shell),
+            LocalTerminals.Row(session: "t4", title: "deep", detail: "/private/tmp/sail-split/deep", mark: "/private/tmp/sail-split/deep", program: ProgramMark.of(arguments: ["nvim"]) ?? .shell),
+            LocalTerminals.Row(session: "t5", title: "build box", detail: "", program: ProgramMark.of(arguments: ["ssh", "box"]) ?? .shell),
+            LocalTerminals.Row(session: "t6", title: "work", detail: "~/work", mark: "~/work", program: ProgramMark.of(arguments: ["tmux"]) ?? .shell),
+            LocalTerminals.Row(session: "t7", title: "ci/check quick", detail: "Ended 2 minutes ago", ended: true, mark: TerminalsWords.ended),
         ], chosen: "t1")
         if scene.signedIn {
             terminals.reach = { SailClient(transport: CloudDesk(), token: "shots") }

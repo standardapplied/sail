@@ -88,3 +88,16 @@ public enum SectionMeasure {
     public static let subHeadAbove = Look.Space.xs
     public static let titleRow = Look.Size.bar, titleAction = 6.0
 }
+
+/// A row's folder at its end, as it gives way to the row's title (DESIGN-SYSTEM.md section 6, ListRow): whole, else cut from its
+/// head a part at a time (`…/sail-split/deep`, then `…/deep`), the first of these that fits shown; where even its last part does
+/// not fit, it is dropped whole, never cut to an ellipsis. Words with no `/` in them are only themselves.
+public enum PathCut {
+    public static let ellipsis = "…"
+
+    public static func ways(_ path: String) -> [String] {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true)
+        guard parts.count > 1 else { return [path] }
+        return [path] + (1 ..< parts.count).map { ellipsis + "/" + parts[$0...].joined(separator: "/") }
+    }
+}

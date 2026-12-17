@@ -503,6 +503,11 @@ struct Step: Decodable {
     var terminalRows: [String]?
     /// Terminals' side panel lists Cloud sessions of these titles, in order across their computers, within `seconds` (10 by default).
     var cloudRows: [String]?
+    /// The glyphs of the Terminals place's rows of this Mac's terminals, in order, within `seconds` (10 by default): each the family of
+    /// what runs in it (`ProgramMark.Family`, "shell", "claudeCode", …), "ended" for one that ended.
+    var terminalMarks: [String]?
+    /// The glyphs of Terminals' side panel's Cloud rows, in order across their computers, as ``terminalMarks``.
+    var cloudMarks: [String]?
     /// The Terminals place says this title in a terminal's place (none open, or the host out of reach), "" for nothing, within
     /// `seconds` (10 by default).
     var terminalsSaying: String?

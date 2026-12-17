@@ -1,4 +1,5 @@
 import Foundation
+import SailDesign
 @testable import SailShell
 import SailTerminal
 import Testing
@@ -46,6 +47,28 @@ import Testing
         let data = try JSONEncoder().encode(terminals.kept)
         let read = try JSONDecoder().decode(LocalTerminals.Kept.self, from: data)
         #expect(read == LocalTerminals.Kept(terminals: [LocalTerminals.Terminal(session: "mac-a", folder: "/tmp", title: "vim", reported: "file:///opt")], chosen: "mac-a"))
+    }
+
+    /// A row shows what runs in its terminal: the shell until the system reads a program in front, a program's own name over
+    /// that, the shell again once it is back in front; live, never kept between launches.
+    @Test func aRowShowsWhatRunsInItsTerminal() throws {
+        var terminals = LocalTerminals()
+        terminals.open("mac-a", in: Self.home)
+        terminals.open("mac-b", in: Self.home)
+        #expect(Self.rows(terminals).map(\.program) == [.shell, .shell])
+        terminals.read(["node", "/opt/app/server.js"], of: "mac-a")
+        terminals.read(["nvim"], of: "mac-b")
+        #expect(Self.rows(terminals).map(\.program) == [ProgramMark(.runtime, said: "node"), ProgramMark(.editor, said: "nvim")])
+        terminals.announce("claude-code", of: "mac-a")
+        #expect(Self.rows(terminals).first?.program == ProgramMark(.claudeCode, said: "Claude Code"), "the program's own name did not win")
+        let data = try JSONEncoder().encode(terminals.kept)
+        let read = try JSONDecoder().decode(LocalTerminals.Kept.self, from: data)
+        #expect(read.terminals.map(\.running) == [RunningProgram(), RunningProgram()], "what runs was kept")
+        terminals.read(nil, of: "mac-a")
+        terminals.announce(nil, of: "mac-b")
+        #expect(Self.rows(terminals).map(\.program) == [.shell, ProgramMark(.editor, said: "nvim")])
+        terminals.read(["claude"], of: "mac-gone")
+        #expect(Self.rows(terminals).count == 2)
     }
 
     /// A name the person gives stands over the program's title and the folder's name, as typed less the spaces round it, and is

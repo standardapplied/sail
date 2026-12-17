@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailDesign
 import SailTerminal
 
 /// This Mac's terminals as the Terminals place lists them: each a session of this Mac's terminal host the app opened (a `mac-`
@@ -10,8 +11,8 @@ import SailTerminal
 /// split's focused one, so the list's choice, the header, ⌘1 to ⌘9 and the Files beside it keep one meaning.
 package struct LocalTerminals: Equatable, Sendable {
     /// One terminal: its session, the folder it opened in, what its program last called it (OSC 0 or 2, "" for nothing), the name
-    /// the person gave it (nil for none), the folder its shell last reported (OSC 7, as sent, "" for none), and how its session ended
-    /// where it did.
+    /// the person gave it (nil for none), the folder its shell last reported (OSC 7, as sent, "" for none), how its session ended
+    /// where it did, and what runs in it, which is live and never kept.
     package struct Terminal: Equatable, Codable, Sendable {
         package let session: String
         package let folder: String
@@ -19,6 +20,7 @@ package struct LocalTerminals: Equatable, Sendable {
         package var name: String?
         package var reported = ""
         package var ended: String?
+        package var running = RunningProgram()
 
         package init(session: String, folder: String, title: String = "", name: String? = nil, reported: String = "", ended: String? = nil) {
             self.session = session
@@ -48,24 +50,27 @@ package struct LocalTerminals: Equatable, Sendable {
         }
     }
 
-    /// A row of the side panel's list: its session, its title (numbered where another row has the same), and under it where it
-    /// is and, once its session ended, how.
+    /// A row of the side panel's list: its session, its title (numbered where another row has the same), under it where it is
+    /// and, once its session ended, how; and what runs in it.
     package struct Row: Equatable, Sendable {
         package let session: String
         package let title: String
         package let detail: String
         /// Its program ended, and the row stays saying how.
         package let ended: Bool
-        /// What its one line says at its end (DESIGN-SYSTEM.md section 6, Terminals): Ended, else its folder's last part as `~/name`,
-        /// nothing for the home.
+        /// What its one line says at its end (DESIGN-SYSTEM.md section 6, Terminals): Ended, else its folder as `~/a/b`, nothing for
+        /// the home.
         package let mark: String
+        /// The program its glyph shows (``RunningProgram/mark``).
+        package let program: ProgramMark
 
-        package init(session: String, title: String, detail: String, ended: Bool = false, mark: String = "") {
+        package init(session: String, title: String, detail: String, ended: Bool = false, mark: String = "", program: ProgramMark = .shell) {
             self.session = session
             self.title = title
             self.detail = detail
             self.ended = ended
             self.mark = mark
+            self.program = program
         }
     }
 
@@ -90,9 +95,11 @@ package struct LocalTerminals: Equatable, Sendable {
         return made
     }
 
-    /// What is kept of it between launches.
+    /// What is kept of it between launches: each terminal less what is live (how it ended, what runs in it), so a change of those
+    /// alone writes nothing.
     package var kept: Kept {
-        Kept(terminals: terminals, chosen: chosen, splits: splits.isEmpty ? nil : splits.kept)
+        let kept = terminals.map { Terminal(session: $0.session, folder: $0.folder, title: $0.title, name: $0.name, reported: $0.reported) }
+        return Kept(terminals: kept, chosen: chosen, splits: splits.isEmpty ? nil : splits.kept)
     }
 
     /// The split the chosen terminal is in, nil where it shows alone.
@@ -192,6 +199,16 @@ package struct LocalTerminals: Equatable, Sendable {
         change(session) { $0.reported = reported }
     }
 
+    /// The system read what runs in front of terminal `session`: its arguments, nil while its shell is.
+    package mutating func read(_ arguments: [String]?, of session: String) {
+        change(session) { $0.running.read(arguments) }
+    }
+
+    /// A program running in terminal `session` named itself `app`, or is done with its name (nil).
+    package mutating func announce(_ app: String?, of session: String) {
+        change(session) { $0.running.announce(app) }
+    }
+
     /// Its session ended, said so ("Ended 11:02 · exit 3"); nil, it runs again (a host of another version made to serve, and the
     /// session opened again).
     package mutating func ended(_ said: String?, of session: String) {
@@ -224,11 +241,12 @@ package struct LocalTerminals: Equatable, Sendable {
             let detail = [Self.said(folder, home: home), terminal.ended].compactMap(\.self).joined(separator: " · ")
             let ended = terminal.ended != nil
             let mark = ended ? TerminalsWords.ended : Self.said(folder, home: home) ?? ""
-            if let name = terminal.name { return Row(session: terminal.session, title: name, detail: detail, ended: ended, mark: mark) }
+            let program = terminal.running.mark
+            if let name = terminal.name { return Row(session: terminal.session, title: name, detail: detail, ended: ended, mark: mark, program: program) }
             let named = terminal.title.isEmpty ? Self.name(of: folder, home: home) : terminal.title
             let count = (seen[named] ?? 0) + 1
             seen[named] = count
-            return Row(session: terminal.session, title: count > 1 ? "\(named) \(count)" : named, detail: detail, ended: ended, mark: mark)
+            return Row(session: terminal.session, title: count > 1 ? "\(named) \(count)" : named, detail: detail, ended: ended, mark: mark, program: program)
         }
     }
 

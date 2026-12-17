@@ -60,6 +60,12 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case home
     /// The side panel's New Thread: a sheet and the pen writing on it.
     case compose
+    /// What runs in a terminal, its row's glyph (``ProgramMark``): the terminal's own frame holding the program's sign, so every
+    /// mark weighs as the terminal does. Neutral signs in the one ink, never a vendor's logo: the coding agents by two letters of
+    /// their names, as the periodic table names an element (Claude Code `Cl`, Codex `Cx`, Antigravity `Ag`); an editor by lines
+    /// of text; a multiplexer (tmux) by its panes; a remote shell (ssh) by the arrow out of the box; a language's
+    /// runtime by braces; git by a commit on its line.
+    case claudeCode, codex, antigravity, editor, multiplexer, remote, runtime, commit
 
     public static let side = 24.0, width = 1.75
 
@@ -135,7 +141,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .down: return [line((6, 9), (12, 15), (18, 9))]
         case .back: return [line((15, 6), (9, 12), (15, 18))]
         case .more: return [.dot(Point(5.5, 12), radius: 1.2), .dot(Point(12, 12), radius: 1.2), .dot(Point(18.5, 12), radius: 1.2)]
-        case .terminal: return Self.box(3, 4.5, 18, 15, corner: 2.5) + [line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), line((12.5, 15), (16.5, 15))]
+        case .terminal: return Self.framed([line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), line((12.5, 15), (16.5, 15))])
         case .panel: return Self.box(3.5, 4.5, 17, 15, corner: 2.5) + [line((14.5, 4.5), (14.5, 19.5)), line((16.6, 8), (18.2, 8)), line((16.6, 10.6), (18.2, 10.6)), line((16.6, 13.2), (18.2, 13.2))]
         case .stop: return [.block(Point(7, 7), side: 10, corner: 1.5)]
         case .copy:
@@ -183,6 +189,23 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .compose:
             return Self.box(4, 6, 13, 14, corner: 2.5).filter { $0 != .lines([Point(6.5, 6), Point(14.5, 6)], closed: false) }
                 + [line((6.5, 6), (10, 6)), line((19, 4.5), (11.5, 12), (10.5, 14.5), (13, 13.5), (20.5, 6), closed: true)]
+        case .claudeCode:
+            return Self.framed([.arc(Point(10.75, 12), radius: 3.5, from: 50, to: 310), line((15.25, 7.5), (15.25, 14)), .arc(Point(16.75, 14), radius: 1.5, from: 90, to: 180)])
+        case .codex: return Self.framed([.arc(Point(9.75, 12), radius: 3.5, from: 50, to: 310), line((14, 10.5), (17.5, 15.5)), line((17.5, 10.5), (14, 15.5))])
+        case .antigravity:
+            return Self.framed([
+                line((6.5, 15), (9, 8), (11.5, 15)), line((7.4, 12.5), (10.6, 12.5)), .circle(Point(15.5, 12.25), radius: 2.25), line((17.75, 10), (17.75, 14.5)),
+                .arc(Point(15.5, 14.5), radius: 2.25, from: 0, to: 135),
+            ])
+        case .editor: return Self.framed([line((7, 9), (15, 9)), line((7, 12), (17, 12)), line((7, 15), (12.5, 15))])
+        case .multiplexer: return Self.framed([line((12, 4.5), (12, 19.5)), line((12, 12), (21, 12))])
+        case .remote: return Self.framed([line((8.5, 15.5), (15.5, 8.5)), line((10.5, 8.5), (15.5, 8.5), (15.5, 13.5))])
+        case .runtime:
+            return Self.framed([
+                line((10, 7.75), (9.25, 7.75), (8.5, 8.5), (8.5, 11), (7.25, 12), (8.5, 13), (8.5, 15.5), (9.25, 16.25), (10, 16.25)),
+                line((14, 7.75), (14.75, 7.75), (15.5, 8.5), (15.5, 11), (16.75, 12), (15.5, 13), (15.5, 15.5), (14.75, 16.25), (14, 16.25)),
+            ])
+        case .commit: return Self.framed([line((6.5, 12), (9.5, 12)), .circle(Point(12, 12), radius: 2.5), line((14.5, 12), (17.5, 12))])
         case .people:
             return [
                 .circle(Point(7.75, 10), radius: 3), .circle(Point(17.25, 8), radius: 3),
@@ -191,6 +214,11 @@ public enum LineIcon: String, CaseIterable, Sendable {
                 line((14.5, 14.5), (18, 14.5)), .arc(Point(18, 18), radius: 3.5, from: -90, to: 0), line((21.5, 18), (21.5, 20.5)),
             ]
         }
+    }
+
+    /// The terminal's frame, `sign` inside it.
+    private static func framed(_ sign: [Stroke]) -> [Stroke] {
+        box(3, 4.5, 18, 15, corner: 2.5) + sign
     }
 
     /// A rectangle with round corners, as the design's SVG `rect` with `rx` draws it: its sides and

@@ -61,12 +61,12 @@ package final class TerminalsView: NSView {
     }
     /// Makes a terminal's pane in place of ``TerminalPane``'s own: a test's, to refuse one.
     var makePane: (@MainActor (Pane, TerminalPane.Start, Double) throws(ShellError) -> TerminalPane)?
-    /// Where a terminal's shell is, read from the system where it reports nothing itself, and how that read waits for output to
-    /// go quiet: a test's own.
-    var shellFolders: any ShellFolderReading = SystemShellFolders()
-    var folderWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-    /// Each terminal's watch of its shell's folder (``ShellFolderWatch``), by its session.
-    private var folderWatches: [String: ShellFolderWatch] = [:]
+    /// Where a terminal's shell is and what runs in front of it, read from the system, and how that read waits for output to go
+    /// quiet: a test's own.
+    var shells: any ShellReading = SystemShells()
+    var shellWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// Each terminal's watch of its shell (``ShellWatch``), by its session.
+    private var shellWatches: [String: ShellWatch] = [:]
     /// How a told sentence waits out its ten seconds: a test's to hold.
     var toldWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
@@ -87,7 +87,7 @@ package final class TerminalsView: NSView {
     /// Whether the store holds thread `id` live with no gap, as a thread's Terminal asks of its computer.
     var current: @MainActor (String) -> Bool = { _ in false }
     /// What the header says of a Cloud session: where it is and its title; nil while its row is not listed.
-    var cloudWords: @MainActor (CloudSession) -> (channel: String?, thread: String, session: String)? = { _ in nil }
+    var cloudWords: @MainActor (CloudSession) -> TerminalsPanelModel.CloudWords? = { _ in nil }
     /// Open thread pressed on the Cloud session shown.
     var onOpenThread: @MainActor (CloudSession) -> Void = { _ in }
     /// The header's `# channel` pressed on the Cloud session shown: the channel's page.
@@ -660,7 +660,7 @@ package final class TerminalsView: NSView {
         pane.detach()
         pane.removeFromSuperview()
         panes[pane.name] = nil
-        folderWatches.removeValue(forKey: pane.name)?.end()
+        shellWatches.removeValue(forKey: pane.name)?.end()
         model.close(pane.name)
         changed()
         guard shown else { return }
@@ -1029,8 +1029,8 @@ package final class TerminalsView: NSView {
     func detachAll() {
         write()
         panes.values.forEach { $0.detach() }
-        folderWatches.values.forEach { $0.end() }
-        folderWatches = [:]
+        shellWatches.values.forEach { $0.end() }
+        shellWatches = [:]
         cloudTerminals.values.forEach { $0.end() }
         macFiles?.end()
     }
@@ -1060,19 +1060,19 @@ package final class TerminalsView: NSView {
     override package func viewDidUnhide() {
         super.viewDidUnhide()
         sayHeld()
-        watchFolders()
+        watchShells()
         showFiles()
         Task { @MainActor [weak self] in self?.cloudTerminal?.resume() }
     }
 
     override package func viewDidHide() {
         super.viewDidHide()
-        watchFolders()
+        watchShells()
     }
 
-    /// Each terminal's folder watch told whether it is in sight: only the one shown, while the place shows, reads.
-    private func watchFolders() {
-        for (session, watch) in folderWatches {
+    /// Each terminal's shell watch told whether it is in sight: the ones shown, while the place shows.
+    private func watchShells() {
+        for (session, watch) in shellWatches {
             watch.shows(panes[session].map { !$0.isHiddenOrHasHiddenAncestor } ?? false)
         }
     }
@@ -1118,13 +1118,14 @@ package final class TerminalsView: NSView {
             openPath: { [weak self] found, pane in self?.openHere(found, from: pane) }
         ))
         pane.terminal.whileHidden.wait = hiddenWait
-        let watch = ShellFolderWatch(session: terminal.session, reader: shellFolders)
-        watch.wait = folderWait
+        let watch = ShellWatch(session: terminal.session, reader: shells)
+        watch.wait = shellWait
         watch.onFolder = { [weak self, weak pane] folder in
             guard let self, let pane else { return }
             report(folder, of: pane)
         }
-        folderWatches[terminal.session] = watch
+        watch.onProgram = { [weak self, session = terminal.session] arguments in self?.change { $0.read(arguments, of: session) } }
+        shellWatches[terminal.session] = watch
         pane.terminal.onInput = { [weak watch] in watch?.typedIn() }
         pane.onOutput = { [weak watch] in watch?.output() }
         pane.terminal.onFocus = { [weak self, session = terminal.session] in
@@ -1143,13 +1144,17 @@ package final class TerminalsView: NSView {
     /// changes nothing (a program setting the same title again) draws nothing.
     private func handle(_ event: SessionEvent, from pane: TerminalPane) {
         if let folder = SessionFolder.told(by: event) {
-            if case .screen(.workingDirectory) = event { folderWatches[pane.name]?.reported() }
+            if case .screen(.workingDirectory) = event { shellWatches[pane.name]?.reported() }
             return report(folder, of: pane)
         }
         let before = model
         switch event {
         case let .screen(.title(title)):
             model.title(title, of: pane.name)
+        case let .screen(.program(app)):
+            model.announce(app, of: pane.name)
+        case .screen(.shellMarked):
+            shellWatches[pane.name]?.marked()
         case let .phase(.ended(end)) where Ending.closes(end, lived: ContinuousClock.now - pane.opened):
             return remove(pane)
         case let .phase(.ended(end)) where end != .closed:
@@ -1159,6 +1164,13 @@ package final class TerminalsView: NSView {
         default:
             break
         }
+        if model != before { changed() }
+    }
+
+    /// `body` done to the model, drawn again where it changed what is listed.
+    private func change(_ body: (inout LocalTerminals) -> Void) {
+        let before = model
+        body(&model)
         if model != before { changed() }
     }
 
@@ -1277,7 +1289,7 @@ package final class TerminalsView: NSView {
             pane.dimmed = !hides && shown.count > 1 && session != model.chosen
             if !hides { pane.isHidden = false }
         }
-        watchFolders()
+        watchShells()
         let cloudShown = cloudTerminal.map { !$0.isHidden } ?? false
         for (thread, terminal) in cloudTerminals {
             terminal.isHidden = cloud?.thread != thread
@@ -1291,12 +1303,13 @@ package final class TerminalsView: NSView {
             Motion.show(cloudFiles, cloudFilesShow, leaving: filesLeaving)
         }
         if let cloud {
-            let words = cloudWords(cloud) ?? opening.map { ($0.channel, $0.thread, "") }
-            header.words = TerminalsHeader.Words(glyph: .icon(.symbol(.terminals)), channel: words?.channel, title: words?.thread ?? TerminalsWords.cloud, detail: words?.session ?? "")
+            let words = cloudWords(cloud) ?? opening.map { TerminalsPanelModel.CloudWords(channel: $0.channel, thread: $0.thread, session: "", program: .shell) }
+            let program = words?.program ?? .shell
+            header.words = TerminalsHeader.Words(
+                glyph: .mark(.line(program.icon), said: program.said), channel: words?.channel, title: words?.thread ?? TerminalsWords.cloud, detail: words?.session ?? ""
+            )
         } else {
-            header.words = rows.first { $0.session == model.chosen }.map { row in
-                TerminalsHeader.Words(glyph: .status(row.ended ? .stopped : .running, said: row.ended ? TerminalsWords.ended : TerminalsWords.running), title: row.title, detail: row.detail)
-            }
+            header.words = rows.first { $0.session == model.chosen }.map { row in TerminalsHeader.Words(glyph: row.glyph, title: row.title, detail: row.detail) }
         }
         header.files = cloud == nil && chosen == nil ? nil : filesBeside
         header.opensThread = cloud != nil

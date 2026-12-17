@@ -153,6 +153,7 @@
   {"name": "l-cloud-replaces-it", "loaderIs": ["panel.cloud.note", "gone"]},
   {"name": "l-cloud-shown-once", "loaderShown": ["panel.cloud.note", "1"]},
   {"name": "s-the-cloud-rows", "cloudRows": ["API server", "Shell", "Shell"]},
+  {"name": "s-the-cloud-rows-marks", "cloudMarks": ["claudeCode", "shell", "shell"]},
   {"name": "s-the-title-answered", "wireAnswers": {"route": "PATCH /v1/threads/00000000-0000-7000-8000-000000000002/terminal/sessions/app-claude", "name": "thread-terminal-session-renamed", "texts": {"title": "Build"}}},
   {"name": "s-a-cloud-rows-menu", "axAction": ["panel.cloud.00000000-0000-7000-8000-000000000002/app-claude", "More"]},
   {"name": "s-its-menu-offers", "menuOffers": ["Rename"]},

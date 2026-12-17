@@ -1,5 +1,5 @@
 import Foundation
-import SailVT
+@testable import SailVT
 import Testing
 
 @Suite struct ScreenTests {
@@ -173,6 +173,43 @@ import Testing
         let unmarked = try screen(columns: 20, rows: 3)
         _ = unmarked.feed(Array("$ ".utf8))
         #expect(!unmarked.cursorAtPrompt)
+    }
+
+    /// A program's own record in the program status protocol (OSC 7501) names it, said at each report; a report without a name,
+    /// its record cleared, a new prompt (once a name was given) and a full reset end it; another record's report is not taken. The protocol's query is answered once the callback is installed.
+    @Test func aProgramNamesItselfUntilItIsDone() throws {
+        let screen = try screen(columns: 20, rows: 3)
+        let status = { (body: String) in screen.feed(Array("\u{1b}]7501;\(body)\u{07}".utf8)).events }
+        #expect(status("state=working:app=claude-code") == [.program("claude-code")])
+        #expect(status("state=idle:app=claude-code") == [.program("claude-code")], "the same name again was not said")
+        #expect(status("id=build:state=working:app=cargo").isEmpty, "another record's name was taken")
+        #expect(status("state=clear:id=build").isEmpty)
+        #expect(status("state=idle") == [.program(nil)])
+        #expect(status("state=working:app=Codex") == [.program("codex")])
+        #expect(status("state=clear") == [.program(nil)])
+        #expect(status("state=working:app=codex") == [.program("codex")])
+        #expect(screen.feed(Array("\u{1b}]133;A\u{07}".utf8)).events == [.program(nil), .shellMarked])
+        #expect(screen.feed(Array("\u{1b}]133;A\u{07}".utf8)).events == [.shellMarked], "a prompt with no name given ended one")
+        _ = status("state=working:app=agy")
+        #expect(screen.feed(Array("\u{1b}c".utf8)).events == [.program(nil)])
+        let reply = String(decoding: screen.feed(Array("\u{1b}]7501;?\u{07}".utf8)).reply, as: UTF8.self)
+        #expect(reply.hasPrefix("\u{1b}]7501;?"), "\(reply.debugDescription)")
+    }
+
+    /// A shell's marks of a command's start and end and of a prompt (OSC 133 C, D, A) are told, its input's (B) not; history's
+    /// never.
+    @Test func theShellsMarksAreToldLiveOnly() throws {
+        let screen = try screen(columns: 20, rows: 3)
+        #expect(screen.feed(Array("\u{1b}]133;C\u{07}x\u{1b}]133;D;0\u{07}\u{1b}]133;A\u{07}$ \u{1b}]133;B\u{07}".utf8)).events == [.shellMarked, .shellMarked, .shellMarked])
+        screen.beginReplay(resumed: true)
+        #expect(screen.feed(Array("\u{1b}]133;C\u{07}\u{1b}]7501;state=working:app=codex\u{07}".utf8)).events.isEmpty)
+    }
+
+    /// Only a name is taken from a program: letters, digits, `.`, `_` and `-`, at most 64, in lower case.
+    @Test func aProgramsNameIsOnlyAName() {
+        #expect(ProgramStatus.app("Claude-Code") == "claude-code" && ProgramStatus.app("node_1.2") == "node_1.2")
+        #expect(ProgramStatus.app("") == nil && ProgramStatus.app("a b") == nil && ProgramStatus.app("\u{202e}x") == nil)
+        #expect(ProgramStatus.app(String(repeating: "a", count: 64)) != nil && ProgramStatus.app(String(repeating: "a", count: 65)) == nil)
     }
 
     @Test func aFocusReportGoesOnlyToAProgramThatAskedForThem() throws {

@@ -282,10 +282,11 @@ import Testing
         await panel.refresh()?.value
         let rows = ["app-claude", "app-shell", "app-held"].map { panel.cloudRow(Self.id($0)) }
         #expect(rows.map { $0?.title } == ["API server", "Shell", "Shell"] && rows.map { $0?.detail } == [nil, nil, ThreadWords.openElsewhere])
+        #expect(rows.map { $0?.program } == [ProgramMark(.claudeCode, said: "Claude Code"), .shell, .shell], "a row's mark is not what it was launched as")
         let held = TerminalsPanelModel.CloudRow(thread: "t", channel: "c", session: "s", given: "API server", title: "API server", elsewhere: true)
         #expect(held.detail == ThreadWords.openElsewhere, "a renamed row held elsewhere says other than Open elsewhere alone")
         let words = panel.words(of: Self.id("app-claude"))
-        #expect(words?.channel == "# app" && words?.thread == "Fix the flaky upload test" && words?.session == "API server")
+        #expect(words?.channel == "# app" && words?.thread == "Fix the flaky upload test" && words?.session == "API server" && words?.program.family == .claudeCode)
         #expect(panel.words(of: Self.id("gone")) == nil)
     }
 

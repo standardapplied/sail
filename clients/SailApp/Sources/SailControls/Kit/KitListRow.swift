@@ -2,20 +2,23 @@ import SailLook
 import SwiftUI
 
 extension Kit {
-    /// A row's glyph column, 16 pt: a state's glyph, an icon, or nothing, its column kept so titles align.
+    /// A row's glyph column, 16 pt: a state's glyph, an icon, a mark of what the row runs (a terminal's program, said after its
+    /// title, nil saying nothing), or nothing, its column kept so titles align.
     public enum RowGlyph: Equatable {
         case none
         case status(SailDesign.StatusGlyph, said: String)
         case icon(KitIcon)
+        case mark(KitIcon, said: String?)
     }
 
-    /// What a row says at its trailing end, never cut: a count, a state word, or the 6 pt dot (the accent for a folded channel that
-    /// holds a thread needing you).
+    /// What a row says at its trailing end: a count, a state word, or the 6 pt dot (the accent for a folded channel that holds a
+    /// thread needing you), never cut; or a folder, which gives way to the title, cut from its head (``PathCut``).
     public enum RowAccessory: Equatable {
         case none
         case count(Int)
         case word(String)
         case dot
+        case path(String)
     }
 
     /// A row's disclosure (a channel's, whose threads nest under it): whether what it holds shows, what VoiceOver calls opening and
@@ -157,7 +160,7 @@ extension Kit {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: ListRowMeasure.glyphGap) {
-                        titleView(paint)
+                        titleView(paint).layoutPriority(yields ? 1 : 0)
                         trailing(paint)
                     }
                     .frame(height: TextStyle.label.lineHeight)
@@ -182,7 +185,7 @@ extension Kit {
                 if let context { context.choose(id) } else { actions.last { $0.menu != nil }?.press(id) }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel([title, detail].compactMap(\.self).joined(separator: ", "))
+            .accessibilityLabel([title, glyphSaid, detail].compactMap(\.self).joined(separator: ", "))
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
             .accessibilityAction { if !off { press() } }
             .accessibilityActions {
@@ -192,6 +195,17 @@ extension Kit {
                     }
                 }
             }
+        }
+
+        /// Its accessory gives way to its title (a folder): the title takes its whole width first.
+        private var yields: Bool {
+            if case .path = accessory { true } else { false }
+        }
+
+        /// What its mark says after its title, unless the title says it already.
+        private var glyphSaid: String? {
+            guard case let .mark(_, said?) = glyph, said != title else { return nil }
+            return said
         }
 
         /// Its right-click menu: `context` where given (every one of its actions), else its ⋯'s.
@@ -210,7 +224,7 @@ extension Kit {
                 switch glyph {
                 case .none: Color.clear
                 case let .status(status, said): Kit.StatusGlyph(status, said: said)
-                case let .icon(icon): Kit.Icon(icon, side: ListRowMeasure.glyph, even: true).foregroundStyle(Color(paint.glyph))
+                case let .icon(icon), let .mark(icon, _): Kit.Icon(icon, side: ListRowMeasure.glyph, even: true).foregroundStyle(Color(paint.glyph))
                 }
             }
             .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)
@@ -226,10 +240,10 @@ extension Kit {
                         if let disclosure { chevron(disclosure, shown: state.hovered || !disclosure.open) }
                     }
                     if let mark { Kit.StatusGlyph(mark.glyph, said: mark.said, ink: paint.detail) }
-                    Spacer(minLength: 0)
+                    if !yields { Spacer(minLength: 0) }
                 }
             } else {
-                CutText(title, font: .interface(TextStyle.label.weighted(paint.weight)), ink: paint.title)
+                CutText(title, font: .interface(TextStyle.label.weighted(paint.weight)), ink: paint.title, fills: !yields)
             }
         }
 
@@ -252,18 +266,23 @@ extension Kit {
 
         @ViewBuilder private func trailing(_ paint: RowLook) -> some View {
             if rename == nil {
-                ZStack(alignment: .trailing) {
+                let held = ZStack(alignment: .trailing) {
                     accessoryView(paint).opacity(paint.actions && !actions.isEmpty ? 0 : 1)
                     if (paint.actions || menuOpen) && !actions.isEmpty {
                         HStack(spacing: ListRowMeasure.actionGap) {
                             ForEach(Array(actions.enumerated()), id: \.offset) { _, action in actionButton(action) }
                         }
+                        .fixedSize()
                         .environment(\.kitShows, KitShows())
                         .environment(\.kitInRow, true)
                         .transition(.opacity.animation(.linear(duration: Look.Timing.actionsOut)))
                     }
                 }
-                .fixedSize()
+                if yields {
+                    held.frame(maxWidth: .infinity, alignment: .trailing)
+                } else {
+                    held.fixedSize()
+                }
             }
         }
 
@@ -282,7 +301,34 @@ extension Kit {
             case let .count(count): Kit.Count(count, selected: selected)
             case let .word(word): Text(word).font(.interface(.small)).foregroundStyle(Color(paint.detail)).lineLimit(1)
             case .dot: Circle().fill(Color(look.accent)).frame(width: ListRowMeasure.dot, height: ListRowMeasure.dot)
+            case let .path(path): Kit.CutPath(path, ink: paint.detail)
             }
+        }
+    }
+
+    /// A folder at a row's end, giving way to what stands before it (``PathCut``): the first of its ways that fits, whole on its
+    /// tooltip while cut; where even its last part does not fit, nothing, never an ellipsis alone.
+    struct CutPath: View {
+        let path: String
+        let ink: Tint
+
+        init(_ path: String, ink: Tint) {
+            self.path = path
+            self.ink = ink
+        }
+
+        var body: some View {
+            let ways = PathCut.ways(path)
+            ViewThatFits(in: .horizontal) {
+                ForEach(Array(ways.enumerated()), id: \.offset) { index, way in
+                    words(way).fixedSize().tip(index == 0 ? nil : path)
+                }
+                Color.clear.frame(width: 0)
+            }
+        }
+
+        private func words(_ words: String) -> some View {
+            Text(words).font(.interface(.small)).foregroundStyle(Color(ink)).lineLimit(1)
         }
     }
 

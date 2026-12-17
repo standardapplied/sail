@@ -114,6 +114,9 @@ extension Kit {
                 case .none: Color.clear
                 case let .status(status, said): Kit.StatusGlyph(status, said: said)
                 case let .icon(icon): Kit.Icon(icon, side: ListRowMeasure.glyph).foregroundStyle(Color(look.textSecondary))
+                case let .mark(icon, said):
+                    Kit.Icon(icon, side: ListRowMeasure.glyph).foregroundStyle(Color(look.textSecondary))
+                        .accessibilityElement().accessibilityLabel(said ?? "").accessibilityHidden(said == nil).accessibilitySortPriority(-1)
                 }
             }
             .frame(width: ListRowMeasure.glyph, height: ListRowMeasure.glyph)

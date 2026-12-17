@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SailDesign
 import SailShell
 import SailTerminal
 import SailTerminalView
@@ -66,6 +67,20 @@ extension Driver {
             }
             let said = await waitUntil(step.seconds ?? 10) { listed() == titles }
             return (said, "the side panel lists Cloud sessions \(listed()) (\(panel.cloud)); \(titles) wanted")
+        }
+        if let wanted = step.terminalMarks {
+            let marks = { place.rows.map { $0.ended ? "ended" : $0.program.family.rawValue } }
+            let said = await waitUntil(step.seconds ?? 10) { marks() == wanted }
+            return (said, "the side panel's rows of this Mac show \(marks()) (\(place.rows.map(\.title))); \(wanted) wanted")
+        }
+        if let wanted = step.cloudMarks {
+            let panel = shell.channels.terminalsPanel
+            let marks = { () -> [String] in
+                guard case let .listed(groups) = panel.cloud else { return [] }
+                return groups.flatMap(\.rows).map(\.program.family.rawValue)
+            }
+            let said = await waitUntil(step.seconds ?? 10) { marks() == wanted }
+            return (said, "the side panel's Cloud rows show \(marks()); \(wanted) wanted")
         }
         if let title = step.terminalsSaying {
             let said = { place.saying?.title ?? "" }

@@ -8,6 +8,10 @@ struct RowPage: View {
     static let more = Kit.RowAction.more([]) { _ in }
     static let done = Kit.RowAction(.symbol(.check), tip: "Done", shortcut: "E") {}
     static let snooze = Kit.RowAction(.symbol(.clock), tip: "Snooze", shortcut: "H") {}
+    static let programs: [(String, ProgramMark.Family)] = [
+        ("Home", .shell), ("Claude Code", .claudeCode), ("Codex", .codex), ("Antigravity", .antigravity), ("nvim", .editor), ("tmux", .multiplexer),
+        ("ssh", .remote), ("python3", .runtime), ("lazygit", .git),
+    ]
 
     var body: some View {
         Stage {
@@ -16,10 +20,10 @@ struct RowPage: View {
                 line("Level 1 · child glyph under the parent title (+24)") { Kit.ListRow("V8c shell polish", glyph: .status(.working, said: "Working"), actions: [Self.more], level: 1) }
                 line("Unread or needs you (data) · 600 ink") { Kit.ListRow("Kit sheet in both looks", glyph: .status(.needsYou, said: "Needs you"), level: 1, emphasised: true) }
                 line("Hover · accessory replaced by two actions and ⋯", shows: KitShows(hovered: true)) {
-                    Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .word("~/sail-plan"), actions: [Self.close, Self.more])
+                    Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .path("~/sail-plan"), actions: [Self.close, Self.more])
                 }
-                line("Rest · accessory: folder in ink-3") { Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .word("~/sail-plan"), actions: [Self.close, Self.more]) }
-                line("Pressed", shows: KitShows(hovered: true, pressed: true)) { Kit.ListRow("website", glyph: .status(.working, said: "Working"), accessory: .word("~/sail-website")) }
+                line("Rest · accessory: folder in ink-3") { Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .path("~/sail-plan"), actions: [Self.close, Self.more]) }
+                line("Pressed", shows: KitShows(hovered: true, pressed: true)) { Kit.ListRow("website", glyph: .status(.working, said: "Working"), accessory: .path("~/sail-website")) }
                 line("Selected · ink-3 words step up to ink-2") { Kit.ListRow("claude · tab underline", glyph: .icon(.symbol(.terminals)), accessory: .word("4 tabs"), selected: true) }
                 line("Selected, window inactive · hover fill") {
                     Kit.ListRow("claude · tab underline", glyph: .icon(.symbol(.terminals)), accessory: .word("4 tabs"), selected: true).environment(\.controlActiveState, .inactive)
@@ -32,11 +36,25 @@ struct RowPage: View {
                 line("Two-line · unread · hover: Done and Snooze replace the time", shows: KitShows(hovered: true)) {
                     Kit.ListRow("Kit sheet in both looks", detail: "# sail · Choose the dark ground", glyph: .status(.needsYou, said: "Needs you"), accessory: .word("20m"), actions: [Self.done, Self.snooze], emphasised: true)
                 }
+                line("A folder gives way to the title · cut from its head a part at a time, then the title at its end") {
+                    VStack(spacing: 0) {
+                        Kit.ListRow("deep", glyph: .mark(.line(.terminal), said: nil), accessory: .path("/private/tmp/sail-split/deep"))
+                        Kit.ListRow("sail-website redesign", glyph: .mark(.line(.terminal), said: nil), accessory: .path("~/Projects/sail-website/pages/home"))
+                        Kit.ListRow("A title too long for its row even alone", glyph: .mark(.line(.terminal), said: nil), accessory: .path("~/Projects/sail"))
+                    }
+                }
+                line("Program marks · what runs in a terminal, the terminal's frame holding its sign · shell, Claude Code, Codex, Antigravity, editor, tmux, ssh, runtime, git") {
+                    VStack(spacing: 0) {
+                        ForEach(Self.programs, id: \.0) { title, family in
+                            Kit.ListRow(title, glyph: .mark(.line(family.icon), said: title), accessory: .path("~/sail"), selected: family == .claudeCode)
+                        }
+                    }
+                }
                 line("Chosen together · one block") {
                     VStack(spacing: 0) {
-                        Kit.ListRow("sail", glyph: .status(.working, said: "Working"), accessory: .word("~/sail"), selected: true, block: .first)
-                        Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .word("~/sail-plan"), selected: true, block: .middle)
-                        Kit.ListRow("website", glyph: .status(.working, said: "Working"), accessory: .word("~/sail-website"), selected: true, block: .last)
+                        Kit.ListRow("sail", glyph: .status(.working, said: "Working"), accessory: .path("~/sail"), selected: true, block: .first)
+                        Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .path("~/sail-plan"), selected: true, block: .middle)
+                        Kit.ListRow("website", glyph: .status(.working, said: "Working"), accessory: .path("~/sail-website"), selected: true, block: .last)
                     }
                 }
             }
@@ -75,15 +93,15 @@ struct HeadPage: View {
                 }
                 line("Sub-heads in a section · at the rows' edge, their rows one level in, 4 over each but the first") {
                     Kit.Section("This Mac", folded: .constant(false)) {
-                        Kit.ListRow("sail", glyph: .status(.running, said: "Running"), accessory: .word("~/sail"))
+                        Kit.ListRow("sail", glyph: .mark(.line(.codex), said: "Codex"), accessory: .path("~/sail"))
                     }
                     Kit.Section("Cloud", folded: .constant(false)) {
                         Kit.SubHead(lead: "# app", title: "Fix the flaky upload test", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
-                        Kit.ListRow("API server", glyph: .icon(.symbol(.terminals)), level: 1, selected: true)
-                        Kit.ListRow("Shell", glyph: .icon(.symbol(.terminals)), accessory: .word("Open elsewhere"), level: 1)
+                        Kit.ListRow("API server", glyph: .mark(.line(.claudeCode), said: "Claude Code"), level: 1, selected: true)
+                        Kit.ListRow("Shell", glyph: .mark(.line(.terminal), said: nil), accessory: .word("Open elsewhere"), level: 1)
                         Kit.SubHead(mark: (.needsYou, "Needs you"), lead: "# infra", title: "ZFS pool", action: Kit.RowAction(.symbol(.plus), tip: "New session") {})
                             .padding(.top, SectionMeasure.subHeadAbove)
-                        Kit.ListRow("Shell", glyph: .icon(.symbol(.terminals)), level: 1)
+                        Kit.ListRow("Shell", glyph: .mark(.line(.terminal), said: nil), level: 1)
                     }
                     .padding(.top, SectionMeasure.above)
                 }

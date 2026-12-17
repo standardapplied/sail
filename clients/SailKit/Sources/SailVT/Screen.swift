@@ -118,6 +118,7 @@ public final class Screen: Sendable {
             parts.core.sink.replaying = true
             guard !resumed else { return }
             parts.core.restart()
+            parts.core.sink.named = false
             _ = parts.core.drain()
         }
     }

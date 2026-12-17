@@ -106,10 +106,10 @@ import Testing
     /// A shell that says nothing of its folder is followed as the system says it, once output goes quiet after typing, rows and
     /// Files alike; once it says its folder itself (OSC 7), that wins.
     @Test func aShellThatSaysNothingIsFollowedAsTheSystemSays() async throws {
-        let disk = Scratch(), bench = try Bench(), clock = HeldClock(), reader = ShellFolderTests.Reader()
+        let disk = Scratch(), bench = try Bench(), clock = HeldClock(), reader = ShellWatchTests.Reader()
         let a = disk.folder("a"), b = disk.folder("b"), c = disk.folder("c")
-        bench.view.shellFolders = reader
-        bench.view.folderWait = { try await clock.sleep($0) }
+        bench.view.shells = reader
+        bench.view.shellWait = { try await clock.sleep($0) }
         reader.folder = a
         let session = try await TerminalsLifeTests.opened(1, in: bench)[0]
         let pane = try #require(bench.view.panes[session])
@@ -119,14 +119,18 @@ import Testing
         reader.folder = b
         pane.terminal.onInput()
         pane.terminal.onOutput()
-        _ = await clock.sleeps.next()
-        clock.advance(by: ShellFolderWatch.settle)
+        while await clock.sleeps.next() != ShellWatch.settle {}
+        clock.advance(by: ShellWatch.settle)
         #expect(await Support.until(10) { Self.root(bench.view) == b && bench.view.rows.first?.detail == b })
         Self.cd(pane, c)
         #expect(await Support.until(10) { Self.root(bench.view) == c })
         reader.folder = a
+        let asked = reader.asked
         pane.terminal.onInput()
         pane.terminal.onOutput()
-        #expect(clock.sleeping == 0 && Self.root(bench.view) == c, "the system was read after the shell said its folder")
+        while await clock.sleeps.next() != ShellWatch.settle {}
+        clock.advance(by: ShellWatch.settle)
+        #expect(await Support.until(10) { reader.asked > asked }, "what runs in front was not read")
+        #expect(Self.root(bench.view) == c && bench.view.rows.first?.detail == c, "the system's folder was taken after the shell said its own")
     }
 }

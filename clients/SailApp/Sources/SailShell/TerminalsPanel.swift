@@ -59,19 +59,28 @@ struct TerminalsPanel: View {
     }
 }
 
+extension LocalTerminals.Row {
+    /// What its glyph column shows (DESIGN-SYSTEM.md section 6, Terminals): ended, the stopped glyph; else the program running in
+    /// it, the shell's the terminal's.
+    var glyph: Kit.RowGlyph {
+        ended ? .status(.stopped, said: TerminalsWords.ended) : .mark(.line(program.icon), said: program.said)
+    }
+}
+
 /// F2, which renames the row chosen.
 private let renameKey = KeyEquivalent(Character(Keys.chord(.rename).key))
 
-/// One of this Mac's terminals (one line): its state's glyph, running or ended; its title; at its end its folder (`~/name`, none for
-/// the home) and how it ended; under the pointer Close and ⋯ (Rename, Close). Its title is a field while it is renamed.
+/// One of this Mac's terminals (one line): the program running in it (``ProgramMark``), or, ended, the stopped glyph; its title; at
+/// its end its folder (`~/a/b`, none for the home), giving way to the title from its head, or Ended; under the pointer Close and
+/// ⋯ (Rename, Close). Its title is a field while it is renamed.
 private struct LocalRowView: View {
     let row: LocalTerminals.Row
     let panel: TerminalsPanelModel
 
     var body: some View {
         Kit.ListRow(
-            row.title, glyph: .status(row.ended ? .stopped : .running, said: row.ended ? TerminalsWords.ended : TerminalsWords.running),
-            accessory: row.mark.isEmpty ? .none : .word(row.mark),
+            row.title, glyph: row.glyph,
+            accessory: row.mark.isEmpty ? .none : row.ended ? .word(row.mark) : .path(row.mark),
             actions: panel.renaming == row.session ? [] : [
                 Kit.RowAction(.symbol(.close), tip: TerminalsWords.close) { panel.onClose(row.session) },
                 .more(panel.menu(row.session)) { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.session) } },
@@ -124,7 +133,7 @@ private struct CloudLines: View {
     static let reading: [SkeletonRow] = [.subHead, .list(level: 1, glyph: true), .list(level: 1, glyph: true)]
 }
 
-/// A Cloud session's row (level 1, one line): a terminal's glyph, its title, at its end Open elsewhere while another client holds it
+/// A Cloud session's row (level 1, one line): the mark of what it was launched as (its harness's, else the terminal's), its title, at its end Open elsewhere while another client holds it
 /// (``TerminalsPanelModel/CloudRow/detail``), as a terminal of this Mac's says its folder;
 /// under the pointer ⋯ (Rename); why the server refused its rename under it. A click shows it in place in the main surface.
 private struct CloudRowView: View {
@@ -133,7 +142,7 @@ private struct CloudRowView: View {
 
     var body: some View {
         Kit.ListRow(
-            row.title, glyph: .icon(.symbol(.terminals)), accessory: row.detail.map { .word($0) } ?? .none,
+            row.title, glyph: .mark(.line(row.program.icon), said: row.program.said), accessory: row.detail.map { .word($0) } ?? .none,
             actions: panel.renaming == row.id ? [] : [.more(panel.menu(row.id)) { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.id) } }],
             level: 1, selected: panel.isChosen(row.id), rename: renaming, again: { panel.clicked(row.id, count: 2) }, press: { panel.clicked(row.id, count: 1) }
         )

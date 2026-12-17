@@ -25,6 +25,12 @@ public enum ScreenEvent: Equatable, Sendable {
     /// The program wrote the clipboard (OSC 52 and its kin) and the policy let it: the text it wrote.
     case clipboardWrite(String)
     case notification(title: String, body: String)
+    /// The name the program running gives itself (OSC 7501's `app` on its own record, "claude-code"), nil once it is done with
+    /// it: a report without one, its record cleared, a new prompt (OSC 133 A, only once a name was given) or a full reset. Said at
+    /// each report, the same name again included: what shows it may have let it go meanwhile (the shell read back in front).
+    case program(String?)
+    /// The shell marked a prompt, a command's start or its end (OSC 133 A, C, D): what runs in front may have changed.
+    case shellMarked
 
     /// A program's clipboard write: the app takes it only from a session it writes to.
     public var writesTheClipboard: Bool {
@@ -50,6 +56,8 @@ final class EffectSink {
     var commandsMarked = false
     /// A command's start was marked and its end (D) has not come.
     var commandRunning = false
+    /// Whether a program gave itself a name since the last prompt: a new prompt then says it is done with it.
+    var named = false
     /// Between a replay's begin and end the stream is history: a replayed query is not answered
     /// again, nor a bell rung or a clipboard written for it.
     var replaying = false
@@ -152,8 +160,13 @@ final class EffectSink {
             case GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START:
                 sink.commandsMarked = true
                 sink.commandRunning = true
+                sink.marked()
             case GHOSTTY_SEMANTIC_PROMPT_COMMAND_END:
                 sink.commandRunning = false
+                sink.marked()
+            case GHOSTTY_SEMANTIC_PROMPT_PROMPT_START:
+                sink.name(nil, prompt: true)
+                sink.marked()
             default:
                 break
             }
@@ -163,13 +176,32 @@ final class EffectSink {
             sink.commandsMarked = false
             sink.commandRunning = false
         }
+        let status: GhosttyTerminalProgramStatusFn = { _, userdata, report in
+            guard let report, let sink = EffectSink.from(userdata), string(report.pointee.id).isEmpty else { return }
+            sink.name(report.pointee.state == GHOSTTY_PROGRAM_STATUS_STATE_CLEAR ? nil : ProgramStatus.app(string(report.pointee.app)))
+        }
         try set(terminal, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(hold, to: UnsafeRawPointer.self))
         try set(terminal, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, unsafeBitCast(prompt, to: UnsafeRawPointer.self))
         try set(terminal, GHOSTTY_TERMINAL_OPT_RESET, unsafeBitCast(reset, to: UnsafeRawPointer.self))
+        try set(terminal, GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, unsafeBitCast(status, to: UnsafeRawPointer.self))
         let version: GhosttyTerminalXtversionFn = { _, _ in
             GhosttyString(ptr: EffectSink.terminalName.utf8Start, len: EffectSink.terminalName.utf8CodeUnitCount)
         }
         try set(terminal, GHOSTTY_TERMINAL_OPT_XTVERSION, unsafeBitCast(version, to: UnsafeRawPointer.self))
+    }
+
+    /// The shell marked a prompt or a command, told as it happens, never for history.
+    func marked() {
+        guard !replaying else { return }
+        events.append(.shellMarked)
+    }
+
+    /// The program running named itself `app`, or is done with its name (nil): told, never for history; a prompt's end of a name
+    /// only where one was given.
+    func name(_ app: String?, prompt: Bool = false) {
+        guard !replaying, !prompt || named else { return }
+        named = app != nil
+        events.append(.program(app))
     }
 
     /// What XTVERSION (`CSI > q`) answers: this terminal's own name. libghostty-vt's default,
@@ -190,6 +222,17 @@ final class EffectSink {
         else { return nil }
         guard let bytes = part.data.ptr else { return "" }
         return String(validating: UnsafeBufferPointer(start: bytes, count: part.data.len), as: UTF8.self)
+    }
+}
+
+/// The program status protocol's (OSC 7501) record of the program itself: only its `app`, the name a machine matches on, is taken,
+/// and only as a name (lower case letters, digits, `.`, `_` and `-`, at most 64), since the program writes it; its state, its
+/// kind, its title and its message are not read yet.
+enum ProgramStatus {
+    static func app(_ app: String) -> String? {
+        let name = app.lowercased()
+        guard !name.isEmpty, name.count <= 64, name.unicodeScalars.allSatisfy({ ("a" ... "z").contains($0) || ("0" ... "9").contains($0) || "._-".unicodeScalars.contains($0) }) else { return nil }
+        return name
     }
 }
 
