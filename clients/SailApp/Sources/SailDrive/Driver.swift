@@ -135,10 +135,11 @@ final class Driver {
         shell.window.setFrame(NSRect(x: visible.minX, y: visible.maxY - size.height, width: size.width, height: size.height), display: true)
     }
 
-    /// The terminal the terminal steps act on: the Terminals place's chosen one, this Mac's or a Cloud session's, else the open
-    /// thread's.
+    /// The terminal the terminal steps act on, the one the place shown shows: on Terminals its chosen one, this Mac's or a Cloud
+    /// session's; elsewhere the open thread's, else this Mac's chosen one.
     var pane: TerminalPane? {
-        shell.terminals.chosen ?? (shell.channels.terminalsChosen ? shell.terminals.cloudPane : nil) ?? shell.channels.pane.terminalShown
+        if shell.channels.terminalsChosen { return shell.terminals.chosen ?? shell.terminals.cloudPane }
+        return shell.channels.pane.terminalShown ?? shell.terminals.chosen
     }
 
     /// That terminal's view; with none, a view that draws nothing, so a step that needs one fails
@@ -283,6 +284,9 @@ final class Driver {
         }
         if let terminals = await performTerminals(step) {
             return terminals
+        }
+        if let pane = await performPane(step) {
+            return pane
         }
         if let gallery = await performKitGallery(step) {
             return gallery
@@ -785,6 +789,8 @@ extension Timer {
 @MainActor
 final class MenuTracked: NSObject {
     private(set) var done = false
+    /// The titles of the menu's items as its tracking began, a separator as "-".
+    private(set) var titles: [String] = []
     private var abandoned = false
     private let matches: @MainActor (NSMenu) -> Bool
     private let pick: @MainActor (NSMenu) -> Int?
@@ -827,6 +833,7 @@ final class MenuTracked: NSObject {
 
     @objc private func began(_ note: Notification) {
         guard let menu = note.object as? NSMenu, matches(menu) else { return }
+        titles = menu.items.map { $0.isSeparatorItem ? "-" : $0.title }
         NotificationCenter.default.removeObserver(self)
         NotificationCenter.default.addObserver(self, selector: #selector(ended(_:)), name: NSMenu.didEndTrackingNotification, object: menu)
         Timer.onMain(after: 0) { menu.cancelTracking() }

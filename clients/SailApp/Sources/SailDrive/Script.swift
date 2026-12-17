@@ -296,6 +296,29 @@ struct Step: Decodable {
     /// The terminal the steps act on settles at its view's size, and its program reads that size from its pty: `stty size`, typed
     /// at its prompt, prints it, within `seconds` (10 by default).
     var ptyFollows: Bool?
+    /// The terminal the steps act on shows its session as this app's one attachment of it, within `seconds` (10 by default): the
+    /// drive's runner door attached it once and it never left, and its pane attached once, wherever it was shown since (a thread's
+    /// Terminal drawer, Terminals).
+    var oneAttachment: Bool?
+    /// A file of this name made on this Mac dropped on the terminal shown, as AppKit hands a drop to it, within `seconds` (10 by
+    /// default): this Mac's path typed in its shell, or a Cloud session's stored path typed once it landed in its drops folder.
+    var terminalDropFile: String?
+    /// The runner's door prints this line in the Cloud session shown, which shows it within `seconds` (10 by default).
+    var terminalPrints: String?
+    /// The Cloud session shown was typed text ending in this (`<session>` its name) within `seconds` (10 by default).
+    var terminalTyped: String?
+    /// This text the terminal shows ⌘-clicked as a person clicks it: a path in it opens in the Files beside.
+    var fileCommandClick: String?
+    /// The Files' file pane is open at this line, its band and its caret there, within `seconds` (10 by default).
+    var fileAtLine: Int?
+    /// The first text the terminal shows ⌘-clicked, which opens the second, the address, within `seconds` (5 by default).
+    var urlCommandClick: [String]?
+    /// A right-click on the terminal shown opens its menu, offering these items ("-" a separator), put away unchosen.
+    var terminalMenu: [String]?
+    /// The divider on the Files' inner edge dragged this many points outward, the Files that much wider, within `seconds`.
+    var filesWiden: Double?
+    /// The Window menu lists these terminals, within `seconds` (5 by default).
+    var windowMenuTerminals: [String]?
     /// The door's other client lets go of this session's keyboard.
     var doorReleases: String?
     /// The app's window as the screen shows it (`screencapture -l`, so what AppKit draws in the

@@ -72,6 +72,15 @@ extension Driver {
             door.leaveKeyboard(name)
             return (true, "\(name)'s keyboard let go")
         }
+        if step.oneAttachment == true {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            let name = { self.pane?.session?.state.session ?? "" }
+            let once = await waitUntil(step.seconds ?? 10) {
+                guard let pane = self.pane, !name().isEmpty else { return false }
+                return door.attaches(to: name()) == 1 && door.left(name()) == 0 && pane.attaches == 1 && pane.session?.state.phase == .attached
+            }
+            return (once, "\(name().isEmpty ? "no session" : name()): attached \(door.attaches(to: name())) times at the door, left it \(door.left(name())) times, its pane attached \(pane?.attaches ?? 0) times; \(terminalsSaid)")
+        }
         if step.ptyFollows == true {
             return await ptyFollows(within: step.seconds ?? 10)
         }
@@ -260,6 +269,13 @@ extension Driver {
         let screen = { (try? pane.session?.screen.frame())?.size }
         guard await waitUntil(seconds, { screen() != nil && screen() == pane.terminal.grid }), let size = screen() else {
             return (false, "the screen \(screen().map { "\($0.columns)x\($0.rows)" } ?? "none") never took the view's \(pane.terminal.grid.map { "\($0.columns)x\($0.rows)" } ?? "none")")
+        }
+        // A Cloud session's pty is the runner door's, read there; this Mac's is its shell's, asked with `stty size`.
+        if pane.place.onRunner {
+            guard let door = GoldenDesk.door, let name = pane.session?.state.session else { return (false, "no runner serves the drive") }
+            let pty = { door.ptySize(name) }
+            let follows = await waitUntil(seconds) { pty().map { Int($0.columns) == size.columns && Int($0.rows) == size.rows } ?? false }
+            return (follows, "the view and the screen \(size.columns)x\(size.rows); the door's pty \(pty().map { "\($0.columns)x\($0.rows)" } ?? "none")")
         }
         // The view's size reaches the pty once it has held for the session's resize hold: asked again until it says it, or the time
         // is up. The keys go to the terminal for it, as a click in it gives them.

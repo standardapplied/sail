@@ -149,7 +149,7 @@ extension Driver {
 
     /// A file of `name` and 600 KiB made on this Mac to be dropped: where it is, nil when it could
     /// not be made.
-    private static func dropFile(_ name: String) -> String? {
+    static func dropFile(_ name: String) -> String? {
         let folder = FileManager.default.temporaryDirectory.appending(path: "sail-drive-drops")
         let file = folder.appending(path: name)
         do {
