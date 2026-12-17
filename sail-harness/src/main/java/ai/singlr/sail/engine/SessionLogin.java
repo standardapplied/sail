@@ -6,6 +6,7 @@
 package ai.singlr.sail.engine;
 
 import ai.singlr.sail.harness.Harness;
+import ai.singlr.sail.harness.SubscriptionEnv;
 import ai.singlr.sail.store.LoginStore;
 import java.util.ArrayList;
 import java.util.List;
@@ -62,11 +63,12 @@ public final class SessionLogin {
   public static List<String> command(
       Harness harness, String mode, Optional<LoginStore.Login> stored, String file) {
     var steps = new ArrayList<String>();
-    stored.ifPresent(
+    stored.ifPresentOrElse(
         login -> {
           steps.add(LaunchEnv.read(file));
           steps.add("rmdir -- " + file.substring(0, file.lastIndexOf('/')));
-        });
+        },
+        () -> steps.add(SubscriptionEnv.unsetCommand(harness)));
     steps.add(installed(harness));
     var login =
         stored

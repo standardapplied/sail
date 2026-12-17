@@ -24,6 +24,7 @@ import ai.singlr.sail.commands.PtySelfTestCommand;
 import ai.singlr.sail.commands.RunnerCommand;
 import ai.singlr.sail.commands.ServerCommand;
 import ai.singlr.sail.commands.SessionCommand;
+import ai.singlr.sail.commands.TracesCommand;
 import ai.singlr.sail.commands.UpgradeCommand;
 import ai.singlr.sail.engine.Banner;
 import picocli.CommandLine;
@@ -51,6 +52,7 @@ import picocli.CommandLine.Help.Ansi;
       UpgradeCommand.class,
       GatewayCommand.class,
       SessionCommand.class,
+      TracesCommand.class,
       PtyHostCommand.class,
       PtyChildCommand.class,
       PtySelfTestCommand.class,

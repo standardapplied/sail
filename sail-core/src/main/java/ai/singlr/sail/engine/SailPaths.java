@@ -306,6 +306,11 @@ public final class SailPaths {
     return sailDir().resolve("sessions");
   }
 
+  /** Where cold RL-ready traces and {@code traces.db} live: {@code ~/.sail/traces}. */
+  public static Path tracesDir() {
+    return sailDir().resolve("traces");
+  }
+
   /** Returns true when the current process runs as root — the single privilege check. */
   public static boolean isRoot() {
     return "root".equals(ProcessHandle.current().info().user().orElse(""));

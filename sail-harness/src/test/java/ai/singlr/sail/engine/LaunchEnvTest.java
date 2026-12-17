@@ -111,8 +111,8 @@ class LaunchEnvTest {
     var read =
         "f=/home/dev/.sail/runs/"
             + RUN_ID
-            + "/launch.env; set +x; while IFS= read -r kv; do export \"$kv\"; done < \"$f\" ||"
-            + " exit 1; rm -f \"$f\"";
+            + "/launch.env; set +x; while IFS= read -r kv; do case \"$kv\" in *=*) export \"$kv\""
+            + " ;; ?*) unset -v -- \"$kv\" ;; esac; done < \"$f\" || exit 1; rm -f \"$f\"";
 
     assertEquals("/home/dev/.sail/runs/" + RUN_ID + "/launch.env", path);
     assertEquals(read, LaunchEnv.read(path));
@@ -206,6 +206,25 @@ class LaunchEnvTest {
 
     assertTrue(missing.startsWith("1:"), missing);
     assertFalse(Files.exists(started), "no harness starts without its credential");
+  }
+
+  @Test
+  @EnabledOnOs(OS.LINUX)
+  void subscriptionLinesTrulyUnsetAmbientApiKeysInsteadOfExportingEmptyStrings() throws Exception {
+    var file = dir.resolve("launch.env");
+    Files.writeString(file, LaunchEnv.subscriptionLines(Harnesses.of("codex")));
+
+    var shown =
+        run(
+            "export ANTHROPIC_API_KEY=sk-ant ANTHROPIC_AUTH_TOKEN=tok OPENAI_API_KEY=sk-oai"
+                + " CODEX_API_KEY=sk-codex; "
+                + LaunchEnv.wrap(
+                    file.toString(),
+                    "sh -c 'printf \"[%s][%s][%s][%s]\" \"${ANTHROPIC_API_KEY-unset}\""
+                        + " \"${ANTHROPIC_AUTH_TOKEN-unset}\" \"${OPENAI_API_KEY-unset}\""
+                        + " \"${CODEX_API_KEY-unset}\"'"));
+
+    assertEquals("0:[unset][unset][unset][unset]\n", shown);
   }
 
   private static String run(String script) throws Exception {

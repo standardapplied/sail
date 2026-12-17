@@ -109,8 +109,9 @@ class ContainerAgentProcessTest {
             "/home/dev/.sail/runs/r/agent.pid.start",
             "bash",
             "-lc",
-            "f=/home/dev/.sail/runs/r/launch.env; set +x; while IFS= read -r kv; do export \"$kv\";"
-                + " done < \"$f\" || exit 1; rm -f \"$f\"; exec \"${@:4}\" 2>> \"$2\"",
+            "f=/home/dev/.sail/runs/r/launch.env; set +x; while IFS= read -r kv; do case \"$kv\""
+                + " in *=*) export \"$kv\" ;; ?*) unset -v -- \"$kv\" ;; esac; done < \"$f\" ||"
+                + " exit 1; rm -f \"$f\"; exec \"${@:4}\" 2>> \"$2\"",
             "bash",
             "/home/dev/.sail/runs/r/agent.pid",
             "/home/dev/.sail/runs/r/agent.log",

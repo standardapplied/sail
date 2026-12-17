@@ -55,7 +55,7 @@ class CommandTaxonomyTest {
     assertEquals(
         Set.of(
             "init", "client", "host", "git", "project", "server", "runner", "fde", "login",
-            "enroll", "session", "agent", "company", "migrate", "upgrade"),
+            "enroll", "session", "agent", "company", "traces", "migrate", "upgrade"),
         userFacing);
   }
 

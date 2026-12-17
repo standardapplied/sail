@@ -245,7 +245,13 @@ final class ChatLaunch {
     ask(
         () -> {
           doors.handOver(
-              project, workspace, file, login.map(LaunchEnv::loginLines).orElse(""), person);
+              project,
+              workspace,
+              file,
+              login
+                  .map(LaunchEnv::loginLines)
+                  .orElseGet(() -> LaunchEnv.subscriptionLines(harness)),
+              person);
           return null;
         });
     try {

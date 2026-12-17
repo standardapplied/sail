@@ -741,9 +741,8 @@ class AgentSessionTest {
   private static final String READS_LAUNCH_ENV =
       "f=/home/dev/.sail/runs/"
           + RUN_ID
-          + "/launch.env; set +x; while IFS= read -r kv; do export \"$kv\"; done < \"$f\" ||"
-          + " exit 1;"
-          + " rm -f \"$f\"; exec ";
+          + "/launch.env; set +x; while IFS= read -r kv; do case \"$kv\" in *=*) export \"$kv\""
+          + " ;; ?*) unset -v -- \"$kv\" ;; esac; done < \"$f\" || exit 1; rm -f \"$f\"; exec ";
 
   private static final List<String> AS_DEV =
       List.of(

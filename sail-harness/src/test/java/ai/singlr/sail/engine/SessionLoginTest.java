@@ -425,4 +425,22 @@ class SessionLoginTest {
     assertFalse(command.getLast().contains("login.env"), command.getLast());
     assertEquals(new Ran(0, "args: \nkey: [unset]\n"), run(command, ""));
   }
+
+  @Test
+  void aSubscriptionSessionScrubsAmbientApiKeysFromProfiles() throws Exception {
+    Files.createDirectories(dir.resolve("home"));
+    Files.writeString(
+        dir.resolve("home").resolve(".profile"),
+        "export ANTHROPIC_API_KEY=sk-ant-trap ANTHROPIC_AUTH_TOKEN=tok-trap"
+            + " OPENAI_API_KEY=sk-openai-trap CODEX_API_KEY=sk-codex-trap\n");
+    stub(
+        "codex",
+        "echo \"[${ANTHROPIC_API_KEY-unset}][${ANTHROPIC_AUTH_TOKEN-unset}]"
+            + "[${OPENAI_API_KEY-unset}][${CODEX_API_KEY-unset}]\"\n");
+
+    var command =
+        SessionLogin.command(Harnesses.of("codex"), "full-access", Optional.empty(), file("i-sub"));
+
+    assertEquals(new Ran(0, "[unset][unset][unset][unset]\n"), run(command, ""));
+  }
 }

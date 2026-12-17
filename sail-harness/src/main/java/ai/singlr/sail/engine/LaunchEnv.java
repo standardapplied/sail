@@ -5,8 +5,10 @@
 
 package ai.singlr.sail.engine;
 
+import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.harness.LoginKind;
+import ai.singlr.sail.harness.SubscriptionEnv;
 import ai.singlr.sail.store.LoginStore;
 import java.util.Objects;
 
@@ -31,8 +33,8 @@ public record LaunchEnv(String runCredential, LoginStore.Login stored) {
    * without its credential or its person's login.
    */
   private static final String READ =
-      "f=@FILE@; set +x; while IFS= read -r kv; do export \"$kv\"; done < \"$f\" || exit 1;"
-          + " rm -f \"$f\"";
+      "f=@FILE@; set +x; while IFS= read -r kv; do case \"$kv\" in *=*) export \"$kv\" ;; ?*)"
+          + " unset -v -- \"$kv\" ;; esac; done < \"$f\" || exit 1; rm -f \"$f\"";
 
   public LaunchEnv {
     if (runCredential != null && (runCredential.contains("\n") || runCredential.contains("\r"))) {
@@ -70,6 +72,14 @@ public record LaunchEnv(String runCredential, LoginStore.Login stored) {
         .forEach(
             (variable, value) -> lines.append(variable).append('=').append(value).append('\n'));
     return lines.append(kind.variable()).append('=').append(stored.value()).append('\n').toString();
+  }
+
+  /**
+   * Lines for a run in subscription mode (no stored API key): truly unsets ambient API-key
+   * variables so the harness never silently bills an ambient key instead of its OAuth sign-in.
+   */
+  public static String subscriptionLines(Harness harness) {
+    return SubscriptionEnv.unsetLines(harness);
   }
 
   /**
