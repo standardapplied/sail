@@ -505,11 +505,11 @@ import Testing
             view.openTerminal(session)
             #expect(view.terminals.cloudTerminal?.pane?.name == session.session && view.terminals.cloud == session, "\(session.session) was not shown at once")
         }
-        view.openTerminal(sessions[0])
+        view.openTerminal(try #require(sessions.first))
         #expect(view.terminals.cloudTerminal?.pane === first)
         #expect(Computer.requests(bench).filter { $0.hasSuffix("/terminal:ticket") }.count == tickets, "a kept session asked a ticket")
         #expect(sessions.prefix(6).allSatisfy { door.attaches(to: $0.session) == 1 && door.left($0.session) == 0 })
-        try await open(sessions[6])
+        try await open(try #require(sessions.dropFirst(6).first))
         #expect(await Support.until { door.left("app-2") == 1 }, "the least recently shown was not let go")
         #expect(sessions.prefix(7).filter { $0.session != "app-2" }.allSatisfy { door.attaches(to: $0.session) == 1 && door.left($0.session) == 0 })
         #expect(view.terminals.machine?.panes.sessions.count == KeptTerminals.cloudPanes)
