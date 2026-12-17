@@ -362,13 +362,14 @@ import Testing
     /// The contract's opacity table, and its motion: one strength for what is dimmed, one for a
     /// scrim, which is ink in both looks; every duration a view takes, by what it times.
     @Test func dimmingAndMotionAreTheTables() {
-        #expect(Look.dim == 0.45 && Look.scrim == 0.3)
+        #expect(Look.dim == 0.45 && Look.scrim == 0.3 && Look.reconnectDim == 0.4 && Look.breath == 0.35)
         #expect(Self.said(Look.light.scrim) == "0E1217@0.300" && Self.said(Look.dark.scrim) == "000000@0.300")
         #expect([Look.Timing.fade, Look.Timing.slide, Look.Timing.turn, Look.Timing.pulse, Look.Timing.skeletonDelay, Look.Timing.tooltipDelay, Look.Timing.tooltipWarm, Look.Timing.said] == [0.12, 0.18, 0.7, 1.2, 0.15, 0.4, 1, 1.5])
         #expect([Look.Timing.stagger, Look.Timing.progress, Look.Timing.draw, Look.Timing.drawn, Look.Timing.held, Look.Timing.updated, Look.Timing.changed, Look.Timing.told] == [0.2, 3, 1.8, 0.45, 0.7, 3, 10, 10])
         #expect([Look.Timing.endingSaid, Look.Timing.keep, Look.Timing.second, Look.Timing.ages, Look.Timing.latency, Look.Timing.past] == [0.2, 0.3, 1, 15, 0.5, 0.01])
         #expect([Look.Timing.actionsOut, Look.Timing.tooltipIn, Look.Timing.tooltipOut, Look.Timing.menuIn, Look.Timing.menuOut, Look.Timing.submenuDelay, Look.Timing.submenuIn] == [0.08, 0.1, 0.06, 0.12, 0.08, 0.15, 0.1])
         #expect([Look.Timing.fold, Look.Timing.chevron, Look.Timing.panel, Look.Timing.drawer, Look.Timing.toastIn, Look.Timing.toastOut, Look.Timing.typeAhead] == [0.16, 0.12, 0.2, 0.22, 0.18, 0.12, 1])
+        #expect(Look.Timing.slowSaid == 3 && Look.Ease.breathe == (0.45, 0, 0.55, 1))
         #expect(Look.Ease.mechanical == (0.16, 1, 0.3, 1) && Look.Ease.menuScale == 0.97 && Look.Ease.tooltipTravel == 2 && Look.Ease.toastRise == 8)
     }
 

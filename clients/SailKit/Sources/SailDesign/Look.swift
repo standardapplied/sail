@@ -239,6 +239,10 @@ public struct Look: Equatable, Sendable {
     public static let dim = 0.45
     /// How strongly ink covers a pane that cannot take input.
     public static let scrim = 0.3
+    /// How strongly a terminal's own ground washes its last screen while it reconnects.
+    public static let reconnectDim = 0.4
+    /// How faint a loader's breathing cursor grows at the low of its breath.
+    public static let breath = 0.35
 
     /// How strongly a split's terminals without the focus are washed with their own ground, light look and dark (DESIGN-SYSTEM.md
     /// section 3.3, `split-wash`): the focused one is the one left clear.
@@ -444,10 +448,11 @@ public struct Look: Equatable, Sendable {
         public static let dropQuiet = 0.3, toastStays = 4.0
     }
 
-    /// The one curve everything that moves into place takes, the site's `--ease-mechanical`: `cubic-bezier(0.16, 1, 0.3, 1)`.
+    /// The curves: the one everything that moves into place takes, the site's `--ease-mechanical`: `cubic-bezier(0.16, 1, 0.3, 1)`;
+    /// and a loop's.
     public enum Ease {
         public static let mechanical = (x1: 0.16, y1: 1.0, x2: 0.3, y2: 1.0)
-        /// The curve of a loop only, there and back: a skeleton's pulse.
+        /// The curve of a loop and nothing else: a skeleton's pulse, a cursor's breath, `cubic-bezier(0.45, 0, 0.55, 1)`.
         public static let breathe = (x1: 0.45, y1: 0.0, x2: 0.55, y2: 1.0)
         /// How far a menu or popover grows from as it opens, and how far a tooltip and a toast travel coming in.
         public static let menuScale = 0.97, tooltipTravel = 2.0, toastRise = 8.0

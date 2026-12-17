@@ -7,7 +7,8 @@ import SailLook
 /// the danger colour, a primary
 /// action and at most one secondary beside it, the primary answering Return while it shows unless
 /// Return belongs to what the card is over. While what it says is under way the app's spinner
-/// turns in the mark's place. As wide as its words on one line, or its actions' row when wider,
+/// turns in the mark's place, or, for a wait a terminal says in its own motif, three dots are typed
+/// after its words, the mark gone (``TypedDots``). As wide as its words on one line, or its actions' row when wider,
 /// and at most 420 pt, padded as a banner; the mark and the words centred together, the actions
 /// centred under them, all mirrored right to left; its words a ``SaidText``, selected and copied
 /// as text, the command it is given offered to copy. It lies over a terminal, so a change of look
@@ -55,6 +56,10 @@ public final class Card: NSView {
     /// In the mark's place while what the card says is under way; in the card only then, so it
     /// turns only then.
     package let spinner: Spinner
+    /// Typed after the words, over the room the words hold for them, while it says a wait in the terminal's motif.
+    private let typed = (0 ..< TypedDots.count).map { _ in LoaderGlyph() }
+    private var typing = false
+    private let motion: Motion
     private let primary: SailButton
     private let secondary: SailButton
     /// The width it would take, ``natural``, given in each show: its height follows the width it is
@@ -76,8 +81,9 @@ public final class Card: NSView {
     private weak var sibling: NSView?
     private var held: [NSLayoutConstraint] = []
 
-    public init(look: Look, mono: LabelFont? = nil) {
+    public init(look: Look, mono: LabelFont? = nil, motion: Motion = .shared) {
         self.look = look
+        self.motion = motion
         said = SaidText(look: look, mono: mono)
         primary = SailButton("", kind: .primary, look: look, target: nil, action: nil)
         secondary = SailButton("", kind: .secondary, look: look, target: nil, action: nil)
@@ -102,6 +108,7 @@ public final class Card: NSView {
         preferred.isActive = true
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
+        TypedDots.watch(self, #selector(retype))
         paint()
         hide()
     }
@@ -134,15 +141,19 @@ public final class Card: NSView {
     }
 
     /// Shows `text` in `tone`, `command` in it offered to copy, the spinner in the mark's place
-    /// while it is `working`, with `button` running `handler` when there is something to do, and
-    /// `second` running `secondHandler` beside it when there is another; `button` answers Return
-    /// when `returns`.
+    /// while it is `working`, or, `typing`, no mark and three dots typed after the words, with
+    /// `button` running `handler` when there is something to do, and `second` running
+    /// `secondHandler` beside it when there is another; `button` answers Return when `returns`.
     public func show(
-        _ text: String, command: String? = nil, tone: BannerTone = .info, working: Bool = false, button: String? = nil, returns: Bool = true,
-        handler: @escaping () -> Void = {}, second: String? = nil, secondHandler: @escaping () -> Void = {}
+        _ text: String, command: String? = nil, tone: BannerTone = .info, working: Bool = false, typing: Bool = false, button: String? = nil,
+        returns: Bool = true, handler: @escaping () -> Void = {}, second: String? = nil, secondHandler: @escaping () -> Void = {}
     ) {
         enter()
-        mark.isHidden = working
+        mark.isHidden = working || typing
+        self.typing = typing && !working
+        for dot in typed where (dot.superview === self) != self.typing {
+            if self.typing { addSubview(dot) } else { dot.removeFromSuperview() }
+        }
         if !working {
             spinner.removeFromSuperview()
         } else if spinner.superview !== self {
@@ -165,6 +176,7 @@ public final class Card: NSView {
         preferred.constant = natural
         invalidateIntrinsicContentSize()
         needsLayout = true
+        retype()
     }
 
     /// `text` as the card draws it, in `ink`.
@@ -175,6 +187,9 @@ public final class Card: NSView {
     public func hide() {
         if host != nil { removeFromSuperview() }
         spinner.removeFromSuperview()
+        typing = false
+        typed.forEach { $0.removeFromSuperview() }
+        retype()
         isHidden = true
         primary.isHidden = true
         secondary.isHidden = true
@@ -200,6 +215,31 @@ public final class Card: NSView {
         !isHidden && spinner.superview === self
     }
 
+    /// Whether dots are typed after its words now, and whether they move (not while motion is reduced, nor out of sight).
+    package var typingDots: (shown: Bool, moving: Bool) {
+        (!isHidden && typing, typed.contains { $0.layer.map(TypedDots.running) == true })
+    }
+
+    /// The dots typing while they may, else standing typed.
+    @objc private func retype() {
+        TypedDots.run(typed.compactMap(\.layer), cursor: nil, cell: 0, on: typing && TypedDots.mayRun(in: self, motion: motion))
+    }
+
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        retype()
+    }
+
+    override public func viewDidHide() {
+        super.viewDidHide()
+        retype()
+    }
+
+    override public func viewDidUnhide() {
+        super.viewDidUnhide()
+        retype()
+    }
+
     private var offered: [SailButton] {
         [primary, secondary].filter { !$0.isHidden }
     }
@@ -217,7 +257,10 @@ public final class Card: NSView {
     private func paint() {
         said.look = look
         let paint = bannerPaint
-        said.show(Self.words(text, ink: paint.title), command: command)
+        let words = NSMutableAttributedString(attributedString: Self.words(text, ink: paint.title))
+        if typing { words.append(NSAttributedString(string: String(repeating: ".", count: TypedDots.count), attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor.clear])) }
+        said.show(words, command: command)
+        needsLayout = true
         spinner.look = look
         primary.look = look
         secondary.look = look
@@ -250,12 +293,12 @@ public final class Card: NSView {
     /// The words' width in a card `width` wide: on one line where it holds them, wrapped across the
     /// room beside the mark where it does not.
     private func wordsWidth(_ width: Double) -> Double {
-        min(unwrapped, max(width - 2 * Banner.padding - Banner.mark - Banner.gap, 1))
+        min(unwrapped, max(width - 2 * Banner.padding - markRoom, 1))
     }
 
     /// Where the mark starts, in reading order, so the mark and the words are centred together.
     private func markStart(_ width: Double) -> Double {
-        ((width - Banner.mark - Banner.gap - wordsWidth(width)) / 2).rounded(.down)
+        ((width - markRoom - wordsWidth(width)) / 2).rounded(.down)
     }
 
     /// Its height in a card `width` wide: its words or its mark, whichever ends lower, then its
@@ -263,13 +306,13 @@ public final class Card: NSView {
     private func height(_ width: Double) -> Double {
         let words = Banner.padding + said.height(width: wordsWidth(width))
         let actions = offered.map { Double($0.intrinsicContentSize.height) }.max().map { Look.Space.m + $0 } ?? 0
-        return max(words, Double(markBox.maxY)) + actions + Banner.padding
+        return (typing ? words : max(words, Double(markBox.maxY))) + actions + Banner.padding
     }
 
     /// As wide as its words on one line beside the mark, or its actions' row when wider, at most
     /// ``width``.
     private var natural: Double {
-        min(Self.width, 2 * Banner.padding + max(Banner.mark + Banner.gap + unwrapped, actionsWidth))
+        min(Self.width, 2 * Banner.padding + max(markRoom + unwrapped, actionsWidth))
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -287,17 +330,31 @@ public final class Card: NSView {
         super.layout()
         LayoutPasses.ran(in: self)
         let width = Double(bounds.width), words = wordsWidth(width), wordsHeight = said.height(width: words), box = markBox
-        said.frame = reading(NSRect(x: markStart(width) + Banner.mark + Banner.gap, y: Banner.padding, width: words, height: wordsHeight))
+        said.frame = reading(NSRect(x: markStart(width) + markRoom, y: Banner.padding, width: words, height: wordsHeight))
         mark.frame = box
         markShape.frame = mark.bounds
         let side = SpinnerRing.size
         spinner.frame = NSRect(x: Double(box.midX) - side / 2, y: Double(box.midY) - side / 2, width: side, height: side)
-        let top = Double(max(said.frame.maxY, box.maxY)) + Look.Space.m
+        if typing { placeDots() }
+        let top = Double(typing ? said.frame.maxY : max(said.frame.maxY, box.maxY)) + Look.Space.m
         var x = ((width - actionsWidth) / 2).rounded(.down)
         for button in offered {
             let size = button.intrinsicContentSize
             button.frame = button.frame(forAlignmentRect: reading(NSRect(x: x, y: top, width: Double(size.width), height: Double(size.height))))
             x += Double(size.width) + Look.Space.s
+        }
+    }
+
+    /// The dots over the room its words hold for them, each drawn as the words draw a full stop, in their ink.
+    private func placeDots() {
+        said.layoutSubtreeIfNeeded()
+        let scale = Double(window?.backingScaleFactor ?? 2), ink = NSColor(bannerPaint.title).cgColor
+        for (dot, room) in zip(typed, said.lastBoxes(TypedDots.count)) {
+            dot.frame = NSRect(x: Double(said.frame.minX) + Double(room.box.minX), y: Double(said.frame.minY) + Double(room.box.minY), width: Double(room.box.width), height: Double(room.box.height))
+            dot.image = GlyphImage.draw(
+                ".", font: NSFont.interface(.label), ink: ink, width: Int((Double(room.box.width) * scale).rounded(.up)),
+                height: Int((Double(room.box.height) * scale).rounded(.up)), scale: scale, baseline: room.baseline, cell: nil
+            )
         }
     }
 
@@ -312,6 +369,11 @@ public final class Card: NSView {
     }
 
     override public func updateLayer() {}
+
+    /// The room the mark and its gap take before the words: none while dots are typed after them in its place.
+    private var markRoom: Double {
+        typing ? 0 : Banner.mark + Banner.gap
+    }
 
     /// The mark's box, at the top of the words, leading them.
     var markBox: NSRect {

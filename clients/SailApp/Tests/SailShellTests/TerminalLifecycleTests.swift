@@ -1,6 +1,11 @@
+import AppKit
+import QuartzCore
+import SailControls
 import SailDesign
+import SailRenderer
 @testable import SailShell
 import SailTerminal
+import SailTerminalView
 import SailTerminalWire
 import Testing
 
@@ -82,5 +87,72 @@ import Testing
         words.hidden(yours: true)
         words.shown(free: true)
         #expect(words.says, "a second hide changed what it held as it parked")
+    }
+
+    /// A first attach's loader, by a test clock: its ground alone for 150 ms, so an attach ready sooner lifts it at once having said
+    /// nothing; then `connecting to` its place, and at 3 s what it waits on; the screen shown fades it out over 120 ms, and it says
+    /// nothing after, whatever wait ends late.
+    @Test func theLoaderSaysNothingFor150MsThenWhereItConnectsThenWhatItWaitsOnAt3s() {
+        var loader = AttachLoader(to: "acme · try")
+        var clock = 0.0
+        #expect(loader.lines.isEmpty && !loader.said && loader.nextWait == 0.15, "the loader said something before its delay")
+        clock += loader.nextWait ?? 0
+        loader.waited()
+        #expect(clock == Look.Timing.skeletonDelay && loader.lines == ["connecting to acme · try"] && loader.said)
+        clock += loader.nextWait ?? 0
+        loader.waited()
+        #expect(clock == Look.Timing.slowSaid && loader.lines == ["connecting to acme · try", "still waiting for acme · try to answer"] && loader.nextWait == nil)
+        loader.waited()
+        #expect(loader.stage == .slow, "a third wait said something more")
+        #expect(loader.reveal() == .fade(Look.Timing.fade) && loader.lines.isEmpty && loader.stage == .gone)
+        loader.waited()
+        #expect(loader.lines.isEmpty && loader.nextWait == nil, "a wait ending after the screen showed said something")
+
+        var fast = AttachLoader(to: nil)
+        #expect(fast.reveal() == .atOnce && !fast.said && fast.lines.isEmpty, "an attach ready within 150 ms did not lift the cover at once")
+        var mac = AttachLoader(to: nil)
+        mac.waited()
+        #expect(mac.lines == ["connecting to this Mac's terminals"] && mac.reveal() == .fade(0.12))
+    }
+
+    /// The loader's dots, as its specimen types them: one more every 200 ms, all three until 1000 ms, none for the last 200, again
+    /// every 1.2 s; the moments Core Animation steps them at are the same.
+    @Test func theDotsAreTypedOneEvery200MsAndClearedEveryPulse() {
+        let typed = stride(from: 0.0, to: 2.4, by: 0.1).map { TypedDots.typed(at: $0) }
+        #expect(typed == [0, 0, 1, 1, 2, 2, 3, 3, 3, 3, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 3, 0, 0])
+        #expect(TypedDots.steps.map(\.typed) == [0, 1, 2, 3, 0] && TypedDots.steps.map { ($0.at * 1200).rounded() } == [0, 200, 400, 600, 1000])
+    }
+
+    /// The reconnecting card types its dots after its words, its mark gone, saying and offering what it did; out of a window, or
+    /// with motion reduced, the dots stand typed and nothing moves; stood down, every loop stops.
+    @Test func theReconnectingCardTypesItsDotsAfterItsWordsAndStandsStillWhenMotionIsReduced() {
+        let card = Card(look: .light, motion: Motion(reduced: true))
+        card.show("Reconnecting to acme · try", typing: true, button: "Reconnect now")
+        #expect(card.shown == "Reconnecting to acme · try" && card.offers == ["Reconnect now"] && !card.working)
+        #expect(card.said.string == "Reconnecting to acme · try..." && card.typingDots == (true, false), "the card's dots were not held after its words, or moved")
+        card.show("Reconnecting to this Mac's terminals", working: true)
+        #expect(card.typingDots == (false, false) && card.working && card.said.string == "Reconnecting to this Mac's terminals")
+
+        let dots = (0 ..< TypedDots.count).map { _ in CALayer() }, cursor = CALayer()
+        TypedDots.run(dots, cursor: cursor, cell: 9, on: true)
+        #expect((dots + [cursor]).allSatisfy(TypedDots.running))
+        let typing = (dots + [cursor]).flatMap { layer in (layer.animationKeys() ?? []).compactMap { layer.animation(forKey: $0) as? CAKeyframeAnimation } }
+        #expect(typing.count == TypedDots.count + 1 && typing.allSatisfy { $0.calculationMode == .discrete && $0.keyTimes?.count == ($0.values?.count ?? 0) + 1 }, "a discrete step had as many values as key times")
+        TypedDots.run(dots, cursor: cursor, cell: 9, on: false)
+        #expect(!(dots + [cursor]).contains(where: TypedDots.running), "a loop ran on with the loader gone or motion reduced")
+    }
+
+    /// A pane's two washes apart in meaning: the lost one (reconnecting) is never hit, so a click reaches what is under it; the
+    /// split one, given its terminal, takes the click that focuses it. Each says whether it washes from the moment it is told.
+    @Test func theLostWashIsNeverHitAndTheSplitWashTakesTheFocusingClick() throws {
+        let lost = GroundWash(frame: NSRect(x: 0, y: 0, width: 100, height: 100)), split = GroundWash(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        let terminal = try TerminalView(fonts: try TerminalFonts(directory: LookTests.fonts))
+        split.terminal = terminal
+        lost.show(true, fading: false)
+        split.show(true, fading: false)
+        #expect(lost.washing && split.washing && lost.hitTest(NSPoint(x: 50, y: 50)) == nil)
+        #expect(split.hitTest(NSPoint(x: 50, y: 50)) === split, "the split wash let the focusing click through")
+        lost.show(false, fading: false)
+        #expect(!lost.washing && lost.isHidden)
     }
 }

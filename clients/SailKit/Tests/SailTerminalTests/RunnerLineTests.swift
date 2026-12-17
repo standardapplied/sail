@@ -11,7 +11,7 @@ import Testing
         #expect(RunnerLine.of(.connecting, in: "harbor · dock") == RunnerLine(said: "Connecting to harbor · dock on the runner", warns: false, reconnects: false))
         #expect(RunnerLine.of(.reconnecting(attempt: 2), in: "harbor · dock") == RunnerLine(said: "Reconnecting to harbor · dock…", warns: false, reconnects: true))
         #expect(RunnerLine.of(.parked(reason: "the runner does not answer"), in: "dock") == RunnerLine(said: "The runner does not answer.", warns: true, reconnects: true))
-        #expect(RunnerLine.reconnecting(to: nil) == "Reconnecting to the runner…")
+        #expect(RunnerLine.reconnecting(to: nil) == "Reconnecting to the runner…" && RunnerLine.reconnectingWords(to: "harbor · dock") == "Reconnecting to harbor · dock")
     }
 
     @Test func attachedDetachedAndClosedSayNothing() {

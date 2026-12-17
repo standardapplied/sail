@@ -26,7 +26,12 @@ public struct RunnerLine: Equatable, Sendable {
     }
 
     public static func reconnecting(to label: String?) -> String {
-        "Reconnecting to \(label ?? "the runner")…"
+        reconnectingWords(to: label) + "…"
+    }
+
+    /// ``reconnecting(to:)`` with no ellipsis, for a card that draws its wait after the words (the Mac's types its dots).
+    public static func reconnectingWords(to label: String?) -> String {
+        "Reconnecting to \(label ?? "the runner")"
     }
 
     /// The line for a session in `phase` of the workspace a person reads as `label`.

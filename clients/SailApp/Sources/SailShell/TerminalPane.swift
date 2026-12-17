@@ -109,12 +109,26 @@ public final class TerminalPane: NSView {
     var toldWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     private let latency = NSTextField(labelWithString: "")
     private var latencyTimer: Timer?
-    /// The terminal's ground, over its screen until the screen first shows (``FirstShow``): what a first attach draws meanwhile,
-    /// its replay of bytes written at other sizes among it, is never seen.
-    private let cover = Ground()
+    /// The terminal's ground, over its screen until the screen first shows (``FirstShow``), its loader drawn in it: what a first
+    /// attach draws meanwhile, its replay of bytes written at other sizes among it, is never seen.
+    private let cover = TerminalCover()
+    /// Its own ground over its last screen while its session reconnects (``Look/reconnectDim``), never hit.
+    private let lostWash = GroundWash()
+    /// Its own ground over it while it is a split without the focus (``Look/splitWash``), taking the first click to focus it.
+    private let splitWash = GroundWash()
     private var firstShow = FirstShow()
     /// How many first attaches it began: a wait of an earlier one does nothing.
     private var firsts = 0
+    /// The loader's waits under way, cancelled as the screen shows.
+    private var loaderWaits: Task<Void, Never>?
+    /// When the first attach began, and how long it took its screen to show: what the drive reads of a fast attach.
+    private var concealed = ContinuousClock.now
+    package private(set) var revealedAfter: Duration?
+    /// A lost connection under way, said once ``Look/Timing/skeletonDelay`` passed; how many it began, so a wait of an earlier
+    /// one does nothing.
+    private var losing = false
+    private var losses = 0
+    private let fonts: TerminalFonts
     /// How the first show's waits wait: a test's clock.
     var showWait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     /// Output reached its screen, after the pane's own look at it: what else follows its output (this Mac's folder watch).
@@ -126,15 +140,29 @@ public final class TerminalPane: NSView {
     package var dimmed = false {
         didSet {
             guard dimmed != oldValue else { return }
-            wash.show(dimmed, fading: !isHiddenOrHasHiddenAncestor)
+            splitWash.show(dimmed, fading: !isHiddenOrHasHiddenAncestor)
         }
     }
 
-    private let wash = Wash()
-
-    /// Whether its screen shows: false from a first attach until its screen first shows, a quiet ground in its place.
+    /// Whether its screen shows: false from a first attach until its screen first shows, its ground and loader in its place; true
+    /// from the frame the cover begins to fade from.
     package var screenShown: Bool {
-        cover.isHidden
+        !cover.covers
+    }
+
+    /// The loader's lines over the screen now: none before ``Look/Timing/skeletonDelay`` or once the screen shows.
+    package var loaderSays: [String] {
+        cover.covers && !cover.hushed ? cover.loader.lines : []
+    }
+
+    /// Whether the loader said anything in the last first attach, and whether its cursor and dots move now.
+    package var loader: (said: Bool, moving: Bool) {
+        (cover.loader.said, cover.typing)
+    }
+
+    /// Whether its last screen is washed with its ground while it reconnects.
+    package var lostWashed: Bool {
+        lostWash.washing
     }
 
     /// What shows it now answers for it from now on, every hook at once: its session's events, Sign In, Close and Open Again on an
@@ -171,6 +199,7 @@ public final class TerminalPane: NSView {
             door = .local(host.address)
         }
         self.look = look
+        self.fonts = fonts
         do {
             terminal = try TerminalView(fonts: fonts, points: points)
         } catch {
@@ -408,18 +437,32 @@ public final class TerminalPane: NSView {
         return true
     }
 
-    /// A first attach begun: the quiet ground in the screen's place until the screen first shows (``FirstShow``), saying it
-    /// connects only once ``Look/Timing/skeletonDelay`` passed with the session still connecting, so a fast attach flashes nothing.
+    /// A first attach begun: the terminal's ground in the screen's place until the screen first shows (``FirstShow``), its loader
+    /// saying where it connects only once ``Look/Timing/skeletonDelay`` passed, so a fast attach flashes nothing, and what it waits
+    /// on once ``Look/Timing/slowSaid`` passed (``AttachLoader``).
     private func conceal() {
         firstShow = FirstShow()
-        cover.isHidden = false
         firsts += 1
+        concealed = .now
+        revealedAfter = nil
+        losing = false
+        losses += 1
+        cover.drawing = drawing
+        cover.cover(place.label(titled: nil))
+        loaderWaits?.cancel()
         let first = firsts, wait = showWait
-        Task { [weak self] in
-            await wait(.seconds(Look.Timing.skeletonDelay))
-            guard let self, first == firsts, !firstShow.shown, session?.state.phase == .connecting else { return }
-            banner.show(place.label(titled: nil).map(RunnerLine.connecting) ?? "Connecting to this Mac's terminals", working: true)
+        loaderWaits = Task { [weak self] in
+            while let seconds = self?.cover.loader.nextWait {
+                await wait(.seconds(seconds))
+                guard let self, first == firsts, !Task.isCancelled, cover.covers else { return }
+                cover.waited()
+            }
         }
+    }
+
+    /// What the cover draws with: the terminal's font at its size, its cell, and the look's palette.
+    private var drawing: (fonts: TerminalFonts, points: Double, metrics: CellMetrics, palette: Palette) {
+        (fonts, terminal.fontPoints, terminal.metrics, look.palette)
     }
 
     /// What the first show does with `step`: a frame of the screen as it is now asked for, the screen shown once it is drawn; or
@@ -438,9 +481,14 @@ public final class TerminalPane: NSView {
         }
     }
 
-    /// A frame was drawn: the first after the show was decided lifts the ground over the screen, once.
+    /// A frame was drawn: the first after the show was decided lifts the cover over the screen, once: at once where its loader
+    /// said nothing yet, else fading, the screen under it already at its size, so nothing moves.
     private func drawn() {
-        if firstShow.drawn() { cover.isHidden = true }
+        guard firstShow.drawn() else { return }
+        loaderWaits?.cancel()
+        loaderWaits = nil
+        revealedAfter = .now - concealed
+        cover.lift()
     }
 
     private func heardOutput() {
@@ -451,6 +499,8 @@ public final class TerminalPane: NSView {
     private func handle(_ event: SessionEvent) {
         firstShows(firstShow.heard(event, outputs: session?.state.outputs ?? 0))
         if case .phase(.ended) = event { terminal.inert = true } else if case .phase(.attached) = event { terminal.inert = false }
+        if case .phase(.reconnecting) = event { lose() } else if case .phase = event { regain() }
+        if case let .phase(phase) = event, phase != .connecting, phase != .attached { cover.hush() }
         switch event {
         case .phase(.attached):
             attaches += 1
@@ -460,12 +510,6 @@ public final class TerminalPane: NSView {
         case .refused where keyboard.said != nil && !refusedSaid:
             refusedSaid = true
             beep()
-        case .phase(.reconnecting) where place.onRunner:
-            banner.show(RunnerLine.reconnecting(to: place.label(titled: nil)), working: true, button: RunnerLine.reconnectNow) { [weak self] in
-                MainActor.assumeIsolated { self?.reconnect() }
-            }
-        case .phase(.reconnecting):
-            banner.show("Reconnecting to this Mac's terminals", working: true)
         case let .phase(.parked(reason)) where place.onRunner:
             banner.show(Said.sentence(reason), tone: .warning, button: RunnerLine.reconnectNow) { [weak self] in MainActor.assumeIsolated { self?.reconnect() } }
         case let .phase(.parked(reason)):
@@ -482,6 +526,40 @@ public final class TerminalPane: NSView {
             break
         }
         onEvent(self, event)
+    }
+
+    /// A connection lost: once ``Look/Timing/skeletonDelay`` passed still reconnecting, its last screen washed with its ground and
+    /// its card saying so with typed dots, offering Reconnect now on a runner; a drop shorter shows nothing. Every attempt after the
+    /// first says nothing new.
+    private func lose() {
+        guard !losing else { return }
+        losing = true
+        losses += 1
+        let loss = losses, wait = showWait
+        Task { [weak self] in
+            await wait(.seconds(Look.Timing.skeletonDelay))
+            guard let self, losing, loss == losses else { return }
+            sayLoss()
+        }
+    }
+
+    private func sayLoss() {
+        if screenShown {
+            lostWash.show(true, fading: !isHiddenOrHasHiddenAncestor)
+            terminal.inert = true
+        }
+        guard place.onRunner else { return banner.show(RunnerLine.reconnectingWords(to: "this Mac's terminals"), typing: true) }
+        banner.show(RunnerLine.reconnectingWords(to: place.label(titled: nil)), typing: true, button: RunnerLine.reconnectNow) { [weak self] in
+            MainActor.assumeIsolated { self?.reconnect() }
+        }
+    }
+
+    /// The connection is back, or stopped trying, or ended: the wash lifts over ``Look/Timing/fade``, its cursor its own again.
+    private func regain() {
+        losing = false
+        guard lostWash.washing else { return }
+        lostWash.show(false, fading: !isHiddenOrHasHiddenAncestor)
+        if case .ended = session?.state.phase { terminal.inert = true } else { terminal.inert = false }
     }
 
     /// How a runner terminal's session ended, in the server's words, offering what can help: Open Again
@@ -601,15 +679,12 @@ public final class TerminalPane: NSView {
         terminal.frame = bounds
         terminal.autoresizingMask = [.width, .height]
         addSubview(terminal)
-        cover.wantsLayer = true
-        cover.frame = bounds
-        cover.autoresizingMask = [.width, .height]
-        cover.isHidden = true
-        addSubview(cover)
-        wash.frame = bounds
-        wash.autoresizingMask = [.width, .height]
-        wash.terminal = terminal
-        addSubview(wash)
+        splitWash.terminal = terminal
+        for ground in [lostWash, splitWash, cover] {
+            ground.frame = bounds
+            ground.autoresizingMask = [.width, .height]
+            addSubview(ground)
+        }
         terminal.onOutput = { [weak self] in self?.heardOutput() }
         terminal.onDrawn = { [weak self] in self?.drawn() }
         dropEdge.frame = bounds
@@ -639,8 +714,9 @@ public final class TerminalPane: NSView {
 
     private func paint() {
         layer?.backgroundColor = NSColor(look.palette.background).cgColor
-        cover.layer?.backgroundColor = layer?.backgroundColor
-        wash.layer?.backgroundColor = NSColor(look.splitWash).cgColor
+        cover.drawing = drawing
+        splitWash.paint(look.splitWash)
+        lostWash.paint(Tint(look.palette.background, alpha: Look.reconnectDim))
         terminal.recolour(look.palette)
         banner.look = look
         dropEdge.ink = look.text
@@ -842,73 +918,5 @@ struct KeyboardWords: Equatable {
     /// Whether the keyboard's words are said now.
     var says: Bool {
         !parked && !awaiting
-    }
-}
-
-/// The wash over a split's terminal without the focus: a click on it gives its terminal the keys and goes no further, so the first
-/// click on a split only focuses it; a right-click focuses it and opens its menu, and the wheel scrolls it as over the terminal.
-/// Hidden while it does not wash, so nothing of it is hit then.
-private final class Wash: NSView {
-    weak var terminal: TerminalView?
-    /// Each fade's own number: a fade out hides it only where no fade in came after.
-    private var fades = 0
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        alphaValue = 0
-        isHidden = true
-        setAccessibilityElement(false)
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        nil
-    }
-
-    /// Washing or not, fading over ``Look/Timing/fade`` where `fading`, else at once (its pane out of sight).
-    func show(_ shows: Bool, fading: Bool) {
-        fades += 1
-        let fade = fades
-        guard fading else {
-            alphaValue = shows ? 1 : 0
-            isHidden = !shows
-            return
-        }
-        if shows { isHidden = false }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Look.Timing.fade
-            context.timingFunction = CAMediaTimingFunction(name: .linear)
-            animator().alphaValue = shows ? 1 : 0
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, fade == self.fades, !shows else { return }
-                self.isHidden = true
-            }
-        }
-    }
-
-    override func mouseDown(with _: NSEvent) {
-        guard let terminal else { return }
-        window?.makeFirstResponder(terminal)
-    }
-
-    override func menu(for event: NSEvent) -> NSMenu? {
-        terminal?.menu(for: event)
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        terminal?.scrollWheel(with: event)
-    }
-
-    override var mouseDownCanMoveWindow: Bool {
-        false
-    }
-}
-
-/// The terminal's ground over its screen until the screen first shows: drawn, never hit, so a click reaches the terminal under it.
-private final class Ground: NSView {
-    override func hitTest(_: NSPoint) -> NSView? {
-        nil
     }
 }

@@ -168,6 +168,21 @@ public final class SaidText: NSView {
         text.fit(width)
     }
 
+    /// Where its last `count` characters are laid out, in its own coordinates: each one's box, its line's height, and its
+    /// baseline down from the box's top. A card draws typed dots over the room its words hold for them so.
+    package func lastBoxes(_ count: Int) -> [(box: NSRect, baseline: Double)] {
+        guard let storage = text.textStorage, let layout = text.layoutManager, let container = text.textContainer, storage.length >= count else { return [] }
+        layout.ensureLayout(for: container)
+        let origin = text.textContainerOrigin, at = text.frame.origin
+        return (storage.length - count ..< storage.length).map { index in
+            let glyph = layout.glyphIndexForCharacter(at: index)
+            let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let box = layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+            let placed = NSRect(x: Double(at.x + origin.x + box.minX), y: Double(at.y + origin.y + line.minY), width: Double(box.width), height: Double(line.height))
+            return (placed, Double(layout.location(forGlyphAt: glyph).y))
+        }
+    }
+
     /// The words' width unwrapped, as wide as their longest line, the copy icon's room in it.
     public var unwrappedWidth: Double {
         text.widest()

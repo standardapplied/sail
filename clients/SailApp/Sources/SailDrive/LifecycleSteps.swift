@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SailLook
 import SailShell
 import SailTerminal
 import SailTerminalWire
@@ -57,7 +58,7 @@ extension Driver {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
             let every = held.count > 3 ? Double(held[3]) ?? 0.15 : 0.15
             let after = held.count > 4 ? Double(held[4]) ?? 0 : 0
-            door.hold(held[0])
+            if !door.listing.sessions.contains(where: { $0.name == held[0] && $0.live }) { door.hold(held[0]) }
             door.size(held[0], TerminalSize(columns: columns, rows: rows))
             door.replayOnAttach(held[0], chunks: Self.oldFrame(columns: Int(columns), rows: Int(rows)), every: every, redraw: Self.redrawn, after: after)
             return (true, "\(held[0]) held at \(columns)x\(rows), its next attach replaying an old full-screen frame in chunks \(every) s apart, its redraw \(after) s after its size")
@@ -76,6 +77,16 @@ extension Driver {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
             let held = await waitUntil(step.seconds ?? 5) { door.attaches(to: wanted[0]) == count && door.left(wanted[0]) == left }
             return (held, "\(wanted[0]) attached \(door.attaches(to: wanted[0])) times at the door, left \(door.left(wanted[0])) times; \(count) attaches and \(left) left wanted")
+        }
+        if let name = step.doorCuts {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            door.cut(name)
+            return (true, "\(name)'s connections cut")
+        }
+        if let name = step.doorRedraws {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            door.replayOnAttach(name, chunks: [], every: 0, redraw: Self.redrawn)
+            return (true, "\(name)'s next attach replays nothing and redraws at once")
         }
         if let names = step.doorHolds {
             guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
@@ -119,6 +130,23 @@ extension Driver {
             let said = { self.pane?.status.says ?? "" }
             let says = await waitUntil(step.seconds ?? 5) { said() == wanted }
             return (says, "the terminal shown says \(said().isEmpty ? "nothing" : said().debugDescription); \(wanted.isEmpty ? "nothing" : wanted.debugDescription) wanted")
+        }
+        if let wanted = step.paneLoader {
+            let said = { self.pane.map { ($0.loaderSays, $0.loader.moving) } ?? ([], false) }
+            let says = await waitUntil(step.seconds ?? 5) { said().0 == wanted && said().1 == !wanted.isEmpty }
+            return (says, "the terminal shown's loader says \(said().0), \(said().1 ? "moving" : "still"); \(wanted) wanted")
+        }
+        if let wanted = step.paneLostWashed {
+            let dimmed = { self.pane?.lostWashed == true }
+            let held = await waitUntil(step.seconds ?? 5) { dimmed() == wanted }
+            return (held, "the terminal shown is \(dimmed() ? "washed" : "not washed") with its ground; \(wanted ? "washed" : "not washed") wanted")
+        }
+        if step.fastAttachQuiet == true {
+            guard let pane else { return (false, "no terminal shown") }
+            let shown = await waitUntil(step.seconds ?? 10) { pane.revealedAfter != nil }
+            let took = pane.revealedAfter.map { "its screen showed \(Int(($0 / .milliseconds(1)).rounded())) ms after it began" } ?? "its screen never showed"
+            let quiet = !pane.loader.said || pane.revealedAfter.map { $0 >= .seconds(Look.Timing.skeletonDelay) } == true
+            return (shown && quiet, "\(took); its loader \(pane.loader.said ? "said its line" : "said nothing")")
         }
         if let wanted = step.fileMenuClose {
             let said = { () -> String in

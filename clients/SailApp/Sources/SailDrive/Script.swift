@@ -389,7 +389,7 @@ struct Step: Decodable {
     var windowMenuTerminals: [String]?
     /// The door's other client lets go of this session's keyboard.
     var doorReleases: String?
-    /// `[session, columns, rows, seconds?, redraw?]`: the drive's runner door holds that session live, its pty at that size and its
+    /// `[session, columns, rows, seconds?, redraw?]`: the drive's runner door holds that session live (where it does not already), its pty at that size and its
     /// keyboard free; its next attach replays a full-screen frame drawn at that size (`OLD-FRAME` on every row) in six chunks that
     /// many seconds apart (0.15 by default), and once the keyboard's holder gives the pty its own size the program draws `REDRAWN`,
     /// as one redraws on `SIGWINCH`, `redraw` seconds later (none by default).
@@ -413,6 +413,20 @@ struct Step: Decodable {
     var firstShown: [String]?
     /// The terminal shown's own banner says this within `seconds` (5 by default), "" for nothing.
     var paneSays: String?
+    /// The terminal shown's loader shows these lines within `seconds` (5 by default), its cursor and dots moving: none, its
+    /// ground alone or its screen shown.
+    var paneLoader: [String]?
+    /// The terminal shown's last screen is washed with its ground while it reconnects (true), or not (false), within `seconds`
+    /// (5 by default).
+    var paneLostWashed: Bool?
+    /// The terminal shown's screen shows within `seconds` (10 by default), and its first attach said nothing in its loader unless
+    /// its screen took ``Look/Timing/skeletonDelay`` or longer to show: a fast attach flashes nothing. The time it took is said.
+    var fastAttachQuiet: Bool?
+    /// Every connection attached to this session at the drive's runner door is cut, as a network that went away cuts it.
+    var doorCuts: String?
+    /// This session's next attach at the drive's runner door replays nothing, and its program redraws at once as the keyboard's
+    /// holder gives it its size: an attach as fast as the door can make one.
+    var doorRedraws: String?
     /// These sessions' attaches and leavings at the drive's runner door are noted now, for ``doorUnchanged``.
     var doorMark: [String]?
     /// These sessions were attached and left at the drive's runner door no more times than when ``doorMark`` noted them: each the
