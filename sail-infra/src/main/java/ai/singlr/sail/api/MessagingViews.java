@@ -37,7 +37,11 @@ final class MessagingViews {
     body.put(
         "server",
         MessagingObjects.serverObject(
-            value.serverId(), value.serverName(), value.serverLogoEtag()));
+            value.serverId(),
+            value.serverName(),
+            value.serverLogoEtag(),
+            value.serverCloakDefault(),
+            value.serverRlOptIn()));
     body.put("channels", value.channels().stream().map(MessagingObjects::channelObject).toList());
     body.put("inbox_open", value.inboxOpen());
     body.put("inbox_needs_you", value.inboxNeedsYou());

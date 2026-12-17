@@ -222,7 +222,7 @@ public final class MessagingAccess {
 
   /**
    * The running threads seen by {@code ?2}: caller's own starting/running computers plus visible
-   * threads with an open agent turn, mapped through {@link ThreadStore#mapThread} with column 38
+   * threads with an open agent turn, mapped through {@link ThreadStore#mapThread} with column 42
    * carrying {@code channels.agents_paused}.
    */
   static String runningSeen() {
@@ -255,7 +255,7 @@ public final class MessagingAccess {
   /**
    * The tasks the person {@code ?2} names sees on a channel's board, driving from {@code
    * thread_tasks} through {@code idx_thread_tasks_board} and carrying the same columns as {@link
-   * #threadsSeen} plus column 38 ({@code task_blocked_by}) and column 39 ({@code
+   * #threadsSeen} plus column 42 ({@code task_blocked_by}) and column 43 ({@code
    * task_board_order}), so {@link ThreadStore#mapThread} maps both under the one {@link #VISIBLE}
    * predicate.
    */
@@ -309,7 +309,7 @@ public final class MessagingAccess {
                s.computer_template_current,
                s.task_stage, s.task_stage_at, s.task_accountable, s.task_needs, s.task_claimant,
                s.task_claimed_at, s.task_limit_cents, s.task_limit_seconds, s.task_waits_for,
-               s.agents, s.done%s
+               s.agents, s.done, s.parent_thread_id, s.spawn_depth, s.cloak_override%s
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
@@ -342,7 +342,8 @@ public final class MessagingAccess {
                      (SELECT group_concat(ta.agent || ':' || ta.joined_at)
                       FROM thread_agents ta
                       WHERE ta.thread_id = t.id) AS agents,
-                     (r.done_at IS NOT NULL) AS done%s
+                     (r.done_at IS NOT NULL) AS done,
+                     t.parent_thread_id, t.spawn_depth, t.cloak_override%s
               %s
               %s
               WHERE %s AND %s
@@ -471,7 +472,8 @@ public final class MessagingAccess {
              (SELECT group_concat(ta.agent || ':' || ta.joined_at)
               FROM thread_agents ta
               WHERE ta.thread_id = t.id),
-             0 AS done
+             0 AS done,
+             t.parent_thread_id, t.spawn_depth, t.cloak_override
       FROM threads t
       LEFT JOIN thread_turns u
         ON u.thread_id = t.id AND u.ended_at IS NULL
@@ -484,6 +486,12 @@ public final class MessagingAccess {
       WHERE t.id = ?1"""
           .formatted(
               OPEN_ASK_COLUMNS, TemplateCurrent.COLUMN, TemplateCurrent.OF_A_COMPUTER, OPEN_ASK);
+
+  /** Direct child threads of {@code ?1} visible to {@code ?2}, ordered deterministically. */
+  static final String THREAD_CHILDREN_SQL =
+      threadsSeen(
+          "t.parent_thread_id = ?1 AND t.parent_thread_id IS NOT NULL",
+          "ORDER BY t.created_at DESC, t.id DESC");
 
   static final String THREAD_DETAIL_SQL = threadsSeen("t.id = ?1", "");
 

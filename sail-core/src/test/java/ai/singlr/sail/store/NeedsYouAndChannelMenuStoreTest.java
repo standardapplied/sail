@@ -555,7 +555,7 @@ class NeedsYouAndChannelMenuStoreTest {
 
       new SchemaManager(upgrading).migrate();
 
-      assertEquals(1030, new SchemaManager(upgrading).currentVersion());
+      assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(upgrading).currentVersion());
       assertEquals(
           1L,
           upgrading.queryOne("PRAGMA foreign_keys", row -> row.integer(0)).orElseThrow(),

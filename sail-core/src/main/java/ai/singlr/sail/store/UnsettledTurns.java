@@ -52,7 +52,7 @@ public final class UnsettledTurns {
 
   static final String UNSENT_SQL =
       """
-      SELECT u.thread_id, u.turn, u.agent, u.session, u.handed_from, u.handed_to, u.since
+      SELECT u.thread_id, u.turn, u.agent, u.session, u.handed_from, u.handed_to, u.since, u.wake_id
       FROM thread_turns u
       WHERE u.ended_at IS NULL
         AND u.first_item IS NULL
@@ -125,7 +125,8 @@ public final class UnsettledTurns {
                         row.integer(4),
                         row.integer(5),
                         row.instant(6),
-                        List.of())));
+                        List.of(),
+                        row.text(7))));
   }
 
   /** Threads with an agent, no open turn, and at least one unhanded human text message. */

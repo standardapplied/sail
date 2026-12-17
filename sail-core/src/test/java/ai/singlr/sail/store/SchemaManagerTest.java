@@ -245,7 +245,7 @@ class SchemaManagerTest {
     assertEquals(Optional.empty(), schema.migrate(), "a database at this release is not copied");
 
     assertEquals(
-        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L),
+        List.of(1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -381,7 +381,8 @@ class SchemaManagerTest {
             Map.entry(1027, "b433d154bbe92484ee929a6a6270a8be78c3560b056e594727095c6fe814007e"),
             Map.entry(1028, "795defeddeb5f543fc10d2b216ac27eadca2903b7ce722fa128e604b26a752c9"),
             Map.entry(1029, "a4b59ce4f0157bb50d6f2adeba291922712328026383cc34b74cfe540bb43a0d"),
-            Map.entry(1030, "7dc2a6405454b2c65380e8c2d66cefe6cdc50ef3f16a6b866d7bf4f804ffcc8f")),
+            Map.entry(1030, "7dc2a6405454b2c65380e8c2d66cefe6cdc50ef3f16a6b866d7bf4f804ffcc8f"),
+            Map.entry(1031, "0a9ade51d44733bbbf597376b9a184b9be35496f1648a937841a5a7935a9849d")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -838,6 +839,126 @@ class SchemaManagerTest {
             assertTrue(
                 plan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
                 name + " must not scan or sort: " + plan));
+  }
+
+  @Test
+  void aV1030DatabaseMigratesToV1031PreservingThreadsTurnsAndForeignKeys() {
+    stageReleaseThrough(1030);
+    var idBefore = new DatabaseCatalog(db).id();
+    db.execute("UPDATE catalog SET name = 'Stead'");
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('c1', 'app', 'fde_ada', 'cl1', 10)");
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at)"
+            + " VALUES ('t1', 'c1', 'Root', 'channel', 'fde_ada', 'tc1', 1, 'fde_ada', 'hi', 10,"
+            + " 1, 10)");
+    db.execute(
+        "INSERT INTO chat_sessions (id, opener, project, workspace, harness, mode, inside,"
+            + " created_at, thread_id)"
+            + " VALUES ('s1', 'fde_ada', 'app', 'main', 'claude-code', 'default', 0, 10, 't1')");
+    db.execute(
+        "INSERT INTO thread_turns (thread_id, turn, agent, session, handed_from, handed_to, since)"
+            + " VALUES ('t1', 1, 'claude-code', 's1', 0, 1, 10)");
+
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    var catalog = new DatabaseCatalog(db);
+    assertEquals(idBefore, catalog.id());
+    assertEquals(Optional.of("Stead"), catalog.name());
+    assertFalse(catalog.cloakDefault());
+    assertFalse(catalog.rlOptIn());
+
+    assertTrue(columns(db, "threads").contains("parent_thread_id"));
+    assertTrue(columns(db, "threads").contains("spawn_depth"));
+    assertTrue(columns(db, "threads").contains("cloak_override"));
+    assertTrue(columns(db, "thread_turns").contains("wake_id"));
+    assertTrue(columns(db, "catalog").contains("cloak_default"));
+    assertTrue(columns(db, "catalog").contains("rl_opt_in"));
+
+    assertEquals(
+        List.of("t1|null|0|null"),
+        db.query(
+            "SELECT id, parent_thread_id, spawn_depth, cloak_override FROM threads",
+            row ->
+                row.text(0)
+                    + "|"
+                    + row.text(1)
+                    + "|"
+                    + row.integer(2)
+                    + "|"
+                    + (row.isNull(3) ? "null" : row.integer(3))));
+    assertEquals(
+        List.of("t1|1|null"),
+        db.query(
+            "SELECT thread_id, turn, wake_id FROM thread_turns",
+            row -> row.text(0) + "|" + row.integer(1) + "|" + row.text(2)));
+
+    // CHECK constraints enforce spawn_depth in [0, 2] and boolean columns in {0, 1}
+    assertThrows(
+        SqliteException.class,
+        () ->
+            db.execute(
+                "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+                    + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
+                    + " spawn_depth) VALUES ('t-deep', 'c1', 'Deep', 'channel', 'fde_ada', NULL,"
+                    + " 0, 'fde_ada', '', 11, 2, 11, 3)"));
+    assertThrows(
+        SqliteException.class,
+        () -> db.execute("UPDATE threads SET cloak_override = 2 WHERE id = 't1'"));
+    assertThrows(SqliteException.class, () -> db.execute("UPDATE catalog SET cloak_default = 2"));
+    assertThrows(SqliteException.class, () -> db.execute("UPDATE catalog SET rl_opt_in = 2"));
+
+    // ON DELETE SET NULL preserves child threads when parent is deleted
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
+            + " parent_thread_id, spawn_depth)"
+            + " VALUES ('t-child', 'c1', 'Child', 'channel', 'fde_ada', NULL, 0, 'fde_ada', '',"
+            + " 12, 3, 12, 't1', 1)");
+    db.execute("DELETE FROM threads WHERE id = 't1'");
+    assertEquals(
+        List.of("t-child|null|1"),
+        db.query(
+            "SELECT id, parent_thread_id, spawn_depth FROM threads WHERE id = 't-child'",
+            row -> row.text(0) + "|" + row.text(1) + "|" + row.integer(2)));
+    assertEquals(
+        List.of(),
+        db.query("PRAGMA foreign_key_check", row -> row.text(0)),
+        "no foreign key violations after migration and parent delete");
+
+    var childrenPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + MessagingAccess.THREAD_CHILDREN_SQL,
+            row -> row.text(3),
+            "t-child",
+            "fde_ada");
+    assertTrue(
+        childrenPlan.stream().anyMatch(p -> p.contains("idx_threads_parent")),
+        "listChildren uses partial idx_threads_parent: " + childrenPlan);
+    assertTrue(
+        childrenPlan.stream()
+            .filter(p -> !p.equals("SCAN s"))
+            .noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "listChildren must not scan or sort: " + childrenPlan);
+    var countPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + ThreadHierarchy.childCountsSql(2),
+            row -> row.text(3),
+            "fde_ada",
+            "t1",
+            "t-child");
+    assertTrue(
+        countPlan.stream().anyMatch(p -> p.contains("idx_threads_parent")),
+        "childCounts uses partial idx_threads_parent: " + countPlan);
+    assertTrue(
+        countPlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "childCounts must not scan or sort: " + countPlan);
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

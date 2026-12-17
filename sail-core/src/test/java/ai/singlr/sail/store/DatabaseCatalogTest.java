@@ -7,6 +7,7 @@ package ai.singlr.sail.store;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -293,6 +294,80 @@ class DatabaseCatalogTest {
       emitted.clear();
       assertEquals(3L, catalog.removeLogo(log, clock).seq());
       assertEquals(List.of(), emitted);
+    }
+  }
+
+  @Test
+  void privacyAndRlDefaultsStartFailClosedAndToggleAtomicallyWithServerChanged() {
+    try (var db = migrated(dir.resolve("privacy.db"))) {
+      var emitted = new ArrayList<Map.Entry<StreamLog.Event, StreamLog.Audience>>();
+      var log = new StreamLog(db, (event, audience) -> emitted.add(Map.entry(event, audience)));
+      var clock = InstantSource.fixed(Instant.parse("2026-12-01T09:00:00Z"));
+      var catalog = new DatabaseCatalog(db);
+
+      // Fail-closed defaults
+      assertFalse(catalog.cloakDefault());
+      assertFalse(catalog.rlOptIn());
+      assertFalse(catalog.metadata().cloakDefault());
+      assertFalse(catalog.metadata().rlOptIn());
+
+      // No-op update to false emits nothing
+      assertEquals(0L, catalog.updateSettings(false, null, false, false, log, clock).seq());
+      assertEquals(List.of(), emitted);
+
+      // Enabling cloak_default emits server.changed carrying cloak_default: true (omitting false
+      // rl)
+      var cloakOn = catalog.updateSettings(false, null, true, null, log, clock);
+      assertEquals(1L, cloakOn.seq());
+      assertTrue(cloakOn.value().cloakDefault());
+      assertFalse(cloakOn.value().rlOptIn());
+      assertTrue(catalog.cloakDefault());
+      assertFalse(catalog.rlOptIn());
+      assertEquals(1, emitted.size());
+      assertEquals(
+          Map.of("server", Map.of("id", catalog.id(), "cloak_default", true)),
+          YamlUtil.parseMap(emitted.getFirst().getKey().payload()).get("object"));
+
+      // Enabling rl_opt_in alongside name preserves cloak_default
+      emitted.clear();
+      var both = catalog.updateSettings(true, "Stead", null, true, log, clock);
+      assertEquals(2L, both.seq());
+      assertEquals("Stead", both.value().name());
+      assertTrue(both.value().cloakDefault());
+      assertTrue(both.value().rlOptIn());
+      assertTrue(catalog.rlOptIn());
+      assertEquals(
+          Map.of(
+              "server",
+              Map.of(
+                  "id", catalog.id(), "name", "Stead", "cloak_default", true, "rl_opt_in", true)),
+          YamlUtil.parseMap(emitted.getFirst().getKey().payload()).get("object"));
+
+      // Updating logo preserves cloak_default and rl_opt_in
+      emitted.clear();
+      var png = minimalPng(64, 64, new byte[] {4, 5, 6});
+      var withLogo = catalog.updateLogo(png, log, clock);
+      assertTrue(withLogo.value().cloakDefault());
+      assertTrue(withLogo.value().rlOptIn());
+
+      // Disabling both omits both flags from server.changed while keeping name and logo
+      emitted.clear();
+      var off = catalog.updateSettings(false, null, false, false, log, clock);
+      assertFalse(off.value().cloakDefault());
+      assertFalse(off.value().rlOptIn());
+      assertEquals("Stead", off.value().name());
+      assertEquals(withLogo.value().logoEtag(), off.value().logoEtag());
+      assertEquals(
+          Map.of(
+              "server",
+              Map.of(
+                  "id",
+                  catalog.id(),
+                  "name",
+                  "Stead",
+                  "logo",
+                  Map.of("url", "/v1/server/logo", "etag", withLogo.value().logoEtag()))),
+          YamlUtil.parseMap(emitted.getFirst().getKey().payload()).get("object"));
     }
   }
 

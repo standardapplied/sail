@@ -6,10 +6,10 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.common.Ids;
-import ai.singlr.sail.identity.Actor;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -48,6 +48,9 @@ import java.util.Optional;
  * </ol>
  */
 public final class ThreadStore {
+  /** Hard invariant: nested child threads cannot exceed depth 2 (root=0, child=1, grandchild=2). */
+  public static final int MAX_SPAWN_DEPTH = 2;
+
   public enum Visibility {
     CHANNEL("channel"),
     RESTRICTED("restricted");
@@ -136,7 +139,10 @@ public final class ThreadStore {
       long lastReadSeq,
       long activity,
       Instant createdAt,
-      boolean done) {
+      boolean done,
+      String parentThreadId,
+      int spawnDepth,
+      Boolean cloakOverride) {
 
     public Thread {
       agents = agents == null ? List.of() : List.copyOf(agents);
@@ -169,7 +175,10 @@ public final class ThreadStore {
           lastReadSeq,
           activity,
           createdAt,
-          done);
+          done,
+          parentThreadId,
+          spawnDepth,
+          cloakOverride);
     }
 
     Thread withLastReadSeq(long updated) {
@@ -194,7 +203,10 @@ public final class ThreadStore {
           updated,
           activity,
           createdAt,
-          done);
+          done,
+          parentThreadId,
+          spawnDepth,
+          cloakOverride);
     }
 
     Thread withActivity(long updated) {
@@ -219,7 +231,10 @@ public final class ThreadStore {
           lastReadSeq,
           updated,
           createdAt,
-          done);
+          done,
+          parentThreadId,
+          spawnDepth,
+          cloakOverride);
     }
 
     Thread withTask(Task updated) {
@@ -244,7 +259,10 @@ public final class ThreadStore {
           lastReadSeq,
           activity,
           createdAt,
-          done);
+          done,
+          parentThreadId,
+          spawnDepth,
+          cloakOverride);
     }
 
     Thread withDone(boolean updated) {
@@ -269,6 +287,37 @@ public final class ThreadStore {
           lastReadSeq,
           activity,
           createdAt,
+          updated,
+          parentThreadId,
+          spawnDepth,
+          cloakOverride);
+    }
+
+    Thread withCloakOverride(Boolean updated) {
+      return new Thread(
+          id,
+          clientId,
+          channelId,
+          title,
+          visibility,
+          ownerId,
+          participants,
+          agent,
+          agents,
+          direct,
+          turn,
+          turnAgent,
+          turnSince,
+          ask,
+          computer,
+          task,
+          last,
+          lastReadSeq,
+          activity,
+          createdAt,
+          done,
+          parentThreadId,
+          spawnDepth,
           updated);
     }
   }
@@ -282,11 +331,13 @@ public final class ThreadStore {
   public record ActiveThread(Thread thread, boolean channelAgentsPaused) {}
 
   static final String THREADS_FIRST_PAGE_SQL =
-      MessagingAccess.threadsSeen("t.channel_id = ?1", "ORDER BY t.activity DESC LIMIT ?3");
+      MessagingAccess.threadsSeen(
+          "t.channel_id = ?1 AND t.parent_thread_id IS NULL", "ORDER BY t.activity DESC LIMIT ?3");
 
   static final String THREADS_BEFORE_PAGE_SQL =
       MessagingAccess.threadsSeen(
-          "t.channel_id = ?1 AND t.activity < ?3", "ORDER BY t.activity DESC LIMIT ?4");
+          "t.channel_id = ?1 AND t.parent_thread_id IS NULL AND t.activity < ?3",
+          "ORDER BY t.activity DESC LIMIT ?4");
 
   static final String RUNNING_THREADS_SQL = MessagingAccess.runningSeen();
 
@@ -308,15 +359,8 @@ public final class ThreadStore {
           last_at = ?4, activity = ?5
       WHERE id = ?6""";
 
-  /** A thread whose first message, {@code seq} 1, is its newest. */
-  private static final String INSERT_THREAD_SQL =
-      "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
-          + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
-          + " agent, direct, agent_handed)"
-          + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0)";
-
   /** {@code since} is the position at which the person began to take part in the thread. */
-  private static final String INSERT_PARTICIPANT_SQL =
+  static final String INSERT_PARTICIPANT_SQL =
       "INSERT INTO thread_participants (thread_id, member_id, since) VALUES (?1, ?2, ?3)";
 
   static final String UPSERT_THREAD_READ_SQL =
@@ -346,16 +390,6 @@ public final class ThreadStore {
           + " WHERE t.channel_id = ?1 AND t.activity > channel_members.unread_above AND "
           + MessagingAccess.unread("?2", "channel_members.read_through")
           + " ORDER BY t.activity ASC LIMIT 1), ?3) WHERE channel_id = ?1 AND member_id = ?2";
-
-  private static final String KEEP_READ_OF_RESTRICTED_SQL =
-      MessagingAccess.keepReads("t.id = ?1 AND t.visibility = 'restricted'");
-
-  private static final String FIND_THREAD_BY_CLIENT_ID_SQL =
-      """
-      SELECT t.id, t.title, t.visibility, first.text, first.mentions, first.target_agents
-      FROM threads t
-      JOIN messages first ON first.thread_id = t.id AND first.seq = 1
-      WHERE t.channel_id = ?1 AND t.owner_id = ?2 AND t.client_id = ?3""";
 
   private final Sqlite db;
   private final StreamLog streamLog;
@@ -488,350 +522,29 @@ public final class ThreadStore {
       Visibility visibility,
       List<String> mentions,
       String agent) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    MessagingLimits.requireChannelId(channelId);
-    MessagingLimits.requireClientId(clientId);
-    var cleanTitle = MessagingLimits.requireTitle(title);
-    MessagingLimits.requireText(text);
-    var vis = visibility == null ? Visibility.CHANNEL : visibility;
-    var cleanMentions = Mentions.clean(mentions);
-    if (agent != null && !ChannelAgents.NONE.equals(agent)) {
-      MessagingLimits.requirePersonId(agent, "Agent id");
-    }
-    return db.transaction(
-        () -> {
-          var channelAccess = access.requireChannelMember(personId, channelId);
-          var expectedAgents =
-              ChannelAgents.resolveInitialAgents(
-                  db, channelId, channelAccess.defaultAgent(), cleanMentions, agent);
-          var existingId =
-              db.queryOne(
-                  FIND_THREAD_BY_CLIENT_ID_SQL,
-                  row -> {
-                    var same =
-                        row.text(1).equals(cleanTitle)
-                            && row.text(3).equals(text)
-                            && Visibility.of(row.text(2)).orElseThrow() == vis
-                            && Mentions.decode(row.text(4)).equals(cleanMentions)
-                            && Mentions.decode(row.text(5)).equals(expectedAgents);
-                    return same ? row.text(0) : "";
-                  },
-                  channelId,
-                  personId,
-                  clientId);
-          if (existingId.isPresent()) {
-            var matchedId = existingId.get();
-            return (!matchedId.isEmpty()
-                    ? db.queryOne(
-                        MessagingAccess.THREAD_DETAIL_SQL,
-                        ThreadStore::mapThread,
-                        matchedId,
-                        personId)
-                    : Optional.<Thread>empty())
-                .map(seen -> new Created<>(seen, false, streamLog.position()))
-                .orElseThrow(
-                    () ->
-                        new MessagingConflictException(
-                            "Client id '" + clientId + "' was already used for another thread."));
-          }
-          var initialAgents = expectedAgents;
-          var activeAgent = initialAgents.isEmpty() ? null : initialAgents.getLast();
-          var threadId = Ids.newId().toString();
-          var now = DateTimeUtils.now();
-          var preview = MessagingLimits.preview(text);
-          var last = new LastMessage(1L, personId, preview, now);
-          var participants = List.of(personId);
-          var draft =
-              new Thread(
-                  threadId,
-                  clientId,
-                  channelId,
-                  cleanTitle,
-                  vis,
-                  personId,
-                  participants,
-                  activeAgent,
-                  initialAgents,
-                  ThreadAgents.Direct.OF_A_NEW_THREAD,
-                  0L,
-                  null,
-                  null,
-                  null,
-                  null,
-                  null,
-                  last,
-                  1L,
-                  0L,
-                  now,
-                  false);
-          var audience =
-              StreamLog.Audience.thread(
-                  channelId, threadId, vis == Visibility.RESTRICTED ? participants : null);
-          var added =
-              streamLog.appendMoving(
-                  audience,
-                  StreamLog.EventType.THREAD_ADDED,
-                  seq -> MessagingObjects.threadObject(draft.withActivity(seq), false),
-                  now);
-          var activity =
-              ThreadMessages.announceFirstMessage(
-                  streamLog,
-                  audience,
-                  threadId,
-                  clientId,
-                  personId,
-                  now,
-                  false,
-                  text,
-                  cleanMentions);
-          db.execute(
-              INSERT_THREAD_SQL,
-              threadId,
-              channelId,
-              cleanTitle,
-              vis.wire(),
-              personId,
-              clientId,
-              personId,
-              preview,
-              now,
-              activity,
-              now,
-              activeAgent,
-              ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
-          for (var i = 0; i < initialAgents.size(); i++) {
-            db.execute(
-                ThreadAgents.INSERT_THREAD_AGENT_SQL,
-                threadId,
-                initialAgents.get(i),
-                0L,
-                now.toEpochMilli() + i);
-          }
-          db.execute(INSERT_PARTICIPANT_SQL, threadId, personId, added);
-          db.execute(
-              "INSERT INTO thread_reads (thread_id, person_id, seq) VALUES (?1, ?2, 1)",
-              threadId,
-              personId);
-          db.execute(ADVANCE_UNREAD_ABOVE_SQL, channelId, personId, activity);
-          ThreadMessages.insertFirstMessage(
-              db,
-              streamLog,
-              channelId,
-              threadId,
-              clientId,
-              personId,
-              now,
-              activity,
-              false,
-              text,
-              cleanMentions,
-              initialAgents);
-          return new Created<>(draft.withActivity(activity), true, streamLog.position());
-        });
-  }
-
-  /**
-   * Opens, in the caller's transaction at {@code now}, a restricted thread of channel {@code
-   * channelId} titled {@code title}, owned by {@code ownerId} as its only participant, whose first
-   * message is Sail's {@code note}, and whose computer is {@code computer}: told to its owner alone
-   * ({@code thread.added}, then {@code message.added}). The note is no one's post, so the thread is
-   * unread for its owner. The caller writes the computer's row.
-   */
-  Thread openPrivate(
-      String ownerId, String channelId, String title, String note, Computer computer, Instant now) {
-    var threadId = Ids.newId().toString();
-    var participants = List.of(ownerId);
-    var preview = MessagingLimits.preview(note);
-    var draft =
-        new Thread(
-            threadId,
-            null,
-            channelId,
-            MessagingLimits.requireTitle(title),
-            Visibility.RESTRICTED,
-            ownerId,
-            participants,
-            null,
-            List.of(),
-            ThreadAgents.Direct.OF_A_NEW_THREAD,
-            0L,
-            null,
-            null,
-            null,
-            computer,
-            null,
-            new LastMessage(1L, Actor.SYSTEM_HANDLE, preview, now),
-            0L,
-            0L,
-            now,
-            false);
-    var audience = StreamLog.Audience.thread(channelId, threadId, participants);
-    var added =
-        streamLog.appendMoving(
-            audience,
-            StreamLog.EventType.THREAD_ADDED,
-            seq -> MessagingObjects.threadObject(draft.withActivity(seq), false),
-            now);
-    var firstClientId = Ids.newId().toString();
-    var activity =
-        ThreadMessages.announceFirstMessage(
-            streamLog,
-            audience,
-            threadId,
-            firstClientId,
-            Actor.SYSTEM_HANDLE,
-            now,
-            true,
-            note,
-            List.of());
-    db.execute(
-        INSERT_THREAD_SQL,
-        threadId,
-        channelId,
-        draft.title(),
-        Visibility.RESTRICTED.wire(),
-        ownerId,
-        null,
-        Actor.SYSTEM_HANDLE,
-        preview,
-        now,
-        activity,
-        now,
-        null,
-        ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
-    db.execute(INSERT_PARTICIPANT_SQL, threadId, ownerId, added);
-    ThreadMessages.insertFirstMessage(
+    return ThreadCreation.createThread(
         db,
         streamLog,
+        access,
+        personId,
         channelId,
-        threadId,
-        firstClientId,
-        Actor.SYSTEM_HANDLE,
-        now,
-        activity,
-        true,
-        note,
-        List.of(),
-        List.of());
-    return draft.withActivity(activity);
+        clientId,
+        title,
+        text,
+        visibility,
+        mentions,
+        agent);
   }
 
   public Positioned<Thread> addParticipant(String personId, String threadId, String memberToAddId) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    MessagingLimits.requireThreadId(threadId);
-    MessagingLimits.requirePersonId(memberToAddId, "Member id");
-    return db.transaction(
-        () -> {
-          var thread = access.requireThread(personId, threadId);
-          var isMember =
-              db.queryOne(
-                      "SELECT 1 FROM channel_members"
-                          + " WHERE channel_id = ?1 AND member_id = ?2 AND left_at IS NULL",
-                      row -> row.integer(0),
-                      thread.channelId(),
-                      memberToAddId)
-                  .isPresent();
-          if (!isMember) {
-            throw new IllegalArgumentException(
-                "Person '" + memberToAddId + "' is not a current member of the channel.");
-          }
-          if (thread.participants().contains(memberToAddId)) {
-            return new Positioned<>(thread, streamLog.position());
-          }
-          var updated =
-              thread.withParticipants(
-                  ChannelAgents.addSorted(thread.participants(), memberToAddId));
-          var now = DateTimeUtils.now();
-          if (thread.visibility() == Visibility.RESTRICTED) {
-            return new Positioned<>(
-                addRestrictedParticipant(updated, memberToAddId, now), streamLog.position());
-          }
-          var since =
-              streamLog.append(
-                  StreamLog.Audience.thread(thread.channelId(), threadId, null),
-                  StreamLog.EventType.THREAD_CHANGED,
-                  MessagingObjects.threadObject(updated, false),
-                  now);
-          db.execute(INSERT_PARTICIPANT_SQL, threadId, memberToAddId, since);
-          return new Positioned<>(updated, streamLog.position());
-        });
-  }
-
-  private Thread addRestrictedParticipant(Thread updated, String memberToAddId, Instant now) {
-    var trackNeedsYou = memberToAddId.equals(effectiveNeeds(updated));
-    var beforeNeedsYou =
-        trackNeedsYou && access.channelNeedsYou(updated.channelId(), memberToAddId);
-    var since =
-        streamLog.appendMoving(
-            StreamLog.Audience.thread(updated.channelId(), updated.id(), updated.participants()),
-            StreamLog.EventType.THREAD_CHANGED,
-            seq -> MessagingObjects.threadObject(updated.withActivity(seq), false),
-            now);
-    var moved = updated.withActivity(since);
-    db.execute(INSERT_PARTICIPANT_SQL, updated.id(), memberToAddId, since);
-    db.execute("UPDATE threads SET activity = ?1 WHERE id = ?2", since, updated.id());
-    streamLog.append(
-        StreamLog.Audience.person(updated.channelId(), updated.id(), memberToAddId),
-        StreamLog.EventType.THREAD_ADDED,
-        MessagingObjects.threadObject(forParticipant(moved, memberToAddId), true),
-        now);
-    if (trackNeedsYou) {
-      access.announceNeedsYouFlip(
-          streamLog, updated.channelId(), memberToAddId, beforeNeedsYou, now);
-    }
-    return moved;
+    return ThreadParticipants.addParticipant(
+        db, streamLog, access, personId, threadId, memberToAddId);
   }
 
   public Positioned<Thread> removeParticipant(
       String personId, String threadId, String memberToRemoveId) {
-    MessagingLimits.requirePersonId(personId, "Person id");
-    MessagingLimits.requireThreadId(threadId);
-    MessagingLimits.requirePersonId(memberToRemoveId, "Member id");
-    return db.transaction(
-        () -> {
-          var thread = access.requireThread(personId, threadId);
-          if (thread.ownerId().equals(memberToRemoveId)) {
-            throw new MessagingConflictException("Cannot remove the owner of a thread.");
-          }
-          var trackNeedsYou =
-              thread.visibility() == Visibility.RESTRICTED
-                  && memberToRemoveId.equals(effectiveNeeds(thread));
-          var beforeNeedsYou =
-              trackNeedsYou && access.channelNeedsYou(thread.channelId(), memberToRemoveId);
-          db.execute(KEEP_READ_OF_RESTRICTED_SQL, threadId, memberToRemoveId);
-          db.execute(
-              "DELETE FROM thread_participants WHERE thread_id = ?1 AND member_id = ?2",
-              threadId,
-              memberToRemoveId);
-          if (db.changes() == 0) {
-            return new Positioned<>(thread, streamLog.position());
-          }
-          var updated = thread.withParticipants(participantsOf(threadId));
-          var now = DateTimeUtils.now();
-          var restrictedTo =
-              thread.visibility() == Visibility.RESTRICTED ? updated.participants() : null;
-          streamLog.append(
-              StreamLog.Audience.thread(thread.channelId(), threadId, restrictedTo),
-              StreamLog.EventType.THREAD_CHANGED,
-              MessagingObjects.threadObject(updated, false),
-              now);
-          if (thread.visibility() == Visibility.RESTRICTED) {
-            streamLog.append(
-                StreamLog.Audience.person(thread.channelId(), threadId, memberToRemoveId),
-                StreamLog.EventType.THREAD_REMOVED,
-                MessagingObjects.withChannel(
-                    MessagingObjects.threadObject(updated, false),
-                    thread.channelId(),
-                    access.channelUnread(thread.channelId(), memberToRemoveId)),
-                now);
-            InboxItems.lost(db, streamLog, memberToRemoveId, thread.channelId(), threadId, now);
-            if (trackNeedsYou) {
-              access.announceNeedsYouFlip(
-                  streamLog, thread.channelId(), memberToRemoveId, beforeNeedsYou, now);
-            }
-          }
-          return new Positioned<>(updated, streamLog.position());
-        });
+    return ThreadParticipants.removeParticipant(
+        db, streamLog, access, personId, threadId, memberToRemoveId);
   }
 
   /**
@@ -885,32 +598,54 @@ public final class ThreadStore {
         });
   }
 
-  private static String effectiveNeeds(Thread thread) {
-    if (thread.ask() != null) {
-      return thread.ask().to();
-    }
-    return thread.task() != null ? thread.task().needs() : null;
+  /**
+   * Resolves the effective Cloak privacy setting for a thread: an explicit per-thread override
+   * wins, otherwise the company-wide default applies.
+   */
+  public static boolean effectiveCloak(boolean companyCloakDefault, Boolean threadCloakOverride) {
+    return threadCloakOverride != null ? threadCloakOverride : companyCloakDefault;
   }
 
-  private List<String> participantsOf(String threadId) {
-    return db.query(
-        "SELECT member_id FROM thread_participants WHERE thread_id = ?1 ORDER BY member_id ASC",
-        row -> row.text(0),
-        threadId);
+  /**
+   * Creates a child thread nested under {@code parentThreadId} inside one write transaction,
+   * enforcing caller visibility of the parent, active membership in the target channel, and {@code
+   * spawn_depth = parent.spawnDepth() + 1 <= MAX_SPAWN_DEPTH}.
+   */
+  public Thread createChild(
+      String channelId, String parentThreadId, String title, String creatorId) {
+    return ThreadHierarchy.createChild(
+        db, streamLog, access, channelId, parentThreadId, title, creatorId);
   }
 
-  private Thread forParticipant(Thread moved, String personId) {
-    return db.queryOne(
-            "SELECT seq, done_at IS NOT NULL FROM thread_reads"
-                + " WHERE thread_id = ?1 AND person_id = ?2",
-            row -> moved.withLastReadSeq(row.integer(0)).withDone(row.integer(1) != 0),
-            moved.id(),
-            personId)
-        .orElseGet(() -> moved.withLastReadSeq(0L).withDone(false));
+  /**
+   * Sets or clears ({@code null} to inherit company default) the per-thread Cloak override for
+   * {@code personId} (must be the thread's owner or an active company admin with visibility of the
+   * thread). Emits a shared {@code thread.changed} event only when the stored override changes.
+   */
+  public Positioned<Thread> setCloakOverride(
+      String personId, String threadId, Boolean cloakOverride) {
+    return ThreadHierarchy.setCloakOverride(
+        db, streamLog, access, personId, threadId, cloakOverride);
+  }
+
+  /**
+   * Direct child threads of {@code parentThreadId} visible to {@code personId}, ordered by {@code
+   * created_at DESC, id DESC}.
+   */
+  public List<Thread> listChildren(String personId, String parentThreadId) {
+    return ThreadHierarchy.listChildren(db, access, personId, parentThreadId);
+  }
+
+  /**
+   * Batched visible child-thread counts for {@code parentIds} using {@code idx_threads_parent}
+   * without N+1 round-trips; parents with zero visible children are absent from the returned map.
+   */
+  public Map<String, Integer> childCounts(String personId, Collection<String> parentIds) {
+    return ThreadHierarchy.childCounts(db, personId, parentIds);
   }
 
   static ActiveThread mapActiveThread(Sqlite.Row row) {
-    return new ActiveThread(mapThread(row), row.integer(39) != 0);
+    return new ActiveThread(mapThread(row), row.integer(42) != 0);
   }
 
   static Thread mapThread(Sqlite.Row row) {
@@ -937,6 +672,9 @@ public final class ThreadStore {
         row.integer(13),
         row.integer(10),
         row.instant(11),
-        row.integer(38) != 0);
+        row.integer(38) != 0,
+        row.text(39),
+        (int) row.integer(40),
+        row.isNull(41) ? null : row.integer(41) != 0);
   }
 }

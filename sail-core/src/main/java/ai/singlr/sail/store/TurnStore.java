@@ -54,14 +54,32 @@ public final class TurnStore {
       long handedFrom,
       long handedTo,
       Instant since,
-      List<WaitingMessage> handed) {
+      List<WaitingMessage> handed,
+      String wakeId) {
 
     public Claimed {
       handed = List.copyOf(handed);
     }
 
+    public Claimed(
+        String threadId,
+        long turn,
+        String agent,
+        String session,
+        long handedFrom,
+        long handedTo,
+        Instant since,
+        List<WaitingMessage> handed) {
+      this(threadId, turn, agent, session, handedFrom, handedTo, since, handed, null);
+    }
+
     public String turnId() {
       return threadId + "." + turn;
+    }
+
+    /** Whether this turn was opened by a proactive wake rather than a human message. */
+    public boolean proactive() {
+      return wakeId != null;
     }
   }
 
@@ -93,7 +111,8 @@ public final class TurnStore {
       boolean hasOpenTurn,
       long maxTurn,
       boolean conversation,
-      String activeAgent) {}
+      String activeAgent,
+      boolean ownerActs) {}
 
   private record OpenedRow(
       String threadId,
@@ -170,10 +189,12 @@ public final class TurnStore {
                  SELECT 1 FROM chat_sessions s
                  WHERE s.id = ?2 AND s.thread_id = t.id AND s.harness = ?3
                    AND s.ended_at IS NULL),
-             t.agent
+             t.agent,
+             %s
       FROM threads t
       JOIN thread_agents ta ON ta.thread_id = t.id AND ta.agent = ?3
-      WHERE t.id = ?1""";
+      WHERE t.id = ?1"""
+          .formatted(MessagingAccess.OWNER_ACTS);
 
   /** Hands the claimed turn its messages on the agent's watermark. */
   static final String CLAIM_HAND_AGENT_SQL =
@@ -227,8 +248,9 @@ public final class TurnStore {
   private static final String INSERT_TURN_SQL =
       """
       INSERT INTO thread_turns
-          (thread_id, turn, agent, session, handed_from, handed_to, first_item, last_item, since)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8)""";
+          (thread_id, turn, agent, session, handed_from, handed_to, first_item, last_item, since,
+           wake_id)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9)""";
 
   private final Sqlite db;
   private final StreamLog streamLog;
@@ -328,20 +350,7 @@ public final class TurnStore {
     }
     return db.transaction(
         () -> {
-          var state =
-              db.queryOne(
-                      CLAIM_THREAD_SQL,
-                      row ->
-                          new ClaimState(
-                              row.integer(0),
-                              row.integer(1) != 0,
-                              row.integer(2),
-                              row.integer(3) != 0,
-                              row.text(4)),
-                      threadId,
-                      session,
-                      agent)
-                  .orElse(null);
+          var state = readClaimState(threadId, session, agent);
           if (state == null
               || state.agentHanded() != handedFrom
               || state.hasOpenTurn()
@@ -355,13 +364,69 @@ public final class TurnStore {
           var turn = state.maxTurn() + 1L;
           var now = DateTimeUtils.now();
           db.execute(
-              INSERT_TURN_SQL, threadId, turn, agent, session, handedFrom, handedTo, null, now);
+              INSERT_TURN_SQL,
+              threadId,
+              turn,
+              agent,
+              session,
+              handedFrom,
+              handedTo,
+              null,
+              now,
+              null);
           db.execute(CLAIM_HAND_AGENT_SQL, handedTo, threadId, agent);
           db.execute(CLAIM_HAND_SQL, handedTo, threadId, agent);
           announceThreadChanged(db, streamLog, threadId, now);
           return Optional.of(
               new Claimed(threadId, turn, agent, session, handedFrom, handedTo, now, handed));
         });
+  }
+
+  /**
+   * Atomically claims a proactive turn driven by wake {@code wakeId} without requiring any new
+   * human text message ({@code handed_from = handed_to = agent_handed}) and without writing any
+   * synthetic human message or {@code chat_items} row. Enforces the same
+   * single-open-turn-per-thread, open-session, and {@link MessagingAccess#OWNER_ACTS} invariants as
+   * {@link #claim}.
+   */
+  public Optional<Claimed> claimProactive(
+      String threadId, String agent, String session, String wakeId) {
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requirePersonId(agent, "Agent id");
+    Strings.requireNonBlank(session, "Session");
+    Strings.requireNonBlank(wakeId, "Wake id");
+    return db.transaction(
+        () -> {
+          var state = readClaimState(threadId, session, agent);
+          if (state == null || state.hasOpenTurn() || !state.conversation() || !state.ownerActs()) {
+            return Optional.empty();
+          }
+          var turn = state.maxTurn() + 1L;
+          var handed = state.agentHanded();
+          var now = DateTimeUtils.now();
+          db.execute(
+              INSERT_TURN_SQL, threadId, turn, agent, session, handed, handed, null, now, wakeId);
+          announceThreadChanged(db, streamLog, threadId, now);
+          return Optional.of(
+              new Claimed(threadId, turn, agent, session, handed, handed, now, List.of(), wakeId));
+        });
+  }
+
+  private ClaimState readClaimState(String threadId, String session, String agent) {
+    return db.queryOne(
+            CLAIM_THREAD_SQL,
+            row ->
+                new ClaimState(
+                    row.integer(0),
+                    row.integer(1) != 0,
+                    row.integer(2),
+                    row.integer(3) != 0,
+                    row.text(4),
+                    row.integer(5) != 0),
+            threadId,
+            session,
+            agent)
+        .orElse(null);
   }
 
   /**
@@ -388,23 +453,26 @@ public final class TurnStore {
           if (claimed.isEmpty()) {
             return false;
           }
-          asks.withdrawAsksOf(
-              threadId, turn, claimed.get().handedTo(), claimed.get().agent(), DateTimeUtils.now());
-          db.execute(
-              "UPDATE thread_agents SET handed = ?1"
-                  + " WHERE thread_id = ?2 AND agent = ?3 AND handed = ?4",
-              claimed.get().handedFrom(),
-              threadId,
-              claimed.get().agent(),
-              claimed.get().handedTo());
-          var waitAgain = db.changes() > 0;
-          db.execute(
-              "UPDATE threads SET agent_handed = ?1"
-                  + " WHERE id = ?2 AND agent = ?3 AND agent_handed = ?4",
-              claimed.get().handedFrom(),
-              threadId,
-              claimed.get().agent(),
-              claimed.get().handedTo());
+          var row = claimed.get();
+          asks.withdrawAsksOf(threadId, turn, row.handedTo(), row.agent(), DateTimeUtils.now());
+          var waitAgain = false;
+          if (row.handedTo() > row.handedFrom()) {
+            db.execute(
+                "UPDATE thread_agents SET handed = ?1"
+                    + " WHERE thread_id = ?2 AND agent = ?3 AND handed = ?4",
+                row.handedFrom(),
+                threadId,
+                row.agent(),
+                row.handedTo());
+            waitAgain = db.changes() > 0;
+            db.execute(
+                "UPDATE threads SET agent_handed = ?1"
+                    + " WHERE id = ?2 AND agent = ?3 AND agent_handed = ?4",
+                row.handedFrom(),
+                threadId,
+                row.agent(),
+                row.handedTo());
+          }
           announceThreadChanged(db, streamLog, threadId, DateTimeUtils.now());
           return waitAgain;
         });
@@ -467,7 +535,16 @@ public final class TurnStore {
           var agent = found.harness();
           var handed = found.agentHanded();
           db.execute(
-              INSERT_TURN_SQL, found.threadId(), turn, agent, session, handed, handed, item, at);
+              INSERT_TURN_SQL,
+              found.threadId(),
+              turn,
+              agent,
+              session,
+              handed,
+              handed,
+              item,
+              at,
+              null);
           announceThreadChanged(db, streamLog, found.threadId(), at);
           return Optional.of(new Open(found.threadId(), turn, agent));
         });

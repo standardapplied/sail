@@ -35,6 +35,8 @@ final class ChannelMe {
   static final String ME_SUMMARY_SQL =
       "SELECT (SELECT name FROM catalog),"
           + " (SELECT logo_etag FROM catalog),"
+          + " (SELECT cloak_default FROM catalog),"
+          + " (SELECT rl_opt_in FROM catalog),"
           + " ("
           + InboxItems.OPEN_COUNT_SQL
           + "),"
@@ -92,11 +94,13 @@ final class ChannelMe {
                             serverId,
                             name == null || name.isBlank() ? null : name,
                             etag == null || etag.isBlank() ? null : etag,
+                            row.integer(2) != 0,
+                            row.integer(3) != 0,
                             channels,
-                            row.integer(2),
-                            row.integer(3),
                             row.integer(4),
-                            row.integer(5));
+                            row.integer(5),
+                            row.integer(6),
+                            row.integer(7));
                       },
                       personId)
                   .orElseThrow();

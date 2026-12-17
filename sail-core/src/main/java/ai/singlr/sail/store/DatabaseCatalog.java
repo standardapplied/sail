@@ -51,8 +51,17 @@ public final class DatabaseCatalog {
   /** Stored company logo PNG bytes paired with its 16-char lowercase hex SHA-256 ETag. */
   public record Logo(byte[] bytes, String etag) {}
 
-  /** Server identity, optional display name, and optional logo ETag read atomically. */
-  public record Metadata(String id, String name, String logoEtag) {}
+  /**
+   * Server identity, optional display name, optional logo ETag, and company privacy/RL defaults
+   * read atomically.
+   */
+  public record Metadata(
+      String id, String name, String logoEtag, boolean cloakDefault, boolean rlOptIn) {
+
+    public Metadata(String id, String name, String logoEtag) {
+      this(id, name, logoEtag, false, false);
+    }
+  }
 
   private final Sqlite db;
 
@@ -65,16 +74,33 @@ public final class DatabaseCatalog {
     return db.queryOne("SELECT id FROM catalog", row -> row.text(0)).orElseThrow();
   }
 
-  /** Atomically reads this server's id, optional display name, and optional logo ETag. */
+  /**
+   * Atomically reads this server's id, optional display name, optional logo ETag, and company
+   * privacy/RL defaults.
+   */
   public Metadata metadata() {
     return db.queryOne(
-            "SELECT id, COALESCE(name, ''), COALESCE(logo_etag, '') FROM catalog",
+            "SELECT id, COALESCE(name, ''), COALESCE(logo_etag, ''), cloak_default, rl_opt_in"
+                + " FROM catalog",
             row ->
                 new Metadata(
                     row.text(0),
                     row.text(1).isBlank() ? null : row.text(1),
-                    row.text(2).isEmpty() ? null : row.text(2)))
+                    row.text(2).isEmpty() ? null : row.text(2),
+                    row.integer(3) != 0,
+                    row.integer(4) != 0))
         .orElseThrow();
+  }
+
+  /** Company-wide default Cloak privacy setting; defaults to {@code false}. */
+  public boolean cloakDefault() {
+    return db.queryOne("SELECT cloak_default FROM catalog", row -> row.integer(0) != 0)
+        .orElse(false);
+  }
+
+  /** Company-wide RL training opt-in; fail-closed ({@code false}) until explicitly enabled. */
+  public boolean rlOptIn() {
+    return db.queryOne("SELECT rl_opt_in FROM catalog", row -> row.integer(0) != 0).orElse(false);
   }
 
   /** Optional display name of this company/box; empty until an admin sets one. */
@@ -142,17 +168,41 @@ public final class DatabaseCatalog {
    * only when the stored server metadata actually changed.
    */
   public Positioned<Metadata> updateName(String raw, StreamLog streamLog, InstantSource clock) {
+    return updateSettings(true, raw, null, null, streamLog, clock);
+  }
+
+  /**
+   * Atomically updates any combination of display name, {@code cloak_default}, and {@code
+   * rl_opt_in} and appends a company-wide {@code server.changed} event only when the stored server
+   * metadata actually changed.
+   */
+  public Positioned<Metadata> updateSettings(
+      boolean hasName,
+      String rawName,
+      Boolean cloakDefault,
+      Boolean rlOptIn,
+      StreamLog streamLog,
+      InstantSource clock) {
     Objects.requireNonNull(streamLog, "streamLog");
     Objects.requireNonNull(clock, "clock");
-    var next = validateName(raw);
+    var validatedName = hasName ? validateName(rawName) : null;
     return db.transaction(
         () -> {
           var before = metadata();
-          if (Objects.equals(before.name(), next)) {
+          var nextName = hasName ? validatedName : before.name();
+          var nextCloak = cloakDefault != null ? cloakDefault : before.cloakDefault();
+          var nextRl = rlOptIn != null ? rlOptIn : before.rlOptIn();
+          if (Objects.equals(before.name(), nextName)
+              && before.cloakDefault() == nextCloak
+              && before.rlOptIn() == nextRl) {
             return new Positioned<>(before, streamLog.position());
           }
-          db.execute("UPDATE catalog SET name = ?", next);
-          var after = new Metadata(before.id(), next, before.logoEtag());
+          db.execute(
+              "UPDATE catalog SET name = ?, cloak_default = ?, rl_opt_in = ?",
+              nextName,
+              nextCloak ? 1 : 0,
+              nextRl ? 1 : 0);
+          var after = new Metadata(before.id(), nextName, before.logoEtag(), nextCloak, nextRl);
           emitServerChanged(streamLog, after, clock.instant());
           return new Positioned<>(after, streamLog.position());
         });
@@ -173,7 +223,9 @@ public final class DatabaseCatalog {
             return new Positioned<>(before, streamLog.position());
           }
           db.execute("UPDATE catalog SET logo = ?, logo_etag = ?", png, etag);
-          var after = new Metadata(before.id(), before.name(), etag);
+          var after =
+              new Metadata(
+                  before.id(), before.name(), etag, before.cloakDefault(), before.rlOptIn());
           emitServerChanged(streamLog, after, clock.instant());
           return new Positioned<>(after, streamLog.position());
         });
@@ -193,7 +245,9 @@ public final class DatabaseCatalog {
             return new Positioned<>(before, streamLog.position());
           }
           clearLogo();
-          var after = new Metadata(before.id(), before.name(), null);
+          var after =
+              new Metadata(
+                  before.id(), before.name(), null, before.cloakDefault(), before.rlOptIn());
           emitServerChanged(streamLog, after, clock.instant());
           return new Positioned<>(after, streamLog.position());
         });
@@ -208,7 +262,10 @@ public final class DatabaseCatalog {
     streamLog.append(
         StreamLog.Audience.company(),
         StreamLog.EventType.SERVER_CHANGED,
-        Map.of("server", MessagingObjects.serverObject(meta.id(), meta.name(), meta.logoEtag())),
+        Map.of(
+            "server",
+            MessagingObjects.serverObject(
+                meta.id(), meta.name(), meta.logoEtag(), meta.cloakDefault(), meta.rlOptIn())),
         at);
   }
 

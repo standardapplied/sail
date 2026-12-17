@@ -100,11 +100,38 @@ public final class ChannelStore {
       String serverId,
       String serverName,
       String serverLogoEtag,
+      boolean serverCloakDefault,
+      boolean serverRlOptIn,
       List<Channel> channels,
       long inboxOpen,
       long inboxNeedsYou,
       long tasksOpen,
-      long running) {}
+      long running) {
+
+    public Me(
+        Person person,
+        String serverId,
+        String serverName,
+        String serverLogoEtag,
+        List<Channel> channels,
+        long inboxOpen,
+        long inboxNeedsYou,
+        long tasksOpen,
+        long running) {
+      this(
+          person,
+          serverId,
+          serverName,
+          serverLogoEtag,
+          false,
+          false,
+          channels,
+          inboxOpen,
+          inboxNeedsYou,
+          tasksOpen,
+          running);
+    }
+  }
 
   static final String ACTIVE_PERSON_SQL =
       "SELECT id, handle, display_name FROM fdes WHERE id = ?1 AND status = 'active'";

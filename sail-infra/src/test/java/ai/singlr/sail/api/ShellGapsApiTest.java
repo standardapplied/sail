@@ -127,6 +127,66 @@ class ShellGapsApiTest {
     var cleared = fixture.send("PATCH", "/v1/server", admin.token(), clearedBody);
     assertEquals(200, cleared.statusCode());
     assertFalse(body(cleared).containsKey("name"));
+
+    // Company privacy/RL toggles: fail-closed defaults omitted in /v1/me, admin-gated on PATCH
+    assertFalse(beforeServer.containsKey("cloak_default"));
+    assertFalse(beforeServer.containsKey("rl_opt_in"));
+    assertEquals(
+        403,
+        fixture
+            .send("PATCH", "/v1/server", ada.token(), Map.of("cloak_default", true))
+            .statusCode());
+    assertEquals(
+        403,
+        fixture
+            .send("PATCH", "/v1/server", viewer.token(), Map.of("rl_opt_in", true))
+            .statusCode());
+    assertEquals(
+        422,
+        fixture
+            .send("PATCH", "/v1/server", admin.token(), Map.of("cloak_default", "yes"))
+            .statusCode());
+    var nullRl = new LinkedHashMap<String, Object>();
+    nullRl.put("rl_opt_in", null);
+    assertEquals(422, fixture.send("PATCH", "/v1/server", admin.token(), nullRl).statusCode());
+
+    var enabled =
+        fixture.send(
+            "PATCH",
+            "/v1/server",
+            admin.token(),
+            Map.of("name", "Stead", "cloak_default", true, "rl_opt_in", true));
+    assertEquals(200, enabled.statusCode());
+    assertEquals(
+        Map.of(
+            "id",
+            beforeServer.get("id"),
+            "name",
+            "Stead",
+            "cloak_default",
+            true,
+            "rl_opt_in",
+            true,
+            "schema_version",
+            1),
+        body(enabled));
+
+    var privacyMe = body(fixture.send("GET", "/v1/me", ada.token(), null));
+    @SuppressWarnings("unchecked")
+    var privacyServer = (Map<String, Object>) privacyMe.get("server");
+    assertEquals(Boolean.TRUE, privacyServer.get("cloak_default"));
+    assertEquals(Boolean.TRUE, privacyServer.get("rl_opt_in"));
+
+    var disabled =
+        fixture.send(
+            "PATCH",
+            "/v1/server",
+            admin.token(),
+            Map.of("cloak_default", false, "rl_opt_in", false));
+    assertEquals(200, disabled.statusCode());
+    assertFalse(body(disabled).containsKey("cloak_default"));
+    assertFalse(body(disabled).containsKey("rl_opt_in"));
+    assertEquals("Stead", body(disabled).get("name"));
   }
 
   @Test

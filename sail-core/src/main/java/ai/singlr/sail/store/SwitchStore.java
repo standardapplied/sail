@@ -244,13 +244,11 @@ public final class SwitchStore {
 
   private final Sqlite db;
   private final StreamLog streamLog;
-  private final ThreadStore threads;
   private final InstantSource clock;
 
   public SwitchStore(Sqlite db, StreamLog streamLog, InstantSource clock) {
     this.db = Objects.requireNonNull(db, "db");
     this.streamLog = Objects.requireNonNull(streamLog, "streamLog");
-    this.threads = new ThreadStore(db, streamLog);
     this.clock = Objects.requireNonNull(clock, "clock");
   }
 
@@ -437,7 +435,9 @@ public final class SwitchStore {
           }
           var now = clock.instant();
           var thread =
-              threads.openPrivate(
+              ThreadCreation.openPrivate(
+                  db,
+                  streamLog,
                   conversion.ownerId(),
                   checked.channelId(),
                   conversion.title(),

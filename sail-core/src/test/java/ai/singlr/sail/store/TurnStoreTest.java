@@ -1117,6 +1117,183 @@ class TurnStoreTest {
         turns.asks().ask(ada, abThread.id(), abAsk.seq()).withdrawn());
   }
 
+  @Test
+  void claimProactiveOpensTurnWithoutHumanMessageOrChatItemsAndEnforcesMutualExclusion() {
+    var thread = createAgentThread("t-proactive", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var session = openThreadChat("s-proactive", thread.id(), "claude-code");
+
+    // Claim and settle the initial human message so nothing is waiting
+    var initial = turns.claim(thread.id(), "claude-code", session, 0L, 1L).orElseThrow();
+    assertFalse(initial.proactive());
+    assertNull(initial.wakeId());
+    turns.opened(session, 1L, AT);
+    turns.closed(session, 2L, new TurnStore.Usage(10L, 5L, 0.01, 100L), AT.plusSeconds(1), null);
+    assertEquals(Optional.empty(), turns.waiting(thread.id()));
+
+    var messagesBefore =
+        db.queryOne(
+                "SELECT COUNT(*) FROM messages WHERE thread_id = ?",
+                row -> row.integer(0),
+                thread.id())
+            .orElseThrow();
+    var chatItemsBefore =
+        db.queryOne(
+                "SELECT COUNT(*) FROM chat_items WHERE session = ?", row -> row.integer(0), session)
+            .orElseThrow();
+    published.clear();
+
+    // Proactive wake claims a real active turn with handedFrom == handedTo == 1 and wake_id
+    var claimed =
+        turns.claimProactive(thread.id(), "claude-code", session, "wake-cron-001").orElseThrow();
+    assertTrue(claimed.proactive());
+    assertEquals("wake-cron-001", claimed.wakeId());
+    assertEquals(2L, claimed.turn());
+    assertEquals(1L, claimed.handedFrom());
+    assertEquals(1L, claimed.handedTo());
+    assertEquals(List.of(), claimed.handed());
+
+    // Zero synthetic human messages and zero chat_items rows written
+    assertEquals(
+        messagesBefore,
+        db.queryOne(
+                "SELECT COUNT(*) FROM messages WHERE thread_id = ?",
+                row -> row.integer(0),
+                thread.id())
+            .orElseThrow());
+    assertEquals(
+        chatItemsBefore,
+        db.queryOne(
+                "SELECT COUNT(*) FROM chat_items WHERE session = ?", row -> row.integer(0), session)
+            .orElseThrow());
+    assertEquals(
+        "wake-cron-001",
+        db.queryOne(
+                "SELECT wake_id FROM thread_turns WHERE thread_id = ? AND turn = ?",
+                row -> row.text(0),
+                thread.id(),
+                2L)
+            .orElseThrow());
+    assertEquals(
+        List.of(StreamLog.EventType.THREAD_CHANGED),
+        published.stream().map(StreamLog.Event::type).toList());
+    assertTrue(threads.thread(ada, thread.id()).value().turnOpen());
+
+    // UnsettledTurns.unsent() carries the proactive wakeId while first_item is NULL
+    var unsent = turns.unsettled().unsent();
+    assertEquals(1, unsent.size());
+    assertEquals("wake-cron-001", unsent.getFirst().wakeId());
+    assertTrue(unsent.getFirst().proactive());
+
+    // Concurrency invariant: a second proactive wake and an interactive claim both refuse
+    assertEquals(
+        Optional.empty(),
+        turns.claimProactive(thread.id(), "claude-code", session, "wake-cron-002"));
+    var humanMsg =
+        threadMessages
+            .postMessage(
+                ada,
+                thread.id(),
+                "m-during-proactive",
+                "Hey!",
+                ThreadMessages.ReplyWhen.NOW,
+                List.of())
+            .value();
+    assertEquals(
+        Optional.empty(), turns.claim(thread.id(), "claude-code", session, 1L, humanMsg.seq()));
+
+    // AskStore approval attaches cleanly to the proactive turn and answers cleanly
+    var ask =
+        turns
+            .asks()
+            .asked(
+                session,
+                "req-proactive-1",
+                "Deploy nightly build?",
+                List.of("allow", "deny"),
+                Map.of("type", "permission", "id", "req-proactive-1"),
+                AT.plusSeconds(2))
+            .orElseThrow();
+    assertEquals(2L, ask.turn());
+    turns
+        .asks()
+        .answered(
+            ada,
+            thread.id(),
+            ask.seq(),
+            "ans-proactive-1",
+            new ai.singlr.sail.engine.ChatWire.Reply(
+                ai.singlr.sail.engine.ChatWire.Decision.ALLOW, null, List.of()),
+            AT.plusSeconds(3));
+    assertTrue(turns.asks().ask(ada, thread.id(), ask.seq()).answered());
+
+    // Closing the proactive turn settles cleanly and leaves the human message waiting for an
+    // interactive turn
+    var closed =
+        turns
+            .closed(session, 0L, new TurnStore.Usage(20L, 10L, 0.02, 500L), AT.plusSeconds(4), null)
+            .orElseThrow();
+    assertEquals(2L, closed.turn());
+    assertFalse(threads.thread(ada, thread.id()).value().turnOpen());
+
+    // Now interactive claim picks up the human message that arrived during the proactive turn
+    var interactive =
+        turns.claim(thread.id(), "claude-code", session, 1L, humanMsg.seq()).orElseThrow();
+    assertEquals(3L, interactive.turn());
+    assertFalse(interactive.proactive());
+    // While the interactive turn is open, a proactive wake cannot collide with it
+    assertEquals(
+        Optional.empty(),
+        turns.claimProactive(thread.id(), "claude-code", session, "wake-collide"));
+  }
+
+  @Test
+  void claimProactiveWorksOnFreshChildThreadAndSupportsUnclaimAndAbandon() {
+    var root = createAgentThread("t-root-pro", "claude-code", ThreadStore.Visibility.CHANNEL);
+    var child = threads.createChild(channelId, root.id(), "Child proactive", ada);
+    threadAgents.addAgent(ada, child.id(), "claude-code");
+    var session = openThreadChat("s-child-pro", child.id(), "claude-code");
+
+    // Fresh child thread has last_seq == 0 and no human messages at all
+    var claimed =
+        turns.claimProactive(child.id(), "claude-code", session, "wake-child-1").orElseThrow();
+    assertEquals(0L, claimed.handedFrom());
+    assertEquals(0L, claimed.handedTo());
+    // Unclaiming a proactive turn returns waitAgain == false (no human messages waiting)
+    assertFalse(turns.unclaim(child.id(), claimed.turn()));
+    assertFalse(threads.thread(ada, child.id()).value().turnOpen());
+
+    // Re-claim, open, and abandon (failure path)
+    var reclaimed =
+        turns.claimProactive(child.id(), "claude-code", session, "wake-child-2").orElseThrow();
+    turns.opened(session, 1L, AT);
+    turns.abandon(child.id(), reclaimed.turn(), AT.plusSeconds(1));
+    assertFalse(threads.thread(ada, child.id()).value().turnOpen());
+
+    // OWNER_ACTS guard: disabled owner cannot have proactive turns claimed
+    db.execute("UPDATE fdes SET status = 'disabled' WHERE id = ?1", ada);
+    assertEquals(
+        Optional.empty(),
+        turns.claimProactive(child.id(), "claude-code", session, "wake-disabled-owner"));
+    db.execute("UPDATE fdes SET status = 'active' WHERE id = ?1", ada);
+
+    // OWNER_ACTS guard: owner who left the channel cannot have proactive turns claimed
+    channels.removeMember(ada, channelId, ada);
+    assertEquals(
+        Optional.empty(),
+        turns.claimProactive(child.id(), "claude-code", session, "wake-left-owner"));
+
+    // Unknown thread / non-open session return empty; blank wakeId throws
+    assertEquals(
+        Optional.empty(),
+        turns.claimProactive(Ids.newId().toString(), "claude-code", session, "wake-x"));
+    assertEquals(
+        Optional.empty(),
+        turns.claimProactive(child.id(), "claude-code", "no-such-session", "wake-x"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> turns.claimProactive(child.id(), "claude-code", session, "  "));
+  }
+
   private static List<Object> openTurnOf(ThreadStore.Thread thread) {
     return List.of(thread.turn(), thread.turnAgent(), thread.turnSince());
   }

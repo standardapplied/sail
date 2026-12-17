@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1030;
+  public static final int CURRENT_VERSION = 1031;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1412,7 +1412,24 @@ public final class SchemaManager {
                       + " WHERE open_ask_to IS NOT NULL",
                   "CREATE INDEX idx_thread_tasks_needs"
                       + " ON thread_tasks(channel_id, needs, thread_id)"
-                      + " WHERE needs IS NOT NULL")));
+                      + " WHERE needs IS NOT NULL")),
+          new Migration(
+              1031,
+              List.of(
+                  "ALTER TABLE threads ADD COLUMN parent_thread_id TEXT"
+                      + " REFERENCES threads(id) ON DELETE SET NULL",
+                  "ALTER TABLE threads ADD COLUMN spawn_depth INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (spawn_depth >= 0 AND spawn_depth <= 2)",
+                  "ALTER TABLE threads ADD COLUMN cloak_override INTEGER"
+                      + " CHECK (cloak_override IS NULL OR cloak_override IN (0, 1))",
+                  "CREATE INDEX idx_threads_parent"
+                      + " ON threads(parent_thread_id, created_at DESC, id DESC)"
+                      + " WHERE parent_thread_id IS NOT NULL",
+                  "ALTER TABLE thread_turns ADD COLUMN wake_id TEXT",
+                  "ALTER TABLE catalog ADD COLUMN cloak_default INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (cloak_default IN (0, 1))",
+                  "ALTER TABLE catalog ADD COLUMN rl_opt_in INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (rl_opt_in IN (0, 1))")));
 
   private final Sqlite db;
 

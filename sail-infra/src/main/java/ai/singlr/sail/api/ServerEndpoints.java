@@ -42,8 +42,15 @@ final class ServerEndpoints {
   ApiResponse updateServer(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    var name = MessagingRequest.updateServer(JsonBody.readMap(exchange));
-    return serverResponse(catalog.updateName(name, streamLog, clock));
+    var update = MessagingRequest.updateServer(JsonBody.readMap(exchange));
+    return serverResponse(
+        catalog.updateSettings(
+            update.hasName(),
+            update.name(),
+            update.cloakDefault(),
+            update.rlOptIn(),
+            streamLog,
+            clock));
   }
 
   ApiResponse serverLogo(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -120,7 +127,9 @@ final class ServerEndpoints {
   private static ApiResponse serverResponse(Positioned<DatabaseCatalog.Metadata> positioned) {
     var meta = positioned.value();
     return MessagingViews.positioned(
-        MessagingObjects.serverObject(meta.id(), meta.name(), meta.logoEtag()), positioned.seq());
+        MessagingObjects.serverObject(
+            meta.id(), meta.name(), meta.logoEtag(), meta.cloakDefault(), meta.rlOptIn()),
+        positioned.seq());
   }
 
   private static boolean isPngContentType(String contentType) {

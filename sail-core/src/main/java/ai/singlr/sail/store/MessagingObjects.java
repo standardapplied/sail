@@ -24,6 +24,11 @@ public final class MessagingObjects {
 
   public static Map<String, Object> serverObject(
       String serverId, String serverName, String logoEtag) {
+    return serverObject(serverId, serverName, logoEtag, false, false);
+  }
+
+  public static Map<String, Object> serverObject(
+      String serverId, String serverName, String logoEtag, boolean cloakDefault, boolean rlOptIn) {
     var server = new LinkedHashMap<String, Object>();
     server.put("id", serverId);
     if (serverName != null) {
@@ -34,6 +39,12 @@ public final class MessagingObjects {
       logo.put("url", SERVER_LOGO_URL);
       logo.put("etag", logoEtag);
       server.put("logo", logo);
+    }
+    if (cloakDefault) {
+      server.put("cloak_default", true);
+    }
+    if (rlOptIn) {
+      server.put("rl_opt_in", true);
     }
     return server;
   }
@@ -195,6 +206,15 @@ public final class MessagingObjects {
     }
     if (thread.task() != null) {
       map.put("task", taskObject(thread.task()));
+    }
+    if (thread.parentThreadId() != null) {
+      map.put("parent_thread_id", thread.parentThreadId());
+    }
+    if (thread.spawnDepth() > 0) {
+      map.put("spawn_depth", thread.spawnDepth());
+    }
+    if (thread.cloakOverride() != null) {
+      map.put("cloak_override", thread.cloakOverride());
     }
     map.put("computer", computerObject(thread.computer()));
     map.put("created_at", DateTimeUtils.format(thread.createdAt()));

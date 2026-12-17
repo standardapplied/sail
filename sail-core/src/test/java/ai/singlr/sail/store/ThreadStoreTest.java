@@ -968,7 +968,10 @@ class ThreadStoreTest {
                 1L,
                 1L,
                 now,
-                false);
+                false,
+                null,
+                0,
+                null);
 
     // Base states
     assertEquals(
@@ -1065,6 +1068,296 @@ class ThreadStoreTest {
                 java.util.stream.Collectors.toMap(
                     a -> a.thread().id(), ThreadStore.ActiveThread::channelAgentsPaused));
     assertEquals(Map.of(tNormal, false, tPaused, true), byId);
+  }
+
+  @Test
+  void createChildEnforcesMaxDepthInheritsVisibilityAndFiltersFromChannelRoots() {
+    var root =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "root-1",
+                "Root thread",
+                "Start",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    assertNull(root.parentThreadId());
+    assertEquals(0, root.spawnDepth());
+    assertNull(root.cloakOverride());
+
+    var child = threads.createChild(channelId, root.id(), "Child task", ada);
+    assertEquals(root.id(), child.parentThreadId());
+    assertEquals(1, child.spawnDepth());
+    assertNull(child.cloakOverride());
+    assertEquals(ThreadStore.Visibility.CHANNEL, child.visibility());
+
+    var grandchild = threads.createChild(channelId, child.id(), "Grandchild task", ada);
+    assertEquals(child.id(), grandchild.parentThreadId());
+    assertEquals(ThreadStore.MAX_SPAWN_DEPTH, grandchild.spawnDepth());
+
+    // Depth > 2 refused with 422 IllegalArgumentException (not 500)
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> threads.createChild(channelId, grandchild.id(), "Too deep", ada));
+
+    // Missing parent refused uniformly with 404 MessagingNotFoundException
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> threads.createChild(channelId, Ids.newId().toString(), "Orphan", ada));
+
+    // Cross-channel spawn succeeds when creator is an active member of both channels
+    var otherChannel = channels.createChannel(ada, "ch-other", "other").value().id();
+    var crossChild = threads.createChild(otherChannel, root.id(), "Cross-channel child", ada);
+    assertEquals(otherChannel, crossChild.channelId());
+    assertEquals(root.id(), crossChild.parentThreadId());
+    assertEquals(1, crossChild.spawnDepth());
+
+    // Cross-channel spawn into a channel creator is not a member of is refused (404)
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> threads.createChild(otherChannel, root.id(), "Bob not in other", bob));
+
+    // Channel listing shows root threads only; children remain directly readable
+    var listed = threads.threads(ada, channelId, null, 50).value().threads();
+    assertEquals(List.of(root.id()), listed.stream().map(ThreadStore.Thread::id).toList());
+    var directRead = threads.thread(ada, child.id()).value();
+    assertEquals(root.id(), directRead.parentThreadId());
+    assertEquals(1, directRead.spawnDepth());
+
+    // Restricted parent propagates visibility and active target-channel participants only
+    var restrictedRoot =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "restricted-root",
+                "Private",
+                "Secret",
+                ThreadStore.Visibility.RESTRICTED,
+                List.of())
+            .value();
+    // Non-participant bob cannot spawn under restricted parent (404, never reveals existence)
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> threads.createChild(channelId, restrictedRoot.id(), "Leak attempt", bob));
+    threads.addParticipant(ada, restrictedRoot.id(), bob);
+    var restrictedChild = threads.createChild(channelId, restrictedRoot.id(), "Private sub", ada);
+    assertEquals(ThreadStore.Visibility.RESTRICTED, restrictedChild.visibility());
+    assertEquals(Stream.of(ada, bob).sorted().toList(), restrictedChild.participants());
+    // Cross-channel restricted child filters out bob (not a member of otherChannel)
+    var restrictedCross =
+        threads.createChild(otherChannel, restrictedRoot.id(), "Cross private", ada);
+    assertEquals(List.of(ada), restrictedCross.participants());
+    assertThrows(MessagingNotFoundException.class, () -> threads.thread(bob, restrictedCross.id()));
+
+    // Archived target or parent channel refuses child creation (404)
+    var archivable = channels.createChannel(ada, "ch-arch", "arch").value().id();
+    var archRoot =
+        threads
+            .createThread(
+                ada,
+                archivable,
+                "arch-root",
+                "Arch",
+                "Hi",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    channels.archiveChannel(admin, archivable);
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> threads.createChild(archivable, archRoot.id(), "In archived", ada));
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> threads.createChild(archivable, root.id(), "Into archived", ada));
+
+    // Deleting parent refuses further spawns under it and sets existing child's parent_thread_id
+    // NULL
+    db.execute("DELETE FROM threads WHERE id = ?1", restrictedRoot.id());
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> threads.createChild(channelId, restrictedRoot.id(), "After delete", ada));
+    assertNull(threads.thread(ada, restrictedChild.id()).value().parentThreadId());
+  }
+
+  @Test
+  void listChildrenAndChildCountsEnforceVisibilityAndBatchWithoutNPlusOne() {
+    var base = Instant.parse("2026-12-10T10:00:00Z");
+    DateTimeUtils.clock = Clock.fixed(base, ZoneOffset.UTC);
+    var p1 =
+        threads
+            .createThread(
+                ada, channelId, "p1", "Parent 1", "One", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    var p2 =
+        threads
+            .createThread(
+                ada, channelId, "p2", "Parent 2", "Two", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    var p3 =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "p3",
+                "Parent 3",
+                "Three",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    var privateChannel = channels.createChannel(ada, "ch-priv", "priv").value().id();
+
+    // Two children at identical timestamp -> tie-broken by id DESC; third later -> first overall
+    var c1 = threads.createChild(channelId, p1.id(), "First", ada);
+    var c2 = threads.createChild(channelId, p1.id(), "Second same ms", ada);
+    DateTimeUtils.clock = Clock.fixed(base.plusSeconds(5), ZoneOffset.UTC);
+    var c3 = threads.createChild(channelId, p1.id(), "Third newer", ada);
+    // Child spawned in privateChannel (bob is NOT a member)
+    var cHiddenChannel = threads.createChild(privateChannel, p1.id(), "Hidden channel child", ada);
+    // Restricted parent & child where only ada is a participant (bob cannot see or count)
+    var p2Restricted =
+        threads
+            .createThread(
+                ada,
+                channelId,
+                "p2-restr",
+                "Private Parent",
+                "Secret",
+                ThreadStore.Visibility.RESTRICTED,
+                List.of())
+            .value();
+    threads.createChild(channelId, p2Restricted.id(), "Restricted child", ada);
+    threads.createChild(channelId, p2.id(), "Only child", ada);
+
+    var expectedAdaOrder =
+        Stream.of(c1, c2, c3, cHiddenChannel)
+            .sorted(
+                java.util.Comparator.comparing(ThreadStore.Thread::createdAt)
+                    .thenComparing(ThreadStore.Thread::id)
+                    .reversed())
+            .map(ThreadStore.Thread::id)
+            .toList();
+    assertEquals(
+        expectedAdaOrder,
+        threads.listChildren(ada, p1.id()).stream().map(ThreadStore.Thread::id).toList());
+    // Bob sees only the 3 children in channelId, never cHiddenChannel
+    var expectedBobOrder =
+        Stream.of(c1, c2, c3)
+            .sorted(
+                java.util.Comparator.comparing(ThreadStore.Thread::createdAt)
+                    .thenComparing(ThreadStore.Thread::id)
+                    .reversed())
+            .map(ThreadStore.Thread::id)
+            .toList();
+    assertEquals(
+        expectedBobOrder,
+        threads.listChildren(bob, p1.id()).stream().map(ThreadStore.Thread::id).toList());
+    assertEquals(List.of(), threads.listChildren(ada, p3.id()));
+    // Bob cannot list children of a restricted parent he does not participate in (404)
+    assertThrows(
+        MessagingNotFoundException.class, () -> threads.listChildren(bob, p2Restricted.id()));
+
+    assertEquals(Map.of(), threads.childCounts(ada, List.of()));
+    assertEquals(Map.of(), threads.childCounts(ada, null));
+    var beforeStatements = db.statements();
+    var adaCounts =
+        threads.childCounts(ada, List.of(p1.id(), p2.id(), p3.id(), p2Restricted.id(), p1.id()));
+    assertEquals(Map.of(p1.id(), 4, p2.id(), 1, p2Restricted.id(), 1), adaCounts);
+    assertEquals(
+        3L,
+        db.statements() - beforeStatements,
+        "childCounts runs in one batched query (BEGIN + SELECT + COMMIT)");
+
+    // Bob's counts omit both cHiddenChannel (non-member channel) and p2Restricted's restricted
+    // child
+    var bobCounts = threads.childCounts(bob, List.of(p1.id(), p2.id(), p2Restricted.id()));
+    assertEquals(Map.of(p1.id(), 3, p2.id(), 1), bobCounts);
+  }
+
+  @Test
+  void cloakOverrideEnforcesAuthorizationEffectiveCloakAndWireSerialization() {
+    // All 6 (companyDefault x threadOverride) combinations
+    assertFalse(ThreadStore.effectiveCloak(false, null));
+    assertTrue(ThreadStore.effectiveCloak(false, true));
+    assertFalse(ThreadStore.effectiveCloak(false, false));
+    assertTrue(ThreadStore.effectiveCloak(true, null));
+    assertTrue(ThreadStore.effectiveCloak(true, true));
+    assertFalse(ThreadStore.effectiveCloak(true, false));
+
+    var root =
+        threads
+            .createThread(
+                ada, channelId, "cloak-1", "Root", "Hi", ThreadStore.Visibility.CHANNEL, List.of())
+            .value();
+    var rootWire = MessagingObjects.threadObject(root, true);
+    assertFalse(rootWire.containsKey("parent_thread_id"));
+    assertFalse(rootWire.containsKey("spawn_depth"));
+    assertFalse(rootWire.containsKey("cloak_override"));
+
+    // Non-owner regular member bob is refused (403)
+    assertThrows(
+        MessagingRefusedException.class, () -> threads.setCloakOverride(bob, root.id(), true));
+    // Non-member admin is refused with 404 before any admin privilege applies
+    var outsiderAdmin =
+        new FdeStore(db).add("boss2", "Boss Two", "boss2@example.com", "admin").id();
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> threads.setCloakOverride(outsiderAdmin, root.id(), true));
+
+    // No-op clear when already null emits nothing
+    var eventsBefore = eventCount();
+    assertNull(threads.setCloakOverride(ada, root.id(), null).value().cloakOverride());
+    assertEquals(eventsBefore, eventCount());
+
+    // Owner sets override on
+    var forcedOn = threads.setCloakOverride(ada, root.id(), true);
+    assertEquals(Boolean.TRUE, forcedOn.value().cloakOverride());
+    assertTrue(forcedOn.seq() > 0L);
+    assertEquals(
+        Boolean.TRUE, MessagingObjects.threadObject(forcedOn.value(), true).get("cloak_override"));
+    assertEquals(eventsBefore + 1, eventCount());
+
+    // Company admin who IS a member of the channel may also toggle Cloak override
+    var forcedOff = threads.setCloakOverride(admin, root.id(), false);
+    assertEquals(Boolean.FALSE, forcedOff.value().cloakOverride());
+    assertEquals(
+        Boolean.FALSE,
+        MessagingObjects.threadObject(forcedOff.value(), true).get("cloak_override"));
+
+    var cleared = threads.setCloakOverride(ada, root.id(), null);
+    assertNull(cleared.value().cloakOverride());
+    assertFalse(MessagingObjects.threadObject(cleared.value(), true).containsKey("cloak_override"));
+
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> threads.setCloakOverride(ada, Ids.newId().toString(), true));
+
+    // Archived channel refuses Cloak override mutation (404)
+    var archCh = channels.createChannel(ada, "ch-cloak-arch", "cloak-arch").value().id();
+    var archThread =
+        threads
+            .createThread(
+                ada,
+                archCh,
+                "cloak-arch-t",
+                "Arch",
+                "Hi",
+                ThreadStore.Visibility.CHANNEL,
+                List.of())
+            .value();
+    channels.archiveChannel(admin, archCh);
+    assertThrows(
+        MessagingNotFoundException.class,
+        () -> threads.setCloakOverride(ada, archThread.id(), true));
+
+    // Child wire representation emits parent_thread_id and spawn_depth (> 0)
+    var child = threads.createChild(channelId, root.id(), "Sub", ada);
+    var childWire = MessagingObjects.threadObject(child, true);
+    assertEquals(root.id(), childWire.get("parent_thread_id"));
+    assertEquals(1, childWire.get("spawn_depth"));
+    assertFalse(childWire.containsKey("cloak_override"));
   }
 
   private static long objectActivity(StreamLog.Event event) {
