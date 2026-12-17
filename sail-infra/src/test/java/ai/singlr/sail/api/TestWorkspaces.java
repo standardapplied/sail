@@ -213,7 +213,9 @@ public final class TestWorkspaces {
             "incus copy",
             "incus start",
             "incus config set",
+            "incus config device",
             "sail-strip",
+            "sail-person-auth",
             "incus file push",
             "sail-workspace")) {
       answers.put(change, new ShellExec.Result(0, "", ""));

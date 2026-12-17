@@ -574,6 +574,7 @@ class ChatLifecycleTest {
                 "Claude Code",
                 Duration.ofMinutes(20),
                 () -> {},
+                () -> {},
                 new ChatAttachments(bench.processes.container(), "acme-try")),
             new ChatLog(bench.store, session, ChatTiming.real(), () -> {}),
             false,

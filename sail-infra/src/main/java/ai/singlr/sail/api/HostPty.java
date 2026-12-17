@@ -96,4 +96,14 @@ public interface HostPty {
    * computer backed by {@code workspace} of {@code project} owned by {@code ownerFde}.
    */
   void notifyTerminalSessionsChanged(String project, String workspace, String ownerFde);
+
+  /**
+   * Best-effort coalesced async capture of updated harness subscription logins from {@code
+   * instance} back into its owner's mounted per-person auth directory. No-op for templates or
+   * stopped containers.
+   */
+  void capturePersonAuth(String instance);
+
+  /** Waits briefly for any in-flight background person auth captures to finish. */
+  void drainPersonAuthCaptures();
 }

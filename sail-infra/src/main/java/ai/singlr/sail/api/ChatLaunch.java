@@ -66,6 +66,7 @@ final class ChatLaunch {
       String agent,
       Duration maxIdle,
       Runnable withdraw,
+      Runnable captureAuth,
       ChatAttachments attachments) {}
 
   private final HostPty doors;
@@ -281,6 +282,7 @@ final class ChatLaunch {
           harness.displayName(),
           idle,
           () -> doors.withdraw(instance, file),
+          () -> doors.capturePersonAuth(instance),
           attachments);
     } catch (IOException | RuntimeException failed) {
       launched.accept(false);
@@ -339,6 +341,11 @@ final class ChatLaunch {
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
     }
+  }
+
+  /** Drains any in-flight background person auth captures on host shutdown. */
+  void closeAuthCapturer() {
+    doors.drainPersonAuthCaptures();
   }
 
   private static String instance(ChatStore.Chat chat) {

@@ -733,13 +733,22 @@ class ChatListingTest {
     }
   }
 
+  private long authCaptures() {
+    synchronized (bench.incus) {
+      return bench.incus.invocations().stream()
+          .filter(command -> command.contains("sail-person-auth-capture"))
+          .count();
+    }
+  }
+
   /**
-   * What the workspace was asked so far besides a login file's withdrawal, which an ended process
-   * makes on a thread of its own, at any time after its end.
+   * What the workspace was asked so far besides a login file's withdrawal and best-effort
+   * subscription auth capture, each of which runs on a background thread after a turn or process
+   * ends.
    */
   private long askedBesidesWithdrawals() {
     synchronized (bench.incus) {
-      return bench.incus.invocations().size() - withdrawals();
+      return bench.incus.invocations().size() - withdrawals() - authCaptures();
     }
   }
 

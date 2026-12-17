@@ -10,6 +10,7 @@ import ai.singlr.sail.access.Action;
 import ai.singlr.sail.api.HostOperations;
 import ai.singlr.sail.api.OperationsFactory;
 import ai.singlr.sail.api.WorkspaceDoors;
+import ai.singlr.sail.engine.PersonAuthCapturer;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.pty.PtyEvents;
@@ -42,6 +43,7 @@ final class PtyHostAccess
     implements PtyIdentity.Resolver, PtyIdentity.Holders, PtyAdmission, PtyEvents {
 
   private final Supplier<HostOperations> operations;
+  private final PersonAuthCapturer authCapturer = new PersonAuthCapturer();
 
   /** The door over the operations {@code operations} opens for each question. */
   PtyHostAccess(Supplier<HostOperations> operations) {
@@ -182,7 +184,20 @@ final class PtyHostAccess
   public void sessionAttached(PtySession.Origin origin, String fde) {}
 
   @Override
-  public void sessionEnded(PtySession.Origin origin, String reason) {}
+  public void sessionEnded(PtySession.Origin origin, String reason) {
+    if ((origin.agent().signIn() || origin.agent().inside())
+        && !origin.project().isBlank()
+        && !origin.workspace().isBlank()
+        && !PtyMessage.TEMPLATE_PLACE.equals(origin.workspace())) {
+      authCapturer.submit(
+          origin.instance(),
+          () -> {
+            try (var opened = operations.get()) {
+              opened.pty().capturePersonAuth(origin.instance());
+            }
+          });
+    }
+  }
 
   @Override
   public void attachmentChanged(PtySession.Origin origin) {

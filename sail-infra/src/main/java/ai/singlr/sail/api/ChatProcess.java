@@ -62,6 +62,7 @@ final class ChatProcess {
   private final HarnessChat chat;
   private final boolean inside;
   private final HarnessChat.Wire wire;
+  private final Runnable captureAuth;
   private final ChatAttachments carried;
   private final AgentProcess.Handle handle;
   private final ChatTiming timing;
@@ -98,6 +99,7 @@ final class ChatProcess {
     this.chat = started.form();
     this.inside = inside;
     this.wire = started.wire();
+    this.captureAuth = Objects.requireNonNull(started.captureAuth(), "captureAuth");
     this.carried = started.attachments();
     this.handle = started.handle();
     this.timing = Objects.requireNonNull(timing, "timing");
@@ -232,6 +234,9 @@ final class ChatProcess {
       log.turnEnded(ended);
       turnOpen = false;
       stopAsked = null;
+      if (inside) {
+        captureAuth.run();
+      }
       return handNext();
     }
     log.log(
@@ -565,6 +570,9 @@ final class ChatProcess {
       }
     } finally {
       try {
+        if (inside) {
+          captureAuth.run();
+        }
         host.gone(this);
       } finally {
         end.done();

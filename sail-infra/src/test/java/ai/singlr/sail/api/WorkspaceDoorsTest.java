@@ -119,6 +119,7 @@ class WorkspaceDoorsTest {
         .onOk("incus copy")
         .onOk("incus start acme-try")
         .onOk("incus config set acme-try")
+        .onOk("incus config device")
         .onOk("incus file push")
         .onOk("incus exec acme-try");
   }
@@ -143,6 +144,7 @@ class WorkspaceDoorsTest {
         .onOk("incus start acme-try")
         .onOk("incus stop acme-try")
         .onOk("incus delete acme-try")
+        .onOk("incus config device")
         .onOk("incus file push")
         .onOk("incus exec acme-try");
   }

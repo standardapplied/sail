@@ -123,6 +123,7 @@ class WorkspaceCredentialsTest {
             .replace("/home/*", root + "/home/*")
             .replace("/home/dev", root + "/home/dev")
             .replace("/root/", root + "/root/")
+            .replace(PersonAuthMount.CONTAINER_PATH, root + PersonAuthMount.CONTAINER_PATH)
             .replace("-o dev -g dev ", "")
             .replace(
                 "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
@@ -955,5 +956,60 @@ class WorkspaceCredentialsTest {
 
     assertEquals(1, process.exitValue(), said);
     assertEquals("it has no systemctl", said.strip());
+  }
+
+  /**
+   * T1/T2/T3: {@link WorkspaceCredentials#strip} detaches {@code sail-person-auth} BEFORE running
+   * {@code STRIP}, so a template never keeps a mount and stripping a disowned or re-owned workspace
+   * never touches the previous owner's host auth directory.
+   */
+  @Test
+  void stripDetachesPersonAuthMountBeforeRunningStripScript() throws Exception {
+    var shell = new ScriptedShellExecutor(new ShellExec.Result(0, "", ""));
+
+    WorkspaceCredentials.strip(shell, "acme-fix-login");
+    WorkspaceCredentials.strip(shell, "acme--tmpl");
+
+    var wsDetach =
+        shell.invocations().indexOf("incus config device remove acme-fix-login sail-person-auth");
+    var wsStrip =
+        indexOfContaining(
+            shell.invocations(), "incus exec acme-fix-login -- bash -c", "sail-strip");
+    var tmplDetach =
+        shell.invocations().indexOf("incus config device remove acme--tmpl sail-person-auth");
+    var tmplStrip =
+        indexOfContaining(shell.invocations(), "incus exec acme--tmpl -- bash -c", "sail-strip");
+    assertTrue(0 <= wsDetach && wsDetach < wsStrip, String.join("\n", shell.invocations()));
+    assertTrue(0 <= tmplDetach && tmplDetach < tmplStrip, String.join("\n", shell.invocations()));
+  }
+
+  /**
+   * BLOCKER #4: {@link WorkspaceCredentials#STRIP} refuses to proceed if {@link
+   * PersonAuthMount#CONTAINER_PATH} is still mounted, and removes any stray local directory left
+   * there on the container rootfs once detached.
+   */
+  @Test
+  void stripRefusesMountedPersonAuthAndRemovesStrayLocalDir() throws Exception {
+    var stray = Files.createDirectories(root.resolve(PersonAuthMount.CONTAINER_PATH.substring(1)));
+    Files.writeString(stray.resolve("leftover.json"), TOKEN);
+    mounted(PersonAuthMount.CONTAINER_PATH.substring(1));
+
+    var stillMounted = script(WorkspaceCredentials.STRIP, "");
+    assertEquals(1, stillMounted.exit(), stillMounted.said());
+    assertTrue(stillMounted.said().contains("is still mounted"), stillMounted.said());
+
+    mounted();
+    var detached = script(WorkspaceCredentials.STRIP, "");
+    assertEquals(0, detached.exit(), detached.said());
+    assertFalse(Files.exists(stray), "stray local person-auth dir must be removed on strip");
+  }
+
+  private static int indexOfContaining(List<String> lines, String first, String second) {
+    for (var i = 0; i < lines.size(); i++) {
+      if (lines.get(i).contains(first) && lines.get(i).contains(second)) {
+        return i;
+      }
+    }
+    return -1;
   }
 }

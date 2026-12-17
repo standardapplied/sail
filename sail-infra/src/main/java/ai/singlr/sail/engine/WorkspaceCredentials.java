@@ -70,7 +70,10 @@ final class WorkspaceCredentials {
       as_dev() { runuser -u dev -- env HOME=/home/dev "$@"; }
       rm -f %1$s
       rm -rf %3$s
-      if [ "$#" -ne 2 ]; then rm -rf %4$s; fi
+      if [ "$#" -ne 2 ]; then
+        if mountpoint -q %5$s 2>/dev/null; then echo "%5$s is still mounted" >&2; exit 1; fi
+        rm -rf %4$s %5$s
+      fi
       dev=$(id -u dev 2>/dev/null) || dev=""
       if [ -n "$dev" ]; then
         for key in user.name user.email; do
@@ -82,7 +85,7 @@ final class WorkspaceCredentials {
         if [ -e "$file" ] || [ -L "$file" ]; then echo "$file is still there" >&2; exit 1; fi
       done
       if [ "$#" -ne 2 ]; then
-        for file in %4$s; do
+        for file in %4$s %5$s; do
           if [ -e "$file" ] || [ -L "$file" ]; then echo "$file is still there" >&2; exit 1; fi
         done
       fi
@@ -100,7 +103,12 @@ final class WorkspaceCredentials {
         as_dev git config --global user.email "$2"
       fi
       """
-          .formatted(String.join(" ", FILES), KEYS, SESSIONS, String.join(" ", HARNESS_LOGINS));
+          .formatted(
+              String.join(" ", FILES),
+              KEYS,
+              SESSIONS,
+              String.join(" ", HARNESS_LOGINS),
+              PersonAuthMount.CONTAINER_PATH);
 
   /**
    * Searches by content, not by a list of paths, because a token can hide where no list names it;
@@ -268,7 +276,14 @@ final class WorkspaceCredentials {
 
   static void strip(ShellExec shell, String instance)
       throws IOException, InterruptedException, TimeoutException {
-    run(shell, instance, List.of(), "Could not remove its builder's credentials from " + instance);
+    try (var held = PersonAuthMount.hold(shell, SailPaths.locksDir(), instance)) {
+      PersonAuthMount.detach(shell, instance);
+      run(
+          shell,
+          instance,
+          List.of(),
+          "Could not remove its builder's credentials from " + instance);
+    }
   }
 
   static void requireNone(ShellExec shell, String template, Collection<String> tokens)
@@ -323,6 +338,7 @@ final class WorkspaceCredentials {
       ContainerFilePush.pushAsDev(shell, instance, STORE, store, "0600");
       asDev(shell, instance, "git", "config", "--global", "credential.helper", "store");
     }
+    PersonAuthMount.give(shell, instance, owner.id());
   }
 
   /** A container just started has no resolver yet, and gh's login asks its forge. */

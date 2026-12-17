@@ -442,6 +442,7 @@ class WorkspacesTest {
                 ContainerExec.asRoot(
                     "acme--tmpl",
                     List.of("bash", "-c", WorkspaceCredentials.SETTLED, "sail-settled"))),
+            "incus config device remove acme--tmpl sail-person-auth",
             String.join(" ", strip("acme--tmpl")),
             String.join(
                 " ",
@@ -4059,9 +4060,11 @@ class WorkspacesTest {
     assertEquals(
         List.of(
             "incus start acme-b",
+            "incus config device remove acme-b sail-person-auth",
             String.join(" ", strip("acme-b")),
             "incus stop acme-b",
             "incus config set acme-b user.sail.owner= user.sail.owner_id= user.sail.unreached=",
+            "incus config device remove acme-c sail-person-auth",
             String.join(" ", strip("acme-c")),
             "incus config set acme-c user.sail.owner= user.sail.owner_id= user.sail.unreached="),
         scripted.invocations().stream()

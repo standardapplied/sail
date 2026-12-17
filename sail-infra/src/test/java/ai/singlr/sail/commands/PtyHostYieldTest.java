@@ -8,6 +8,7 @@ package ai.singlr.sail.commands;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.api.ComputerMaker;
 import ai.singlr.sail.api.SessionYield;
@@ -181,6 +182,59 @@ class PtyHostYieldTest {
             "try",
             PtyMessage.Agent.signIn("claude-code")));
     assertEquals(List.of("acme/try/mady"), notified);
+  }
+
+  /**
+   * {@link PtyHostAccess#sessionEnded} captures per-person subscription auth on {@code sign_in}
+   * session exit in a workspace, while ignoring templates and non-subscription sessions.
+   */
+  @Test
+  void ptyHostAccessCapturesPersonAuthOnSignInSessionExit() throws Exception {
+    var captured = new java.util.concurrent.CopyOnWriteArrayList<String>();
+    var done = new java.util.concurrent.CountDownLatch(1);
+    var pty =
+        (ai.singlr.sail.api.HostPty)
+            java.lang.reflect.Proxy.newProxyInstance(
+                ai.singlr.sail.api.HostPty.class.getClassLoader(),
+                new Class<?>[] {ai.singlr.sail.api.HostPty.class},
+                (proxy, method, args) -> {
+                  if ("capturePersonAuth".equals(method.getName())) {
+                    captured.add(String.valueOf(args[0]));
+                    done.countDown();
+                    return null;
+                  }
+                  throw new UnsupportedOperationException(method.getName());
+                });
+    var events = (PtyEvents) PtyHostAccessOver.over(pty);
+    events.sessionEnded(
+        new ai.singlr.sail.pty.PtySession.Origin(
+            "shell", "inst-1", "mady", "acme", "", List.of("bash"), "try"),
+        "exited(0)");
+    events.sessionEnded(
+        new ai.singlr.sail.pty.PtySession.Origin(
+            "tmpl-signin",
+            "inst-2",
+            "mady",
+            "acme",
+            "",
+            List.of("claude"),
+            PtyMessage.TEMPLATE_PLACE,
+            PtyMessage.Agent.signIn("claude-code")),
+        "exited(0)");
+    events.sessionEnded(
+        new ai.singlr.sail.pty.PtySession.Origin(
+            "signin",
+            "inst-3",
+            "mady",
+            "acme",
+            "",
+            List.of("claude"),
+            "try",
+            PtyMessage.Agent.signIn("claude-code")),
+        "exited(0)");
+
+    assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS), "sign-in exit captured");
+    assertEquals(List.of("acme-try"), captured);
   }
 
   /**

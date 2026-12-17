@@ -16,6 +16,7 @@ import ai.singlr.sail.engine.ContainerState;
 import ai.singlr.sail.engine.HostAccess;
 import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.engine.NameValidator;
+import ai.singlr.sail.engine.PersonAuthMount;
 import ai.singlr.sail.engine.ProjectCatalogRename;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.SessionLogin;
@@ -563,6 +564,16 @@ final class HostLanes {
         TerminalSessionTitleStore.notifySessionsChanged(
             db, target.ownerId(), target.threadId(), DateTimeUtils::now);
       }
+    }
+
+    @Override
+    public void capturePersonAuth(String instance) {
+      PersonAuthMount.captureAsync(shell, instance);
+    }
+
+    @Override
+    public void drainPersonAuthCaptures() {
+      PersonAuthMount.drainCaptures();
     }
   }
 

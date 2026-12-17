@@ -427,6 +427,8 @@ public final class ChatHost implements AutoCloseable {
       live.values()
           .forEach(
               process -> ending.execute(() -> process.end().end(timing.grace().result(), STOPPED)));
+    } finally {
+      launch.closeAuthCapturer();
     }
   }
 

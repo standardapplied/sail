@@ -311,6 +311,15 @@ public final class SailPaths {
     return sailDir().resolve("traces");
   }
 
+  /**
+   * Where per-person persisted harness subscription logins live on the host: {@code
+   * <dataDir>/person-auth} ({@code /var/lib/sail/person-auth} on a provisioned host, {@code
+   * ~/.sail/person-auth} otherwise), each person isolated in their own {@code 0700} subdirectory.
+   */
+  public static Path personAuthDir() {
+    return dataDir().resolve("person-auth");
+  }
+
   /** Returns true when the current process runs as root — the single privilege check. */
   public static boolean isRoot() {
     return "root".equals(ProcessHandle.current().info().user().orElse(""));

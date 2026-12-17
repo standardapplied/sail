@@ -1041,6 +1041,39 @@ class ChatHostTest {
     assertFalse(bench.store.find(session).orElseThrow().turnOpen());
   }
 
+  /**
+   * An {@code inside = true} chat turn settlement triggers best-effort person auth capture, while
+   * an API-key ({@code inside = false}) chat does not.
+   */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void insideChatTurnSettlementCapturesPersonAuthAndApiKeyChatDoesNot() throws Exception {
+    var apiSession = bench.samsChat();
+    bench.send(apiSession, "hi");
+    bench.says(INIT, ENDS);
+    assertFalse(
+        bench.incus.invocations().stream().anyMatch(c -> c.contains("sail-person-auth-capture")),
+        "API-key chat should not capture subscription auth");
+
+    bench.processes.container().holds("tom");
+    var subSession =
+        as("tom", () -> bench.host.open("acme", "tom", "claude-code", "default", null, true, true))
+            .session();
+    as("tom", () -> bench.host.send(subSession, "hello", null, null));
+    bench.says(INIT, ENDS);
+
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (bench.incus.invocations().stream().noneMatch(c -> c.contains("sail-person-auth-capture"))
+        && System.nanoTime() < deadline) {
+      Thread.sleep(10);
+    }
+    assertTrue(
+        bench.incus.invocations().stream()
+            .anyMatch(
+                c -> c.contains("incus exec acme-tom") && c.contains("sail-person-auth-capture")),
+        String.join("\n", bench.incus.invocations()));
+  }
+
   private static List<Long> seqs(ChatHost.Read read) {
     return read.items().stream().map(item -> ((Number) item.get("seq")).longValue()).toList();
   }

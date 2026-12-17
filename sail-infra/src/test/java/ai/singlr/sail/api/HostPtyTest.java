@@ -578,6 +578,34 @@ class HostPtyTest {
         List.of(), stores.streamLog().page(bobId, before, after), "bob never sees ada's event");
   }
 
+  /**
+   * {@link HostPty#capturePersonAuth} captures subscription logins from a workspace instance and
+   * skips template instances without invoking Incus.
+   */
+  @Test
+  void capturePersonAuthRunsOnWorkspacesAndSkipsTemplates() {
+    var shell = new ScriptedShellExecutor(new ShellExec.Result(0, "", ""));
+    var host =
+        new HostLanes.Pty(
+            db,
+            TestAuth.roles(db, "root"),
+            new BoxInstances(shell),
+            TestWorkspaces.over(shell),
+            project -> Optional.of(TestDefinitions.named(project)),
+            TestOwners::of,
+            shell);
+
+    host.capturePersonAuth("acme--tmpl");
+    host.drainPersonAuthCaptures();
+    assertEquals(List.of(), shell.invocations(), "templates are never captured");
+
+    host.capturePersonAuth("acme-try");
+    host.drainPersonAuthCaptures();
+    assertTrue(
+        shell.invocations().stream().anyMatch(c -> c.contains("sail-person-auth-capture")),
+        String.join("\n", shell.invocations()));
+  }
+
   private static final class Incus implements ShellExec {
     final List<String> asked = new ArrayList<>();
 
