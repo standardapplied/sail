@@ -71,7 +71,7 @@ public final class AppUpdate {
 
     /// Why nothing is checked for a build that is no release, or a control plane that names none.
     public nonisolated static let notARelease = "This build of Sail is not a release, so it does not update itself."
-    public nonisolated static let noRelease = "Your control plane does not say which release of Sail it runs."
+    public nonisolated static let noRelease = "Your server does not say which release of Sail it runs."
 
     /// Where every release's files are.
     public nonisolated static let releases = URL(string: "https://github.com/standardapplied/sail/releases/download")!

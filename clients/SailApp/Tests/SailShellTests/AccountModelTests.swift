@@ -744,7 +744,7 @@ actor Desk: Transport {
         model.load()
         await model.loading?.value
         #expect(model.passkeys.dimmed && !model.keys.dimmed && model.planeLines.isEmpty)
-        #expect(model.passkeyList.count == 2 && model.text.contains("The control plane at 127.0.0.1:7979 answered with an error (502)."), "\(model.text)")
+        #expect(model.passkeyList.count == 2 && model.text.contains("The server at 127.0.0.1:7979 answered with an error (502)."), "\(model.text)")
         try await desk.answer("passkeys")
         model.load()
         await model.loading?.value

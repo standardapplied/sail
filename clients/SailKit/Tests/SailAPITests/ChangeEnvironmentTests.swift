@@ -109,7 +109,7 @@ import Testing
         #expect(sheet.fields.refused == ["Only people who may configure projects change a channel's Environment."])
         _ = sheet.send()
         sheet.refuse(.unreachable("lost"), at: "sail.example.com")
-        #expect(sheet.fields.refused == ["Sail cannot reach the control plane at sail.example.com."] && !sheet.underWay)
+        #expect(sheet.fields.refused == ["Sail cannot reach the server at sail.example.com."] && !sheet.underWay)
     }
 
     /// A refusal naming a part not sent names no field of the sheet: it stands over the foot.

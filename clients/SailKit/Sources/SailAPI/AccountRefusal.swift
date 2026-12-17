@@ -65,8 +65,8 @@ public struct AccountRefusal: Error, Equatable, Sendable {
 
     package init(_ reason: Reason, at plane: ControlPlane? = nil, server: Refusal? = nil, system: String? = nil, remedy: String? = nil) {
         self.reason = reason
-        self.address = plane?.description ?? "The control plane"
-        self.host = plane?.named ?? "this control plane"
+        self.address = plane?.description ?? "The server"
+        self.host = plane?.named ?? "this server"
         self.given = remedy
         self.told = server
         self.server = reason == .refused ? nil : server
@@ -102,7 +102,7 @@ public struct AccountRefusal: Error, Equatable, Sendable {
     static let originRefused = "Registration origin not allowed: "
 
     /// What to check when an address answered, but not as Sail's control plane answers.
-    static let notSails = "Check that this is your team's control plane address."
+    static let notSails = "Check that this is your team's server address."
 
     private static func reason(_ refusal: Refusal, step: Step) -> Reason {
         switch (refusal.code, step) {
@@ -117,13 +117,13 @@ public struct AccountRefusal: Error, Equatable, Sendable {
 
     /// What an admin does for a control plane that takes no passkeys from Sail: their steps are the
     /// admin docs' and the server log's, never this screen's.
-    private static let askToSetUp = "Ask your admin to set up passkeys for Sail on this control plane."
+    private static let askToSetUp = "Ask your admin to set up passkeys for Sail on this server."
 
     private static func words(_ reason: Reason, address: String, host: String, server: Refusal?, on device: Device) -> (String, String?) {
         let sails = Account.relyingParty
         switch reason {
         case .notAnAddress:
-            return ("That is not a control plane address.", "Type the address your admin gave you, such as sail.example.com.")
+            return ("That is not a server address.", "Type the address your admin gave you, such as sail.example.com.")
         case .notATicket:
             return ("That is not an enrollment ticket.", "Paste the ticket your admin sent.")
         case let .addressNotAllowed(host):
@@ -164,7 +164,7 @@ public struct AccountRefusal: Error, Equatable, Sendable {
         case .unreadable:
             return ("\(address) answered in a way Sail cannot read.", nil)
         case .redirected:
-            return ("\(address) answered with a redirect; Sail does not follow one.", "Type the control plane's own address.")
+            return ("\(address) answered with a redirect; Sail does not follow one.", "Type the server's own address.")
         case .authenticatorFailed:
             return ("\(device.system) did not finish the passkey request.", nil)
         }

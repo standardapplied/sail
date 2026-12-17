@@ -17,7 +17,7 @@ import Testing
             #expect(error == .newerThanThisApp(route: "GET /v1/me", version: 2))
             #expect(error.needsUpdate)
             #expect(!error.mayTryAgain)
-            #expect(error.description == "Sail needs to be updated to read what your control plane sends.")
+            #expect(error.description == "Sail needs to be updated to read what your server sends.")
         }
     }
 

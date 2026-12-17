@@ -1,0 +1,1 @@
+- **Sail says "server" instead of "control plane".** Every sentence that named the control plane now names the server (errors, refusals, the Welcome screen, update notes and the local-network permission), the Welcome field is labelled "Server address", and the menu bar item reads "Change server".

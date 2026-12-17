@@ -35,7 +35,7 @@ public enum SignIn: Equatable, Sendable {
     /// welcome's words: what the runner holds is still there once they sign in again.
     public var lines: [String] {
         switch self {
-        case .signedOut: ["You are signed out of the control plane.", "Sign in to reach the runner."]
+        case .signedOut: ["You are signed out of the server.", "Sign in to reach the runner."]
         case let .another(owner, signedIn): ["This terminal is \(owner)'s, and \(signedIn) is signed in.", "Sign in as \(owner) to reach it."]
         case .ended: ["Your sign-in ended.", "Your sessions on the runner kept running.", "Sign in again with your passkey."]
         }
@@ -166,12 +166,12 @@ extension SailError: CustomStringConvertible {
     public var description: String {
         switch self {
         case let .refused(refusal): refusal.message
-        case .undecodable: "The control plane sent an answer this app cannot read."
-        case .newerThanThisApp: "Sail needs to be updated to read what your control plane sends."
-        case let .unexpected(_, status): "The control plane answered with an error (\(status))."
-        case .notAnEventStream: "The control plane's proxy answered in place of its event stream."
+        case .undecodable: "The server sent an answer this app cannot read."
+        case .newerThanThisApp: "Sail needs to be updated to read what your server sends."
+        case let .unexpected(_, status): "The server answered with an error (\(status))."
+        case .notAnEventStream: "The server's proxy answered in place of its event stream."
         case let .unsendable(reason): reason
-        case let .unreachable(reason): "Sail could not reach the control plane: \(reason)"
+        case let .unreachable(reason): "Sail could not reach the server: \(reason)"
         case let .signIn(needed): needed.lines[0]
         }
     }
@@ -220,11 +220,11 @@ extension SailError: CustomStringConvertible {
     public func said(at address: String) -> String {
         guard !address.isEmpty else { return description }
         return switch self {
-        case .unreachable: "Sail cannot reach the control plane at \(address)."
-        case let .unexpected(_, status): "The control plane at \(address) answered with an error (\(status))."
-        case .undecodable: "The control plane at \(address) sent an answer this app cannot read."
+        case .unreachable: "Sail cannot reach the server at \(address)."
+        case let .unexpected(_, status): "The server at \(address) answered with an error (\(status))."
+        case .undecodable: "The server at \(address) sent an answer this app cannot read."
         case .newerThanThisApp: description
-        case .notAnEventStream: "The control plane's proxy at \(address) answered in place of its event stream."
+        case .notAnEventStream: "The server's proxy at \(address) answered in place of its event stream."
         case .refused, .unsendable, .signIn: description
         }
     }

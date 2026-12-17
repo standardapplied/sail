@@ -37,7 +37,7 @@ import Testing
     /// Only a Mac's welcome speaks of closing the lid; an iPhone's and an iPad's say the workspaces
     /// keep going and no more.
     @Test func onlyAMacsWelcomeClosesTheLid() {
-        let rest = "Start with your team's control plane."
+        let rest = "Start with your team's server."
         #expect(Welcome(plane: nil, person: nil, on: .mac).lede == "Run Claude Code, Codex and your shells in workspaces that keep going when you close the lid. \(rest)")
         #expect(Welcome(plane: nil, person: nil, on: .iPhone(.faceID)).lede == "Run Claude Code, Codex and your shells in workspaces that keep going. \(rest)")
         #expect(Welcome(plane: nil, person: nil, on: .iPad(.touchID)).lede == "Run Claude Code, Codex and your shells in workspaces that keep going. \(rest)")
@@ -45,7 +45,7 @@ import Testing
 
     /// Only a Mac, which has shells of its own, says anything under the address: its way to this Mac's terminals.
     @Test func theAddressHasAQuietLineOnAMacAlone() {
-        #expect(Welcome(plane: nil, person: nil, on: .mac).other == Welcome.Other(before: "No control plane yet?", link: Welcome.terminalsLink, after: "for shells on this Mac."))
+        #expect(Welcome(plane: nil, person: nil, on: .mac).other == Welcome.Other(before: "No server yet?", link: Welcome.terminalsLink, after: "for shells on this Mac."))
         #expect(Welcome(plane: nil, person: nil, on: .iPhone(.faceID)).other == nil)
         #expect(Welcome(plane: nil, person: nil, on: .iPad(.touchID)).other == nil)
         #expect(Welcome.signInLink == "Sign in with passkey" && Welcome.enrollLink == "Enroll with a ticket")

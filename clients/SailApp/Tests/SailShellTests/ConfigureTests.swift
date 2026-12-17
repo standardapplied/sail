@@ -52,9 +52,9 @@ import Testing
         #expect(body.runners.first?.id == Self.cloud && desk.requests.withLock { $0 } == ["GET /v1/runners"])
         read.read()
         asked = try #require(await desk.asked.next())
-        asked.answer(CompanyTests.refused(500, "internal", "The control plane failed."))
+        asked.answer(CompanyTests.refused(500, "internal", "The server failed."))
         await read.reading?.value
-        #expect(read.shows == .read(body, failed: .refused(Refusal(code: .known(.internal), message: "The control plane failed."))))
+        #expect(read.shows == .read(body, failed: .refused(Refusal(code: .known(.internal), message: "The server failed."))))
         read.forget()
         #expect(read.shows == .reading)
         read.read()

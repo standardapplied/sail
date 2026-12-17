@@ -63,7 +63,7 @@ let madeChannel = "00000000-0000-7000-8000-000000000011"
         let first = try await bench.asked("POST /v1/channels")
         first.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.outcome(of: id) != .underWay }
-        #expect(bench.store.outcome(of: id) == .unconfirmed("Sail could not reach the control plane: gone"))
+        #expect(bench.store.outcome(of: id) == .unconfirmed("Sail could not reach the server: gone"))
         #expect(bench.store.sidebar() == [.channel(app), .creating(id, name: "design", unconfirmed: true)])
         bench.store.retry(id)
         #expect(bench.store.sidebar() == [.channel(app), .creating(id, name: "design", unconfirmed: false)])

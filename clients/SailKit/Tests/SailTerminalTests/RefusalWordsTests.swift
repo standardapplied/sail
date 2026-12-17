@@ -67,8 +67,8 @@ import Testing
         let said = failures.map(\.description) + failures.map { TerminalError.controlPlane($0).description }
         #expect(Self.spelled(said) == [], "\(said)")
         #expect(said.prefix(4) == [
-            "The control plane answered with an error (502).", "The control plane sent an answer this app cannot read.",
-            "The control plane's proxy answered in place of its event stream.", "Sail could not reach the control plane: The request timed out.",
+            "The server answered with an error (502).", "The server sent an answer this app cannot read.",
+            "The server's proxy answered in place of its event stream.", "Sail could not reach the server: The request timed out.",
         ])
         #expect(failures.map(\.route) == ["POST /v1/terminal/tickets", "GET /v1/projects", "GET /v1/events", nil], "kept for a log")
     }

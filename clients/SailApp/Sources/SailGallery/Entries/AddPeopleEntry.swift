@@ -36,7 +36,7 @@ extension GalleryEntry {
             sheet("refused after one not known", AddPeopleFacts(people: people, chosen: "fde_1", stage: .refused(refusal), unsure: true)),
             sheet("everyone is here", AddPeopleFacts(people: .read([]))),
             sheet("no one matches", AddPeopleFacts(people: people, filter: "zz")),
-            sheet("their read failed", AddPeopleFacts(people: .failed("Sail could not reach the control plane: the network connection was lost.", again: Said.tryAgain))),
+            sheet("their read failed", AddPeopleFacts(people: .failed("Sail could not reach the server: the network connection was lost.", again: Said.tryAgain))),
             sheet("signed out", AddPeopleFacts(people: people, closed: "Signed out")),
             sheet("a long refusal, cut", AddPeopleFacts(people: people, chosen: "fde_1", stage: .refused(longRefusal))),
             sheet("right to left, one chosen", AddPeopleFacts(people: people, chosen: "fde_6"), rightToLeft: true),

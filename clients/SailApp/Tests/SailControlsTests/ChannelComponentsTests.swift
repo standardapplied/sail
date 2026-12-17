@@ -145,7 +145,7 @@ import Testing
         let long = String(repeating: "Channel members must not exceed 1000 active members. ", count: 4)
         let facts = [
             AddPeopleFacts(people: people), AddPeopleFacts(people: people, filter: "zz"), AddPeopleFacts(people: .read([])),
-            AddPeopleFacts(people: .failed("Sail could not reach the control plane: gone", again: "Try again")),
+            AddPeopleFacts(people: .failed("Sail could not reach the server: gone", again: "Try again")),
             AddPeopleFacts(people: people, chosen: "p1", stage: .refused(long)), AddPeopleFacts(people: people, chosen: "p1", stage: .unconfirmed),
         ]
         for fact in facts {

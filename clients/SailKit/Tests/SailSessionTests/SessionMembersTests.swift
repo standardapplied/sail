@@ -170,7 +170,7 @@ private let zed = "fde_00000000000000000000000000000005"
         let first = try await bench.asked("POST /v1/channels/\(channelID)/members")
         first.reply(.failure(.unreachable("gone")))
         await bench.until { bench.store.outcome(of: id) != .underWay }
-        #expect(bench.store.outcome(of: id) == .unconfirmed("Sail could not reach the control plane: gone"))
+        #expect(bench.store.outcome(of: id) == .unconfirmed("Sail could not reach the server: gone"))
         bench.store.retry(id)
         let again = try await bench.asked("POST /v1/channels/\(channelID)/members")
         #expect(again.request.body == first.request.body && bench.store.outcome(of: id) == .underWay)

@@ -88,7 +88,7 @@ extension Driver {
             shell.welcome.reset()
             return (true, shell.welcome.text)
         }
-        guard let plane = try? ControlPlane(address: "sail.example.com") else { return (false, "no control plane") }
+        guard let plane = try? ControlPlane(address: "sail.example.com") else { return (false, "no server") }
         let mara = RememberedSignIn(handle: "mara", name: "Mara Quill")
         var welcome = Welcome(plane: nil, person: nil, on: .mac)
         shell.welcome.addressField.field.stringValue = plane.named

@@ -27,7 +27,7 @@ extension GalleryEntry {
             said("none: Start computer", .none(start: nil)),
             said("none: its start on its way", .none(start: .underWay)),
             said("none: its start refused, in the server's words", .none(start: .refused("You have 4 computers running: “Build check”, “Build check”, “Build check” and 1 more. Stop one in Workspaces first."))),
-            said("none: its start not known", .none(start: .unconfirmed("Sail could not reach the control plane."))),
+            said("none: its start not known", .none(start: .unconfirmed("Sail could not reach the server."))),
             said("starting", .starting),
             said("stopped: Files offer Start computer", .stopped(start: nil), in: .files),
             said("failed: why, with Try again", .failed(reason: failedWhy, start: nil)),

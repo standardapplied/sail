@@ -59,7 +59,7 @@ final class Silent: Transport, Sendable {
             let (result, _) = try await reached(example, answering: [answer])
             #expect(throws: AccountRefusal.self) { try result.get() }
             guard case let .failure(refused) = result else { continue }
-            #expect(refused.reason == .unreadable && Array(refused.lines(on: .mac).prefix(2)) == ["\(example) answered in a way Sail cannot read.", "Check that this is your team's control plane address."], "\(refused.lines(on: .mac))")
+            #expect(refused.reason == .unreadable && Array(refused.lines(on: .mac).prefix(2)) == ["\(example) answered in a way Sail cannot read.", "Check that this is your team's server address."], "\(refused.lines(on: .mac))")
         }
     }
 
@@ -67,7 +67,7 @@ final class Silent: Transport, Sendable {
         let health = try Exchange("health")
         let (result, requests) = try await reached(example, answering: [Exchange(method: health.method, path: health.path, status: 302, body: Data())])
         guard case let .failure(refused) = result else {
-            Issue.record("a redirect reached the control plane")
+            Issue.record("a redirect reached the server")
             return
         }
         #expect(refused.reason == .redirected && requests.count == 1)
@@ -89,7 +89,7 @@ final class Silent: Transport, Sendable {
         let account = Account(authenticator: ToldPasskey(), vault: MemoryVault(), on: .mac, reachWithin: .zero) { _ in Silent() }
         do throws(AccountRefusal) {
             _ = try await account.reach("sail.example.com")
-            Issue.record("a control plane that never answered was reached")
+            Issue.record("a server that never answered was reached")
         } catch {
             #expect(error.reason == .unreachable && Array(error.lines(on: .mac).prefix(2)) == ["Sail cannot reach \(example).", "Check that this Mac is on its network and the address is right."])
         }
@@ -156,10 +156,10 @@ final class Silent: Transport, Sendable {
     @Test func theWelcomeAsksForTheAddressAlone() {
         let welcome = Welcome(plane: nil, person: nil, on: .mac)
         #expect(welcome.showsMark && welcome.title == "Welcome to Sail")
-        #expect(welcome.lede == "Run Claude Code, Codex and your shells in workspaces that keep going when you close the lid. Start with your team's control plane.")
-        #expect(welcome.field == Welcome.Field(label: "Control plane", placeholder: "sail.example.com", help: "The address your admin gave you. Sail adds https:// when you leave it out.", secure: false))
+        #expect(welcome.lede == "Run Claude Code, Codex and your shells in workspaces that keep going when you close the lid. Start with your team's server.")
+        #expect(welcome.field == Welcome.Field(label: "Server address", placeholder: "sail.example.com", help: "The address your admin gave you. Sail adds https:// when you leave it out.", secure: false))
         #expect(welcome.primary == "Continue" && welcome.busyWord == nil && welcome.note == nil)
-        #expect(welcome.other == Welcome.Other(before: "No control plane yet?", link: "Open Terminals", after: "for shells on this Mac."))
+        #expect(welcome.other == Welcome.Other(before: "No server yet?", link: "Open Terminals", after: "for shells on this Mac."))
     }
 
     @Test func connectingIsContinueBusy() {
@@ -328,7 +328,7 @@ final class Silent: Transport, Sendable {
         #expect(AccountRefusal(.notATicket).remedy(on: .mac) == "Paste the ticket your admin sent.")
         #expect(AccountRefusal(.ticketRefused, at: plane).remedy(on: .mac) == "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one.")
         for reason in [AccountRefusal.Reason.passkeysNotConfigured, .foreignRelyingParty("example.com"), .originNotAllowed("https://elsewhere.example")] {
-            #expect(AccountRefusal(reason, at: plane).remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this control plane.", "\(reason)")
+            #expect(AccountRefusal(reason, at: plane).remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this server.", "\(reason)")
         }
         #expect(AccountRefusal(.cancelled(signingIn: true), at: plane).remedy(on: .mac) == "If this Mac holds no passkey for sail.example.com, enroll with a ticket from your admin.")
     }

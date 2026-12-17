@@ -162,7 +162,7 @@ import Testing
         var group = AccountPage.Answered<[String]>()
         #expect(group.waiting && !group.dimmed && group.value == nil)
         group.take(.failure(.unreachable("lost")), at: "sail.example.com")
-        #expect(!group.waiting && !group.dimmed && group.failure == ["Sail cannot reach the control plane at sail.example.com."])
+        #expect(!group.waiting && !group.dimmed && group.failure == ["Sail cannot reach the server at sail.example.com."])
         group.take(.success(["a"]), at: "sail.example.com")
         #expect(group.value == ["a"] && group.failure == nil && !group.dimmed)
         let refused = try Exchange("refusal-conflict-passkey-last")

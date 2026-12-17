@@ -66,7 +66,7 @@ extension ShellApp {
     /// updates itself, and signed out there is no control plane whose release to follow.
     var updatesOff: String? {
         if updates == nil { return AppUpdate.notARelease }
-        if flow.standing == nil { return "Sail follows the release of the control plane you sign in to." }
+        if flow.standing == nil { return "Sail follows the release of the server you sign in to." }
         return nil
     }
 
@@ -86,7 +86,7 @@ extension ShellApp {
     func say(_ outcome: AppUpdate.Outcome) {
         switch outcome {
         case let .ready(version): updateReady = version
-        case let .current(version): tell("Sail \(version) is up to date", "It is the release your control plane runs.")
+        case let .current(version): tell("Sail \(version) is up to date", "It is the release your server runs.")
         case let .failed(why): tell("Sail could not check for updates", why)
         }
     }

@@ -27,7 +27,7 @@ public enum AccountPage {
     }
 
     /// The groups' list heads, and Try Again's word while a check is under way.
-    public static let controlPlane = "Control plane", passkeysHead = "Passkeys", keysHead = "Keys", trying = "Trying"
+    public static let controlPlane = "Server", passkeysHead = "Passkeys", keysHead = "Keys", trying = "Trying"
     /// A row's detail while its removal is under way.
     public static let removing = "Removing"
 

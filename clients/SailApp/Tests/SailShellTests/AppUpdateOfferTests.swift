@@ -172,7 +172,7 @@ import Testing
         shell.follow(AppUpdate(own: "0.80.0", installed: installed, seams: seams))
         let updates = try #require(shell.updates)
         shell.flow.show(try Self.signedIn("0.81.0", reached: false))
-        #expect(updates.checking == nil, "a check that did not reach the control plane fetched")
+        #expect(updates.checking == nil, "a check that did not reach the server fetched")
         shell.flow.show(try Self.signedIn("0.81.0"))
         await updates.checking?.value
         #expect(shell.updateReady == "0.81.0" && updates.staged?.version == "0.81.0")
@@ -282,7 +282,7 @@ import Testing
         #expect(!shell.validateMenuItem(check) && check.toolTip == "This build of Sail is not a release, so it does not update itself.")
         let (installed, seams) = try Self.release()
         shell.follow(AppUpdate(own: "0.80.0", installed: installed, seams: seams))
-        #expect(!shell.validateMenuItem(check) && check.toolTip == "Sail follows the release of the control plane you sign in to.")
+        #expect(!shell.validateMenuItem(check) && check.toolTip == "Sail follows the release of the server you sign in to.")
         shell.flow.show(try Self.signedIn("0.80.0"))
         #expect(shell.validateMenuItem(check) && check.toolTip == nil)
         shell.flow.show(nil)
@@ -316,7 +316,7 @@ import Testing
         case .found:
             #expect(updates.staged?.version == "0.81.0" && Self.seen(shell) == [Self.said] && shell.window.attachedSheet == nil)
         case .upToDate:
-            #expect(await Self.sheetSays(shell) == ["Sail 0.80.0 is up to date", "It is the release your control plane runs."])
+            #expect(await Self.sheetSays(shell) == ["Sail 0.80.0 is up to date", "It is the release your server runs."])
         case .unreachable:
             #expect(await Self.sheetSays(shell) == ["Sail could not check for updates", AccountPage.unreachable(at: plane, on: .mac).joined(separator: " ")])
         case .notDownloaded:

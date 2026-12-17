@@ -226,7 +226,7 @@ import Testing
         read.reply(.failure(.unreachable("gone")))
         await bench.until { asking.facts.place != .reading }
         let state = try #require(asking.people.state)
-        #expect(state.title == "Sail can’t list who can be added" && state.body == "Sail could not reach the control plane: gone" && state.action?.title == "Try again")
+        #expect(state.title == "Sail can’t list who can be added" && state.body == "Sail could not reach the server: gone" && state.action?.title == "Try again")
         #expect(!asking.sheet.confirm.isEnabled && asking.people.spinner.isHidden)
         try #require(state.action).press()
         #expect(asking.facts.place == .reading && asking.people.state == nil)

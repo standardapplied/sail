@@ -12,7 +12,7 @@ import Testing
         Double(NSHostingController(rootView: note).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     }
 
-    static let failure = Kit.RowNote("Sail could not reach the control plane: The network connection was lost.", level: 0, failed: true, action: "Try again", identifier: "reach") {}
+    static let failure = Kit.RowNote("Sail could not reach the server: The network connection was lost.", level: 0, failed: true, action: "Try again", identifier: "reach") {}
 
     @Test func aLongFailureWrapsAtTheSidePanelsLeastWidth() {
         #expect(Self.height(Self.failure, width: 200) > ListRowMeasure.twoLine, "the words and their remedy were held to fewer lines than they take")

@@ -150,7 +150,7 @@ import Testing
         let update = AppUpdate(own: "0.80.0", installed: installed, seams: release.seams)
         await update.check(server: "0.81.0").value
         #expect(update.staged != nil)
-        #expect(await update.check(server: server).value == .failed("Your control plane does not say which release of Sail it runs."))
+        #expect(await update.check(server: server).value == .failed("Your server does not say which release of Sail it runs."))
         #expect(update.staged == nil && release.fetched.count == 2 && release.said.last == "the control plane names no release: nothing checked")
     }
 

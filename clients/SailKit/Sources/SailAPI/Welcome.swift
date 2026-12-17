@@ -213,7 +213,7 @@ public struct Welcome: Equatable, Sendable {
 
     public var lede: String {
         switch screen {
-        case .address: "Run Claude Code, Codex and your shells in workspaces that \(device.keepGoing). Start with your team's control plane."
+        case .address: "Run Claude Code, Codex and your shells in workspaces that \(device.keepGoing). Start with your team's server."
         case .ticket: "Your admin gives you a one-time ticket. Paste it here and Sail creates your passkey, kept in iCloud Keychain, then signs you in."
         case .back: "Sign in to \(host) with your passkey."
         }
@@ -221,7 +221,7 @@ public struct Welcome: Equatable, Sendable {
 
     /// Welcome's field and Enroll's.
     public static let addressField = Field(
-        label: "Control plane", placeholder: "sail.example.com", help: "The address your admin gave you. Sail adds https:// when you leave it out.", secure: false
+        label: "Server address", placeholder: "sail.example.com", help: "The address your admin gave you. Sail adds https:// when you leave it out.", secure: false
     )
     public static let ticketField = Field(
         label: "Enrollment ticket", placeholder: "Paste the ticket", help: "A ticket lasts 15 minutes and enrolls one passkey.", secure: true
@@ -277,7 +277,7 @@ public struct Welcome: Equatable, Sendable {
     /// line offers there.
     public static func other(_ screen: Screen, on device: Device) -> Other? {
         switch screen {
-        case .address: device.hasLocalShells ? Other(before: "No control plane yet?", link: terminalsLink, after: "for shells on \(device.this).") : nil
+        case .address: device.hasLocalShells ? Other(before: "No server yet?", link: terminalsLink, after: "for shells on \(device.this).") : nil
         case .ticket: Other(before: "Already enrolled?", link: signInLink, after: nil)
         case .back: Other(before: "New on \(device.this)?", link: enrollLink, after: nil)
         }

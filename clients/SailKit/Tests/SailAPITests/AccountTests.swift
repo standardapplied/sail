@@ -142,7 +142,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         } catch {
             #expect(error.reason == .notAnAddress)
             #expect(error.lines(on: .mac) == [
-                "That is not a control plane address.",
+                "That is not a server address.",
                 "Type the address your admin gave you, such as sail.example.com.",
             ])
         }
@@ -294,7 +294,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         for refused in refusals {
             #expect(refused?.reason == .foreignRelyingParty(party))
             #expect(refused?.sentence(on: .mac) == "\(preview) uses passkeys for \(party); Sail can use them only for sail.standardapplied.com.")
-            #expect(refused?.remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this control plane.")
+            #expect(refused?.remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this server.")
         }
         #expect(passkey.registrations.isEmpty && passkey.assertions.isEmpty)
     }
@@ -423,7 +423,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let refused = try await refused([start], signingIn: false)
         #expect(refused?.reason == .passkeysNotConfigured)
         #expect(refused?.lines(on: .mac) == [
-            "\(preview) does not take passkeys yet.", "Ask your admin to set up passkeys for Sail on this control plane.",
+            "\(preview) does not take passkeys yet.", "Ask your admin to set up passkeys for Sail on this server.",
             "Passkey login is not configured on this server.",
         ])
     }
@@ -442,7 +442,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let refused = try await refused([Exchange("passkey-register-start"), Exchange("refusal-invalid-request")], signingIn: false)
         #expect(refused?.reason == .originNotAllowed("https://elsewhere.example"))
         #expect(refused?.sentence(on: .mac) == "\(preview) does not accept passkeys from this app.")
-        #expect(refused?.remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this control plane.")
+        #expect(refused?.remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this server.")
         #expect(refused?.server?.message == "Registration origin not allowed: https://elsewhere.example")
     }
 

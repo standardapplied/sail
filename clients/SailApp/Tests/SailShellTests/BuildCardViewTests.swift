@@ -36,7 +36,7 @@ import Testing
             endedAt: Date(timeIntervalSince1970: 300), done: 11.0 / 18, at: "stopped at step 11 of 18",
             groups: [BuildCardShows.Group(groups[0].name, .done), BuildCardShows.Group(groups[1].name, .failed), BuildCardShows.Group(groups[2].name, .coming)],
             reason: TemplateBuild.reason("The step that installs the project's dependencies exited with status 1 after the package registry refused the connection.", remedy: nil),
-            buildsAgain: builds, refusal: refused ? ["This control plane is read-only while it is being upgraded. Try again once it is done."] : [],
+            buildsAgain: builds, refusal: refused ? ["This server is read-only while it is being upgraded. Try again once it is done."] : [],
             foot: builds ? TemplateBuild.picksUp(at: 11, of: 18) : TemplateBuild.askABuilder
         )
     }

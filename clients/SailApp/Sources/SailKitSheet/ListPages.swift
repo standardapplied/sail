@@ -101,7 +101,7 @@ struct HeadPage: View {
                         Kit.ListRow("Release notes 0.9", glyph: .status(.ready, said: "Ready"), level: 1)
                         Kit.RowNote("Show 3 more", level: 1, identifier: "more") {}
                         Kit.RowNote("Sail can’t list the threads", level: 1, failed: true, action: "Try again", identifier: "again") {}
-                        Kit.RowNote("Sail could not reach the control plane: The network connection was lost.", level: 0, failed: true, action: "Try again", identifier: "reach") {}
+                        Kit.RowNote("Sail could not reach the server: The network connection was lost.", level: 0, failed: true, action: "Try again", identifier: "reach") {}
                     }
                 }
             }

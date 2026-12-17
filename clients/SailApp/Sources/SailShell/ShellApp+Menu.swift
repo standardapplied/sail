@@ -25,7 +25,7 @@ extension ShellApp {
             plain("About \(Self.title)", #selector(ShellApp.showAbout(_:)), target: self),
             plain("Check for Updates", #selector(ShellApp.checkForUpdates(_:)), target: self), .separator(),
             keyed(.account, #selector(ShellApp.showAccount(_:)), target: self),
-            plain("Change Server", #selector(ShellApp.changeServer(_:)), target: self),
+            plain("Change server", #selector(ShellApp.changeServer(_:)), target: self),
             plain("Sign Out", #selector(ShellApp.signOut(_:)), target: self), .separator(),
             SystemMenu.item(.hide, title: "Hide \(Self.title)", selector: #selector(NSApplication.hide(_:))),
             SystemMenu.item(.quit, title: "Quit \(Self.title)", selector: #selector(NSApplication.terminate(_:))),

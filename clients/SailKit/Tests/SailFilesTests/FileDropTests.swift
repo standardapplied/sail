@@ -39,7 +39,7 @@ import Testing
                 asked += 1
                 return asked
             }
-            if failing.contains(ask) { throw .unreachable("the control plane did not answer") }
+            if failing.contains(ask) { throw .unreachable("the server did not answer") }
             return door.issue(for: request)
         }
     }

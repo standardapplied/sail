@@ -444,7 +444,7 @@ import Testing
             _ = try await Door.runner(Lost()).entry(for: .attach(session: "work"))
         }
         #expect(TerminalError.controlPlane(.unreachable("The network connection was lost.")).description
-            == "Sail could not reach the control plane: The network connection was lost.")
+            == "Sail could not reach the server: The network connection was lost.")
     }
 
     /// Scenario 10 and T7: keys typed while reconnecting are dropped and counted, never sent later.

@@ -520,7 +520,7 @@ import Testing
         panel.onNewThread()
         bench.view.pane.composer.text = "Ready to ship."
         bench.store.stop()
-        #expect(panel.newThreadOff == "Sail is not reaching your control plane." && !bench.view.pane.composer.send.isEnabled)
+        #expect(panel.newThreadOff == "Sail is not reaching your server." && !bench.view.pane.composer.send.isEnabled)
         bench.view.pane.composer.sendPressed()
         await Self.settle()
         #expect(bench.store.pending.isEmpty && bench.view.pane.starting == nil && bench.desk.requests.withLock { $0 }.filter { $0.hasPrefix("POST") } == [])
