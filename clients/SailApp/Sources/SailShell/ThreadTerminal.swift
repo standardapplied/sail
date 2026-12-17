@@ -198,12 +198,21 @@ final class ThreadTerminal: NSView, PaneBorrower {
     /// holds (``arrived()``).
     func start() {
         guard !ended, asking == nil, pane == nil else { return }
-        if let handle = machine.signedIn()?.handle, let name = memory.remembered(thread: thread, person: handle) ?? keptSession, let kept = held(name) {
+        if let handle = machine.signedIn()?.handle, let name = memory.remembered(thread: thread, person: handle) ?? keptSession, machine.panes.holds(key(name)) {
             person = handle
+            guard let kept = held(name) else { return resumes == name ? () : go(.opening) }
             show(kept, takingKeys: false)
             return relist()
         }
         go(.opening)
+    }
+
+    /// Whether this terminal, out of sight, leaves session `name` to the place showing it now: it takes it back only as it comes
+    /// into sight (``resume()``), never off a screen the person is looking at.
+    private func defers(_ name: String) -> Bool {
+        guard isHiddenOrHasHiddenAncestor, machine.panes.isShown(key(name)) else { return false }
+        resumes = name
+        return true
     }
 
     /// The session of this thread whose pane the app keeps, the most recently shown: what this terminal opens on where the person
@@ -244,7 +253,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
         switch outcome {
         case let .success(.ticket(ticket, row)): open(ticket, row: row, new: want == .new, as: reached.handle)
         case let .success(.kept(name)):
-            if let kept = held(name) { show(kept, takingKeys: false) } else { go(.listed(name)) }
+            if let kept = held(name) { show(kept, takingKeys: false) } else if resumes != name { go(.listed(name)) }
         case .success(.heldElsewhere): sayHeldElsewhere()
         case .failure(Self.endedMeanwhile):
             if case .listed = want { sayChosenEnded() } else { say(ThreadWords.sessionEnded, body: ThreadWords.sessionEndedBody, again: true) }
@@ -371,6 +380,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
     /// none.
     private func held(_ name: String) -> TerminalPane? {
         if let mine = panes[name] { return mine }
+        guard !defers(name) else { return nil }
         guard let borrowed = machine.panes.borrow(key(name), by: self) else { return nil }
         take(borrowed)
         return borrowed
@@ -612,7 +622,17 @@ final class ThreadTerminal: NSView, PaneBorrower {
         reported[session] = nil
         if kept === pane { lose(session) }
         onLetGo()
-        resume()
+    }
+
+    /// Its pane of `session` ended by the app, its thread or computer gone: let go for good, nothing shown again.
+    func paneEnded(_ session: String) {
+        guard let ended = panes.removeValue(forKey: session) else { return }
+        reported[session] = nil
+        if ended === pane {
+            (pane, current) = (nil, nil)
+            onSessions()
+        }
+        onLetGo()
     }
 
     /// `pane` borrowed by another terminal of this app, with its session and screen: no longer this one's. The one shown is borrowed

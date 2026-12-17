@@ -46,7 +46,7 @@ final class CloudFiles {
     /// (``ThreadFilesHolder/filesTaken(_:)``): nil where none are kept. The holder places them in its view, which takes them out
     /// of any other.
     func borrow(_ thread: String, by holder: any ThreadFilesHolder) -> ThreadFiles? {
-        guard let files = kept[thread], !files.ended else { return nil }
+        guard let files = kept[thread], !files.ended, files.keptBecause == nil else { return nil }
         if let before = files.holder, before !== holder { before.filesTaken(files) }
         files.holder = holder
         kept.use(thread, files)

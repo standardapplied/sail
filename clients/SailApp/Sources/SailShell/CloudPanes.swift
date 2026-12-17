@@ -8,8 +8,10 @@ protocol PaneBorrower: AnyObject {
     /// `pane` was borrowed by another place: it is no longer this one's, which draws its place without it.
     func paneTaken(_ pane: TerminalPane)
     /// The pane of `session` was let go (the least recent past the cap, or memory short), detached, its session living on at the
-    /// host: what showed it draws its place without it.
+    /// host: what showed it draws its place without it, and shows it again only as it comes back into sight.
     func paneLetGo(_ session: String)
+    /// The pane of `session` was ended by the app (its thread or computer gone): what showed it lets it go for good.
+    func paneEnded(_ session: String)
 }
 
 /// Every Cloud session's pane this app holds, one per session, attached once: the one place a pane is made into and borrowed
@@ -86,6 +88,11 @@ final class CloudPanes {
         kept.use(key, pane)
     }
 
+    /// Whether the pane of `key` is on screen in its borrower now.
+    func isShown(_ key: Key) -> Bool {
+        kept[key].map(Self.shown) ?? false
+    }
+
     /// Whether this app holds a pane of `key`, lent or parked: the one connection of this app's to its session.
     func holds(_ key: Key) -> Bool {
         kept[key] != nil
@@ -101,33 +108,36 @@ final class CloudPanes {
 
     /// The pane of `key` lent to a borrower that is gone without giving it back (freed unended): parked as given back, so no pane
     /// stays shown or lent to no one. A pane lent to a live borrower stays as it is.
+    /// Called from the borrower's deinit, so the pane is only hidden there: its superview, being freed, lets it go itself.
     func reclaim(_ key: Key) {
         guard let held = lent[key], held.borrower == nil else { return }
-        park(key)
+        park(key, removing: false)
     }
 
-    private func park(_ key: Key) {
+    private func park(_ key: Key, removing: Bool = true) {
         guard let pane = kept[key] else { return }
         guard pane.session?.state.phase == .attached else { return end(key) }
         lent[key] = nil
         pane.isHidden = true
-        pane.removeFromSuperview()
+        if removing { pane.removeFromSuperview() }
         pane.wire(.parked { [weak self, weak pane] in
-            guard let self, let pane, kept[key] === pane, lent[key] == nil else { return }
+            guard let self, let pane, kept[key] === pane, lent[key] == nil, pane.session?.state.phase != .attached else { return }
             end(key)
         })
     }
 
-    /// The session of `key` ended or was closed: its pane detached and forgotten, nothing told.
+    /// The session of `key` ended or was closed: its pane detached and forgotten, its borrower told (``PaneBorrower/paneEnded(_:)``)
+    /// where it did not end it itself.
     func end(_ key: Key) {
-        lent[key] = nil
+        let borrower = lent.removeValue(forKey: key)?.borrower
         guard let pane = kept.forget(key) else { return }
+        borrower?.paneEnded(key.session)
         pane.detach()
         pane.removeFromSuperview()
     }
 
-    /// Thread `thread` deleted or left, or its computer gone: every pane of its sessions detached and forgotten, nothing told (its
-    /// borrowers ended first).
+    /// Thread `thread` deleted or left, or its computer gone: every pane of its sessions detached and forgotten, each borrower
+    /// still holding one told.
     func end(thread: String) {
         for key in kept.order where key.thread == thread { end(key) }
     }

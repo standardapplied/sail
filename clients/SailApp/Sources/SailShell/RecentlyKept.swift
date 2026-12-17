@@ -43,7 +43,7 @@ final class RecentlyKept<Key: Hashable, Item: AnyObject> {
 
     /// Every item that may go let go: memory is short.
     func relieve() {
-        for (key, item) in all where !keeps(item) {
+        for (key, item) in all where items[key] === item && !keeps(item) {
             forget(key)
             letGo(key, item)
         }
@@ -57,7 +57,7 @@ final class RecentlyKept<Key: Hashable, Item: AnyObject> {
 
     private func trim(sparing used: Key) {
         var count = order.count
-        for (key, item) in all.reversed() where count > cap && key != used && !keeps(item) {
+        for (key, item) in all.reversed() where count > cap && key != used && items[key] === item && !keeps(item) {
             forget(key)
             letGo(key, item)
             count -= 1

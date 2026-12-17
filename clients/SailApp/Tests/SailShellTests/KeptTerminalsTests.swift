@@ -451,6 +451,7 @@ import Testing
         var taken: [TerminalPane] = [], letGo: [String] = []
         func paneTaken(_ pane: TerminalPane) { taken.append(pane) }
         func paneLetGo(_ session: String) { letGo.append(session) }
+        func paneEnded(_ session: String) { letGo.append(session) }
     }
 
     /// A holder of Files that records what it was told.
@@ -477,9 +478,11 @@ import Testing
         machine.keptFiles.keep(files)
         #expect(machine.keptFiles.borrow("thread-1", by: one) === files && one.taken.isEmpty, "its own holder was told it lost them")
         #expect(machine.keptFiles.borrow("thread-1", by: two) === files && one.taken == [files] && files.holder === two)
+        files.keep("Kept for its owner.")
+        #expect(machine.keptFiles.borrow("thread-1", by: one) == nil && files.holder === two, "Files kept past their thread were lent")
         let stray = made(one)
         machine.keptFiles.end(stray)
-        #expect(stray.ended && !files.ended && machine.keptFiles.borrow("thread-1", by: two) === files, "another Files of the thread ended the ones kept")
+        #expect(stray.ended && !files.ended, "another Files of the thread ended the ones kept")
         machine.keptFiles.end(thread: "thread-1")
         #expect(files.ended && two.taken == [files] && machine.keptFiles.borrow("thread-1", by: one) == nil)
     }
@@ -521,5 +524,54 @@ import Testing
         #expect(pane.superview === kept.terminal && !pane.isHidden && kept.terminal.pane === pane, "a give-back by another parked the pane")
         kept.kept.giveBack(key, by: kept.terminal)
         #expect(pane.superview == nil && pane.isHidden && kept.door.left("app-a") == 0)
+    }
+
+    /// A terminal out of sight never takes a pane off the screen the person looks at: it leaves the session there, asks nothing,
+    /// and takes it back as it comes into sight.
+    @Test func aTerminalOutOfSightTakesNoPaneOffScreen() async throws {
+        let kept = try await Self.kept(holding: ["app-a"])
+        try await Self.show("app-a", kept)
+        let machine = try #require(kept.bench.view.pane.machine), pane = try #require(kept.terminal.pane)
+        let away = NSView(frame: kept.holder.bounds)
+        away.isHidden = true
+        let other = ThreadTerminal(
+            thread: ThreadPaneTests.asking, machine: machine, memory: kept.bench.view.pane.sessionMemory, holder: kept.bench.view.pane, current: { true },
+            look: .light, mono: kept.bench.view.pane.mono, titleFont: kept.bench.view.pane.titleFont
+        )
+        other.frame = away.bounds
+        away.addSubview(other)
+        other.told(ChannelThread.Computer(kind: .known(.workspace), state: .known(.running)))
+        let tickets = Self.tickets(kept.bench)
+        other.start()
+        #expect(kept.terminal.pane === pane && pane.superview === kept.terminal && other.pane == nil, "a terminal out of sight took the pane on screen")
+        #expect(Self.tickets(kept.bench) == tickets && kept.door.attaches(to: "app-a") == 1)
+        kept.holder.isHidden = true
+        away.isHidden = false
+        other.arrived()
+        #expect(await Support.until { other.pane === pane } && kept.door.attaches(to: "app-a") == 1, "back in sight, it did not take the session back")
+        other.end()
+    }
+
+    /// A thread or computer gone ends its sessions' panes and tells the terminal still holding one, which lets it go for good.
+    @Test func aPaneEndedByTheAppIsLetGoByItsBorrower() async throws {
+        let kept = try await Self.kept(holding: ["app-a"])
+        try await Self.show("app-a", kept)
+        kept.kept.end(thread: ThreadPaneTests.asking)
+        #expect(kept.terminal.pane == nil && kept.terminal.panes.isEmpty, "the terminal kept a pane the app ended")
+        #expect(await Support.until { kept.door.left("app-a") == 1 })
+    }
+
+    /// A pane let go out from under the terminal showing it is not attached again at once: the terminal takes it back only as it
+    /// next comes into sight, so a place switching to the session never races a second attach.
+    @Test func aPaneLetGoIsNotAttachedAgainAtOnce() async throws {
+        let kept = try await Self.kept(holding: ["app-a"])
+        try await Self.show("app-a", kept)
+        let key = CloudPanes.Key(thread: ThreadPaneTests.asking, session: "app-a"), pane = try #require(kept.kept.pane(key))
+        kept.door.cut("app-a")
+        #expect(await Support.until { pane.session?.state.phase != .attached })
+        let asked = Computer.requests(kept.bench).count
+        #expect(kept.kept.borrow(key, by: Spy()) == nil && kept.terminal.pane == nil)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(Computer.requests(kept.bench).count == asked, "the terminal asked again at once: \(Computer.requests(kept.bench).suffix(2))")
     }
 }
