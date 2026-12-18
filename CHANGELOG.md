@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.84.15
+
+- **macOS company socket tests and CI gate.** Keep `CompanySocketMountTest` and `MainLoopLiveWiringTest` Unix socket paths under macOS's 104-byte `sun_path` limit, and run `macos-units.yml` in `CI` whenever Unix-socket, PTY, mainloop, or `.github/workflows/macos-units.yml` files change so macOS-only failures are caught before `main` or release.
+
 ## 0.84.14
 
 - **Terminal splits have their model back.** The split tree, its layout against a minimum pane size, focus by direction and in order, dividers, equal shares, zoom and what a split keeps between launches are back in SailKit, keyed by session name and held by the property tests that ran before the shell was rewritten. Nothing in the app uses them yet.
