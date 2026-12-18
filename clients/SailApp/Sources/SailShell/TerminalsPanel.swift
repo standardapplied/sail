@@ -87,8 +87,8 @@ private struct LocalRowView: View {
             again: { panel.clicked(row.session, count: 2) }, press: { panel.clicked(row.session, count: 1) }
         )
         .accessibilityAction(named: TerminalsWords.rename) { panel.beginRename(row.session) }
-        .accessibilityAction(named: TerminalsWords.splitRightTip) { panel.act(.splitRight, on: row.session) }
-        .accessibilityAction(named: TerminalsWords.splitDownTip) { panel.act(.splitDown, on: row.session) }
+        .accessibilityAction(named: TerminalsWords.splitRight) { panel.act(.splitRight, on: row.session) }
+        .accessibilityAction(named: TerminalsWords.splitDown) { panel.act(.splitDown, on: row.session) }
         .accessibilityIdentifier(ShellIDs.terminal(row.session))
     }
 

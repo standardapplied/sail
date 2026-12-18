@@ -84,7 +84,7 @@ import Testing
         bench.window.layoutIfNeeded()
         bench.view.header.layoutSubtreeIfNeeded()
         let said = ShellTooltipTests.said(under: bench.view.header)
-        let icons = [TerminalsWords.splitRightTip, TerminalsWords.splitDownTip, PlaceWords.show(.files), TerminalsWords.closeTip]
+        let icons = [TerminalsWords.splitRight, TerminalsWords.splitDown, PlaceWords.show(.files), TerminalsWords.closeTip]
         #expect(said.filter(icons.contains).sorted() == icons.sorted(), "the header's tooltips say \(said)")
         #expect(Keys.said(.splitRight, in: [.terminals]) == "⌘D" && Keys.said(.splitDown, in: [.terminals]) == "⇧⌘D" && Keys.said(.closeTab) == "⌘W")
     }

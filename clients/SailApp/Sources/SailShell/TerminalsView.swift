@@ -1465,7 +1465,7 @@ package enum TerminalsWords {
     package static let endAgain = "End again", closeAnyway = "Close anyway"
     /// The terminal's menu's split items, as every word inside the window, in sentence case; and how VoiceOver names a divider.
     package static let renameTerminalItem = "Rename Terminal"
-    package static let splitRightTip = "Split Right", splitDownTip = "Split Down", closeTip = "Close", renameHint = "Double-click to rename"
+    package static let closeTip = "Close", renameHint = "Double-click to rename"
     package static let splitRight = "Split right", splitDown = "Split down", zoomSplit = "Zoom split", unzoomSplit = "Show all splits"
     package static let splitDividerSideBySide = "Divider between splits side by side", splitDividerStacked = "Divider between stacked splits"
     /// The head of this Mac's terminals: this Mac as its person knows it, its name in System Settings read as it is now, never

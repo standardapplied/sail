@@ -341,8 +341,8 @@ package final class TerminalsPanelModel {
         guard rows.contains(where: { $0.session == id }) else { return [rename] }
         return [
             rename, .separator,
-            .row(MenuChoice(RowItem.splitRight.rawValue, TerminalsWords.splitRightTip, icon: .symbol(.splitRight), shortcut: Keys.said(.splitRight, in: [.terminals]))),
-            .row(MenuChoice(RowItem.splitDown.rawValue, TerminalsWords.splitDownTip, icon: .symbol(.splitDown), shortcut: Keys.said(.splitDown, in: [.terminals]))),
+            .row(MenuChoice(RowItem.splitRight.rawValue, TerminalsWords.splitRight, icon: .symbol(.splitRight), shortcut: Keys.said(.splitRight, in: [.terminals]))),
+            .row(MenuChoice(RowItem.splitDown.rawValue, TerminalsWords.splitDown, icon: .symbol(.splitDown), shortcut: Keys.said(.splitDown, in: [.terminals]))),
             .separator,
             .row(MenuChoice(RowItem.close.rawValue, TerminalsWords.close, icon: .symbol(.close), shortcut: own ? Keys.said(.closeTab) : nil)),
         ]

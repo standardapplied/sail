@@ -271,8 +271,8 @@ import Testing
         await panel.refresh()?.value
         panel.show(mac: "Mac", [LocalTerminals.Row(session: "mac-1", title: "Home", detail: ""), LocalTerminals.Row(session: "mac-2", title: "sail", detail: "")], chosen: "mac-1")
         let keys = { (id: String) in panel.menu(id).compactMap(\.choice).map { "\($0.title) \($0.shortcut ?? "-")" } }
-        #expect(keys("mac-1") == ["Rename F2", "Split Right ⌘D", "Split Down ⇧⌘D", "Close ⌘W"])
-        #expect(keys("mac-2") == ["Rename -", "Split Right ⌘D", "Split Down ⇧⌘D", "Close -"])
+        #expect(keys("mac-1") == ["Rename F2", "Split right ⌘D", "Split down ⇧⌘D", "Close ⌘W"])
+        #expect(keys("mac-2") == ["Rename -", "Split right ⌘D", "Split down ⇧⌘D", "Close -"])
         #expect(keys(Self.id("app-claude")) == ["Rename -"])
     }
 

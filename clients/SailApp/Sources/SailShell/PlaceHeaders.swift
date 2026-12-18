@@ -536,9 +536,9 @@ private struct TerminalsHeaderView: View {
             }
         } trail: {
             if model.splits {
-                Kit.IconButton(.symbol(.splitRight), tip: TerminalsWords.splitRightTip, shortcut: Keys.said(.splitRight, in: [.terminals])) { act(.splitRight) }
+                Kit.IconButton(.symbol(.splitRight), tip: TerminalsWords.splitRight, shortcut: Keys.said(.splitRight, in: [.terminals])) { act(.splitRight) }
                     .accessibilityIdentifier(HeaderIDs.terminalSplitRight)
-                Kit.IconButton(.symbol(.splitDown), tip: TerminalsWords.splitDownTip, shortcut: Keys.said(.splitDown, in: [.terminals])) { act(.splitDown) }
+                Kit.IconButton(.symbol(.splitDown), tip: TerminalsWords.splitDown, shortcut: Keys.said(.splitDown, in: [.terminals])) { act(.splitDown) }
                     .accessibilityIdentifier(HeaderIDs.terminalSplitDown)
             }
             if let shown = model.files {
