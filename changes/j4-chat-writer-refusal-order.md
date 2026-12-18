@@ -1,1 +1,0 @@
-- **Ordered `ChatWriter` refusals.** Drain and settle every queued line behind a refused write under the same guard before releasing it so a concurrent `offer` can never deliver its refusal ahead of an earlier queued line.
