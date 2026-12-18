@@ -50,9 +50,10 @@ final class WakeClaimHandler {
         }
         return;
       }
-      if (routine != null && !Strings.isBlank(routine.precheckCommand())) {
+      var precheckCommand = resolveTrustedPrecheck(wake, routine, payload);
+      if (!Strings.isBlank(precheckCommand)) {
         var thread = stores.threads().findShared(wake.threadId()).orElse(null);
-        var check = precheckRunner.run(thread, routine.precheckCommand());
+        var check = precheckRunner.run(thread, precheckCommand);
         if (closing.getAsBoolean() || Thread.currentThread().isInterrupted()) {
           stores
               .wakes()
@@ -77,6 +78,28 @@ final class WakeClaimHandler {
         throw err;
       }
     }
+  }
+
+  private String resolveTrustedPrecheck(
+      WakeStore.Wake wake, Routine routine, java.util.Map<String, Object> payload) {
+    if (routine == null
+        || wake.triggerKind() == WakeStore.TriggerKind.CHILD_SETTLED
+        || (wake.coalesceKey() != null && wake.coalesceKey().startsWith("ask_answered:"))) {
+      return null;
+    }
+    var triggerId = WakeDispatch.stringField(payload, "trigger_id", null);
+    if (triggerId != null && stores.triggers() != null) {
+      var triggerOpt = stores.triggers().findById(triggerId);
+      if (triggerOpt.isPresent()) {
+        var trigger = triggerOpt.get();
+        if (trigger.routineId().equals(routine.id())
+            && trigger.enabled()
+            && !Strings.isBlank(trigger.precheckCommand())) {
+          return trigger.precheckCommand();
+        }
+      }
+    }
+    return routine.precheckCommand();
   }
 
   private void completeSkippedRun(String runId, String summary) {

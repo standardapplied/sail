@@ -14,6 +14,7 @@ import ai.singlr.sail.mainloop.MainLoopLifecycle;
 import ai.singlr.sail.mainloop.MainLoopOnTheBox;
 import ai.singlr.sail.mainloop.SessionPreparer;
 import ai.singlr.sail.mainloop.WakeWorker;
+import ai.singlr.sail.traces.ColdTraceStore;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -60,6 +61,10 @@ final class ServerMainLoop implements AutoCloseable {
 
   MainLoopLifecycle lifecycle() {
     return delegate.lifecycle();
+  }
+
+  ColdTraceStore traces() {
+    return delegate.traces();
   }
 
   Function<String, String> companySocketResolver() {

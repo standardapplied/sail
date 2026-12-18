@@ -87,6 +87,8 @@ final class MessagingRoutes {
         route(POST, THREAD + "/agents", writes, endpoints::addAgent),
         route(DELETE, THREAD + "/agents/{id}", writes, endpoints::removeAgent),
         route(PUT, THREAD + "/direct", writes, endpoints::setDirect),
+        route(PUT, THREAD + "/cloak", writes, endpoints::setCloak),
+        route(GET, THREAD + "/children", membership, endpoints::children),
         route(PUT, THREAD + "/task", writes, task::put),
         route(DELETE, THREAD + "/task", writes, task::remove),
         route(POST, THREAD + "/task:claim", writes, task::claim),

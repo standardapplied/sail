@@ -80,6 +80,7 @@ class SchemaManagerTest {
             "project_grants",
             "projects",
             "routine_runs",
+            "routine_triggers",
             "routines",
             "runners",
             "schema_version",
@@ -248,7 +249,7 @@ class SchemaManagerTest {
     assertEquals(
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
-            1032L),
+            1032L, 1033L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -386,7 +387,8 @@ class SchemaManagerTest {
             Map.entry(1029, "a4b59ce4f0157bb50d6f2adeba291922712328026383cc34b74cfe540bb43a0d"),
             Map.entry(1030, "7dc2a6405454b2c65380e8c2d66cefe6cdc50ef3f16a6b866d7bf4f804ffcc8f"),
             Map.entry(1031, "0a9ade51d44733bbbf597376b9a184b9be35496f1648a937841a5a7935a9849d"),
-            Map.entry(1032, "03df5df9e81e39592eb9d9263c64aa18c057e1b5c08091d7e8815766d181f0a3")),
+            Map.entry(1032, "03df5df9e81e39592eb9d9263c64aa18c057e1b5c08091d7e8815766d181f0a3"),
+            Map.entry(1033, "5ad10cbc5ead25973e30b8dc4e26e872286bec001afbd64ce906a38c01ba25e4")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1098,6 +1100,55 @@ class SchemaManagerTest {
         List.of(),
         db.query("PRAGMA foreign_key_check", row -> row.text(0)),
         "no foreign key violations after 1031 -> 1032 migration");
+  }
+
+  @Test
+  void aV1032DatabaseMigratesToV1033PreservingRoutinesCatalogAndTriggerForeignKeys() {
+    stageReleaseThrough(1032);
+    db.execute("INSERT INTO catalog (id) VALUES ('org-1032')");
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('ch1', 'ops', 'ada', 'cl-ops', 1)");
+    db.execute(
+        """
+        INSERT INTO routines (
+            id, slug, name, description, enabled, trigger_kind, schedule_cron, timezone,
+            channel_id, owner_id, agent, prompt, thread_mode, budget_cents, approval_policy,
+            created_by, created_at, updated_at)
+        VALUES ('r1', 'cos', 'Chief of Staff', '', 1, 'manual', NULL, 'UTC',
+                'ch1', 'ada', 'claude-code', 'Brief', 'reuse_thread', 500, 'ask_outbound',
+                'ada', 1, 1)""");
+
+    var copy = new SchemaManager(db).migrate();
+    assertTrue(copy.isPresent(), "v1032 database gets a pre-migration backup");
+    assertEquals(1033, new SchemaManager(db).currentVersion());
+    assertEquals(
+        "harness|inherit|0",
+        db.queryOne(
+                "SELECT runtime_kind || '|' || cloak_mode || '|' || daily_budget_cents"
+                    + " FROM routines WHERE id = 'r1'",
+                row -> row.text(0))
+            .orElseThrow());
+    assertEquals(
+        0L,
+        db.queryOne("SELECT daily_budget_cents FROM catalog", row -> row.integer(0)).orElseThrow());
+    db.execute(
+        """
+        INSERT INTO routine_triggers (
+            id, routine_id, kind, enabled, event_type, event_channel_id, created_at, updated_at)
+        VALUES ('tr1', 'r1', 'event', 1, 'thread.added', 'ch1', 1, 1)""");
+    db.execute("DELETE FROM routines WHERE id = 'r1'");
+    assertEquals(
+        0L,
+        db.queryOne("SELECT COUNT(*) FROM routine_triggers", row -> row.integer(0)).orElseThrow(),
+        "deleting a routine cascades its routine_triggers");
+    assertEquals(
+        List.of(),
+        db.query("PRAGMA foreign_key_check", row -> row.text(0)),
+        "no foreign key violations after 1032 -> 1033 migration");
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

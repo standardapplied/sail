@@ -252,6 +252,31 @@ public final class ColdTraceStore implements AutoCloseable {
   }
 
   /**
+   * Lists recent trace metadata rows ordered newest-first, optionally filtered to {@code threadId}
+   * and bounded to {@code 1..200}.
+   */
+  public List<TraceRecord> listRecent(String threadId, int limit) {
+    var bounded = Math.max(1, Math.min(limit, 200));
+    if (Strings.isBlank(threadId)) {
+      return tracesDb.read(
+          () ->
+              tracesDb.query(
+                  SELECT_COLUMNS + " ORDER BY created_at DESC, trace_id DESC LIMIT ?1",
+                  ColdTraceStore::mapRow,
+                  bounded));
+    }
+    var trimmed = threadId.trim();
+    return tracesDb.read(
+        () ->
+            tracesDb.query(
+                SELECT_COLUMNS
+                    + " WHERE thread_id = ?1 ORDER BY created_at DESC, trace_id DESC LIMIT ?2",
+                ColdTraceStore::mapRow,
+                trimmed,
+                bounded));
+  }
+
+  /**
    * Streams RL-ready JSONL records to {@code out} strictly for finished rows with {@code
    * rl_eligible = 1}, optionally scoped to {@code companyId}. In-flight {@code running} runs are
    * excluded so export never reads an active trajectory mid-run.
@@ -316,6 +341,10 @@ public final class ColdTraceStore implements AutoCloseable {
               """
               CREATE INDEX IF NOT EXISTS idx_traces_company_rl_created
                   ON traces(company_id, rl_eligible, created_at)""");
+          db.execute(
+              """
+              CREATE INDEX IF NOT EXISTS idx_traces_thread_created
+                  ON traces(thread_id, created_at DESC, trace_id DESC)""");
         });
   }
 

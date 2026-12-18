@@ -26,12 +26,31 @@ public final class HeliosCloak {
     return ThreadStore.effectiveCloak(companyCloakDefault, threadCloakOverride);
   }
 
+  /**
+   * Resolves effective Cloak status with fail-safe precedence: explicit thread override wins over
+   * routine {@code cloak_mode} ({@code "on"} / {@code "off"} / {@code "inherit"}), which falls back
+   * to company default.
+   */
+  public static boolean isEnabled(
+      boolean companyCloakDefault, String routineCloakMode, Boolean threadCloakOverride) {
+    return ThreadStore.effectiveCloak(companyCloakDefault, routineCloakMode, threadCloakOverride);
+  }
+
   /** Builds a standard {@link Cloak} when enabled, or empty when disabled. */
   public static Optional<Cloak> forThread(
       boolean companyCloakDefault,
       Boolean threadCloakOverride,
       Consumer<Map<String, Integer>> observer) {
-    if (!isEnabled(companyCloakDefault, threadCloakOverride)) {
+    return forThread(companyCloakDefault, null, threadCloakOverride, observer);
+  }
+
+  /** Builds a standard {@link Cloak} when enabled, or empty when disabled. */
+  public static Optional<Cloak> forThread(
+      boolean companyCloakDefault,
+      String routineCloakMode,
+      Boolean threadCloakOverride,
+      Consumer<Map<String, Integer>> observer) {
+    if (!isEnabled(companyCloakDefault, routineCloakMode, threadCloakOverride)) {
       return Optional.empty();
     }
     var builder = Cloak.newBuilder().withDetector(PatternDetector.standard());
@@ -44,6 +63,12 @@ public final class HeliosCloak {
   /** Builds a standard {@link Cloak} when enabled, or empty when disabled. */
   public static Optional<Cloak> forThread(
       boolean companyCloakDefault, Boolean threadCloakOverride) {
-    return forThread(companyCloakDefault, threadCloakOverride, null);
+    return forThread(companyCloakDefault, null, threadCloakOverride, null);
+  }
+
+  /** Builds a standard {@link Cloak} respecting routine {@code cloak_mode} and thread override. */
+  public static Optional<Cloak> forThread(
+      boolean companyCloakDefault, String routineCloakMode, Boolean threadCloakOverride) {
+    return forThread(companyCloakDefault, routineCloakMode, threadCloakOverride, null);
   }
 }

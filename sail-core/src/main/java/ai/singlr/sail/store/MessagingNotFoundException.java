@@ -54,6 +54,14 @@ public final class MessagingNotFoundException extends RuntimeException {
     return new MessagingNotFoundException("Routine not found.");
   }
 
+  public static MessagingNotFoundException trigger() {
+    return new MessagingNotFoundException("Trigger not found.");
+  }
+
+  public static MessagingNotFoundException trace() {
+    return new MessagingNotFoundException("Trace not found.");
+  }
+
   public static MessagingNotFoundException skill() {
     return new MessagingNotFoundException("Skill not found.");
   }

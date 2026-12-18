@@ -13,7 +13,9 @@ import ai.singlr.sail.common.Rebinding;
 import ai.singlr.sail.config.ListenConfig;
 import ai.singlr.sail.routine.RoutineRunner;
 import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.store.WakeStore;
+import ai.singlr.sail.traces.ColdTraceStore;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -43,35 +45,36 @@ public final class SailApiServer implements AutoCloseable {
         new PrivateNetwork(Optional.empty(), Optional.empty());
   }
 
-  /** Routines, skills, and MCP integration stores mounted alongside messaging routes. */
+  /** Routines, triggers, skills, MCP integrations, wakes, and cold traces mounted on the API. */
   public record Automation(
       RoutineStore routines,
+      RoutineTriggerStore triggers,
       SkillRegistryStore skills,
       IntegrationStore integrations,
       RateLimiter webhookLimiter,
-      WakeStore wakes) {
+      WakeStore wakes,
+      ColdTraceStore traces) {
 
     private static final int WEBHOOK_RPM = 30;
     private static final int WEBHOOK_BURST = 10;
 
-    public Automation(
-        RoutineStore routines,
-        SkillRegistryStore skills,
-        IntegrationStore integrations,
-        RateLimiter webhookLimiter) {
-      this(routines, skills, integrations, webhookLimiter, null);
-    }
-
     public Automation {
       Objects.requireNonNull(routines, "routines");
+      Objects.requireNonNull(triggers, "triggers");
       Objects.requireNonNull(skills, "skills");
       Objects.requireNonNull(integrations, "integrations");
       Objects.requireNonNull(webhookLimiter, "webhookLimiter");
     }
 
+    public Automation withTraces(ColdTraceStore coldTraces) {
+      return new Automation(
+          routines, triggers, skills, integrations, webhookLimiter, wakes, coldTraces);
+    }
+
     public static Automation open(MessagingRouter.Stores stores) {
       return new Automation(
           new RoutineStore(stores.db(), stores.clock()),
+          new RoutineTriggerStore(stores.db(), stores.clock()),
           new SkillRegistryStore(stores.db(), stores.clock()),
           new IntegrationStore(
               stores.db(),
@@ -79,7 +82,8 @@ public final class SailApiServer implements AutoCloseable {
               TransportValidator.strict(),
               stores.clock()),
           RateLimiter.perMinute(WEBHOOK_RPM, WEBHOOK_BURST),
-          new WakeStore(stores.db(), stores.clock()));
+          new WakeStore(stores.db(), stores.clock()),
+          null);
     }
   }
 
@@ -242,11 +246,15 @@ public final class SailApiServer implements AutoCloseable {
           new RoutinesRouter(
               mounted.stores().fdes(),
               auto.routines(),
+              auto.triggers(),
               routineRunner,
               mounted.stores().clock(),
               auth,
               rateLimits,
               auto.webhookLimiter());
+      var tracesRouter =
+          new TracesRouter(
+              mounted.stores().fdes(), mounted.stores().threads(), auto.traces(), auth, rateLimits);
       var messagingRouter =
           new MessagingRouter(
               mounted.stores(),
@@ -269,6 +277,7 @@ public final class SailApiServer implements AutoCloseable {
               auth,
               rateLimits),
           routines,
+          tracesRouter,
           capabilities,
           streamHandler,
           apiRouter);
@@ -289,6 +298,7 @@ public final class SailApiServer implements AutoCloseable {
       PortalsAndDocsRouter portalsAndDocs,
       RunnerRouter runners,
       RoutinesRouter routines,
+      TracesRouter traces,
       CapabilitiesRouter capabilities,
       StreamHandler stream,
       ApiRouter api) {
@@ -306,6 +316,8 @@ public final class SailApiServer implements AutoCloseable {
     serve("/v1/runners", runners, UnaryOperator.identity());
     serve("/v1/routines", routines, UnaryOperator.identity());
     serve("/v1/webhooks/routines", routines, UnaryOperator.identity());
+    serve("/v1/webhooks/triggers", routines, UnaryOperator.identity());
+    serve("/v1/traces", traces, UnaryOperator.identity());
     serve("/v1/skills", capabilities, UnaryOperator.identity());
     serve("/v1/integrations", capabilities, UnaryOperator.identity());
     serve("/v1/stream", stream, UnaryOperator.identity());

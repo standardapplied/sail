@@ -8,10 +8,12 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.WireSchema;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
+import ai.singlr.sail.routine.RoutineTypes.CloakMode;
 import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
 import ai.singlr.sail.routine.RoutineTypes.CreatedRoutine;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
+import ai.singlr.sail.routine.RoutineTypes.RuntimeKind;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
@@ -41,7 +43,12 @@ final class RoutinesViews {
           "budget_cents",
           "approval_policy",
           "precheck_command",
-          "silent_on_noop");
+          "silent_on_noop",
+          "runtime_kind",
+          "model",
+          "cloak_mode",
+          "instructions_md",
+          "daily_budget_cents");
 
   private static final Set<String> UPDATE_FIELDS =
       Set.of(
@@ -60,7 +67,12 @@ final class RoutinesViews {
           "budget_cents",
           "approval_policy",
           "precheck_command",
-          "silent_on_noop");
+          "silent_on_noop",
+          "runtime_kind",
+          "model",
+          "cloak_mode",
+          "instructions_md",
+          "daily_budget_cents");
 
   private RoutinesViews() {}
 
@@ -82,7 +94,12 @@ final class RoutinesViews {
         optionalLong(body, "budget_cents", 500L),
         parseApproval(MessagingRequest.optionalString(body, "approval_policy")),
         MessagingRequest.optionalString(body, "precheck_command"),
-        optionalNullableBoolean(body, "silent_on_noop"));
+        optionalNullableBoolean(body, "silent_on_noop"),
+        parseRuntimeKind(MessagingRequest.optionalString(body, "runtime_kind")),
+        MessagingRequest.optionalString(body, "model"),
+        parseCloakMode(MessagingRequest.optionalString(body, "cloak_mode")),
+        MessagingRequest.optionalString(body, "instructions_md"),
+        optionalNullableLong(body, "daily_budget_cents"));
   }
 
   static UpdateSpec parseUpdate(Map<String, Object> body) {
@@ -102,7 +119,12 @@ final class RoutinesViews {
         optionalNullableLong(body, "budget_cents"),
         parseApproval(MessagingRequest.optionalString(body, "approval_policy")),
         MessagingRequest.optionalString(body, "precheck_command"),
-        optionalNullableBoolean(body, "silent_on_noop"));
+        optionalNullableBoolean(body, "silent_on_noop"),
+        parseRuntimeKind(MessagingRequest.optionalString(body, "runtime_kind")),
+        MessagingRequest.optionalString(body, "model"),
+        parseCloakMode(MessagingRequest.optionalString(body, "cloak_mode")),
+        MessagingRequest.optionalString(body, "instructions_md"),
+        optionalNullableLong(body, "daily_budget_cents"));
   }
 
   static ApiResponse listResponse(List<Routine> routines) {
@@ -179,6 +201,21 @@ final class RoutinesViews {
     if (r.pausedReason() != null) {
       map.put("paused_reason", r.pausedReason());
     }
+    if (r.runtimeKind() != RuntimeKind.HARNESS) {
+      map.put("runtime_kind", r.runtimeKind().wire());
+    }
+    if (r.model() != null) {
+      map.put("model", r.model());
+    }
+    if (r.cloakMode() != CloakMode.INHERIT) {
+      map.put("cloak_mode", r.cloakMode().wire());
+    }
+    if (r.instructionsMd() != null) {
+      map.put("instructions_md", r.instructionsMd());
+    }
+    if (r.dailyBudgetCents() > 0L) {
+      map.put("daily_budget_cents", r.dailyBudgetCents());
+    }
     return map;
   }
 
@@ -240,6 +277,26 @@ final class RoutinesViews {
                 new IllegalArgumentException(
                     "approval_policy must be \"auto\", \"ask_blueprint\", \"ask_outbound\", or"
                         + " \"ask_all\"."));
+  }
+
+  private static RuntimeKind parseRuntimeKind(String raw) {
+    if (raw == null) {
+      return null;
+    }
+    return RuntimeKind.of(raw)
+        .orElseThrow(
+            () -> new IllegalArgumentException("runtime_kind must be \"harness\" or \"helios\"."));
+  }
+
+  private static CloakMode parseCloakMode(String raw) {
+    if (raw == null) {
+      return null;
+    }
+    return CloakMode.of(raw)
+        .orElseThrow(
+            () ->
+                new IllegalArgumentException(
+                    "cloak_mode must be \"inherit\", \"on\", or \"off\"."));
   }
 
   private static boolean optionalBoolean(Map<String, Object> body, String field, boolean fallback) {

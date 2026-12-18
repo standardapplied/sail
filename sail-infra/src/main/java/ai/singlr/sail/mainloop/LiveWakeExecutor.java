@@ -134,6 +134,18 @@ public final class LiveWakeExecutor implements WakeExecutor {
     if (Strings.isBlank(base)) {
       base = "Proactive wake (" + context.wake().triggerKind().wire() + ").";
     }
+    var instructions = WakeDispatch.stringField(payload, "instructions_md", null);
+    if (instructions == null && context.routine() != null) {
+      instructions =
+          Strings.isBlank(context.routine().instructionsMd())
+              ? null
+              : context.routine().instructionsMd().trim();
+    }
+    if (instructions != null
+        && !"helios"
+            .equalsIgnoreCase(WakeDispatch.stringField(payload, "runtime_kind", "harness"))) {
+      base = "Instructions:\n" + instructions + "\n\n" + base;
+    }
     var silent =
         Boolean.TRUE.equals(payload.get("silent_on_noop"))
             || (context.routine() != null && context.routine().silentOnNoop());

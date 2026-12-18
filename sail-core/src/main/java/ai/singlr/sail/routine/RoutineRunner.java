@@ -9,7 +9,9 @@ import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.routine.RoutineTypes.ClaimedRun;
+import ai.singlr.sail.routine.RoutineTypes.ClaimedTriggerRun;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
+import ai.singlr.sail.routine.RoutineTypes.RoutineTrigger;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.store.MessagingNotFoundException;
@@ -76,9 +78,30 @@ public final class RoutineRunner {
    */
   public String execute(ClaimedRun claimed, String triggerPayload) {
     Objects.requireNonNull(claimed, "claimed");
-    var routine = claimed.routine();
-    var run = claimed.run();
-    if (routines.isChannelPaused(routine.channelId())) {
+    return executeInternal(claimed.routine(), claimed.run(), null, triggerPayload, null);
+  }
+
+  /**
+   * Executes a multi-trigger {@code claimed} run with optional trigger prompt/precheck overrides
+   * and an optional coalesce suffix (for event triggers).
+   */
+  public String executeTrigger(
+      ClaimedTriggerRun claimed, String triggerPayload, String coalesceSuffix) {
+    Objects.requireNonNull(claimed, "claimed");
+    return executeInternal(
+        claimed.routine(), claimed.run(), claimed.trigger(), triggerPayload, coalesceSuffix);
+  }
+
+  private String executeInternal(
+      Routine routine,
+      RoutineTypes.RoutineRun run,
+      RoutineTrigger trigger,
+      String triggerPayload,
+      String coalesceSuffix) {
+    if (routines.isChannelPaused(routine.channelId())
+        || (trigger != null
+            && trigger.eventChannelId() != null
+            && routines.isChannelPaused(trigger.eventChannelId()))) {
       routines.completeRun(
           run.id(),
           RunStatus.CANCELLED,
@@ -99,13 +122,31 @@ public final class RoutineRunner {
           clock.instant());
       return null;
     }
-    var promptText = buildPrompt(routine, triggerPayload);
+    var budgetRefusal =
+        routines.db.read(
+            () -> RoutineSupport.checkDailyBudgetExceeded(routines.db, routine, clock.instant()));
+    if (budgetRefusal.isPresent()) {
+      routines.completeRun(
+          run.id(),
+          RunStatus.BUDGET_EXCEEDED,
+          0L,
+          budgetRefusal.get(),
+          budgetRefusal.get(),
+          clock.instant());
+      return null;
+    }
+    var basePrompt =
+        trigger != null && !Strings.isBlank(trigger.promptOverride())
+            ? trigger.promptOverride()
+            : routine.prompt();
+    var promptText = buildPrompt(basePrompt, triggerPayload);
     try {
       if (wakes != null) {
         var threadId = ensureThreadForWake(routine);
         routines.attachThread(
             run.id(), routine.id(), threadId, routine.threadMode() == ThreadMode.REUSE_THREAD);
-        enqueueWake(routine, run.id(), run.triggerSource(), threadId, promptText);
+        enqueueWake(
+            routine, run.id(), run.triggerSource(), trigger, threadId, promptText, coalesceSuffix);
         return threadId;
       }
       var threadId = dispatchToThread(routine, promptText);
@@ -154,15 +195,37 @@ public final class RoutineRunner {
   }
 
   private void enqueueWake(
-      Routine routine, String runId, String triggerKind, String threadId, String promptText) {
-    var wakeKind = mapTriggerKind(triggerKind);
+      Routine routine,
+      String runId,
+      String triggerSource,
+      RoutineTrigger trigger,
+      String threadId,
+      String promptText,
+      String coalesceSuffix) {
+    var wakeKind = mapTriggerKind(triggerSource);
     var payload = new LinkedHashMap<String, Object>();
     payload.put("routine_id", routine.id());
     payload.put("run_id", runId);
     payload.put("prompt", promptText);
     payload.put("silent_on_noop", routine.silentOnNoop());
     payload.put("trigger_kind", wakeKind.wire());
-    var coalesceKey = "routine:" + routine.id() + ":" + threadId;
+    payload.put("runtime_kind", routine.runtimeKind().wire());
+    if (!Strings.isBlank(routine.model())) {
+      payload.put("model", routine.model());
+    }
+    if (routine.cloakMode() != RoutineTypes.CloakMode.INHERIT) {
+      payload.put("cloak_mode", routine.cloakMode().wire());
+    }
+    if (!Strings.isBlank(routine.instructionsMd())) {
+      payload.put("instructions_md", routine.instructionsMd());
+    }
+    if (trigger != null) {
+      payload.put("trigger_id", trigger.id());
+    }
+    var coalesceKey =
+        trigger != null && !Strings.isBlank(coalesceSuffix)
+            ? "trigger:" + trigger.id() + ":" + coalesceSuffix
+            : "routine:" + routine.id() + ":" + threadId;
     wakes.enqueue(
         routine.agent(),
         threadId,
@@ -173,12 +236,18 @@ public final class RoutineRunner {
         WakeStore.DEFAULT_MAX_ATTEMPTS);
   }
 
-  private static WakeStore.TriggerKind mapTriggerKind(String triggerKind) {
-    if ("schedule".equalsIgnoreCase(triggerKind)) {
+  private static WakeStore.TriggerKind mapTriggerKind(String triggerSource) {
+    if (triggerSource == null) {
+      return WakeStore.TriggerKind.MANUAL;
+    }
+    if (triggerSource.startsWith("schedule")) {
       return WakeStore.TriggerKind.SCHEDULE;
     }
-    if ("webhook".equalsIgnoreCase(triggerKind)) {
+    if (triggerSource.startsWith("webhook")) {
       return WakeStore.TriggerKind.WEBHOOK;
+    }
+    if (triggerSource.startsWith("event")) {
+      return WakeStore.TriggerKind.EVENT;
     }
     return WakeStore.TriggerKind.MANUAL;
   }
@@ -221,10 +290,10 @@ public final class RoutineRunner {
         .id();
   }
 
-  private static String buildPrompt(Routine routine, String triggerPayload) {
+  private static String buildPrompt(String basePrompt, String triggerPayload) {
     if (Strings.isBlank(triggerPayload)) {
-      return routine.prompt();
+      return basePrompt;
     }
-    return routine.prompt() + "\n\nTrigger payload:\n" + triggerPayload.trim();
+    return basePrompt + "\n\nTrigger payload:\n" + triggerPayload.trim();
   }
 }

@@ -339,7 +339,9 @@ final class WakeDispatch {
     }
     var meta = stores.catalog().metadata();
     var restricted = thread.visibility() == ThreadStore.Visibility.RESTRICTED;
-    var cloaked = ThreadStore.effectiveCloak(meta.cloakDefault(), thread.cloakOverride());
+    var cloakMode = stringField(payload, "cloak_mode", null);
+    var cloaked =
+        ThreadStore.effectiveCloak(meta.cloakDefault(), cloakMode, thread.cloakOverride());
     var runtimeKind = stringField(payload, "runtime_kind", "harness");
     var model = stringField(payload, "model", wake.agentId());
     return stores

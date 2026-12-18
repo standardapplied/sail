@@ -6,6 +6,7 @@
 package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.DatabaseCatalog;
 import ai.singlr.sail.store.InboxStore;
@@ -20,6 +21,7 @@ import java.util.Objects;
 public record WakeStores(
     WakeStore wakes,
     RoutineStore routines,
+    RoutineTriggerStore triggers,
     ThreadStore threads,
     TurnStore turns,
     ChatStore chats,
@@ -27,6 +29,19 @@ public record WakeStores(
     ColdTraceStore traces,
     InboxStore inbox,
     InstantSource clock) {
+
+  public WakeStores(
+      WakeStore wakes,
+      RoutineStore routines,
+      ThreadStore threads,
+      TurnStore turns,
+      ChatStore chats,
+      DatabaseCatalog catalog,
+      ColdTraceStore traces,
+      InboxStore inbox,
+      InstantSource clock) {
+    this(wakes, routines, null, threads, turns, chats, catalog, traces, inbox, clock);
+  }
 
   public WakeStores {
     Objects.requireNonNull(wakes, "wakes");

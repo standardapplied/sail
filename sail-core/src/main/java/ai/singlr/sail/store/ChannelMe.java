@@ -37,6 +37,7 @@ final class ChannelMe {
           + " (SELECT logo_etag FROM catalog),"
           + " (SELECT cloak_default FROM catalog),"
           + " (SELECT rl_opt_in FROM catalog),"
+          + " (SELECT daily_budget_cents FROM catalog),"
           + " ("
           + InboxItems.OPEN_COUNT_SQL
           + "),"
@@ -96,11 +97,12 @@ final class ChannelMe {
                             etag == null || etag.isBlank() ? null : etag,
                             row.integer(2) != 0,
                             row.integer(3) != 0,
-                            channels,
                             row.integer(4),
+                            channels,
                             row.integer(5),
                             row.integer(6),
-                            row.integer(7));
+                            row.integer(7),
+                            row.integer(8));
                       },
                       personId)
                   .orElseThrow();

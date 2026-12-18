@@ -49,6 +49,7 @@ final class ServerEndpoints {
             update.name(),
             update.cloakDefault(),
             update.rlOptIn(),
+            update.dailyBudgetCents(),
             streamLog,
             clock));
   }
@@ -128,7 +129,12 @@ final class ServerEndpoints {
     var meta = positioned.value();
     return MessagingViews.positioned(
         MessagingObjects.serverObject(
-            meta.id(), meta.name(), meta.logoEtag(), meta.cloakDefault(), meta.rlOptIn()),
+            meta.id(),
+            meta.name(),
+            meta.logoEtag(),
+            meta.cloakDefault(),
+            meta.rlOptIn(),
+            meta.dailyBudgetCents()),
         positioned.seq());
   }
 

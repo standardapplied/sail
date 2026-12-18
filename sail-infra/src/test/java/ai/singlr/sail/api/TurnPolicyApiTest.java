@@ -25,6 +25,7 @@ import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
@@ -398,7 +399,13 @@ class TurnPolicyApiTest {
 
       var automation =
           new SailApiServer.Automation(
-              routines, skills, integrations, RateLimiter.perMinute(30, 10));
+              routines,
+              new RoutineTriggerStore(db, clock),
+              skills,
+              integrations,
+              RateLimiter.perMinute(30, 10),
+              null,
+              null);
       var boxed =
           ThreadTurnsOnTheBox.open(
               bench.stores,

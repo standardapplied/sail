@@ -13,6 +13,7 @@ import ai.singlr.sail.api.RouteTable.Served;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.routine.RoutineRunner;
 import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
@@ -27,8 +28,9 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * HTTP router for company routines ({@code /v1/routines*}) and webhook triggers ({@code POST
- * /v1/webhooks/routines/{id}}).
+ * HTTP router for company routines ({@code /v1/routines*}), attached multi-triggers ({@code
+ * /v1/routines/{id}/triggers*}), and webhook triggers ({@code POST /v1/webhooks/routines/{id}} and
+ * {@code POST /v1/webhooks/triggers/{triggerId}}).
  */
 public final class RoutinesRouter implements HttpHandler, RouteTable {
 
@@ -43,6 +45,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
 
   private final FdeStore fdes;
   private final RoutineStore routines;
+  private final RoutineTriggerStore triggers;
   private final RoutineRunner runner;
   private final InstantSource clock;
   private final ApiAuth auth;
@@ -53,6 +56,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
   public RoutinesRouter(
       FdeStore fdes,
       RoutineStore routines,
+      RoutineTriggerStore triggers,
       RoutineRunner runner,
       InstantSource clock,
       ApiAuth auth,
@@ -60,6 +64,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
       RateLimiter webhookLimiter) {
     this.fdes = Objects.requireNonNull(fdes, "fdes");
     this.routines = Objects.requireNonNull(routines, "routines");
+    this.triggers = Objects.requireNonNull(triggers, "triggers");
     this.runner = Objects.requireNonNull(runner, "runner");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.auth = Objects.requireNonNull(auth, "auth");
@@ -70,14 +75,33 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
             new Route<>("GET", "/v1/routines", Gate.MEMBERSHIP, this::list),
             new Route<>("POST", "/v1/routines", Gate.MEMBERSHIP_WRITES, this::create),
             new Route<>("POST", "/v1/routines/{id}:run", Gate.MEMBERSHIP_WRITES, this::runNow),
+            new Route<>("POST", "/v1/routines/{id}:resume", Gate.MEMBERSHIP_WRITES, this::resume),
             new Route<>("GET", "/v1/routines/{id}/runs", Gate.MEMBERSHIP, this::runs),
+            new Route<>("GET", "/v1/routines/{id}/triggers", Gate.MEMBERSHIP, this::listTriggers),
+            new Route<>(
+                "POST", "/v1/routines/{id}/triggers", Gate.MEMBERSHIP_WRITES, this::createTrigger),
+            new Route<>(
+                "PUT",
+                "/v1/routines/{id}/triggers/{triggerId}",
+                Gate.MEMBERSHIP_WRITES,
+                this::updateTrigger),
+            new Route<>(
+                "DELETE",
+                "/v1/routines/{id}/triggers/{triggerId}",
+                Gate.MEMBERSHIP_WRITES,
+                this::deleteTrigger),
             new Route<>("PUT", "/v1/routines/{id}", Gate.MEMBERSHIP_WRITES, this::update),
             new Route<>("DELETE", "/v1/routines/{id}", Gate.MEMBERSHIP_WRITES, this::delete),
             new Route<>(
                 "POST",
                 "/v1/webhooks/routines/{id}",
                 Gate.unauthenticated("routine webhook secret"),
-                this::webhook));
+                this::webhook),
+            new Route<>(
+                "POST",
+                "/v1/webhooks/triggers/{triggerId}",
+                Gate.unauthenticated("routine trigger webhook secret"),
+                this::triggerWebhook));
   }
 
   @Override
@@ -178,6 +202,86 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
             limit == null ? DEFAULT_RUNS_LIMIT : limit));
   }
 
+  private ApiResponse resume(HttpExchange exchange, Map<String, String> params) {
+    var updated = routines.resume(MessagingEndpoints.personId(fdes), params.get("id"), isAdmin());
+    return MessagingViews.at(RoutinesViews.routineResponse(updated.value()), updated.seq());
+  }
+
+  private ApiResponse listTriggers(HttpExchange exchange, Map<String, String> params) {
+    var list = triggers.listForRoutine(MessagingEndpoints.personId(fdes), params.get("id"));
+    return MessagingViews.at(RoutineTriggerViews.listResponse(list.value()), list.seq());
+  }
+
+  private ApiResponse createTrigger(HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    var spec = RoutineTriggerViews.parseCreate(JsonBody.readMap(exchange));
+    var created =
+        triggers.create(MessagingEndpoints.personId(fdes), params.get("id"), spec, isAdmin());
+    return MessagingViews.at(RoutineTriggerViews.createdResponse(created.value()), created.seq());
+  }
+
+  private ApiResponse updateTrigger(HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    var spec = RoutineTriggerViews.parseUpdate(JsonBody.readMap(exchange));
+    var updated =
+        triggers.update(
+            MessagingEndpoints.personId(fdes),
+            params.get("id"),
+            params.get("triggerId"),
+            spec,
+            isAdmin());
+    return MessagingViews.at(RoutineTriggerViews.triggerResponse(updated.value()), updated.seq());
+  }
+
+  private ApiResponse deleteTrigger(HttpExchange exchange, Map<String, String> params) {
+    var seq =
+        triggers.delete(
+            MessagingEndpoints.personId(fdes),
+            params.get("id"),
+            params.get("triggerId"),
+            isAdmin());
+    return MessagingViews.at(ApiResponse.noContent(), seq);
+  }
+
+  private ApiResponse triggerWebhook(HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    rateLimits.requireByAddress(exchange);
+    var triggerId = params.get("triggerId");
+    if (!triggers.hasWebhookTrigger(triggerId)) {
+      throw invalidWebhookSecret();
+    }
+    if (!webhookLimiter.tryAcquire("trigger:" + triggerId)) {
+      throw new ApiException(
+          ErrorCode.RATE_LIMITED,
+          "Too many webhook requests for this trigger.",
+          "Retry after a short delay.");
+    }
+    var secret = exchange.getRequestHeaders().getFirst(WEBHOOK_SECRET_HEADER);
+    if (!triggers.verifyWebhookSecret(triggerId, secret)) {
+      throw invalidWebhookSecret();
+    }
+    var payload = readWebhookBody(exchange);
+    var claimed =
+        triggers
+            .claimWebhookTrigger(triggerId, clock.instant())
+            .orElseThrow(
+                () -> new MessagingConflictException("Routine already has an active run."));
+    var threadId = runner.executeTrigger(claimed, payload, null);
+    var refreshed = routines.findRunById(claimed.run().id()).orElse(claimed.run());
+    return RoutinesViews.runResponse(refreshed, threadId);
+  }
+
+  private static String readWebhookBody(HttpExchange exchange) throws IOException {
+    var rawBytes = exchange.getRequestBody().readNBytes(MAX_WEBHOOK_BYTES + 1);
+    if (rawBytes.length > MAX_WEBHOOK_BYTES) {
+      throw new ApiException(
+          ErrorCode.REQUEST_TOO_LARGE,
+          "Webhook payload exceeds 64 KiB limit.",
+          "Send a payload of at most 65536 bytes.");
+    }
+    return rawBytes.length == 0 ? null : new String(rawBytes, StandardCharsets.UTF_8);
+  }
+
   private ApiResponse webhook(HttpExchange exchange, Map<String, String> params)
       throws IOException {
     rateLimits.requireByAddress(exchange);
@@ -195,14 +299,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
     if (!routines.verifyWebhookSecret(routineId, secret)) {
       throw invalidWebhookSecret();
     }
-    var rawBytes = exchange.getRequestBody().readNBytes(MAX_WEBHOOK_BYTES + 1);
-    if (rawBytes.length > MAX_WEBHOOK_BYTES) {
-      throw new ApiException(
-          ErrorCode.REQUEST_TOO_LARGE,
-          "Webhook payload exceeds 64 KiB limit.",
-          "Send a payload of at most 65536 bytes.");
-    }
-    var payload = rawBytes.length == 0 ? null : new String(rawBytes, StandardCharsets.UTF_8);
+    var payload = readWebhookBody(exchange);
     var claimed =
         routines
             .claimTriggered(routineId, "webhook", true, clock.instant())

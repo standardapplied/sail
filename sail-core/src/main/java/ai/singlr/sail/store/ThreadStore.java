@@ -614,6 +614,25 @@ public final class ThreadStore {
   }
 
   /**
+   * Resolves effective Cloak status with fail-safe precedence: explicit thread override wins over
+   * routine {@code cloak_mode} ({@code "on"} / {@code "off"} / {@code "inherit"}), which falls back
+   * to company default.
+   */
+  public static boolean effectiveCloak(
+      boolean companyCloakDefault, String routineCloakMode, Boolean threadCloakOverride) {
+    if (threadCloakOverride != null) {
+      return threadCloakOverride;
+    }
+    if ("on".equalsIgnoreCase(routineCloakMode)) {
+      return true;
+    }
+    if ("off".equalsIgnoreCase(routineCloakMode)) {
+      return false;
+    }
+    return companyCloakDefault;
+  }
+
+  /**
    * Creates a proactive root thread (with {@code last_seq = 0}, {@code agent_handed = 0}, and no
    * synthetic human chat message) and attaches {@code agent} when offered in {@code channelId}.
    */

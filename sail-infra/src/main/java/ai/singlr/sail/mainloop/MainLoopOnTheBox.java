@@ -11,6 +11,7 @@ import ai.singlr.sail.helios.ColdTraceSessionStore;
 import ai.singlr.sail.helios.DualRuntimeWakeExecutor;
 import ai.singlr.sail.helios.HeliosWakeExecutor;
 import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.DatabaseCatalog;
 import ai.singlr.sail.store.Sqlite;
@@ -93,6 +94,10 @@ public final class MainLoopOnTheBox implements AutoCloseable {
     return lifecycle;
   }
 
+  public ColdTraceStore traces() {
+    return traces;
+  }
+
   public Function<String, String> companySocketResolver() {
     return sockets::containerSocketPath;
   }
@@ -107,6 +112,7 @@ public final class MainLoopOnTheBox implements AutoCloseable {
         new WakeStores(
             inputs.wakes(),
             inputs.routines(),
+            new RoutineTriggerStore(inputs.db(), inputs.clock()),
             companyStores.threads(),
             new TurnStore(inputs.db(), inputs.streamLog()),
             new ChatStore(inputs.db()),

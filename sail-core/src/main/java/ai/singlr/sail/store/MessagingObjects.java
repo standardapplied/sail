@@ -24,11 +24,21 @@ public final class MessagingObjects {
 
   public static Map<String, Object> serverObject(
       String serverId, String serverName, String logoEtag) {
-    return serverObject(serverId, serverName, logoEtag, false, false);
+    return serverObject(serverId, serverName, logoEtag, false, false, 0L);
   }
 
   public static Map<String, Object> serverObject(
       String serverId, String serverName, String logoEtag, boolean cloakDefault, boolean rlOptIn) {
+    return serverObject(serverId, serverName, logoEtag, cloakDefault, rlOptIn, 0L);
+  }
+
+  public static Map<String, Object> serverObject(
+      String serverId,
+      String serverName,
+      String logoEtag,
+      boolean cloakDefault,
+      boolean rlOptIn,
+      long dailyBudgetCents) {
     var server = new LinkedHashMap<String, Object>();
     server.put("id", serverId);
     if (serverName != null) {
@@ -45,6 +55,9 @@ public final class MessagingObjects {
     }
     if (rlOptIn) {
       server.put("rl_opt_in", true);
+    }
+    if (dailyBudgetCents > 0L) {
+      server.put("daily_budget_cents", dailyBudgetCents);
     }
     return server;
   }

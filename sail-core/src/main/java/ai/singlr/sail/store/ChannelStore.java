@@ -102,6 +102,7 @@ public final class ChannelStore {
       String serverLogoEtag,
       boolean serverCloakDefault,
       boolean serverRlOptIn,
+      long serverDailyBudgetCents,
       List<Channel> channels,
       long inboxOpen,
       long inboxNeedsYou,
@@ -125,6 +126,34 @@ public final class ChannelStore {
           serverLogoEtag,
           false,
           false,
+          0L,
+          channels,
+          inboxOpen,
+          inboxNeedsYou,
+          tasksOpen,
+          running);
+    }
+
+    public Me(
+        Person person,
+        String serverId,
+        String serverName,
+        String serverLogoEtag,
+        boolean serverCloakDefault,
+        boolean serverRlOptIn,
+        List<Channel> channels,
+        long inboxOpen,
+        long inboxNeedsYou,
+        long tasksOpen,
+        long running) {
+      this(
+          person,
+          serverId,
+          serverName,
+          serverLogoEtag,
+          serverCloakDefault,
+          serverRlOptIn,
+          0L,
           channels,
           inboxOpen,
           inboxNeedsYou,

@@ -115,6 +115,20 @@ final class HeliosOutcomeMapper {
     return trimmed;
   }
 
+  static String buildSystemPrompt(String basePrompt, WakeExecutor.WakeContext context) {
+    var instructions = stringField(context.payload(), "instructions_md", null);
+    if (instructions == null && context.routine() != null) {
+      instructions =
+          Strings.isBlank(context.routine().instructionsMd())
+              ? null
+              : context.routine().instructionsMd().trim();
+    }
+    if (instructions == null) {
+      return basePrompt;
+    }
+    return basePrompt + "\n\n## Agent Instructions\n\n" + instructions;
+  }
+
   static String buildDynamicPrompt(WakeExecutor.WakeContext context, Instant now) {
     var thread = context.thread();
     return "Current UTC time: "
@@ -138,7 +152,9 @@ final class HeliosOutcomeMapper {
       return number.longValue();
     }
     if (context.routine() != null && context.routine().budgetCents() > 0L) {
-      return Math.multiplyExact(context.routine().budgetCents(), MICRO_USD_PER_CENT);
+      var cappedCents =
+          Math.min(context.routine().budgetCents(), Long.MAX_VALUE / MICRO_USD_PER_CENT);
+      return cappedCents * MICRO_USD_PER_CENT;
     }
     return 0L;
   }

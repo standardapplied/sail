@@ -22,6 +22,7 @@ import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -148,20 +149,64 @@ final class MessagingEndpoints {
 
   ApiResponse thread(String personId, HttpExchange exchange, Map<String, String> params) {
     var positioned = threads.threadDetail(personId, params.get("thread"));
+    var body = MessagingObjects.threadDetailObject(positioned.value());
+    var childCount =
+        threads
+            .childCounts(personId, List.of(positioned.value().thread().id()))
+            .getOrDefault(positioned.value().thread().id(), 0);
+    if (childCount > 0) {
+      body.put("children_count", childCount);
+    }
     return MessagingViews.threadDetail(
-        MessagingObjects.threadDetailObject(positioned.value()),
-        turns.turnOf(positioned.value().thread()),
-        positioned.seq());
+        body, turns.turnOf(positioned.value().thread()), positioned.seq());
   }
 
   ApiResponse threads(String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
-    return MessagingViews.threads(
+    var positioned =
         threads.threads(
             personId,
             params.get("channel"),
             MessagingRequest.before(query),
-            MessagingRequest.limit(query)));
+            MessagingRequest.limit(query));
+    var ids = positioned.value().threads().stream().map(ThreadStore.Thread::id).toList();
+    var counts = threads.childCounts(personId, ids);
+    var response = MessagingViews.threads(positioned);
+    if (!counts.isEmpty()) {
+      @SuppressWarnings("unchecked")
+      var items = (List<Map<String, Object>>) response.body().get("threads");
+      for (var item : items) {
+        var count = counts.getOrDefault(item.get("id"), 0);
+        if (count > 0) {
+          item.put("children_count", count);
+        }
+      }
+    }
+    return response;
+  }
+
+  ApiResponse children(String personId, HttpExchange exchange, Map<String, String> params) {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var list =
+        threads.listChildren(personId, params.get("thread")).stream()
+            .map(thread -> MessagingObjects.threadObject(thread, true))
+            .toList();
+    return MessagingViews.positioned(Map.of("children", list), stores.streamLog().position());
+  }
+
+  ApiResponse setCloak(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    var body = JsonBody.readMap(exchange);
+    MessagingRequest.rejectUnknown(body, Set.of("cloak_override"));
+    if (!body.containsKey("cloak_override")) {
+      throw new IllegalArgumentException("cloak_override is required.");
+    }
+    var raw = body.get("cloak_override");
+    if (raw != null && !(raw instanceof Boolean)) {
+      throw new IllegalArgumentException("cloak_override must be true, false or null.");
+    }
+    return MessagingViews.thread(
+        threads.setCloakOverride(personId, params.get("thread"), (Boolean) raw));
   }
 
   ApiResponse createThread(String personId, HttpExchange exchange, Map<String, String> params)

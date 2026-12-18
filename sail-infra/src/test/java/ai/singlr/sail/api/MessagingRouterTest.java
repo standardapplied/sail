@@ -1032,6 +1032,14 @@ class MessagingRouterTest {
     positioned(asked, "GET", "/v1/tasks", "/v1/tasks", ada, null);
     positioned(asked, "GET", "/v1/running", "/v1/running", ada, null);
     positioned(asked, "GET", "/v1/terminals", "/v1/terminals", ada, null);
+    positioned(
+        asked,
+        "PUT",
+        "/v1/threads/{thread}/cloak",
+        thread + "/cloak",
+        ada,
+        Map.of("cloak_override", true));
+    positioned(asked, "GET", "/v1/threads/{thread}/children", thread + "/children", ada, null);
 
     var noAsk =
         fixture.send(

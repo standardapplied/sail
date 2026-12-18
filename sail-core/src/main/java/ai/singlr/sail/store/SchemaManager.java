@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1032;
+  public static final int CURRENT_VERSION = 1033;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1472,7 +1472,48 @@ public final class SchemaManager {
                       + " CHECK (silent_on_noop IN (0, 1))",
                   "ALTER TABLE routines ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0"
                       + " CHECK (consecutive_failures >= 0)",
-                  "ALTER TABLE routines ADD COLUMN paused_reason TEXT")));
+                  "ALTER TABLE routines ADD COLUMN paused_reason TEXT")),
+          new Migration(
+              1033,
+              List.of(
+                  "ALTER TABLE routines ADD COLUMN runtime_kind TEXT NOT NULL DEFAULT 'harness'"
+                      + " CHECK (runtime_kind IN ('harness', 'helios'))",
+                  "ALTER TABLE routines ADD COLUMN model TEXT",
+                  "ALTER TABLE routines ADD COLUMN cloak_mode TEXT NOT NULL DEFAULT 'inherit'"
+                      + " CHECK (cloak_mode IN ('inherit', 'on', 'off'))",
+                  "ALTER TABLE routines ADD COLUMN instructions_md TEXT",
+                  "ALTER TABLE routines ADD COLUMN daily_budget_cents INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (daily_budget_cents >= 0)",
+                  "ALTER TABLE catalog ADD COLUMN daily_budget_cents INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (daily_budget_cents >= 0)",
+                  """
+                  CREATE TABLE routine_triggers (
+                      id TEXT PRIMARY KEY,
+                      routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+                      kind TEXT NOT NULL CHECK (kind IN ('schedule', 'event', 'webhook', 'manual')),
+                      enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+                      schedule_cron TEXT,
+                      timezone TEXT NOT NULL DEFAULT 'UTC',
+                      next_run_at INTEGER,
+                      event_type TEXT
+                          CHECK (event_type IS NULL OR event_type IN ('thread.added', 'task.changed')),
+                      event_channel_id TEXT REFERENCES channels(id) ON DELETE CASCADE,
+                      event_stage TEXT,
+                      webhook_secret_hash TEXT,
+                      precheck_command TEXT,
+                      prompt_override TEXT,
+                      created_at INTEGER NOT NULL,
+                      updated_at INTEGER NOT NULL
+                  )""",
+                  "CREATE INDEX idx_routine_triggers_routine"
+                      + " ON routine_triggers(routine_id, created_at, id)",
+                  "CREATE INDEX idx_routine_triggers_due"
+                      + " ON routine_triggers(next_run_at, id)"
+                      + " WHERE enabled = 1 AND kind = 'schedule' AND next_run_at IS NOT NULL",
+                  "CREATE INDEX idx_routine_triggers_event"
+                      + " ON routine_triggers(event_type, event_channel_id)"
+                      + " WHERE enabled = 1 AND kind = 'event'",
+                  "CREATE INDEX idx_routine_runs_started ON routine_runs(started_at)")));
 
   private final Sqlite db;
 

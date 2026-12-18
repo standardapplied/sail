@@ -203,22 +203,34 @@ public final class MainLoopLifecycle implements TurnLifecycle, AutoCloseable {
     if (prior.isEmpty()) {
       return null;
     }
-    var lastWake = prior.getLast();
-    var latest = WakeDispatch.parsePayload(lastWake.payloadJson());
+    var chosen = prior.getLast();
+    var chosenPayload = WakeDispatch.parsePayload(chosen.payloadJson());
+    for (var i = prior.size() - 1; i >= 0; i--) {
+      var candidate = prior.get(i);
+      var parsed = WakeDispatch.parsePayload(candidate.payloadJson());
+      if (parsed.containsKey("runtime_kind") || parsed.containsKey("routine_id")) {
+        chosen = candidate;
+        chosenPayload = parsed;
+        break;
+      }
+    }
     for (var key :
         java.util.List.of(
             "runtime_kind",
             "model",
+            "cloak_mode",
+            "instructions_md",
             "routine_id",
             "run_id",
+            "trigger_id",
             "max_budget_micro_usd",
             "silent_on_noop")) {
-      var value = latest.get(key);
+      var value = chosenPayload.get(key);
       if (value != null) {
         target.put(key, value);
       }
     }
-    return lastWake;
+    return chosen;
   }
 
   @Override

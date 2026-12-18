@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -61,6 +62,8 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
   private final LongAdder wordsOffered = new LongAdder();
   private final ExternalTerminalRelay externalRelay = new ExternalTerminalRelay();
   private volatile Runnable onPersonEnded = () -> {};
+  private volatile BiConsumer<StreamLog.Event, StreamLog.Audience> onAppended =
+      (event, audience) -> {};
 
   public StreamHub(Limits limits) {
     this.limits = Objects.requireNonNull(limits, "limits");
@@ -183,9 +186,11 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
             applyAccessChange(connection, event, audience);
             offerEncoded(connection, event, delivery);
           });
+      onAppended.accept(event, audience);
       return;
     }
     forEachSharedTarget(audience, connection -> offerEncoded(connection, event, delivery));
+    onAppended.accept(event, audience);
   }
 
   /**
@@ -203,6 +208,14 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
           wordsOffered.increment();
           connection.offerWords(channelId, threadId, frame);
         });
+  }
+
+  /**
+   * Registers one listener invoked after {@link #appended} offers an event to live connections.
+   * Must never touch the database directly (hand work to an async executor instead).
+   */
+  public void setOnAppended(BiConsumer<StreamLog.Event, StreamLog.Audience> listener) {
+    this.onAppended = Objects.requireNonNull(listener, "listener");
   }
 
   /**

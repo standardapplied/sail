@@ -29,6 +29,7 @@ import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.mainloop.CompanySkill;
 import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.TokenStore;
@@ -84,9 +85,12 @@ class SkillAndIntegrationTest {
     var automation =
         new SailApiServer.Automation(
             new RoutineStore(db, () -> fixed),
+            new RoutineTriggerStore(db, () -> fixed),
             skillStore,
             integrationStore,
-            RateLimiter.perMinute(30, 10));
+            RateLimiter.perMinute(30, 10),
+            null,
+            null);
     server =
         new SailApiServer(
             "127.0.0.1",

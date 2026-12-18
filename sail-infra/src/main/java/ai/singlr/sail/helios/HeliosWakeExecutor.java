@@ -240,13 +240,14 @@ public final class HeliosWakeExecutor implements WakeExecutor {
             .withCostCalculator(costCalculator)
             .withSecretRegistry(resolved.secretRegistry())
             .withPermission(Permission.empty(PermissionMode.BYPASS_PERMISSIONS))
-            .withSystemPrompt(STATIC_SYSTEM_PROMPT)
+            .withSystemPrompt(HeliosOutcomeMapper.buildSystemPrompt(STATIC_SYSTEM_PROMPT, context))
             .withDynamicSystemPrompt(
                 HeliosOutcomeMapper.buildDynamicPrompt(context, clock.instant()))
             .withLimits(buildLimits(context))
             .withMeter(TurnMeter.standard());
 
-    HeliosCloak.forThread(catalog.cloakDefault(), thread.cloakOverride())
+    var cloakMode = HeliosOutcomeMapper.stringField(context.payload(), "cloak_mode", null);
+    HeliosCloak.forThread(catalog.cloakDefault(), cloakMode, thread.cloakOverride())
         .ifPresent(builder::withCloak);
 
     if (container != null) {

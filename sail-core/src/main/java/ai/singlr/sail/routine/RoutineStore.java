@@ -10,12 +10,15 @@ import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.routine.RoutineTypes.ActiveRun;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.ClaimedRun;
+import ai.singlr.sail.routine.RoutineTypes.CloakMode;
 import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
 import ai.singlr.sail.routine.RoutineTypes.CreatedRoutine;
 import ai.singlr.sail.routine.RoutineTypes.HardFailureResult;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
+import ai.singlr.sail.routine.RoutineTypes.RuntimeKind;
+import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
 import ai.singlr.sail.store.MessagingAccess;
@@ -53,7 +56,7 @@ public final class RoutineStore {
       "EXISTS (SELECT 1 FROM routine_runs rr WHERE rr.routine_id = r.id"
           + " AND rr.status IN ('queued', 'running', 'waiting_approval'))";
 
-  private final Sqlite db;
+  final Sqlite db;
   private final MessagingAccess access;
   private final InstantSource clock;
 
@@ -151,11 +154,22 @@ public final class RoutineStore {
     var agent = Strings.requireNonBlank(spec.agent(), "agent").trim();
     var prompt =
         RoutineSupport.requireBoundedText(spec.prompt(), "prompt", RoutineSupport.MAX_PROMPT_CHARS);
-    var threadMode = RoutineSupport.defaultThreadMode(spec.threadMode());
-    var policy = RoutineSupport.defaultApproval(spec.approvalPolicy());
-    RoutineSupport.requireBudget(spec.budgetCents());
-    var precheckCommand = RoutineSupport.optionalPrecheck(spec.precheckCommand());
+    var threadMode = Objects.requireNonNullElse(spec.threadMode(), ThreadMode.NEW_THREAD);
+    var policy = Objects.requireNonNullElse(spec.approvalPolicy(), ApprovalPolicy.ASK_OUTBOUND);
+    RoutineSupport.requireNonNegative(spec.budgetCents(), "budget_cents");
+    var precheckCommand =
+        RoutineSupport.optionalBoundedText(
+            spec.precheckCommand(), "precheck_command", RoutineSupport.MAX_PRECHECK_CHARS);
     var silentOnNoop = spec.silentOnNoop() == null || spec.silentOnNoop();
+    var runtimeKind = Objects.requireNonNullElse(spec.runtimeKind(), RuntimeKind.HARNESS);
+    var model =
+        RoutineSupport.optionalBoundedText(spec.model(), "model", RoutineSupport.MAX_MODEL_CHARS);
+    var cloakMode = Objects.requireNonNullElse(spec.cloakMode(), CloakMode.INHERIT);
+    var instructionsMd =
+        RoutineSupport.optionalBoundedText(
+            spec.instructionsMd(), "instructions_md", RoutineSupport.MAX_INSTRUCTIONS_CHARS);
+    var dailyBudgetCents = spec.dailyBudgetCents() == null ? 0L : spec.dailyBudgetCents();
+    RoutineSupport.requireNonNegative(dailyBudgetCents, "daily_budget_cents");
     var ownerId = Strings.isBlank(spec.ownerId()) ? personId : spec.ownerId();
     MessagingLimits.requirePersonId(ownerId, "owner_id");
     RoutineSupport.requireOwnerAssignment(personId, ownerId, isAdmin);
@@ -184,9 +198,10 @@ public final class RoutineStore {
                   id, slug, name, description, enabled, trigger_kind, schedule_cron, timezone,
                   webhook_secret_hash, channel_id, owner_id, agent, prompt, thread_mode,
                   thread_id, budget_cents, approval_policy, next_run_at, last_run_at,
-                  created_by, created_at, updated_at, precheck_command, silent_on_noop)
+                  created_by, created_at, updated_at, precheck_command, silent_on_noop,
+                  runtime_kind, model, cloak_mode, instructions_md, daily_budget_cents)
               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL,
-                      ?15, ?16, ?17, NULL, ?18, ?19, ?19, ?20, ?21)""",
+                      ?15, ?16, ?17, NULL, ?18, ?19, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)""",
               id,
               slug,
               name,
@@ -207,7 +222,12 @@ public final class RoutineStore {
               personId,
               now,
               precheckCommand,
-              silentOnNoop ? 1 : 0);
+              silentOnNoop ? 1 : 0,
+              runtimeKind.wire(),
+              model,
+              cloakMode.wire(),
+              instructionsMd,
+              dailyBudgetCents);
           var inserted =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -288,15 +308,35 @@ public final class RoutineStore {
                   : current.prompt();
           var threadMode = spec.threadMode() != null ? spec.threadMode() : current.threadMode();
           var budget = spec.budgetCents() != null ? spec.budgetCents() : current.budgetCents();
-          RoutineSupport.requireBudget(budget);
+          RoutineSupport.requireNonNegative(budget, "budget_cents");
           var policy =
               spec.approvalPolicy() != null ? spec.approvalPolicy() : current.approvalPolicy();
           var precheckCommand =
               spec.precheckCommand() != null
-                  ? RoutineSupport.optionalPrecheck(spec.precheckCommand())
+                  ? RoutineSupport.optionalBoundedText(
+                      spec.precheckCommand(), "precheck_command", RoutineSupport.MAX_PRECHECK_CHARS)
                   : current.precheckCommand();
           var silentOnNoop =
               spec.silentOnNoop() != null ? spec.silentOnNoop() : current.silentOnNoop();
+          var runtimeKind = spec.runtimeKind() != null ? spec.runtimeKind() : current.runtimeKind();
+          var model =
+              spec.model() != null
+                  ? RoutineSupport.optionalBoundedText(
+                      spec.model(), "model", RoutineSupport.MAX_MODEL_CHARS)
+                  : current.model();
+          var cloakMode = spec.cloakMode() != null ? spec.cloakMode() : current.cloakMode();
+          var instructionsMd =
+              spec.instructionsMd() != null
+                  ? RoutineSupport.optionalBoundedText(
+                      spec.instructionsMd(),
+                      "instructions_md",
+                      RoutineSupport.MAX_INSTRUCTIONS_CHARS)
+                  : current.instructionsMd();
+          var dailyBudgetCents =
+              spec.dailyBudgetCents() != null
+                  ? spec.dailyBudgetCents()
+                  : current.dailyBudgetCents();
+          RoutineSupport.requireNonNegative(dailyBudgetCents, "daily_budget_cents");
           var reEnabled = enabled && !current.enabled();
           if (Objects.equals(name, current.name())
               && Objects.equals(description, current.description())
@@ -312,7 +352,12 @@ public final class RoutineStore {
               && budget == current.budgetCents()
               && policy == current.approvalPolicy()
               && Objects.equals(precheckCommand, current.precheckCommand())
-              && silentOnNoop == current.silentOnNoop()) {
+              && silentOnNoop == current.silentOnNoop()
+              && runtimeKind == current.runtimeKind()
+              && Objects.equals(model, current.model())
+              && cloakMode == current.cloakMode()
+              && Objects.equals(instructionsMd, current.instructionsMd())
+              && dailyBudgetCents == current.dailyBudgetCents()) {
             return new Positioned<>(current, StreamLog.position(db));
           }
           var nextRunAt =
@@ -328,7 +373,9 @@ public final class RoutineStore {
                   agent = ?10, prompt = ?11, thread_mode = ?12, budget_cents = ?13,
                   approval_policy = ?14, next_run_at = ?15, updated_at = ?16,
                   precheck_command = ?17, silent_on_noop = ?18,
-                  consecutive_failures = ?19, paused_reason = ?20
+                  consecutive_failures = ?19, paused_reason = ?20,
+                  runtime_kind = ?21, model = ?22, cloak_mode = ?23,
+                  instructions_md = ?24, daily_budget_cents = ?25
               WHERE id = ?1""",
               current.id(),
               name,
@@ -349,7 +396,12 @@ public final class RoutineStore {
               precheckCommand,
               silentOnNoop ? 1 : 0,
               consecutiveFailures,
-              pausedReason);
+              pausedReason,
+              runtimeKind.wire(),
+              model,
+              cloakMode.wire(),
+              instructionsMd,
+              dailyBudgetCents);
           var updated =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -474,6 +526,14 @@ public final class RoutineStore {
             var nextRun =
                 CronSchedule.parse(routine.scheduleCron(), ZoneId.of(routine.timezone()))
                     .nextAfter(now);
+            if (RoutineSupport.checkDailyBudgetExceeded(db, routine, now).isPresent()) {
+              db.execute(
+                  "UPDATE routines SET next_run_at = ?2, updated_at = ?3 WHERE id = ?1",
+                  routine.id(),
+                  nextRun,
+                  now);
+              continue;
+            }
             db.execute(
                 "UPDATE routines SET last_run_at = ?2, next_run_at = ?3, updated_at = ?2"
                     + " WHERE id = ?1",
@@ -504,6 +564,7 @@ public final class RoutineStore {
     Objects.requireNonNull(now, "now");
     return db.transaction(
         () -> {
+          RoutineSupport.reconcileStaleRunsInTx(db, now);
           var routine =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -752,6 +813,51 @@ public final class RoutineStore {
               "UPDATE routines SET consecutive_failures = 0, paused_reason = NULL WHERE id = ?1",
               current.routineId());
           return Optional.empty();
+        });
+  }
+
+  /**
+   * Re-enables a paused or disabled routine, resets {@code consecutive_failures} and {@code
+   * paused_reason}, recomputes {@code next_run_at} when scheduled, and emits {@code
+   * foundations.changed}.
+   */
+  public Positioned<Routine> resume(String personId, String idOrSlug, boolean isAdmin) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Routine id");
+    var now = clock.instant();
+    return db.transaction(
+        () -> {
+          var current =
+              RoutineSupport.findVisibleInTx(db, personId, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::routine);
+          RoutineSupport.requireOwnerOrAdmin(personId, current.ownerId(), isAdmin);
+          if (current.enabled()
+              && current.consecutiveFailures() == 0
+              && current.pausedReason() == null) {
+            return new Positioned<>(current, StreamLog.position(db));
+          }
+          var nextRunAt =
+              RoutineSupport.computeNextRun(
+                  true,
+                  current.triggerKind(),
+                  current.scheduleCron(),
+                  ZoneId.of(current.timezone()),
+                  now);
+          db.execute(
+              "UPDATE routines SET enabled = 1, consecutive_failures = 0, paused_reason = NULL,"
+                  + " next_run_at = ?2, updated_at = ?3 WHERE id = ?1",
+              current.id(),
+              nextRunAt,
+              now);
+          var updated =
+              db.queryOne(
+                      "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
+                      RoutineSupport::mapRoutine,
+                      current.id())
+                  .orElseThrow();
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.channel(updated.channelId()), "routine", updated.id(), now);
+          return new Positioned<>(updated, StreamLog.position(db));
         });
   }
 

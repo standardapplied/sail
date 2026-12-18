@@ -21,6 +21,7 @@ import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.routine.RoutineRunner;
 import ai.singlr.sail.routine.RoutineSeeder;
 import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
 import ai.singlr.sail.store.ChannelStore;
@@ -82,7 +83,14 @@ class RoutineApiTest {
     var integrations = new IntegrationStore(db, secrets, TransportValidator.strict(), now::get);
     var webhookLimiter = new RateLimiter(2, 0.0, () -> 0L);
     var automation =
-        new SailApiServer.Automation(routineStore, skills, integrations, webhookLimiter);
+        new SailApiServer.Automation(
+            routineStore,
+            new RoutineTriggerStore(db, now::get),
+            skills,
+            integrations,
+            webhookLimiter,
+            null,
+            null);
     wokeLatch = new CountDownLatch(1);
     wokeThread = new AtomicReference<>();
     var turns =

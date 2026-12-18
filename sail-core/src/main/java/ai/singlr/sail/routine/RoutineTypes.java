@@ -14,6 +14,69 @@ public final class RoutineTypes {
 
   private RoutineTypes() {}
 
+  /** Execution runtime backing a routine / company agent. */
+  public enum RuntimeKind {
+    HARNESS("harness"),
+    HELIOS("helios");
+
+    private final String wire;
+
+    RuntimeKind(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<RuntimeKind> of(String wire) {
+      return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
+    }
+  }
+
+  /** Routine-level Cloak PII redaction mode (subordinate to an explicit thread override). */
+  public enum CloakMode {
+    INHERIT("inherit"),
+    ON("on"),
+    OFF("off");
+
+    private final String wire;
+
+    CloakMode(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<CloakMode> of(String wire) {
+      return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
+    }
+  }
+
+  /** Trigger kind supported on attached {@link RoutineTrigger} rows. */
+  public enum TriggerRuleKind {
+    SCHEDULE("schedule"),
+    EVENT("event"),
+    WEBHOOK("webhook"),
+    MANUAL("manual");
+
+    private final String wire;
+
+    TriggerRuleKind(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<TriggerRuleKind> of(String wire) {
+      return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
+    }
+  }
+
   /** How a routine is triggered. */
   public enum TriggerKind {
     SCHEDULE("schedule"),
@@ -134,7 +197,121 @@ public final class RoutineTypes {
       String precheckCommand,
       boolean silentOnNoop,
       int consecutiveFailures,
-      String pausedReason) {}
+      String pausedReason,
+      RuntimeKind runtimeKind,
+      String model,
+      CloakMode cloakMode,
+      String instructionsMd,
+      long dailyBudgetCents) {
+
+    public Routine(
+        String id,
+        String slug,
+        String name,
+        String description,
+        boolean enabled,
+        TriggerKind triggerKind,
+        String scheduleCron,
+        String timezone,
+        boolean hasWebhookSecret,
+        String channelId,
+        String ownerId,
+        String agent,
+        String prompt,
+        ThreadMode threadMode,
+        String threadId,
+        long budgetCents,
+        ApprovalPolicy approvalPolicy,
+        Instant nextRunAt,
+        Instant lastRunAt,
+        String createdBy,
+        Instant createdAt,
+        Instant updatedAt,
+        String precheckCommand,
+        boolean silentOnNoop,
+        int consecutiveFailures,
+        String pausedReason) {
+      this(
+          id,
+          slug,
+          name,
+          description,
+          enabled,
+          triggerKind,
+          scheduleCron,
+          timezone,
+          hasWebhookSecret,
+          channelId,
+          ownerId,
+          agent,
+          prompt,
+          threadMode,
+          threadId,
+          budgetCents,
+          approvalPolicy,
+          nextRunAt,
+          lastRunAt,
+          createdBy,
+          createdAt,
+          updatedAt,
+          precheckCommand,
+          silentOnNoop,
+          consecutiveFailures,
+          pausedReason,
+          RuntimeKind.HARNESS,
+          null,
+          CloakMode.INHERIT,
+          null,
+          0L);
+    }
+  }
+
+  /** Attached trigger rule belonging to a routine / company agent. */
+  public record RoutineTrigger(
+      String id,
+      String routineId,
+      TriggerRuleKind kind,
+      boolean enabled,
+      String scheduleCron,
+      String timezone,
+      Instant nextRunAt,
+      String eventType,
+      String eventChannelId,
+      String eventStage,
+      boolean hasWebhookSecret,
+      String precheckCommand,
+      String promptOverride,
+      Instant createdAt,
+      Instant updatedAt) {}
+
+  /** Result of creating a trigger, carrying the one-time plaintext webhook secret when minted. */
+  public record CreatedTrigger(RoutineTrigger trigger, String webhookSecret) {}
+
+  /** Validated input to attach a trigger to a routine. */
+  public record CreateTriggerSpec(
+      TriggerRuleKind kind,
+      boolean enabled,
+      String scheduleCron,
+      String timezone,
+      String eventType,
+      String eventChannelId,
+      String eventStage,
+      String precheckCommand,
+      String promptOverride) {}
+
+  /** Validated input to update an attached trigger. */
+  public record UpdateTriggerSpec(
+      Boolean enabled,
+      String scheduleCron,
+      String timezone,
+      String eventType,
+      String eventChannelId,
+      String eventStage,
+      String precheckCommand,
+      String promptOverride) {}
+
+  /** Atomically claimed trigger execution paired with its parent routine and run row. */
+  public record ClaimedTriggerRun(Routine routine, RoutineRun run, RoutineTrigger trigger) {}
 
   /** Outcome of recording a hard failure on a routine, including whether it auto-paused. */
   public record HardFailureResult(int consecutiveFailures, boolean autoPaused, Routine routine) {}
@@ -183,7 +360,12 @@ public final class RoutineTypes {
       long budgetCents,
       ApprovalPolicy approvalPolicy,
       String precheckCommand,
-      Boolean silentOnNoop) {
+      Boolean silentOnNoop,
+      RuntimeKind runtimeKind,
+      String model,
+      CloakMode cloakMode,
+      String instructionsMd,
+      Long dailyBudgetCents) {
 
     public CreateSpec(
         String slug,
@@ -216,6 +398,52 @@ public final class RoutineTypes {
           budgetCents,
           approvalPolicy,
           null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
+    }
+
+    public CreateSpec(
+        String slug,
+        String name,
+        String description,
+        boolean enabled,
+        TriggerKind triggerKind,
+        String scheduleCron,
+        String timezone,
+        String channelId,
+        String ownerId,
+        String agent,
+        String prompt,
+        ThreadMode threadMode,
+        long budgetCents,
+        ApprovalPolicy approvalPolicy,
+        String precheckCommand,
+        Boolean silentOnNoop) {
+      this(
+          slug,
+          name,
+          description,
+          enabled,
+          triggerKind,
+          scheduleCron,
+          timezone,
+          channelId,
+          ownerId,
+          agent,
+          prompt,
+          threadMode,
+          budgetCents,
+          approvalPolicy,
+          precheckCommand,
+          silentOnNoop,
+          null,
+          null,
+          null,
+          null,
           null);
     }
   }
@@ -236,7 +464,12 @@ public final class RoutineTypes {
       Long budgetCents,
       ApprovalPolicy approvalPolicy,
       String precheckCommand,
-      Boolean silentOnNoop) {
+      Boolean silentOnNoop,
+      RuntimeKind runtimeKind,
+      String model,
+      CloakMode cloakMode,
+      String instructionsMd,
+      Long dailyBudgetCents) {
 
     public UpdateSpec(
         String name,
@@ -266,6 +499,50 @@ public final class RoutineTypes {
           threadMode,
           budgetCents,
           approvalPolicy,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
+    }
+
+    public UpdateSpec(
+        String name,
+        String description,
+        Boolean enabled,
+        TriggerKind triggerKind,
+        String scheduleCron,
+        String timezone,
+        String channelId,
+        String ownerId,
+        String agent,
+        String prompt,
+        ThreadMode threadMode,
+        Long budgetCents,
+        ApprovalPolicy approvalPolicy,
+        String precheckCommand,
+        Boolean silentOnNoop) {
+      this(
+          name,
+          description,
+          enabled,
+          triggerKind,
+          scheduleCron,
+          timezone,
+          channelId,
+          ownerId,
+          agent,
+          prompt,
+          threadMode,
+          budgetCents,
+          approvalPolicy,
+          precheckCommand,
+          silentOnNoop,
+          null,
+          null,
+          null,
           null,
           null);
     }

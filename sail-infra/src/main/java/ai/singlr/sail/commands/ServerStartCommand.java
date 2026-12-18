@@ -35,6 +35,7 @@ import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.ShellExecutor;
 import ai.singlr.sail.identity.RoleRule;
+import ai.singlr.sail.mainloop.EventTriggerDispatcher;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.routine.RoutineRunner;
 import ai.singlr.sail.routine.RoutineSeeder;
@@ -203,6 +204,7 @@ public final class ServerStartCommand implements Runnable {
             SailPaths.companySocketsHostDir(),
             SailPaths.tracesDir(),
             (childId, ownerId) -> wakeSpawnedChild.get().accept(childId, ownerId));
+    var apiAutomation = automation.withTraces(mainLoop.traces());
     var threadTurns =
         ThreadTurnsOnTheBox.open(
             messaging,
@@ -211,7 +213,7 @@ public final class ServerStartCommand implements Runnable {
             new BoxInstances(shell),
             machines,
             serverRunners.registry(),
-            automation,
+            apiAutomation,
             shell,
             mainLoop.lifecycle(),
             mainLoop.companySocketResolver());
@@ -223,19 +225,26 @@ public final class ServerStartCommand implements Runnable {
     var environments = Environments.onTheBox(messaging, environmentBox, threadTurns::wake);
     var portalsAndDocs = PortalsAndDocs.onTheBox(messaging, threadTurns, shell, roles);
     RoutineSeeder.seedForDefaultChannel(db, messaging.clock().instant());
+    var routineRunner =
+        new RoutineRunner(
+            apiAutomation.routines(),
+            messaging.threads(),
+            messaging.messages(),
+            messaging.agents(),
+            threadTurns::posted,
+            apiAutomation.wakes(),
+            messaging.clock());
     var routineScheduler =
         new RoutineScheduler(
-            automation.routines(),
-            new RoutineRunner(
-                automation.routines(),
-                messaging.threads(),
-                messaging.messages(),
-                messaging.agents(),
-                threadTurns::posted,
-                automation.wakes(),
-                messaging.clock()),
+            apiAutomation.routines(),
+            apiAutomation.triggers(),
+            routineRunner,
             messaging.clock(),
             4);
+    var eventTriggers =
+        new EventTriggerDispatcher(
+            apiAutomation.triggers(), messaging.threads(), routineRunner, messaging.clock());
+    messaging.hub().setOnAppended(eventTriggers::onStreamEvent);
     var server =
         new SailApiServer(
             host,
@@ -254,10 +263,10 @@ public final class ServerStartCommand implements Runnable {
                     threadTurns,
                     environments,
                     serverRunners.tunnel(),
-                    automation,
+                    apiAutomation,
                     portalsAndDocs)));
     var sweeper = new ExpiredRowSweeper(dbPath);
-    shutdown.register(routineScheduler).register(server).register(sweeper);
+    shutdown.register(eventTriggers).register(routineScheduler).register(server).register(sweeper);
     try {
       var cut = operations.chats().start(CHAT_SWEEP);
       if (cut > 0) {

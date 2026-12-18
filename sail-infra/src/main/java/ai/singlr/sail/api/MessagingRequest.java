@@ -28,7 +28,7 @@ final class MessagingRequest {
   private static final Set<String> UPDATE_CHANNEL_FIELDS =
       Set.of("name", "default_agent", "agents_paused");
   private static final Set<String> UPDATE_SERVER_FIELDS =
-      Set.of("name", "cloak_default", "rl_opt_in");
+      Set.of("name", "cloak_default", "rl_opt_in", "daily_budget_cents");
   private static final Set<String> ID_FIELDS = Set.of("id");
   private static final Set<String> CREATE_THREAD_FIELDS =
       Set.of("client_id", "title", "text", "visibility", "mentions", "agent");
@@ -53,7 +53,8 @@ final class MessagingRequest {
   record UpdateChannel(
       String name, boolean hasDefaultAgent, String defaultAgent, Boolean agentsPaused) {}
 
-  record UpdateServer(boolean hasName, String name, Boolean cloakDefault, Boolean rlOptIn) {}
+  record UpdateServer(
+      boolean hasName, String name, Boolean cloakDefault, Boolean rlOptIn, Long dailyBudgetCents) {}
 
   record MemberId(String id) {}
 
@@ -109,8 +110,10 @@ final class MessagingRequest {
     var hasName = body.containsKey("name");
     var hasCloak = body.containsKey("cloak_default");
     var hasRl = body.containsKey("rl_opt_in");
-    if (!hasName && !hasCloak && !hasRl) {
-      throw new IllegalArgumentException("name, cloak_default or rl_opt_in is required.");
+    var hasDaily = body.containsKey("daily_budget_cents");
+    if (!hasName && !hasCloak && !hasRl && !hasDaily) {
+      throw new IllegalArgumentException(
+          "name, cloak_default, rl_opt_in or daily_budget_cents is required.");
     }
     var cloakRaw = body.get("cloak_default");
     if (hasCloak && !(cloakRaw instanceof Boolean)) {
@@ -120,11 +123,20 @@ final class MessagingRequest {
     if (hasRl && !(rlRaw instanceof Boolean)) {
       throw new IllegalArgumentException("rl_opt_in must be true or false.");
     }
+    Long dailyBudget = null;
+    if (hasDaily) {
+      var dailyRaw = body.get("daily_budget_cents");
+      if (!(dailyRaw instanceof Integer || dailyRaw instanceof Long)) {
+        throw new IllegalArgumentException("daily_budget_cents must be an integer.");
+      }
+      dailyBudget = ((Number) dailyRaw).longValue();
+    }
     return new UpdateServer(
         hasName,
         hasName ? optionalString(body, "name") : null,
         (Boolean) cloakRaw,
-        (Boolean) rlRaw);
+        (Boolean) rlRaw,
+        dailyBudget);
   }
 
   static String renameTerminalSession(Map<String, Object> body) {
