@@ -55,7 +55,8 @@ class CiChangesTest {
           "ci=true",
           "terminal=true",
           "swift=true",
-          "bump=false");
+          "bump=false",
+          "macos_units=true");
 
   @TempDir Path repo;
   private String base;
@@ -240,8 +241,78 @@ class CiChangesTest {
             "ci=" + ci,
             "terminal=" + terminal,
             "swift=" + swift,
-            "bump=" + bump),
+            "bump=" + bump,
+            "macos_units=false"),
         lanes("push", base));
+  }
+
+  @ParameterizedTest(name = "{0} in {1} sets macos_units={2}")
+  @CsvSource({
+    "sail-infra/src/test/java/ai/singlr/sail/engine/CompanySocketMountTest.java, branch, true",
+    "sail-infra/src/test/java/ai/singlr/sail/engine/CompanySocketMountTest.java, push, true",
+    "sail-infra/src/main/java/ai/singlr/sail/mainloop/CompanySocketHub.java, pull_request, true",
+    "sail-infra/src/main/java/ai/singlr/sail/mainloop/CompanySocketHub.java, push, true",
+    "sail-infra/src/test/java/ai/singlr/sail/mainloop/MainLoopLiveWiringTest.java, branch, true",
+    "sail-harness/src/main/java/ai/singlr/sail/pty/PtySessionHost.java, pull_request, true",
+    "sail-core/src/main/java/ai/singlr/sail/engine/SailPaths.java, push, true",
+    "sail-infra/src/main/java/ai/singlr/sail/commands/SessionClient.java, pull_request, true",
+    "sail-infra/src/test/java/ai/singlr/sail/commands/DirectTerminalTest.java, push, true",
+    "sail-infra/src/test/java/ai/singlr/sail/api/AccessDoorsBaselineTest.java, branch, true",
+    "sail-infra/src/main/java/ai/singlr/sail/commands/ServerMainLoop.java, pull_request, true",
+    "sail-infra/src/test/java/ai/singlr/sail/commands/LocalHostProcess.java, push, true",
+    ".github/workflows/macos-units.yml, pull_request, true",
+    ".github/workflows/macos-units.yml, push, true",
+    "sail-core/src/main/java/A.java, pull_request, false",
+    "sail-core/src/main/java/A.java, push, false",
+    "sail-infra/src/main/java/ai/singlr/sail/store/ChatStore.java, branch, false",
+    "clients/SailApp/App.swift, pull_request, false",
+    ".github/workflows/ci.yml, push, false"
+  })
+  void macosUnitsRunsWhenSocketPtyMainloopOrItsWorkflowChanges(
+      String path, String event, String expected) throws Exception {
+    write(path, "changed\n");
+    commit();
+
+    assertEquals("macos_units=" + expected, lanes(event, base).getLast());
+  }
+
+  @Test
+  void macosUnitsPreservesAllOtherLaneOutputsAcrossEventsAndRenames() throws Exception {
+    write(
+        "sail-infra/src/test/java/ai/singlr/sail/engine/CompanySocketMountTest.java", "changed\n");
+    commit();
+    assertEquals(
+        List.of(
+            "clients=false",
+            "mac=false",
+            "sail=false",
+            "ci=true",
+            "terminal=true",
+            "swift=false",
+            "bump=false",
+            "macos_units=true"),
+        lanes("pull_request", base));
+    assertEquals(EVERY_LANE, lanes("workflow_dispatch", base));
+
+    git("reset", "--hard", "-q", base);
+    write(".github/workflows/macos-units.yml", "changed\n");
+    commit();
+    assertEquals(
+        List.of(
+            "clients=false",
+            "mac=false",
+            "sail=false",
+            "ci=true",
+            "terminal=true",
+            "swift=false",
+            "bump=false",
+            "macos_units=true"),
+        lanes("pull_request", base));
+
+    git("reset", "--hard", "-q", base);
+    git("mv", "sail-core/src/test/java/ATest.java", "sail-core/src/test/java/SocketPathTest.java");
+    commit();
+    assertEquals("macos_units=true", lanes("pull_request", base).getLast());
   }
 
   @Test
@@ -260,7 +331,8 @@ class CiChangesTest {
             "ci=false",
             "terminal=false",
             "swift=false",
-            "bump=true"),
+            "bump=true",
+            "macos_units=false"),
         lanes("push", from));
   }
 
@@ -279,7 +351,8 @@ class CiChangesTest {
             "ci=true",
             "terminal=true",
             "swift=true",
-            "bump=false"),
+            "bump=false",
+            "macos_units=false"),
         lanes("push", from));
   }
 
@@ -290,7 +363,17 @@ class CiChangesTest {
     write("clients/SailApp/App.swift", "changed\n");
     commit();
 
-    assertEquals(EVERY_LANE, lanes("push", from));
+    assertEquals(
+        List.of(
+            "clients=true",
+            "mac=true",
+            "sail=true",
+            "ci=true",
+            "terminal=true",
+            "swift=true",
+            "bump=false",
+            "macos_units=false"),
+        lanes("push", from));
   }
 
   @Test

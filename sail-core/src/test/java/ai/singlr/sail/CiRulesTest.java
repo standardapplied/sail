@@ -1370,7 +1370,8 @@ class CiRulesTest {
     assertEquals(
         new Ran(
             0,
-            "clients=true\nmac=true\nsail=false\nci=false\nterminal=false\nswift=true\nbump=false\n",
+            "clients=true\nmac=true\nsail=false\nci=false\nterminal=false\nswift=true\nbump=false\n"
+                + "macos_units=false\n",
             ""),
         sh("ci/changes", "pull_request", moved));
     assertEquals(
@@ -1391,7 +1392,8 @@ class CiRulesTest {
     assertEquals(
         new Ran(
             0,
-            "clients=true\nmac=true\nsail=true\nci=true\nterminal=true\nswift=true\nbump=false\n",
+            "clients=true\nmac=true\nsail=true\nci=true\nterminal=true\nswift=true\nbump=false\n"
+                + "macos_units=false\n",
             ""),
         sh("ci/changes", "pull_request", stale));
     var exclusionsFromStale =

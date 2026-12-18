@@ -1,7 +1,7 @@
 name: Unit tests on macOS
 
 on:
-  # release.yml and nightly.yml call this; never on every push to main or pull request.
+  # release.yml, nightly.yml, and ci.yml (only when socket/PTY/mainloop files change) call this.
   workflow_call:
   workflow_dispatch:
 
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: macos-units-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
+  group: macos-units-${{ github.run_id }}
   cancel-in-progress: false
 
 defaults:
@@ -19,8 +19,8 @@ defaults:
 jobs:
   # macOS runs the Java unit tests without the coverage, PMD and duplication gates (`--tests-only`):
   # a release ships a macOS binary and only its own tests see Apple's libraries, while those gates
-  # read the same sources on Linux in ci.yml. Running off main's CI keeps main's Linux verdict out
-  # of the queue for the hosted macOS runners.
+  # read the same sources on Linux in ci.yml. ci.yml calls this only when socket, PTY, mainloop or
+  # this workflow changes, so unrelated pushes never queue on hosted macOS runners.
   unit:
     name: Unit tests (${{ matrix.module }}, macos-15)
     strategy:

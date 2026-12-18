@@ -29,11 +29,13 @@ import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
 import ai.singlr.sail.store.WakeStore;
 import ai.singlr.sail.traces.ColdTraceStore;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,91 +59,10 @@ final class MainLoopLiveWiringTest {
       var agents = new ThreadAgents(world.db, streamLog);
       world.stores.channels().updateChannel(world.adaId, world.opsChannelId, "claude-code");
       var locks = tempDir.resolve("locks");
-      var root = tempDir.resolve("co");
-      var expectedDir = CompanySocketMount.hostDirFor(root, "acme-main");
-      var shell =
-          new ScriptedShellExecutor()
-              .onOk("incus config device show acme-main", "")
-              .onOk(
-                  "incus config device add acme-main sail-company-sock disk source="
-                      + expectedDir
-                      + " path="
-                      + CompanySocketMount.CONTAINER_DIR,
-                  "");
-      var wokenChildren = new CopyOnWriteArrayList<String>();
-      var routines = new RoutineStore(world.db, world.clock);
-      try (var hub =
-          new CompanySocketHub(
-              world.stores,
-              agents,
-              routines,
-              shell,
-              locks,
-              root,
-              (childId, ownerId) -> wokenChildren.add(childId + ":" + ownerId),
-              "remote-thread"::equals)) {
-        assertEquals(
-            CompanySocketMount.containerSocketPath("sess-1"), hub.containerSocketPath("sess-1"));
-        assertNull(hub.containerSocketPath(" "));
-
-        hub.openForTurn("remote-thread", "sess-remote", "acme-main");
-        assertTrue(hub.activeActions("remote-thread").isEmpty());
-        hub.openForTurn(world.mainThreadId, "sess-tmpl", "acme--tmpl");
-        assertTrue(hub.activeActions(world.mainThreadId).isEmpty());
-
-        hub.openForTurn(world.mainThreadId, "sess-1", "acme-main");
-        assertTrue(hub.activeActions(world.mainThreadId).isPresent());
-        var hostSock = expectedDir.resolve(CompanySocketMount.socketFileName("sess-1"));
-        assertTrue(Files.exists(hostSock));
-        assertEquals(
-            "rw-rw-rw-", PosixFilePermissions.toString(Files.getPosixFilePermissions(hostSock)));
-
-        var channelsRes = CompanySocketClient.call(hostSock, "channels", Map.of());
-        assertTrue(channelsRes.ok());
-
-        var spawnRes =
-            CompanySocketClient.call(
-                hostSock,
-                "spawn_thread",
-                Map.of(
-                    "channel_id", world.opsChannelId,
-                    "title", "Sub-task",
-                    "prompt", "Investigate logs"));
-        assertTrue(spawnRes.ok(), spawnRes.rawJson());
-        var parsed = YamlUtil.parseJsonLine(spawnRes.rawJson(), 65536);
-        @SuppressWarnings("unchecked")
-        var data = (Map<String, Object>) parsed.get("data");
-        var childId = String.valueOf(data.get("thread_id"));
-        var child = world.stores.threads().findShared(childId).orElseThrow();
-        assertEquals(List.of("claude-code"), child.agents());
-        assertEquals(List.of(childId + ":" + world.adaId), wokenChildren);
-
-        var countBeforeInvalid =
-            world.stores.threads().listChildren(world.adaId, world.mainThreadId).size();
-        var badAgentRes =
-            CompanySocketClient.call(
-                hostSock,
-                "spawn_thread",
-                Map.of(
-                    "channel_id", world.opsChannelId,
-                    "title", "Bad agent",
-                    "prompt", "Should rollback",
-                    "agent", "no-such-agent"));
-        assertFalse(badAgentRes.ok());
-        assertEquals(
-            countBeforeInvalid,
-            world.stores.threads().listChildren(world.adaId, world.mainThreadId).size(),
-            "invalid agent must roll back child creation atomically without leaving orphan threads");
-
-        hub.closeForThread(world.mainThreadId, "sess-wrong");
-        assertTrue(
-            hub.activeActions(world.mainThreadId).isPresent(),
-            "mismatched session id must not close active socket");
-        hub.closeForThread(world.mainThreadId, "sess-1");
-        assertFalse(Files.exists(hostSock));
-        assertTrue(hub.activeActions(world.mainThreadId).isEmpty());
-
-        var shell2 =
+      var root = Files.createTempDirectory(Path.of("/tmp").toRealPath(), "sc");
+      try {
+        var expectedDir = CompanySocketMount.hostDirFor(root, "acme-main");
+        var shell =
             new ScriptedShellExecutor()
                 .onOk("incus config device show acme-main", "")
                 .onOk(
@@ -150,34 +71,126 @@ final class MainLoopLiveWiringTest {
                         + " path="
                         + CompanySocketMount.CONTAINER_DIR,
                     "");
-        try (var approvalHub =
+        var wokenChildren = new CopyOnWriteArrayList<String>();
+        var routines = new RoutineStore(world.db, world.clock);
+        try (var hub =
             new CompanySocketHub(
-                world.stores, agents, routines, shell2, locks, root, (c, o) -> {})) {
-          approvalHub.openForTurn(world.mainThreadId, world.chatSessionId, "acme-main");
-          var sock1 = expectedDir.resolve(CompanySocketMount.socketFileName(world.chatSessionId));
-          var gated =
-              CompanySocketClient.call(
-                  sock1,
-                  "post_message",
-                  Map.of("thread_id", world.otherThreadId, "text", "Approved note"));
-          assertFalse(gated.ok());
-          assertEquals("approval_required", gated.status());
-          var gatedParsed = YamlUtil.parseJsonLine(gated.rawJson(), 65536);
-          var reqId = String.valueOf(gatedParsed.get("approval_request_id"));
-          var extractedKey = AskStore.approvalKeyOf(reqId);
-          assertEquals(gatedParsed.get("approval_key"), extractedKey);
-          approvalHub.closeForThread(world.mainThreadId, world.chatSessionId);
+                world.stores,
+                agents,
+                routines,
+                shell,
+                locks,
+                root,
+                (childId, ownerId) -> wokenChildren.add(childId + ":" + ownerId),
+                "remote-thread"::equals)) {
+          assertEquals(
+              CompanySocketMount.containerSocketPath("sess-1"), hub.containerSocketPath("sess-1"));
+          assertNull(hub.containerSocketPath(" "));
 
-          approvalHub.grantApprovalKey(world.mainThreadId, extractedKey);
-          approvalHub.openForTurn(world.mainThreadId, world.chatSessionId, "acme-main");
-          var allowed =
+          hub.openForTurn("remote-thread", "sess-remote", "acme-main");
+          assertTrue(hub.activeActions("remote-thread").isEmpty());
+          hub.openForTurn(world.mainThreadId, "sess-tmpl", "acme--tmpl");
+          assertTrue(hub.activeActions(world.mainThreadId).isEmpty());
+
+          hub.openForTurn(world.mainThreadId, "sess-1", "acme-main");
+          assertTrue(hub.activeActions(world.mainThreadId).isPresent());
+          var hostSock = expectedDir.resolve(CompanySocketMount.socketFileName("sess-1"));
+          assertTrue(
+              hostSock.toString().length() <= 90,
+              "Socket path must stay safely under macOS 104-byte sun_path limit: " + hostSock);
+          assertTrue(Files.exists(hostSock));
+          assertEquals(
+              "rw-rw-rw-", PosixFilePermissions.toString(Files.getPosixFilePermissions(hostSock)));
+
+          var channelsRes = CompanySocketClient.call(hostSock, "channels", Map.of());
+          assertTrue(channelsRes.ok());
+
+          var spawnRes =
               CompanySocketClient.call(
-                  sock1,
-                  "post_message",
-                  Map.of("thread_id", world.otherThreadId, "text", "Approved note"));
-          assertTrue(allowed.ok(), allowed.rawJson());
-          approvalHub.closeForThread(world.mainThreadId, world.chatSessionId);
+                  hostSock,
+                  "spawn_thread",
+                  Map.of(
+                      "channel_id", world.opsChannelId,
+                      "title", "Sub-task",
+                      "prompt", "Investigate logs"));
+          assertTrue(spawnRes.ok(), spawnRes.rawJson());
+          var parsed = YamlUtil.parseJsonLine(spawnRes.rawJson(), 65536);
+          @SuppressWarnings("unchecked")
+          var data = (Map<String, Object>) parsed.get("data");
+          var childId = String.valueOf(data.get("thread_id"));
+          var child = world.stores.threads().findShared(childId).orElseThrow();
+          assertEquals(List.of("claude-code"), child.agents());
+          assertEquals(List.of(childId + ":" + world.adaId), wokenChildren);
+
+          var countBeforeInvalid =
+              world.stores.threads().listChildren(world.adaId, world.mainThreadId).size();
+          var badAgentRes =
+              CompanySocketClient.call(
+                  hostSock,
+                  "spawn_thread",
+                  Map.of(
+                      "channel_id", world.opsChannelId,
+                      "title", "Bad agent",
+                      "prompt", "Should rollback",
+                      "agent", "no-such-agent"));
+          assertFalse(badAgentRes.ok());
+          assertEquals(
+              countBeforeInvalid,
+              world.stores.threads().listChildren(world.adaId, world.mainThreadId).size(),
+              "invalid agent must roll back child creation atomically without leaving orphan"
+                  + " threads");
+
+          hub.closeForThread(world.mainThreadId, "sess-wrong");
+          assertTrue(
+              hub.activeActions(world.mainThreadId).isPresent(),
+              "mismatched session id must not close active socket");
+          hub.closeForThread(world.mainThreadId, "sess-1");
+          assertFalse(Files.exists(hostSock));
+          assertTrue(hub.activeActions(world.mainThreadId).isEmpty());
+
+          var shell2 =
+              new ScriptedShellExecutor()
+                  .onOk("incus config device show acme-main", "")
+                  .onOk(
+                      "incus config device add acme-main sail-company-sock disk source="
+                          + expectedDir
+                          + " path="
+                          + CompanySocketMount.CONTAINER_DIR,
+                      "");
+          try (var approvalHub =
+              new CompanySocketHub(
+                  world.stores, agents, routines, shell2, locks, root, (c, o) -> {})) {
+            approvalHub.openForTurn(world.mainThreadId, world.chatSessionId, "acme-main");
+            var sock1 = expectedDir.resolve(CompanySocketMount.socketFileName(world.chatSessionId));
+            assertTrue(
+                sock1.toString().length() <= 90,
+                "Socket path must stay safely under macOS 104-byte sun_path limit: " + sock1);
+            var gated =
+                CompanySocketClient.call(
+                    sock1,
+                    "post_message",
+                    Map.of("thread_id", world.otherThreadId, "text", "Approved note"));
+            assertFalse(gated.ok());
+            assertEquals("approval_required", gated.status());
+            var gatedParsed = YamlUtil.parseJsonLine(gated.rawJson(), 65536);
+            var reqId = String.valueOf(gatedParsed.get("approval_request_id"));
+            var extractedKey = AskStore.approvalKeyOf(reqId);
+            assertEquals(gatedParsed.get("approval_key"), extractedKey);
+            approvalHub.closeForThread(world.mainThreadId, world.chatSessionId);
+
+            approvalHub.grantApprovalKey(world.mainThreadId, extractedKey);
+            approvalHub.openForTurn(world.mainThreadId, world.chatSessionId, "acme-main");
+            var allowed =
+                CompanySocketClient.call(
+                    sock1,
+                    "post_message",
+                    Map.of("thread_id", world.otherThreadId, "text", "Approved note"));
+            assertTrue(allowed.ok(), allowed.rawJson());
+            approvalHub.closeForThread(world.mainThreadId, world.chatSessionId);
+          }
         }
+      } finally {
+        deleteRecursively(root);
       }
       assertEquals(
           ApprovalPolicy.AUTO, CompanySocketHub.mapPolicy(RoutineTypes.ApprovalPolicy.AUTO));
@@ -573,5 +586,16 @@ final class MainLoopLiveWiringTest {
         null,
         0,
         null);
+  }
+
+  private static void deleteRecursively(Path root) throws IOException {
+    if (!Files.exists(root)) {
+      return;
+    }
+    try (var walk = Files.walk(root)) {
+      for (var path : walk.sorted(Comparator.reverseOrder()).toList()) {
+        Files.deleteIfExists(path);
+      }
+    }
   }
 }

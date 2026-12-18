@@ -1,0 +1,1 @@
+- **macOS company socket tests and CI gate.** Keep `CompanySocketMountTest` and `MainLoopLiveWiringTest` Unix socket paths under macOS's 104-byte `sun_path` limit, and run `macos-units.yml` in `CI` whenever Unix-socket, PTY, mainloop, or `.github/workflows/macos-units.yml` files change so macOS-only failures are caught before `main` or release.

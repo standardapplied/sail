@@ -39,6 +39,7 @@ jobs:
       terminal: ${{ steps.diff.outputs.terminal }}
       base: ${{ steps.base.outputs.base }}
       bump: ${{ steps.diff.outputs.bump }}
+      macos_units: ${{ steps.diff.outputs.macos_units }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -81,8 +82,9 @@ jobs:
   # `ci/check unit` runs the module's tests and spotless with its coverage and quality gates, where
   # sail-infra's job also runs the architecture rules, the duplication report and ci/exclusions.
   # sail-infra's job is three shards balanced on ci/test-seconds; `coverage` judges them together.
-  # The macOS Java unit suite lives in macos-units.yml (called by release.yml and nightly.yml), so
-  # main's CI never waits on hosted macOS runners.
+  # The macOS Java unit suite lives in macos-units.yml (called by release.yml, nightly.yml, and
+  # here only when Unix-socket, PTY, mainloop or macos-units.yml files change), so unrelated pushes
+  # never wait on hosted macOS runners while socket regressions are caught before main or release.
   unit:
     name: Unit tests (${{ matrix.module }}, ubuntu-24.04${{ matrix.shard && format(', shard {0} of 3', matrix.shard) || '' }})
     needs: changes
@@ -182,6 +184,13 @@ jobs:
           path: |
             sail-infra/target/site/jacoco
             sail-infra/target/site/jacoco.xml
+
+  # Runs the macOS Java unit suite when Unix-socket, PTY, mainloop or macos-units.yml files change
+  # (ci/changes), so macOS-only limits such as the 104-byte sun_path bound never wait for release.
+  macos-units:
+    needs: changes
+    if: needs.changes.outputs.macos_units == 'true'
+    uses: ./.github/workflows/macos-units.yml
 
   # Runs on pushes to main and manual dispatches, not on feature branches or pull requests, so an
   # NVD refresh never slows down the inner dev loop.
@@ -665,7 +674,7 @@ jobs:
     name: CI passed
     if: always()
     needs:
-      [changes, unit, coverage, dependency-scan, native, native-upgrade, fleet-integration, incus-integration, terminal-e2e]
+      [changes, unit, coverage, macos-units, dependency-scan, native, native-upgrade, fleet-integration, incus-integration, terminal-e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -676,13 +685,15 @@ jobs:
           CI_RESULTS: >-
             ${{ needs.unit.result }} ${{ needs.coverage.result }}
             ${{ needs.native-upgrade.result }} ${{ needs.fleet-integration.result }} ${{ needs.incus-integration.result }}
+          MACOS_UNITS: ${{ needs.changes.outputs.macos_units }}
+          MACOS_UNITS_RESULT: ${{ needs.macos-units.result }}
           SCAN_EXPECTED: ${{ needs.changes.outputs.ci == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
           SCAN_RESULT: ${{ needs.dependency-scan.result }}
           TERMINAL_LANES: ${{ needs.changes.outputs.terminal }}
           TERMINAL_RESULTS: ${{ needs.native.result }} ${{ needs.terminal-e2e.result }}
         run: |
-          echo "What the change touches: $CHANGES (ci=$CI_LANES, terminal=$TERMINAL_LANES, scan=$SCAN_EXPECTED)"
-          echo "Job results: $CI_RESULTS scan=$SCAN_RESULT $TERMINAL_RESULTS"
+          echo "What the change touches: $CHANGES (ci=$CI_LANES, macos_units=$MACOS_UNITS, terminal=$TERMINAL_LANES, scan=$SCAN_EXPECTED)"
+          echo "Job results: $CI_RESULTS macos_units=$MACOS_UNITS_RESULT scan=$SCAN_RESULT $TERMINAL_RESULTS"
           if [[ $CHANGES != success ]]; then
             echo "::error::What the change touches ended $CHANGES, so this commit is not proven."
             exit 1
@@ -700,5 +711,6 @@ jobs:
             done
           }
           proven "$CI_LANES" "unit, integration and fleet" "$CI_RESULTS"
+          proven "$MACOS_UNITS" "macOS unit" "$MACOS_UNITS_RESULT"
           proven "$SCAN_EXPECTED" "dependency scan" "$SCAN_RESULT"
           proven "$TERMINAL_LANES" "native build and terminal" "$TERMINAL_RESULTS"

@@ -17,6 +17,7 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Comparator;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -109,24 +110,42 @@ final class CompanySocketMountTest {
 
   @Test
   void sweepStaleSocketsDeletesOnlyUnixSocketsAndPreservesRegularFiles() throws Exception {
-    var root = Files.createDirectories(tempDir.resolve("co"));
-    var leaf = Files.createDirectories(root.resolve("abcdef012345"));
-    var staleSock = leaf.resolve("s-111111111111.sock");
-    try (var server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
-      server.bind(UnixDomainSocketAddress.of(staleSock));
-    }
-    var regular = leaf.resolve("keep.sock");
-    Files.writeString(regular, "not a socket");
-    var other = leaf.resolve("notes.txt");
-    Files.writeString(other, "keep");
+    var root = Files.createTempDirectory(Path.of("/tmp").toRealPath(), "sc");
+    try {
+      var leaf = Files.createDirectories(root.resolve("abcdef012345"));
+      var staleSock = leaf.resolve("s-111111111111.sock");
+      assertTrue(
+          staleSock.toString().length() <= 90,
+          "Socket path must stay safely under macOS 104-byte sun_path limit: " + staleSock);
+      try (var server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+        server.bind(UnixDomainSocketAddress.of(staleSock));
+      }
+      var regular = leaf.resolve("keep.sock");
+      Files.writeString(regular, "not a socket");
+      var other = leaf.resolve("notes.txt");
+      Files.writeString(other, "keep");
 
-    var removed = CompanySocketMount.sweepStaleSockets(root);
-    assertEquals(1, removed);
-    assertFalse(Files.exists(staleSock));
-    assertTrue(Files.exists(regular));
-    assertTrue(Files.exists(other));
-    assertEquals(0, CompanySocketMount.sweepStaleSockets(tempDir.resolve("missing")));
-    assertEquals(Path.of("/var/lib/sail/co"), SailPaths.companySocketContainerDir());
-    assertTrue(SailPaths.companySocketsHostDir().endsWith("co"));
+      var removed = CompanySocketMount.sweepStaleSockets(root);
+      assertEquals(1, removed);
+      assertFalse(Files.exists(staleSock));
+      assertTrue(Files.exists(regular));
+      assertTrue(Files.exists(other));
+      assertEquals(0, CompanySocketMount.sweepStaleSockets(tempDir.resolve("missing")));
+      assertEquals(Path.of("/var/lib/sail/co"), SailPaths.companySocketContainerDir());
+      assertTrue(SailPaths.companySocketsHostDir().endsWith("co"));
+    } finally {
+      deleteRecursively(root);
+    }
+  }
+
+  private static void deleteRecursively(Path root) throws IOException {
+    if (!Files.exists(root)) {
+      return;
+    }
+    try (var walk = Files.walk(root)) {
+      for (var path : walk.sorted(Comparator.reverseOrder()).toList()) {
+        Files.deleteIfExists(path);
+      }
+    }
   }
 }

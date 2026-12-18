@@ -41,7 +41,8 @@ set -euo pipefail
 # `ci/changes bump BASE` prints bump=true or bump=false for the change from BASE to HEAD, and
 # `ci/changes version` the root pom's version at HEAD. The lines are, in order: clients, mac, sail,
 # ci, terminal, swift (the SailApp suites and SailKit's lanes, which a pull request runs as clients
-# says) and bump.
+# says), bump and macos_units (whether macos-units.yml runs in CI because Unix-socket, PTY,
+# mainloop or macos-units.yml paths changed).
 
 readonly SAIL='^(pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
 readonly MAC='^(clients/|\.github/workflows/clients\.yml$|\.github/actions/swift-(packages|build-cache)/|ci/(changes|linux-quick|swift-build-cache)$)'
@@ -50,6 +51,7 @@ readonly TERMINAL_ALONE='^(clients/SailKit/|\.github/actions/swift-packages/)'
 readonly GOLDENS='^clients/SailKit/Tests/Goldens/'
 readonly EVERY_LANE='^(\.github/|ci/|WIRE\.md$|clients/SailKit/Tests/Goldens/|clients/.*Package\.(swift|resolved)$)'
 readonly DOCS='^(CHANGELOG\.md$|changes/|ARCHITECTURE\.md$)'
+readonly MACOS_UNITS='^(\.github/workflows/macos-units\.yml$|sail-(core|harness|infra)/src/(main|test)/.*/((pty|mainloop)/|.*(Socket|Pty|SailPaths|DirectTerminal|SessionClient|AccessDoorsBaselineTest|ServerMainLoop|LocalHostProcess|LocalWiringSweepTest|CompanyCommand|SessionCommand)[^/]*\.java$))'
 
 # Whether the change from BASE to HEAD is a version bump and nothing else: it touches only poms, whose
 # every changed line is a <version> line from the root pom's old version to its new one (a
@@ -100,15 +102,19 @@ everything() {
   echo terminal=true
   echo swift=true
   echo bump=false
+  echo macos_units=true
   exit 0
 }
 
 # A push to main, by what it touched.
 push_lanes() {
-  local path every=false app=false kit=false main=false test=false sail=false
+  local path every=false app=false kit=false main=false test=false sail=false macos_units=false
   while IFS= read -r path; do
     if [[ $path =~ $SAIL ]]; then
       sail=true
+    fi
+    if [[ $path =~ $MACOS_UNITS ]]; then
+      macos_units=true
     fi
     if [[ $path =~ $EVERY_LANE ]]; then
       every=true
@@ -133,6 +139,7 @@ push_lanes() {
     echo terminal=false
     echo swift=false
     echo bump=true
+    echo macos_units=false
   elif [[ $every == true ]]; then
     echo "ci/changes: a path every lane reads, or none a class names, changed; every lane runs." >&2
     echo clients=true
@@ -142,6 +149,7 @@ push_lanes() {
     echo terminal=true
     echo swift=true
     echo bump=false
+    echo "macos_units=$macos_units"
   else
     local java=false clients=false
     if [[ $main == true || $test == true ]]; then java=true; fi
@@ -153,6 +161,7 @@ push_lanes() {
     if [[ $java == true || $kit == true ]]; then echo terminal=true; else echo terminal=false; fi
     if [[ $app == true || $kit == true ]]; then echo swift=true; else echo swift=false; fi
     echo bump=false
+    echo "macos_units=$macos_units"
   fi
 }
 
@@ -183,6 +192,7 @@ mac=false
 sail=false
 ci=false
 terminal=false
+macos_units=false
 while IFS= read -r path; do
   if [[ $path =~ $MAC ]]; then
     clients=true
@@ -190,6 +200,9 @@ while IFS= read -r path; do
   elif [[ $path =~ $SAIL ]]; then
     clients=true
     sail=true
+  fi
+  if [[ $path =~ $MACOS_UNITS ]]; then
+    macos_units=true
   fi
   if [[ ! $path =~ $NO_CI_LANE ]]; then
     terminal=true
@@ -206,3 +219,4 @@ echo "ci=$ci"
 echo "terminal=$terminal"
 echo "swift=$clients"
 echo bump=false
+echo "macos_units=$macos_units"
