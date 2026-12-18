@@ -126,6 +126,53 @@ class ChatWriterTest {
   }
 
   /**
+   * A line offered while a refusal is draining waiting lines behind it cannot jump ahead of those
+   * waiting lines' refusals.
+   */
+  @Test
+  void aLineOfferedWhileARefusalDrainsWaitingLinesIsRefusedAfterThem() throws Exception {
+    stdin.refusesTheFirst();
+    var firstRefusing = new CountDownLatch(1);
+    var thirdStarted = new CountDownLatch(1);
+    long second;
+    synchronized (guard) {
+      writer.offer(
+          "first",
+          "why first",
+          () -> {},
+          said -> {
+            told.add("refused first: " + said);
+            firstRefusing.countDown();
+            awaitAtMostASecond(thirdStarted);
+          });
+      second =
+          writer.offer(
+              "second", "why second", () -> {}, said -> told.add("refused second: " + said));
+    }
+    writer.start("sail-test-writer");
+    assertTrue(firstRefusing.await(20, TimeUnit.SECONDS), "first refusal started");
+
+    var thirdPlace = new CompletableFuture<Long>();
+    var offerer =
+        Thread.ofVirtual()
+            .start(
+                () -> {
+                  thirdStarted.countDown();
+                  thirdPlace.complete(offer("third"));
+                });
+    var third = thirdPlace.get(20, TimeUnit.SECONDS);
+    offerer.join();
+
+    assertFalse(writer.wrote(second));
+    assertFalse(writer.wrote(third));
+    assertEquals(
+        List.of(
+            "refused first: why first", "refused second: why second", "refused third: why third"),
+        told);
+    assertEquals(List.of(), stdin.written);
+  }
+
+  /**
    * A caller waiting on a line refused behind another is answered only once its refusal is told.
    */
   @Test

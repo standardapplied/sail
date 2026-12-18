@@ -174,7 +174,7 @@ final class ChatWriter {
     try {
       Line line;
       while ((line = next()) != null) {
-        tell(line, !refuses(line.place()) && took(line.text()));
+        tell(line, took(line.text()));
       }
     } finally {
       stdin.close();
@@ -208,20 +208,35 @@ final class ChatWriter {
   /**
    * Tells how {@code line} went, {@code written} or not, under the guard, then counts it told
    * however its telling went: one whose taking cannot be told is refused from its place on, said
-   * {@link #unrecorded}.
+   * {@link #unrecorded}. When {@code line} is refused, every line already waiting behind it is
+   * refused and settled under the same guard before returning, so no later {@link #offer} can jump
+   * ahead of an earlier waiting line's refusal.
    */
   private void tell(Line line, boolean written) {
-    try {
-      synchronized (guard) {
-        if (written && ran(line.taken())) {
-          return;
-        }
-        refuseFrom(line.place());
-        ran(() -> line.refused().accept(written ? unrecorded : line.why()));
+    synchronized (guard) {
+      if (written && ran(line.taken())) {
+        settle(line);
+        return;
       }
-    } finally {
-      settle(line);
+      refuseFrom(line.place());
+      var current = line;
+      var reason = written ? unrecorded : line.why();
+      while (current != null) {
+        var toTell = current;
+        var why = reason;
+        try {
+          ran(() -> toTell.refused().accept(why));
+        } finally {
+          settle(toTell);
+        }
+        current = peekWaiting();
+        reason = current == null ? null : current.why();
+      }
     }
+  }
+
+  private synchronized Line peekWaiting() {
+    return waiting.peekFirst();
   }
 
   private synchronized void settle(Line line) {
