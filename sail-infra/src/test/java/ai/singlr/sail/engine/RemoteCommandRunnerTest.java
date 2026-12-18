@@ -167,6 +167,7 @@ class RemoteCommandRunnerTest {
     assertTrue(RemoteCommandRunner.isLocalCommand("_pty-host", "--local"));
     assertTrue(RemoteCommandRunner.isLocalCommand("_pty-child", "--exit", "/tmp/x", "--", "sh"));
     assertTrue(RemoteCommandRunner.isLocalCommand("_pty-selftest"));
+    assertTrue(RemoteCommandRunner.isLocalCommand("_helios-selftest"));
     assertTrue(RemoteCommandRunner.isLocalCommand("company", "channels"));
     assertFalse(RemoteCommandRunner.isLocalCommand("_pty-host"), "the server's host is the box's");
     assertFalse(RemoteCommandRunner.isLocalCommand("_pty-host", "--local", "extra"));

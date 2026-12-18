@@ -63,6 +63,37 @@ final class TurnItems {
     return new Folded(joined.text(), clipped, steps, List.copyOf(notes));
   }
 
+  static void writeClosedDirect(
+      Sqlite db,
+      StreamLog streamLog,
+      StreamLog.Audience audience,
+      String threadId,
+      long turn,
+      String agent,
+      long lastSeq,
+      Instant since,
+      String replyText,
+      TurnStore.Usage usage,
+      Instant at) {
+    var clipped = replyText != null && replyText.length() > MessagingLimits.AGENT_TEXT_MAX;
+    var text =
+        Strings.isBlank(replyText)
+            ? ""
+            : MessagingLimits.truncateChars(replyText, MessagingLimits.AGENT_TEXT_MAX);
+    writeClosed(
+        db,
+        streamLog,
+        audience,
+        threadId,
+        turn,
+        agent,
+        lastSeq,
+        since,
+        new Folded(text, clipped, 0L, List.of()),
+        usage,
+        at);
+  }
+
   static void writeClosed(
       Sqlite db,
       StreamLog streamLog,

@@ -609,6 +609,39 @@ public final class TurnStore {
   }
 
   /**
+   * Closes specifically open turn {@code (threadId, turn)} on {@code session} for an in-process
+   * runtime (such as Helios) without reading or writing {@code chat_items}: when {@code replyText}
+   * is non-blank, appends one {@code text} message authored by the turn's agent atomically inside
+   * the same transaction as closing the turn row.
+   */
+  public Optional<Closed> closedDirectTurn(
+      String threadId,
+      long turn,
+      String expectedWakeId,
+      String session,
+      String replyText,
+      Usage usage,
+      Instant at) {
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requirePositiveSeq(turn, "Turn");
+    Objects.requireNonNull(session, "session");
+    Objects.requireNonNull(at, "at");
+    return db.transaction(
+        () -> {
+          if (expectedWakeId != null && !matchesOpenWakeInTx(threadId, turn, expectedWakeId)) {
+            return Optional.empty();
+          }
+          var open =
+              db.queryOne(CLOSED_BY_TURN_SQL, TurnStore::mapClosingRow, session, threadId, turn)
+                  .orElse(null);
+          if (open == null) {
+            return Optional.empty();
+          }
+          return Optional.of(closeDirectInTx(open, replyText, usage, at));
+        });
+  }
+
+  /**
    * Releases an open turn in one atomic transaction: deletes it when it never opened ({@code
    * first_item IS NULL}), or abandons it when it had already opened; returns whether a turn row was
    * released.
@@ -658,6 +691,44 @@ public final class TurnStore {
         row.integer(7),
         row.isNull(8) ? null : MessagingAccess.parseParticipants(row.text(8)),
         row.text(9));
+  }
+
+  private Closed closeDirectInTx(ClosingRow open, String replyText, Usage usage, Instant at) {
+    var audience =
+        StreamLog.Audience.thread(open.channelId(), open.threadId(), open.restrictedTo());
+    asks.withdrawOpenInTurn(
+        open.threadId(),
+        open.turn(),
+        open.handedTo(),
+        audience,
+        AskStore.withdrawnSentence(open.agent()),
+        at);
+    TurnItems.writeClosedDirect(
+        db,
+        streamLog,
+        audience,
+        open.threadId(),
+        open.turn(),
+        open.agent(),
+        open.lastSeq(),
+        open.since(),
+        replyText,
+        usage,
+        at);
+    db.execute(
+        "UPDATE thread_turns SET first_item = COALESCE(first_item, 0), last_item = 0,"
+            + " ended_at = ?1, steps = 0, tokens_in = ?2, tokens_out = ?3,"
+            + " cost_usd = ?4, duration_ms = ?5"
+            + " WHERE thread_id = ?6 AND turn = ?7 AND ended_at IS NULL",
+        at,
+        usage == null ? null : usage.tokensIn(),
+        usage == null ? null : usage.tokensOut(),
+        usage == null ? null : usage.costUsd(),
+        usage == null ? null : usage.durationMs(),
+        open.threadId(),
+        open.turn());
+    announceThreadChanged(db, streamLog, open.threadId(), at);
+    return new Closed(open.threadId(), open.turn());
   }
 
   private Closed closeOpenInTx(

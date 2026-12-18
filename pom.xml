@@ -27,6 +27,7 @@
     <properties>
         <picocli-version>4.7.7</picocli-version>
         <snakeyaml-engine-version>3.1.1</snakeyaml-engine-version>
+        <helios-version>3.2.3</helios-version>
         <junit-version>6.0.2</junit-version>
         <maven-pmd-plugin-version>3.28.0</maven-pmd-plugin-version>
         <pmd-version>7.28.0</pmd-version>
@@ -63,6 +64,31 @@
                 <groupId>org.snakeyaml</groupId>
                 <artifactId>snakeyaml-engine</artifactId>
                 <version>${snakeyaml-engine-version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.standardapplied</groupId>
+                <artifactId>helios-core</artifactId>
+                <version>${helios-version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.standardapplied</groupId>
+                <artifactId>helios-session</artifactId>
+                <version>${helios-version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.standardapplied</groupId>
+                <artifactId>helios-anthropic</artifactId>
+                <version>${helios-version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.standardapplied</groupId>
+                <artifactId>helios-gemini</artifactId>
+                <version>${helios-version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.standardapplied</groupId>
+                <artifactId>helios-openai</artifactId>
+                <version>${helios-version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

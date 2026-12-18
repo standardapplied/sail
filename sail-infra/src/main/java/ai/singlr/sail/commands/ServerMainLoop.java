@@ -12,6 +12,7 @@ import ai.singlr.sail.api.ThreadTurns;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.mainloop.MainLoopLifecycle;
 import ai.singlr.sail.mainloop.MainLoopOnTheBox;
+import ai.singlr.sail.mainloop.SessionPreparer;
 import ai.singlr.sail.mainloop.WakeWorker;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -69,7 +70,9 @@ final class ServerMainLoop implements AutoCloseable {
     Objects.requireNonNull(threadTurns, "threadTurns");
     var proactive = ProactiveTurns.of(threadTurns);
     return delegate.createWakeWorker(
-        (thread, agentId) -> proactive.prepare(thread.id(), agentId),
+        SessionPreparer.of(
+            (thread, agentId) -> proactive.prepare(thread.id(), agentId),
+            (thread, agentId) -> proactive.prepareContainerOnly(thread.id(), agentId)),
         proactive::dispatch,
         proactive::isClosing,
         leaseOwner);

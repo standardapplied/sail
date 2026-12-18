@@ -52,8 +52,17 @@ public final class ProactiveTurns {
 
   /** Prepares a running computer and open chat session for a proactive wake turn. */
   public SessionPreparer.Result prepare(String threadId, String agentId) {
+    return prepare(threadId, agentId, false);
+  }
+
+  /** Prepares only a running workspace computer (no harness CLI chat process) for Helios wakes. */
+  public SessionPreparer.Result prepareContainerOnly(String threadId, String agentId) {
+    return prepare(threadId, agentId, true);
+  }
+
+  private SessionPreparer.Result prepare(String threadId, String agentId, boolean containerOnly) {
     var out = new AtomicReference<SessionPreparer.Result>();
-    runner.underLocks(threadId, () -> out.set(prepareOwned(threadId, agentId)));
+    runner.underLocks(threadId, () -> out.set(prepareOwned(threadId, agentId, containerOnly)));
     return out.get();
   }
 
@@ -87,7 +96,8 @@ public final class ProactiveTurns {
     return closing.getAsBoolean();
   }
 
-  private SessionPreparer.Result prepareOwned(String threadId, String agentId) {
+  private SessionPreparer.Result prepareOwned(
+      String threadId, String agentId, boolean containerOnly) {
     if (closing.getAsBoolean()) {
       return SessionPreparer.Result.starting("Server shutting down.");
     }
@@ -108,20 +118,31 @@ public final class ProactiveTurns {
             0L,
             thread.computer(),
             List.of());
+    if (containerOnly) {
+      var computer = computers.of(synthetic);
+      if (computer == null) {
+        return unavailableOrStarting(threadId);
+      }
+      return SessionPreparer.Result.containerReady(computer.project() + "-" + computer.workspace());
+    }
     var resolution = runner.sessions().resolve(synthetic, false);
     if (resolution.refusedReason() != null) {
       return SessionPreparer.Result.unavailable(resolution.refusedReason());
     }
     var target = resolution.target();
     if (target == null) {
-      var current =
-          stores.threads().findShared(threadId).map(ThreadStore.Thread::computer).orElse(null);
-      if (current != null && current.state() == ComputerStore.State.STARTING) {
-        return SessionPreparer.Result.starting("Waiting for thread computer to start.");
-      }
-      return SessionPreparer.Result.unavailable("Thread computer could not be started.");
+      return unavailableOrStarting(threadId);
     }
     var container = target.computer().project() + "-" + target.computer().workspace();
     return SessionPreparer.Result.ready(target.session(), container);
+  }
+
+  private SessionPreparer.Result unavailableOrStarting(String threadId) {
+    var current =
+        stores.threads().findShared(threadId).map(ThreadStore.Thread::computer).orElse(null);
+    if (current != null && current.state() == ComputerStore.State.STARTING) {
+      return SessionPreparer.Result.starting("Waiting for thread computer to start.");
+    }
+    return SessionPreparer.Result.unavailable("Thread computer could not be started.");
   }
 }

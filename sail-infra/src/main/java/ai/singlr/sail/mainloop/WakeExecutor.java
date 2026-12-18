@@ -52,7 +52,9 @@ public interface WakeExecutor {
       long tokensOut,
       long costMicroUsd,
       String taskOutcome,
-      long lastChatItemSeq) {
+      long lastChatItemSeq,
+      String replyText,
+      boolean direct) {
 
     public WakeOutcome {
       Objects.requireNonNull(result, "result");
@@ -62,26 +64,103 @@ public interface WakeExecutor {
       lastChatItemSeq = Math.max(0L, lastChatItemSeq);
     }
 
+    public WakeOutcome(
+        WakeResult result,
+        String error,
+        long tokensIn,
+        long tokensOut,
+        long costMicroUsd,
+        String taskOutcome,
+        long lastChatItemSeq) {
+      this(
+          result,
+          error,
+          tokensIn,
+          tokensOut,
+          costMicroUsd,
+          taskOutcome,
+          lastChatItemSeq,
+          null,
+          false);
+    }
+
     public static WakeOutcome done() {
-      return new WakeOutcome(WakeResult.DONE, null, 0L, 0L, 0L, null, 0L);
+      return new WakeOutcome(WakeResult.DONE, null, 0L, 0L, 0L, null, 0L, null, false);
     }
 
     public static WakeOutcome done(
         long tokensIn, long tokensOut, long costMicroUsd, String taskOutcome) {
       return new WakeOutcome(
-          WakeResult.DONE, null, tokensIn, tokensOut, costMicroUsd, taskOutcome, 0L);
+          WakeResult.DONE, null, tokensIn, tokensOut, costMicroUsd, taskOutcome, 0L, null, false);
+    }
+
+    public static WakeOutcome doneDirect(
+        long tokensIn, long tokensOut, long costMicroUsd, String taskOutcome, String replyText) {
+      return new WakeOutcome(
+          WakeResult.DONE,
+          null,
+          tokensIn,
+          tokensOut,
+          costMicroUsd,
+          taskOutcome,
+          0L,
+          replyText,
+          true);
     }
 
     public static WakeOutcome suspendedOnApproval() {
-      return new WakeOutcome(WakeResult.SUSPENDED_ON_APPROVAL, null, 0L, 0L, 0L, null, 0L);
+      return new WakeOutcome(
+          WakeResult.SUSPENDED_ON_APPROVAL, null, 0L, 0L, 0L, null, 0L, null, false);
+    }
+
+    public static WakeOutcome suspendedDirectOnApproval(
+        long tokensIn, long tokensOut, long costMicroUsd) {
+      return new WakeOutcome(
+          WakeResult.SUSPENDED_ON_APPROVAL,
+          null,
+          tokensIn,
+          tokensOut,
+          costMicroUsd,
+          null,
+          0L,
+          null,
+          true);
     }
 
     public static WakeOutcome transientFailure(String error) {
-      return new WakeOutcome(WakeResult.TRANSIENT_FAILURE, error, 0L, 0L, 0L, null, 0L);
+      return transientFailure(error, 0L, 0L, 0L);
+    }
+
+    public static WakeOutcome transientFailure(
+        String error, long tokensIn, long tokensOut, long costMicroUsd) {
+      return new WakeOutcome(
+          WakeResult.TRANSIENT_FAILURE,
+          error,
+          tokensIn,
+          tokensOut,
+          costMicroUsd,
+          null,
+          0L,
+          null,
+          false);
     }
 
     public static WakeOutcome hardFailure(String error) {
-      return new WakeOutcome(WakeResult.HARD_FAILURE, error, 0L, 0L, 0L, null, 0L);
+      return hardFailure(error, 0L, 0L, 0L, null);
+    }
+
+    public static WakeOutcome hardFailure(
+        String error, long tokensIn, long tokensOut, long costMicroUsd, String taskOutcome) {
+      return new WakeOutcome(
+          WakeResult.HARD_FAILURE,
+          error,
+          tokensIn,
+          tokensOut,
+          costMicroUsd,
+          taskOutcome,
+          0L,
+          null,
+          false);
     }
   }
 

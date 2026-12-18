@@ -33,7 +33,8 @@ public final class RemoteCommandRunner {
 
   private static final Set<String> LOCAL_COMMANDS =
       Set.of("--version", "-V", "upgrade", "init", "client", "login", "enroll");
-  private static final Set<String> MACHINE_VERBS = Set.of("_pty-child", "_pty-selftest", "company");
+  private static final Set<String> MACHINE_VERBS =
+      Set.of("_pty-child", "_pty-selftest", "_helios-selftest", "company");
   private static final List<String> LOCAL_TERMINAL_HOST = List.of("_pty-host", "--local");
   private static final List<String> LOCAL_HANDOVER = List.of("session", "handover");
   private static final Set<String> INTERACTIVE_COMMANDS = Set.of("shell", "exec");
@@ -62,12 +63,12 @@ public final class RemoteCommandRunner {
    * <ul>
    *   <li>Local: {@code --version}, {@code upgrade}, {@code init}, {@code client}, {@code login},
    *       {@code enroll}, {@code _pty-host --local}, {@code session handover}, {@code _pty-child},
-   *       {@code _pty-selftest}, {@code company} — run on the client, not forwarded ({@code login}
-   *       and {@code enroll} drive the client's browser, a loopback callback, and their own SSH
-   *       tunnel; {@code client} writes this machine's client config; {@code company} speaks to
-   *       this machine's local scoped company socket; the terminal host of this machine, its
-   *       handover to another binary, the shim it spawns every session under, and the binary's
-   *       self-test have nothing to do on a server)
+   *       {@code _pty-selftest}, {@code _helios-selftest}, {@code company} — run on the client, not
+   *       forwarded ({@code login} and {@code enroll} drive the client's browser, a loopback
+   *       callback, and their own SSH tunnel; {@code client} writes this machine's client config;
+   *       {@code company} speaks to this machine's local scoped company socket; the terminal host
+   *       of this machine, its handover to another binary, the shim it spawns every session under,
+   *       and the binary's self-test have nothing to do on a server)
    *   <li>Host-only: {@code host init}, {@code host config} — error with guidance
    *   <li>Everything else: forwarded to the remote host via SSH, as {@code sail@host} when the FDE
    *       gateway accepts the command and as the plain host otherwise

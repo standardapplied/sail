@@ -11,6 +11,7 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
 import ai.singlr.sail.store.ChatStore;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
 import ai.singlr.sail.store.WakeStore;
@@ -105,8 +106,52 @@ final class WakeDispatch {
     }
 
     var effectivePayload = payload;
+    var runtimeKind = stringField(payload, "runtime_kind", "harness");
     String sessionId;
-    if (sessionPreparer != null) {
+    if ("helios".equalsIgnoreCase(runtimeKind)) {
+      if (sessionPreparer != null) {
+        var prepared = sessionPreparer.prepareContainerOnly(thread, wake.agentId());
+        if (prepared.status() == SessionPreparer.Status.STARTING) {
+          var detail =
+              Strings.isBlank(prepared.detail())
+                  ? "Waiting for thread computer to start"
+                  : prepared.detail();
+          stores.wakes().reschedule(wake.id(), workerLeaseOwner, turnBusyBackoff, detail);
+          return;
+        }
+        if (prepared.status() == SessionPreparer.Status.UNAVAILABLE) {
+          var detail =
+              Strings.isBlank(prepared.detail())
+                  ? "Thread computer unavailable for Helios wake"
+                  : prepared.detail();
+          failPermanent(wake, routine, thread, runId, workerLeaseOwner, detail);
+          return;
+        }
+        thread = stores.threads().findShared(thread.id()).orElse(thread);
+      } else if (thread.computer() != null) {
+        if (thread.computer().state() == ComputerStore.State.STARTING) {
+          stores
+              .wakes()
+              .reschedule(
+                  wake.id(),
+                  workerLeaseOwner,
+                  turnBusyBackoff,
+                  "Waiting for thread computer to start");
+          return;
+        }
+        if (thread.computer().state() != ComputerStore.State.RUNNING) {
+          failPermanent(
+              wake,
+              routine,
+              thread,
+              runId,
+              workerLeaseOwner,
+              "Thread computer is not running (" + thread.computer().state() + ").");
+          return;
+        }
+      }
+      sessionId = ensureChatSession(thread, wake.agentId());
+    } else if (sessionPreparer != null) {
       var prepared = sessionPreparer.prepare(thread, wake.agentId());
       if (prepared.status() == SessionPreparer.Status.STARTING) {
         var detail =

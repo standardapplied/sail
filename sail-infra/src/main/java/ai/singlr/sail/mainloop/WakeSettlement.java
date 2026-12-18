@@ -56,10 +56,15 @@ final class WakeSettlement {
   }
 
   void failActiveRoutineRun(String runId, String errorMsg, Instant now) {
+    completeFailedRoutineRun(runId, RunStatus.FAILED, 0L, errorMsg, now);
+  }
+
+  private void completeFailedRoutineRun(
+      String runId, RunStatus status, long costCents, String errorMsg, Instant now) {
     if (runId == null || stores.routines() == null) {
       return;
     }
-    stores.routines().completeActiveRun(runId, RunStatus.FAILED, 0L, null, errorMsg, now);
+    stores.routines().completeActiveRun(runId, status, costCents, null, errorMsg, now);
   }
 
   void recordRoutineHardFailure(Routine routine, ThreadStore.Thread thread, String reason) {
@@ -103,16 +108,33 @@ final class WakeSettlement {
             outcome.tokensOut(),
             outcome.costMicroUsd() / MICRO_USD_PER_USD,
             durationMs);
-    stores
-        .turns()
-        .closedTurn(
-            turn.threadId(),
-            turn.turn(),
-            turn.wakeId(),
-            turn.session(),
-            outcome.lastChatItemSeq(),
-            usage,
-            now);
+    if (outcome.direct()) {
+      stores
+          .turns()
+          .closedDirectTurn(
+              turn.threadId(),
+              turn.turn(),
+              turn.wakeId(),
+              turn.session(),
+              outcome.replyText(),
+              usage,
+              now);
+      if (stores.routines() != null) {
+        var addedCents = Math.round(outcome.costMicroUsd() / 10_000.0);
+        stores.routines().finishTurnForThread(thread.id(), addedCents, now);
+      }
+    } else {
+      stores
+          .turns()
+          .closedTurn(
+              turn.threadId(),
+              turn.turn(),
+              turn.wakeId(),
+              turn.session(),
+              outcome.lastChatItemSeq(),
+              usage,
+              now);
+    }
     if (routine != null && stores.routines() != null) {
       stores.routines().recordRunSuccess(routine.id());
     }
@@ -134,7 +156,26 @@ final class WakeSettlement {
       finishTraceBestEffort(trace, "lease_lost", outcome);
       return;
     }
-    if (routine != null && stores.routines() != null) {
+    if (outcome.direct()) {
+      var durationMs = Math.max(0L, Duration.between(turn.since(), now).toMillis());
+      var usage =
+          new TurnStore.Usage(
+              outcome.tokensIn(),
+              outcome.tokensOut(),
+              outcome.costMicroUsd() / MICRO_USD_PER_USD,
+              durationMs);
+      stores
+          .turns()
+          .closedDirectTurn(
+              turn.threadId(),
+              turn.turn(),
+              turn.wakeId(),
+              turn.session(),
+              outcome.replyText(),
+              usage,
+              now);
+    }
+    if (stores.routines() != null) {
       stores.routines().markWaitingApproval(thread.id());
     }
     finishTraceBestEffort(trace, "suspended_on_approval", outcome);
@@ -160,12 +201,28 @@ final class WakeSettlement {
       return;
     }
     stores.turns().releaseTurn(turn.threadId(), turn.turn(), turn.wakeId(), now);
+    var budgetExceeded = "budget_exceeded".equals(outcome.taskOutcome());
     if (failResult.outcome() == FailureOutcome.DEAD_LETTER) {
-      failActiveRoutineRun(runId, errorMsg, now);
-      recordRoutineHardFailure(routine, thread, errorMsg);
-      ChildSettlement.enqueueIfNeeded(stores.threads(), stores.wakes(), thread, "failed", now);
+      var costCents = Math.round(outcome.costMicroUsd() / 10_000.0);
+      completeFailedRoutineRun(
+          runId,
+          budgetExceeded ? RunStatus.BUDGET_EXCEEDED : RunStatus.FAILED,
+          costCents,
+          errorMsg,
+          now);
+      if (!budgetExceeded) {
+        recordRoutineHardFailure(routine, thread, errorMsg);
+      }
+      ChildSettlement.enqueueIfNeeded(
+          stores.threads(),
+          stores.wakes(),
+          thread,
+          budgetExceeded ? "budget_exceeded" : "failed",
+          now);
     }
-    finishTraceBestEffort(trace, transientRetryable ? "transient_failure" : "failed", outcome);
+    var traceStatus =
+        budgetExceeded ? "budget_exceeded" : (transientRetryable ? "transient_failure" : "failed");
+    finishTraceBestEffort(trace, traceStatus, outcome);
   }
 
   private void finishTraceBestEffort(

@@ -112,7 +112,8 @@ public final class LiveWakeExecutor implements WakeExecutor {
     }
   }
 
-  static String buildPrompt(WakeContext context) {
+  /** Builds the proactive turn prompt from {@code context}, honoring {@code silent_on_noop}. */
+  public static String buildPrompt(WakeContext context) {
     var payload = context.payload();
     if (context.wake().triggerKind() == WakeStore.TriggerKind.CHILD_SETTLED) {
       var childId = WakeDispatch.stringField(payload, "child_thread_id", "unknown");

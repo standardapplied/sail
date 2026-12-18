@@ -117,15 +117,32 @@ class ArchitectureRulesTest {
   }
 
   @Test
-  void mainCodeDependsOnTheJdkPicocliAndSnakeYamlEngineOnly() {
+  void mainCodeDependsOnTheJdkPicocliSnakeYamlEngineAndHeliosOnly() {
     classes()
         .should()
         .onlyDependOnClassesThat(
-            resideInAnyPackage(SAIL + "..", "picocli..", "org.snakeyaml.engine..")
+            resideInAnyPackage(
+                    SAIL + "..",
+                    "picocli..",
+                    "org.snakeyaml.engine..",
+                    "com.standardapplied.helios..")
                 .or(BELONG_TO_THE_JDK))
         .because(
-            "Sail ships two runtime libraries, picocli and SnakeYAML Engine, and no more: what"
-                + " else it needs it writes on the JDK")
+            "Sail ships three runtime libraries — picocli, SnakeYAML Engine, and Helios — and no"
+                + " more: what else it needs it writes on the JDK")
+        .check(MAIN);
+  }
+
+  @Test
+  void onlySailInfraHeliosDependsOnHelios() {
+    noClasses()
+        .that(not(IN_SAIL_INFRA.and(resideInAnyPackage(SAIL + ".helios.."))))
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("com.standardapplied.helios..")
+        .because(
+            "Helios is isolated behind Sail's ai.singlr.sail.helios adapter in sail-infra: core,"
+                + " harness, and the rest of sail-infra depend only on Sail's own runtime seam")
         .check(MAIN);
   }
 

@@ -20,6 +20,7 @@ import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
 import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.mainloop.CompanySocketClient;
 import ai.singlr.sail.mainloop.LiveWakeExecutor;
 import ai.singlr.sail.mainloop.MainLoopLifecycle;
@@ -467,6 +468,48 @@ final class ProactiveTurnApiTest {
           RoutineTypes.RunStatus.COMPLETED,
           routines.findRunById(claimed.run().id()).orElseThrow().status());
       lifecycle.close();
+    }
+  }
+
+  @Test
+  void prepareContainerOnlyStartsComputerWithoutOpeningHarnessChatProcess() throws Exception {
+    try (var bench = new ThreadBench(tempDir)) {
+      var thread =
+          bench
+              .stores
+              .threads()
+              .createProactiveThread(
+                  bench.samId,
+                  bench.acmeChannel.id(),
+                  "Helios container-only check",
+                  ThreadStore.Visibility.CHANNEL,
+                  "claude-code");
+      var proactive = ProactiveTurns.of(bench.turns);
+
+      var starting = proactive.prepareContainerOnly(thread.id(), "claude-code");
+      assertEquals(SessionPreparer.Status.STARTING, starting.status());
+      bench.executor.quiesce();
+
+      var ready = proactive.prepareContainerOnly(thread.id(), "claude-code");
+      assertEquals(SessionPreparer.Status.READY, ready.status());
+      assertEquals(null, ready.sessionId());
+      assertNotNull(ready.container());
+      assertTrue(
+          bench.chat.processes.starts.isEmpty(),
+          "prepareContainerOnly must never spawn a harness CLI chat process");
+
+      Actor.run(
+          Actor.system(), () -> bench.turns.runner().computers().stop(bench.samId, thread.id()));
+      bench.executor.quiesce();
+
+      var restarting = proactive.prepareContainerOnly(thread.id(), "claude-code");
+      assertEquals(SessionPreparer.Status.STARTING, restarting.status());
+      bench.executor.quiesce();
+
+      var resumed = proactive.prepareContainerOnly(thread.id(), "claude-code");
+      assertEquals(SessionPreparer.Status.READY, resumed.status());
+      assertEquals(ready.container(), resumed.container());
+      assertTrue(bench.chat.processes.starts.isEmpty());
     }
   }
 

@@ -164,14 +164,12 @@ public final class MainLoopLifecycle implements TurnLifecycle, AutoCloseable {
     if (thread.turnOpen() || wakes.channelState(thread.channelId()) != ChannelState.ACTIVE) {
       return;
     }
-    var agent =
-        !Strings.isBlank(thread.agent())
-            ? thread.agent()
-            : (thread.agents().isEmpty() ? null : thread.agents().getFirst());
+    var payloadMap = new LinkedHashMap<String, Object>();
+    var priorWake = carryRuntimeMetadata(thread.id(), payloadMap);
+    var agent = resolveResumeAgent(thread, priorWake);
     if (agent == null) {
       return;
     }
-    var payloadMap = new LinkedHashMap<String, Object>();
     payloadMap.put(
         "prompt",
         "The owner answered your pending Sail Inbox request in this thread. Read the latest thread"
@@ -187,6 +185,40 @@ public final class MainLoopLifecycle implements TurnLifecycle, AutoCloseable {
         YamlUtil.dumpJson(payloadMap),
         clock.instant(),
         WakeStore.DEFAULT_MAX_ATTEMPTS);
+  }
+
+  private static String resolveResumeAgent(ThreadStore.Thread thread, WakeStore.Wake priorWake) {
+    if (priorWake != null && thread.agents().contains(priorWake.agentId())) {
+      return priorWake.agentId();
+    }
+    if (!Strings.isBlank(thread.agent())) {
+      return thread.agent();
+    }
+    return thread.agents().isEmpty() ? null : thread.agents().getFirst();
+  }
+
+  private WakeStore.Wake carryRuntimeMetadata(
+      String threadId, LinkedHashMap<String, Object> target) {
+    var prior = wakes.listByThread(threadId);
+    if (prior.isEmpty()) {
+      return null;
+    }
+    var lastWake = prior.getLast();
+    var latest = WakeDispatch.parsePayload(lastWake.payloadJson());
+    for (var key :
+        java.util.List.of(
+            "runtime_kind",
+            "model",
+            "routine_id",
+            "run_id",
+            "max_budget_micro_usd",
+            "silent_on_noop")) {
+      var value = latest.get(key);
+      if (value != null) {
+        target.put(key, value);
+      }
+    }
+    return lastWake;
   }
 
   @Override

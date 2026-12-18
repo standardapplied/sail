@@ -7,6 +7,9 @@ package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.engine.CompanySocketMount;
 import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.helios.ColdTraceSessionStore;
+import ai.singlr.sail.helios.DualRuntimeWakeExecutor;
+import ai.singlr.sail.helios.HeliosWakeExecutor;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.DatabaseCatalog;
@@ -99,6 +102,7 @@ public final class MainLoopOnTheBox implements AutoCloseable {
       LiveWakeExecutor.ProactiveDispatcher dispatcher,
       BooleanSupplier isClosing,
       String leaseOwner) {
+    var catalog = new DatabaseCatalog(inputs.db());
     var wakeStores =
         new WakeStores(
             inputs.wakes(),
@@ -106,12 +110,16 @@ public final class MainLoopOnTheBox implements AutoCloseable {
             companyStores.threads(),
             new TurnStore(inputs.db(), inputs.streamLog()),
             new ChatStore(inputs.db()),
-            new DatabaseCatalog(inputs.db()),
+            catalog,
             traces,
             companyStores.inbox(),
             inputs.clock());
     var precheck = new ContainerPrecheckRunner(inputs.isRemoteThread());
-    var executor = new LiveWakeExecutor(dispatcher, lifecycle, isClosing);
+    var harnessExecutor = new LiveWakeExecutor(dispatcher, lifecycle, isClosing);
+    var sessionStore = ColdTraceSessionStore.of(traces);
+    var heliosExecutor =
+        new HeliosWakeExecutor(catalog, sessionStore, lifecycle, inputs.clock(), isClosing);
+    var executor = new DualRuntimeWakeExecutor(harnessExecutor, heliosExecutor);
     return new WakeWorker(
         wakeStores,
         precheck,

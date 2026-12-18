@@ -13,6 +13,7 @@ import ai.singlr.sail.commands.EnrollCommand;
 import ai.singlr.sail.commands.FdeCommand;
 import ai.singlr.sail.commands.GatewayCommand;
 import ai.singlr.sail.commands.GitCommand;
+import ai.singlr.sail.commands.HeliosSelfTestCommand;
 import ai.singlr.sail.commands.HostCommand;
 import ai.singlr.sail.commands.InitCommand;
 import ai.singlr.sail.commands.LoginCommand;
@@ -56,6 +57,7 @@ import picocli.CommandLine.Help.Ansi;
       PtyHostCommand.class,
       PtyChildCommand.class,
       PtySelfTestCommand.class,
+      HeliosSelfTestCommand.class,
       DialCommand.class,
       CompanyCommand.class,
     })
