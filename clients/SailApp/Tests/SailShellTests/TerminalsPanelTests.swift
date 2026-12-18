@@ -5,6 +5,7 @@ import SailKitTestSupport
 import SailDesign
 import SailRenderer
 import SailSession
+import SailTerminal
 @testable import SailShell
 import Testing
 
@@ -235,23 +236,59 @@ import Testing
         #expect(ids.filter(panel.isChosen).isEmpty)
     }
 
-    /// A row's ⋯: Rename for every row, Close only for one of this Mac's, each passed on for that row; a Cloud row offers nothing it
-    /// cannot do, and a Close of a Cloud row does nothing.
+    /// A row's right-click menu: Rename for every row; for one of this Mac's, Split Right, Split Down and Close too, each passed on
+    /// for that row; a Cloud row offers nothing it cannot do, and a split or a Close of a Cloud row does nothing.
     @Test func aRowsMenuOffersWhatItsRowCanDo() async throws {
         let panel = Self.panel(try Self.recorded("terminals"))
         await panel.refresh()?.value
-        var closed: [String] = []
+        var closed: [String] = [], split: [String] = []
         panel.onClose = { closed.append($0) }
-        panel.show(mac: "Mac", [LocalTerminals.Row(session: "mac-1", title: "Home", detail: "")], chosen: "mac-1")
+        panel.onSplit = { split.append("\($0) \($1)") }
+        panel.show(mac: "Mac", [LocalTerminals.Row(session: "mac-1", title: "Home", detail: ""), LocalTerminals.Row(session: "mac-2", title: "sail", detail: "")], chosen: "mac-1")
         let ids = { (id: String) in panel.menu(id).compactMap(\.choice?.id) }
-        #expect(ids("mac-1") == [TerminalsPanelModel.RowItem.rename.rawValue, TerminalsPanelModel.RowItem.close.rawValue])
-        #expect(ids(Self.id("app-claude")) == [TerminalsPanelModel.RowItem.rename.rawValue])
-        #expect(panel.menu("mac-1").compactMap(\.choice).allSatisfy { $0.shortcut == nil }, "no key is said that would act on another row")
+        typealias Item = TerminalsPanelModel.RowItem
+        #expect(ids("mac-1") == [Item.rename, .splitRight, .splitDown, .close].map(\.rawValue))
+        let rows: [Bool] = panel.menu("mac-1").map { item in item.choice != nil }
+        #expect(rows == [true, false, true, true, false, true], "Rename, a separator, the splits, a separator, Close")
+        #expect(ids(Self.id("app-claude")) == [Item.rename.rawValue])
         panel.act(.close, on: Self.id("app-claude"))
-        panel.act(.close, on: "mac-1")
-        #expect(closed == ["mac-1"])
+        panel.act(.splitRight, on: Self.id("app-claude"))
+        panel.act(.splitDown, on: Self.id("app-claude"))
+        #expect(closed.isEmpty && split.isEmpty, "a Cloud session was closed or split")
+        panel.act(.close, on: "mac-2")
+        panel.act(.splitRight, on: "mac-2")
+        panel.act(.splitDown, on: "mac-1")
+        let wanted: [String] = ["mac-2 \(SplitLayout.Axis.sideBySide)", "mac-1 \(SplitLayout.Axis.stacked)"]
+        #expect(closed == ["mac-2"] && split == wanted)
         panel.act(.rename, on: Self.id("app-claude"))
         #expect(panel.renaming == Self.id("app-claude"))
+    }
+
+    /// The splits' keys are said on every This Mac row, as a split chooses its row first; Rename's (F2) and Close's (⌘W) only on the
+    /// chosen row's menu, where they act on it; none on a Cloud row's.
+    @Test func aRowsMenuSaysAKeyOnlyWhereItActsOnThatRow() async throws {
+        let panel = Self.panel(try Self.recorded("terminals"))
+        await panel.refresh()?.value
+        panel.show(mac: "Mac", [LocalTerminals.Row(session: "mac-1", title: "Home", detail: ""), LocalTerminals.Row(session: "mac-2", title: "sail", detail: "")], chosen: "mac-1")
+        let keys = { (id: String) in panel.menu(id).compactMap(\.choice).map { "\($0.title) \($0.shortcut ?? "-")" } }
+        #expect(keys("mac-1") == ["Rename F2", "Split Right ⌘D", "Split Down ⇧⌘D", "Close ⌘W"])
+        #expect(keys("mac-2") == ["Rename -", "Split Right ⌘D", "Split Down ⇧⌘D", "Close -"])
+        #expect(keys(Self.id("app-claude")) == ["Rename -"])
+    }
+
+    /// File ▸ Rename Terminal and the header's double-click rename the row chosen, where there is one that can be: this Mac's
+    /// chosen terminal, or a Cloud session the listing holds; no row chosen, or one the listing does not hold, none.
+    @Test func theRowChosenCanBeRenamedWhereItsRowIsListed() async throws {
+        let panel = Self.panel(try Self.recorded("terminals"))
+        #expect(panel.renamable == nil)
+        panel.show(mac: "Mac", [LocalTerminals.Row(session: "mac-1", title: "Home", detail: "")], chosen: "mac-1")
+        #expect(panel.renamable == "mac-1")
+        panel.show(mac: "Mac", [LocalTerminals.Row(session: "mac-1", title: "Home", detail: "")], chosen: Self.id("app-claude"))
+        #expect(panel.renamable == nil, "a Cloud session not listed yet has no row to rename")
+        await panel.refresh()?.value
+        #expect(panel.renamable == Self.id("app-claude"))
+        panel.show(mac: "Mac", [], chosen: nil)
+        #expect(panel.renamable == nil)
     }
 
     /// This Mac's `+` opens a menu of two rows: New terminal, saying its key (⌘T), and New terminal in folder…, saying none; each
@@ -399,6 +436,7 @@ import Testing
         _ = try await bench.asked("GET /v1/threads/\(Wire.thread)/terminal/sessions")
         view.terminals.toggleFiles()
         #expect(view.terminals.filesBeside && view.terminals.cloudFiles?.thread == Wire.thread && view.terminals.header.files == true && view.terminals.header.opensThread)
+        #expect(!view.terminals.header.splits, "a Cloud session's header offers no split and no Close: Files and Open thread only")
         _ = try await bench.asked("POST /v1/threads/\(Wire.thread)/files:ticket")
         #expect(view.destination == .terminals && view.place == .cloudTerminal(session))
         view.terminals.choose("mac-none")

@@ -14,6 +14,11 @@ import Synchronization
 /// it, and a process ended as a person quitting it ends it. Keys are `press` steps through the app's `sendEvent`, so ⌘T and ⌘W reach
 /// the menu as a person's do.
 extension Driver {
+    /// The session of this Mac's terminal whose row is titled `title`.
+    private func macRow(titled title: String) -> String? {
+        shell.terminals.rows.first { $0.title == title }?.session
+    }
+
     func performTerminals(_ step: Step) async -> (Bool, String)? {
         let place = shell.terminals
         if let id = step.sectionAction {
@@ -49,11 +54,34 @@ extension Driver {
             file.performActionForItem(at: index)
             return (true, "chose File ▸ \(title)")
         }
+        if let title = step.fileMenuSend {
+            guard let file = NSApp.mainMenu?.items.first(where: { $0.title == "File" })?.submenu, let item = file.items.first(where: { $0.title == title }) else {
+                return (false, "the File menu has no \(title)")
+            }
+            guard shell.validateMenuItem(item), let action = item.action else { return (false, "File ▸ \(title) is off") }
+            return (NSApp.sendAction(action, to: item.target, from: item), "sent File ▸ \(title)'s action as the menu sends it once its tracking is over")
+        }
         if let wanted = step.terminalsFolded {
             let panel = shell.channels.terminalsPanel
             let folded = { panel.folded.map(\.rawValue).sorted() }
             let says = await waitUntil(step.seconds ?? 5) { folded() == wanted.sorted() }
             return (says, "Terminals' side panel has \(folded()) folded; \(wanted) wanted")
+        }
+        if let title = step.terminalRowDoubleClick {
+            guard let session = macRow(titled: title), let (content, point) = await middle(of: ShellIDs.terminal(session), within: step.seconds ?? 5) else {
+                return (false, "no row of \(title) is shown: \(place.rows.map(\.title))")
+            }
+            return (await click(content, at: point, count: 2), "double-clicked the row \(title)")
+        }
+        if let title = step.terminalRowRightClick {
+            guard let session = macRow(titled: title) else { return (false, "no row of \(title) is shown: \(place.rows.map(\.title))") }
+            return await rightClickUntilMenu(on: ShellIDs.terminal(session), within: step.seconds ?? 5)
+        }
+        if let wanted = step.terminalRowOffers, let title = wanted.first {
+            guard let session = macRow(titled: title) else { return (false, "the side panel lists no \(title): \(place.rows.map(\.title))") }
+            let offered = { self.actionNames(of: ShellIDs.terminal(session)) }
+            let says = await waitUntil(step.seconds ?? 5) { offered() == wanted.dropFirst().sorted() }
+            return (says, "the row \(title) offers \(offered().map { "\($0)" } ?? "nothing, not in the window"); \(wanted.dropFirst().sorted()) wanted")
         }
         if let titles = step.terminalRows {
             let said = await waitUntil(step.seconds ?? 10) { place.rows.map(\.title) == titles }

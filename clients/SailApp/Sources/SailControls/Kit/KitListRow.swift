@@ -338,14 +338,17 @@ extension Kit {
         let font: Font
         let ink: Tint
         let fills: Bool
+        let hint: String?
         @State private var cut = false
 
-        /// `fills`: it takes all the room its line offers, else only what its words need.
-        init(_ words: String, font: Font, ink: Tint, fills: Bool = true) {
+        /// `fills`: it takes all the room its line offers, else only what its words need. `hint`: what a double-click on it does,
+        /// said on its tooltip, after the whole words while they are cut.
+        init(_ words: String, font: Font, ink: Tint, fills: Bool = true, hint: String? = nil) {
             self.words = words
             self.font = font
             self.ink = ink
             self.fills = fills
+            self.hint = hint
         }
 
         var body: some View {
@@ -361,7 +364,7 @@ extension Kit {
                         Color.clear.onAppear { cut = true }
                     }
                 }
-                .tip(cut ? words : nil)
+                .tip(cut ? [words, hint].compactMap(\.self).joined(separator: " · ") : hint)
         }
     }
 }

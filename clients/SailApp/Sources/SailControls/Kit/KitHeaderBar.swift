@@ -63,14 +63,21 @@ extension Kit {
         let title: String
         let detail: String
         let mark: (icon: KitIcon, tip: String)?
+        let renames: (hint: String, identifier: String, begin: () -> Void)?
         @Environment(\.look) private var look
 
-        public init(glyph: RowGlyph = .none, crumb: Crumb? = nil, title: String, detail: String = "", mark: (icon: KitIcon, tip: String)? = nil) {
+        /// `renames`: a double-click on its title or its secondary line begins the rename, its `hint` on their tooltip, the title
+        /// found by `identifier`.
+        public init(
+            glyph: RowGlyph = .none, crumb: Crumb? = nil, title: String, detail: String = "", mark: (icon: KitIcon, tip: String)? = nil,
+            renames: (hint: String, identifier: String, begin: () -> Void)? = nil
+        ) {
             self.glyph = glyph
             self.crumb = crumb
             self.title = title
             self.detail = detail
             self.mark = mark
+            self.renames = renames
         }
 
         public var body: some View {
@@ -88,12 +95,15 @@ extension Kit {
                         .fixedSize()
                         .accessibilityHidden(true)
                 }
-                CutText(title, font: .interface(.labelStrong), ink: look.text, fills: false)
+                CutText(title, font: .interface(.labelStrong), ink: look.text, fills: false, hint: renames?.hint)
                     .layoutPriority(2)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier(renames?.identifier ?? "")
+                    .onTapGesture(count: 2) { renames?.begin() }
                 if !detail.isEmpty {
-                    CutText(detail, font: .interface(.small), ink: look.textTertiary, fills: false)
+                    CutText(detail, font: .interface(.small), ink: look.textTertiary, fills: false, hint: renames?.hint)
                         .padding(.leading, HeaderMeasure.detailGap)
+                        .onTapGesture(count: 2) { renames?.begin() }
                 }
                 if let mark {
                     Kit.Icon(mark.icon, side: ButtonSize.mark)

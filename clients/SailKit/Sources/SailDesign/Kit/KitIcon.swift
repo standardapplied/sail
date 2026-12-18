@@ -31,6 +31,8 @@ public enum Symbol: String, CaseIterable, Sendable {
     case archive = "archivebox"
     case leave = "rectangle.portrait.and.arrow.right"
     case pencil
+    case splitRight = "rectangle.split.2x1"
+    case splitDown = "rectangle.split.1x2"
     case pin
     case info = "info.circle"
     case error = "exclamationmark.circle"

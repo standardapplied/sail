@@ -19,10 +19,10 @@ struct RowPage: View {
                 line("Level 0 · one-line 28 · rest") { Kit.ListRow("sail", glyph: .icon(.symbol(.hash)), actions: [Kit.RowAction(.symbol(.plus), tip: "New thread") {}, Self.more]) }
                 line("Level 1 · child glyph under the parent title (+24)") { Kit.ListRow("V8c shell polish", glyph: .status(.working, said: "Working"), actions: [Self.more], level: 1) }
                 line("Unread or needs you (data) · 600 ink") { Kit.ListRow("Kit sheet in both looks", glyph: .status(.needsYou, said: "Needs you"), level: 1, emphasised: true) }
-                line("Hover · accessory replaced by two actions and ⋯", shows: KitShows(hovered: true)) {
-                    Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .path("~/sail-plan"), actions: [Self.close, Self.more])
+                line("Hover · a This Mac terminal's folder replaced by its Close alone", shows: KitShows(hovered: true)) {
+                    Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .path("~/sail-plan"), actions: [Self.close])
                 }
-                line("Rest · accessory: folder in ink-3") { Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .path("~/sail-plan"), actions: [Self.close, Self.more]) }
+                line("Rest · accessory: folder in ink-3") { Kit.ListRow("sail-drive", glyph: .status(.working, said: "Working"), accessory: .path("~/sail-plan"), actions: [Self.close]) }
                 line("Pressed", shows: KitShows(hovered: true, pressed: true)) { Kit.ListRow("website", glyph: .status(.working, said: "Working"), accessory: .path("~/sail-website")) }
                 line("Selected · ink-3 words step up to ink-2") { Kit.ListRow("claude · tab underline", glyph: .icon(.symbol(.terminals)), accessory: .word("4 tabs"), selected: true) }
                 line("Selected, window inactive · hover fill") {

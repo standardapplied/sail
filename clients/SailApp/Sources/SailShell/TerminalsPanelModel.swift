@@ -4,6 +4,7 @@ import SailAPI
 import SailChat
 import SailDesign
 import SailSession
+import SailTerminal
 
 /// Terminals' side panel's rows (DESIGN-SYSTEM.md section 4), in two sections the person folds, kept folded on this Mac: This Mac
 /// and its terminals, fed from their change path (``TerminalsView``); then the Cloud: each running thread computer of the person's
@@ -53,9 +54,9 @@ package final class TerminalsPanelModel {
         package let program: ProgramMark
     }
 
-    /// What a row's ⋯ menu offers: Rename, and for one of this Mac's, Close.
+    /// What a row's right-click menu offers: Rename, and for one of this Mac's, Split Right, Split Down and Close.
     package enum RowItem: String, Sendable {
-        case rename, close
+        case rename, splitRight, splitDown, close
     }
 
     /// What This Mac's `+` offers in its menu: a terminal where the chosen one is (⌘T), or one in a folder the person chooses.
@@ -125,6 +126,8 @@ package final class TerminalsPanelModel {
     @ObservationIgnored var onNewTerminalInFolder: @MainActor () -> Void = {}
     /// New terminal in a Cloud thread, on its sub-head: a new session opened in that thread's computer, shown in place.
     @ObservationIgnored var onNewSession: @MainActor (CloudGroup) -> Void = { _ in }
+    /// A row's terminal split, from its menu: that terminal chosen first, then the same command as ⌘D and ⇧⌘D.
+    @ObservationIgnored var onSplit: @MainActor (String, SplitLayout.Axis) -> Void = { _, _ in }
     /// One of this Mac's terminals named by the person.
     @ObservationIgnored var onRename: @MainActor (String, String) -> Void = { _, _ in }
     /// A Cloud row chosen: its session opened in the main surface, and whether by the arrow keys, which leave the keys with the list.
@@ -329,20 +332,36 @@ package final class TerminalsPanelModel {
         return nil
     }
 
-    /// Row `id`'s ⋯ menu: Rename for every row, Close for one of this Mac's, under a separator. No key is said: F2 and ⌘W act on the
-    /// chosen row, not on the row whose menu this is.
+    /// Row `id`'s right-click menu: Rename for every row; for one of this Mac's then, under a separator, Split Right and Split Down,
+    /// and, under another, Close. A split chooses its row first, so its key is said whichever row it is; Rename (F2) and Close (⌘W) act on the
+    /// chosen row, so theirs are said only on that row's menu.
     package func menu(_ id: String) -> [MenuItem] {
-        let rename = MenuItem.row(MenuChoice(RowItem.rename.rawValue, TerminalsWords.rename, icon: .symbol(.pencil)))
+        let own = id == chosen
+        let rename = MenuItem.row(MenuChoice(RowItem.rename.rawValue, TerminalsWords.rename, icon: .symbol(.pencil), shortcut: own ? Keys.said(.rename, in: [.list]) : nil))
         guard rows.contains(where: { $0.session == id }) else { return [rename] }
-        return [rename, .separator, .row(MenuChoice(RowItem.close.rawValue, TerminalsWords.close, icon: .symbol(.close)))]
+        return [
+            rename, .separator,
+            .row(MenuChoice(RowItem.splitRight.rawValue, TerminalsWords.splitRightTip, icon: .symbol(.splitRight), shortcut: Keys.said(.splitRight, in: [.terminals]))),
+            .row(MenuChoice(RowItem.splitDown.rawValue, TerminalsWords.splitDownTip, icon: .symbol(.splitDown), shortcut: Keys.said(.splitDown, in: [.terminals]))),
+            .separator,
+            .row(MenuChoice(RowItem.close.rawValue, TerminalsWords.close, icon: .symbol(.close), shortcut: own ? Keys.said(.closeTab) : nil)),
+        ]
     }
 
-    /// An item of row `id`'s ⋯ menu chosen.
+    /// An item of row `id`'s menu chosen.
     package func act(_ item: RowItem, on id: String) {
         switch item {
         case .rename: beginRename(id)
+        case .splitRight, .splitDown:
+            if rows.contains(where: { $0.session == id }) { onSplit(id, item == .splitRight ? .sideBySide : .stacked) }
         case .close: if rows.contains(where: { $0.session == id }) { onClose(id) }
         }
+    }
+
+    /// The row whose terminal shows, where its row can be renamed (one of this Mac's, or a Cloud session the listing holds): what
+    /// File ▸ Rename Terminal and a double-click on the header's title rename.
+    package var renamable: String? {
+        chosen.flatMap { id in rows.contains { $0.session == id } || cloudRow(id) != nil ? id : nil }
     }
 
     /// Whether row `id` is drawn chosen: only the row whose terminal the main surface shows.
@@ -376,7 +395,7 @@ package final class TerminalsPanelModel {
         }
     }
 
-    /// Row `id`'s title turned into a field holding it: its row's menu, a double-click on it, F2 on the chosen terminal.
+    /// Row `id`'s title turned into a field holding it: its row's menu, a double-click on it or on the header's title, File ▸ Rename Terminal, F2 on the chosen terminal.
     package func beginRename(_ id: String) {
         refused = nil
         renaming = id

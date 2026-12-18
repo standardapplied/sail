@@ -185,6 +185,7 @@ extension NSView {
 package enum HeaderIDs {
     package static let channel = "thread.channel", more = "thread.more", members = "channel.members"
     package static let terminalChannel = "terminals.channel", terminalFiles = "terminals.files", openThread = "terminals.openThread"
+    package static let terminalTitle = "terminals.title", terminalSplitRight = "terminals.splitRight", terminalSplitDown = "terminals.splitDown", terminalClose = "terminals.close"
 
     package static func drawer(_ part: ThreadPart) -> String {
         "thread.\(part.said.lowercased())"
@@ -396,8 +397,9 @@ package enum PlaceWords {
 
 /// The Terminals place's header row (DESIGN-SYSTEM.md section 6, Terminals), the kit's: the terminal shown, this Mac's (its state's
 /// glyph, its title, its folder) or a Cloud session's (`# channel` as a quiet button to the channel's page, `›`, its thread, its
-/// title); at its end Files beside the terminal shown, this Mac's or a Cloud session's (on while they show, ⌥⌘F), and for a
-/// Cloud session Open thread. Hosted at the place's top.
+/// title); at its end, for this Mac's terminal, Split Right and Split Down (⌘D, ⇧⌘D), then Files beside the terminal shown, this
+/// Mac's or a Cloud session's (on while they show, ⌥⌘F), and for this Mac's terminal Close (⌘W), set apart at the far end; for a
+/// Cloud session Files and Open thread only. A double-click on its title begins its rename. Hosted at the place's top.
 @MainActor
 package final class TerminalsHeader: NSView, GlidesItsLead {
     /// What it says of the terminal shown.
@@ -421,6 +423,9 @@ package final class TerminalsHeader: NSView, GlidesItsLead {
         var words: Words?
         var files: Bool?
         var opensThread = false
+        /// One of this Mac's terminals shows: it splits and closes from here.
+        var splits = false
+        var renames = false
         var look: Look
         var rightToLeft = false
         /// Its leading group's glide as the side panel moves beside it.
@@ -455,6 +460,19 @@ package final class TerminalsHeader: NSView, GlidesItsLead {
         set { if model.opensThread != newValue { model.opensThread = newValue } }
     }
 
+    /// Whether it offers Split Right, Split Down and Close: one of this Mac's terminals shows (Cloud sessions are not split, and
+    /// ⌘W only puts one away).
+    package var splits: Bool {
+        get { model.splits }
+        set { if model.splits != newValue { model.splits = newValue } }
+    }
+
+    /// Whether a double-click on its title begins a rename: the terminal shown has a row that can be renamed.
+    package var renames: Bool {
+        get { model.renames }
+        set { if model.renames != newValue { model.renames = newValue } }
+    }
+
     package var look: Look {
         get { model.look }
         set { if model.look != newValue { model.look = newValue } }
@@ -463,6 +481,10 @@ package final class TerminalsHeader: NSView, GlidesItsLead {
     package var onFiles: @MainActor () -> Void = {}
     package var onOpenThread: @MainActor () -> Void = {}
     package var onChannel: @MainActor () -> Void = {}
+    package var onSplitRight: @MainActor () -> Void = {}
+    package var onSplitDown: @MainActor () -> Void = {}
+    package var onClose: @MainActor () -> Void = {}
+    package var onRename: @MainActor () -> Void = {}
 
     override package var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet { model.rightToLeft = userInterfaceLayoutDirection == .rightToLeft }
@@ -479,6 +501,10 @@ package final class TerminalsHeader: NSView, GlidesItsLead {
             case .files: self?.onFiles()
             case .openThread: self?.onOpenThread()
             case .channel: self?.onChannel()
+            case .splitRight: self?.onSplitRight()
+            case .splitDown: self?.onSplitDown()
+            case .close: self?.onClose()
+            case .rename: self?.onRename()
             }
         }
         pin(hosting)
@@ -493,7 +519,7 @@ package final class TerminalsHeader: NSView, GlidesItsLead {
 
 private struct TerminalsHeaderView: View {
     enum Pressed {
-        case files, openThread, channel
+        case files, openThread, channel, splitRight, splitDown, close, rename
     }
 
     fileprivate let model: TerminalsHeader.Model
@@ -505,10 +531,16 @@ private struct TerminalsHeaderView: View {
             if let words = model.words {
                 Kit.PlaceLine(
                     glyph: words.glyph, crumb: words.channel.map { Kit.PlaceLine.Crumb($0, identifier: HeaderIDs.terminalChannel) { act(.channel) } },
-                    title: words.title, detail: words.detail
+                    title: words.title, detail: words.detail, renames: model.renames ? (TerminalsWords.renameHint, HeaderIDs.terminalTitle, { act(.rename) }) : nil
                 )
             }
         } trail: {
+            if model.splits {
+                Kit.IconButton(.symbol(.splitRight), tip: TerminalsWords.splitRightTip, shortcut: Keys.said(.splitRight, in: [.terminals])) { act(.splitRight) }
+                    .accessibilityIdentifier(HeaderIDs.terminalSplitRight)
+                Kit.IconButton(.symbol(.splitDown), tip: TerminalsWords.splitDownTip, shortcut: Keys.said(.splitDown, in: [.terminals])) { act(.splitDown) }
+                    .accessibilityIdentifier(HeaderIDs.terminalSplitDown)
+            }
             if let shown = model.files {
                 Kit.IconButton(.symbol(.folder), tip: shown ? PlaceWords.hide(.files) : PlaceWords.show(.files), shortcut: Keys.said(.files, in: [.terminals]), on: shown) { act(.files) }
                     .accessibilityIdentifier(HeaderIDs.terminalFiles)
@@ -516,6 +548,11 @@ private struct TerminalsHeaderView: View {
             if model.opensThread {
                 Kit.Button(TerminalsWords.openThread, kind: .quiet, size: .small) { act(.openThread) }
                     .accessibilityIdentifier(HeaderIDs.openThread)
+            }
+            if model.splits {
+                Kit.IconButton(.symbol(.close), tip: TerminalsWords.closeTip, shortcut: Keys.said(.closeTab)) { act(.close) }
+                    .padding(.leading, HeaderMeasure.endGap)
+                    .accessibilityIdentifier(HeaderIDs.terminalClose)
             }
         }
         .environment(\.look, model.look)

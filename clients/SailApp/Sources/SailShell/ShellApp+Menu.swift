@@ -35,7 +35,8 @@ extension ShellApp {
             keyed(.newTerminal, #selector(ShellApp.newTerminal(_:)), target: self),
             plain(TerminalsWords.newTerminalInFolderItem, #selector(ShellApp.newTerminalInFolder(_:)), target: self), .separator(),
             keyed(.newFile, #selector(FilesPanel.newFile(_:))), keyed(.newFolder, #selector(FilesPanel.newFolder(_:))),
-            keyed(.rename, #selector(ShellApp.rename(_:)), target: self), plain("Reveal in Terminal", #selector(FilesPanel.revealInTerminal(_:))),
+            keyed(.rename, #selector(ShellApp.rename(_:)), target: self),
+            plain(TerminalsWords.renameTerminalItem, #selector(ShellApp.renameTerminal(_:)), target: self), plain("Reveal in Terminal", #selector(FilesPanel.revealInTerminal(_:))),
             SystemMenu.item(.download, title: FilesPanel.download, selector: #selector(FilesPanel.downloadFiles(_:))), keyed(.delete, #selector(FilesPanel.deleteFiles(_:))),
             .separator(),
             keyed(.save, #selector(FilePane.saveDocument(_:))),
@@ -289,6 +290,14 @@ extension ShellApp {
         NSApp.sendAction(#selector(FilesPanel.renameFile(_:)), to: nil, from: sender)
     }
 
+    /// File ▸ Rename Terminal, and a double-click on the terminals header's title: the terminal shown renamed in place in its row, the
+    /// side panel shown first where it is put away. Keyless: F2 is Rename's, in a list.
+    @objc func renameTerminal(_: Any?) {
+        guard inTerminals, let row = channels.terminalsPanel.renamable else { return }
+        if model.sidePanelHidden { toggleSidebar(nil) }
+        channels.terminalsPanel.beginRename(row)
+    }
+
     /// Terminals shows in the window shown.
     var inTerminals: Bool {
         section == .work && channels.terminalsChosen && shown(window)
@@ -470,6 +479,8 @@ extension ShellApp: NSMenuItemValidation {
             let closing = closing
             item.title = closing.title
             return closing.acts && free
+        case #selector(renameTerminal(_:)):
+            return inTerminals && free && channels.terminalsPanel.renamable != nil
         case #selector(rename(_:)):
             return keyContexts.contains(.list) && NSApp.target(forAction: #selector(FilesPanel.renameFile(_:))) != nil
         case #selector(toggleLatency(_:)):

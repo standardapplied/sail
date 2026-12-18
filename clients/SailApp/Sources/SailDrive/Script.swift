@@ -97,6 +97,8 @@ struct Step: Decodable {
     var terminalsNote: String?
     /// The item of the menu bar's File menu of this title chosen, as AppKit chooses one once it validates it on.
     var fileMenuItem: String?
+    /// The item of the File menu of this title's action sent as the menu sends it after its tracking, with no highlight's blink spinning the run loop first.
+    var fileMenuSend: String?
     /// Terminals' side panel's sections folded, by name ("mac", "cloud"), within `seconds` (5 by default).
     var terminalsFolded: [String]?
     /// Where across the control `axClick` clicks, as a share of its width from its leading edge (0.5, its middle, by default): a
@@ -110,6 +112,14 @@ struct Step: Decodable {
     /// The row whose accessibility identifier this is right-clicked as a person right-clicks it, 24 pt in from its leading edge and
     /// half a one-line row down from its top.
     var axRightClick: String?
+    /// The element whose accessibility identifier this is double-clicked at its middle with real mouse events (a header's title).
+    var axDoubleClick: String?
+    /// The element whose accessibility identifier is `[0]` offers exactly the custom actions named `[1...]` to VoiceOver, in any
+    /// order, within `seconds` (5 by default): a row's actions, whatever the pointer shows.
+    var axOffers: [String]?
+    /// The window holds no element whose accessibility identifier this is, within `seconds` (5 by default): what a header does not
+    /// offer where its action cannot apply.
+    var axAbsent: String?
     /// The row or card whose accessibility identifier this is right-clicked as `axRightClick` clicks it, and no kit menu opens
     /// within a second: a sheet over the window, or nothing to offer.
     var axRightClickOpensNothing: String?
@@ -500,6 +510,13 @@ struct Step: Decodable {
     var splitDrop: [String]?
     /// The side panel's row of this Mac's terminal titled this clicked as a person clicks it.
     var terminalRowClick: String?
+    /// The side panel's row of this Mac's terminal titled this double-clicked as a person double-clicks it: its title is renamed.
+    var terminalRowDoubleClick: String?
+    /// The side panel's row of this Mac's terminal titled this right-clicked as a person right-clicks it: its menu opens.
+    var terminalRowRightClick: String?
+    /// The side panel's row of this Mac's terminal titled `[0]` offers exactly the custom actions named `[1...]` to VoiceOver, in
+    /// any order, within `seconds` (5 by default).
+    var terminalRowOffers: [String]?
     /// The menu bar's Window item titled `[0]` (in it or a submenu of it) validated as AppKit validates it before it shows: `[1]`
     /// "on", or "off" saying the tooltip `[2]`.
     var windowMenuItem: [String]?

@@ -37,12 +37,24 @@ extension Driver {
             guard let (content, point) = await middle(of: id, within: step.seconds ?? 5, across: step.across ?? 0.5) else { return (false, "no control \(id) is shown") }
             return (await click(content, at: point), "clicked \(id); the window shows \(placeSaid)")
         }
+        if let id = step.axDoubleClick {
+            guard let (content, point) = await middle(of: id, within: step.seconds ?? 5) else { return (false, "no control \(id) is shown") }
+            return (await click(content, at: point, count: 2), "double-clicked \(id); the window shows \(placeSaid)")
+        }
+        if let wanted = step.axOffers, let id = wanted.first {
+            let offered = { self.actionNames(of: id) }
+            let says = await waitUntil(step.seconds ?? 5) { offered() == wanted.dropFirst().sorted() }
+            return (says, "\(id) offers \(offered().map { "\($0)" } ?? "nothing, not in the window"); \(wanted.dropFirst().sorted()) wanted")
+        }
+        if let id = step.axAbsent {
+            let gone = await waitUntil(step.seconds ?? 5) { self.element(id) == nil }
+            return (gone, "the window \(gone ? "holds no" : "still holds") \(id)")
+        }
         if let stress = step.menuStress, stress.count == 2, let times = Int(stress[1]) {
             return await openAndPutAway(stress[0], times: times)
         }
         if let id = step.axRightClick {
-            guard let point = await rowPoint(of: id, within: step.seconds ?? 5), let content = shell.window.contentView else { return (false, "no row \(id) in the window") }
-            return (rightClick(point, in: content), "right-clicked \(id)")
+            return await rightClickUntilMenu(on: id, within: step.seconds ?? 5)
         }
         if let id = step.axRightClickOpensNothing {
             guard let point = await rowPoint(of: id, within: step.seconds ?? 5), let content = shell.window.contentView else { return (false, "no row \(id) in the window") }
@@ -222,6 +234,27 @@ extension Driver {
         }), let element = found else { return (false, "no control \(id) in the window") }
         let pressed = element.accessibilityPerformPress?() == true
         return (pressed, "pressed \(id); the window shows \(placeSaid)")
+    }
+
+    /// The row `id` right-clicked as a person right-clicks it, again as one does where nothing opened (the row's view made as the
+    /// click came, its watch not yet in the window), until its menu shows within `seconds`.
+    func rightClickUntilMenu(on id: String, within seconds: Double) async -> (Bool, String) {
+        let began = Date()
+        var clicks = 0
+        repeat {
+            guard let point = await rowPoint(of: id, within: seconds), let content = shell.window.contentView else { return (false, "no row \(id) in the window") }
+            guard rightClick(point, in: content) else { return (false, "no right-click could be made on \(id)") }
+            clicks += 1
+            if await waitUntil(1, { MenuPresenter.shown?.isShowing == true }) { return (true, "right-clicked \(id); its menu opened after \(clicks) click\(clicks == 1 ? "" : "s")") }
+        } while Date().timeIntervalSince(began) < seconds
+        return (false, "\(clicks) right-clicks on \(id) opened no menu")
+    }
+
+    /// The names of the custom actions the element whose accessibility identifier is `id` offers VoiceOver, sorted; nil while the
+    /// window holds none.
+    func actionNames(of id: String) -> [String]? {
+        guard let element = element(id) else { return nil }
+        return (element.accessibilityCustomActions?() ?? []).map(\.name).sorted()
     }
 
     /// The custom action `name` of the control whose accessibility identifier is `id` performed as VoiceOver performs it, once the

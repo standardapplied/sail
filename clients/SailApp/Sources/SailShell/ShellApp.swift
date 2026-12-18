@@ -555,6 +555,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         channels.onSignInAgain = { [weak self] in self?.signInAgain() }
         channels.onPlace = { [weak self] in self?.placeChanged() }
+        channels.terminals.onRenameShown = { [weak self] in self?.renameTerminal(nil) }
         channels.onCloudListed = { [weak self] in self?.listTerminals() }
         channels.onWords = { [weak self] in self?.showTheTitle() }
         terminals.keysElsewhere = { [weak self] in self?.jumpField.isOpen == true }

@@ -90,6 +90,8 @@ package final class TerminalsView: NSView {
     var cloudWords: @MainActor (CloudSession) -> TerminalsPanelModel.CloudWords? = { _ in nil }
     /// Open thread pressed on the Cloud session shown.
     var onOpenThread: @MainActor (CloudSession) -> Void = { _ in }
+    /// The header's title double-clicked on the terminal shown, or File ▸ Rename Terminal: its row's rename begun in the side panel.
+    var onRenameShown: @MainActor () -> Void = {}
     /// The header's `# channel` pressed on the Cloud session shown: the channel's page.
     var onOpenChannel: @MainActor (CloudSession) -> Void = { _ in }
     /// The Cloud rows the side panel lists, by their ids, in its order: with this Mac's, what the place shows once the terminal it
@@ -211,6 +213,10 @@ package final class TerminalsView: NSView {
         addSubview(header)
         header.onFiles = { [weak self] in self?.toggleFiles() }
         header.onOpenThread = { [weak self] in self?.openTheThread() }
+        header.onSplitRight = { [weak self] in self?.splitRight(nil) }
+        header.onSplitDown = { [weak self] in self?.splitDown(nil) }
+        header.onClose = { [weak self] in self?.closeShown() }
+        header.onRename = { [weak self] in self?.onRenameShown() }
         header.onChannel = { [weak self] in
             guard let self, let cloud else { return }
             onOpenChannel(cloud)
@@ -254,6 +260,11 @@ package final class TerminalsView: NSView {
     /// The side panel's row whose terminal the canvas shows: the Cloud session's, else this Mac's chosen one.
     package var shownID: String? {
         cloud?.id ?? model.chosen
+    }
+
+    /// Whether the terminal shown has a row the side panel can rename: this Mac's chosen one, or a Cloud session its listing holds.
+    package var canRenameShown: Bool {
+        cloud.map { cloudWords($0) != nil } ?? (chosen != nil)
     }
 
     // MARK: The host's listing
@@ -1316,6 +1327,8 @@ package final class TerminalsView: NSView {
         }
         header.files = cloud == nil && chosen == nil ? nil : filesBeside
         header.opensThread = cloud != nil
+        header.splits = cloud == nil && chosen != nil
+        header.renames = canRenameShown
         unsay()
         if cloud == nil, model.terminals.isEmpty { sayEmpty() }
         needsLayout = true
@@ -1451,6 +1464,8 @@ package enum TerminalsWords {
     /// A terminal whose end the host did not confirm offers these.
     package static let endAgain = "End again", closeAnyway = "Close anyway"
     /// The terminal's menu's split items, as every word inside the window, in sentence case; and how VoiceOver names a divider.
+    package static let renameTerminalItem = "Rename Terminal"
+    package static let splitRightTip = "Split Right", splitDownTip = "Split Down", closeTip = "Close", renameHint = "Double-click to rename"
     package static let splitRight = "Split right", splitDown = "Split down", zoomSplit = "Zoom split", unzoomSplit = "Show all splits"
     package static let splitDividerSideBySide = "Divider between splits side by side", splitDividerStacked = "Divider between stacked splits"
     /// The head of this Mac's terminals: this Mac as its person knows it, its name in System Settings read as it is now, never

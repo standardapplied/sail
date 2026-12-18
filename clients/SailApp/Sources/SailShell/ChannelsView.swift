@@ -301,6 +301,11 @@ public final class ChannelsView: NSView {
             self?.terminals.choose(session, givingKeys: !byKeys)
         }
         terminalsPanel.onClose = { [weak self] session in self?.terminals.close(session) }
+        terminalsPanel.onSplit = { [weak self] session, axis in
+            self?.showTerminals(givingKeys: true)
+            self?.terminals.choose(session)
+            self?.terminals.split(axis)
+        }
         terminalsPanel.onNewTerminal = { [weak self] in self?.newTerminal() }
         terminalsPanel.onNewTerminalInFolder = { [weak self] in self?.newTerminalInFolder() }
         terminalsPanel.onRename = { [weak self] session, name in self?.terminals.rename(session, to: name) }

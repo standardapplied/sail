@@ -71,8 +71,9 @@ extension LocalTerminals.Row {
 private let renameKey = KeyEquivalent(Character(Keys.chord(.rename).key))
 
 /// One of this Mac's terminals (one line): the program running in it (``ProgramMark``), or, ended, the stopped glyph; its title; at
-/// its end its folder (`~/a/b`, none for the home), giving way to the title from its head, or Ended; under the pointer Close and
-/// ⋯ (Rename, Close). Its title is a field while it is renamed.
+/// its end its folder (`~/a/b`, none for the home), giving way to the title from its head, or Ended; under the pointer Close alone.
+/// A double-click on its title renames it, its right-click menu offers Rename, Split Right, Split Down and Close. Its title is a field
+/// while it is renamed.
 private struct LocalRowView: View {
     let row: LocalTerminals.Row
     let panel: TerminalsPanelModel
@@ -81,13 +82,13 @@ private struct LocalRowView: View {
         Kit.ListRow(
             row.title, glyph: row.glyph,
             accessory: row.mark.isEmpty ? .none : row.ended ? .word(row.mark) : .path(row.mark),
-            actions: panel.renaming == row.session ? [] : [
-                Kit.RowAction(.symbol(.close), tip: TerminalsWords.close) { panel.onClose(row.session) },
-                .more(panel.menu(row.session)) { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.session) } },
-            ],
-            selected: panel.isChosen(row.session), rename: renaming, again: { panel.clicked(row.session, count: 2) }, press: { panel.clicked(row.session, count: 1) }
+            actions: panel.renaming == row.session ? [] : [Kit.RowAction(.symbol(.close), tip: TerminalsWords.close) { panel.onClose(row.session) }],
+            selected: panel.isChosen(row.session), rename: renaming, context: (panel.menu(row.session), { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.session) } }),
+            again: { panel.clicked(row.session, count: 2) }, press: { panel.clicked(row.session, count: 1) }
         )
         .accessibilityAction(named: TerminalsWords.rename) { panel.beginRename(row.session) }
+        .accessibilityAction(named: TerminalsWords.splitRightTip) { panel.act(.splitRight, on: row.session) }
+        .accessibilityAction(named: TerminalsWords.splitDownTip) { panel.act(.splitDown, on: row.session) }
         .accessibilityIdentifier(ShellIDs.terminal(row.session))
     }
 
@@ -135,7 +136,8 @@ private struct CloudLines: View {
 
 /// A Cloud session's row (level 1, one line): the mark of what runs in it (its host's report, else its harness's, else the terminal's), its title, at its end Open elsewhere while another client holds it
 /// (``TerminalsPanelModel/CloudRow/detail``), as a terminal of this Mac's says its folder;
-/// under the pointer ⋯ (Rename); why the server refused its rename under it. A click shows it in place in the main surface.
+/// no hover actions: a double-click on its title or its right-click menu renames it; why the server refused its rename under it. A
+/// click shows it in place in the main surface.
 private struct CloudRowView: View {
     let row: TerminalsPanelModel.CloudRow
     let panel: TerminalsPanelModel
@@ -143,8 +145,8 @@ private struct CloudRowView: View {
     var body: some View {
         Kit.ListRow(
             row.title, glyph: .mark(.line(row.program.icon), said: row.program.said), accessory: row.detail.map { .word($0) } ?? .none,
-            actions: panel.renaming == row.id ? [] : [.more(panel.menu(row.id)) { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.id) } }],
-            level: 1, selected: panel.isChosen(row.id), rename: renaming, again: { panel.clicked(row.id, count: 2) }, press: { panel.clicked(row.id, count: 1) }
+            level: 1, selected: panel.isChosen(row.id), rename: renaming, context: (panel.menu(row.id), { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.id) } }),
+            again: { panel.clicked(row.id, count: 2) }, press: { panel.clicked(row.id, count: 1) }
         )
         .accessibilityAction(named: TerminalsWords.rename) { panel.beginRename(row.id) }
         .accessibilityIdentifier(ShellIDs.cloudTerminal(row.id))

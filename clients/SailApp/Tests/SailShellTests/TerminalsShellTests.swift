@@ -171,6 +171,33 @@ import Testing
         #expect(Self.validated(noChannel, .configure) == (false, .off, nil))
     }
 
+    /// File ▸ Rename Terminal, with no key: on while a terminal that can be renamed shows in Terminals, off with none and in any other
+    /// place; it begins the rename of the terminal's row in the side panel, putting the side panel back first where it is put away.
+    @Test func renameTerminalIsOnWhileARenamableTerminalShowsAndRenamesItsRow() async throws {
+        let (shell, _, _) = try await Self.shell()
+        let rename = #selector(ShellApp.renameTerminal(_:))
+        let file = try #require(shell.menu().items.first { $0.title == "File" }?.submenu)
+        let item = try #require(file.items.first { $0.action == rename })
+        #expect(item.title == "Rename Terminal" && item.keyEquivalent.isEmpty, "a keyless item in title case")
+        let renameFile = try #require(file.items.firstIndex { $0.action == #selector(ShellApp.rename(_:)) })
+        #expect(file.items.firstIndex(of: item) == renameFile + 1, "beside Rename")
+        #expect(!Self.validated(shell, rename).on)
+        let session = try await Self.opened(shell)
+        try #require(await Support.until(10) { shell.channels.terminalsPanel.renamable == session }, "the side panel never chose \(session)")
+        #expect(Self.validated(shell, rename).on)
+        shell.model.toggleSidePanel()
+        shell.renameTerminal(nil)
+        #expect(shell.channels.terminalsPanel.renaming == session && !shell.model.sidePanelHidden, "the rename did not bring the side panel back")
+        _ = shell.channels.terminalsPanel.endRename(session, typed: nil)
+        shell.terminals.header.onRename()
+        #expect(shell.channels.terminalsPanel.renaming == session, "the header's double-click began no rename")
+        _ = shell.channels.terminalsPanel.endRename(session, typed: nil)
+        shell.show(.inbox)
+        #expect(!Self.validated(shell, rename).on)
+        shell.renameTerminal(nil)
+        #expect(shell.channels.terminalsPanel.renaming == nil, "a rename began where no terminal shows")
+    }
+
     /// The Window menu lists the terminals after its own items: a separator, then each by its title on ⌘1 onward, the one chosen
     /// ticked, and a hidden ⌘9 for the last; choosing one shows Terminals with it chosen.
     @Test func theWindowMenuListsTheTerminals() async throws {

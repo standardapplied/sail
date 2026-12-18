@@ -6,6 +6,8 @@
 public enum HeaderMeasure {
     public static let height = Look.Size.bar, leading = Look.Space.xl, trailing = Look.Space.s
     public static let gap = Look.Space.l, controlGap = Look.Space.xs
+    /// Extra room before a header's last control when it is a different kind of action from those before it (a terminal's Close after Files).
+    public static let endGap = Look.Space.s
     public static let glyphGap = Look.Space.xs, beforeBetween = Look.Space.xs, afterBetween = Look.Space.s, detailGap = Look.Space.s, markGap = Look.Space.xs
 }
 
