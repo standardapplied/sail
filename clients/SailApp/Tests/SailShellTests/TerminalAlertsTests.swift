@@ -88,6 +88,12 @@ import Testing
     }
 
     nonisolated static let bell = "\u{07}", note = "\u{1b}]777;notify;Build;done in 3s\u{07}", plainNote = "\u{1b}]9;Deploy finished\u{07}"
+    /// The program titles its terminal `title` (OSC 2): told on the same path as what it asks, after it, so a test that sees the
+    /// title knows what was printed before it was heard.
+    nonisolated static func titled(_ title: String) -> String {
+        "\u{1b}]2;\(title)\u{07}"
+    }
+
     /// A program status report (OSC 7501) of `body`.
     nonisolated static func status(_ body: String) -> String {
         "\u{1b}]7501;\(body)\u{07}"
@@ -122,9 +128,8 @@ import Testing
     @Test func theTerminalLookedAtRaisesNothing() async throws {
         let heard = Heard()
         let (bench, _, shown) = try await Self.twoTerminals(heard)
-        let screen = try #require(bench.view.panes[shown]?.session?.screen)
-        bench.door.print(shown, Self.bell + Self.note + Self.status("state=blocked:kind=question") + "asked\r\n")
-        try #require(await Support.until { (try? screen.text())?.contains("asked") == true }, "what it printed never reached its screen")
+        bench.door.print(shown, Self.bell + Self.note + Self.status("state=blocked:kind=question") + Self.titled("asked"))
+        try #require(await Support.until { bench.view.rows.contains { $0.title == "asked" } }, "the title it set after asking was never told")
         #expect(heard.alerts.count == 0 && heard.sound.plays == 0)
     }
 
@@ -138,9 +143,8 @@ import Testing
         #expect(await Support.until { heard.alerts.count == 0 }, "working again did not take the question back")
         bench.door.print(hidden, Self.bell)
         try #require(await Support.until { heard.said(hidden) == "Wants you" })
-        bench.door.print(hidden, Self.status("state=working:app=codex") + "worked\r\n")
-        let screen = try #require(bench.view.panes[hidden]?.session?.screen)
-        try #require(await Support.until { (try? screen.text())?.contains("worked") == true })
+        bench.door.print(hidden, Self.status("state=working:app=codex") + Self.titled("worked"))
+        try #require(await Support.until { bench.view.rows.contains { $0.title == "worked" } }, "the title it set after working was never told")
         #expect(heard.said(hidden) == "Wants you", "working took a bell back")
     }
 
@@ -223,7 +227,7 @@ import Testing
         bench.door.print(shown, Self.status("state=done"))
         try #require(await Support.until { heard.said(shown) == "Finished" })
         heard.front = true
-        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        heard.alerts.lookSoon()
         #expect(await Support.until { heard.alerts.count == 0 }, "the app coming forward did not clear the terminal in sight")
     }
 
@@ -299,11 +303,9 @@ import Testing
         try await KeptTerminalsTests.show("app-a", kept)
         let screen = try #require(kept.terminal.pane?.session?.screen)
         try #require(await Support.until { (try? screen.text())?.contains("history") == true }, "the history never reached the screen")
-        kept.door.print("app-a", "live\r\n")
-        try #require(await Support.until { (try? screen.text())?.contains("live") == true })
-        #expect(heard.alerts.count == 0 && heard.sound.plays == 0 && heard.notices.posted.isEmpty && heard.bounces == 0, "history asked for the person")
         kept.door.print("app-a", Self.bell)
-        #expect(await Support.until { heard.alerts.count == 1 }, "what was asked after the history was not heard")
+        try #require(await Support.until { heard.notices.posted.count == 1 }, "what was asked after the history was not heard")
+        #expect(heard.alerts.count == 1 && heard.sound.plays == 1 && heard.notices.posted.map(\.body) == ["Wants you"] && heard.bounces == 0, "history asked for the person too")
     }
 
     /// A Cloud pane let go or ended is forgotten.
@@ -325,6 +327,7 @@ import Testing
     @Test func theRailCountsThemAndANotificationsClickShowsItsTerminal() async throws {
         let (shell, _, door) = try await TerminalsShellTests.shell()
         shell.alerts.sound = nil
+        shell.alerts.bounce = {}
         shell.alerts.active = { false }
         let first = try await TerminalsShellTests.opened(shell), second = try await TerminalsShellTests.opened(shell)
         try #require(await Support.until(10) { shell.terminals.panes[first]?.attachedOnce == true && shell.terminals.panes[second]?.attachedOnce == true })

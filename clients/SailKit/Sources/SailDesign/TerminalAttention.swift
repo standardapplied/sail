@@ -79,13 +79,17 @@ public struct TerminalAttention: Equatable, Sendable {
         return Status(.needsYou, said: AttentionWords.needsYou)
     }
 
+    /// The two invisible characters words need (the zero-width joiner and non-joiner: an emoji's parts, a script's joins), kept.
+    static let joiners: Set<Unicode.Scalar> = ["\u{200C}", "\u{200D}"]
+
     /// `text`, a program's, as it may be shown outside its terminal: on one line, with no control or invisible formatting
-    /// character (a direction override would let it reorder the words beside it), its spaces single, at most `most` characters,
+    /// character but the two joiners (a direction override would let it reorder the words beside it), its spaces single, at most `most` characters,
     /// the last an ellipsis where it was cut.
     public static func plain(_ text: String, most: Int) -> String {
         var scalars = String.UnicodeScalarView()
         for scalar in text.unicodeScalars {
             switch scalar.properties.generalCategory {
+            case .format where Self.joiners.contains(scalar): scalars.append(scalar)
             case .format, .surrogate, .privateUse, .unassigned: continue
             case .control, .lineSeparator, .paragraphSeparator, .spaceSeparator: scalars.append(" ")
             default: scalars.append(scalar)
@@ -129,6 +133,9 @@ public struct TerminalAttentions: Equatable, Sendable {
     public static let quiet = Duration.seconds(2)
 
     public private(set) var wanting: [String: TerminalAttention] = [:]
+    /// When each terminal last asked since it was last shown, kept past a take-back: a program that asks, works and asks again
+    /// within ``quiet`` sounds once.
+    private var asked: [String: ContinuousClock.Instant] = [:]
 
     public init() {}
 
@@ -152,16 +159,18 @@ public struct TerminalAttentions: Equatable, Sendable {
         }
         guard !watched else { return .none }
         if let held, reason.rank < held.reason.rank, !(reason.isTheProgramsWord && held.reason.isTheProgramsWord) { return .none }
-        let quiet = held.map { now - $0.since < Self.quiet } ?? false
+        let quiet = asked[terminal].map { now - $0 < Self.quiet } ?? false
         let raised = TerminalAttention(reason, since: now)
         wanting[terminal] = raised
+        asked[terminal] = now
         return .raised(raised, sounds: !quiet, notifies: !quiet || held?.reason != reason)
     }
 
     /// `terminal` is shown to the person: it wants them no longer. Whether it did.
     @discardableResult
     public mutating func shown(_ terminal: String) -> Bool {
-        wanting.removeValue(forKey: terminal) != nil
+        asked[terminal] = nil
+        return wanting.removeValue(forKey: terminal) != nil
     }
 
     /// Why `event` has a terminal want the person, its words made plain; nil for one that asks nothing of them.

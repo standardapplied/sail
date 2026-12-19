@@ -103,6 +103,17 @@ import Testing
         #expect(attentions.wanting.keys.sorted() == ["bell", "note"])
     }
 
+    /// A program that asks, takes it back and asks again within two seconds sounds once; shown in between, it sounds again.
+    @Test func askingAgainSoonAfterATakeBackMakesNoSecondSound() {
+        var attentions = TerminalAttentions()
+        let blocked = ScreenEvent.status(.blocked(.question), message: "")
+        _ = attentions.heard(blocked, of: "a", watched: false, at: Self.at(0))
+        #expect(attentions.heard(.status(.working, message: ""), of: "a", watched: false, at: Self.at(0.5)) == .cleared)
+        #expect(attentions.heard(blocked, of: "a", watched: false, at: Self.at(1)) == .raised(TerminalAttention(.blocked(.question, ""), since: Self.at(1)), sounds: false, notifies: true))
+        attentions.shown("a")
+        #expect(attentions.heard(blocked, of: "a", watched: false, at: Self.at(1.5)) == .raised(TerminalAttention(.blocked(.question, ""), since: Self.at(1.5)), sounds: true, notifies: true))
+    }
+
     /// What a row says of each reason, and what a notification says under the terminal's title.
     @Test(arguments: [
         (TerminalAttention.Reason.bell, "Wants you", "Wants you"), (.notification(title: "Build", body: "done in 3s"), "Build", "Build: done in 3s"),
@@ -130,6 +141,7 @@ import Testing
     /// spaces, cut with an ellipsis.
     @Test func aProgramsWordsAreMadePlain() {
         #expect(TerminalAttention.plain("  Build\n\tdone \u{202e}now\u{200b} ", most: 40) == "Build done now")
+        #expect(TerminalAttention.plain("a\u{200D}b\u{200C}c", most: 40) == "a\u{200D}b\u{200C}c", "a joiner was dropped")
         #expect(TerminalAttention.plain("abcdef", most: 4) == "abc…" && TerminalAttention.plain("abcd", most: 4) == "abcd" && TerminalAttention.plain("", most: 4) == "")
         var attentions = TerminalAttentions()
         _ = attentions.heard(.notification(title: "Dep\u{202e}loy", body: String(repeating: "x", count: 400)), of: "a", watched: false, at: Self.at(0))

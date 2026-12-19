@@ -70,6 +70,8 @@ package final class TerminalAlerts {
     /// The pane of each terminal that wants the person: looked at again (``look()``), it wants them no longer.
     @ObservationIgnored private var panes: [String: WeakPane] = [:]
     @ObservationIgnored private var watches: [any NSObjectProtocol] = []
+    /// The notification being posted, which the next waits for.
+    @ObservationIgnored private var posting: Task<Void, Never>?
     /// A look is due on the next turn (``lookSoon()``).
     @ObservationIgnored private var looking = false
 
@@ -108,7 +110,12 @@ package final class TerminalAlerts {
     func heard(_ event: SessionEvent, from pane: TerminalPane, as terminal: String) {
         switch event {
         case let .screen(asked):
-            took(attentions.heard(asked, of: terminal, watched: watches(pane), at: now()), of: terminal, pane: pane)
+            // Decided on a copy, kept only where it changed anything: a title or a folder told redraws no row.
+            var decided = attentions
+            let change = decided.heard(asked, of: terminal, watched: watches(pane), at: now())
+            guard change != .none else { return }
+            attentions = decided
+            took(change, of: terminal, pane: pane)
         case .phase(.ended), .phase(.detached):
             forget(terminal)
         default:
@@ -157,20 +164,23 @@ package final class TerminalAlerts {
             panes[terminal] = nil
             notices?.withdraw(terminal)
             onChange()
-        case let .raised(attention, sounds, notifies):
+        case let .raised(attention, asksAloud, saysSomethingNew):
             panes[terminal] = WeakPane(pane: pane)
             onChange()
-            if sounds, self.sounds { sound?.play() }
+            if asksAloud, sounds { sound?.play() }
             guard !active() else { return }
-            guard notifies, self.notifies, let notices else {
-                if sounds { bounce() }
+            guard saysSomethingNew, notifies, let notices else {
+                if asksAloud { bounce() }
                 return
             }
             let notice = AttentionNotice(terminal: terminal, title: title(terminal) ?? TerminalsWords.terminal, body: attention.message)
-            Task { [weak self] in
+            // One after another, so the newest words are the ones left standing for a terminal.
+            posting = Task { [weak self, before = posting] in
+                await before?.value
                 let posted = await notices.post(notice)
                 guard let self else { return }
-                if !posted, sounds { bounce() }
+                if !posted, asksAloud { bounce() }
+                // Shown to the person while the system was asked: the notification that just went up is taken back.
                 if posted, attentions[terminal] == nil { notices.withdraw(terminal) }
             }
         }
@@ -194,7 +204,7 @@ struct SystemSound: AttentionSound {
 /// macOS's notifications (`UNUserNotificationCenter`), for the app run from its bundle. The person's leave is asked the first time
 /// a notification would be posted, never at launch; refused, it is never asked again (the system keeps the answer) and nothing is
 /// posted. A notification makes no sound of its own (the app's is ``SystemSound``) and takes the place of the one before it for the
-/// same terminal. Clicking one tells `onOpen` its terminal.
+/// same terminal. Clicking one tells `onOpen` its terminal. Notifications a run before left delivered are removed as it starts.
 final class SystemNotices: NSObject, AttentionNotices, UNUserNotificationCenterDelegate {
     private let onOpen: @MainActor (String) -> Void
 
@@ -204,7 +214,10 @@ final class SystemNotices: NSObject, AttentionNotices, UNUserNotificationCenterD
         guard bundle.bundleIdentifier != nil, bundle.bundleURL.pathExtension == "app" else { return nil }
         self.onOpen = onOpen
         super.init()
-        UNUserNotificationCenter.current().delegate = self
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        // What wants the person is not kept between launches: neither is a notification of it left by a run that ended badly.
+        center.removeAllDeliveredNotifications()
     }
 
     func post(_ notice: AttentionNotice) async -> Bool {
@@ -237,8 +250,9 @@ final class SystemNotices: NSObject, AttentionNotices, UNUserNotificationCenterD
         }
     }
 
-    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         let terminal = response.notification.request.identifier
-        await MainActor.run { onOpen(terminal) }
+        Task { @MainActor [onOpen] in onOpen(terminal) }
+        done()
     }
 }
