@@ -707,6 +707,9 @@ struct Step: Decodable {
     var inboxHeld: Bool?
     /// The thread open in the Channels section is the one of this title, read, within `seconds`.
     var threadOpen: String?
+    /// The open thread's members button says the first of these, its count, and pressed, its menu lists the rest in order within
+    /// `seconds`: a head as `head <words>`, a row as its words and, after `: `, what is said after them.
+    var threadMembersSay: [String]?
 
     /// A route and the recorded example of `folder` (`wire` by default) that answers it from now on: a page of messages only up to
     /// message `upTo`, numbers of its body given anew (`fields`, as a thread's `last_read_seq` and `activity` the server would say

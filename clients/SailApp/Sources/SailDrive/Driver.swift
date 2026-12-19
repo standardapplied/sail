@@ -264,7 +264,7 @@ final class Driver {
     static let underASheet: Set<String> = [
         "sheet", "asking", "seconds", "name", "press", "modifiers", "shot", "shotScreen", "fileHolds", "fileWrite", "filesAct", "filesDropFile", "golden",
         "proxyFails", "holdAnswers", "releaseAnswers", "loaderWatched", "loaderIs", "loaderShown", "window", "leastWindow", "newChannelType", "newChannelClick", "newChannelIs", "addPeopleType", "addPeopleClick",
-        "addPeopleIs", "membersSay", "channelsAsked", "channelsSidebar", "wireAnswers", "channelsSessionEnds", "streamEnds", "threadsSay", "environmentSheetType",
+        "addPeopleIs", "membersSay", "threadMembersSay", "channelsAsked", "channelsSidebar", "wireAnswers", "channelsSessionEnds", "streamEnds", "threadsSay", "environmentSheetType",
         "environmentSheetClick", "environmentSheetIs", "templateSheetIs", "templateSheetType", "templateSheetClick", "axRightClickOpensNothing",
     ]
 

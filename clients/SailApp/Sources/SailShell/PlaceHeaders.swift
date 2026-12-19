@@ -77,7 +77,8 @@ package final class ThreadActions {
 
 /// A thread's header row over its conversation (DESIGN-SYSTEM.md section 4, item 6), the kit's: its state's glyph, its channel as a
 /// quiet button to the channel's page and `›` (``channel``), its title, and in the small style what it is doing (``said``); a
-/// restricted thread's lock after them; at its trailing end the thread's controls (``ThreadActions``). Hosted in the thread's pane,
+/// restricted thread's lock after them; at its trailing end who is in it, a quiet button with their count whose menu lists its
+/// people and its agents (``ThreadMembers``), then the thread's controls (``ThreadActions``). Hosted in the thread's pane,
 /// which lays it at its top.
 @MainActor
 package final class ThreadHeader: NSView, GlidesItsLead {
@@ -87,6 +88,8 @@ package final class ThreadHeader: NSView, GlidesItsLead {
         var status: Status?
         var said = ""
         var channel: String?
+        var members: ThreadMembers?
+        var membersOpen = false
         var look: Look
         var rightToLeft = false
         /// Its leading group's glide as the side panel moves beside it.
@@ -123,6 +126,22 @@ package final class ThreadHeader: NSView, GlidesItsLead {
 
     package var onChannel: @MainActor () -> Void = {}
 
+    /// Who is in the thread; nil, not read yet: no members button.
+    package var members: ThreadMembers? {
+        get { model.members }
+        set { if model.members != newValue { model.members = newValue } }
+    }
+
+    /// The members' menu's rows: the people under their head, the person themself first and said to be them, each with what their
+    /// replies are while an agent takes part; then the agents under theirs, the one working said to be.
+    package static func items(_ members: ThreadMembers) -> [MenuItem] {
+        let people = members.people.enumerated().map { index, person in
+            MenuItem.row(MenuChoice("person.\(index)", person.you ? PlaceWords.you(person.name) : person.name, detail: person.said))
+        }
+        let agents = members.agents.enumerated().map { index, agent in MenuItem.row(MenuChoice("agent.\(index)", agent.name, detail: agent.said)) }
+        return (people.isEmpty ? [] : [.head(ChannelWords.people)] + people) + (agents.isEmpty ? [] : [.head(ChannelWords.agents)] + agents)
+    }
+
     package var look: Look {
         get { model.look }
         set { if model.look != newValue { model.look = newValue } }
@@ -156,15 +175,18 @@ package final class ThreadHeader: NSView, GlidesItsLead {
     }
 
 
-    /// ⋯'s menu floats over the header: hidden, or out of its window, the header lets it go.
+    /// Its menus float over the header: hidden, or out of its window, the header lets them go.
     override package func viewDidHide() {
         super.viewDidHide()
         actions?.menuOpen = false
+        model.membersOpen = false
     }
 
     override package func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { actions?.menuOpen = false }
+        guard window == nil else { return }
+        actions?.menuOpen = false
+        model.membersOpen = false
     }
 }
 
@@ -183,7 +205,7 @@ extension NSView {
 
 /// The accessibility identifiers the drive finds a place's header's controls by.
 package enum HeaderIDs {
-    package static let channel = "thread.channel", more = "thread.more", members = "channel.members"
+    package static let channel = "thread.channel", more = "thread.more", members = "channel.members", threadMembers = "thread.members"
     package static let terminalChannel = "terminals.channel", terminalFiles = "terminals.files", openThread = "terminals.openThread"
     package static let terminalTitle = "terminals.title", terminalSplitRight = "terminals.splitRight", terminalSplitDown = "terminals.splitDown", terminalClose = "terminals.close"
 
@@ -198,7 +220,7 @@ package enum HeaderIDs {
 
 private struct ThreadHeaderView: View {
     let facts: ThreadHeaderFacts
-    fileprivate let model: ThreadHeader.Model
+    @Bindable fileprivate var model: ThreadHeader.Model
     let actions: ThreadActions?
     let mono: MonoFaces
     let onChannel: () -> Void
@@ -211,6 +233,12 @@ private struct ThreadHeaderView: View {
                 title: facts.title, detail: model.said, mark: facts.restricted ? (.symbol(.lock), ThreadWords.restricted) : nil
             )
         } trail: {
+            if let members = model.members, members.count > 0 {
+                Kit.Button(String(members.count), kind: .quiet, size: .small, icon: .symbol(.people), on: model.membersOpen) { model.membersOpen.toggle() }
+                    .tip(ThreadWords.members)
+                    .kitMenu(isPresented: $model.membersOpen, from: .header, items: ThreadHeader.items(members)) { _ in }
+                    .accessibilityIdentifier(HeaderIDs.threadMembers)
+            }
             if let actions { ThreadControls(actions: actions) }
         }
         .environment(\.look, model.look)

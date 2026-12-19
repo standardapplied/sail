@@ -395,6 +395,7 @@ package final class ThreadPane: NSView {
             let offered = (reopens ? opened[screen.id] ?? [] : drawers).filter(facts.drawers.contains)
             if offered != drawers { setDrawers(offered) }
         }
+        header?.members = screen.members
         let thread = store?.thread.flatMap { $0.id == screen.id ? $0 : nil }
         if let header, let channel = thread?.channelID { crumb(header, channel) }
         let stage = thread?.task.flatMap { if case let .known(stage) = $0.stage { stage } else { nil } }

@@ -315,6 +315,28 @@ extension Driver {
             let holds = await waitUntil(step.seconds ?? 5) { (self.shell.sessions?.inbox != nil) == held }
             return (holds, "the store \(shell.sessions?.inbox == nil ? "holds no" : "holds the") inbox")
         }
+        if let wanted = step.threadMembersSay {
+            let said: @MainActor () -> [String] = {
+                guard let members = view.pane.header?.members else { return [] }
+                return [String(members.count)] + ThreadHeader.items(members).map { item in
+                    switch item {
+                    case let .head(words): "head \(words)"
+                    case .separator: "|"
+                    case let .row(choice): [choice.title, choice.detail].compactMap(\.self).joined(separator: ": ")
+                    }
+                }
+            }
+            guard await waitUntil(step.seconds ?? 10, { said() == wanted }) else {
+                return (false, "the thread's members say \(said().joined(separator: " | ")); \(wanted.joined(separator: " | ")) wanted")
+            }
+            let open: @MainActor @Sendable () -> Bool = { MenuPresenter.shown?.isOpen == true }
+            guard await press(HeaderIDs.threadMembers, within: step.seconds ?? 5).0, await waitUntil(step.seconds ?? 5, open) else {
+                return (false, "the thread's members' list did not open")
+            }
+            MenuPresenter.shown?.close()
+            let closed = await waitUntil(step.seconds ?? 5) { !open() }
+            return (closed, "the thread's members say \(said().joined(separator: " | ")), and their list opened and closed")
+        }
         if let title = step.threadOpen {
             let open = { self.shell.sessions.flatMap { store in store.thread.flatMap { $0.id == store.openThread ? $0.title : nil } } }
             let opened = await waitUntil(step.seconds ?? 10) { open() == title && !view.pane.isHidden }

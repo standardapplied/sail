@@ -10,6 +10,8 @@ public enum ThreadWords {
     /// A thread started with no title, which the server keeps as none (`""`), as the app names it: "an untitled thread", as the
     /// server's own sentences say one.
     public static let untitled = "Untitled thread"
+    /// The members button's tooltip, and what its menu says after a person's name and an agent's.
+    public static let members = "People and agents", directs = "Directs the agents", comments = "Comments", working = "Working"
 
     /// A thread's `title` as every place that names the thread shows it: its row, its header, its card, the jump field, its
     /// computer's head in Terminals; ``untitled`` where it has none.
@@ -280,6 +282,58 @@ public enum ThreadDrawers {
         guard let last = open.last else { return [] }
         let all = conversationLeast + open.map(\.least).reduce(0, +)
         return open.count > 1 ? [all, conversationLeast + last.least] : [all]
+    }
+}
+
+/// Who is in a thread, as its header's members button counts them and its menu lists them: the people who take part, the person
+/// reading first, each said to direct the thread's agents or to comment while it has one (MODEL.md, threads rule 7: a reply by
+/// someone who may not direct an agent is a comment the agent never hears); then its agents, the one whose turn is open said to be
+/// working.
+public struct ThreadMembers: Equatable, Sendable {
+    public struct Person: Equatable, Sendable {
+        public let name: String
+        public let you: Bool
+        /// Whether their replies direct the thread's agents; nil while it has none, where nothing is said.
+        public let directs: Bool?
+
+        public init(name: String, you: Bool = false, directs: Bool? = nil) {
+            self.name = name
+            self.you = you
+            self.directs = directs
+        }
+
+        /// What the menu says after their name.
+        public var said: String? {
+            directs.map { $0 ? ThreadWords.directs : ThreadWords.comments }
+        }
+    }
+
+    public struct Agent: Equatable, Sendable {
+        public let name: String
+        public let working: Bool
+
+        public init(name: String, working: Bool = false) {
+            self.name = name
+            self.working = working
+        }
+
+        /// What the menu says after its name.
+        public var said: String? {
+            working ? ThreadWords.working : nil
+        }
+    }
+
+    public let people: [Person]
+    public let agents: [Agent]
+
+    public init(people: [Person], agents: [Agent] = []) {
+        self.people = people
+        self.agents = agents
+    }
+
+    /// Everyone in it, people and agents: what its button says.
+    public var count: Int {
+        people.count + agents.count
     }
 }
 

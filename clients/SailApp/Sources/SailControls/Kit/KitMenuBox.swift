@@ -108,6 +108,9 @@ package struct MenuBox: View {
             }
             Text(choice.title).font(.interface(.label)).foregroundStyle(Color(ink)).lineLimit(1)
             Spacer(minLength: MenuMeasure.shortcutGap)
+            if let detail = choice.detail {
+                Text(detail).font(.interface(.small)).foregroundStyle(Color(look.textTertiary)).lineLimit(1)
+            }
             if let shortcut = choice.shortcut {
                 Text(shortcut).font(mono.key).foregroundStyle(Color(look.textTertiary))
             } else if choice.checked {
@@ -128,7 +131,7 @@ package struct MenuBox: View {
         .tip(choice.offBecause)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(choice.title)
-        .accessibilityValue(choice.checked ? KitWords.checked : "")
+        .accessibilityValue(choice.checked ? KitWords.checked : choice.detail ?? "")
         .accessibilityHint(choice.offBecause ?? "")
         .accessibilityAddTraits(choice.enabled ? .isButton : [])
         .accessibilityIdentifier(choice.id)

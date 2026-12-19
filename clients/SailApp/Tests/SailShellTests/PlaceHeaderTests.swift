@@ -80,4 +80,27 @@ import Testing
         #expect(ChannelHeader.items(members, adds: false).count == 5 && ChannelHeader.items(.unknown, adds: false).isEmpty)
         #expect(ChannelHeader.items(members, adds: true).last?.choice?.id == ChannelHeader.addPeople)
     }
+
+    /// A thread's members' menu: the people under their head, the person said to be them, each with what their replies are while an
+    /// agent takes part; then the agents under theirs, the one working said to be. Nothing is said after a name in a thread with no
+    /// agent, and a thread with no one read lists nothing.
+    @Test func aThreadsMembersMenuListsPeopleThenAgentsWithWhatEachDoes() {
+        let members = ThreadMembers(
+            people: [.init(name: "Ada", you: true, directs: true), .init(name: "Grace", directs: false)], agents: [.init(name: "Claude Code", working: true), .init(name: "Codex")]
+        )
+        let rows = ThreadHeader.items(members).map { item -> String in
+            switch item {
+            case let .head(words): "head \(words)"
+            case .separator: "|"
+            case let .row(choice): [choice.title, choice.detail].compactMap(\.self).joined(separator: ": ")
+            }
+        }
+        #expect(rows == [
+            "head \(ChannelWords.people)", "\(PlaceWords.you("Ada")): \(ThreadWords.directs)", "Grace: \(ThreadWords.comments)",
+            "head \(ChannelWords.agents)", "Claude Code: \(ThreadWords.working)", "Codex",
+        ])
+        #expect(members.count == 4)
+        let alone = ThreadHeader.items(ThreadMembers(people: [.init(name: "Ada", you: true)]))
+        #expect(alone.compactMap(\.choice).map(\.detail) == [nil] && alone.count == 2 && ThreadHeader.items(ThreadMembers(people: [])).isEmpty)
+    }
 }

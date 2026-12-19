@@ -1,0 +1,1 @@
+- **A thread shows who is in it.** Its header counts its people and agents on a members button; the menu lists the people (you first, and who directs the agents or only comments) and the agents, the one working said to be.

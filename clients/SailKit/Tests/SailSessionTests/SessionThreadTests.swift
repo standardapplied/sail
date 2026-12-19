@@ -139,6 +139,21 @@ import Testing
         #expect(bench.store.thread == nil, "the thread opened last before the break is let go with the rest")
     }
 
+    /// Who is in a thread, for its header's members button: its participants, the person reading said to be them, each said to
+    /// direct or to comment only while an agent takes part; its agents, the one whose turn is open working.
+    @Test func aThreadsMembersAreItsParticipantsAndItsAgents() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await bench.open(thread: threadID)
+        let plain = try #require(bench.store.threadScreen(now: .now)?.members), thread = try #require(bench.store.thread)
+        #expect(plain.agents.isEmpty == (thread.agent == nil) && plain.people.count == thread.participants.count && plain.people.filter(\.you).count == 1)
+        #expect(thread.agent != nil || plain.people.allSatisfy { $0.directs == nil && $0.said == nil })
+        try await bench.open(thread: turnThread, "thread-turn-open", "thread-messages-turn")
+        let working = try #require(bench.store.threadScreen(now: .now)?.members)
+        #expect(working.people.map(\.directs) == [true] && working.people.map(\.said) == [ThreadWords.directs], "its owner, its one participant, directs")
+        #expect(working.agents.map(\.working) == [true] && working.agents.map(\.said) == [ThreadWords.working] && working.count == 2)
+    }
+
     /// WIRE.md 4b: the turn's last words, then its text, then its end. Its text takes the words' place in the one change that brings
     /// it, so no screen shows both; the words cost no request.
     @Test func anAgentsWordsGiveWayToItsTextWithNoScreenShowingBoth() async throws {

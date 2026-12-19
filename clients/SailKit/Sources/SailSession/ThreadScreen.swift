@@ -3,13 +3,14 @@ import SailAPI
 import SailChat
 import SailDesign
 
-/// What the open thread's pane draws: its header and the state it says, nil until the thread is read; its lines, oldest first, each
+/// What the open thread's pane draws: its header and the state it says, nil until the thread is read; who is in it; its lines, oldest first, each
 /// as its component's facts; whether older messages are left to read; the newest message held, which reading to the end marks read;
 /// what its composer offers; the failure of the last read of it; the connection; and the computer its owner's Terminal and Files are
 /// in, for its owner alone.
 public struct ThreadScreen: Equatable, Sendable {
     public let id: String
     public let head: ThreadHeaderFacts?
+    public let members: ThreadMembers?
     public let state: ThreadState
     public let lines: [ThreadLine]
     public let older: Bool
@@ -93,11 +94,24 @@ extension SessionStore {
         let working = directs && thread?.turn != nil && writable
         let commentsOnly = thread?.agent != nil && !directs
         return ThreadScreen(
-            id: id, head: head, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: lines(me: me, named: named, now: now),
+            id: id, head: head, members: thread.map { members(of: $0, me: me, named: named) }, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: lines(me: me, named: named, now: now),
             older: (messages.first?.seq ?? 1) > 1, newest: messages.last?.seq,
             composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id], commentsOnly: commentsOnly), failed: failed[.thread(id)],
             connection: connection, computer: thread.flatMap { computer(of: $0, me: me) }
         )
+    }
+
+    /// Who is in `thread`: its participants, the person reading first and the rest by name, each said to direct or to comment while
+    /// an agent takes part (its owner directs, and everyone where the agent's direction in force is its participants'); then its
+    /// agents as the channel's members name them, the one whose turn is open working.
+    private func members(of thread: ChannelThread, me: String?, named: (String) -> String) -> ThreadMembers {
+        let agents = thread.agents ?? thread.agent.map { [$0] } ?? []
+        let everyone = thread.agent?.directEffective == .known(.participants)
+        let directs = { (id: String) -> Bool? in agents.isEmpty ? nil : id == thread.owner || everyone }
+        let others = thread.participants.filter { $0 != me }.map { (id: $0, name: named($0)) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let people = thread.participants.filter { $0 == me }.map { ThreadMembers.Person(name: named($0), you: true, directs: directs($0)) }
+            + others.map { ThreadMembers.Person(name: $0.name, directs: directs($0.id)) }
+        return ThreadMembers(people: people, agents: agents.map { ThreadMembers.Agent(name: named($0.id), working: thread.turn?.agent == $0.id) })
     }
 
     /// The open thread's computer as its owner's Terminal and Files say it; nil for anyone else, or for a computer this app does not

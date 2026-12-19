@@ -9,26 +9,28 @@ public enum MenuItem: Equatable, Sendable {
     }
 }
 
-/// A menu's row: its words, an icon in the icon column, its shortcut in the shortcut column, a check where it is the value in
+/// A menu's row: its words, an icon in the icon column, a word of its state after its words (``detail``), its shortcut in the shortcut column, a check where it is the value in
 /// force, why it is off where it is (its tooltip), the danger's ink where it destroys, and the rows of its submenu.
 public struct MenuChoice: Equatable, Identifiable, Sendable {
     public let id: String
     public var title: String
     public var icon: KitIcon?
     public var shortcut: String?
+    public var detail: String?
     public var checked: Bool
     public var offBecause: String?
     public var destructive: Bool
     public var submenu: [MenuItem]?
 
     public init(
-        _ id: String, _ title: String, icon: KitIcon? = nil, shortcut: String? = nil, checked: Bool = false, offBecause: String? = nil, destructive: Bool = false,
+        _ id: String, _ title: String, icon: KitIcon? = nil, shortcut: String? = nil, detail: String? = nil, checked: Bool = false, offBecause: String? = nil, destructive: Bool = false,
         submenu: [MenuItem]? = nil
     ) {
         self.id = id
         self.title = title
         self.icon = icon
         self.shortcut = shortcut
+        self.detail = detail
         self.checked = checked
         self.offBecause = offBecause
         self.destructive = destructive
