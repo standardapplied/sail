@@ -83,6 +83,9 @@ public enum KeyAction: Hashable, Sendable {
     case save, preview
     case newFile, newFolder, rename, delete, download, markAllRead
     case stop, send, confirm
+    /// The composer's formatting (section 5, Composer): the words selected, or typed from here on, made strong, stressed, struck,
+    /// a link or code; the lines selected made a numbered or a bulleted list, a quote or a code block, and back.
+    case bold, italic, strikethrough, link, numberedList, bulletedList, quote, code, codeBlock
     /// This Mac's terminal shown split in two, and the splits' own: focus moved to the split that way, the focused one zoomed to
     /// fill the place and back, every split given an equal share, the nearest divider moved.
     case splitRight, splitDown, zoomSplit, equalizeSplits
@@ -166,6 +169,15 @@ public enum Keys {
         bound(.stop, "Stop", KeyChord("."), .composer),
         bound(.send, "Send", KeyChord("\r", command: false), .composer),
         bound(.confirm, "Confirm", KeyChord("\r", command: false), .sheet),
+        bound(.bold, "Bold", KeyChord("b"), .composer),
+        bound(.italic, "Italic", KeyChord("i"), .composer),
+        bound(.strikethrough, "Strikethrough", KeyChord("X", shift: true), .composer),
+        bound(.link, "Link…", KeyChord("U", shift: true), .composer),
+        bound(.numberedList, "Numbered List", KeyChord("&", shift: true, shown: "7"), .composer),
+        bound(.bulletedList, "Bulleted List", KeyChord("*", shift: true, shown: "8"), .composer),
+        bound(.quote, "Quote", KeyChord("(", shift: true, shown: "9"), .composer),
+        bound(.code, "Code", KeyChord("C", shift: true), .composer),
+        bound(.codeBlock, "Code Block", KeyChord("C", option: true, shift: true), .composer),
         bound(.splitRight, "Split Right", KeyChord("d"), .terminals),
         bound(.splitDown, "Split Down", KeyChord("D", shift: true), .terminals),
         bound(.zoomSplit, "Zoom Split", KeyChord("\r", shift: true), .terminals),

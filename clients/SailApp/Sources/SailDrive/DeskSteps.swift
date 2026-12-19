@@ -227,6 +227,12 @@ actor GoldenDesk: Transport {
     }
 
     /// How many times each of `routes` was asked.
+    /// The text of the newest message posted to a thread; nil where none was.
+    func posted() -> String? {
+        let post = asked.last { $0.method == .post && $0.path.hasSuffix("/messages") }
+        return post?.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["text"] as? String
+    }
+
     func counts(of routes: [String]) -> [String: Int] {
         Dictionary(uniqueKeysWithValues: routes.map { route in (route, asked.count { $0.route == route }) })
     }

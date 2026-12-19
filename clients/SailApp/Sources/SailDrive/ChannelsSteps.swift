@@ -90,6 +90,7 @@ extension Driver {
             return (true, "the Channels section is laid out \(rightToLeft ? "right to left" : "left to right")")
         }
         if let done = await performThread(step) { return done }
+        if let done = await performComposer(step) { return done }
         if let done = await performBoard(step) { return done }
         if let done = await performInbox(step) { return done }
         if let done = await performEnvironment(step) { return done }

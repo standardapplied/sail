@@ -633,6 +633,16 @@ struct Step: Decodable {
     var threadDraftHolds: String?
     /// The open thread's draft is exactly this ("" for none).
     var threadDraftIs: String?
+    /// The open thread's composer is as each of these facts says within `seconds` (``ThreadPane/composerFacts``): "row shown" or
+    /// "row hidden" for its formatting row; a format's name and "on" or "off" ("Bold on"); "words <its words, no style>"; "lines
+    /// <what each line is>" ("lines bullet, bullet, paragraph"); "text <its Markdown>".
+    var composerIs: [String]?
+    /// The composer's button of this name clicked as a person clicks it: "@", "Aa", or a format of its row ("Bold").
+    var composerClick: String?
+    /// This typed into the field of Link's sheet, in place of what it held.
+    var composerLinkType: String?
+    /// The newest message posted to a thread carried exactly this text, within `seconds`.
+    var channelsPosted: String?
     /// The thread's terminal shows this, attached once in all.
     var threadTerminalShows: String?
     /// The Terminal drawer header's session button clicked opens its session menu, whose rows say these, each by what it runs

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SailAPI
+import SailChat
 import SailControls
 import SailDesign
 import SailKitTestSupport
@@ -405,6 +406,44 @@ extension ComposerAgentsTests {
         Self.key(Self.enter, in: composer)
         let post = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
         #expect(try object(post.request.body)["mentions"] as? [String] == [ThreadPaneTests.ada, "claude-code"])
+    }
+
+    /// What is composed is kept as its Markdown and comes back styled: styles and a list made in a thread, another thread chosen
+    /// and this one again, the composer shows them as they were, a mention under a style still in the medium weight; Send posts
+    /// the Markdown and names whom the words mention.
+    @Test func aStyledDraftComesBackStyledAndIsSentAsMarkdown() async throws {
+        let bench = try Bench()
+        try await ThreadPaneTests.launch(bench, members: ("channel-members-agents", "wire-next")) {
+            $0["threads"] = [try? ChannelsViewTests.row(Wire.thread, "Launch checklist", activity: 7), try? ChannelsViewTests.row("t-other", "Other", activity: 3)].compactMap(\.self)
+        }
+        try await ThreadPaneTests.open(bench)
+        let pane = bench.view.pane, composer = pane.composer, field = composer.field
+        pane.agents.present = { _ in }
+        try #require(bench.window.makeFirstResponder(field))
+        Self.type("@Ad", in: composer)
+        Self.key(Self.enter, in: composer)
+        try await ComposerFieldTests.type("see **this**", in: composer)
+        try #require(field.string == "@Ada Lovelace see this", "\(field.string)")
+        field.setSelectedRange(NSRange(location: 0, length: 13))
+        composer.format(.italic)
+        composer.format(.bulletedList)
+        let lines = [ComposedText.Line(.bullet, [ComposedText.Span("@Ada Lovelace", emphasis: true), ComposedText.Span(" see "), ComposedText.Span("this", strong: true)])]
+        let markdown = "- *@Ada Lovelace* see **this**"
+        #expect(field.composed.lines == lines && pane.drafts[Wire.thread] == markdown)
+        bench.view.channelsPanel.choose("t-other")
+        _ = try await bench.asked("GET /v1/threads/t-other")
+        #expect(field.composed.lines == [ComposedText.Line(.paragraph)] && pane.drafts[Wire.thread] == markdown)
+        bench.view.channelsPanel.choose(Wire.thread)
+        #expect(field.composed.lines == lines && field.string == "@Ada Lovelace see this" && pane.agents.picks.map(\.id) == [ThreadPaneTests.ada])
+        let mention = try #require(field.textStorage?.attribute(.font, at: 1, effectiveRange: nil) as? NSFont)
+        #expect(mention == NSFont.interface(.body.weighted(.medium)).stressed(strong: false, emphasis: true), "the mention is not in the medium weight: \(mention)")
+        try await bench.asked("GET /v1/threads/\(Wire.thread)").answer(try Wire.answer("thread", seq: 8))
+        try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 8))
+        await bench.until { bench.store.writable }
+        composer.sendPressed()
+        let post = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
+        #expect(try object(post.request.body)["text"] as? String == markdown && object(post.request.body)["mentions"] as? [String] == [ThreadPaneTests.ada])
+        #expect(composer.text.isEmpty && field.composed.lines == [ComposedText.Line(.paragraph)])
     }
 
     /// A draft's picks come back with it: picked in a thread, another thread chosen and this one again, the composer holds the

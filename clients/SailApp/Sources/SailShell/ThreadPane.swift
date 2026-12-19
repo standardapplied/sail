@@ -184,8 +184,18 @@ package final class ThreadPane: NSView {
     /// The thread's controls in its header row.
     package let actions: ThreadActions
     package private(set) var draws = Draws()
-    /// What the person wrote and did not send, by thread; a new thread's by its channel.
-    package private(set) var drafts: [String: String] = [:]
+    /// What the person wrote and did not send, as Markdown, by thread; a new thread's by its channel. The composer's own words
+    /// are read into it when it is asked for (``keepDraft()``), never as each key lands.
+    package var drafts: [String: String] {
+        keepDraft()
+        return keptDrafts
+    }
+
+    private var keptDrafts: [String: String] = [:]
+    /// The key the composer's words changed under since they were last kept.
+    private var unkeptDraft: String?
+    /// Link's sheet while it asks.
+    private var linking: LinkSheet?
     /// Whom each draft's picks from the `@` list name, kept as ``drafts`` are.
     private(set) var mentioned: [String: [Mentions.Pick]] = [:]
     /// The composer's agent chip and `@` list.
@@ -218,7 +228,7 @@ package final class ThreadPane: NSView {
         self.titleFont = titleFont
         conversation = ThreadConversation(look: look, mono: mono)
         loader = ThreadLoader(look: look)
-        composer = ComposerView(ink: ChatInk(look: look, mono: mono))
+        composer = ComposerView(ink: ChatInk(look: look, mono: mono), defaults: defaults)
         agents = ComposerAgents(look: look, mono: mono, memory: AgentMemory(defaults: defaults))
         title = SailTextField(label: nil, placeholder: ThreadWords.title, look: look, mono: mono)
         actions = ThreadActions()
@@ -280,15 +290,44 @@ package final class ThreadPane: NSView {
     private func wire() {
         composer.onSend = { [weak self] text in self?.send(text) }
         composer.onStop = { [weak self] in self?.store?.interrupt() }
-        composer.onDraft = { [weak self] text in
+        composer.onDraft = { [weak self] in
             guard let self, let key = draftKey, attempt == nil else { return }
-            drafts[key] = text
+            unkeptDraft = key
         }
+        composer.onLink = { [weak self] current, answer in self?.askLink(current, answer) }
         agents.attach(composer, look: look)
         agents.onPicks = { [weak self] picks in
             guard let self, let key = draftKey, attempt == nil else { return }
             mentioned[key] = picks
         }
+    }
+
+    /// The composer's words kept as the draft they changed under, where they changed since they were last kept.
+    private func keepDraft() {
+        guard let key = unkeptDraft else { return }
+        unkeptDraft = nil
+        keptDrafts[key] = composer.text
+    }
+
+    /// The draft under `key` let go, what the composer holds with it.
+    private func dropDraft(_ key: String) {
+        keepDraft()
+        keptDrafts[key] = nil
+    }
+
+    /// `text` in the composer in place of what it held, which is kept first where it is a draft.
+    private func fill(_ text: String) {
+        keepDraft()
+        composer.text = text
+    }
+
+    /// Link's sheet over the window, holding `current`, the address the words are linked to: `answer` hears the address the
+    /// person gives, or nil to remove the link.
+    private func askLink(_ current: URL?, _ answer: @escaping @MainActor (URL?) -> Void) {
+        guard linking == nil, let window else { return }
+        let asked = LinkSheet(current: current, look: look, mono: mono, titleFont: titleFont)
+        linking = asked
+        asked.ask(on: window, ended: { [weak self] in self?.linking = nil }, answer: answer)
     }
 
     /// The key the composer's words are kept under now.
@@ -338,7 +377,7 @@ package final class ThreadPane: NSView {
     /// open) let go before anything of it is shown, as a change is drawn or a new thread is written.
     private func takeWriter() {
         guard let person = store?.me?.person.id, person != writer else { return }
-        if writer != nil { (drafts, mentioned, opened) = ([:], [:], [:]) }
+        if writer != nil { (keptDrafts, unkeptDraft, mentioned, opened) = ([:], nil, [:], [:]) }
         writer = person
     }
 
@@ -352,7 +391,7 @@ package final class ThreadPane: NSView {
         header?.removeFromSuperview()
         header = nil
         agents.restore(mentioned[id] ?? [])
-        composer.text = drafts[id] ?? ""
+        fill(drafts[id] ?? "")
         needsLayout = true
         withdrawDelete()
     }
@@ -561,12 +600,13 @@ package final class ThreadPane: NSView {
         self.composer.show(offers, placeholder: channel.map { ThreadWords.message($0.name) } ?? ThreadWords.reply, answering: asked, line: line)
     }
 
-    /// The person sent `text`, naming whom its mentions and the agent chip name (``ComposerAgents/mentions(in:)``): a reply, queued
+    /// The person sent `text`, the composer's Markdown, naming whom its words mention and the agent chip names
+    /// (``ComposerAgents/mentions(in:)``): a reply, queued
     /// after the agent's step while its turn is open; or a new thread's first message, sent again under its client id while the
     /// words, the title and the names are the attempt's.
     private func send(_ text: String) {
         guard let store, ComposerBox.hasWords(text) else { return }
-        let mentions = agents.mentions(in: text)
+        let mentions = agents.mentions(in: composer.words)
         switch showing {
         case let .thread(id):
             guard store.post(text, when: screen?.composer.sendOrQueue == true ? .afterThisStep : .now, mentions: mentions) != nil else { return }
@@ -579,13 +619,13 @@ package final class ThreadPane: NSView {
             } else {
                 guard let started = store.startThread(in: channel, text: text, title: titled, mentions: mentions) else { return }
                 if let attempt { store.discard(attempt.clientID) }
-                drafts["\u{0}" + channel] = nil
+                dropDraft("\u{0}" + channel)
                 showing = .composing(channel: channel, sent: started)
             }
             return composed()
         case .none, .gone: return
         }
-        composer.text = ""
+        fill("")
     }
 
     /// The thread is marked read to its newest message while it is shown in a key window and that message is in sight; the store
@@ -1280,6 +1320,30 @@ package final class ThreadPane: NSView {
         composer.field
     }
 
+    /// The composer as it stands, fact by fact: whether its formatting row shows, each format on or off as the row's button draws
+    /// it (as the selection has it, while the row is hidden), its words, what each of its lines is, and its Markdown.
+    package var composerFacts: [String] {
+        let field = composer.field
+        let formats = ComposerFormat.allCases.map { format in
+            let on = composer.formatting ? composer.formatBar.button(format)?.held == true : field.has(format)
+            return "\(format.label) \(on ? "on" : "off")"
+        }
+        return ["row \(composer.formatting ? "shown" : "hidden")"] + formats
+            + ["words \(field.words)", "lines \(field.composed.lines.map { "\($0.kind)" }.joined(separator: ", "))", "text \(composer.text)"]
+    }
+
+    /// The composer's button a person calls `title`: `@`, `Aa`, or a format of its row by its name; nil where it shows none.
+    package func composerButton(_ title: String) -> NSView? {
+        let named: [String: SailButton] = ["@": composer.mention, "Aa": composer.formats]
+        let button = named[title] ?? ComposerFormat.allCases.first { $0.label == title }.flatMap(composer.formatBar.button)
+        return button.flatMap { $0.isHiddenOrHasHiddenAncestor ? nil : $0 }
+    }
+
+    /// Link's sheet while it asks.
+    package var linkSheet: Sheet? {
+        linking?.sheet
+    }
+
     /// The composer's field takes the keys; false where it cannot, as where it or the pane is hidden.
     package func focusComposer() -> Bool {
         !composer.isHiddenOrHasHiddenAncestor && window?.makeFirstResponder(composer.field) == true
@@ -1319,7 +1383,7 @@ package final class ThreadPane: NSView {
         let words = attempt.map { post in (title: { if case let .channel(_, title?) = post.into { title } else { "" } }(), text: post.text) }
         title.field.stringValue = words?.title ?? ""
         agents.restore(attempt.map { picks(of: $0, in: channel) } ?? mentioned["\u{0}" + channel] ?? [])
-        composer.text = words?.text ?? drafts["\u{0}" + channel] ?? ""
+        fill(words?.text ?? drafts["\u{0}" + channel] ?? "")
         conversation.show([])
         composed()
         window?.makeFirstResponder(composer.field)
@@ -1355,7 +1419,7 @@ package final class ThreadPane: NSView {
         composer.field.isEditable = sent == nil
         guard let sent, case let .channel(_, titled) = sent.into else { return }
         title.field.stringValue = titled ?? ""
-        if composer.text != sent.text { composer.text = sent.text }
+        if composer.text != sent.text { fill(sent.text) }
     }
 
     /// The new thread as it stands: written; on its way or maybe the server's, its words locked; or refused, nothing made, with
@@ -1376,10 +1440,10 @@ package final class ThreadPane: NSView {
     /// The thread started as `clientID` exists now: it is the one shown, and nothing is being written.
     func started(_ clientID: ClientID) {
         guard case let .composing(channel, sent) = showing, sent == clientID else { return }
-        drafts["\u{0}" + channel] = nil
+        dropDraft("\u{0}" + channel)
         mentioned["\u{0}" + channel] = nil
         agents.restore([])
-        composer.text = ""
+        fill("")
         showing = .none
     }
 
@@ -1543,6 +1607,7 @@ package final class ThreadPane: NSView {
         banner?.look = look
         taskNote?.look = look
         deleting?.asked.look = look
+        linking?.sheet.look = look
         if composer.isHidden { composerStale = true } else { recolourComposer() }
         needsDisplay = true
     }

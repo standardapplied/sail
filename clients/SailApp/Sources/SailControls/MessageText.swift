@@ -598,7 +598,7 @@ package final class QuoteBlock: Fitted {
 
     override package func draw(_: NSRect) {
         NSColor(ink.look.separatorStrong).setFill()
-        NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
+        NSRect(x: 0, y: 0, width: ConversationMeasure.quoteBar, height: bounds.height).fill()
     }
 }
 

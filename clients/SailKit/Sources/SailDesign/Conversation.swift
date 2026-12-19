@@ -38,8 +38,8 @@ public enum ConversationMeasure {
     /// A list: its marker ends 6 pt before its item, as a mark before its label, and its items
     /// stand 2 pt apart, their own line height doing the rest.
     public static let markerGap = 6.0, itemLead = 2.0
-    /// A quote's blocks start 14 pt in: its bar and the room after it.
-    public static let quoteIndent = 14.0
+    /// A quote's blocks start 14 pt in: its 2 pt bar and the room after it.
+    public static let quoteIndent = 14.0, quoteBar = 2.0
     /// A rule between blocks: a hairline 4 pt down a 9 pt row.
     public static let rule = (height: 9.0, drop: Look.Space.xs)
     /// The line a tool is working on: three 5 pt dots 8 pt apart, 8 pt down their 22 pt row, a point

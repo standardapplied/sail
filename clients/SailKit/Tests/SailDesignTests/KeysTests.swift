@@ -47,6 +47,22 @@ import Testing
         }
     }
 
+    /// The composer's formats (section 5, Composer) fire while the composer holds the keys and nowhere else: ⌘B and ⌘I, ⇧⌘X, ⇧⌘U
+    /// for a link since ⌘K jumps to a place, ⇧⌘7, ⇧⌘8 and ⇧⌘9 for the lists and a quote, ⇧⌘C and ⌥⇧⌘C for code and a block of
+    /// it; ⌘C, ⌘X and ⌘K stay Copy, Cut and Jump there.
+    @Test func theComposersFormatsFireInTheComposerAlone() {
+        let formats: [(KeyChord, KeyAction, String)] = [
+            (KeyChord("b"), .bold, "⌘B"), (KeyChord("i"), .italic, "⌘I"), (KeyChord("X", shift: true), .strikethrough, "⇧⌘X"), (KeyChord("U", shift: true), .link, "⇧⌘U"),
+            (KeyChord("&", shift: true), .numberedList, "⇧⌘7"), (KeyChord("*", shift: true), .bulletedList, "⇧⌘8"), (KeyChord("(", shift: true), .quote, "⇧⌘9"),
+            (KeyChord("C", shift: true), .code, "⇧⌘C"), (KeyChord("C", option: true, shift: true), .codeBlock, "⌥⇧⌘C"),
+        ]
+        for (chord, action, said) in formats {
+            #expect(Keys.resolve(chord, in: [.composer]) == action && Keys.resolve(chord, in: [.everywhere, .thread, .terminals]) == nil, "\(action)")
+            #expect(Keys.chord(action).said == said && Keys.said(action) == nil && Keys.said(action, in: [.composer]) == said, "\(action)")
+        }
+        #expect(Keys.resolve(KeyChord("c"), in: [.composer]) == .copy && Keys.resolve(KeyChord("x"), in: [.composer]) == .cut && Keys.resolve(KeyChord("k"), in: [.composer]) == .jump)
+    }
+
     /// A key says itself as a person reads it: the sibling views as ⇧⌘[ and ⇧⌘], not the shifted brace AppKit matches.
     @Test func aKeySaysItselfAsAPersonReadsIt() {
         #expect(Keys.chord(.previousView).said == "⇧⌘[" && Keys.chord(.nextView).said == "⇧⌘]" && Keys.chord(.home).said == "⌥⌘1")

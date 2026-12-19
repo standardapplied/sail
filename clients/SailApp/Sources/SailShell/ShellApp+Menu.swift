@@ -47,6 +47,11 @@ extension ShellApp {
         find.tag = NSTextFinder.Action.showFindInterface.rawValue
         let edit: [NSMenuItem] = [Command.undo.item(target: nil), Command.redo.item(target: nil), .separator()]
             + [Command.cut, .copy, .paste, .selectAll].map { $0.item(target: nil) } + [.separator(), find]
+        let format: [NSMenuItem] = ComposerFormat.allCases.enumerated().flatMap { index, format -> [NSMenuItem] in
+            let item = keyed(format.key, #selector(ShellApp.formatText(_:)), target: self)
+            item.tag = index
+            return format.startsGroup ? [.separator(), item] : [item]
+        }
         let view: [NSMenuItem] = [
             keyed(.bigger, #selector(TerminalView.increaseFontSize(_:))), hidden(keyed(.biggerAlias, #selector(TerminalView.increaseFontSize(_:)))),
             keyed(.smaller, #selector(TerminalView.decreaseFontSize(_:))), keyed(.actualSize, #selector(TerminalView.resetFontSize(_:))), .separator(),
@@ -78,7 +83,7 @@ extension ShellApp {
         windows += listed()
         let windowItem = submenu("Window", windows)
         windowMenu = windowItem.submenu
-        return SystemMenu.menu("", [submenu(Self.title, app), submenu("File", file), submenu("Edit", edit), submenu("View", view), submenu(ShellWords.go, go), windowItem])
+        return SystemMenu.menu("", [submenu(Self.title, app), submenu("File", file), submenu("Edit", edit), submenu("Format", format), submenu("View", view), submenu(ShellWords.go, go), windowItem])
     }
 
     /// Window's split items (DESIGN-SYSTEM.md section 6a): Split Right and Split Down, Zoom Split, then Select Split and Resize
@@ -382,6 +387,18 @@ extension ShellApp {
         channels.pane.toggleExpanded()
     }
 
+    /// Format's items (⌘B, ⌘I and the rest of the composer's formats, DESIGN-SYSTEM.md section 6a): the format done in the composer
+    /// that holds the keys, as its formatting row's button does it.
+    @objc func formatText(_ sender: NSMenuItem) {
+        guard let format = Self.format(of: sender), let field = window.firstResponder as? ComposerField else { return }
+        field.composer?.format(format)
+    }
+
+    /// The format a Format item does, by its place among them.
+    static func format(of item: NSMenuItem?) -> ComposerFormat? {
+        item.flatMap { ComposerFormat.allCases.indices.contains($0.tag) ? ComposerFormat.allCases[$0.tag] : nil }
+    }
+
     /// Where the keys fire now (``KeyContext``): the window always; Terminals, a thread, the place's sibling views, and what holds
     /// the keys: an open file, the Files list, a terminal, the composer.
     var keyContexts: Set<KeyContext> {
@@ -437,6 +454,8 @@ extension ShellApp: NSMenuItemValidation {
     /// server; Expand Terminal while the thread shown offers its Terminal the whole canvas, saying Collapse while it fills it. File
     /// ▸ New Thread and New Channel are on where Home's own buttons are, New Terminal with no sheet, New Terminal in Folder… with no
     /// sheet and no folder being looked at; Close says what it closes;
+    /// Format's items are on while a composer holds the keys and its words are the person's to change, each ticked while the
+    /// selection has its format and off, saying why, where it can do nothing;
     /// Window's terminals (⌘1 to ⌘9, Terminals only) and Show Previous and Next View while there are sibling views to go to. Sail
     /// ▸ Check for Updates is off, with its reason, for a build that is no release or while no one is signed in; Change Server and
     /// Sign Out are off where there is no session to forget or a person's action is under way.
@@ -491,6 +510,16 @@ extension ShellApp: NSMenuItemValidation {
             guard let command = Self.splitCommand(of: item) else { return false }
             let off = command.off(inTerminals && free ? terminals.splitShown : .none)
             if command == .zoom { item.title = off == nil && terminals.model.shownSplit?.zoomed != nil ? ShellWords.unzoomSplit : Keys.binding(.zoomSplit).title }
+            item.toolTip = off
+            return off == nil
+        case #selector(formatText(_:)):
+            guard let format = Self.format(of: item), let field = window.firstResponder as? ComposerField, field.isEditable, free else {
+                item.state = .off
+                item.toolTip = nil
+                return false
+            }
+            let off = field.off(format)
+            item.state = field.has(format) ? .on : .off
             item.toolTip = off
             return off == nil
         case #selector(toggleSidebar(_:)):

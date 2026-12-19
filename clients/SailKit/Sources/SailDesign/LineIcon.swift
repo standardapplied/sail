@@ -66,6 +66,10 @@ public enum LineIcon: String, CaseIterable, Sendable {
     /// of text; a multiplexer (tmux) by its panes; a remote shell (ssh) by the arrow out of the box; a language's
     /// runtime by braces; git by a commit on its line.
     case claudeCode, codex, antigravity, editor, multiplexer, remote, runtime, commit
+    /// The composer's formatting row, as Lucide draws each: a B, a slanted I and an S struck through for strong, stressed and
+    /// struck words; two links of a chain; three rules after their numbers, and after their dots, for the two lists; a bar
+    /// beside rules for a quote; two angle brackets for code, and the same in a box for a block of it.
+    case bold, italic, strikethrough, link, numberedList, bulletedList, quote, code, codeBlock
 
     public static let side = 24.0, width = 1.75
 
@@ -206,6 +210,38 @@ public enum LineIcon: String, CaseIterable, Sendable {
                 line((14, 7.75), (14.75, 7.75), (15.5, 8.5), (15.5, 11), (16.75, 12), (15.5, 13), (15.5, 15.5), (14.75, 16.25), (14, 16.25)),
             ])
         case .commit: return Self.framed([line((6.5, 12), (9.5, 12)), .circle(Point(12, 12), radius: 2.5), line((14.5, 12), (17.5, 12))])
+        case .bold:
+            return [
+                line((13.5, 12), (7, 12), (7, 5), (13.5, 5)), .arc(Point(13.5, 8.5), radius: 3.5, from: -90, to: 90),
+                line((14.5, 19), (7, 19), (7, 12), (14.5, 12)), .arc(Point(14.5, 15.5), radius: 3.5, from: -90, to: 90),
+            ]
+        case .italic: return [line((10, 5), (18, 5)), line((6, 19), (14, 19)), line((14, 5), (10, 19))]
+        case .strikethrough:
+            return [
+                .arc(Point(10, 8), radius: 3, from: 150, to: 270), line((10, 5), (16, 5)),
+                .arc(Point(14, 16), radius: 3, from: -90, to: 90), line((14, 19), (7, 19)),
+                line((4, 12), (20, 12)),
+            ]
+        case .link:
+            return [
+                line((9.5, 16.5), (7.5, 16.5)), .arc(Point(7.5, 12), radius: 4.5, from: 90, to: 270), line((7.5, 7.5), (9.5, 7.5)),
+                line((14.5, 7.5), (16.5, 7.5)), .arc(Point(16.5, 12), radius: 4.5, from: -90, to: 90), line((16.5, 16.5), (14.5, 16.5)),
+                line((8.5, 12), (15.5, 12)),
+            ]
+        case .numberedList:
+            return [
+                line((10, 6), (20.5, 6)), line((10, 12), (20.5, 12)), line((10, 18), (20.5, 18)),
+                line((4, 5), (5.25, 4), (5.25, 8)), line((4, 8), (6.5, 8)),
+                line((4, 14.75), (5.25, 14), (6.25, 14.75), (4, 18), (6.5, 18)),
+            ]
+        case .bulletedList:
+            return [
+                line((9.5, 6), (20.5, 6)), line((9.5, 12), (20.5, 12)), line((9.5, 18), (20.5, 18)),
+                .dot(Point(4.75, 6), radius: 1.25), .dot(Point(4.75, 12), radius: 1.25), .dot(Point(4.75, 18), radius: 1.25),
+            ]
+        case .quote: return [line((4, 5.5), (4, 18.5)), line((8.5, 6), (20.5, 6)), line((8.5, 12), (20.5, 12)), line((8.5, 18), (16, 18))]
+        case .code: return [line((8.5, 7), (3.5, 12), (8.5, 17)), line((15.5, 7), (20.5, 12), (15.5, 17))]
+        case .codeBlock: return Self.box(3.5, 3.5, 17, 17, corner: 3) + [line((10, 9.5), (7.5, 12), (10, 14.5)), line((14, 9.5), (16.5, 12), (14, 14.5))]
         case .people:
             return [
                 .circle(Point(7.75, 10), radius: 3), .circle(Point(17.25, 8), radius: 3),

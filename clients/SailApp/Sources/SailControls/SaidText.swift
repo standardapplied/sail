@@ -29,24 +29,34 @@ public enum InlineCode {
 
     @MainActor
     public static func washes(in view: NSTextView) -> [(box: NSRect, wash: NSColor)] {
-        guard let storage = view.textStorage, let layout = view.layoutManager, let container = view.textContainer else { return [] }
+        guard let storage = view.textStorage, let layout = view.layoutManager else { return [] }
         var washes: [(box: NSRect, wash: NSColor)] = []
-        let origin = view.textContainerOrigin
         storage.enumerateAttribute(wash, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
             let inked = layout.temporaryAttribute(wash, atCharacterIndex: range.location, effectiveRange: nil)
-            guard let wash = (inked ?? value) as? NSColor, let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont else { return }
-            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            layout.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, line, _ in
-                let part = NSIntersectionRange(glyphs, line)
-                guard part.length > 0 else { return }
-                let box = layout.boundingRect(forGlyphRange: part, in: container), baseline = Double(fragment.minY) + Double(layout.location(forGlyphAt: part.location).y)
-                washes.append((NSRect(
-                    x: Double(box.minX) - padding + Double(origin.x), y: baseline - Double(font.ascender) - rise + Double(origin.y),
-                    width: Double(box.width) + padding, height: Double(font.ascender - font.descender) + 2 * rise
-                ), wash))
-            }
+            guard let wash = (inked ?? value) as? NSColor else { return }
+            washes += boxes(of: range, in: view).map { ($0, wash) }
         }
         return washes
+    }
+
+    /// The boxes of one run of code's wash, the characters at `range` of `view`'s text, a box on each line it stands on.
+    @MainActor
+    public static func boxes(of range: NSRange, in view: NSTextView) -> [NSRect] {
+        guard let storage = view.textStorage, let layout = view.layoutManager, let container = view.textContainer, range.length > 0, NSMaxRange(range) <= storage.length,
+              let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
+        else { return [] }
+        var boxes: [NSRect] = []
+        let origin = view.textContainerOrigin, glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        layout.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, line, _ in
+            let part = NSIntersectionRange(glyphs, line)
+            guard part.length > 0 else { return }
+            let box = layout.boundingRect(forGlyphRange: part, in: container), baseline = Double(fragment.minY) + Double(layout.location(forGlyphAt: part.location).y)
+            boxes.append(NSRect(
+                x: Double(box.minX) - padding + Double(origin.x), y: baseline - Double(font.ascender) - rise + Double(origin.y),
+                width: Double(box.width) + padding, height: Double(font.ascender - font.descender) + 2 * rise
+            ))
+        }
+        return boxes
     }
 
     @MainActor
