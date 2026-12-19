@@ -121,6 +121,7 @@ final class ComposerFormatBar: NSView {
             button.action = #selector(pressed(_:))
             addSubview(button)
         }
+        setAccessibilityElement(true)
         setAccessibilityRole(.toolbar)
         setAccessibilityLabel("Formatting")
     }

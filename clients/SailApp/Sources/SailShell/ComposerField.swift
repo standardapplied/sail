@@ -149,17 +149,19 @@ final class ComposerField: ArrowTextView {
         textStorage.map { ComposerStyle.composed($0, last: lastKind) } ?? ComposedText()
     }
 
-    /// `composed` in place of what it held, the caret at its end, nothing to undo; emptied, the next words start in no style.
+    /// `composed` in place of what it held, the caret at its end, nothing to undo, and the next words in no style: none typed
+    /// for what it held before is carried into it.
     func load(_ composed: ComposedText) {
         guard let storage = textStorage else { return }
         let styled = ComposerStyle.styled(composed)
+        breakUndoCoalescing()
         history.removeAllActions()
         replacing = true
         storage.setAttributedString(styled.text)
         replacing = false
         lastKind = styled.last
         setSelectedRange(NSRange(location: storage.length, length: 0))
-        if storage.length == 0 { typingAttributes = [:] }
+        typingAttributes = [:]
         settle()
     }
 
@@ -329,7 +331,9 @@ final class ComposerField: ArrowTextView {
     fileprivate func edited(_ range: NSRange, by change: Int) {
         guard !dressing, let storage = textStorage else { return }
         if let noted = undressed {
-            let moved = noted.location > range.location ? NSRange(location: max(range.location, noted.location + change), length: noted.length) : noted
+            let moved = noted.location > range.location
+                ? NSRange(location: max(range.location, noted.location + change), length: noted.length)
+                : NSRange(location: noted.location, length: noted.length + max(0, change))
             undressed = NSUnionRange(moved, range)
         } else {
             undressed = range
@@ -668,15 +672,24 @@ final class ComposerField: ArrowTextView {
         take(from: pasteboard)
     }
 
-    /// What `pasteboard` holds in place of the selection: a composer's copy with its styles; an address over selected words
+    /// What `pasteboard` holds in place of the selection: a composer's copy with its styles, words copied from inside a line
+    /// taking the kind of the line they land in; an address over selected words
     /// their link; any other words plain, in the styles being typed. Nothing else brings a style in.
     private func take(from pasteboard: NSPasteboard) -> Bool {
         guard isEditable, !hasMarkedText(), let storage = textStorage else { return false }
         let selected = selectedRange(), plain = pasteboard.string(forType: .string)
         if let markdown = pasteboard.string(forType: Self.composedType) {
-            let styled = ComposerStyle.styled(Self.spaced(ComposedText(markdown: markdown), as: plain ?? ""))
-            let last = NSMaxRange(selected) == storage.length ? styled.last : lastKind
-            replace(selected, with: styled.text, last: last, select: NSRange(location: selected.location + styled.text.length, length: 0))
+            let composed = Self.spaced(ComposedText(markdown: markdown), as: plain ?? ""), styled = ComposerStyle.styled(composed)
+            var text = styled.text, last = NSMaxRange(selected) == storage.length ? styled.last : lastKind
+            if composed.lines.count == 1, composed.lines.first?.kind == .paragraph {
+                let words = NSMutableAttributedString(attributedString: text), whole = NSRange(location: 0, length: words.length), line = kind(at: selected.location)
+                if line == .code {
+                    for key in ComposerStyle.all { words.removeAttribute(key, range: whole) }
+                }
+                words.addAttribute(ComposerStyle.kind, value: line.boxed, range: whole)
+                (text, last) = (words, lastKind)
+            }
+            replace(selected, with: text, last: last, select: NSRange(location: selected.location + text.length, length: 0))
             return true
         }
         guard let plain else { return false }

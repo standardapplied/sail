@@ -315,8 +315,10 @@ package final class ThreadPane: NSView {
         keptDrafts[key] = nil
     }
 
-    /// `text` in the composer in place of what it held, which is kept first where it is a draft.
+    /// `text` in the composer in place of what it held, which is kept first where it is a draft; Link's sheet, asking of the
+    /// words that go, is withdrawn unanswered.
     private func fill(_ text: String) {
+        linking?.sheet.withdraw()
         keepDraft()
         composer.text = text
     }

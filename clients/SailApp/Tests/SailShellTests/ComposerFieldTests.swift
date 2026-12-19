@@ -356,7 +356,7 @@ import Testing
         #expect(Self.lines(composer) == [Line(.paragraph, "2*3*4 file_name_x a * b* ")])
         field.load(ComposedText([Line(.paragraph, [Span("*a", code: true)])]))
         try await Self.type("*", in: composer)
-        #expect(Self.lines(composer) == [Line(.paragraph, [Span("*a*", code: true)])])
+        #expect(Self.lines(composer) == [Line(.paragraph, [Span("*a", code: true), Span("*")])], "a mark that would close over code closes nothing")
         field.load(ComposedText([Line(.bullet, "x")]))
         field.setSelectedRange(NSRange(location: 0, length: 0))
         try await Self.type("> ", in: composer)
@@ -462,6 +462,14 @@ import Testing
         other.field.paste(nil)
         try await Self.turn(other)
         #expect(Self.lines(other) == [Line(.quote, [Span("said: "), Span("bold", strong: true), Span(" w")])])
+        for line in [Line(.bullet, "item"), Line(.bullet), Line(.code, "x")] {
+            other.field.load(ComposedText([line]))
+            other.field.setSelectedRange(NSRange(location: 0, length: 0))
+            other.field.paste(nil)
+            try await Self.turn(other)
+            let pasted = line.kind == .code ? [Span("bold w" + line.text)] : [Span("bold", strong: true), Span(" w" + line.text)]
+            #expect(Self.lines(other) == [Line(line.kind, pasted)], "words pasted at the start of a \(line.kind) line")
+        }
     }
 
     /// An address pasted over selected words links them and leaves the words; pasted with nothing selected, or over a code

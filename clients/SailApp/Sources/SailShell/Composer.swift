@@ -215,13 +215,12 @@ package final class ComposerView: NSView {
 
     private func showNotice() {
         let line = tooLong.map { (words: $0, tone: Tint(ink.look.error), tip: String?.none) } ?? said
+        let changed = notice.stringValue != (line?.words ?? "") || notice.isHidden != (line == nil)
         notice.stringValue = line?.words ?? ""
         notice.textColor = line.map { NSColor($0.tone) }
         notice.tip = line?.tip
-        if notice.isHidden != (line == nil) {
-            notice.isHidden = line == nil
-            fitNeeded()
-        }
+        notice.isHidden = line == nil
+        if changed { fitNeeded() }
     }
 
     /// The agent chip as `offer` says it; nil hides it.
@@ -240,6 +239,7 @@ package final class ComposerView: NSView {
         formats.held = formatting
         formats.tip = formatting ? Self.hideFormatting : Self.showFormatting
         formats.setAccessibilityLabel(formats.tip)
+        revealsCaret = true
         showFormats()
         fitNeeded()
     }
