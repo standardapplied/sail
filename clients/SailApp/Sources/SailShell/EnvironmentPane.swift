@@ -72,6 +72,10 @@ package final class EnvironmentPane: NSView {
         page.onChange = { [weak self] in self?.askChange() }
         page.onSetUp = { [weak self] in self?.askChange() }
         page.onTemplate = { [weak self] in self?.edit.pressed($0) }
+        page.onDefaultAgent = { [weak self] agent in
+            guard let self, let channel else { return }
+            store?.write(.defaultAgent(agent), channel: channel)
+        }
         page.onTryAgain = { [weak self] in
             guard let self, let channel else { return }
             store?.retry(.environment(channel))
@@ -114,7 +118,21 @@ package final class EnvironmentPane: NSView {
         var saying = saying(me: me, builds: environment.may?.template == true)
         if store.asks, let me { saying.offers = environment.templateOffers(me: me) }
         (saying.asking, saying.refused, saying.ended) = (edit.asking, edit.refused, edit.ended)
-        return .shown(EnvironmentFacts(environment, built: held.built, changes: changes(environment), saying: saying))
+        return .shown(EnvironmentFacts(environment, built: held.built, defaultAgent: defaultAgent(of: channel, offering: environment.agentsFound), changes: changes(environment), saying: saying))
+    }
+
+    /// `channel`'s default agent as its row offers it, of the agents its Environment offers (`offering`): shown as a write of it
+    /// under way asks, and changed, as any of the channel's own writes is, while the store asks the server and none is on its way.
+    /// Nil where the channel offers no agent and has no default.
+    private func defaultAgent(of channel: String, offering: [String]) -> EnvironmentFacts.DefaultAgent? {
+        guard let store, let held = store.me?.channels.first(where: { $0.id == channel }) else { return nil }
+        let write = store.channelWrites[channel].flatMap { $0.underWay ? $0 : nil }
+        let chosen = if case let .defaultAgent(asked)? = write?.kind { asked } else { held.defaultAgent }
+        guard !offering.isEmpty || chosen != nil else { return nil }
+        return EnvironmentFacts.DefaultAgent(
+            offered: offering.map { .init(id: $0, name: EnvironmentWords.agent($0)) }, chosen: chosen,
+            off: !store.asks ? PanelWords.notReached : write != nil ? PanelWords.writing : nil
+        )
     }
 
     /// How people and times are said to person `me` here, who `builds` the template or does not.
@@ -234,10 +252,12 @@ extension EnvironmentFacts {
         [templateBuilt ? EnvironmentWords.noSizeTakesTemplates : EnvironmentWords.noSizeMeans]
     }
 
-    /// `environment`'s sections as `saying` says them to the person, `built` the build that finished while it was shown, Change
-    /// offered where `changes`.
+    /// `environment`'s sections as `saying` says them to the person, `built` the build that finished while it was shown, its
+    /// channel's `defaultAgent`, Change offered where `changes`.
     @MainActor
-    package init(_ environment: ChannelEnvironment, built: ChannelEnvironment.Template.Build?, changes: Bool, saying: EnvironmentSaying) {
+    package init(
+        _ environment: ChannelEnvironment, built: ChannelEnvironment.Template.Build?, defaultAgent: DefaultAgent? = nil, changes: Bool, saying: EnvironmentSaying
+    ) {
         let computer = environment.computer
         self.init(
             repositories: environment.repositories.map { .init($0.path, EnvironmentWords.address($0.url)) },
@@ -248,6 +268,7 @@ extension EnvironmentFacts {
             computerSaid: computer.map(Self.said) ?? Self.unsized(templateBuilt: environment.template?.version != nil),
             template: environment.template.map { Template($0, built: built, saying: saying) } ?? Template(reading: true),
             agents: environment.agentsFound.map(EnvironmentWords.agent),
+            defaultAgent: defaultAgent,
             changes: changes
         )
     }

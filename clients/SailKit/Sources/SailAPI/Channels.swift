@@ -276,6 +276,20 @@ struct ChannelRename: Encodable {
     let name: String
 }
 
+/// The body of a channel's default agent set, or cleared: `default_agent` an agent's id, or `null` for none.
+struct ChannelDefaultAgent: Encodable {
+    let agent: String?
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(agent, forKey: .agent)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case agent = "default_agent"
+    }
+}
+
 /// The body of a channel's notifications for the caller (I20).
 struct ChannelNotifications: Encodable {
     let level: String
@@ -293,6 +307,12 @@ extension Endpoint where Response == Channel {
     /// The channel renamed `name` for everyone in it: `409` while another channel holds the name. Answers the caller's channel.
     public static func renameChannel(_ id: String, to name: String) throws(SailError) -> Self {
         Self(.patch, Route.channel(id), body: try SailJSON.encode(ChannelRename(name: name)))
+    }
+
+    /// The agent a new thread of the channel starts with where its first message names none, for everyone in it: `agent` one the
+    /// channel offers, or nil for none. Answers the caller's channel.
+    public static func defaultAgent(_ agent: String?, channel id: String) throws(SailError) -> Self {
+        Self(.patch, Route.channel(id), body: try SailJSON.encode(ChannelDefaultAgent(agent: agent)))
     }
 
     /// Every thread of the channel the caller sees read up to now (Mark all read): answers the caller's channel, `unread` false.

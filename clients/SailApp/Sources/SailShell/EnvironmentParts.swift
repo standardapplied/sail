@@ -44,6 +44,12 @@ package enum EnvironmentParts {
         return Block(view: frame, gap: gap) { _ in frame.height }
     }
 
+    /// A list's frame holding one row: `label`, then `button`, a menu's, where a row's value stands.
+    static func menuRow(_ label: String, button: SailButton, look: Look, gap: Double = headGap) -> Block {
+        let frame = Framed([MenuValueRow(label: label, button: button, look: look)], look: look) { width in LabelValueRow.labelColumn(for: [label], width: width) }
+        return Block(view: frame, gap: gap) { _ in frame.height }
+    }
+
     /// A list's frame holding one line of words in the secondary ink: what a section says when it holds nothing.
     static func none(_ words: String, look: Look, gap: Double = headGap) -> Block {
         let frame = Framed([Line(words, style: .label, ink: look.textSecondary)], look: look) { _ in 0 }
@@ -191,6 +197,7 @@ package final class Framed: NSView {
         for (at, row) in rows.enumerated() {
             row.frame = NSRect(x: inset.across, y: Look.hairline + inset.down + Double(at) * LabelValueMeasure.height, width: width, height: LabelValueMeasure.height)
             (row as? LabelValueRow)?.labelColumn = labels
+            (row as? MenuValueRow)?.labelColumn = labels
         }
     }
 
@@ -201,6 +208,53 @@ package final class Framed: NSView {
     /// The list's frame in `bounds`.
     static func frame(_ bounds: NSRect, look: Look) {
         Draw.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius: Look.Corner.box - 0.5, fill: Tint(look.surface), edge: look.separator)
+    }
+}
+
+/// A label-and-value row whose value is chosen from a menu: the label as any row's (``LabelValueRow``), and the menu's button
+/// where the value stands, centred on the row; mirrored right to left. VoiceOver reads the button by the label, its title its value.
+@MainActor
+package final class MenuValueRow: NSView {
+    package let button: SailButton
+    private let label: LabelValueRow
+    /// The label's column, as its frame gives every row.
+    var labelColumn = 0.0 {
+        didSet {
+            label.labelColumn = labelColumn
+            needsLayout = true
+        }
+    }
+
+    init(label words: String, button: SailButton, look: Look) {
+        self.button = button
+        label = LabelValueRow(label: words, value: "", look: look)
+        super.init(frame: .zero)
+        label.setAccessibilityElement(false)
+        button.setAccessibilityLabel(words)
+        button.setAccessibilityValue(button.title)
+        addSubview(label)
+        addSubview(button)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override package var isFlipped: Bool {
+        true
+    }
+
+    override package func layout() {
+        super.layout()
+        LayoutPasses.ran(in: self)
+        let width = Double(bounds.width), height = Double(bounds.height), size = button.intrinsicContentSize
+        let start = min(labelColumn, width) + LabelValueMeasure.gap, wide = max(0, min(Double(size.width), width - start))
+        label.frame = bounds
+        label.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        button.widest = wide
+        let x = userInterfaceLayoutDirection == .rightToLeft ? width - start - wide : start
+        button.frame = button.frame(forAlignmentRect: NSRect(x: x, y: ((height - Double(size.height)) / 2).rounded(), width: wide, height: Double(size.height)))
     }
 }
 

@@ -5,12 +5,14 @@ import SailChat
 /// asks it again or lets it go; while it is on its way the channel is shown as it asks (``SidebarChannel``). One that failed in
 /// words made nothing (``SailError/tookNothing``); any other failure may follow a write the server did (`mayBeTaken`), and what the
 /// channel now is reaches the app as any change does, by `channel.changed` or `channel.removed`. The store never sends one again by
-/// itself: a rename, a read, a level or a pin sent again is the same; an archive or a leave sent again after one the server took
+/// itself: a rename, a default agent, a read, a level or a pin sent again is the same; an archive or a leave sent again after one the server took
 /// is refused (`404`), and by then `channel.removed` has let the channel and its write go.
 public struct ChannelWrite: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         /// The channel named anew, for everyone in it.
         case rename(String)
+        /// The agent its new threads start with where their first message names none, for everyone in it; nil, none.
+        case defaultAgent(String?)
         /// Every thread of it read up to now (Mark all read).
         case readAll
         /// What of it notifies the person.
@@ -44,10 +46,11 @@ public struct ThreadDoneWrite: Equatable, Sendable {
 
 extension SessionStore {
     /// Asks the server for `kind` of channel `id`. Nothing is sent while another write of the channel is on its way, or unless the
-    /// store ``asks``; a rename to the name it holds sends nothing.
+    /// store ``asks``; a rename to the name it holds, or a default agent it has, sends nothing.
     public func write(_ kind: ChannelWrite.Kind, channel id: String) {
         guard asks, channelWrites[id].map({ $0.failed != nil }) ?? true, let held = me?.channels.first(where: { $0.id == id }) else { return }
         if case let .rename(name) = kind, name == held.name { return }
+        if case let .defaultAgent(agent) = kind, agent == held.defaultAgent { return }
         send(ChannelWrite(channel: id, kind: kind))
     }
 
@@ -157,6 +160,7 @@ extension SessionStore {
     private static func endpoint(of kind: ChannelWrite.Kind, on id: String) throws(SailError) -> Endpoint<Channel>? {
         switch kind {
         case let .rename(name): try .renameChannel(id, to: name)
+        case let .defaultAgent(agent): try .defaultAgent(agent, channel: id)
         case .readAll: try .readEveryThread(of: id)
         case let .notify(level): try .notify(level, channel: id)
         case let .pin(pinned): try .pin(pinned, channel: id)

@@ -65,6 +65,41 @@ import Testing
         #expect(bench.view.pick(.threads) && bench.store.environment == nil && bench.view.environment.isHidden)
     }
 
+    /// Under the agents, the channel's default agent: None until one is set; its menu lists None and each agent the Environment
+    /// offers, the one it is checked; a choice asks the channel's own write, shown at once and off while it is on its way; the
+    /// channel's change, heard live, is what it says next.
+    @Test func theDefaultAgentIsChosenFromTheAgentsAndFollowsTheChannel() async throws {
+        let bench = try Bench()
+        let stream = try await Self.onTheEnvironment(bench)
+        let page = bench.view.environment.page
+        let offered = [EnvironmentFacts.DefaultAgent.Choice(id: "claude-code", name: "Claude Code"), .init(id: "codex", name: "Codex")]
+        #expect(try Self.facts(bench).defaultAgent == .init(offered: offered, chosen: nil))
+        #expect(page.defaultAgent?.title == "None" && page.defaultAgent?.isEnabled == true && page.said.suffix(4) == ["Agents", "Claude Code", "Codex", "Default agent · None"])
+        let items = EnvironmentView.items(.init(offered: offered, chosen: "codex"))
+        #expect(items.map(\.row.title) == ["None", "Claude Code", "Codex"] && items.map { $0.row.current == true } == [false, false, true])
+        page.onDefaultAgent("codex")
+        let write = try await bench.asked("PATCH /v1/channels/\(Wire.channel)")
+        #expect(try JSONSerialization.jsonObject(with: write.request.body ?? Data()) as? [String: String] == ["default_agent": "codex"])
+        await bench.until { page.defaultAgent?.title == "Codex" }
+        #expect(page.defaultAgent?.isEnabled == false && page.defaultAgent?.why == PanelWords.writing && page.said.last == "Default agent · Codex off")
+        write.answer(try Wire.answer("channel-renamed", seq: 6) { $0["id"] = Wire.channel; $0["name"] = "app"; $0["default_agent"] = "codex" })
+        await bench.until { page.defaultAgent?.isEnabled == true }
+        #expect(page.defaultAgent?.title == "Codex" && bench.store.me?.channels.first?.defaultAgent == "codex")
+        stream.write(try Wire.frame("channel-changed", id: 21))
+        await bench.until { page.defaultAgent?.title == "None" }
+        #expect(try Self.facts(bench).defaultAgent?.chosen == nil)
+    }
+
+    /// A default agent the Environment no longer offers is said by its name all the same, and a channel that offers no agent and
+    /// has no default shows no row.
+    @Test func aDefaultAgentNoLongerOfferedIsStillSaidAndNoneOfferedShowsNoRow() throws {
+        #expect(EnvironmentFacts.DefaultAgent(offered: [.init(id: "codex", name: "Codex")], chosen: "claude-code").said == "Claude Code")
+        #expect(EnvironmentFacts.DefaultAgent(offered: [], chosen: "new-harness").said == "new-harness")
+        let page = EnvironmentView(look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+        page.show(.shown(EnvironmentFacts(repositories: [], computer: [], template: .init(), agents: [], changes: false)))
+        #expect(page.defaultAgent == nil && page.said.last == "Agents")
+    }
+
     /// Who the server says may not change it is told the same facts with no Change, and a channel not set up says who can set it
     /// up; who it says may set it up is offered Set Up. Their `whoami` decides neither.
     @Test func whoMayNotChangeItIsOfferedNothing() async throws {

@@ -14,7 +14,8 @@ package enum EnvironmentShows: Equatable {
 }
 
 /// An Environment's sections as the page draws them: each repository by its folder and address, the size (none when it names
-/// none) and what is said of it being applied, the template's card, the agents by name, and whether Change is offered.
+/// none) and what is said of it being applied, the template's card, the agents by name, the channel's default agent as it may be
+/// chosen, and whether Change is offered.
 package struct EnvironmentFacts: Equatable {
     /// A label-and-value row: a fact on one line.
     package struct Row: Equatable {
@@ -95,19 +96,53 @@ package struct EnvironmentFacts: Equatable {
         }
     }
 
+    /// The channel's default agent (`channel.default_agent`): the agents it may be, by id and name; the one it is, nil for none;
+    /// and why it cannot be changed now, where it cannot.
+    package struct DefaultAgent: Equatable {
+        package struct Choice: Equatable {
+            package let id: String
+            package let name: String
+
+            package init(id: String, name: String) {
+                self.id = id
+                self.name = name
+            }
+        }
+
+        package var offered: [Choice]
+        package var chosen: String?
+        package var off: String?
+
+        package init(offered: [Choice], chosen: String?, off: String? = nil) {
+            self.offered = offered
+            self.chosen = chosen
+            self.off = off
+        }
+
+        /// What its row says it is: the agent's name, its id where the channel no longer offers it, or None.
+        package var said: String {
+            chosen.map { chosen in offered.first { $0.id == chosen }?.name ?? EnvironmentWords.agent(chosen) } ?? EnvironmentWords.noDefaultAgent
+        }
+    }
+
     package var repositories: [Row]
     package var computer: [Row]
     package var computerSaid: [String]
     package var template: Template
     package var agents: [String]
+    /// Nil where the channel offers no agent and has no default.
+    package var defaultAgent: DefaultAgent?
     package var changes: Bool
 
-    package init(repositories: [Row], computer: [Row], computerSaid: [String] = [], template: Template, agents: [String], changes: Bool) {
+    package init(
+        repositories: [Row], computer: [Row], computerSaid: [String] = [], template: Template, agents: [String], defaultAgent: DefaultAgent? = nil, changes: Bool
+    ) {
         self.repositories = repositories
         self.computer = computer
         self.computerSaid = computerSaid
         self.template = template
         self.agents = agents
+        self.defaultAgent = defaultAgent
         self.changes = changes
     }
 }
@@ -115,7 +150,8 @@ package struct EnvironmentFacts: Equatable {
 /// A channel's Environment page (`environment` of the V5 sheets), standing where its threads and thread stand, with no title of its
 /// own: a reading column at most 640 pt wide inside the page's padding, scrolling where the pane is shorter. Four sections, each an
 /// eyebrow head with its action at its end: Repositories and Computer, with Change where the person may change them; Template, its
-/// card; Agents. The rows are label-and-value rows in a list's frame, the sections of words sharing one label column so their values
+/// card; Agents, and under them the channel's default agent, a row whose value is a menu of None and each agent, with a line
+/// saying what it does. The rows are label-and-value rows in a list's frame, the sections of words sharing one label column so their values
 /// line up down the page. First read, each head stands over skeleton rows; a read that failed says why, with Try Again (the board's
 /// empty state); a channel not set up says so, with Set Up for who may set it up. Drawn again only when what it shows changes, the
 /// build card kept across, so its mark keeps drawing; mirrored right to left.
@@ -131,12 +167,19 @@ package final class EnvironmentView: NSView {
     var onTemplate: @MainActor (EnvironmentFacts.Action) -> Void = { _ in }
     /// The Template section's action at its head, while one shows.
     package private(set) var templateAction: SailButton?
+    /// An agent chosen as the channel's default from its row's menu; nil, None.
+    var onDefaultAgent: @MainActor (String?) -> Void = { _ in }
+    /// The default agent's row's button, which opens its menu, while the row shows.
+    package private(set) var defaultAgent: SailButton?
+    /// The default agent's menu.
+    package let picker: Picker
 
     var look: Look {
         didSet {
             guard look != oldValue else { return }
             buildCard.look = look
             scroll.look = look
+            picker.look = look
             let shown = shows
             shows = nil
             shown.map(show)
@@ -161,6 +204,7 @@ package final class EnvironmentView: NSView {
         self.titleFont = titleFont
         buildCard = BuildCard(look: look, titleFont: titleFont, mono: mono)
         scroll = QuietScrollView(look: look)
+        picker = Picker(look: look, mono: mono)
         super.init(frame: .zero)
         scroll.documentView = document
         addSubview(scroll)
@@ -182,7 +226,8 @@ package final class EnvironmentView: NSView {
         self.shows = shows
         column?.removeFromSuperview()
         state?.removeFromSuperview()
-        (column, state, templateAction) = (nil, nil, nil)
+        (column, state, templateAction, defaultAgent) = (nil, nil, nil, nil)
+        picker.close()
         switch shows {
         case .reading: column = BlockColumn(reading())
         case let .failed(error):
@@ -210,7 +255,8 @@ package final class EnvironmentView: NSView {
         }
     }
 
-    /// Repositories, Computer, Template and Agents, each headed, Change where the person may change them.
+    /// Repositories, Computer, Template and Agents, each headed, Change where the person may change them; under the agents, the
+    /// channel's default agent.
     private func sections(_ facts: EnvironmentFacts) -> [EnvironmentParts.Block] {
         let labels = (facts.computer + facts.template.rows).compactMap(\.label) + [EnvironmentWords.cpu, EnvironmentWords.memory, EnvironmentWords.disk]
         let change = { [self] in facts.changes ? [button(EnvironmentWords.change, .small, #selector(change(_:)))] : [] }
@@ -226,7 +272,34 @@ package final class EnvironmentView: NSView {
         blocks += template(facts.template, labels: labels)
         blocks.append(head(EnvironmentWords.agents))
         blocks.append(EnvironmentParts.rows(facts.agents.map { (nil, $0) }, look: look))
+        if let agent = facts.defaultAgent {
+            let made = SailButton(agent.said, kind: .secondary, size: .small, popUp: true, look: look, target: self, action: #selector(defaultAgent(_:)))
+            made.isEnabled = agent.off == nil
+            made.why = agent.off
+            defaultAgent = made
+            blocks.append(EnvironmentParts.menuRow(EnvironmentWords.defaultAgent, button: made, look: look))
+            blocks.append(EnvironmentParts.line(EnvironmentWords.defaultAgentMeans, ink: look.textTertiary))
+        }
         return blocks
+    }
+
+    /// What the default agent's menu lists: None, then each agent the channel offers, the one it is checked.
+    package static func items(_ agent: EnvironmentFacts.DefaultAgent) -> [Picker.Item] {
+        [Picker.Item(MenuRow.Content(EnvironmentWords.noDefaultAgent, current: agent.chosen == nil))]
+            + agent.offered.enumerated().map { at, choice in Picker.Item(MenuRow.Content(choice.name, current: choice.id == agent.chosen), divided: at == 0) }
+    }
+
+    /// The default agent's menu under its row's button; pressed again while it is open, it closes. A choice is told, but the one
+    /// it already is.
+    @objc private func defaultAgent(_ button: SailButton) {
+        guard case let .shown(facts) = shows, let agent = facts.defaultAgent, agent.off == nil else { return }
+        guard !picker.isOpen else { return picker.close() }
+        let choices: [String?] = [nil] + agent.offered.map(\.id)
+        picker.side = .under
+        picker.open(Self.items(agent), from: button, withKeys: NSApp.currentEvent?.type == .keyDown) { [weak self] index in
+            guard choices.indices.contains(index), choices[index] != agent.chosen else { return }
+            self?.onDefaultAgent(choices[index])
+        }
     }
 
     /// The Template section: its head with its action, then skeleton rows, or the build card, its banners, its rows and a line
@@ -305,7 +378,8 @@ package final class EnvironmentView: NSView {
     /// What the page says, a line each, as the drive reads it: "reading"; a section's name and its action ("Repositories ·
     /// Change", "Template · Edit", or "Template · Opening" while it is in flight), then each row ("app · github.com/acme/app"), what
     /// a frame says when it holds nothing, a line under it, a banner by its tone ("warning · title · line") and a build card by its
-    /// lines (``BuildCardShows/lines``); or the words in place of the sections and their action.
+    /// lines (``BuildCardShows/lines``), and the default agent after the agents ("Default agent · Claude Code", " off" after it
+    /// where it cannot be changed); or the words in place of the sections and their action.
     package var said: [String] {
         switch shows {
         case nil, .reading?: return ["reading"]
@@ -323,7 +397,7 @@ package final class EnvironmentView: NSView {
             said.append([EnvironmentWords.template, template.offer.map { $0.flying ? $0.action.flying ?? $0.action.title : $0.action.title }].compactMap(\.self).joined(separator: " · "))
             said += (template.reading ? ["reading"] : []) + (template.build?.lines ?? []) + notices + rows(template.rows)
             said += [template.line].compactMap(\.self)
-            return said + [EnvironmentWords.agents] + facts.agents
+            return said + [EnvironmentWords.agents] + facts.agents + (facts.defaultAgent.map { ["\(EnvironmentWords.defaultAgent) · \($0.said)\($0.off == nil ? "" : " off")"] } ?? [])
         }
     }
 

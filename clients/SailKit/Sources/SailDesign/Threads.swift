@@ -32,9 +32,24 @@ public enum ThreadWords {
     public static func message(_ channel: String) -> String {
         "Message # " + channel
     }
+
+    /// The composer's placeholder in a thread whose agent, named `agent`, hears what the person writes: "Message Claude Code, or
+    /// @ someone else".
+    public static func message(agent: String) -> String {
+        "Message \(agent), or @ someone else"
+    }
+
+    /// The composer's placeholder for a new thread of the channel named `channel` whose default agent is named `agent`: "Message
+    /// # sail. Claude Code answers, or @ someone else".
+    public static func firstMessage(_ channel: String, agent: String) -> String {
+        "\(message(channel)). \(agent) answers, or @ someone else"
+    }
+
     /// Over the composer of a thread whose agent the person may not direct: why it offers no Queue and no Stop, and that the
     /// server hands the agent nothing they write.
     public static let commentsOnly = "Only this thread’s owner directs its agent. Your reply is a comment, and the agent does not see it."
+    /// Over the composer while its words name an agent the person may not add to the thread: the server's own words for it.
+    public static let ownerAddsAgents = "Only this thread’s owner adds an agent to it. Ask them to, or start a thread of your own."
 
     /// A new thread's title field, which it may go without.
     public static let title = "Title (optional)"

@@ -70,6 +70,22 @@ extension Driver {
             let clicked = await clickWhenReached { (button, NSPoint(x: button.bounds.midX, y: button.bounds.midY)) }
             return (clicked, clicked ? "clicked \(title)" : "\(title) could not be reached")
         }
+        if let wanted = step.defaultAgentMenu {
+            pane.layoutSubtreeIfNeeded()
+            guard let button = pane.page.defaultAgent, !button.isHiddenOrHasHiddenAncestor else { return (false, "the Environment shows no default agent: \(pane.page.said)") }
+            button.scrollToVisible(button.bounds.insetBy(dx: -Look.Space.s, dy: -Look.Space.s))
+            guard await clickWhenReached({ (button, NSPoint(x: button.bounds.midX, y: button.bounds.midY)) }) else { return (false, "the default agent's button could not be reached") }
+            let menu = pane.page.picker
+            let rows = { menu.isOpen ? menu.list.items.map { $0.row.current == true ? "\($0.row.title) ✓" : $0.row.title } : [] }
+            let says = await waitUntil(step.seconds ?? 5) { rows() == wanted }
+            return (says, "the default agent's menu lists \(rows()); \(wanted) wanted")
+        }
+        if let title = step.defaultAgentChoose {
+            let menu = pane.page.picker
+            let row = { menu.isOpen ? menu.list.rows.first { $0.content.title == title } : nil }
+            guard await waitUntil(step.seconds ?? 5, { row() != nil }), let found = row() else { return (false, "the default agent's menu lists no \(title)") }
+            return (await click(found), "clicked \(title) in the default agent's menu")
+        }
         if let wanted = step.templateSheetIs {
             let facts = { asking().map(Self.facts) ?? ["closed"] }
             let found = await waitUntil(step.seconds ?? 5) { Set(wanted).isSubset(of: facts()) }

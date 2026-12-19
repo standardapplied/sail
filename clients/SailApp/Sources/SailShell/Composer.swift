@@ -12,13 +12,12 @@ import SailLook
 /// its Markdown (``text``), at most ``ComposerBox/longest`` long: a longer one stays and the line above the card says by how much.
 ///
 /// Over the words, while `Aa` shows it, the formatting row (``ComposerFormatBar``), a choice kept on this Mac. Its toolbar, 28
-/// tall at its foot: at the start `@`, which types one and so opens the list of whom to mention, and `Aa`; after them, where a
-/// thread offers one, the agent chip (``AgentChoice``), a quiet small button with its chevron: the agent a send brings in or the
-/// thread's own, opening the channel's agents where the person may choose one, dimmed with why where not; at the end Send, a 28
-/// square with an arrow up: the primary, its fill shown while there is something to send and the disabled primary's neutral well
+/// tall at its foot: at the start `@`, which types one and so opens the list of whom to mention, a person or an agent, and `Aa`;
+/// at the end Send, a 28 square with an arrow up: the primary, its fill shown while there is something to send and the disabled primary's neutral well
 /// while not, Queue while the agent's turn is open, secondary while a card waits, whose button is then the one primary; Stop (⌘.),
 /// a neutral square of Send's size, before it while a turn the person may stop is open, turning once asked; mirrored right to
-/// left. Above the card, one quiet line for what went wrong or why the person's words are a comment. No attach and no voice:
+/// left. Who hears a plain message is said by its placeholder alone: the thread's agent, or a new thread's channel's default
+/// agent. Above the card, one quiet line for what went wrong or why the person's words are a comment. No attach and no voice:
 /// nothing behind them yet.
 @MainActor
 package final class ComposerView: NSView {
@@ -42,8 +41,6 @@ package final class ComposerView: NSView {
     let placeholder = Words.wrapping()
     let send: SailButton
     let stop: SailButton
-    /// The agent chip; hidden where nothing shows it.
-    let agent: SailButton
     /// `@`: types one, which lists whom to mention.
     let mention: SailButton
     /// `Aa`: shows and hides the formatting row.
@@ -77,8 +74,6 @@ package final class ComposerView: NSView {
     var onDraft: @MainActor () -> Void = {}
     /// The text changed (true), or only the caret moved (false).
     var onTyped: @MainActor (Bool) -> Void = { _ in }
-    /// The agent chip was pressed.
-    var onAgent: @MainActor () -> Void = {}
     /// A key the field's ⏎, arrows or Escape would act on, offered first to what floats over the
     /// composer: true when that took it.
     var onKey: @MainActor (Selector) -> Bool = { _ in false }
@@ -94,7 +89,6 @@ package final class ComposerView: NSView {
         raised = ShadowView(.raised, look: ink.look)
         send = SailButton(icon: .up, label: "Send", kind: .primary, size: Self.control, look: ink.look, target: nil, action: nil)
         stop = SailButton(icon: .stop, label: "Stop", kind: .secondary, size: Self.control, look: ink.look, target: nil, action: nil)
-        agent = SailButton(AgentChoice.noAgent, kind: .quiet, size: Self.control, popUp: true, look: ink.look, target: nil, action: nil)
         mention = SailButton("@", kind: .quiet, size: Self.control, look: ink.look, target: nil, action: nil)
         formats = SailButton("Aa", kind: .quiet, size: Self.control, look: ink.look, target: nil, action: nil)
         formatBar = ComposerFormatBar(look: ink.look, mono: ink.mono)
@@ -118,9 +112,6 @@ package final class ComposerView: NSView {
         send.hint(Keys.chord(.send).key, through: field, mono: ink.mono)
         stop.target = self
         stop.action = #selector(stopPressed)
-        agent.target = self
-        agent.action = #selector(agentPressed)
-        agent.isHidden = true
         mention.target = self
         mention.action = #selector(mentionPressed)
         mention.tip = Self.mentionSomeone
@@ -131,7 +122,7 @@ package final class ComposerView: NSView {
         addSubview(raised)
         addSubview(notice)
         addSubview(box)
-        for view in [formatBar, fieldScroll, placeholder, mention, formats, agent, stop, send] as [NSView] {
+        for view in [formatBar, fieldScroll, placeholder, mention, formats, stop, send] as [NSView] {
             box.addSubview(view)
         }
         showFormatting()
@@ -149,7 +140,7 @@ package final class ComposerView: NSView {
         box.layer?.borderColor = NSColor(FieldPaint.quiet(look: look)).cgColor
         box.layer?.backgroundColor = NSColor(Tint(look.surface).over(look.field)).cgColor
         raised.look = look
-        for button in [send, stop, agent, mention, formats] {
+        for button in [send, stop, mention, formats] {
             button.look = look
         }
         formatBar.look = look
@@ -223,16 +214,6 @@ package final class ComposerView: NSView {
         if changed { fitNeeded() }
     }
 
-    /// The agent chip as `offer` says it; nil hides it.
-    func show(agent offer: AgentChoice?) {
-        agent.isHidden = offer == nil
-        guard let offer else { return }
-        agent.title = offer.says
-        agent.isEnabled = offer.chooses
-        agent.why = offer.chooses ? nil : offer.tip
-        needsLayout = true
-    }
-
     /// The formatting row and `Aa` as the person's choice has them.
     private func showFormatting() {
         formatBar.isHidden = !formatting
@@ -291,7 +272,7 @@ package final class ComposerView: NSView {
     }
 
     /// The toolbar's buttons in their 28 row from `top`, `padding` inside the card's sides: Send at the end and Stop before it;
-    /// at the start `@` and `Aa`, 4 pt apart, then the agent chip, its name cut to the room Send and Stop leave it.
+    /// at the start `@` and `Aa`, 4 pt apart.
     private func layoutBar(width: Double, top: Double) {
         let middle = top + Self.bar / 2, edge = Self.padding + Look.hairline
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
@@ -309,11 +290,6 @@ package final class ComposerView: NSView {
         for button in [mention, formats] {
             place(button, at: leading)
             leading += Double(button.intrinsicContentSize.width) + Look.Space.xs
-        }
-        if !agent.isHidden {
-            leading += Look.Space.xs
-            agent.widest = max(0, trailing - leading - Look.Space.s)
-            place(agent, at: leading)
         }
     }
 
@@ -345,10 +321,6 @@ package final class ComposerView: NSView {
 
     @objc func stopPressed() {
         onStop()
-    }
-
-    @objc func agentPressed() {
-        onAgent()
     }
 
     /// `@`: the field takes the keys and an `@` is typed where the caret is, after a space where it would not start a word, so

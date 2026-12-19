@@ -675,6 +675,14 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(try json(Endpoint.startThread(channel: channel, clientID: ClientID(rawValue: "t"), text: "hi", mentions: []).request.body) == ["client_id": "t", "text": "hi"])
     }
 
+    /// A channel's default agent is set by its id and cleared by `null`, on the channel's own route (WIRE.md section 4n).
+    @Test func aChannelsDefaultAgentIsSetByItsIdAndClearedByNull() throws {
+        let set = try Endpoint.defaultAgent("codex", channel: channel).request, cleared = try Endpoint.defaultAgent(nil, channel: channel).request
+        #expect(set.method == .patch && set.path == "/v1/channels/\(channel)" && cleared.path == set.path)
+        #expect(try json(set.body) == ["default_agent": "codex"])
+        #expect(String(data: cleared.body ?? Data(), encoding: .utf8) == #"{"default_agent":null}"#)
+    }
+
     @Test func aNewClientIDIsOneTheServerTakesAndNeverTheSameTwice() {
         let (first, second) = (ClientID(), ClientID())
         #expect(first != second)

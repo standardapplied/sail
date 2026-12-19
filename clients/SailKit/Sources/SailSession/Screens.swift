@@ -65,7 +65,7 @@ public struct SidebarChannel: Equatable, Sendable {
         case .readAll?: unread = false
         case let .notify(given)?: level = given
         case let .pin(given)?: pinned = given
-        case .archive?, .leave?, nil: break
+        case .defaultAgent?, .archive?, .leave?, nil: break
         }
         self.init(
             id: channel.id, name: name, unread: unread, agentsPaused: channel.agentsPaused, needsYou: channel.needsYou ?? false, notifications: level,

@@ -3,7 +3,7 @@ import SailAPI
 
 /// The `@` mentions of a composer's text (WIRE.md section 4, "Mentions"): who was picked from the list, and which of them still stand
 /// in the text. A mention is its member's name after `@` (the members list names no handle), standing where it starts a word and
-/// ends one; the ids sent are those standing, in the order they first stand, each once, at most ``most``, and at most one agent.
+/// ends one; the ids sent are those standing, people and agents alike, in the order they first stand, each once, at most ``most``.
 /// Positions are the text's UTF-16 offsets, as the text view counts them.
 enum Mentions {
     /// How many ids a message names at most.
@@ -40,18 +40,12 @@ enum Mentions {
     /// The list for the `@` being typed before the caret of `text` (`selected`, where nothing is selected), the keys on its first row;
     /// nil where none is: no `@` starts a word there, Escape closed its list (`dismissed`, its offset), what follows it begins with a
     /// space, or a pick stands at it with the caret past its end, so a pick made is never listed again. It offers what
-    /// ``listed(_:typed:named:room:agents:)`` does of `candidates`, the room for names less one for the agent the chip `brings` where
-    /// that is not named, and of the agents only the thread's own (`threadAgent`), or the one already named, while there is one.
-    static func listing(
-        in text: String, selected: NSRange, picks: [Pick], candidates: [Pick], brings: String?, threadAgent: String?, dismissed: Int?
-    ) -> Listing? {
+    /// ``listed(_:typed:named:agents:)`` does of `candidates`: of the agents only `agents`, every one where it is nil.
+    static func listing(in text: String, selected: NSRange, picks: [Pick], candidates: [Pick], agents: Set<String>?, dismissed: Int?) -> Listing? {
         guard selected.length == 0, let typing = typing(in: text, caret: selected.location), typing.at != dismissed else { return nil }
         guard typing.typed.first.map({ !$0.isWhitespace }) ?? true else { return nil }
         guard !standing(picks, in: text).contains(where: { $0.range.location == typing.at && NSMaxRange($0.range) < selected.location }) else { return nil }
-        let named = named(picks, in: text)
-        let room = brings.map { brings in named.contains { $0.id == brings } ? most : most - 1 } ?? most
-        let agents = (threadAgent ?? named.first(where: \.agent)?.id).map { Set([$0]) }
-        let listed = listed(candidates, typed: typing.typed, named: named, room: room, agents: agents)
+        let listed = listed(candidates, typed: typing.typed, named: named(picks, in: text), agents: agents)
         guard !listed.rows.isEmpty || listed.full else { return nil }
         return Listing(rows: listed.rows, full: listed.full, replacing: NSRange(location: typing.at, length: selected.location - typing.at), highlighted: listed.rows.isEmpty ? nil : 0)
     }
@@ -96,31 +90,28 @@ enum Mentions {
         }.map(\.element)
     }
 
-    /// The picks standing in `text`, each once, in the order they first stand, and only the first agent.
+    /// The picks standing in `text`, each once, in the order they first stand.
     static func named(_ picks: [Pick], in text: String) -> [Pick] {
         standing(picks, in: text).reduce(into: [Pick]()) { kept, standing in
-            guard !kept.contains(where: { $0.id == standing.pick.id }), !(standing.pick.agent && kept.contains(where: \.agent)) else { return }
-            kept.append(standing.pick)
+            if !kept.contains(where: { $0.id == standing.pick.id }) { kept.append(standing.pick) }
         }
     }
 
-    /// The ids a send names: those standing in `text`, and `agent`, the one it brings into the thread, after them where it does not
-    /// stand; at most ``most`` in all, the agent kept.
-    static func sent(_ picks: [Pick], in text: String, bringing agent: String?) -> [String] {
-        let ids = named(picks, in: text).map(\.id)
-        guard let agent, !ids.contains(agent) else { return Array(ids.prefix(most)) }
-        return Array(ids.filter { id in !picks.contains { $0.id == id && $0.agent } }.prefix(most - 1)) + [agent]
+    /// The ids a send names: those standing in `text` and no other, at most ``most``.
+    static func sent(_ picks: [Pick], in text: String) -> [String] {
+        Array(named(picks, in: text).map(\.id).prefix(most))
     }
 
     /// What the list offers for `typed`: the `candidates` whose name (an agent's id too) holds it, as their order has them, no agent
-    /// but `agents` where it names some; and, once `named` fills `room`, only those already named, `full` saying why.
-    static func listed(_ candidates: [Pick], typed: String, named: [Pick], room: Int, agents: Set<String>?) -> (rows: [Pick], full: Bool) {
+    /// but `agents` where it names some; and, once `named` are as many as a message names, only those already named, `full` saying
+    /// why.
+    static func listed(_ candidates: [Pick], typed: String, named: [Pick], agents: Set<String>?) -> (rows: [Pick], full: Bool) {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
         let matching = candidates.filter { pick in
             guard !pick.agent || agents?.contains(pick.id) != false else { return false }
             return typed.isEmpty || pick.name.range(of: typed, options: options) != nil || pick.agent && pick.id.range(of: typed, options: options) != nil
         }
-        let full = Set(named.map(\.id)).count >= room
+        let full = named.count >= most
         return (full ? matching.filter { pick in named.contains { $0.id == pick.id } } : matching, full)
     }
 

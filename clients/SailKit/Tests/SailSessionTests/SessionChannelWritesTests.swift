@@ -33,6 +33,28 @@ import Testing
         #expect(bench.store.channelWrites.isEmpty, "a rename to the name it holds sends nothing")
     }
 
+    /// A default agent is asked by its id and its answer places the channel; the one it has sends nothing; none is asked as `null`.
+    @Test func aDefaultAgentIsAskedAndItsAnswerPlacesTheChannel() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        bench.store.write(.defaultAgent(nil), channel: channelID)
+        #expect(bench.store.channelWrites.isEmpty, "none asked of a channel with none sends nothing")
+        bench.store.write(.defaultAgent("codex"), channel: channelID)
+        let set = try await bench.asked("PATCH /v1/channels/\(channelID)")
+        #expect(try object(set.request.body) == ["default_agent": "codex"] && bench.store.outcome(ofChannel: channelID) == .underWay)
+        set.answer(try Wire.answer("channel-renamed", seq: 3) { $0["id"] = channelID; $0["name"] = "app"; $0["default_agent"] = "codex" })
+        await bench.until { bench.store.channelWrites.isEmpty }
+        #expect(bench.store.me?.channels.first?.defaultAgent == "codex" && channel(bench)?.name == "app")
+        bench.store.write(.defaultAgent("codex"), channel: channelID)
+        #expect(bench.store.channelWrites.isEmpty, "the default agent it has sends nothing")
+        bench.store.write(.defaultAgent(nil), channel: channelID)
+        let cleared = try await bench.asked("PATCH /v1/channels/\(channelID)")
+        #expect(String(data: cleared.request.body ?? Data(), encoding: .utf8) == #"{"default_agent":null}"#)
+        cleared.answer(try Wire.answer("channel-renamed", seq: 4) { $0["id"] = channelID; $0["name"] = "app" })
+        await bench.until { bench.store.channelWrites.isEmpty }
+        #expect(bench.store.me?.channels.first?.defaultAgent == nil)
+    }
+
     /// A name another channel holds is refused in the server's words, the channel shown by the name it holds; Try again sends it
     /// as it was, and Discard lets it go.
     @Test func aNameTakenIsRefusedInTheServersWordsAndCanBeAskedAgainOrLetGo() async throws {

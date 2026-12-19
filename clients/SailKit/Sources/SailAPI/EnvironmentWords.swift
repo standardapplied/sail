@@ -85,6 +85,10 @@ public enum EnvironmentWords {
         ChannelEnvironment.Computer.gigabytes(spelled).map { "\($0) GB" } ?? spelled
     }
 
+    /// The Agents section's row for the agent a new thread starts with, what it says with none, and the line under it.
+    public static let defaultAgent = "Default agent", noDefaultAgent = "None"
+    public static let defaultAgentMeans = "Answers a new thread unless its first message names another agent."
+
     /// A harness by the name a person reads; one this app does not know, by its id.
     public static func agent(_ harness: String) -> String {
         switch Member.Harness(rawValue: harness) {

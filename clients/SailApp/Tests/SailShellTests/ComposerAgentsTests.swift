@@ -68,8 +68,8 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         #expect(Mentions.named([bob, otherBob], in: "@Bob").map(\.id) == [bob.id, otherBob.id])
     }
 
-    @Test func onlyTheFirstAgentStandingIsNamed() {
-        #expect(Mentions.named([codex, claude, bob], in: "@Claude Code @Bob @Codex CLI").map(\.id) == [claude.id, bob.id])
+    @Test func severalAgentsStandingAreNamedInTheOrderTheyStand() {
+        #expect(Mentions.named([codex, claude, bob], in: "@Claude Code @Bob @Codex CLI").map(\.id) == [claude.id, bob.id, codex.id])
     }
 
     @Test func aRightToLeftNameStandsAsAnyOther() {
@@ -78,30 +78,30 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         #expect(Mentions.standing([arabic], in: text).map(\.range) == [NSRange(location: 6, length: 5)])
     }
 
-    @Test func aSendNamesAtMostTwentyAndTheAgentItBringsAfterThem() {
+    @Test func aSendNamesThoseStandingAndNoOneElseAtMostTwenty() {
         let people = (1 ... 21).map { Mentions.Pick(id: "fde_p\($0)", name: "P\($0)") }
         let text = people.map(\.token).joined(separator: " ")
-        #expect(Mentions.sent(people, in: text, bringing: nil) == people.prefix(20).map(\.id))
-        #expect(Mentions.sent(people, in: text, bringing: claude.id) == people.prefix(19).map(\.id) + [claude.id])
-        #expect(Mentions.sent([bob], in: "@Bob hi", bringing: claude.id) == [bob.id, claude.id])
-        #expect(Mentions.sent([claude, bob], in: "@Claude Code @Bob", bringing: claude.id) == [claude.id, bob.id])
-        #expect(Mentions.sent([bob], in: "hi", bringing: nil) == [])
+        #expect(Mentions.sent(people, in: text) == people.prefix(20).map(\.id))
+        #expect(Mentions.sent([bob, claude, codex], in: "@Codex CLI and @Bob, then @Claude Code") == [codex.id, bob.id, claude.id])
+        #expect(Mentions.sent([bob, claude], in: "@Bob hi") == [bob.id])
+        #expect(Mentions.sent([bob, claude], in: "hi") == [])
     }
 
     @Test func theListFiltersByNameAndAnAgentsIdAndOffersOnlyTheAgentsItMay() {
         let candidates = [lovelace, bob, claude, codex]
-        #expect(Mentions.listed(candidates, typed: "", named: [], room: 20, agents: nil).rows == candidates)
-        #expect(Mentions.listed(candidates, typed: "LOVE", named: [], room: 20, agents: nil).rows == [lovelace])
-        #expect(Mentions.listed([arabic, bob], typed: "أح", named: [], room: 20, agents: nil).rows == [arabic])
-        #expect(Mentions.listed(candidates, typed: "clau", named: [], room: 20, agents: nil).rows == [claude])
-        #expect(Mentions.listed(candidates, typed: "codex", named: [], room: 20, agents: [claude.id]).rows.isEmpty)
-        #expect(Mentions.listed(candidates, typed: "", named: [], room: 20, agents: [claude.id]).rows == [lovelace, bob, claude])
+        #expect(Mentions.listed(candidates, typed: "", named: [], agents: nil).rows == candidates)
+        #expect(Mentions.listed(candidates, typed: "LOVE", named: [], agents: nil).rows == [lovelace])
+        #expect(Mentions.listed([arabic, bob], typed: "أح", named: [], agents: nil).rows == [arabic])
+        #expect(Mentions.listed(candidates, typed: "clau", named: [], agents: nil).rows == [claude])
+        #expect(Mentions.listed(candidates, typed: "codex", named: [], agents: [claude.id]).rows.isEmpty)
+        #expect(Mentions.listed(candidates, typed: "", named: [], agents: [claude.id]).rows == [lovelace, bob, claude])
     }
 
     @Test func aFullListOffersOnlyThoseAlreadyNamedAndSaysWhy() {
-        let listed = Mentions.listed([lovelace, bob, claude], typed: "", named: [bob], room: 1, agents: nil)
-        #expect(listed.rows == [bob] && listed.full)
-        #expect(!Mentions.listed([lovelace, bob], typed: "", named: [bob], room: 2, agents: nil).full)
+        let people = (1 ... Mentions.most).map { Mentions.Pick(id: "fde_p\($0)", name: "P\($0)") }
+        let listed = Mentions.listed([lovelace] + people + [claude], typed: "", named: people, agents: nil)
+        #expect(listed.rows == people && listed.full)
+        #expect(!Mentions.listed([lovelace, bob], typed: "", named: [bob], agents: nil).full)
     }
 
     /// A pick made is not listed again: with the caret past the space after it nothing is listed, so Return sends, though a longer
@@ -111,7 +111,7 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         let sam = Mentions.Pick(id: "fde_6", name: "Sam"), samLee = Mentions.Pick(id: "fde_7", name: "Sam Lee")
         func listing(_ text: String, picks: [Mentions.Pick] = [], dismissed: Int? = nil) -> Mentions.Listing? {
             let caret = NSRange(location: (text as NSString).length, length: 0)
-            return Mentions.listing(in: text, selected: caret, picks: picks, candidates: [sam, samLee, bob], brings: nil, threadAgent: nil, dismissed: dismissed)
+            return Mentions.listing(in: text, selected: caret, picks: picks, candidates: [sam, samLee, bob], agents: nil, dismissed: dismissed)
         }
         #expect(listing("@Sam") == Mentions.Listing(rows: [sam, samLee], full: false, replacing: NSRange(location: 0, length: 4), highlighted: 0))
         #expect(listing("hi @Sam ", picks: [sam]) == nil && listing("hi @Sam L", picks: [sam]) == nil)
@@ -119,7 +119,7 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         #expect(listing("@Sam L")?.rows == [samLee] && listing("@Sam ")?.rows == [samLee])
         #expect(listing("@ ") == nil && listing("@ Sam") == nil && listing("hi @ ") == nil)
         #expect(listing("@Sa", dismissed: 0) == nil && listing("@Sa", dismissed: 1)?.rows == [sam, samLee])
-        #expect(Mentions.listing(in: "@Sa", selected: NSRange(location: 1, length: 2), picks: [], candidates: [sam], brings: nil, threadAgent: nil, dismissed: nil) == nil)
+        #expect(Mentions.listing(in: "@Sa", selected: NSRange(location: 1, length: 2), picks: [], candidates: [sam], agents: nil, dismissed: nil) == nil)
     }
 
     /// An emoji against a mention is a boundary, before it or after it, as any other symbol: the mention stands and is named; a
@@ -129,6 +129,17 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         #expect(Mentions.named([ada], in: "👍🏽@Ada, 🚀").map(\.id) == [ada.id] && Mentions.standing([ada], in: "🎉@Ada").map(\.range) == [NSRange(location: 2, length: 4)])
         #expect(Mentions.typing(in: "🎉@Ad", caret: 5)?.typed == "Ad")
         #expect(Mentions.named([ada], in: "𠀀@Ada").isEmpty && Mentions.named([ada], in: "@Ada𠀀").isEmpty)
+    }
+
+    /// An agent named does not narrow the list: the others are still offered, and of the agents only those it is told.
+    @Test func theListOffersTheOtherAgentsOnceOneIsNamedAndOnlyTheAgentsItIsTold() {
+        func rows(_ text: String, agents: Set<String>?) -> [Mentions.Pick]? {
+            let caret = NSRange(location: (text as NSString).length, length: 0)
+            return Mentions.listing(in: text, selected: caret, picks: [claude], candidates: [bob, claude, codex], agents: agents, dismissed: nil)?.rows
+        }
+        #expect(rows("@Claude Code and @", agents: nil) == [bob, claude, codex])
+        #expect(rows("@Claude Code and @", agents: [claude.id]) == [bob, claude])
+        #expect(rows("@", agents: []) == [bob])
     }
 
     @Test func theCandidatesAreTheMembersButMeAndThoseWhoLeftAsListed() {
@@ -142,158 +153,186 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
     }
 }
 
-/// The agent chip's facts as a pure value: who may add an agent, which one it says, the channel's default and the person's choice.
-@Suite struct AgentChoiceTests {
-    private static let agents = [AgentChoice.Agent(id: "claude-code", name: "Claude Code"), AgentChoice.Agent(id: "codex", name: "Codex CLI")]
-    private static let mine = AgentChoice.Thread(owner: "me", ownerName: "Ada", agent: nil, othersDirect: false)
-
-    private static func of(_ agents: [AgentChoice.Agent]? = agents, thread: AgentChoice.Thread? = nil, remembered: AgentChoice.Remembered = .unset, mentioned: String? = nil) -> AgentChoice? {
-        AgentChoice.of(agents: agents, thread: thread, me: "me", remembered: remembered, mentioned: mentioned)
+/// Who may name which agents in a thread, as a pure value: which the `@` list offers, and whether a mention adds one.
+@Suite struct AgentReachTests {
+    private static func reach(_ thread: AgentReach.Thread?) -> AgentReach {
+        AgentReach(thread: thread, me: "me")
     }
 
-    @Test func nothingIsSaidWhileTheMembersAreNotRead() {
-        #expect(Self.of(nil) == nil)
-    }
-
-    @Test func aNewThreadBringsTheFirstAgentUntilThePersonChooses() {
-        #expect(Self.of() == AgentChoice(says: "Claude Code", tip: nil, agents: Self.agents, brings: "claude-code"))
-        #expect(Self.of(thread: Self.mine) == AgentChoice(says: "Claude Code", tip: nil, agents: Self.agents, brings: "claude-code"))
-    }
-
-    @Test func theRememberedChoiceIsTheDefaultWhileTheChannelOffersIt() {
-        #expect(Self.of(remembered: .agent("codex"))?.brings == "codex" && Self.of(remembered: .agent("codex"))?.says == "Codex CLI")
-        #expect(Self.of(remembered: .agent("antigravity"))?.brings == "claude-code")
-        #expect(Self.of(remembered: .none) == AgentChoice(says: AgentChoice.noAgent, tip: nil, agents: Self.agents, brings: nil))
-        #expect(Self.of(remembered: .none)?.chooses == true)
-    }
-
-    @Test func aMentionedAgentIsTheOneBroughtWhereThePersonMayAddOne() {
-        #expect(Self.of(remembered: .none, mentioned: "codex")?.brings == "codex")
-        #expect(Self.of(mentioned: "antigravity")?.brings == "claude-code")
-        let other = AgentChoice.Thread(owner: "ada", ownerName: "Ada", agent: nil, othersDirect: false)
-        #expect(Self.of(thread: other, mentioned: "codex")?.brings == nil)
-    }
-
-    @Test func someoneElsesThreadOffersNoAgentAndSaysWhy() {
-        let other = AgentChoice.Thread(owner: "ada", ownerName: "Ada", agent: nil, othersDirect: true)
-        #expect(Self.of(thread: other) == AgentChoice(says: AgentChoice.noAgent, tip: AgentChoice.notOwner, agents: [], brings: nil))
-        #expect(Self.of(thread: other)?.chooses == false)
-    }
-
-    @Test func aChannelThatOffersNoAgentsSaysSo() {
-        #expect(Self.of([]) == AgentChoice(says: AgentChoice.noAgent, tip: AgentChoice.noneOffered, agents: [], brings: nil))
-    }
-
-    @Test func aThreadsAgentIsSaidWithWhoDirectsItAndBringsNothingMore() {
-        func joined(owner: String, othersDirect: Bool, agent: String = "codex") -> AgentChoice? {
-            Self.of(thread: AgentChoice.Thread(owner: owner, ownerName: "Ada", agent: agent, othersDirect: othersDirect), mentioned: "claude-code")
+    @Test func aNewThreadAndOnesOwnOfferEveryAgentAndTakeAnyNamed() {
+        for thread in [nil, AgentReach.Thread(owner: "me"), AgentReach.Thread(owner: "me", agents: ["codex"])] {
+            #expect(Self.reach(thread).listed == nil && Self.reach(thread).takes("claude-code", asksFirst: false))
         }
-        #expect(joined(owner: "me", othersDirect: false) == AgentChoice(says: "Codex CLI", tip: AgentChoice.youDirect, agents: [], brings: nil))
-        #expect(joined(owner: "ada", othersDirect: false) == AgentChoice(says: "Codex CLI", tip: "Only Ada directs this agent", agents: [], brings: nil))
-        #expect(joined(owner: "ada", othersDirect: true)?.tip == AgentChoice.othersDirect)
-        #expect(joined(owner: "me", othersDirect: false, agent: "antigravity")?.says == "antigravity")
     }
 
-    @Test func aChoiceIsKeptForItsPersonAndChannelOnThisMac() throws {
-        let suite = "sail.tests.agents.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let memory = AgentMemory(defaults: defaults)
-        let here = AgentMemory.key(server: "s", person: "p", channel: "c"), there = AgentMemory.key(server: "s", person: "p", channel: "d")
-        #expect(memory.remembered(here) == .unset)
-        memory.keep("codex", under: here)
-        #expect(memory.remembered(here) == .agent("codex") && memory.remembered(there) == .unset)
-        memory.keep(nil, under: here)
-        #expect(memory.remembered(here) == .none)
-        #expect(here != AgentMemory.key(server: "s", person: "q", channel: "c") && here != AgentMemory.key(server: "t", person: "p", channel: "c"))
+    /// In a thread of someone else's whose agents only its owner directs, the list offers the agents that take part and no other.
+    @Test func someoneElsesThreadOffersOnlyTheAgentsThatTakePart() {
+        let reach = Self.reach(AgentReach.Thread(owner: "ada", agents: ["codex", "claude-code"]))
+        #expect(reach.listed == ["codex", "claude-code"] && reach.takes("codex", asksFirst: false) && !reach.takes("antigravity", asksFirst: true))
+    }
+
+    /// With no agent in it, someone else's thread offers every agent, and takes none the person names: only its owner adds one.
+    @Test func someoneElsesThreadWithNoAgentOffersEveryAgentAndTakesNone() {
+        let reach = Self.reach(AgentReach.Thread(owner: "ada"))
+        #expect(reach.listed == nil && !reach.takes("claude-code", asksFirst: true) && !reach.takes("codex", asksFirst: false))
+    }
+
+    /// Where the people who post direct a thread's agents, the list offers every agent, and one named is added only where it asks
+    /// before it acts; one that takes part already is taken as it is.
+    @Test func aThreadWhosePeopleDirectOffersEveryAgentAndTakesThoseThatAskFirst() {
+        let reach = Self.reach(AgentReach.Thread(owner: "ada", agents: ["codex"], othersDirect: true))
+        #expect(reach.listed == nil && reach.takes("claude-code", asksFirst: true) && !reach.takes("antigravity", asksFirst: false) && reach.takes("codex", asksFirst: false))
+        #expect(Self.reach(AgentReach.Thread(owner: "ada", othersDirect: true)).takes("claude-code", asksFirst: true))
+    }
+
+    /// A thread's facts are read from the thread: every agent that takes part, the active one alone where the server lists no
+    /// others, and who directs from the thread's own `direct`.
+    @Test func aThreadsFactsAreItsOwnerItsAgentsAndWhoDirects() throws {
+        func agent(_ id: String) -> ChannelThread.Agent {
+            ChannelThread.Agent(id: id, forPerson: "ada", direct: .known(.participants), directEffective: .known(.owner))
+        }
+        func thread(direct: ChannelThread.Agent.Direct?, agent active: ChannelThread.Agent? = nil, agents: [ChannelThread.Agent]? = nil) -> ChannelThread {
+            ChannelThread(
+                id: "t", channelID: "c", title: "", visibility: .known(.channel), owner: "ada", participants: [], last: .init(seq: 1, author: "ada", text: "", at: Date()),
+                lastReadSeq: nil, computer: .init(kind: .known(.none), state: .known(.none)), createdAt: Date(), direct: direct.map { .known($0) }, agent: active, agents: agents
+            )
+        }
+        #expect(AgentReach.Thread(thread(direct: .owner)) == AgentReach.Thread(owner: "ada"))
+        #expect(AgentReach.Thread(thread(direct: .participants, agent: agent("codex"), agents: [agent("codex"), agent("claude-code")])) == AgentReach.Thread(owner: "ada", agents: ["codex", "claude-code"], othersDirect: true))
+        #expect(AgentReach.Thread(thread(direct: nil, agent: agent("codex"))) == AgentReach.Thread(owner: "ada", agents: ["codex"], othersDirect: true))
     }
 }
 
-/// The composer of the thread pane over the store, in a window never ordered in: its agent chip, the `@` list through its field and
-/// what a send names. The list's box is a window of its own, which no test here opens: each says what it shows in its place
+/// The composer of the thread pane over the store, in a window never ordered in: the `@` list through its field, what a send
+/// names, what its placeholder says of who hears, and its toolbar. The list's box is a window of its own, which no test here opens: each says what it shows in its place
 /// (``ComposerAgents/present``), and the keys act on what the list shows.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ComposerAgentsTests {
     typealias Bench = ChannelsViewTests.Bench
 
-    private static func memory() throws -> (AgentMemory, () -> Void) {
-        let suite = "sail.tests.agents.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        return (AgentMemory(defaults: defaults), { defaults.removePersistentDomain(forName: suite) })
-    }
-
-    @Test func aNewThreadBringsInTheChannelsFirstAgentByItsMention() async throws {
+    /// The composer's toolbar holds `@`, `Aa`, Stop and Send, and no other button.
+    @Test func theToolbarHoldsMentionFormatsStopAndSendAlone() async throws {
         let bench = try Bench()
-        let (memory, forget) = try Self.memory()
-        defer { forget() }
-        bench.view.pane.agents.memory = memory
         try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada, members: ("channel-members-agents", "wire-next"))
         bench.view.channelsPanel.onNewThread()
         let composer = bench.view.pane.composer
-        #expect(!composer.agent.isHidden && composer.agent.title == "Claude Code" && composer.agent.isEnabled && composer.agent.why == nil)
-        composer.text = "Take a look at the failing test."
-        composer.sendPressed()
-        let start = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
-        #expect(try object(start.request.body)["mentions"] as? [String] == ["claude-code"])
+        let buttons = composer.box.subviews.compactMap { $0 as? SailButton }
+        #expect(buttons.count == 4 && Set(buttons.map(ObjectIdentifier.init)) == Set([composer.mention, composer.formats, composer.stop, composer.send].map(ObjectIdentifier.init)))
     }
 
-    @Test func noAgentChosenForTheChannelSendsNoMentions() async throws {
+    /// A plain first message names no one and no agent: the server attaches the channel's default itself.
+    @Test func aPlainFirstMessageSendsNoMentionsAndNoAgent() async throws {
         let bench = try Bench()
-        let (memory, forget) = try Self.memory()
-        defer { forget() }
-        bench.view.pane.agents.memory = memory
         try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada, members: ("channel-members-agents", "wire-next"))
-        let me = try #require(bench.store.me)
-        memory.keep(nil, under: AgentMemory.key(server: me.server.id, person: me.person.id, channel: Wire.channel))
         bench.view.channelsPanel.onNewThread()
         let composer = bench.view.pane.composer
-        #expect(composer.agent.title == "No agent" && composer.agent.isEnabled)
         composer.text = "Ready to ship."
         composer.sendPressed()
         let start = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
-        #expect(try object(start.request.body)["mentions"] == nil)
+        let body = try object(start.request.body)
+        #expect(body["mentions"] == nil && body["agent"] == nil && Set(body.keys) == ["client_id", "text"])
     }
 
-    /// A new thread refused at once, sent again naming the same, is the same thread under its client id; naming another (No Agent
-    /// chosen since), it is another thread, under another.
+    /// Two agents and a person named in a first message are sent in the order they stand, as the recorded new thread names its
+    /// one (`wire-next/thread-created-agent`): `mentions`, and no `agent`.
+    @Test func aFirstMessageNamingTwoAgentsSendsBothInTheOrderTheyStand() async throws {
+        let bench = try Bench()
+        try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada, members: ("channel-members-agents", "wire-next"))
+        bench.view.channelsPanel.onNewThread()
+        let pane = bench.view.pane, composer = pane.composer
+        pane.agents.present = { _ in }
+        try #require(KeyHolder.isFirst(composer.field))
+        var offered: [[String]] = []
+        for name in ["Codex", "Bob", "Claude"] {
+            Self.type("@", in: composer)
+            offered.append(pane.agents.listing?.rows.map(\.name) ?? [])
+            Self.type(name, in: composer)
+            Self.key(Self.enter, in: composer)
+        }
+        #expect(offered == Array(repeating: ["Bob", "Claude Code", "Codex CLI", "Antigravity CLI"], count: 3), "an agent named narrowed the list")
+        try #require(composer.text == "@Codex CLI @Bob @Claude Code ")
+        composer.sendPressed()
+        let start = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
+        let body = try object(start.request.body), recorded = try object(try Exchange("thread-created-agent", in: "wire-next").requestBody)
+        #expect(body["mentions"] as? [String] == ["codex", ThreadPaneTests.bob, "claude-code"] && body["agent"] == nil)
+        #expect(Set(body.keys).isSubset(of: Set(recorded.keys)), "a new thread sends a key the recorded one does not: \(body.keys.sorted())")
+    }
+
+    /// A new thread refused at once, sent again naming the same, is the same thread under its client id; naming another, it is
+    /// another thread, under another.
     @Test func aRefusedNewThreadNamingOthersIsAnotherThread() async throws {
         let bench = try Bench()
-        let (memory, forget) = try Self.memory()
-        defer { forget() }
-        bench.view.pane.agents.memory = memory
         try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada, members: ("channel-members-agents", "wire-next"))
         let (sent, first) = try await ThreadPaneTests.startLaunch(bench)
         first.answer(try ThreadPaneTests.slowDown())
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        bench.view.pane.composer.sendPressed()
+        let pane = bench.view.pane, composer = pane.composer
+        composer.sendPressed()
         let same = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
-        #expect(same.request.body == first.request.body && bench.view.pane.starting?.sent == sent)
-        let me = try #require(bench.store.me)
-        memory.keep(nil, under: AgentMemory.key(server: me.server.id, person: me.person.id, channel: Wire.channel))
+        #expect(same.request.body == first.request.body && pane.starting?.sent == sent)
         same.answer(try ThreadPaneTests.slowDown())
         await bench.until { bench.store.starting(in: Wire.channel).first?.failed != nil }
-        #expect(bench.view.pane.composer.agent.title == "No agent")
-        bench.view.pane.composer.sendPressed()
+        pane.agents.present = { _ in }
+        try #require(bench.window.makeFirstResponder(composer.field))
+        composer.field.setSelectedRange(NSRange(location: 0, length: 0))
+        Self.type("@Codex", in: composer)
+        Self.key(Self.enter, in: composer)
+        composer.sendPressed()
         let other = try await bench.asked("POST /v1/channels/\(Wire.channel)/threads")
         let body = try object(other.request.body)
-        #expect(body["mentions"] == nil && body["client_id"] as? String != sent.rawValue && bench.store.pending.map(\.mentions) == [[]])
+        #expect(body["mentions"] as? [String] == ["codex"] && body["client_id"] as? String != sent.rawValue)
     }
 
-    @Test func aChannelWithNoAgentsSaysSoAndSendsNone() async throws {
+    /// Who hears a plain message is said by the placeholder: in a thread whose agent the person directs, the agent by the name
+    /// the channel's members give it; to one whose reply is a comment, the channel, as in a thread with no agent.
+    @Test func aThreadsPlaceholderNamesItsAgentToWhoDirectsIt() async throws {
+        let agents = (name: "channel-members-agents", folder: "wire-next")
+        let directs = try Bench()
+        try await ThreadPaneTests.launch(directs, as: ThreadPaneTests.ada, channel: ThreadPaneTests.agents, page: "channel-threads-ask", members: agents)
+        try await ThreadPaneTests.open(directs, ThreadPaneTests.turn, thread: "thread-turn-open", messages: "thread-messages-turn", at: 9, ThreadPaneTests.turnOpen)
+        #expect(directs.view.pane.composer.placeholder.stringValue == "Message Claude Code, or @ someone else")
+        let comments = try Bench()
+        try await ThreadPaneTests.launch(comments, as: ThreadPaneTests.bob, channel: ThreadPaneTests.agents, page: "channel-threads-ask", members: agents)
+        try await ThreadPaneTests.open(comments, ThreadPaneTests.turn, thread: "thread-turn-open", messages: "thread-messages-turn", at: 9, ThreadPaneTests.turnOpen)
+        #expect(comments.view.pane.composer.placeholder.stringValue == "Message # agents" && comments.view.pane.composerLine == ThreadWords.commentsOnly)
+        let none = try Bench()
+        try await ThreadPaneTests.launch(none, members: agents)
+        try await ThreadPaneTests.open(none)
+        #expect(none.view.pane.composer.placeholder.stringValue == "Message # app")
+    }
+
+    /// A new thread's placeholder says the channel's default agent answers, by the name the channel's members give it, as the
+    /// channel's change sets it; with none, or one the channel does not offer, it says what it said before.
+    @Test func aNewThreadsPlaceholderSaysTheChannelsDefaultAgentAnswers() async throws {
         let bench = try Bench()
-        try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada)
+        let stream = try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada, members: ("channel-members-agents", "wire-next"))
         bench.view.channelsPanel.onNewThread()
-        let composer = bench.view.pane.composer
-        #expect(composer.agent.title == "No agent" && !composer.agent.isEnabled && composer.agent.why == AgentChoice.noneOffered)
+        let placeholder = bench.view.pane.composer.placeholder
+        #expect(placeholder.stringValue == "Write the first message")
+        func changed(_ id: Int, defaultAgent: String?) throws -> [UInt8] {
+            try Wire.frame("channel-changed", id: id) { data in
+                var object = data["object"] as? [String: Any] ?? [:]
+                object["default_agent"] = defaultAgent
+                data["object"] = object
+            }
+        }
+        stream.write(try changed(21, defaultAgent: "codex"))
+        await bench.until { bench.store.me?.channels.first?.defaultAgent == "codex" }
+        #expect(placeholder.stringValue == "Message # app. Codex CLI answers, or @ someone else")
+        stream.write(try changed(22, defaultAgent: "gone"))
+        await bench.until { bench.store.me?.channels.first?.defaultAgent == "gone" }
+        #expect(placeholder.stringValue == "Write the first message")
+        stream.write(try changed(23, defaultAgent: nil))
+        await bench.until { bench.store.me?.channels.first?.defaultAgent == nil }
+        #expect(placeholder.stringValue == "Write the first message")
     }
 
-    /// Bob in Ada's thread with no agent: No Agent, why on hover; his pick of Ada is named, and nothing brings an agent in.
+    /// Bob in Ada's thread with no agent: his pick of Ada is named, and nothing brings an agent in.
     @Test func someoneElsesThreadNamesThePeoplePickedAndNoAgent() async throws {
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, members: ("channel-members-agents", "wire-next"))
         try await ThreadPaneTests.open(bench)
         let pane = bench.view.pane, composer = pane.composer
-        #expect(composer.agent.title == "No agent" && !composer.agent.isEnabled && composer.agent.why == AgentChoice.notOwner)
         composer.window?.makeFirstResponder(nil)
         composer.text = "Look, @Ad"
         pane.agents.pick(Mentions.Pick(id: ThreadPaneTests.ada, name: "Ada Lovelace"), replacing: NSRange(location: 6, length: 3))
@@ -303,6 +342,29 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         let post = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
         #expect(try object(post.request.body)["mentions"] as? [String] == [ThreadPaneTests.ada])
         #expect(bench.store.pending.first?.mentions == [ThreadPaneTests.ada] && pane.mentioned[Wire.thread] == nil && pane.agents.picks.isEmpty)
+    }
+
+    /// Bob in Ada's thread with no agent may name one, and the line above the composer says why it is not added, in the server's
+    /// words, for as long as the agent stands in his words; what he sends still names it, a comment.
+    @Test func anAgentNamedInSomeoneElsesThreadIsSaidNotAddedWhileItStands() async throws {
+        let (bench, pane) = try await Self.writing()
+        let composer = pane.composer
+        #expect(pane.composerLine.isEmpty)
+        Self.type("@Ada", in: composer)
+        Self.key(Self.enter, in: composer)
+        #expect(pane.composerLine.isEmpty, "a person named said an agent is not added")
+        Self.type("ask @Claude", in: composer)
+        Self.key(Self.enter, in: composer)
+        #expect(pane.composerLine == ThreadWords.ownerAddsAgents)
+        composer.field.deleteBackward(nil)
+        composer.field.deleteBackward(nil)
+        #expect(pane.composerLine.isEmpty, "the line stayed after the agent's name was cut: \(composer.text)")
+        Self.type("e ", in: composer)
+        try #require(pane.composerLine == ThreadWords.ownerAddsAgents)
+        composer.sendPressed()
+        let post = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
+        #expect(try object(post.request.body)["mentions"] as? [String] == [ThreadPaneTests.ada, "claude-code"])
+        #expect(pane.composerLine.isEmpty, "the line stayed over the emptied composer")
     }
 
     /// A pick whose name is deleted from the text before Send is not named.
@@ -401,7 +463,7 @@ extension ComposerAgentsTests {
         composer.field.moveRight(nil)
         #expect(agents.listing == nil, "the list Escape closed came back as the caret moved")
         Self.type("A", in: composer)
-        #expect(agents.listing?.rows.map(\.name) == ["Ada Lovelace", "Claude Code"], "the text changed, the list is back, only the agent named offered")
+        #expect(agents.listing?.rows.map(\.name) == ["Ada Lovelace", "Claude Code", "Antigravity CLI"], "the text changed, the list is back, every name that holds what is typed offered")
         Self.key(Self.escape, in: composer)
         Self.key(Self.enter, in: composer)
         let post = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
@@ -476,12 +538,7 @@ extension ComposerAgentsTests {
     /// A new thread's draft keeps its picks too: a thread chosen meanwhile, New Thread again holds the words and whom they name.
     @Test func aNewThreadsDraftKeepsItsPicks() async throws {
         let bench = try Bench()
-        let (memory, forget) = try Self.memory()
-        defer { forget() }
-        bench.view.pane.agents.memory = memory
         try await ThreadPaneTests.launch(bench, members: ("channel-members-agents", "wire-next"))
-        let me = try #require(bench.store.me)
-        memory.keep(nil, under: AgentMemory.key(server: me.server.id, person: me.person.id, channel: Wire.channel))
         bench.view.channelsPanel.onNewThread()
         let pane = bench.view.pane, composer = pane.composer
         pane.agents.present = { _ in }
@@ -505,12 +562,7 @@ extension ComposerAgentsTests {
     /// again under its own client id, naming both.
     @Test func aRefusedNewThreadFromItsRowNamesWhomItWasSentNaming() async throws {
         let bench = try Bench()
-        let (memory, forget) = try Self.memory()
-        defer { forget() }
-        bench.view.pane.agents.memory = memory
         try await ThreadPaneTests.launch(bench, members: ("channel-members-agents", "wire-next"))
-        let me = try #require(bench.store.me)
-        memory.keep(nil, under: AgentMemory.key(server: me.server.id, person: me.person.id, channel: Wire.channel))
         bench.view.channelsPanel.onNewThread()
         let pane = bench.view.pane, composer = pane.composer
         pane.agents.present = { _ in }

@@ -33,9 +33,9 @@ extension GalleryEntry {
         }
         let ready = sample.shows(.ready)
         return [
-            page("a member who may change it, an admin: Change on what they may change", ready),
+            page("a member who may change it, an admin: Change on what they may change; the default agent chosen from a menu", ready),
             page("a viewer, who may change nothing: the same facts, no actions", sample.shows(.ready, changes: false, builds: false)),
-            page("no repositories; the template not built yet", sample.shows(.missing, repositories: [])),
+            page("no repositories; the template not built yet; no default agent", sample.shows(.missing, repositories: [], defaultAgent: nil)),
             page("changed by Grace while you look: the new values, the template stale; no banner of its own", sample.shows(.stale, repositories: EnvironmentSample.repositories + [EnvironmentSample.web])),
             page("a new size on its way to the running workspaces; yours and two others kept their old size", sample.shows(.ready, computer: EnvironmentSample.applying)),
             page("first read", .reading),
@@ -256,12 +256,16 @@ struct EnvironmentSample {
         return environment.template.map { EnvironmentFacts.Template($0, built: told(state).built, saying: saying(environment, said: said)) } ?? EnvironmentFacts.Template(reading: true)
     }
 
-    /// The page for an Environment of `repositories` and `computer` with its template in `state`.
+    /// The page for an Environment of `repositories` and `computer` with its template in `state`, its channel's default agent
+    /// `defaultAgent` (nil, none).
     func shows(
         _ state: State, repositories: [ChannelEnvironment.Repository] = Self.repositories, computer: ChannelEnvironment.Computer = Self.computer, changes: Bool = true,
-        builds: Bool = true
+        builds: Bool = true, defaultAgent: String? = "claude-code"
     ) -> EnvironmentShows {
         let environment = environment(state, repositories: repositories, computer: computer, changes: changes, builds: builds)
-        return .shown(EnvironmentFacts(environment, built: told(state).built, changes: changes, saying: saying(environment)))
+        let offered = environment.agentsFound.map { EnvironmentFacts.DefaultAgent.Choice(id: $0, name: EnvironmentWords.agent($0)) }
+        return .shown(EnvironmentFacts(
+            environment, built: told(state).built, defaultAgent: .init(offered: offered, chosen: defaultAgent), changes: changes, saying: saying(environment)
+        ))
     }
 }

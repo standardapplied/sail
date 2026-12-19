@@ -649,14 +649,24 @@ struct Step: Decodable {
     var threadDraftIs: String?
     /// The open thread's composer is as each of these facts says within `seconds` (``ThreadPane/composerFacts``): "row shown" or
     /// "row hidden" for its formatting row; a format's name and "on" or "off" ("Bold on"); "caret in sight" or "caret out of sight"; "words <its words, no style>"; "lines
-    /// <what each line is>" ("lines bullet, bullet, paragraph"); "text <its Markdown>".
+    /// <what each line is>" ("lines bullet, bullet, paragraph"); "text <its Markdown>"; "placeholder <what it says while empty>".
     var composerIs: [String]?
+    /// The composer's `@` list offers exactly these, by name and in order, within `seconds` (``ThreadPane/mentionList``); [] while
+    /// no list shows.
+    var composerLists: [String]?
     /// The composer's button of this name clicked as a person clicks it: "@", "Aa", or a format of its row ("Bold").
     var composerClick: String?
     /// This typed into the field of Link's sheet, in place of what it held.
     var composerLinkType: String?
     /// The newest message posted to a thread carried exactly this text, within `seconds`.
     var channelsPosted: String?
+    /// The newest message posted to a thread carried exactly these, a fact for each key of its body, within `seconds`
+    /// (``GoldenDesk/sent(to:)``): "client_id" (its value is the app's own), "text <its Markdown>", "when <now or
+    /// after_this_step>", "mentions <the ids it names, in order>"; a key the app should not send fails it.
+    var channelsPostedIs: [String]?
+    /// The newest thread started carried exactly these, as ``channelsPostedIs`` says a post's: "client_id", "text <its Markdown>",
+    /// "title <its title>", "mentions <the ids it names, in order>"; an `agent` key, or any other, fails it.
+    var channelsStartedIs: [String]?
     /// The thread's terminal shows this, attached once in all.
     var threadTerminalShows: String?
     /// The Terminal drawer header's session button clicked opens its session menu, whose rows say these, each by what it runs
@@ -678,6 +688,11 @@ struct Step: Decodable {
     /// The button of this title in the Environment clicked where it stands, scrolled into view first: the Template section's
     /// action, its build card's Build Again, the edit session's Save, Discard and Start, or what it offers in its terminal's place.
     var templateClick: String?
+    /// The Environment's default agent's button clicked where it stands, scrolled into view first, opens its menu, whose rows say
+    /// these within `seconds`, "✓" after the one it is ("None ✓", "Claude Code"); the menu stays open.
+    var defaultAgentMenu: [String]?
+    /// The row of this title in the default agent's open menu clicked.
+    var defaultAgentChoose: String?
     /// The template's sheet now asking (Save Template, Discard, Take Over) says each of these facts within `seconds`: "open", its
     /// title, "<confirm> on" or "<confirm> off", its word in flight, "refused <words>", "help <words>"; "closed" once none is up.
     var templateSheetIs: [String]?

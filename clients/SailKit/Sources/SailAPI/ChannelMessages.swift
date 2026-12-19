@@ -11,7 +11,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     public let at: Date
     public let kind: Open<Kind>
     public let text: String?
-    /// Member ids and at most one agent, in the order sent; absent when none.
+    /// Member ids, people and agents, in the order sent; absent when none.
     public let mentions: [String]?
     /// The agent turn it is the whole text of, when it is one's; never the `client_id`.
     public let turnID: String?
@@ -241,7 +241,7 @@ extension Endpoint where Response == PostAnswer {
         Self(.post, Route.messages(thread: id) + [message], action: "answer", body: try SailJSON.encode(AskAnswer(clientID: clientID, answer: answer)))
     }
 
-    /// A reply in `thread`, naming `mentions` (member ids and at most one agent, in that order; none sends no key). Send it again
+    /// A reply in `thread`, naming `mentions` (member ids, people and agents, in that order; none sends no key). Send it again
     /// after a failure with the same `clientID`, text and mentions, and it is stored once: the server answers the message it already
     /// made.
     public static func postMessage(

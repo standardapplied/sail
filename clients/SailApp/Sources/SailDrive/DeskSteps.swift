@@ -226,13 +226,24 @@ actor GoldenDesk: Transport {
         answers["GET /v1/channels/\(id)/members"] = HTTPResponse(status: members.status, headers: members.headers, body: members.body)
     }
 
-    /// How many times each of `routes` was asked.
+    /// What the newest post to a route ending in `suffix` carried, a fact for each key of its body, sorted: the key and what it
+    /// holds ("text Ready.", "mentions codex claude-code"), `client_id` by its key alone; nil where none was posted.
+    func sent(to suffix: String) -> [String]? {
+        guard let post = asked.last(where: { $0.method == .post && $0.path.hasSuffix(suffix) }) else { return nil }
+        let body = post.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        return body.map { key, value in
+            if key == "client_id" { return key }
+            return "\(key) \((value as? [Any]).map { $0.map { "\($0)" }.joined(separator: " ") } ?? "\(value)")"
+        }.sorted()
+    }
+
     /// The text of the newest message posted to a thread; nil where none was.
     func posted() -> String? {
         let post = asked.last { $0.method == .post && $0.path.hasSuffix("/messages") }
         return post?.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["text"] as? String
     }
 
+    /// How many times each of `routes` was asked.
     func counts(of routes: [String]) -> [String: Int] {
         Dictionary(uniqueKeysWithValues: routes.map { route in (route, asked.count { $0.route == route }) })
     }

@@ -198,7 +198,7 @@ package final class ThreadPane: NSView {
     private var linking: LinkSheet?
     /// Whom each draft's picks from the `@` list name, kept as ``drafts`` are.
     private(set) var mentioned: [String: [Mentions.Pick]] = [:]
-    /// The composer's agent chip and `@` list.
+    /// The composer's `@` list, and whom its words name.
     let agents: ComposerAgents
     /// Whose words ``drafts`` are: the person of the store they were written under.
     private var writer: String?
@@ -229,7 +229,7 @@ package final class ThreadPane: NSView {
         conversation = ThreadConversation(look: look, mono: mono)
         loader = ThreadLoader(look: look)
         composer = ComposerView(ink: ChatInk(look: look, mono: mono), defaults: defaults)
-        agents = ComposerAgents(look: look, mono: mono, memory: AgentMemory(defaults: defaults))
+        agents = ComposerAgents(look: look, mono: mono)
         title = SailTextField(label: nil, placeholder: ThreadWords.title, look: look, mono: mono)
         actions = ThreadActions()
         var headers: [ThreadPart: DrawerHeader] = [:], dividers: [ThreadPart: PaneDivider] = [:], chosen: [ThreadPart: Double] = [:]
@@ -299,6 +299,10 @@ package final class ThreadPane: NSView {
         agents.onPicks = { [weak self] picks in
             guard let self, let key = draftKey, attempt == nil else { return }
             mentioned[key] = picks
+        }
+        agents.onRefusal = { [weak self] in
+            guard let self, let screen, showing == .thread(screen.id) else { return }
+            offer(screen)
         }
     }
 
@@ -588,21 +592,40 @@ package final class ThreadPane: NSView {
     }
 
     /// What the composer offers: Send or Queue while the person may post, Stop while a turn they may stop is open, and the server's
-    /// refusal of the last stop on the line above it, or else why the agent's controls are absent for a person who may not direct
-    /// it; while an ask waits on the person, its card's button is the one primary; its agent chip as the thread and its channel's
-    /// agents stand.
+    /// refusal of the last stop on the line above it, or else why an agent their words name is not added, or why the agent's
+    /// controls are absent for a person who may not direct it; while an ask waits on the person, its card's button is the one
+    /// primary; whom its `@` list offers as the thread and its channel's members stand; and its placeholder, which says who hears
+    /// a plain message (``placeholder(in:commentsOnly:)``).
     private func offer(_ screen: ThreadScreen) {
-        if let thread = store?.thread, thread.id == screen.id { agents.show(store, in: thread.channelID, thread: thread) } else { agents.hide() }
+        let thread = store?.thread.flatMap { $0.id == screen.id ? $0 : nil }
+        if let thread { agents.show(store, in: thread.channelID, thread: thread) } else { agents.hide() }
         let composer = screen.composer
         let offers = Composer(verb: composer.canPost ? composer.sendOrQueue ? .queue : .send : nil, stop: composer.canInterrupt ? .stop : nil)
+        let quiet = agents.refusal ?? (composer.commentsOnly ? ThreadWords.commentsOnly : nil)
         let line = composer.refused.flatMap(ChatWords.refusal).map { (words: $0, tone: Tint(look.error), tip: String?.none) }
-            ?? (composer.commentsOnly ? (words: ThreadWords.commentsOnly, tone: look.textSecondary, tip: String?.none) : nil)
+            ?? quiet.map { (words: $0, tone: look.textSecondary, tip: String?.none) }
         let asked = screen.lines.contains { if case let .ask(ask) = $0.facts { ask.state.open && !ask.buttons.isEmpty } else { false } }
-        let channel = store?.thread.flatMap { thread in store?.me?.channels.first { $0.id == thread.channelID } }
-        self.composer.show(offers, placeholder: channel.map { ThreadWords.message($0.name) } ?? ThreadWords.reply, answering: asked, line: line)
+        self.composer.show(offers, placeholder: placeholder(in: thread, commentsOnly: composer.commentsOnly), answering: asked, line: line)
     }
 
-    /// The person sent `text`, the composer's Markdown, naming whom its words mention and the agent chip names
+    /// What the composer says before the person writes in `thread`: where its agent hears them, the agent by the name its channel's
+    /// members give it; else its channel; Reply until either is read. A person whose reply is a comment is not told the agent hears.
+    private func placeholder(in thread: ChannelThread?, commentsOnly: Bool) -> String {
+        guard let thread else { return ThreadWords.reply }
+        if let agent = thread.agent, !commentsOnly { return ThreadWords.message(agent: store?.name(of: agent.id, in: thread.channelID) ?? agent.id) }
+        return store?.me?.channels.first { $0.id == thread.channelID }.map { ThreadWords.message($0.name) } ?? ThreadWords.reply
+    }
+
+    /// What the composer says before the person writes a new thread of `channel`: where the channel has a default agent it offers,
+    /// that the agent answers, by the name the channel's members give it; else that this is the first message.
+    private func firstPlaceholder(in channel: String) -> String {
+        guard let held = store?.me?.channels.first(where: { $0.id == channel }), let agent = held.defaultAgent,
+              let member = store?.members[channel]?.first(where: { $0.id == agent && $0.kind == .known(.agent) && !$0.left })
+        else { return ThreadWords.firstMessage }
+        return ThreadWords.firstMessage(held.name, agent: member.name)
+    }
+
+    /// The person sent `text`, the composer's Markdown, naming whom its words mention and no one else
     /// (``ComposerAgents/mentions(in:)``): a reply, queued
     /// after the agent's step while its turn is open; or a new thread's first message, sent again under its client id while the
     /// words, the title and the names are the attempt's.
@@ -1323,7 +1346,8 @@ package final class ThreadPane: NSView {
     }
 
     /// The composer as it stands, fact by fact: whether its formatting row shows, each format on or off as the row's button draws
-    /// it (as the selection has it, while the row is hidden), whether the caret's line is in sight, its words, what each of its lines is, and its Markdown.
+    /// it (as the selection has it, while the row is hidden), whether the caret's line is in sight, its words, what each of its
+    /// lines is, its Markdown, and what its placeholder says.
     package var composerFacts: [String] {
         let field = composer.field
         let formats = ComposerFormat.allCases.map { format in
@@ -1331,7 +1355,12 @@ package final class ThreadPane: NSView {
             return "\(format.label) \(on ? "on" : "off")"
         }
         return ["row \(composer.formatting ? "shown" : "hidden")"] + formats
-            + ["caret \(field.caretInSight ? "in sight" : "out of sight")", "words \(field.words)", "lines \(field.composed.lines.map { "\($0.kind)" }.joined(separator: ", "))", "text \(composer.text)"]
+            + ["caret \(field.caretInSight ? "in sight" : "out of sight")", "words \(field.words)", "lines \(field.composed.lines.map { "\($0.kind)" }.joined(separator: ", "))", "text \(composer.text)", "placeholder \(composer.placeholder.stringValue)"]
+    }
+
+    /// Whom the composer's `@` list offers, by name, while it shows; nil while none does.
+    package var mentionList: [String]? {
+        agents.listing?.rows.map(\.name)
     }
 
     /// The composer's button a person calls `title`: `@`, `Aa`, or a format of its row by its name; nil where it shows none.
@@ -1435,7 +1464,7 @@ package final class ThreadPane: NSView {
         let line = said.map { (words: $0, tone: Tint(look.error), tip: String?.none) }
         loader.reading(false, conversation: conversation)
         let verb: Composer.Verb? = store?.asks == true && (sent == nil || post?.failed != nil) ? .send : nil
-        composer.show(Composer(verb: verb, stop: nil), placeholder: ThreadWords.firstMessage, answering: false, line: line)
+        composer.show(Composer(verb: verb, stop: nil), placeholder: firstPlaceholder(in: channel), answering: false, line: line)
         say(nil)
     }
 

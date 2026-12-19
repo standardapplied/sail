@@ -1,52 +1,46 @@
 import AppKit
 import SailAPI
 import SailControls
+import SailDesign
 import SailLook
 import SailSession
 
-/// Whom a thread's composer names, and the agent it brings in: its agent chip (``AgentChoice``) and the list `@` opens as it is
-/// typed (``Mentions``), both in the kit's picker. Typing `@` at a word's start lists the channel's people and agents over the
-/// composer, the keys staying in its field: ↑ ↓ move, Return or Tab picks, Escape closes it and leaves the text until the text
-/// changes, and what is typed after `@` filters them by name (an agent's id too). A pick puts `@` and the name in the text, a space
-/// after it, and keeps whom it names, and is not listed again, so Return then sends; the field draws a name standing in its words
-/// in the medium weight (``ComposerField/picks``); a send names those still standing in the words (``mentions(in:)``), and the agent
-/// the chip brings in. The chip's choice is the channel's on this Mac from then on
-/// (``AgentMemory``). What the list shows is decided apart from the picker that shows it (``listing``, ``present``), and the keys
-/// act on that.
+/// Whom a thread's composer names: the list `@` opens as it is typed (``Mentions``), in the kit's picker. Typing `@` at a word's
+/// start lists the channel's people and agents over the composer, the keys staying in its field: ↑ ↓ move, Return or Tab picks,
+/// Escape closes it and leaves the text until the text changes, and what is typed after `@` filters them by name (an agent's id
+/// too). A pick puts `@` and the name in the text, a space after it, and keeps whom it names, and is not listed again, so Return
+/// then sends; the field draws a name standing in its words in the medium weight (``ComposerField/picks``); a send names those
+/// still standing in the words and no one else (``mentions(in:)``), several agents among them. Which agents it offers, and why
+/// naming one may add none, is the thread's (``AgentReach``, ``refusal``). What the list shows is decided apart from the picker that
+/// shows it (``listing``, ``present``), and the keys act on that.
 @MainActor
 final class ComposerAgents {
-    /// Where the composer writes: its channel, the thread (nil for a new one), and where the person's choice for it is kept.
-    struct Place: Equatable {
-        let channel: String
-        let thread: AgentChoice.Thread?
-        let key: String?
-    }
-
     static let full = "At most \(Mentions.most) mentions in a message", agentDetail = "Agent"
 
     let picker: Picker
-    var memory: AgentMemory
     private weak var composer: ComposerView?
     /// The members picked from the list, kept with the draft they were picked in.
     private(set) var picks: [Mentions.Pick] = []
     /// Told the picks changed, to keep them with the draft.
     var onPicks: @MainActor ([Mentions.Pick]) -> Void = { _ in }
-    private var place: Place?
+    private var reach: AgentReach?
     private var candidates: [Mentions.Pick] = []
-    private var agents: [AgentChoice.Agent]?
-    private var me: String?
-    private(set) var offer: AgentChoice?
+    /// The channel's agents that ask before they act.
+    private var askFirst: Set<String> = []
+    /// Why an agent the words name is not added to the thread, said on the line above the composer; nil while every one named is.
+    private(set) var refusal: String?
+    /// Told ``refusal`` changed as the words did.
+    var onRefusal: @MainActor () -> Void = {}
     /// The `@` whose list Escape closed: not listed again until the text changes.
     private var dismissed: Int?
-    /// What the `@` list shows, as ``Mentions/listing(in:selected:picks:candidates:brings:threadAgent:dismissed:)`` decides it from the
-    /// text, the caret and the picks; nil while none shows.
+    /// What the `@` list shows, as ``Mentions/listing(in:selected:picks:candidates:agents:dismissed:)`` decides it from the text,
+    /// the caret and the picks; nil while none shows.
     private(set) var listing: Mentions.Listing?
     /// Shows ``listing`` over the composer, or closes it where it is nil: the kit's picker. A test, which orders no window in, says.
     var present: @MainActor (Mentions.Listing?) -> Void = { _ in }
 
-    init(look: Look, mono: LabelFont, memory: AgentMemory) {
+    init(look: Look, mono: LabelFont) {
         picker = Picker(look: look, mono: mono)
-        self.memory = memory
         present = { [weak self] listing in self?.showList(listing) }
     }
 
@@ -58,32 +52,21 @@ final class ComposerAgents {
         self.composer = composer
         composer.field.picks = picks
         composer.onTyped = { [weak self] changed in self?.typed(changed: changed) }
-        composer.onAgent = { [weak self] in self?.openAgents() }
         composer.onKey = { [weak self] command in self?.key(command) ?? false }
-        showOffer()
     }
 
-    /// What it offers in `channel` from `store`: in `thread`, as its owner and agent stand, or in a new thread (nil).
+    /// Whom it offers in `channel` from `store`: in `thread`, as its owner and agents stand, or in a new thread (nil).
     func show(_ store: SessionStore?, in channel: String, thread: ChannelThread?) {
-        let facts = thread.map { thread in
-            AgentChoice.Thread(
-                owner: thread.owner, ownerName: store?.name(of: thread.owner, in: channel) ?? SessionStore.someone, agent: thread.agent?.id,
-                othersDirect: thread.agent?.directEffective == .known(.participants)
-            )
-        }
-        let key = store?.me.map { AgentMemory.key(server: $0.server.id, person: $0.person.id, channel: channel) }
-        place = Place(channel: channel, thread: facts, key: key)
-        me = store?.me?.person.id
-        let members = place.flatMap { store?.members[$0.channel] }
-        candidates = members.map { Mentions.candidates($0, me: me) } ?? []
-        agents = members.map { $0.filter { $0.kind == .known(.agent) && !$0.left }.map { AgentChoice.Agent(id: $0.id, name: $0.name) } }
-        showOffer()
+        let me = store?.me?.person.id, members = store?.members[channel] ?? []
+        reach = AgentReach(thread: thread.map(AgentReach.Thread.init), me: me)
+        candidates = Mentions.candidates(members, me: me)
+        askFirst = Set(members.filter { $0.asksFirst == true }.map(\.id))
+        refusal = refused()
     }
 
-    /// Nothing to offer until the thread is read: the chip hidden.
+    /// No one to offer until the thread is read.
     func hide() {
-        place = nil
-        showOffer()
+        (reach, candidates, askFirst, refusal) = (nil, [], [], nil)
     }
 
     /// The picks of the draft now in the composer, given before its words.
@@ -93,23 +76,27 @@ final class ComposerAgents {
         dismissed = nil
     }
 
-    /// The ids a send of `text` names: those standing in it, and the agent the chip brings in.
+    /// The ids a send of `text` names: those standing in it, and no one else.
     func mentions(in text: String) -> [String] {
-        Mentions.sent(picks, in: text, bringing: offer?.brings)
+        Mentions.sent(picks, in: text)
     }
 
-    private func showOffer() {
-        let remembered = place?.key.map(memory.remembered) ?? .unset
-        let mentioned = picks.contains(where: \.agent) ? Mentions.named(picks, in: composer?.words ?? "").first(where: \.agent)?.id : nil
-        offer = AgentChoice.of(agents: place == nil ? nil : agents, thread: place?.thread, me: me, remembered: remembered, mentioned: mentioned)
-        composer?.show(agent: offer)
+    /// Why an agent standing in the composer's words is not added to the thread: only its owner adds one.
+    private func refused() -> String? {
+        guard let reach, let composer, picks.contains(where: \.agent) else { return nil }
+        let turnedAway = Mentions.named(picks, in: composer.words).contains { $0.agent && !reach.takes($0.id, asksFirst: askFirst.contains($0.id)) }
+        return turnedAway ? ThreadWords.ownerAddsAgents : nil
     }
 
     private func typed(changed: Bool) {
         guard let composer else { return }
         if changed {
             dismissed = nil
-            showOffer()
+            let next = refused()
+            if next != refusal {
+                refusal = next
+                onRefusal()
+            }
         }
         relist()
     }
@@ -123,7 +110,7 @@ final class ComposerAgents {
         let read = picks.isEmpty ? composer.field.line(at: selected.location) : (words: composer.words, start: 0)
         let next = Mentions.listing(
             in: read.words, selected: NSRange(location: selected.location - read.start, length: selected.length), picks: picks, candidates: candidates,
-            brings: offer?.brings, threadAgent: place?.thread?.agent, dismissed: dismissed.map { $0 - read.start }
+            agents: reach?.listed, dismissed: dismissed.map { $0 - read.start }
         )
         show(next.map { next in
             var kept = Mentions.Listing(rows: next.rows, full: next.full, replacing: NSRange(location: next.replacing.location + read.start, length: next.replacing.length), highlighted: next.highlighted)
@@ -195,23 +182,5 @@ final class ComposerAgents {
         default: return false
         }
         return true
-    }
-
-    /// The channel's agents and No Agent under the chip, the one the next send brings in checked; a choice is the channel's on this
-    /// Mac from then on.
-    private func openAgents() {
-        guard let composer, let offer, offer.chooses else { return }
-        if picker.isOpen, picker.anchor === composer.agent { return picker.close() }
-        show(nil)
-        let choices: [String?] = offer.agents.map(\.id) + [nil]
-        let items = offer.agents.map { Picker.Item(MenuRow.Content($0.name, current: $0.id == offer.brings)) }
-            + [Picker.Item(MenuRow.Content(AgentChoice.noAgent, current: offer.brings == nil), divided: true)]
-        picker.side = .over
-        picker.width = nil
-        picker.open(items, from: composer.agent, withKeys: false) { [weak self] index in
-            guard let self, choices.indices.contains(index), let key = place?.key else { return }
-            memory.keep(choices[index], under: key)
-            showOffer()
-        }
     }
 }
