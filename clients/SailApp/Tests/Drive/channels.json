@@ -121,7 +121,7 @@
   {"name": "x-lists-shown", "shot": "composer-lists"},
   {"name": "x-a-quote-by-typing", "type": "> said so\r\r"},
   {"name": "x-a-code-block-by-typing", "type": "```let a = 1\rlet b = 2"},
-  {"name": "x-blocks", "composerIs": ["lines bullet, bullet, numbered, numbered, quote, code, code", "text - one\n- two\n\n1. first\n2. second\n\n> said so\n\n```\nlet a = 1\nlet b = 2\n```", "Code block on"]},
+  {"name": "x-blocks", "composerIs": ["lines bullet, bullet, numbered, numbered, quote, code, code", "text - one\n- two\n\n1. first\n2. second\n\n> said so\n\n```\nlet a = 1\nlet b = 2\n```", "Code block on", "caret in sight"]},
   {"name": "x-blocks-shown", "shot": "composer-blocks"},
   {"name": "x-select-the-draft", "press": "a", "modifiers": ["command"]},
   {"name": "x-the-draft-gone", "press": "backspace"},

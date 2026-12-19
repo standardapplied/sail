@@ -598,6 +598,30 @@ import Testing
         #expect(field.string.contains("word so"), "the mark typed made its style in the long draft")
     }
 
+    /// Words that outgrow the composer scroll in it, the caret's line kept in sight as they are typed, a code block's last line
+    /// with the room under it.
+    @Test func theCaretStaysInSightAsTheWordsOutgrowTheComposer() async throws {
+        let composer = try Self.composer(), field = composer.field
+        let window = LookSwitchTests.window(FlippedView(), NSSize(width: 600, height: 400))
+        defer { window.orderOut(nil) }
+        window.contentView?.addSubview(composer)
+        composer.pane = 300
+        for format in [ComposerFormat.bulletedList, .codeBlock] {
+            field.load(ComposedText())
+            field.apply(format)
+            for line in 0 ..< 12 {
+                field.insertText("line \(line)", replacementRange: NSRange(location: NSNotFound, length: 0))
+                field.doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
+                composer.frame = NSRect(x: 0, y: 0, width: 600, height: composer.fit(600))
+                composer.layoutSubtreeIfNeeded()
+            }
+            #expect(field.frame.height > composer.fieldScroll.frame.height + 40, "the words did not outgrow the composer: \(field.frame.height) in \(composer.fieldScroll.frame.height)")
+            #expect(field.caretInSight, "\(format): the caret's line \(field.visibleRect) is out of sight")
+            field.setSelectedRange(NSRange(location: 0, length: 0))
+            #expect(!field.caretInSight || field.visibleRect.minY < 1)
+        }
+    }
+
     // MARK: Send, the limit, the row
 
     /// Send gives the words as Markdown, an empty line at their end left behind; words longer than a message may be are not

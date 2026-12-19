@@ -1323,7 +1323,7 @@ package final class ThreadPane: NSView {
     }
 
     /// The composer as it stands, fact by fact: whether its formatting row shows, each format on or off as the row's button draws
-    /// it (as the selection has it, while the row is hidden), its words, what each of its lines is, and its Markdown.
+    /// it (as the selection has it, while the row is hidden), whether the caret's line is in sight, its words, what each of its lines is, and its Markdown.
     package var composerFacts: [String] {
         let field = composer.field
         let formats = ComposerFormat.allCases.map { format in
@@ -1331,7 +1331,7 @@ package final class ThreadPane: NSView {
             return "\(format.label) \(on ? "on" : "off")"
         }
         return ["row \(composer.formatting ? "shown" : "hidden")"] + formats
-            + ["words \(field.words)", "lines \(field.composed.lines.map { "\($0.kind)" }.joined(separator: ", "))", "text \(composer.text)"]
+            + ["caret \(field.caretInSight ? "in sight" : "out of sight")", "words \(field.words)", "lines \(field.composed.lines.map { "\($0.kind)" }.joined(separator: ", "))", "text \(composer.text)"]
     }
 
     /// The composer's button a person calls `title`: `@`, `Aa`, or a format of its row by its name; nil where it shows none.

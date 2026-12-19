@@ -69,6 +69,7 @@ final class ComposerField: ArrowTextView {
         usesRuler = false
         isVerticallyResizable = true
         isHorizontallyResizable = false
+        maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         autoresizingMask = [.width]
         isAutomaticQuoteSubstitutionEnabled = false
         isAutomaticDashSubstitutionEnabled = false
@@ -184,16 +185,27 @@ final class ComposerField: ArrowTextView {
         return max(ComposerView.lineHeight, used.rounded(.up) + rooms.top + rooms.bottom)
     }
 
-    /// The caret brought into sight where its text is taller than its room: the text's end, with the room under a code block
-    /// there, where the caret stands at it.
-    func revealCaret() {
-        guard let storage = textStorage else { return }
-        let selected = selectedRange()
-        if NSMaxRange(selected) >= storage.length {
-            scrollToVisible(NSRect(x: 0, y: Double(bounds.maxY) - 1, width: 1, height: 1))
-        } else {
-            scrollRangeToVisible(selected)
+    /// Where the caret's line stands in the field; the text's end with the room under a code block there, where the caret is at it.
+    private var caretLine: NSRect {
+        guard let storage = textStorage, let layout = layoutManager else { return .zero }
+        let caret = NSMaxRange(selectedRange()), origin = textContainerOrigin
+        guard caret < storage.length else {
+            let last = layout.extraLineFragmentTextContainer != nil ? layout.extraLineFragmentRect : layout.numberOfGlyphs > 0 ? layout.lineFragmentRect(forGlyphAt: layout.numberOfGlyphs - 1, effectiveRange: nil) : .zero
+            return NSRect(x: 0, y: Double(last.minY) + Double(origin.y), width: 1, height: Double(last.height) + rooms.bottom)
         }
+        let line = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: caret), effectiveRange: nil)
+        return NSRect(x: 0, y: Double(line.minY) + Double(origin.y), width: 1, height: Double(line.height))
+    }
+
+    /// Whether the caret's line shows whole in the room the field has.
+    var caretInSight: Bool {
+        visibleRect.insetBy(dx: 0, dy: -0.5).contains(NSRect(x: visibleRect.minX, y: caretLine.minY, width: 1, height: caretLine.height))
+    }
+
+    /// The caret's line brought into sight where the text is taller than its room, the field first as tall as its text.
+    func revealCaret() {
+        sizeToFit()
+        scrollToVisible(caretLine)
     }
 
     override var textContainerOrigin: NSPoint {
