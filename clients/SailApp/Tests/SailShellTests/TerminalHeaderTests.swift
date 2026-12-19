@@ -81,11 +81,14 @@ import Testing
         let bench = try TerminalsPlaceTests.Bench()
         try await bench.listed()
         _ = try await bench.opened()
-        bench.window.layoutIfNeeded()
-        bench.view.header.layoutSubtreeIfNeeded()
-        let said = ShellTooltipTests.said(under: bench.view.header)
         let icons = [TerminalsWords.splitRight, TerminalsWords.splitDown, PlaceWords.show(.files), TerminalsWords.closeTip]
-        #expect(said.filter(icons.contains).sorted() == icons.sorted(), "the header's tooltips say \(said)")
+        let said = {
+            bench.window.layoutIfNeeded()
+            bench.view.header.layoutSubtreeIfNeeded()
+            return ShellTooltipTests.said(under: bench.view.header)
+        }
+        let all = await Support.until { said().filter(icons.contains).sorted() == icons.sorted() }
+        #expect(all, "the header's tooltips say \(said())")
         #expect(Keys.said(.splitRight, in: [.terminals]) == "⌘D" && Keys.said(.splitDown, in: [.terminals]) == "⇧⌘D" && Keys.said(.closeTab) == "⌘W")
     }
 }
