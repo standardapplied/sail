@@ -86,6 +86,12 @@ extension Driver {
             guard await waitUntil(step.seconds ?? 5, { row() != nil }), let found = row() else { return (false, "the default agent's menu lists no \(title)") }
             return (await click(found), "clicked \(title) in the default agent's menu")
         }
+        if step.environmentTop == true {
+            guard let scroll = pane.page.column?.enclosingScrollView, let document = scroll.documentView else { return (false, "the Environment shows no sections") }
+            document.scroll(.zero)
+            let top = await waitUntil(step.seconds ?? 5) { scroll.contentView.bounds.origin.y == 0 }
+            return (top, "the Environment stands \(Double(scroll.contentView.bounds.origin.y)) pt from its top")
+        }
         if let wanted = step.templateSheetIs {
             let facts = { asking().map(Self.facts) ?? ["closed"] }
             let found = await waitUntil(step.seconds ?? 5) { Set(wanted).isSubset(of: facts()) }

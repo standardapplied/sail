@@ -693,6 +693,8 @@ struct Step: Decodable {
     var defaultAgentMenu: [String]?
     /// The row of this title in the default agent's open menu clicked.
     var defaultAgentChoose: String?
+    /// The Environment page scrolled back to its top, as a person scrolls back from its foot.
+    var environmentTop: Bool?
     /// The template's sheet now asking (Save Template, Discard, Take Over) says each of these facts within `seconds`: "open", its
     /// title, "<confirm> on" or "<confirm> off", its word in flight, "refused <words>", "help <words>"; "closed" once none is up.
     var templateSheetIs: [String]?
