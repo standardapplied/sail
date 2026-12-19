@@ -608,21 +608,34 @@ package final class ThreadPane: NSView {
         self.composer.show(offers, placeholder: placeholder(in: thread, commentsOnly: composer.commentsOnly), answering: asked, line: line)
     }
 
-    /// What the composer says before the person writes in `thread`: where its agent hears them, the agent by the name its channel's
-    /// members give it; else its channel; Reply until either is read. A person whose reply is a comment is not told the agent hears.
+    /// What the composer says before the person writes in `thread`: where its agent hears them, the agent's name
+    /// (``answering(_:in:)``); else its channel; Reply until the channel is read. A person whose reply is a comment is not told
+    /// the agent hears.
     private func placeholder(in thread: ChannelThread?, commentsOnly: Bool) -> String {
-        guard let thread else { return ThreadWords.reply }
-        if let agent = thread.agent, !commentsOnly { return ThreadWords.message(agent: store?.name(of: agent.id, in: thread.channelID) ?? agent.id) }
-        return store?.me?.channels.first { $0.id == thread.channelID }.map { ThreadWords.message($0.name) } ?? ThreadWords.reply
+        guard let thread, let channel = store?.me?.channels.first(where: { $0.id == thread.channelID }) else { return ThreadWords.reply }
+        if !commentsOnly, let agent = answering(thread.agent?.id, in: channel) { return ThreadWords.message(agent: agent) }
+        return ThreadWords.message(channel.name)
     }
 
-    /// What the composer says before the person writes a new thread of `channel`: where the channel has a default agent it offers,
-    /// that the agent answers, by the name the channel's members give it; else that this is the first message.
+    /// What the composer says before the person writes a new thread of `channel`: where the channel's default agent answers
+    /// (``answering(_:in:)``), that it does; else that this is the first message.
     private func firstPlaceholder(in channel: String) -> String {
-        guard let held = store?.me?.channels.first(where: { $0.id == channel }), let agent = held.defaultAgent,
-              let member = store?.members[channel]?.first(where: { $0.id == agent && $0.kind == .known(.agent) && !$0.left })
-        else { return ThreadWords.firstMessage }
-        return ThreadWords.firstMessage(held.name, agent: member.name)
+        guard let held = store?.me?.channels.first(where: { $0.id == channel }), let agent = answering(held.defaultAgent, in: held) else { return ThreadWords.firstMessage }
+        return ThreadWords.firstMessage(held.name, agent: agent)
+    }
+
+    /// The name of `agent` where it answers a plain message in `channel`: the name the channel's members give it, while the
+    /// channel offers it and its agents are not paused; nil where it does not, or the members are not read yet.
+    private func answering(_ agent: String?, in channel: Channel) -> String? {
+        guard let agent, !channel.agentsPaused else { return nil }
+        return store?.members[channel.id]?.first { $0.id == agent && $0.kind == .known(.agent) && !$0.left }?.name
+    }
+
+    /// The thread's channel, or its members, changed and nothing of the thread did: what the composer offers and says is drawn
+    /// again, as its placeholder names the channel's default agent and the thread's by the members' names.
+    func channelChanged() {
+        if case .composing = showing { return composed() }
+        if let screen, showing == .thread(screen.id) { offer(screen) }
     }
 
     /// The person sent `text`, the composer's Markdown, naming whom its words mention and no one else

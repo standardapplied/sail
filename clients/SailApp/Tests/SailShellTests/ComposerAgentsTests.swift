@@ -302,27 +302,33 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
     }
 
     /// A new thread's placeholder says the channel's default agent answers, by the name the channel's members give it, as the
-    /// channel's change sets it; with none, or one the channel does not offer, it says what it said before.
+    /// channel's change, the one everyone in it is sent, sets it; with none, one the channel does not offer, or the channel's
+    /// agents paused, it says what it said before.
     @Test func aNewThreadsPlaceholderSaysTheChannelsDefaultAgentAnswers() async throws {
         let bench = try Bench()
         let stream = try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada, members: ("channel-members-agents", "wire-next"))
         bench.view.channelsPanel.onNewThread()
         let placeholder = bench.view.pane.composer.placeholder
         #expect(placeholder.stringValue == "Write the first message")
-        func changed(_ id: Int, defaultAgent: String?) throws -> [UInt8] {
+        func changed(_ id: Int, defaultAgent: String?, paused: Bool = false) throws -> [UInt8] {
             try Wire.frame("channel-changed", id: id) { data in
                 var object = data["object"] as? [String: Any] ?? [:]
+                for personal in ["unread", "read_up_to", "needs_you", "notifications", "pinned"] { object[personal] = nil }
                 object["default_agent"] = defaultAgent
+                object["agents_paused"] = paused
                 data["object"] = object
             }
         }
         stream.write(try changed(21, defaultAgent: "codex"))
         await bench.until { bench.store.me?.channels.first?.defaultAgent == "codex" }
         #expect(placeholder.stringValue == "Message # app. Codex CLI answers, or @ someone else")
-        stream.write(try changed(22, defaultAgent: "gone"))
+        stream.write(try changed(24, defaultAgent: "codex", paused: true))
+        await bench.until { bench.store.me?.channels.first?.agentsPaused == true }
+        #expect(placeholder.stringValue == "Write the first message")
+        stream.write(try changed(25, defaultAgent: "gone"))
         await bench.until { bench.store.me?.channels.first?.defaultAgent == "gone" }
         #expect(placeholder.stringValue == "Write the first message")
-        stream.write(try changed(23, defaultAgent: nil))
+        stream.write(try changed(26, defaultAgent: nil))
         await bench.until { bench.store.me?.channels.first?.defaultAgent == nil }
         #expect(placeholder.stringValue == "Write the first message")
     }

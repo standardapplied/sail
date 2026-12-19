@@ -527,7 +527,11 @@ public final class ChannelsView: NSView {
         if !opened, !changed.isDisjoint(with: [.me, .threads, .connection]) { drawPanels() }
         if changed.contains(.thread) { channelsPanel.show(open: chosenRow) }
         if changed.contains(.threads) { openTheStarted() }
-        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .board, .connection]) || changed.subtracting(.computers).isEmpty && pane.starting != nil { pane.changed(changed) }
+        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .board, .connection]) || changed.subtracting(.computers).isEmpty && pane.starting != nil {
+            pane.changed(changed)
+        } else if !changed.isDisjoint(with: [.me, .threads]) {
+            pane.channelChanged()
+        }
         if !changed.isDisjoint(with: [.me, .threads, .connection]) { drawHeader() }
         let named = chosen.flatMap { store?.members[$0] }
         if boardShows, !changed.isDisjoint(with: [.board, .me, .connection]) || changed.contains(.threads) && named != boardNamed {

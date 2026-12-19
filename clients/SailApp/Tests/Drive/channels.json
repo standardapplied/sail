@@ -772,7 +772,7 @@
   {"name": "e-choose-codex", "defaultAgentChoose": "Codex"},
   {"name": "e-codex-is-the-default", "environmentSays": ["Default agent \u00b7 Codex"]},
   {"name": "e-default-agent-shown", "shot": "environment-default-agent"},
-  {"name": "e-none-taken", "wireAnswers": {"route": "PATCH /v1/channels/00000000-0000-7000-8000-000000000001", "name": "channel-renamed", "texts": {"id": "00000000-0000-7000-8000-000000000001", "name": "app"}, "seq": 121}},
+  {"name": "e-none-taken", "wireAnswers": {"route": "PATCH /v1/channels/00000000-0000-7000-8000-000000000001", "name": "channel-renamed", "texts": {"id": "00000000-0000-7000-8000-000000000001", "name": "app"}, "seq": 122}},
   {"name": "e-the-menu-again", "defaultAgentMenu": ["None", "Claude Code", "Codex \u2713"]},
   {"name": "e-choose-none", "defaultAgentChoose": "None"},
   {"name": "e-none-again", "environmentSays": ["Default agent \u00b7 None"]},
