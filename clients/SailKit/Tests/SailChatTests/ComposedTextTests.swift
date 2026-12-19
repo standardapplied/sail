@@ -45,13 +45,6 @@ import Testing
         #expect(written(Line(.paragraph, [Span("a\\", strong: true), Span("b")])) == "**a**\\b")
     }
 
-    /// Styles that Markdown cannot write as composed (two that change inside one word) are dropped before a word is: the words go as
-    /// typed.
-    @Test func wordsOutliveTheirStyles() {
-        let text = written(Line(.paragraph, [Span("a", strong: true), Span("b", strong: true, emphasis: true), Span("c", emphasis: true)]))
-        #expect(ComposedText(markdown: text).lines.map(\.text) == ["abc"])
-    }
-
     /// Code is in backticks longer than any it holds, its words as typed.
     @Test func codeKeepsItsWords() {
         #expect(written(Line(.paragraph, [Span("run "), Span("a*b_c", code: true)])) == "run `a*b_c`")
@@ -75,6 +68,13 @@ import Testing
     }
 
     #if canImport(Darwin)
+    /// Styles that Markdown cannot write as composed (two that change inside one word) are dropped before a word is: the words go as
+    /// typed.
+    @Test func wordsOutliveTheirStyles() {
+        let text = written(Line(.paragraph, [Span("a", strong: true), Span("b", strong: true, emphasis: true), Span("c", emphasis: true)]))
+        #expect(ComposedText(markdown: text).lines.map(\.text) == ["abc"])
+    }
+
     /// What is written is read back as it was composed.
     @Test func whatIsWrittenIsReadBack() {
         let composed = [
