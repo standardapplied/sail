@@ -1,0 +1,34 @@
+{
+  "request": {
+    "body": {
+      "client_id": "msg-comment-1",
+      "text": "Could Close sit apart from Files?",
+      "when": "after_this_step"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000061/messages"
+  },
+  "response": {
+    "body": {
+      "at": "2026-11-11T09:00:00.656Z",
+      "author": "fde_00000000000000000000000000000002",
+      "channel": {
+        "id": "00000000-0000-7000-8000-000000000062",
+        "unread": false
+      },
+      "client_id": "msg-comment-1",
+      "directed": false,
+      "event": 7,
+      "id": "00000000-0000-7000-8000-000000000061.2",
+      "kind": "text",
+      "schema_version": 1,
+      "seq": 2,
+      "text": "Could Close sit apart from Files?",
+      "thread_id": "00000000-0000-7000-8000-000000000061"
+    },
+    "headers": {
+      "seq": "8"
+    },
+    "status": 201
+  }
+}

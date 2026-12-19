@@ -69,4 +69,12 @@ public final class MessagingNotFoundException extends RuntimeException {
   public static MessagingNotFoundException integration() {
     return new MessagingNotFoundException("Integration not found.");
   }
+
+  public static MessagingNotFoundException threadAgent() {
+    return new MessagingNotFoundException("That agent is not in this thread.");
+  }
+
+  public static MessagingNotFoundException stream() {
+    return new MessagingNotFoundException("Stream not found.");
+  }
 }

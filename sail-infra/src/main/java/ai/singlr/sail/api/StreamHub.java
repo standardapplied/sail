@@ -61,6 +61,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
   private final LongAdder offered = new LongAdder();
   private final LongAdder wordsOffered = new LongAdder();
   private final ExternalTerminalRelay externalRelay = new ExternalTerminalRelay();
+  private final StreamFocus focus = new StreamFocus();
   private volatile Runnable onPersonEnded = () -> {};
   private volatile BiConsumer<StreamLog.Event, StreamLog.Audience> onAppended =
       (event, audience) -> {};
@@ -75,6 +76,15 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
    */
   public Opened open(
       StreamLog log, String personId, String credential, Optional<String> askedCursor) {
+    return open(log, personId, credential, askedCursor, false);
+  }
+
+  public Opened open(
+      StreamLog log,
+      String personId,
+      String credential,
+      Optional<String> askedCursor,
+      boolean focusedWords) {
     Objects.requireNonNull(log, "log");
     Objects.requireNonNull(credential, "credential");
     Objects.requireNonNull(askedCursor, "askedCursor");
@@ -101,9 +111,20 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
                       limits.queueMax(),
                       limits.wordsMax()),
                   opening.channels(),
-                  position);
+                  position,
+                  focusedWords);
           return new Opened(connection, start);
         });
+  }
+
+  /** Updates the focused thread set for {@code streamId} if live and owned by {@code personId}. */
+  boolean setFocus(String streamId, String personId, Set<String> threadIds) {
+    return focus.setFocus(streamId, personId, threadIds);
+  }
+
+  /** Whether any live connection wants transient {@code words} frames for {@code threadId}. */
+  boolean isWordsWanted(String threadId) {
+    return focus.isWanted(threadId);
   }
 
   /**
@@ -111,7 +132,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
    * ErrorCode#RATE_LIMITED} once the person or total ceiling is reached.
    */
   private StreamConnection register(
-      StreamConnection connection, List<String> channels, long position) {
+      StreamConnection connection, List<String> channels, long position, boolean focusedWords) {
     var personId = connection.personId();
     synchronized (slotsLock) {
       if (closed) {
@@ -138,13 +159,14 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
       slotsByPerson.put(personId, currentPerson + 1);
       totalSlots++;
       synchronized (connection) {
-        addTo(byPerson, personId, connection);
-        addTo(byCredential, connection.credential(), connection);
+        StreamFocus.addTo(byPerson, personId, connection);
+        StreamFocus.addTo(byCredential, connection.credential(), connection);
         for (var channel : channels) {
           if (connection.trackChannel(channel)) {
-            addTo(byChannel, channel, connection);
+            StreamFocus.addTo(byChannel, channel, connection);
           }
         }
+        focus.register(connection, focusedWords);
       }
       return connection;
     }
@@ -205,8 +227,10 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     forEachSharedTarget(
         audience,
         connection -> {
-          wordsOffered.increment();
-          connection.offerWords(channelId, threadId, frame);
+          if (focus.wantsWords(connection, threadId)) {
+            wordsOffered.increment();
+            connection.offerWords(channelId, threadId, frame);
+          }
         });
   }
 
@@ -313,14 +337,14 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
       case CHANNEL_ADDED -> {
         synchronized (connection) {
           if (connection.trackChannel(audience.channelId())) {
-            addTo(byChannel, audience.channelId(), connection);
+            StreamFocus.addTo(byChannel, audience.channelId(), connection);
           }
         }
       }
       case CHANNEL_REMOVED -> {
         synchronized (connection) {
           if (connection.untrackChannel(audience.channelId())) {
-            removeFrom(byChannel, audience.channelId(), connection);
+            StreamFocus.removeFrom(byChannel, audience.channelId(), connection);
           }
         }
         connection.purgeChannel(audience.channelId());
@@ -372,38 +396,14 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
           .detachChannels()
           .ifPresent(
               channels -> {
-                removeFrom(byPerson, connection.personId(), connection);
-                removeFrom(byCredential, connection.credential(), connection);
+                StreamFocus.removeFrom(byPerson, connection.personId(), connection);
+                StreamFocus.removeFrom(byCredential, connection.credential(), connection);
                 for (var channel : channels) {
-                  removeFrom(byChannel, channel, connection);
+                  StreamFocus.removeFrom(byChannel, channel, connection);
                 }
+                focus.detach(connection);
               });
     }
-  }
-
-  private static void addTo(
-      ConcurrentHashMap<String, Set<StreamConnection>> index,
-      String key,
-      StreamConnection connection) {
-    index.compute(
-        key,
-        (ignored, set) -> {
-          var target = set == null ? ConcurrentHashMap.<StreamConnection>newKeySet() : set;
-          target.add(connection);
-          return target;
-        });
-  }
-
-  private static void removeFrom(
-      ConcurrentHashMap<String, Set<StreamConnection>> index,
-      String key,
-      StreamConnection connection) {
-    index.computeIfPresent(
-        key,
-        (ignored, set) -> {
-          set.remove(connection);
-          return set.isEmpty() ? null : set;
-        });
   }
 
   /** Plain non-negative decimal long, or {@code -1} when malformed. */

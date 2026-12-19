@@ -550,11 +550,21 @@ public final class ChannelStore {
               new ThreadRead(
                   thread.withLastReadSeq(seq), access.channelUnread(thread.channelId(), personId));
           var now = DateTimeUtils.now();
+          var readPayload =
+              MessagingObjects.withChannel(
+                  ThreadQueue.enrichForPerson(
+                      db,
+                      access,
+                      personId,
+                      read.thread(),
+                      MessagingObjects.threadObject(read.thread(), true)),
+                  read.thread().channelId(),
+                  read.channelUnread());
           var eventSeq =
               streamLog.append(
                   StreamLog.Audience.person(thread.channelId(), threadId, personId),
                   StreamLog.EventType.THREAD_READ,
-                  MessagingObjects.threadReadObject(read),
+                  readPayload,
                   now);
           db.execute(ThreadStore.ADVANCE_UNREAD_ABOVE_SQL, thread.channelId(), personId, eventSeq);
           InboxItems.read(db, streamLog, personId, threadId, seq, now);

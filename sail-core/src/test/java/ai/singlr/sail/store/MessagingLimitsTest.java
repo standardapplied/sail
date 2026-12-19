@@ -479,7 +479,9 @@ class MessagingLimitsTest {
             null);
     var codexMap = MessagingObjects.threadObject(threadWithCodex, true);
     var codexKeys = List.copyOf(codexMap.keySet());
-    assertEquals(codexKeys.indexOf("agent") + 1, codexKeys.indexOf("turn"), "turn follows agent");
+    assertEquals(
+        codexKeys.indexOf("agent") + 1, codexKeys.indexOf("agents"), "agents follows agent");
+    assertEquals(codexKeys.indexOf("agents") + 1, codexKeys.indexOf("turn"), "turn follows agents");
     assertEquals(codexKeys.indexOf("turn") + 1, codexKeys.indexOf("ask"), "ask follows turn");
     assertEquals(Map.of("message", codexThreadId + ".3", "to", "fde_a"), codexMap.get("ask"));
     var encodedCodexThread = YamlUtil.parseMap(YamlUtil.dumpJson(codexMap));

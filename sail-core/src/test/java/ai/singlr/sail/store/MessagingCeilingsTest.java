@@ -44,30 +44,30 @@ class MessagingCeilingsTest {
    * What a post adds when its author had not read the thread to its end: the thread as they now see
    * it, their channel's flag, and the {@code thread.read} that tells their other devices.
    */
-  static final long POST_READING_MORE_STATEMENTS = 3L;
+  static final long POST_READING_MORE_STATEMENTS = 4L;
 
   static final long CREATE_THREAD_STATEMENTS = 14L;
-  static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 11L;
-  static final long ADD_PARTICIPANT_STATEMENTS = 7L;
+  static final long ADD_RESTRICTED_PARTICIPANT_STATEMENTS = 13L;
+  static final long ADD_PARTICIPANT_STATEMENTS = 8L;
   static final long POST_MENTION_MEMBERS_STATEMENTS = 20L;
   static final long POST_AGENT_JOIN_STATEMENTS = 21L;
   static final long POST_AGENT_PRESENT_STATEMENTS = 16L;
-  static final long ADD_AGENT_STATEMENTS = 11L;
-  static final long REMOVE_AGENT_STATEMENTS = 9L;
-  static final long SET_DIRECT_STATEMENTS = 7L;
+  static final long ADD_AGENT_STATEMENTS = 12L;
+  static final long REMOVE_AGENT_STATEMENTS = 10L;
+  static final long SET_DIRECT_STATEMENTS = 8L;
   static final long MAY_DIRECT_STATEMENTS = 3L;
   static final long WHO_READS_STATEMENTS = 3L;
   static final long THREAD_STATEMENTS = 4L;
   static final long THREADS_PAGE_STATEMENTS = 5L;
   static final long MESSAGES_PAGE_STATEMENTS = 5L;
   static final long ME_STATEMENTS = 6L;
-  static final long READ_THREAD_STATEMENTS = 9L;
+  static final long READ_THREAD_STATEMENTS = 10L;
   static final long READ_CHANNEL_STATEMENTS = 10L;
   static final long REMOVE_PERSON_STATEMENTS = 7L;
   static final long TURN_WAITING_STATEMENTS = 5L;
-  static final long TURN_CLAIM_STATEMENTS = 10L;
+  static final long TURN_CLAIM_STATEMENTS = 12L;
   static final long TURN_OPENED_STATEMENTS = 4L;
-  static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 22L;
+  static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 23L;
   static final long TURN_UNOWNED_STATEMENTS = 4L;
   static final long TURN_STEPS_OF_STATEMENTS = 5L;
 
@@ -83,15 +83,15 @@ class MessagingCeilingsTest {
    * channel.changed} when {@code channel.needs_you} flips).
    */
   static final long ASK_ASKED_STATEMENTS =
-      13L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
+      15L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
 
   static final long ASK_WITHDRAWN_STATEMENTS =
-      10L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
+      12L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
   static final long ASK_WITHDRAW_OPEN_STATEMENTS =
       8L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
   static final long ASK_READ_STATEMENTS = 4L;
   static final long ASK_ANSWERED_STATEMENTS =
-      23L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
+      27L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
   static final long TASK_PUT_ON_BOARD_STATEMENTS = 7L;
   static final long TASK_CHANGE_STATEMENTS = 8L;
   static final long TASK_CLAIM_STATEMENTS = 7L;

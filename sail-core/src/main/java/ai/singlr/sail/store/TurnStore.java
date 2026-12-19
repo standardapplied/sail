@@ -140,7 +140,9 @@ public final class TurnStore {
   static final String WAITING_THREAD_SQL =
       """
       SELECT t.id, t.channel_id, t.owner_id, t.agent,
-             (SELECT group_concat(ta.agent || ':' || ta.handed || ':' || ta.joined_at)
+             (SELECT group_concat(
+                  ta.agent || ':' || ta.handed || ':' || ta.joined_at || ':'
+                  || COALESCE(ta.priority_at, 0))
               FROM thread_agents ta
               WHERE ta.thread_id = t.id),
              h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
@@ -164,7 +166,7 @@ public final class TurnStore {
       """
       SELECT m.seq, m.author_id, COALESCE(f.handle, m.author_id),
              COALESCE(NULLIF(f.display_name, ''), f.handle, m.author_id), m.text,
-             m.turn, m.target_agents
+             m.turn, m.target_agents, m.mentions, m.at
       FROM messages m
       JOIN threads t ON t.id = m.thread_id
       LEFT JOIN fdes f ON f.id = m.author_id
@@ -196,9 +198,10 @@ public final class TurnStore {
       WHERE t.id = ?1"""
           .formatted(MessagingAccess.OWNER_ACTS);
 
-  /** Hands the claimed turn its messages on the agent's watermark. */
+  /** Hands the claimed turn its messages on the agent's watermark and clears run-now priority. */
   static final String CLAIM_HAND_AGENT_SQL =
-      "UPDATE thread_agents SET handed = ?1 WHERE thread_id = ?2 AND agent = ?3";
+      "UPDATE thread_agents SET handed = ?1, priority_at = NULL"
+          + " WHERE thread_id = ?2 AND agent = ?3";
 
   /** Mirrors the active agent's watermark onto {@code threads.agent_handed}. */
   static final String CLAIM_HAND_SQL =
@@ -313,12 +316,12 @@ public final class TurnStore {
           var h = header.get();
           var minHanded =
               h.agents().stream().mapToLong(TurnRouting.AgentHanded::handed).min().orElse(0L);
-          var candidates = queryCandidates(threadId, minHanded, Long.MAX_VALUE);
+          var candidates = queryCandidates(db, threadId, minHanded, Long.MAX_VALUE);
           if (candidates.isEmpty()) {
             return Optional.empty();
           }
           return TurnRouting.selectWaiting(
-                  access, threadId, h.activeAgent(), h.agents(), candidates)
+                  db, access, threadId, h.activeAgent(), h.agents(), candidates)
               .map(
                   selected ->
                       new Waiting(
@@ -379,7 +382,7 @@ public final class TurnStore {
               null);
           db.execute(CLAIM_HAND_AGENT_SQL, handedTo, threadId, agent);
           db.execute(CLAIM_HAND_SQL, handedTo, threadId, agent);
-          announceThreadChanged(db, streamLog, threadId, now);
+          announceThreadChanged(db, streamLog, threadId, now, true);
           return Optional.of(
               new Claimed(threadId, turn, agent, session, handedFrom, handedTo, now, handed));
         });
@@ -409,7 +412,7 @@ public final class TurnStore {
           var now = DateTimeUtils.now();
           db.execute(
               INSERT_TURN_SQL, threadId, turn, agent, session, handed, handed, null, now, wakeId);
-          announceThreadChanged(db, streamLog, threadId, now);
+          announceThreadChanged(db, streamLog, threadId, now, true);
           return Optional.of(
               new Claimed(threadId, turn, agent, session, handed, handed, now, List.of(), wakeId));
         });
@@ -480,7 +483,7 @@ public final class TurnStore {
           row.agent(),
           row.handedTo());
     }
-    announceThreadChanged(db, streamLog, threadId, at);
+    announceThreadChanged(db, streamLog, threadId, at, true);
     return waitAgain;
   }
 
@@ -551,7 +554,7 @@ public final class TurnStore {
               item,
               at,
               null);
-          announceThreadChanged(db, streamLog, found.threadId(), at);
+          announceThreadChanged(db, streamLog, found.threadId(), at, true);
           return Optional.of(new Open(found.threadId(), turn, agent));
         });
   }
@@ -727,7 +730,7 @@ public final class TurnStore {
         usage == null ? null : usage.durationMs(),
         open.threadId(),
         open.turn());
-    announceThreadChanged(db, streamLog, open.threadId(), at);
+    announceThreadChanged(db, streamLog, open.threadId(), at, true);
     return new Closed(open.threadId(), open.turn());
   }
 
@@ -776,7 +779,7 @@ public final class TurnStore {
         usage == null ? null : usage.durationMs(),
         open.threadId(),
         open.turn());
-    announceThreadChanged(db, streamLog, open.threadId(), at);
+    announceThreadChanged(db, streamLog, open.threadId(), at, true);
     var result = new Closed(open.threadId(), open.turn());
     if (afterCommit != null) {
       db.afterCommit(() -> afterCommit.accept(result));
@@ -817,7 +820,7 @@ public final class TurnStore {
         at,
         threadId,
         turn);
-    announceThreadChanged(db, streamLog, threadId, at);
+    announceThreadChanged(db, streamLog, threadId, at, true);
     return true;
   }
 
@@ -858,10 +861,17 @@ public final class TurnStore {
   private List<WaitingMessage> handed(
       String threadId, String agent, String activeAgent, long after, long upTo) {
     return TurnRouting.filterHanded(
-        access, queryCandidates(threadId, after, upTo), threadId, agent, activeAgent, after);
+        db,
+        access,
+        queryCandidates(db, threadId, after, upTo),
+        threadId,
+        agent,
+        activeAgent,
+        after);
   }
 
-  private List<TurnRouting.Candidate> queryCandidates(String threadId, long after, long upTo) {
+  static List<TurnRouting.Candidate> queryCandidates(
+      Sqlite db, String threadId, long after, long upTo) {
     return db.query(
         WAITING_MESSAGES_SQL,
         row ->
@@ -872,7 +882,9 @@ public final class TurnStore {
                 row.text(3),
                 row.text(4),
                 row.isNull(5) ? null : row.integer(5),
-                Mentions.decode(row.text(6))),
+                Mentions.decode(row.text(6)),
+                Mentions.decode(row.text(7)),
+                row.instant(8)),
         threadId,
         after,
         upTo,
@@ -886,18 +898,19 @@ public final class TurnStore {
    * withdrawn as its turn ends is told by the turn's own.
    */
   static void announceThreadChanged(Sqlite db, StreamLog streamLog, String threadId, Instant at) {
+    announceThreadChanged(db, streamLog, threadId, at, false);
+  }
+
+  static void announceThreadChanged(
+      Sqlite db, StreamLog streamLog, String threadId, Instant at, boolean notifyParent) {
+    var access = new MessagingAccess(db);
     db.queryOne(MessagingAccess.THREAD_SHARED_SQL, ThreadStore::mapThread, threadId)
         .ifPresent(
             updated -> {
-              var restrictedTo =
-                  updated.visibility() == ThreadStore.Visibility.RESTRICTED
-                      ? updated.participants()
-                      : null;
-              streamLog.append(
-                  StreamLog.Audience.thread(updated.channelId(), threadId, restrictedTo),
-                  StreamLog.EventType.THREAD_CHANGED,
-                  MessagingObjects.threadObject(updated, false),
-                  at);
+              ThreadQueue.announceThreadChangedWithQueue(db, streamLog, access, updated, at);
+              if (notifyParent && updated.parentThreadId() != null) {
+                ThreadHierarchy.announceParentForChildInTx(db, streamLog, access, updated, at);
+              }
             });
   }
 }

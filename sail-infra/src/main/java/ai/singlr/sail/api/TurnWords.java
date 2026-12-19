@@ -118,7 +118,11 @@ public final class TurnWords {
     if (room > 0) {
       emitted.append(text.length() <= room ? text : MessagingLimits.truncateChars(text, room));
     }
-    var frame = StreamConnection.Delivery.words(threadId, agent, turnId, index++, text);
+    var frameIndex = index++;
+    if (!hub.isWordsWanted(threadId)) {
+      return;
+    }
+    var frame = StreamConnection.Delivery.words(threadId, agent, turnId, frameIndex, text);
     log.whoReads(threadId, audience -> hub.words(audience, frame));
   }
 }

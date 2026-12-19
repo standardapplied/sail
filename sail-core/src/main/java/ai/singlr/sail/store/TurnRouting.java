@@ -6,20 +6,25 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.harness.Harnesses;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Multi-agent turn selection and cross-agent message filtering for {@link TurnStore}. Picks the
- * participating agent with the earliest unhandled directing human message (tie-broken by mention
- * order in {@code target_agents}) and builds the handed batch including prior other agents' text
- * replies without ever letting an agent reply trigger another agent autonomously.
+ * Multi-agent turn selection, derived queue ordering, and cross-agent message filtering for {@link
+ * TurnStore}. Picks the prioritized or earliest-unhandled participating agent (tie-broken by
+ * mention order in {@code target_agents}) and builds the handed batch including prior other agents'
+ * text replies without ever letting an agent reply trigger another agent autonomously.
  */
 final class TurnRouting {
 
-  record AgentHanded(String agent, long handed, long joinedAt) {}
+  record AgentHanded(String agent, long handed, long joinedAt, long priorityAt) {
+    AgentHanded(String agent, long handed, long joinedAt) {
+      this(agent, handed, joinedAt, 0L);
+    }
+  }
 
   record Candidate(
       long seq,
@@ -28,7 +33,9 @@ final class TurnRouting {
       String authorName,
       String text,
       Long turn,
-      List<String> targetAgents) {
+      List<String> targetAgents,
+      List<String> mentions,
+      Instant at) {
 
     TurnStore.WaitingMessage asWaiting(boolean agentReply) {
       return new TurnStore.WaitingMessage(
@@ -39,6 +46,8 @@ final class TurnRouting {
           text);
     }
   }
+
+  record QueuedAgent(AgentHanded agent, Candidate earliestMessage, int mentionIndex) {}
 
   record Selected(AgentHanded agent, List<TurnStore.WaitingMessage> messages) {}
 
@@ -51,7 +60,9 @@ final class TurnRouting {
     var result = new ArrayList<AgentHanded>();
     for (var entry : raw.split(",")) {
       var parts = entry.split(":");
-      result.add(new AgentHanded(parts[0], Long.parseLong(parts[1]), Long.parseLong(parts[2])));
+      var priority = parts.length > 3 ? Long.parseLong(parts[3]) : 0L;
+      result.add(
+          new AgentHanded(parts[0], Long.parseLong(parts[1]), Long.parseLong(parts[2]), priority));
     }
     result.sort(
         (left, right) -> {
@@ -61,18 +72,26 @@ final class TurnRouting {
     return List.copyOf(result);
   }
 
-  static Optional<Selected> selectWaiting(
+  static List<QueuedAgent> queuedAgents(
       MessagingAccess access,
       String threadId,
       String activeAgent,
       List<AgentHanded> agents,
       List<Candidate> candidatesNewestFirst) {
-    var byAuthor = new HashMap<String, Optional<MessagingAccess.DirectAccess>>();
-    AgentHanded best = null;
-    var bestSeq = Long.MAX_VALUE;
-    var bestMentionIndex = Integer.MAX_VALUE;
+    return queuedAgents(
+        access, new HashMap<>(), threadId, activeAgent, agents, candidatesNewestFirst);
+  }
+
+  private static List<QueuedAgent> queuedAgents(
+      MessagingAccess access,
+      HashMap<String, Optional<MessagingAccess.DirectAccess>> byAuthor,
+      String threadId,
+      String activeAgent,
+      List<AgentHanded> agents,
+      List<Candidate> candidatesNewestFirst) {
+    var queued = new ArrayList<QueuedAgent>();
     for (var candidate : agents) {
-      var earliestSeq = Long.MAX_VALUE;
+      Candidate earliestMsg = null;
       var earliestIndex = Integer.MAX_VALUE;
       for (var msg : candidatesNewestFirst) {
         if (msg.turn() != null || msg.seq() <= candidate.handed()) {
@@ -84,22 +103,55 @@ final class TurnRouting {
                 access, byAuthor, msg.authorId(), threadId, candidate.agent(), msg.seq())) {
           continue;
         }
-        if (msg.seq() < earliestSeq) {
-          earliestSeq = msg.seq();
+        if (earliestMsg == null || msg.seq() < earliestMsg.seq()) {
+          earliestMsg = msg;
           earliestIndex = mentionIndex;
         }
       }
-      if (earliestSeq < bestSeq || (earliestSeq == bestSeq && earliestIndex < bestMentionIndex)) {
-        best = candidate;
-        bestSeq = earliestSeq;
-        bestMentionIndex = earliestIndex;
+      if (earliestMsg != null) {
+        queued.add(new QueuedAgent(candidate, earliestMsg, earliestIndex));
       }
     }
-    if (best == null) {
+    queued.sort(
+        (left, right) -> {
+          var leftPrio = left.agent().priorityAt() > 0L;
+          var rightPrio = right.agent().priorityAt() > 0L;
+          if (leftPrio != rightPrio) {
+            return leftPrio ? -1 : 1;
+          }
+          if (leftPrio) {
+            var p = Long.compare(right.agent().priorityAt(), left.agent().priorityAt());
+            if (p != 0) {
+              return p;
+            }
+          }
+          var seqCmp = Long.compare(left.earliestMessage().seq(), right.earliestMessage().seq());
+          if (seqCmp != 0) {
+            return seqCmp;
+          }
+          var idxCmp = Integer.compare(left.mentionIndex(), right.mentionIndex());
+          return idxCmp != 0 ? idxCmp : left.agent().agent().compareTo(right.agent().agent());
+        });
+    return List.copyOf(queued);
+  }
+
+  static Optional<Selected> selectWaiting(
+      Sqlite db,
+      MessagingAccess access,
+      String threadId,
+      String activeAgent,
+      List<AgentHanded> agents,
+      List<Candidate> candidatesNewestFirst) {
+    var byAuthor = new HashMap<String, Optional<MessagingAccess.DirectAccess>>();
+    var queued =
+        queuedAgents(access, byAuthor, threadId, activeAgent, agents, candidatesNewestFirst);
+    if (queued.isEmpty()) {
       return Optional.empty();
     }
+    var best = queued.getFirst().agent();
     var messages =
         filterHanded(
+            db,
             access,
             byAuthor,
             candidatesNewestFirst,
@@ -111,6 +163,7 @@ final class TurnRouting {
   }
 
   static List<TurnStore.WaitingMessage> filterHanded(
+      Sqlite db,
       MessagingAccess access,
       List<Candidate> candidatesNewestFirst,
       String threadId,
@@ -118,10 +171,11 @@ final class TurnRouting {
       String activeAgent,
       long after) {
     return filterHanded(
-        access, new HashMap<>(), candidatesNewestFirst, threadId, agent, activeAgent, after);
+        db, access, new HashMap<>(), candidatesNewestFirst, threadId, agent, activeAgent, after);
   }
 
   private static List<TurnStore.WaitingMessage> filterHanded(
+      Sqlite db,
       MessagingAccess access,
       HashMap<String, Optional<MessagingAccess.DirectAccess>> byAuthor,
       List<Candidate> candidatesNewestFirst,
@@ -131,6 +185,7 @@ final class TurnRouting {
       long after) {
     var humanTriggers = new ArrayList<TurnStore.WaitingMessage>();
     var contextReplies = new ArrayList<TurnStore.WaitingMessage>();
+    var mentionsBySeq = new HashMap<Long, List<String>>();
     for (var msg : candidatesNewestFirst) {
       if (msg.seq() <= after) {
         continue;
@@ -139,12 +194,19 @@ final class TurnRouting {
         if (targetIndex(msg.targetAgents(), activeAgent, agent) >= 0
             && authorDirects(access, byAuthor, msg.authorId(), threadId, agent, msg.seq())) {
           humanTriggers.add(msg.asWaiting(false));
+          if (!msg.mentions().isEmpty()) {
+            mentionsBySeq.put(msg.seq(), msg.mentions());
+          }
         }
       } else if (!agent.equals(msg.authorId())) {
         contextReplies.add(msg.asWaiting(true));
       }
     }
-    return humanTriggers.isEmpty() ? List.of() : batchByTextLimit(humanTriggers, contextReplies);
+    if (humanTriggers.isEmpty()) {
+      return List.of();
+    }
+    var expandedTriggers = MentionExpander.expand(db, humanTriggers, mentionsBySeq);
+    return batchByTextLimit(expandedTriggers, contextReplies);
   }
 
   private static boolean authorDirects(

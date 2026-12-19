@@ -1,0 +1,75 @@
+{
+  "request": {
+    "body": {
+      "client_id": "q-rn-1"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000061/queue/codex:run-now"
+  },
+  "response": {
+    "body": {
+      "activity": 10,
+      "agent": {
+        "direct": "owner",
+        "direct_effective": "owner",
+        "for_person": "fde_00000000000000000000000000000001",
+        "id": "codex"
+      },
+      "agents": [
+        {
+          "direct": "owner",
+          "direct_effective": "owner",
+          "for_person": "fde_00000000000000000000000000000001",
+          "id": "claude-code"
+        },
+        {
+          "direct": "owner",
+          "direct_effective": "owner",
+          "for_person": "fde_00000000000000000000000000000001",
+          "id": "codex"
+        }
+      ],
+      "channel_id": "00000000-0000-7000-8000-000000000062",
+      "client_id": "th-k1-g",
+      "computer": {
+        "kind": "none",
+        "state": "none"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "direct": "owner",
+      "id": "00000000-0000-7000-8000-000000000061",
+      "last": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "author": "fde_00000000000000000000000000000001",
+        "seq": 3,
+        "text": "<@codex> review when ready"
+      },
+      "last_read_seq": 3,
+      "owner": "fde_00000000000000000000000000000001",
+      "participants": [
+        "fde_00000000000000000000000000000001"
+      ],
+      "queue": [
+        {
+          "agent": "codex",
+          "at": "2026-11-11T09:00:00.656Z",
+          "author": "fde_00000000000000000000000000000001",
+          "message": "00000000-0000-7000-8000-000000000061.3",
+          "text_preview": "<@codex> review when ready"
+        }
+      ],
+      "schema_version": 1,
+      "title": "Ship shared room",
+      "turn": {
+        "agent": "claude-code",
+        "since": "2026-11-11T09:00:00.656Z",
+        "turn_id": "00000000-0000-7000-8000-000000000061.1"
+      },
+      "visibility": "channel"
+    },
+    "headers": {
+      "seq": "13"
+    },
+    "status": 200
+  }
+}

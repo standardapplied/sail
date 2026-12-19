@@ -63,7 +63,8 @@ final class MessageWrite {
         message.steps(),
         message.seconds(),
         message.detail(),
-        Mentions.encode(targetAgents));
+        Mentions.encode(targetAgents),
+        message.directed() == null ? null : (message.directed() ? 1 : 0));
     if (message.kind() != ThreadMessages.MessageKind.NOTE) {
       InboxItems.replied(db, streamLog, message.threadId(), message.authorId(), message.at());
     }
@@ -91,13 +92,14 @@ final class MessageWrite {
   static void tellAuthorsDevicesTheyRead(
       MessagingAccess access, StreamLog streamLog, String personId, String threadId, Instant now) {
     var read = access.requireThread(personId, threadId);
+    var payload =
+        ThreadQueue.enrichForPerson(
+            access.db(), access, personId, read, MessagingObjects.threadObject(read, true));
     streamLog.append(
         StreamLog.Audience.person(read.channelId(), threadId, personId),
         StreamLog.EventType.THREAD_READ,
         MessagingObjects.withChannel(
-            MessagingObjects.threadObject(read, true),
-            read.channelId(),
-            access.channelUnread(read.channelId(), personId)),
+            payload, read.channelId(), access.channelUnread(read.channelId(), personId)),
         now);
   }
 }

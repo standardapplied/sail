@@ -233,6 +233,7 @@ class WireGoldensTest {
       recordServerChanged(recorder, ADA_ID);
       CompanyAndFoundationsWireGoldens.record(recorder, ADA_ID, BOB_ID);
       ChannelMenuWireGoldens.record(recorder, ADA_ID, BOB_ID);
+      SharedRoomWireGoldens.record(recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -441,7 +442,10 @@ class WireGoldensTest {
     try (var adaReplay = fixture.openStream("/v1/stream?after=0", ada.token());
         var bobReplay = fixture.openStream("/v1/stream?after=0", bob.token());
         var resetStream = fixture.openStream("/v1/stream?after=999999", ada.token())) {
-      recorder.recordFrame("stream-hello", adaReplay.nextFrame(wait));
+      var helloFrame = adaReplay.nextFrame(wait);
+      recorder.pinId(
+          helloFrame.json().get("stream_id").toString(), "str_00000000000000000000000000000001");
+      recorder.recordFrame("stream-hello", helloFrame);
       resetStream.nextFrame(wait);
       recorder.recordFrame("stream-reset", resetStream.nextFrame(wait));
 

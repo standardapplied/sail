@@ -100,6 +100,7 @@ class SchemaManagerTest {
             "thread_checkpoints",
             "thread_computers",
             "thread_participants",
+            "thread_queue_actions",
             "thread_reads",
             "thread_tasks",
             "thread_turns",
@@ -249,7 +250,7 @@ class SchemaManagerTest {
     assertEquals(
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
-            1032L, 1033L),
+            1032L, 1033L, 1034L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -388,7 +389,8 @@ class SchemaManagerTest {
             Map.entry(1030, "7dc2a6405454b2c65380e8c2d66cefe6cdc50ef3f16a6b866d7bf4f804ffcc8f"),
             Map.entry(1031, "0a9ade51d44733bbbf597376b9a184b9be35496f1648a937841a5a7935a9849d"),
             Map.entry(1032, "03df5df9e81e39592eb9d9263c64aa18c057e1b5c08091d7e8815766d181f0a3"),
-            Map.entry(1033, "5ad10cbc5ead25973e30b8dc4e26e872286bec001afbd64ce906a38c01ba25e4")),
+            Map.entry(1033, "5ad10cbc5ead25973e30b8dc4e26e872286bec001afbd64ce906a38c01ba25e4"),
+            Map.entry(1034, "7a7c9f1d23d002b650594fd3cfefdb48e04e4d8404974e1f476d26edc43c6874")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1124,7 +1126,7 @@ class SchemaManagerTest {
 
     var copy = new SchemaManager(db).migrate();
     assertTrue(copy.isPresent(), "v1032 database gets a pre-migration backup");
-    assertEquals(1033, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertEquals(
         "harness|inherit|0",
         db.queryOne(
@@ -1149,6 +1151,172 @@ class SchemaManagerTest {
         List.of(),
         db.query("PRAGMA foreign_key_check", row -> row.text(0)),
         "no foreign key violations after 1032 -> 1033 migration");
+  }
+
+  @Test
+  void aV1033DatabaseMigratesToV1034AndK1QueriesUseIndexesWithoutScans() {
+    stageReleaseThrough(1033);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, client_id, created_by, created_at)"
+            + " VALUES ('ch1', 'ops', 'c-ops', 'fde_ada', 1)");
+    db.execute(
+        """
+        INSERT INTO threads (
+            id, channel_id, title, visibility, owner_id, last_seq, last_author_id,
+            last_text, last_at, activity, created_at, agent, direct, agent_handed)
+        VALUES ('t1', 'ch1', 'Root', 'channel', 'fde_ada', 1, 'fde_ada', 'hi', 1, 1, 1,
+                'claude-code', 'owner', 0)""");
+    db.execute(
+        "INSERT INTO thread_agents (thread_id, agent, handed, joined_at)"
+            + " VALUES ('t1', 'claude-code', 0, 1)");
+    db.execute(
+        """
+        INSERT INTO messages (thread_id, seq, author_id, kind, text, at, event)
+        VALUES ('t1', 1, 'fde_ada', 'text', 'hi', 1, 1)""");
+
+    var copy = new SchemaManager(db).migrate();
+    assertTrue(copy.isPresent(), "v1033 database gets a pre-migration backup");
+    assertEquals(1034, new SchemaManager(db).currentVersion());
+    assertTrue(
+        db.queryOne(
+                "SELECT directed FROM messages WHERE thread_id = 't1' AND seq = 1",
+                row -> row.isNull(0))
+            .orElseThrow(),
+        "legacy message rows stay NULL for directed");
+    assertTrue(
+        db.queryOne(
+                "SELECT priority_at FROM thread_agents WHERE thread_id = 't1' AND agent = 'claude-code'",
+                row -> row.isNull(0))
+            .orElseThrow());
+
+    db.execute(
+        "INSERT INTO thread_queue_actions (thread_id, person_id, client_id, action, agent, at)"
+            + " VALUES ('t1', 'fde_ada', 'cid-1', 'run_now', 'claude-code', 2)");
+    assertEquals(
+        1L,
+        db.queryOne("SELECT COUNT(*) FROM thread_queue_actions", row -> row.integer(0))
+            .orElseThrow());
+
+    var childrenFirstPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + MessagingAccess.THREAD_CHILDREN_FIRST_PAGE_SQL,
+            row -> row.text(3),
+            "t1",
+            "fde_ada",
+            10);
+    assertTrue(
+        childrenFirstPlan.stream().anyMatch(p -> p.contains("idx_threads_parent")),
+        "children first page uses idx_threads_parent: " + childrenFirstPlan);
+    assertTrue(
+        childrenFirstPlan.stream()
+            .filter(p -> !p.equals("SCAN s"))
+            .noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "children first page must not scan or sort: " + childrenFirstPlan);
+
+    var childrenBeforePlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + MessagingAccess.THREAD_CHILDREN_BEFORE_PAGE_SQL,
+            row -> row.text(3),
+            "t1",
+            "fde_ada",
+            100L,
+            "t1",
+            10);
+    assertTrue(
+        childrenBeforePlan.stream().anyMatch(p -> p.contains("idx_threads_parent")),
+        "children before page uses idx_threads_parent: " + childrenBeforePlan);
+    assertTrue(
+        childrenBeforePlan.stream()
+            .filter(p -> !p.equals("SCAN s"))
+            .noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "children before page must not scan or sort: " + childrenBeforePlan);
+
+    var queuePlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + ThreadQueue.laggingAgentsSql(2),
+            row -> row.text(3),
+            "t1",
+            "t2");
+    assertTrue(
+        queuePlan.stream().noneMatch(p -> p.contains("SCAN")),
+        "laggingAgentsSql must not full-scan: " + queuePlan);
+
+    var afterPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + ThreadMessages.MESSAGES_AFTER_PAGE_SQL,
+            row -> row.text(3),
+            "t1",
+            1L,
+            10);
+    assertTrue(
+        afterPlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "after_seq uses PK seek without scan or sort: " + afterPlan);
+
+    var atOrBeforePlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + ThreadMessages.MESSAGES_AT_OR_BEFORE_PAGE_SQL,
+            row -> row.text(3),
+            "t1",
+            5L,
+            10);
+    assertTrue(
+        atOrBeforePlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "around_seq before half uses PK seek without scan or sort: " + atOrBeforePlan);
+
+    var childCountsPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + ThreadHierarchy.childCountsSql(2),
+            row -> row.text(3),
+            "fde_ada",
+            "t1",
+            "t2");
+    assertTrue(
+        childCountsPlan.stream().anyMatch(p -> p.contains("idx_threads_parent")),
+        "childCountsSql uses idx_threads_parent: " + childCountsPlan);
+    assertTrue(
+        childCountsPlan.stream().noneMatch(p -> p.contains("SCAN")),
+        "childCountsSql must not full-scan: " + childCountsPlan);
+
+    var sharedSummaryPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN "
+                + ThreadHierarchy.sharedChildSummarySql(ThreadStore.Visibility.RESTRICTED, 1),
+            row -> row.text(3),
+            "t1",
+            "c1",
+            "fde_ada");
+    assertTrue(
+        sharedSummaryPlan.stream().anyMatch(p -> p.contains("idx_threads_parent")),
+        "sharedChildSummarySql uses idx_threads_parent: " + sharedSummaryPlan);
+    assertTrue(
+        sharedSummaryPlan.stream().noneMatch(p -> p.contains("SCAN")),
+        "sharedChildSummarySql must not full-scan: " + sharedSummaryPlan);
+
+    var openTurnQueuesPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + ChannelMembership.OPEN_TURN_QUEUES_IN_CHANNEL_SQL,
+            row -> row.text(3),
+            "c1");
+    assertTrue(
+        openTurnQueuesPlan.stream().anyMatch(p -> p.contains("idx_thread_turns_open")),
+        "open-turn channel queue query uses idx_thread_turns_open: " + openTurnQueuesPlan);
+    assertTrue(
+        openTurnQueuesPlan.stream().noneMatch(p -> p.contains("SCAN")),
+        "open-turn channel queue query must not full-scan: " + openTurnQueuesPlan);
+
+    db.execute("DELETE FROM threads WHERE id = 't1'");
+    assertEquals(
+        0L,
+        db.queryOne("SELECT COUNT(*) FROM thread_queue_actions", row -> row.integer(0))
+            .orElseThrow(),
+        "deleting thread cascades thread_queue_actions");
+    assertEquals(
+        List.of(),
+        db.query("PRAGMA foreign_key_check", row -> row.text(0)),
+        "no foreign key violations after 1033 -> 1034 migration");
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

@@ -29,6 +29,7 @@ public final class MessagingLimits {
   public static final int STREAM_PAGE = 500;
   public static final int STREAM_QUEUE_MAX = 1_024;
   public static final int STREAM_WORDS_MAX = 64;
+  public static final int STREAM_FOCUS_MAX = 8;
   public static final int WORDS_TEXT_MAX = 16_000;
   public static final int TURN_TEXT_MAX = 200_000;
   public static final int AGENT_TEXT_MAX = 200_000;

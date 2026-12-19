@@ -124,12 +124,16 @@ class StreamHandlerTest {
         var hello = live.nextFrame(WAIT);
         assertEquals("hello", hello.event());
         assertEquals("schema_version", hello.json().keySet().iterator().next());
+        var streamId = (String) hello.json().get("stream_id");
+        assertTrue(streamId != null && streamId.startsWith("str_"));
         assertEquals(
             Map.of(
                 "schema_version",
                 1,
                 "server_id",
                 meServerId,
+                "stream_id",
+                streamId,
                 "cursor",
                 (int) pos,
                 "heartbeat_seconds",

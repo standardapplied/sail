@@ -37,6 +37,7 @@ final class MessagingRoutes {
     var inbox = new InboxEndpoints(stores.inbox());
     var environment = new EnvironmentEndpoints(environments);
     var template = new TemplateEndpoints(environments, terminal);
+    var queue = new ThreadQueueEndpoints(stores, turns);
     var ofTemplate = CHANNEL + "/environment/template";
     var membership = Gate.MEMBERSHIP;
     var writes = Gate.MEMBERSHIP_WRITES;
@@ -86,6 +87,8 @@ final class MessagingRoutes {
         route(DELETE, THREAD + "/participants/{id}", writes, endpoints::removeParticipant),
         route(POST, THREAD + "/agents", writes, endpoints::addAgent),
         route(DELETE, THREAD + "/agents/{id}", writes, endpoints::removeAgent),
+        route(POST, THREAD + "/queue/{agent}:run-now", writes, queue::runNow),
+        route(DELETE, THREAD + "/queue/{agent}", writes, queue::removeQueued),
         route(PUT, THREAD + "/direct", writes, endpoints::setDirect),
         route(PUT, THREAD + "/cloak", writes, endpoints::setCloak),
         route(GET, THREAD + "/children", membership, endpoints::children),

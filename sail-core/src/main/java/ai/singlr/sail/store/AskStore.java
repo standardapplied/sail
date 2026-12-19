@@ -74,7 +74,7 @@ public final class AskStore {
   static final String FIND_OPEN_ASK_BY_REQUEST_SQL =
       """
       SELECT m.thread_id, m.seq, m.author_id, m.kind, m.text, m.client_id, m.reply_when, m.at,
-             m.mentions, m.turn, m.steps, m.seconds, m.detail, m.event
+             m.mentions, m.turn, m.steps, m.seconds, m.detail, m.event, m.directed
       FROM messages m
       WHERE m.thread_id = ?1
         AND m.seq > ?2
@@ -87,7 +87,7 @@ public final class AskStore {
   static final String OPEN_ASKS_OF_TURN_SQL =
       """
       SELECT m.thread_id, m.seq, m.author_id, m.kind, m.text, m.client_id, m.reply_when, m.at,
-             m.mentions, m.turn, m.steps, m.seconds, m.detail, m.event
+             m.mentions, m.turn, m.steps, m.seconds, m.detail, m.event, m.directed
       FROM messages m
       WHERE m.thread_id = ?1
         AND m.seq > ?2
@@ -122,7 +122,7 @@ public final class AskStore {
   static final String ASK_FOR_ANSWER_SQL =
       """
       SELECT m.thread_id, m.seq, m.author_id, m.kind, m.text, m.client_id, m.reply_when,
-             m.at, m.mentions, m.turn, m.steps, m.seconds, m.detail, m.event,
+             m.at, m.mentions, m.turn, m.steps, m.seconds, m.detail, m.event, m.directed,
              COALESCE(NULLIF(f.display_name, ''), f.handle, om.name, t.owner_id),
              t.open_ask_to,
              (SELECT k.needs FROM thread_tasks k WHERE k.thread_id = t.id)
@@ -551,7 +551,7 @@ public final class AskStore {
                       ASK_FOR_ANSWER_SQL,
                       r ->
                           new AskMessageRow(
-                              ThreadMessages.mapMessage(r), r.text(14), r.text(15), r.text(16)),
+                              ThreadMessages.mapMessage(r), r.text(15), r.text(16), r.text(17)),
                       threadId,
                       askSeq)
                   .orElseThrow(MessagingNotFoundException::ask);

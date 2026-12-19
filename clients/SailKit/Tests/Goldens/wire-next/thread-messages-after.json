@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000061/messages?after_seq=1&limit=50"
+  },
+  "response": {
+    "body": {
+      "last_read_seq": 3,
+      "messages": [
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "author": "claude-code",
+          "child_agent": "claude-code",
+          "child_thread_id": "00000000-0000-7000-8000-000000000063",
+          "child_title": "Drive steps",
+          "client_id": "00000000-0000-7000-8000-000000000064",
+          "event": 16,
+          "id": "00000000-0000-7000-8000-000000000061.4",
+          "kind": "note",
+          "reason": "subthread_spawned",
+          "seq": 4,
+          "text": "Started sub-thread: Drive steps",
+          "thread_id": "00000000-0000-7000-8000-000000000061"
+        },
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "author": "fde_00000000000000000000000000000001",
+          "client_id": "msg-codex-q",
+          "event": 10,
+          "id": "00000000-0000-7000-8000-000000000061.3",
+          "kind": "text",
+          "mentions": [
+            "codex"
+          ],
+          "seq": 3,
+          "text": "<@codex> review when ready",
+          "thread_id": "00000000-0000-7000-8000-000000000061"
+        },
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "author": "fde_00000000000000000000000000000002",
+          "client_id": "msg-comment-1",
+          "directed": false,
+          "event": 7,
+          "id": "00000000-0000-7000-8000-000000000061.2",
+          "kind": "text",
+          "seq": 2,
+          "text": "Could Close sit apart from Files?",
+          "thread_id": "00000000-0000-7000-8000-000000000061"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "19"
+    },
+    "status": 200
+  }
+}

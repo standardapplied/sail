@@ -14,14 +14,23 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
- * Server-sent events handler for {@code GET /v1/stream?after=<cursor>} and owner of the stream's
- * periodic passes: the heartbeat, the log's trim, task claims' lapse and inbox snoozes' end.
+ * Server-sent events handler for {@code GET /v1/stream?after=<cursor>&words=all|focused} and focus
+ * updates ({@code PUT /v1/stream/{stream_id}/focus}), plus owner of the stream's periodic passes:
+ * the heartbeat, the log's trim, task claims' lapse and inbox snoozes' end.
  */
 public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseable {
+
+  @FunctionalInterface
+  private interface Endpoint {
+    ApiResponse run(String personId, HttpExchange exchange, Map<String, String> params)
+        throws IOException;
+  }
 
   static final Duration TRIM_INTERVAL = Duration.ofHours(1);
   static final Duration EXTERNAL_TERMINAL_POLL = Duration.ofMillis(500);
@@ -34,8 +43,10 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
   private final PeriodicPass taskClaims;
   private final PeriodicPass inboxSnoozes;
   private final PeriodicPass terminalSessions;
-  private final List<Route<StreamHandler>> routes =
-      List.of(new Route<>("GET", "/v1/stream", Gate.MEMBERSHIP, this));
+  private final List<Route<Endpoint>> routes =
+      List.of(
+          new Route<>("GET", "/v1/stream", Gate.MEMBERSHIP, this::stream),
+          new Route<>("PUT", "/v1/stream/{stream_id}/focus", Gate.MEMBERSHIP, this::putFocus));
 
   public StreamHandler(MessagingRouter.Stores stores, ApiAuth auth, RateLimitGate rateLimits) {
     this.stores = Objects.requireNonNull(stores, "stores");
@@ -122,27 +133,56 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
 
   @Override
   public void handle(HttpExchange exchange) throws IOException {
-    ApiExchange.handle(
-        exchange,
-        () -> {
-          stream(exchange);
-          return null;
-        });
+    ApiExchange.handle(exchange, () -> dispatch(exchange));
   }
 
-  private void stream(HttpExchange exchange) {
-    var personId = admit(exchange);
+  private ApiResponse dispatch(HttpExchange exchange) throws IOException {
+    auth.require(exchange);
+    rateLimits.require(exchange);
+    var path = ApiRouter.canonical(exchange.getRequestURI());
+    return switch (RouteTable.serve(routes, exchange.getRequestMethod(), path)) {
+      case RouteTable.Served.NotFound<Endpoint> none -> throw ApiRouter.notFound();
+      case RouteTable.Served.MethodNotAllowed<Endpoint> wrong -> throw ApiRouter.methodNotAllowed();
+      case RouteTable.Served.Match<Endpoint>(var route, var params) -> {
+        var personId = personFor(exchange, route.gate());
+        yield route.handler().run(personId, exchange, params);
+      }
+    };
+  }
+
+  private ApiResponse stream(String personId, HttpExchange exchange, Map<String, String> params) {
+    var query = ApiExchange.query(exchange.getRequestURI());
+    var focusedWords = StreamFocus.parseFocusedWords(query);
     var credential = Secrets.hash(ApiAuth.credentialOf(exchange));
-    var opened = stores.hub().open(stores.streamLog(), personId, credential, askedCursor(exchange));
+    var opened =
+        stores
+            .hub()
+            .open(
+                stores.streamLog(),
+                personId,
+                credential,
+                askedCursor(exchange, query),
+                focusedWords);
     try {
       requireStill(exchange, personId);
       sendHeaders(exchange);
       deliver(exchange, personId, opened);
     } catch (StreamRecheck.Ended | IOException ended) {
-      return;
+      return null;
     } finally {
       stores.hub().unregister(opened.connection());
     }
+    return null;
+  }
+
+  private ApiResponse putFocus(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var threadIds = StreamFocus.parseFocusBody(JsonBody.readMap(exchange));
+    if (!stores.hub().setFocus(params.get("stream_id"), personId, threadIds)) {
+      throw new ApiException(ErrorCode.NOT_FOUND, "Stream not found.");
+    }
+    return ApiResponse.noContent();
   }
 
   private void deliver(HttpExchange exchange, String personId, StreamHub.Opened opened)
@@ -156,6 +196,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
                 StreamConnection.Delivery.hello(
                     stores.channels().serverId(),
                     stores.channels().serverName(),
+                    opened.connection().streamId(),
                     opened.cursor())));
         while (true) {
           var next = opened.connection().next();
@@ -172,19 +213,6 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
         stores.hub().unregister(opened.connection());
       }
     }
-  }
-
-  private String admit(HttpExchange exchange) {
-    auth.require(exchange);
-    rateLimits.require(exchange);
-    var path = ApiRouter.canonical(exchange.getRequestURI());
-    return switch (RouteTable.serve(routes, exchange.getRequestMethod(), path)) {
-      case RouteTable.Served.NotFound<StreamHandler> none -> throw ApiRouter.notFound();
-      case RouteTable.Served.MethodNotAllowed<StreamHandler> wrong ->
-          throw ApiRouter.methodNotAllowed();
-      case RouteTable.Served.Match<StreamHandler>(var route, var params) ->
-          personFor(exchange, route.gate());
-    };
   }
 
   private String personFor(HttpExchange exchange, Gate gate) {
@@ -258,12 +286,11 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
     }
   }
 
-  private static Optional<String> askedCursor(HttpExchange exchange) {
+  private static Optional<String> askedCursor(HttpExchange exchange, Map<String, String> query) {
     var headers = exchange.getRequestHeaders();
     if (headers.containsKey("Last-Event-ID")) {
       return Optional.of(Objects.toString(headers.getFirst("Last-Event-ID"), ""));
     }
-    var query = ApiExchange.query(exchange.getRequestURI());
     return query.containsKey("after") ? Optional.of(query.get("after")) : Optional.empty();
   }
 }

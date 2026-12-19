@@ -184,7 +184,7 @@ public final class MessagingObjects {
     if (thread.agent() != null) {
       map.put("agent", agentObject(thread.agent(), thread.ownerId(), thread.direct()));
     }
-    if (thread.agents().size() > 1) {
+    if (!thread.agents().isEmpty()) {
       map.put(
           "agents",
           thread.agents().stream()
@@ -232,6 +232,42 @@ public final class MessagingObjects {
     map.put("computer", computerObject(thread.computer()));
     map.put("created_at", DateTimeUtils.format(thread.createdAt()));
     return map;
+  }
+
+  /** Attaches non-zero {@code children_count} and {@code children_running} to a thread object. */
+  public static Map<String, Object> withChildCounts(
+      Map<String, Object> thread, ThreadQueue.ChildCounts counts) {
+    if (counts != null) {
+      if (counts.count() > 0) {
+        thread.put("children_count", counts.count());
+      }
+      if (counts.running() > 0) {
+        thread.put("children_running", counts.running());
+      }
+    }
+    return thread;
+  }
+
+  /** Attaches non-empty {@code queue} entries to a thread object (omitted when empty). */
+  public static Map<String, Object> withQueue(
+      Map<String, Object> thread, List<ThreadQueue.Entry> queue) {
+    if (queue != null && !queue.isEmpty()) {
+      thread.put(
+          "queue",
+          queue.stream()
+              .map(
+                  entry -> {
+                    var item = new LinkedHashMap<String, Object>();
+                    item.put("agent", entry.agent());
+                    item.put("message", entry.message());
+                    item.put("author", entry.author());
+                    item.put("text_preview", entry.textPreview());
+                    item.put("at", DateTimeUtils.format(entry.at()));
+                    return item;
+                  })
+              .toList());
+    }
+    return thread;
   }
 
   /**
@@ -457,6 +493,9 @@ public final class MessagingObjects {
     }
     if (!message.mentions().isEmpty()) {
       map.put("mentions", message.mentions());
+    }
+    if (Boolean.FALSE.equals(message.directed())) {
+      map.put("directed", false);
     }
     return map;
   }

@@ -127,6 +127,7 @@ final class ChannelMembership {
           target.id(),
           target.name(),
           joined);
+      announceOpenTurnQueuesInChannel(db, streamLog, channelId, now);
     } else {
       join(db, channelId, target.id(), target.name(), now, joined);
     }
@@ -195,9 +196,27 @@ final class ChannelMembership {
               StreamLog.EventType.MEMBER_CHANGED,
               MessagingObjects.memberObject(leftMember),
               now);
+          announceOpenTurnQueuesInChannel(db, streamLog, channelId, now);
           InboxItems.lost(db, streamLog, memberToRemoveId, channelId, null, now);
           return streamLog.position();
         });
+  }
+
+  static final String OPEN_TURN_QUEUES_IN_CHANNEL_SQL =
+      "SELECT u.thread_id"
+          + " FROM thread_turns u"
+          + " JOIN threads t ON t.id = u.thread_id"
+          + " WHERE u.ended_at IS NULL AND u.thread_id > '' AND t.channel_id = ?1"
+          + "   AND EXISTS ("
+          + "     SELECT 1 FROM thread_agents ta"
+          + "     WHERE ta.thread_id = u.thread_id AND ta.handed < t.last_seq)";
+
+  private static void announceOpenTurnQueuesInChannel(
+      Sqlite db, StreamLog streamLog, String channelId, Instant now) {
+    var affected = db.query(OPEN_TURN_QUEUES_IN_CHANNEL_SQL, row -> row.text(0), channelId);
+    for (var tid : affected) {
+      TurnStore.announceThreadChanged(db, streamLog, tid, now, false);
+    }
   }
 
   static long archive(Sqlite db, StreamLog streamLog, String personId, String channelId) {

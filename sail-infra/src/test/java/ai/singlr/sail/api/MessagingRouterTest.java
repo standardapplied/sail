@@ -959,6 +959,34 @@ class MessagingRouterTest {
     assertTrue(fixture.stores().streamLog().position() > beforeReopen);
     assertEquals(Long.toString(fixture.stores().streamLog().position()), seq(reopened));
     asked.add("POST /v1/inbox/{item}:reopen");
+    var threadId = thread.substring("/v1/threads/".length());
+    fixture
+        .db()
+        .execute(
+            "INSERT INTO thread_turns"
+                + " (thread_id, turn, agent, session, handed_from, handed_to, since)"
+                + " VALUES (?1, 1, 'claude-code', 'sess-q', 0, 2, 1)",
+            threadId);
+    fixture.send(
+        "POST",
+        thread + "/messages",
+        ada.token(),
+        Map.of("client_id", "q-msg-1", "text", "Queued work", "when", "after_this_step"));
+    positioned(
+        asked,
+        "POST",
+        inThread + "/queue/{agent}:run-now",
+        thread + "/queue/claude-code:run-now",
+        ada,
+        Map.of("client_id", "q-run-1"));
+    positioned(
+        asked,
+        "DELETE",
+        inThread + "/queue/{agent}",
+        thread + "/queue/claude-code?client_id=q-del-1",
+        ada,
+        null);
+    fixture.db().execute("DELETE FROM thread_turns WHERE thread_id = ?1", threadId);
     positioned(
         asked, "DELETE", inThread + "/agents/{id}", thread + "/agents/claude-code", ada, null);
     positioned(

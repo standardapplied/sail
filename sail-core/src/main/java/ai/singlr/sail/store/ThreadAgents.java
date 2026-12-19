@@ -224,13 +224,7 @@ public final class ThreadAgents {
 
   private ThreadStore.Thread announceThreadChanged(String personId, String threadId) {
     var updated = access.requireThread(personId, threadId);
-    var restrictedTo =
-        updated.visibility() == ThreadStore.Visibility.RESTRICTED ? updated.participants() : null;
-    streamLog.append(
-        StreamLog.Audience.thread(updated.channelId(), threadId, restrictedTo),
-        StreamLog.EventType.THREAD_CHANGED,
-        MessagingObjects.threadObject(updated, false),
-        DateTimeUtils.now());
+    ThreadQueue.announceThreadChangedWithQueue(db, streamLog, access, updated, DateTimeUtils.now());
     return updated;
   }
 }

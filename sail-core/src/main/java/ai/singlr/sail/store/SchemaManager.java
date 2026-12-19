@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1033;
+  public static final int CURRENT_VERSION = 1034;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1513,7 +1513,23 @@ public final class SchemaManager {
                   "CREATE INDEX idx_routine_triggers_event"
                       + " ON routine_triggers(event_type, event_channel_id)"
                       + " WHERE enabled = 1 AND kind = 'event'",
-                  "CREATE INDEX idx_routine_runs_started ON routine_runs(started_at)")));
+                  "CREATE INDEX idx_routine_runs_started ON routine_runs(started_at)")),
+          new Migration(
+              1034,
+              List.of(
+                  "ALTER TABLE messages ADD COLUMN directed INTEGER"
+                      + " CHECK (directed IS NULL OR directed IN (0, 1))",
+                  "ALTER TABLE thread_agents ADD COLUMN priority_at INTEGER",
+                  """
+                  CREATE TABLE thread_queue_actions (
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      person_id TEXT NOT NULL,
+                      client_id TEXT NOT NULL,
+                      action TEXT NOT NULL CHECK (action IN ('run_now', 'cancel')),
+                      agent TEXT NOT NULL,
+                      at INTEGER NOT NULL,
+                      PRIMARY KEY (thread_id, person_id, client_id)
+                  ) WITHOUT ROWID""")));
 
   private final Sqlite db;
 

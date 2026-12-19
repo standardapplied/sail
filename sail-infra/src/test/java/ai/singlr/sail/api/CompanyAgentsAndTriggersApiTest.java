@@ -422,7 +422,7 @@ final class CompanyAgentsAndTriggersApiTest {
         assertEquals(200, bobChildren.statusCode());
         @SuppressWarnings("unchecked")
         var bobChildList =
-            (List<Map<String, Object>>) YamlUtil.parseMap(bobChildren.body()).get("children");
+            (List<Map<String, Object>>) YamlUtil.parseMap(bobChildren.body()).get("threads");
         assertEquals(1, bobChildList.size());
         assertEquals(publicChild.id(), bobChildList.getFirst().get("id"));
 

@@ -571,11 +571,12 @@ public final class ThreadStore {
           var now = DateTimeUtils.now();
           db.execute(UPSERT_THREAD_DONE_SQL, threadId, personId, now);
           var updated = thread.withDone(true);
-          streamLog.append(
-              StreamLog.Audience.person(thread.channelId(), threadId, personId),
-              StreamLog.EventType.THREAD_CHANGED,
-              MessagingObjects.threadObject(updated, true),
-              now);
+          ThreadHierarchy.announceThreadForPersonInTx(
+              db, streamLog, access, personId, updated, now);
+          if (thread.parentThreadId() != null) {
+            ThreadHierarchy.announceParentForPersonInTx(
+                db, streamLog, access, personId, thread.parentThreadId(), now);
+          }
           return new Positioned<>(updated, streamLog.position());
         });
   }
@@ -596,11 +597,12 @@ public final class ThreadStore {
           var now = DateTimeUtils.now();
           db.execute(CLEAR_THREAD_DONE_SQL, threadId, personId);
           var updated = thread.withDone(false);
-          streamLog.append(
-              StreamLog.Audience.person(thread.channelId(), threadId, personId),
-              StreamLog.EventType.THREAD_CHANGED,
-              MessagingObjects.threadObject(updated, true),
-              now);
+          ThreadHierarchy.announceThreadForPersonInTx(
+              db, streamLog, access, personId, updated, now);
+          if (thread.parentThreadId() != null) {
+            ThreadHierarchy.announceParentForPersonInTx(
+                db, streamLog, access, personId, thread.parentThreadId(), now);
+          }
           return new Positioned<>(updated, streamLog.position());
         });
   }
@@ -681,6 +683,13 @@ public final class ThreadStore {
    */
   public List<Thread> listChildren(String personId, String parentThreadId) {
     return ThreadHierarchy.listChildren(db, access, personId, parentThreadId);
+  }
+
+  /** Paged direct child threads of {@code parentThreadId} visible to {@code personId}. */
+  public Positioned<ThreadPage> childrenPage(
+      String personId, String parentThreadId, String before, Integer limit) {
+    return ThreadHierarchy.listChildrenPage(
+        db, streamLog, access, personId, parentThreadId, before, limit);
   }
 
   /**

@@ -91,17 +91,39 @@ public final class ThreadMessages {
       Long steps,
       Long seconds,
       String detail,
-      long event) {
+      long event,
+      Boolean directed) {
 
     public Message {
       mentions = mentions == null ? List.of() : List.copyOf(mentions);
+    }
+
+    public Message(
+        MessageId id,
+        String clientId,
+        String threadId,
+        long seq,
+        String authorId,
+        Instant at,
+        MessageKind kind,
+        String text,
+        List<String> mentions,
+        ReplyWhen replyWhen,
+        Long turn,
+        Long steps,
+        Long seconds,
+        String detail,
+        long event) {
+      this(
+          id, clientId, threadId, seq, authorId, at, kind, text, mentions, replyWhen, turn, steps,
+          seconds, detail, event, null);
     }
 
     /** This message as its own {@code message.added} tells it, at the stream position it took. */
     Message at(long event) {
       return new Message(
           id, clientId, threadId, seq, authorId, at, kind, text, mentions, replyWhen, turn, steps,
-          seconds, detail, event);
+          seconds, detail, event, directed);
     }
   }
 
@@ -110,7 +132,7 @@ public final class ThreadMessages {
   static final String MESSAGES_FIRST_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, detail, event
+             turn, steps, seconds, detail, event, directed
       FROM messages
       WHERE thread_id = ?1
       ORDER BY seq DESC
@@ -119,16 +141,34 @@ public final class ThreadMessages {
   static final String MESSAGES_BEFORE_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, detail, event
+             turn, steps, seconds, detail, event, directed
       FROM messages
       WHERE thread_id = ?1 AND seq < ?2
+      ORDER BY seq DESC
+      LIMIT ?3""";
+
+  static final String MESSAGES_AFTER_PAGE_SQL =
+      """
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
+             turn, steps, seconds, detail, event, directed
+      FROM messages
+      WHERE thread_id = ?1 AND seq > ?2
+      ORDER BY seq ASC
+      LIMIT ?3""";
+
+  static final String MESSAGES_AT_OR_BEFORE_PAGE_SQL =
+      """
+      SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
+             turn, steps, seconds, detail, event, directed
+      FROM messages
+      WHERE thread_id = ?1 AND seq <= ?2
       ORDER BY seq DESC
       LIMIT ?3""";
 
   static final String FIND_MESSAGE_BY_CLIENT_ID_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, detail, event
+             turn, steps, seconds, detail, event, directed
       FROM messages
       WHERE thread_id = ?1 AND author_id = ?2 AND client_id = ?3""";
 
@@ -136,8 +176,8 @@ public final class ThreadMessages {
       """
       INSERT INTO messages
           (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event, mentions,
-           turn, steps, seconds, detail, target_agents)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)""";
+           turn, steps, seconds, detail, target_agents, directed)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)""";
 
   private static final String NOTE_THREAD_SQL =
       """
@@ -161,28 +201,104 @@ public final class ThreadMessages {
 
   public Positioned<MessagePage> messages(
       String personId, String threadId, Long beforeSeq, Integer limit) {
+    return messages(personId, threadId, beforeSeq, null, null, limit);
+  }
+
+  public Positioned<MessagePage> messages(
+      String personId,
+      String threadId,
+      Long beforeSeq,
+      Long afterSeq,
+      Long aroundSeq,
+      Integer limit) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
+    var cursors =
+        (beforeSeq != null ? 1 : 0) + (afterSeq != null ? 1 : 0) + (aroundSeq != null ? 1 : 0);
+    if (cursors > 1) {
+      throw new IllegalArgumentException(
+          "Only one of before_seq, after_seq, or around_seq may be specified.");
+    }
     if (beforeSeq != null) {
       MessagingLimits.requirePositiveSeq(beforeSeq, "before_seq");
+    }
+    if (afterSeq != null) {
+      MessagingLimits.requirePositiveSeq(afterSeq, "after_seq");
+    }
+    if (aroundSeq != null) {
+      MessagingLimits.requirePositiveSeq(aroundSeq, "around_seq");
     }
     var pageLimit = MessagingLimits.requirePageLimit(limit);
     return db.read(
         () -> {
           var thread = access.requireThread(personId, threadId);
           var position = streamLog.position();
-          var page =
-              beforeSeq == null
-                  ? db.query(
-                      MESSAGES_FIRST_PAGE_SQL, ThreadMessages::mapMessage, threadId, pageLimit)
-                  : db.query(
-                      MESSAGES_BEFORE_PAGE_SQL,
-                      ThreadMessages::mapMessage,
-                      threadId,
-                      beforeSeq,
-                      pageLimit);
+          List<Message> page;
+          if (beforeSeq != null) {
+            page =
+                db.query(
+                    MESSAGES_BEFORE_PAGE_SQL,
+                    ThreadMessages::mapMessage,
+                    threadId,
+                    beforeSeq,
+                    pageLimit);
+          } else if (afterSeq != null) {
+            page =
+                db.query(
+                        MESSAGES_AFTER_PAGE_SQL,
+                        ThreadMessages::mapMessage,
+                        threadId,
+                        afterSeq,
+                        pageLimit)
+                    .reversed();
+          } else if (aroundSeq != null) {
+            page = queryAroundInTx(threadId, aroundSeq, pageLimit);
+          } else {
+            page =
+                db.query(MESSAGES_FIRST_PAGE_SQL, ThreadMessages::mapMessage, threadId, pageLimit);
+          }
           return new Positioned<>(new MessagePage(page, thread.lastReadSeq()), position);
         });
+  }
+
+  private List<Message> queryAroundInTx(String threadId, long aroundSeq, int pageLimit) {
+    var beforeWant = (pageLimit + 1) / 2;
+    var afterWant = pageLimit - beforeWant;
+    var before =
+        db.query(
+            MESSAGES_AT_OR_BEFORE_PAGE_SQL,
+            ThreadMessages::mapMessage,
+            threadId,
+            aroundSeq,
+            beforeWant);
+    var after =
+        afterWant > 0
+            ? db.query(
+                MESSAGES_AFTER_PAGE_SQL, ThreadMessages::mapMessage, threadId, aroundSeq, afterWant)
+            : List.<Message>of();
+    if (before.size() < beforeWant && after.size() == afterWant) {
+      var expandAfter = pageLimit - before.size();
+      after =
+          db.query(
+              MESSAGES_AFTER_PAGE_SQL,
+              ThreadMessages::mapMessage,
+              threadId,
+              aroundSeq,
+              expandAfter);
+    } else if (after.size() < afterWant && before.size() == beforeWant) {
+      var expandBefore = pageLimit - after.size();
+      before =
+          db.query(
+              MESSAGES_AT_OR_BEFORE_PAGE_SQL,
+              ThreadMessages::mapMessage,
+              threadId,
+              aroundSeq,
+              expandBefore);
+    }
+    var combined = new ArrayList<Message>(after.size() + before.size());
+    combined.addAll(after.reversed());
+    combined.addAll(before);
+    return combined;
   }
 
   public Created<Message> postMessage(
@@ -221,20 +337,11 @@ public final class ThreadMessages {
                 "Client id '" + clientId + "' was already used for another message.");
           }
           var mentionedAgents = Mentions.resolveAgents(db, threadAccess.channelId(), cleanMentions);
-          var needsDirectCheck =
-              mentionedAgents.stream()
-                  .anyMatch(
-                      agent ->
-                          !threadAccess.agents().contains(agent)
-                              || !agent.equals(threadAccess.agent()));
-          var direct =
-              needsDirectCheck
-                  ? access.threadDirect(personId, threadId)
-                  : Optional.<MessagingAccess.DirectAccess>empty();
+          var hasAgentContext = !mentionedAgents.isEmpty() || !threadAccess.agents().isEmpty();
+          var direct = threadAccess.direct();
           var joiningAgents = new ArrayList<String>();
           for (var mentioned : mentionedAgents) {
-            if (!threadAccess.agents().contains(mentioned)
-                && direct.map(d -> d.wouldDirect(mentioned)).orElse(false)) {
+            if (!threadAccess.agents().contains(mentioned) && direct.wouldDirect(mentioned)) {
               joiningAgents.add(mentioned);
             }
           }
@@ -243,11 +350,7 @@ public final class ThreadMessages {
           var mentionedParticipating =
               mentionedAgents.stream().filter(participating::contains).toList();
           var directableMentioned =
-              needsDirectCheck
-                  ? mentionedParticipating.stream()
-                      .filter(agent -> direct.map(d -> d.wouldDirect(agent)).orElse(false))
-                      .toList()
-                  : mentionedParticipating;
+              mentionedParticipating.stream().filter(direct::wouldDirect).toList();
           List<String> targetAgents;
           if (!mentionedParticipating.isEmpty()) {
             targetAgents = mentionedParticipating;
@@ -257,6 +360,12 @@ public final class ThreadMessages {
             targetAgents = List.of();
           }
           var nextSeq = threadAccess.lastSeq() + 1;
+          Boolean directed = null;
+          if (hasAgentContext) {
+            directed =
+                !targetAgents.isEmpty()
+                    && targetAgents.stream().anyMatch(agent -> direct.handsFor(agent, nextSeq));
+          }
           var now = DateTimeUtils.now();
           var draft =
               new Message(
@@ -274,7 +383,8 @@ public final class ThreadMessages {
                   null,
                   null,
                   null,
-                  0L);
+                  0L,
+                  directed);
           var audience =
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
@@ -293,7 +403,12 @@ public final class ThreadMessages {
           }
           var newActive = directableMentioned.isEmpty() ? null : directableMentioned.getLast();
           var activeChanged = newActive != null && !newActive.equals(threadAccess.agent());
-          if (!joiningAgents.isEmpty() || activeChanged) {
+          var openTurn =
+              joiningAgents.isEmpty()
+                  && !activeChanged
+                  && Boolean.TRUE.equals(directed)
+                  && threadAccess.turnOpen();
+          if (!joiningAgents.isEmpty() || activeChanged || openTurn) {
             if (activeChanged) {
               var newHanded =
                   joiningAgents.contains(newActive)
@@ -302,11 +417,7 @@ public final class ThreadMessages {
               db.execute(ThreadAgents.SET_AGENT_SQL, newActive, newHanded, threadId);
             }
             var updated = access.requireThread(personId, threadId);
-            streamLog.append(
-                audience,
-                StreamLog.EventType.THREAD_CHANGED,
-                MessagingObjects.threadObject(updated, false),
-                now);
+            ThreadQueue.announceThreadChangedWithQueue(db, streamLog, access, updated, now);
           }
           if (threadAccess.unread()) {
             MessageWrite.tellAuthorsDevicesTheyRead(access, streamLog, personId, threadId, now);
@@ -431,7 +542,8 @@ public final class ThreadMessages {
         null,
         null,
         null,
-        note ? null : Mentions.encode(targetAgents));
+        note ? null : Mentions.encode(targetAgents),
+        note || targetAgents.isEmpty() ? null : 1);
     if (!note) {
       var first =
           new Message(
@@ -474,6 +586,7 @@ public final class ThreadMessages {
         row.isNull(10) ? null : row.integer(10),
         row.isNull(11) ? null : row.integer(11),
         row.text(12),
-        row.integer(13));
+        row.integer(13),
+        row.isNull(14) ? null : row.integer(14) != 0);
   }
 }

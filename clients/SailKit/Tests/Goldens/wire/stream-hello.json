@@ -3,7 +3,8 @@
     "cursor": 0,
     "heartbeat_seconds": 15,
     "schema_version": 1,
-    "server_id": "00000000000000000000000000000001"
+    "server_id": "00000000000000000000000000000001",
+    "stream_id": "str_00000000000000000000000000000001"
   },
   "event": "hello"
 }

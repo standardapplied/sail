@@ -39,7 +39,9 @@ public final class MessagingAccess {
       List<String> restrictedTo,
       String agent,
       List<String> agents,
-      boolean unread) {}
+      boolean unread,
+      DirectAccess direct,
+      boolean turnOpen) {}
 
   /**
    * What deciding who directs a thread's agent needs. {@code directSince} is the thread's newest
@@ -401,16 +403,6 @@ public final class MessagingAccess {
           + " THEN COALESCE((SELECT group_concat(p.member_id)"
           + " FROM thread_participants p WHERE p.thread_id = t.id), '') END";
 
-  static final String THREAD_ACCESS_SQL =
-      "SELECT t.channel_id, t.last_seq, "
-          + RESTRICTED_PARTICIPANTS_SQL
-          + ", t.agent, (SELECT group_concat(ta.agent || ':' || ta.joined_at)"
-          + " FROM thread_agents ta WHERE ta.thread_id = t.id)"
-          + ", (t.activity > m.read_through AND "
-          + unread("?2", "m.read_through")
-          + ") "
-          + MEMBER_OF_THREADS_CHANNEL;
-
   static final String THREAD_AUDIENCE_SQL =
       "SELECT t.channel_id, t.visibility, "
           + RESTRICTED_PARTICIPANTS_SQL
@@ -433,6 +425,19 @@ public final class MessagingAccess {
 
   /** Whether the owner of thread {@code t} still acts in it ({@link #acts}). */
   static final String OWNER_ACTS = acts("t.owner_id");
+
+  static final String THREAD_ACCESS_SQL =
+      "SELECT t.channel_id, t.last_seq, "
+          + RESTRICTED_PARTICIPANTS_SQL
+          + ", t.agent, (SELECT group_concat(ta.agent || ':' || ta.joined_at)"
+          + " FROM thread_agents ta WHERE ta.thread_id = t.id)"
+          + ", (t.activity > m.read_through AND "
+          + unread("?2", "m.read_through")
+          + "), t.direct, t.owner_id = ?2, "
+          + OWNER_ACTS
+          + ", t.direct_since"
+          + ", EXISTS (SELECT 1 FROM thread_turns u WHERE u.thread_id = t.id AND u.ended_at IS NULL) "
+          + MEMBER_OF_THREADS_CHANNEL;
 
   /**
    * What deciding who directs thread {@code ?1}'s agent needs, for the person {@code ?2} names when
@@ -493,6 +498,24 @@ public final class MessagingAccess {
           "t.parent_thread_id = ?1 AND t.parent_thread_id IS NOT NULL",
           "ORDER BY t.created_at DESC, t.id DESC");
 
+  /**
+   * First page of direct child threads of {@code ?1} visible to {@code ?2}, limited to {@code ?3}.
+   */
+  static final String THREAD_CHILDREN_FIRST_PAGE_SQL =
+      threadsSeen(
+          "t.parent_thread_id = ?1 AND t.parent_thread_id IS NOT NULL",
+          "ORDER BY t.created_at DESC, t.id DESC LIMIT ?3");
+
+  /**
+   * Next page of direct child threads of {@code ?1} visible to {@code ?2} strictly before {@code
+   * (?3, ?4)}, limited to {@code ?5}.
+   */
+  static final String THREAD_CHILDREN_BEFORE_PAGE_SQL =
+      threadsSeen(
+          "t.parent_thread_id = ?1 AND t.parent_thread_id IS NOT NULL"
+              + " AND (t.created_at, t.id) < (?3, ?4)",
+          "ORDER BY t.created_at DESC, t.id DESC LIMIT ?5");
+
   static final String THREAD_DETAIL_SQL = threadsSeen("t.id = ?1", "");
 
   private final Sqlite db;
@@ -525,18 +548,33 @@ public final class MessagingAccess {
     requireChannelMember(personId, channelId);
   }
 
+  Sqlite db() {
+    return db;
+  }
+
   ThreadAccess requireThreadAccess(String personId, String threadId) {
     requireInScope();
     return db.queryOne(
             THREAD_ACCESS_SQL,
-            row ->
-                new ThreadAccess(
-                    row.text(0),
-                    row.integer(1),
-                    parseRestrictedTo(row.text(2)),
-                    row.text(3),
-                    parseAgents(row.text(4)),
-                    row.integer(5) != 0),
+            row -> {
+              var agent = row.text(3);
+              var direct =
+                  new DirectAccess(
+                      agent,
+                      ThreadAgents.Direct.of(row.text(6)).orElseThrow(),
+                      row.integer(7) != 0,
+                      row.integer(8) != 0,
+                      row.integer(9));
+              return new ThreadAccess(
+                  row.text(0),
+                  row.integer(1),
+                  parseRestrictedTo(row.text(2)),
+                  agent,
+                  parseAgents(row.text(4)),
+                  row.integer(5) != 0,
+                  direct,
+                  row.integer(10) != 0);
+            },
             threadId,
             personId)
         .orElseThrow(MessagingNotFoundException::thread);

@@ -72,13 +72,14 @@ public final class StreamConnection {
       return control("words", data);
     }
 
-    static Delivery hello(String serverId, String serverName, long cursor) {
+    static Delivery hello(String serverId, String serverName, String streamId, long cursor) {
       var data = new LinkedHashMap<String, Object>();
       data.put(WireSchema.FIELD, WireSchema.VERSION);
       data.put("server_id", serverId);
       if (serverName != null) {
         data.put("server_name", serverName);
       }
+      data.put("stream_id", streamId);
       data.put("cursor", cursor);
       data.put("heartbeat_seconds", MessagingLimits.STREAM_HEARTBEAT.toSeconds());
       return control("hello", data);
@@ -121,6 +122,7 @@ public final class StreamConnection {
   private record QueuedWords(String channelId, String threadId, Delivery frame) {}
 
   private final StreamReplay replay;
+  private final String streamId;
   private final String personId;
   private final String credential;
   private final int queueMax;
@@ -144,6 +146,7 @@ public final class StreamConnection {
   StreamConnection(
       StreamReplay replay, String personId, String credential, int queueMax, int wordsMax) {
     this.replay = Objects.requireNonNull(replay, "replay");
+    this.streamId = StreamFocus.newStreamId();
     this.personId = Objects.requireNonNull(personId, "personId");
     this.credential = Objects.requireNonNull(credential, "credential");
     this.queueMax = queueMax;
@@ -152,8 +155,21 @@ public final class StreamConnection {
     this.highSeq = this.liveAt;
   }
 
+  String streamId() {
+    return streamId;
+  }
+
   String personId() {
     return personId;
+  }
+
+  void purgeUnfocusedWords(Set<String> allowed) {
+    lock.lock();
+    try {
+      words.removeIf(queued -> !allowed.contains(queued.threadId()));
+    } finally {
+      lock.unlock();
+    }
   }
 
   /** The hash of the credential this stream was opened with, as its store keys it. */

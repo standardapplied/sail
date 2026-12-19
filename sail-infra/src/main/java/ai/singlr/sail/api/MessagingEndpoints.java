@@ -19,6 +19,7 @@ import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
+import ai.singlr.sail.store.ThreadQueue;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
@@ -149,16 +150,15 @@ final class MessagingEndpoints {
 
   ApiResponse thread(String personId, HttpExchange exchange, Map<String, String> params) {
     var positioned = threads.threadDetail(personId, params.get("thread"));
+    var thread = positioned.value().thread();
+    var id = thread.id();
     var body = MessagingObjects.threadDetailObject(positioned.value());
-    var childCount =
-        threads
-            .childCounts(personId, List.of(positioned.value().thread().id()))
-            .getOrDefault(positioned.value().thread().id(), 0);
-    if (childCount > 0) {
-      body.put("children_count", childCount);
+    var threadQueue = new ThreadQueue(stores.db(), stores.streamLog());
+    MessagingObjects.withChildCounts(body, threadQueue.childStats(personId, List.of(id)).get(id));
+    if (thread.turnOpen() && !thread.agents().isEmpty()) {
+      MessagingObjects.withQueue(body, threadQueue.forThread(id));
     }
-    return MessagingViews.threadDetail(
-        body, turns.turnOf(positioned.value().thread()), positioned.seq());
+    return MessagingViews.threadDetail(body, turns.turnOf(thread), positioned.seq());
   }
 
   ApiResponse threads(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -169,29 +169,23 @@ final class MessagingEndpoints {
             params.get("channel"),
             MessagingRequest.before(query),
             MessagingRequest.limit(query));
-    var ids = positioned.value().threads().stream().map(ThreadStore.Thread::id).toList();
-    var counts = threads.childCounts(personId, ids);
     var response = MessagingViews.threads(positioned);
-    if (!counts.isEmpty()) {
-      @SuppressWarnings("unchecked")
-      var items = (List<Map<String, Object>>) response.body().get("threads");
-      for (var item : items) {
-        var count = counts.getOrDefault(item.get("id"), 0);
-        if (count > 0) {
-          item.put("children_count", count);
-        }
-      }
-    }
+    ThreadQueueEndpoints.enrichThreadList(stores, personId, positioned.value().threads(), response);
     return response;
   }
 
   ApiResponse children(String personId, HttpExchange exchange, Map<String, String> params) {
-    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    var list =
-        threads.listChildren(personId, params.get("thread")).stream()
-            .map(thread -> MessagingObjects.threadObject(thread, true))
-            .toList();
-    return MessagingViews.positioned(Map.of("children", list), stores.streamLog().position());
+    var query = ApiExchange.query(exchange.getRequestURI());
+    MessagingRequest.rejectUnknownQuery(query, Set.of("before", "limit"));
+    var positioned =
+        threads.childrenPage(
+            personId,
+            params.get("thread"),
+            MessagingRequest.before(query),
+            MessagingRequest.limit(query));
+    var response = MessagingViews.threads(positioned);
+    ThreadQueueEndpoints.enrichThreadList(stores, personId, positioned.value().threads(), response);
+    return response;
   }
 
   ApiResponse setCloak(String personId, HttpExchange exchange, Map<String, String> params)
@@ -285,11 +279,15 @@ final class MessagingEndpoints {
 
   ApiResponse messages(String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
+    MessagingRequest.rejectUnknownQuery(
+        query, Set.of("before_seq", "after_seq", "around_seq", "limit"));
     return MessagingViews.messages(
         messages.messages(
             personId,
             params.get("thread"),
             MessagingRequest.beforeSeq(query),
+            ThreadQueueEndpoints.optionalSeq(query, "after_seq"),
+            ThreadQueueEndpoints.optionalSeq(query, "around_seq"),
             MessagingRequest.limit(query)));
   }
 

@@ -58,7 +58,8 @@ final class ThreadParticipants {
               streamLog.append(
                   StreamLog.Audience.thread(thread.channelId(), threadId, null),
                   StreamLog.EventType.THREAD_CHANGED,
-                  MessagingObjects.threadObject(updated, false),
+                  ThreadQueue.enrichShared(
+                      db, access, updated, MessagingObjects.threadObject(updated, false)),
                   now);
           db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, memberToAddId, since);
           return new Positioned<>(updated, streamLog.position());
@@ -79,19 +80,30 @@ final class ThreadParticipants {
         streamLog.appendMoving(
             StreamLog.Audience.thread(updated.channelId(), updated.id(), updated.participants()),
             StreamLog.EventType.THREAD_CHANGED,
-            seq -> MessagingObjects.threadObject(updated.withActivity(seq), false),
+            seq ->
+                ThreadQueue.enrichShared(
+                    db,
+                    access,
+                    updated.withActivity(seq),
+                    MessagingObjects.threadObject(updated.withActivity(seq), false)),
             now);
     var moved = updated.withActivity(since);
     db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, updated.id(), memberToAddId, since);
     db.execute("UPDATE threads SET activity = ?1 WHERE id = ?2", since, updated.id());
+    var forAdded = forParticipant(db, moved, memberToAddId);
     streamLog.append(
         StreamLog.Audience.person(updated.channelId(), updated.id(), memberToAddId),
         StreamLog.EventType.THREAD_ADDED,
-        MessagingObjects.threadObject(forParticipant(db, moved, memberToAddId), true),
+        ThreadQueue.enrichForPerson(
+            db, access, memberToAddId, forAdded, MessagingObjects.threadObject(forAdded, true)),
         now);
     if (trackNeedsYou) {
       access.announceNeedsYouFlip(
           streamLog, updated.channelId(), memberToAddId, beforeNeedsYou, now);
+    }
+    if (moved.parentThreadId() != null) {
+      ThreadHierarchy.announceParentForPersonInTx(
+          db, streamLog, access, memberToAddId, moved.parentThreadId(), now);
     }
     return moved;
   }
@@ -127,15 +139,7 @@ final class ThreadParticipants {
           }
           var updated = thread.withParticipants(participantsOf(db, threadId));
           var now = DateTimeUtils.now();
-          var restrictedTo =
-              thread.visibility() == ThreadStore.Visibility.RESTRICTED
-                  ? updated.participants()
-                  : null;
-          streamLog.append(
-              StreamLog.Audience.thread(thread.channelId(), threadId, restrictedTo),
-              StreamLog.EventType.THREAD_CHANGED,
-              MessagingObjects.threadObject(updated, false),
-              now);
+          ThreadQueue.announceThreadChangedWithQueue(db, streamLog, access, updated, now);
           if (thread.visibility() == ThreadStore.Visibility.RESTRICTED) {
             streamLog.append(
                 StreamLog.Audience.person(thread.channelId(), threadId, memberToRemoveId),
@@ -149,6 +153,10 @@ final class ThreadParticipants {
             if (trackNeedsYou) {
               access.announceNeedsYouFlip(
                   streamLog, thread.channelId(), memberToRemoveId, beforeNeedsYou, now);
+            }
+            if (updated.parentThreadId() != null) {
+              ThreadHierarchy.announceParentForPersonInTx(
+                  db, streamLog, access, memberToRemoveId, updated.parentThreadId(), now);
             }
           }
           return new Positioned<>(updated, streamLog.position());
