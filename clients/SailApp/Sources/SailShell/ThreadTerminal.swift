@@ -28,6 +28,9 @@ struct ThreadMachine {
     var watches = ThreadWatches()
     /// How a hidden pane waits out what it does once hidden a while (``WhileHidden``): a test's clock.
     var hiddenWait: WhileHidden.Wait = { try await Task.sleep(for: $0) }
+    /// Who hears what the Cloud sessions' terminals ask of the person (``TerminalAlerts``), each by its row's name
+    /// (``TerminalsPanelModel/CloudRow/id``).
+    var alerts: TerminalAlerts?
 }
 
 /// The app's one watch of each thread's computer (``ComputerWatch``), made the first time a terminal of the thread asks for it and
@@ -395,6 +398,7 @@ final class ThreadTerminal: NSView, PaneBorrower {
                 points: FontLadder.standard, mono: mono, look: look, reconnectWait: machine.reconnectWait
             )
             pane.terminal.whileHidden.wait = machine.hiddenWait
+            machine.alerts?.follow(pane, as: CloudSession.id(thread: thread, session: answer.session))
             machine.panes.keep(pane, as: key(answer.session), by: self)
             take(pane)
             unsay()

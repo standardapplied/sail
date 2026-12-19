@@ -529,6 +529,20 @@ struct Step: Decodable {
     var terminalMarks: [String]?
     /// The glyphs of Terminals' side panel's Cloud rows, in order across their computers, as ``terminalMarks``.
     var cloudMarks: [String]?
+    /// `[title, said]`: Terminals' side panel's row of this Mac's terminal titled `title` says `said` at its end because its
+    /// terminal wants the person ("Asked a question", a notification's title), "" while it does not, within `seconds` (10 by
+    /// default); where the window holds the row, VoiceOver's value of it says the same.
+    var terminalWants: [String]?
+    /// `[session, said]`: as ``terminalWants``, of the Cloud row of the session named `session`.
+    var cloudWants: [String]?
+    /// The rail's Terminals says this count of terminals that want the person within `seconds` (10 by default); "" for none.
+    var terminalsRail: String?
+    /// `[session, text, said]`: the drive's runner prints `text` (a bell, a notification, a program status report) on the Cloud
+    /// session named `session`, again until its row says `said` at its end, within `seconds` (10 by default).
+    var doorAsks: [String]?
+    /// `[sound, notices]`, each "on" or "off": what a terminal that wants the person does on this Mac, as the Account page's two
+    /// settings stand, within `seconds` (5 by default).
+    var terminalAlerts: [String]?
     /// The Terminals place says this title in a terminal's place (none open, or the host out of reach), "" for nothing, within
     /// `seconds` (10 by default).
     var terminalsSaying: String?

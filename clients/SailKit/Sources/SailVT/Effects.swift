@@ -29,6 +29,10 @@ public enum ScreenEvent: Equatable, Sendable {
     /// it: a report without one, its record cleared, a new prompt (OSC 133 A, only once a name was given) or a full reset. Said at
     /// each report, the same name again included: what shows it may have let it go meanwhile (the shell read back in front).
     case program(String?)
+    /// What the program running says of its own work (OSC 7501's `state` on its own record) and its one line for people (`msg`, as
+    /// sent, "" for none): said at each report, never for history; and its record cleared where a new prompt (OSC 133 A) finds it
+    /// still blocked, which the program can be no longer.
+    case status(ProgramState, message: String)
     /// The shell marked a prompt, a command's start or its end (OSC 133 A, C, D): what runs in front may have changed.
     case shellMarked
 
@@ -36,6 +40,19 @@ public enum ScreenEvent: Equatable, Sendable {
     public var writesTheClipboard: Bool {
         if case .clipboardWrite = self { true } else { false }
     }
+}
+
+/// What a program says it is doing (OSC 7501's `state`): at rest at its own prompt, working, done with a piece of work the person may
+/// look at, blocked until the person does something (and what it needs of them, where it says), failed and stopped, or its record
+/// cleared.
+public enum ProgramState: Equatable, Sendable {
+    /// What a blocked program needs of the person (OSC 7501's `kind`): leave to do something, an answer typed, or a sign-in.
+    public enum Need: Equatable, Sendable {
+        case permission, question, auth
+    }
+
+    case idle, working, done, error, clear
+    case blocked(Need?)
 }
 
 /// What a program may write to the person's clipboard: text, at most ``largestText`` bytes of valid
@@ -58,6 +75,8 @@ final class EffectSink {
     var commandRunning = false
     /// Whether a program gave itself a name since the last prompt: a new prompt then says it is done with it.
     var named = false
+    /// Whether the program last said it is blocked: a new prompt then says its record cleared.
+    var blocked = false
     /// Between a replay's begin and end the stream is history: a replayed query is not answered
     /// again, nor a bell rung or a clipboard written for it.
     var replaying = false
@@ -166,6 +185,7 @@ final class EffectSink {
                 sink.marked()
             case GHOSTTY_SEMANTIC_PROMPT_PROMPT_START:
                 sink.name(nil, prompt: true)
+                if sink.blocked { sink.says(.clear, "") }
                 sink.marked()
             default:
                 break
@@ -179,6 +199,7 @@ final class EffectSink {
         let status: GhosttyTerminalProgramStatusFn = { _, userdata, report in
             guard let report, let sink = EffectSink.from(userdata), string(report.pointee.id).isEmpty else { return }
             sink.name(report.pointee.state == GHOSTTY_PROGRAM_STATUS_STATE_CLEAR ? nil : ProgramStatus.app(string(report.pointee.app)))
+            if let state = ProgramStatus.state(report.pointee.state, report.pointee.kind) { sink.says(state, string(report.pointee.message)) }
         }
         try set(terminal, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(hold, to: UnsafeRawPointer.self))
         try set(terminal, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, unsafeBitCast(prompt, to: UnsafeRawPointer.self))
@@ -204,6 +225,13 @@ final class EffectSink {
         events.append(.program(app))
     }
 
+    /// The program running says it is in `state`, with its line `message`: told, never for history.
+    func says(_ state: ProgramState, _ message: String) {
+        if case .blocked = state { blocked = true } else { blocked = false }
+        guard !replaying else { return }
+        events.append(.status(state, message: message))
+    }
+
     /// What XTVERSION (`CSI > q`) answers: this terminal's own name. libghostty-vt's default,
     /// "libghostty", made programs that match on "ghostty" (yazi's `Brand::Ghostty`) send Kitty
     /// graphics without asking, which this app does not draw.
@@ -225,10 +253,30 @@ final class EffectSink {
     }
 }
 
-/// The program status protocol's (OSC 7501) record of the program itself: only its `app`, the name a machine matches on, is taken,
-/// and only as a name (lower case letters, digits, `.`, `_` and `-`, at most 64), since the program writes it; its state, its
-/// kind, its title and its message are not read yet.
+/// The program status protocol's (OSC 7501) record of the program itself (the report with no `id`; a record of a part of its work
+/// is not read): its `app`, the name a machine matches on, taken only as a name (lower case letters, digits, `.`, `_` and `-`, at
+/// most 64), since the program writes it; its state, with what it needs where it is blocked; and its message, as sent. Its title
+/// and its progress are not read.
 enum ProgramStatus {
+    /// The state a report names, with what a blocked one needs; nil for a state this app does not know.
+    static func state(_ state: GhosttyProgramStatusState, _ kind: GhosttyProgramStatusKind) -> ProgramState? {
+        switch state {
+        case GHOSTTY_PROGRAM_STATUS_STATE_IDLE: .idle
+        case GHOSTTY_PROGRAM_STATUS_STATE_WORKING: .working
+        case GHOSTTY_PROGRAM_STATUS_STATE_DONE: .done
+        case GHOSTTY_PROGRAM_STATUS_STATE_ERROR: .error
+        case GHOSTTY_PROGRAM_STATUS_STATE_CLEAR: .clear
+        case GHOSTTY_PROGRAM_STATUS_STATE_BLOCKED:
+            switch kind {
+            case GHOSTTY_PROGRAM_STATUS_KIND_PERMISSION: .blocked(.permission)
+            case GHOSTTY_PROGRAM_STATUS_KIND_QUESTION: .blocked(.question)
+            case GHOSTTY_PROGRAM_STATUS_KIND_AUTH: .blocked(.auth)
+            default: .blocked(nil)
+            }
+        default: nil
+        }
+    }
+
     static func app(_ app: String) -> String? {
         let name = app.lowercased()
         guard !name.isEmpty, name.count <= 64, name.unicodeScalars.allSatisfy({ ("a" ... "z").contains($0) || ("0" ... "9").contains($0) || "._-".unicodeScalars.contains($0) }) else { return nil }

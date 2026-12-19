@@ -52,6 +52,8 @@ package final class ShellModel {
     package var admin = false
     /// The Inbox's open count.
     package var inboxCount = 0
+    /// How many terminals want the person (``TerminalAlerts``).
+    package var terminalsWanting = 0
     /// Who is signed in, as the account's menu says them.
     package var account = UserMenuContent.signedOut
     /// The Appearance chosen.

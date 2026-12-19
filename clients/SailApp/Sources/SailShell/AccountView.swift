@@ -7,10 +7,18 @@ import SwiftUI
 package struct AccountSurface: View {
     let shell: ShellModel
     let account: AccountModel
+    let alerts: TerminalAlerts
     let mono: MonoFaces
 
+    package init(shell: ShellModel, account: AccountModel, alerts: TerminalAlerts, mono: MonoFaces) {
+        self.shell = shell
+        self.account = account
+        self.alerts = alerts
+        self.mono = mono
+    }
+
     package var body: some View {
-        AccountPageView(shell: shell, account: account)
+        AccountPageView(shell: shell, account: account, alerts: alerts)
             .environment(\.look, shell.look)
             .environment(\.mono, mono)
             .accessibilityElement(children: .contain)
@@ -19,11 +27,12 @@ package struct AccountSurface: View {
 }
 
 /// The Account page, the page kit's: its head with Sign out at its end, who is signed in, then the control plane, the passkeys,
-/// the keys, and this Mac's theme, each a section drawn from ``AccountModel``. No button here is primary; each Remove is the
+/// the keys, and this Mac's settings (its theme, and what a terminal that wants the person does), each a section drawn from ``AccountModel``. No button here is primary; each Remove is the
 /// destructive one and asks first in its sheet. Signed out it is the bare surface.
 struct AccountPageView: View {
     let shell: ShellModel
     let account: AccountModel
+    let alerts: TerminalAlerts
     @Environment(\.look) private var look
 
     var body: some View {
@@ -42,7 +51,7 @@ struct AccountPageView: View {
                 PlaneSection(account: account)
                 PasskeysSection(account: account)
                 KeysSection(account: account)
-                ThemeSection(shell: shell, account: account)
+                ThisMacSection(shell: shell, account: account, alerts: alerts)
             }
         } else {
             Color(look.surface)
@@ -173,16 +182,26 @@ private struct AccountRow: View {
     }
 }
 
-/// This Mac's theme, the kit's segmented control: ← and → choose, as in the account's menu.
-private struct ThemeSection: View {
+/// This Mac's settings: its theme, the kit's segmented control (← and → choose, as in the account's menu); then what a terminal that
+/// wants the person does, a sound and a notification, each on or off in the same control.
+private struct ThisMacSection: View {
     let shell: ShellModel
     let account: AccountModel
+    @Bindable var alerts: TerminalAlerts
 
     var body: some View {
         PageSection(AccountWords.thisMac) {
             PageRow(AccountWords.theme) {
                 Kit.Segmented(AccountWords.theme, Appearance.allCases.map { ($0, $0.said) }, chosen: Binding(get: { shell.theme }, set: { account.chooseTheme($0) }))
                     .accessibilityIdentifier(ShellIDs.accountTheme)
+            }
+            Hairline(.across)
+            PageRow(AccountWords.terminalSound) {
+                Kit.Segmented(AccountWords.terminalSound, AccountWords.onOrOff, chosen: $alerts.sounds).accessibilityIdentifier(ShellIDs.accountTerminalSound)
+            }
+            Hairline(.across)
+            PageRow(AccountWords.terminalNotices) {
+                Kit.Segmented(AccountWords.terminalNotices, AccountWords.onOrOff, chosen: $alerts.notifies).accessibilityIdentifier(ShellIDs.accountTerminalNotices)
             }
         }
     }

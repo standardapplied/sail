@@ -42,6 +42,11 @@ public final class TerminalPane: NSView {
     var onEvent: @MainActor (TerminalPane, SessionEvent) -> Void {
         wiring.onEvent
     }
+    /// Who hears what its program asks of the person (a bell, a notification, what it says of its work), and the name its terminal
+    /// is listed under (``TerminalAlerts/follow(_:as:)``): set once by what makes it and kept whatever shows it or parks it after,
+    /// unlike its wiring, so a terminal out of sight is heard as one in sight is. A pane no one hears (a template's) bounces the
+    /// Dock icon once for a bell while the app is not in front.
+    var attention: (terminal: String, alerts: TerminalAlerts)?
     /// Asked to sign in again, its Sign In pressed where its sign-in lapsed.
     var onSignIn: @MainActor () -> Void {
         wiring.onSignIn
@@ -340,6 +345,13 @@ public final class TerminalPane: NSView {
     override public func viewDidUnhide() {
         super.viewDidUnhide()
         tellShown()
+        attention?.alerts.lookSoon()
+    }
+
+    /// In a window: where the person is looking at it now, it wants them no longer.
+    override public func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        attention?.alerts.lookSoon()
     }
 
     private func tellShown() {
@@ -351,8 +363,10 @@ public final class TerminalPane: NSView {
         session?.setShown(shown)
     }
 
-    /// Ends this client's part only; the session lives on at the host. Nothing it planned for while hidden runs after.
+    /// Ends this client's part only; the session lives on at the host. Nothing it planned for while hidden runs after, and what its
+    /// program asked of the person is forgotten: nothing hears it from here on.
     func detach() {
+        if let attention { attention.alerts.forget(attention.terminal) }
         session?.close()
         latencyTimer?.invalidate()
         terminal.whileHidden.end()
@@ -527,6 +541,11 @@ public final class TerminalPane: NSView {
             banner.show(end.said.joined(separator: " "), tone: .warning)
         default:
             break
+        }
+        if let attention {
+            attention.alerts.heard(event, from: self, as: attention.terminal)
+        } else if case .screen(.bell) = event, !NSApp.isActive {
+            NSApp.requestUserAttention(.informationalRequest)
         }
         onEvent(self, event)
     }

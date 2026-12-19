@@ -22,7 +22,7 @@ import Testing
     typealias Computer = ThreadComputerTests
 
     /// A thread's terminal of the asking thread on its running computer, the door holding `sessions` live, its hidden panes waiting
-    /// on `clock`, in `holder`, which a test hides as a place going out of sight would.
+    /// on `clock`, in `holder`, which a test hides as a place going out of sight would; its panes heard by `alerts`, where given.
     struct Kept {
         let bench: Bench
         let door: FakeRunnerDoor
@@ -34,12 +34,13 @@ import Testing
         let names: [String]
     }
 
-    static func kept(holding sessions: [String], holder: (any ThreadTerminalHolder)? = nil) async throws -> Kept {
+    static func kept(holding sessions: [String], holder: (any ThreadTerminalHolder)? = nil, alerts: TerminalAlerts? = nil) async throws -> Kept {
         let (bench, door, _) = try await Computer.opened()
         sessions.forEach(door.hold)
         let clock = HeldClock()
         var machine = try #require(bench.view.pane.machine)
         machine.hiddenWait = { try await clock.sleep($0) }
+        machine.alerts = alerts
         let terminal = ThreadTerminal(
             thread: ThreadPaneTests.asking, machine: machine, memory: bench.view.pane.sessionMemory, holder: holder ?? bench.view.pane, current: { true }, look: .light,
             mono: bench.view.pane.mono, titleFont: bench.view.pane.titleFont

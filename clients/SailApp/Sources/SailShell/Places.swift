@@ -40,6 +40,11 @@ package struct CloudSession: Hashable, Sendable {
 
     /// Its row's id in Terminals' side panel (``TerminalsPanelModel/CloudRow/id``).
     package var id: String {
+        Self.id(thread: thread, session: session)
+    }
+
+    /// The id of session `session` of thread `thread`, whose channel need not be known.
+    package static func id(thread: String, session: String) -> String {
         "\(thread)/\(session)"
     }
 }

@@ -257,6 +257,36 @@ extension ShellApp {
         }
     }
 
+    /// A notification that the terminal listed under `terminal` wants the person was clicked: the app and its window brought to
+    /// the front, and the terminal shown.
+    func openFromNotice(_ terminal: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        showTerminal(terminal)
+    }
+
+    /// The terminal listed under `terminal` shown in Terminals: one of this Mac's by its session, a Cloud session by its row; one
+    /// no longer listed shows Terminals alone.
+    package func showTerminal(_ terminal: String) {
+        if terminals.model.terminal(terminal) != nil {
+            show(.terminals(terminal))
+        } else if let row = channels.terminalsPanel.cloudRow(terminal) {
+            show(.cloudTerminal(row.place))
+        } else {
+            show(.terminals(nil))
+        }
+    }
+
+    /// The title of the terminal listed under `terminal` as its row says it: one of this Mac's by its row's title, a Cloud
+    /// session's with where it is (`# channel › thread · session`); nil for one not listed.
+    package func title(ofTerminal terminal: String) -> String? {
+        if let row = terminals.rows.first(where: { $0.session == terminal }) { return row.title }
+        return channels.terminalsPanel.words(of: terminal).map { words in
+            let place = [words.channel, words.thread].compactMap(\.self).joined(separator: " \(ShellWords.between) ")
+            return words.session.isEmpty ? place : "\(place) · \(words.session)"
+        }
+    }
+
     /// Go ▸ Back (⌘[) and the band's Back.
     @objc func goBack(_: Any?) {
         go(-1)

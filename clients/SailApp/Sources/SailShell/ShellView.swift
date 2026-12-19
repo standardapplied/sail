@@ -90,6 +90,7 @@ package enum ShellIDs {
     package static let accountPage = "account.page", accountSignOut = "account.signOut", accountPlane = "account.plane"
     package static let accountSignInAgain = "account.signInAgain", accountBanner = "account.banner", accountTryAgain = "account.tryAgain"
     package static let accountTheme = "account.theme", menuTheme = "rail.account.theme"
+    package static let accountTerminalSound = "account.terminal-sound", accountTerminalNotices = "account.terminal-notices"
 
     /// A row of the Account's Passkeys or Keys, by its id (a key's harness and name a dot apart), its Add key or Replace, and its
     /// Remove.

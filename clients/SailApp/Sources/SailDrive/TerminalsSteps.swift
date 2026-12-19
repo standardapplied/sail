@@ -19,6 +19,20 @@ extension Driver {
         shell.terminals.rows.first { $0.title == title }?.session
     }
 
+    /// The Cloud row of the session named `session`, as the side panel lists it.
+    private func cloudRow(of session: String) -> TerminalsPanelModel.CloudRow? {
+        guard case let .listed(groups) = shell.channels.terminalsPanel.cloud else { return nil }
+        return groups.lazy.flatMap(\.rows).first { $0.session == session }
+    }
+
+    /// What the side panel's row `id` says at its end because its terminal wants the person, "" while it does not, and, where the
+    /// window holds the row (its accessibility identifier `row`) and VoiceOver's value of it says otherwise, that too.
+    private func wants(_ id: String, row: String) -> [String] {
+        let said = shell.channels.terminalsPanel.wants(id)?.said ?? ""
+        guard let spoken = (element(row) as? any NSAccessibilityProtocol)?.accessibilityValue() as? String, spoken != said else { return [said] }
+        return [said, "VoiceOver: \(spoken)"]
+    }
+
     func performTerminals(_ step: Step) async -> (Bool, String)? {
         let place = shell.terminals
         if let id = step.sectionAction {
@@ -109,6 +123,37 @@ extension Driver {
             }
             let said = await waitUntil(step.seconds ?? 10) { marks() == wanted }
             return (said, "the side panel's Cloud rows show \(marks()); \(wanted) wanted")
+        }
+        if let wanted = step.terminalWants, wanted.count == 2 {
+            let said = { self.macRow(titled: wanted[0]).map { self.wants($0, row: ShellIDs.terminal($0)) } }
+            let says = await waitUntil(step.seconds ?? 10) { said() == [wanted[1]] }
+            return (says, "the row \(wanted[0]) says \(said().map { "\($0)" } ?? "nothing, not listed: \(place.rows.map(\.title))") because its terminal wants the person; “\(wanted[1])” wanted")
+        }
+        if let wanted = step.cloudWants, wanted.count == 2 {
+            let said = { self.cloudRow(of: wanted[0]).map { self.wants($0.id, row: ShellIDs.cloudTerminal($0.id)) } }
+            let says = await waitUntil(step.seconds ?? 10) { said() == [wanted[1]] }
+            return (says, "the Cloud row of \(wanted[0]) says \(said().map { "\($0)" } ?? "nothing, not listed") because its terminal wants the person; “\(wanted[1])” wanted")
+        }
+        if let count = step.terminalsRail {
+            let said = { self.shell.model.terminalsWanting > 0 ? "\(self.shell.model.terminalsWanting)" : "" }
+            let says = await waitUntil(step.seconds ?? 10) { said() == count }
+            return (says, "the rail's Terminals says “\(said())”; “\(count)” wanted")
+        }
+        if let asks = step.doorAsks, asks.count == 3 {
+            guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+            let said = { self.cloudRow(of: asks[0]).map { self.wants($0.id, row: ShellIDs.cloudTerminal($0.id)) } }
+            let deadline = ContinuousClock.now + .seconds(step.seconds ?? 10)
+            while said() != [asks[2]], ContinuousClock.now < deadline {
+                door.print(asks[0], asks[1])
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            return (said() == [asks[2]], "the Cloud row of \(asks[0]) says \(said().map { "\($0)" } ?? "nothing, not listed") once its program asked; “\(asks[2])” wanted")
+        }
+        if let wanted = step.terminalAlerts, wanted.count == 2 {
+            let alerts = shell.alerts
+            let stand = { [alerts.sounds, alerts.notifies].map { $0 ? "on" : "off" } }
+            let says = await waitUntil(step.seconds ?? 5) { stand() == wanted }
+            return (says, "a terminal that wants the person plays a sound: \(stand()[0]), notifies: \(stand()[1]); \(wanted) wanted")
         }
         if let title = step.terminalsSaying {
             let said = { place.saying?.title ?? "" }

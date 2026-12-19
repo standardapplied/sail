@@ -78,6 +78,9 @@ ShellApp.run(passkeys: { _ in passkey }, connect: { plane in
 }, vault: vault) { shell in
     SailList.stopsOnMisuse = true
     Hover.driven = { _ in nil }
+    // A drive makes no sound and posts no notification: one would ask the system's leave over the window a step reads.
+    shell.alerts.sound = nil
+    shell.alerts.notices = nil
     MenuBalance.shared.start()
     let driver = Driver(shell: shell, passkey: passkey, signed: signed, local: local, gatesTiming: gatesTiming, script: script, plan: plan, out: out)
     Task { @MainActor in driver.start() }

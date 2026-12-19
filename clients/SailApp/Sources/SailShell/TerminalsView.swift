@@ -84,6 +84,8 @@ package final class TerminalsView: NSView {
     private let banner: Card
     /// What makes a Cloud session's terminal: what a thread's Terminal is made with, while someone is signed in.
     var machine: ThreadMachine?
+    /// Who hears what this Mac's terminals ask of the person (``TerminalAlerts``); a Cloud session's is its machine's.
+    var alerts: TerminalAlerts?
     /// Whether the store holds thread `id` live with no gap, as a thread's Terminal asks of its computer.
     var current: @MainActor (String) -> Bool = { _ in false }
     /// What the header says of a Cloud session: where it is and its title; nil while its row is not listed.
@@ -1132,6 +1134,7 @@ package final class TerminalsView: NSView {
             openPath: { [weak self] found, pane in self?.openHere(found, from: pane) }
         ))
         pane.terminal.whileHidden.wait = hiddenWait
+        alerts?.follow(pane, as: terminal.session)
         let watch = ShellWatch(session: terminal.session, reader: shells)
         watch.wait = shellWait
         watch.onFolder = { [weak self, weak pane] folder in
@@ -1450,6 +1453,8 @@ package final class TerminalsView: NSView {
 /// What the Terminals place and its rows say, each once.
 package enum TerminalsWords {
     package static let terminals = "Terminals", newTerminal = "New terminal", close = ThreadWords.close, rename = "Rename"
+    /// A terminal not listed, as a notification of it is titled.
+    package static let terminal = "Terminal"
     /// A terminal in a folder the person chooses, in the window and in the menu bar's File menu (macOS title case there).
     package static let newTerminalInFolder = "New terminal in folder…", newTerminalInFolderItem = "New Terminal in Folder…"
     package static let newSession = "New terminal in this thread", running = "Running", ended = "Ended"

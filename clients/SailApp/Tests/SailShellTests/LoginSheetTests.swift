@@ -227,7 +227,7 @@ import Testing
         let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
         let shell = ShellModel(defaults: Support.defaults())
         shell.look = look
-        window.contentView = NSHostingView(rootView: AccountSurface(shell: shell, account: model, mono: MonoFaces(try LabelFont(directory: LookTests.fonts))))
+        window.contentView = NSHostingView(rootView: AccountSurface(shell: shell, account: model, alerts: TerminalAlerts(defaults: Support.defaults()), mono: MonoFaces(try LabelFont(directory: LookTests.fonts))))
         let sheets = AccountSheets(model: model, look: look, titleFont: try TitleFont(directory: LookTests.fonts), labels: try LabelFont(directory: LookTests.fonts)) { [weak window] in window }
         sheets.pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
         let pane = AccountShown(model: model, sheets: sheets)

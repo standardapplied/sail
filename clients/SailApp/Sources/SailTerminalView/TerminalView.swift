@@ -580,9 +580,6 @@ public final class TerminalView: NSView {
     }
 
     private func handle(_ event: SessionEvent) {
-        if case .screen(.bell) = event, !NSApp.isActive {
-            NSApp.requestUserAttention(.informationalRequest)
-        }
         if case let .screen(.clipboardWrite(text)) = event {
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)

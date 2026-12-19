@@ -179,7 +179,8 @@ import Testing
     /// its record cleared, a new prompt (once a name was given) and a full reset end it; another record's report is not taken. The protocol's query is answered once the callback is installed.
     @Test func aProgramNamesItselfUntilItIsDone() throws {
         let screen = try screen(columns: 20, rows: 3)
-        let status = { (body: String) in screen.feed(Array("\u{1b}]7501;\(body)\u{07}".utf8)).events }
+        let named = { (events: [ScreenEvent]) in events.filter { if case .status = $0 { false } else { true } } }
+        let status = { (body: String) in named(screen.feed(Array("\u{1b}]7501;\(body)\u{07}".utf8)).events) }
         #expect(status("state=working:app=claude-code") == [.program("claude-code")])
         #expect(status("state=idle:app=claude-code") == [.program("claude-code")], "the same name again was not said")
         #expect(status("id=build:state=working:app=cargo").isEmpty, "another record's name was taken")
@@ -191,9 +192,40 @@ import Testing
         #expect(screen.feed(Array("\u{1b}]133;A\u{07}".utf8)).events == [.program(nil), .shellMarked])
         #expect(screen.feed(Array("\u{1b}]133;A\u{07}".utf8)).events == [.shellMarked], "a prompt with no name given ended one")
         _ = status("state=working:app=agy")
-        #expect(screen.feed(Array("\u{1b}c".utf8)).events == [.program(nil)])
+        #expect(named(screen.feed(Array("\u{1b}c".utf8)).events) == [.program(nil)])
         let reply = String(decoding: screen.feed(Array("\u{1b}]7501;?\u{07}".utf8)).reply, as: UTF8.self)
         #expect(reply.hasPrefix("\u{1b}]7501;?"), "\(reply.debugDescription)")
+    }
+
+    /// A program's own record says what it is doing (OSC 7501's `state`), with what it needs where it is blocked (`kind`) and its
+    /// line for people (`msg`, base64), at each report, after its name; another record's report is not taken, nor history's; a new
+    /// prompt clears a record still blocked, and no other.
+    @Test func aProgramSaysWhatItIsDoingAndWhatItNeeds() throws {
+        let screen = try screen(columns: 20, rows: 3)
+        let status = { (body: String) in screen.feed(Array("\u{1b}]7501;\(body)\u{07}".utf8)).events }
+        #expect(status("state=working:app=codex") == [.program("codex"), .status(.working, message: "")])
+        #expect(status("state=blocked:kind=permission:app=codex:msg=QXBwbHk/") == [.program("codex"), .status(.blocked(.permission), message: "Apply?")])
+        #expect(status("state=blocked:kind=question") == [.program(nil), .status(.blocked(.question), message: "")])
+        #expect(status("state=blocked:kind=auth") == [.program(nil), .status(.blocked(.auth), message: "")])
+        #expect(status("state=blocked") == [.program(nil), .status(.blocked(nil), message: "")])
+        #expect(status("state=done:app=codex") == [.program("codex"), .status(.done, message: "")])
+        #expect(status("state=error:app=codex") == [.program("codex"), .status(.error, message: "")])
+        #expect(status("state=idle:app=codex") == [.program("codex"), .status(.idle, message: "")])
+        #expect(status("id=build:state=blocked:kind=question").isEmpty, "another record's state was taken")
+        #expect(status("state=clear") == [.program(nil), .status(.clear, message: "")])
+        _ = status("state=done:app=codex")
+        #expect(screen.feed(Array("\u{1b}]133;A\u{07}".utf8)).events == [.program(nil), .shellMarked], "a prompt cleared a record that was not blocked")
+        _ = status("state=blocked:kind=question:app=codex")
+        #expect(screen.feed(Array("\u{1b}]133;A\u{07}".utf8)).events == [.program(nil), .status(.clear, message: ""), .shellMarked])
+        #expect(screen.feed(Array("\u{1b}]133;A\u{07}".utf8)).events == [.shellMarked], "a prompt cleared a record twice")
+        screen.beginReplay(resumed: true)
+        #expect(status("state=blocked:kind=question:app=codex").isEmpty, "history's state was told")
+    }
+
+    /// A notification with no title (OSC 9) is one whose words are its body.
+    @Test func aNotificationWithNoTitleIsItsBody() throws {
+        let screen = try screen(columns: 20, rows: 1)
+        #expect(screen.feed(Array("\u{1b}]9;Build finished\u{07}".utf8)).events == [.notification(title: "", body: "Build finished")])
     }
 
     /// A shell's marks of a command's start and end and of a prompt (OSC 133 C, D, A) are told, its input's (B) not; history's

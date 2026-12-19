@@ -19,14 +19,18 @@ extension Kit {
         }
     }
 
-    /// The rail's Inbox badge, and nowhere else: a capsule at least 16 square, 4 either side of its count, on the accent, the count in
-    /// `rail-label` `on-accent`, cut out of the chrome by a 2 pt ring of it; `99+` past 99, hidden at nought.
+    /// A rail badge (DESIGN-SYSTEM.md section 5, Badge and Count): a capsule at least 16 square, 4 either side of its count, the count
+    /// in `rail-label`, cut out of the chrome by a 2 pt ring of it; `99+` past 99, hidden at nought. The Inbox's is on the accent,
+    /// its count `on-accent`; `quiet`, the Terminals', is turned over to ink (`inverse`, its count `on-inverse`), as the rail holds
+    /// one flare fill and that is the Inbox's.
     public struct Badge: View {
         let count: Int
+        let quiet: Bool
         @Environment(\.look) private var look
 
-        public init(_ count: Int) {
+        public init(_ count: Int, quiet: Bool = false) {
             self.count = count
+            self.quiet = quiet
         }
 
         public static func said(_ count: Int) -> String {
@@ -37,10 +41,10 @@ extension Kit {
             if count > 0 {
                 Text(Self.said(count))
                     .font(.digits(.railLabel))
-                    .foregroundStyle(Color(look.onAccent))
+                    .foregroundStyle(Color(quiet ? look.onInverse : look.onAccent))
                     .padding(.horizontal, BadgeMeasure.side)
                     .frame(minWidth: BadgeMeasure.least, minHeight: BadgeMeasure.least, maxHeight: BadgeMeasure.least)
-                    .background(Capsule().fill(Color(look.accent)))
+                    .background(Capsule().fill(Color(quiet ? look.inverse : look.accent)))
                     .background(Capsule().stroke(Color(look.chrome), lineWidth: 2 * BadgeMeasure.ring))
                     .fixedSize()
                     .accessibilityHidden(true)
@@ -94,10 +98,10 @@ extension Kit {
 }
 
 public extension View {
-    /// The rail's Inbox badge on this icon's tile (``Kit/Badge``), where ``BadgePlace`` puts it; nothing at nought.
-    func kitBadge(_ count: Int) -> some View {
+    /// A rail badge on this icon's tile (``Kit/Badge``), where ``BadgePlace`` puts it; nothing at nought. `quiet`: the Terminals'.
+    func kitBadge(_ count: Int, quiet: Bool = false) -> some View {
         overlay(alignment: .topTrailing) {
-            Kit.Badge(count)
+            Kit.Badge(count, quiet: quiet)
                 .alignmentGuide(.trailing) { $0[.leading] + BadgePlace.fromTrailing }
                 .alignmentGuide(.top) { $0[.top] + BadgePlace.over }
                 .allowsHitTesting(false)
@@ -105,7 +109,7 @@ public extension View {
     }
 }
 
-/// The Inbox badge's measures: least side 16, 4 either side of the count, the chrome's ring 2, the most it counts before `99+`.
+/// A rail badge's measures: least side 16, 4 either side of the count, the chrome's ring 2, the most it counts before `99+`.
 public enum BadgeMeasure {
     public static let least = 16.0, side = Look.Space.xs, ring = 2.0, most = 99
 }

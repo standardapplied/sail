@@ -118,6 +118,14 @@ package final class TerminalsPanelModel {
     /// Why the folder last chosen for a new terminal made none, said under This Mac's rows until a terminal is next asked for.
     package private(set) var macNote: String?
 
+    /// Which terminals want the person (``TerminalAlerts``), which each row reads as it is drawn.
+    @ObservationIgnored package var alerts: TerminalAlerts?
+
+    /// Why the terminal of row `id` wants the person (a terminal's session, or a Cloud row's ``CloudRow/id``); nil while it does not.
+    package func wants(_ id: String) -> TerminalAttention? {
+        alerts?.attentions[id]
+    }
+
     /// A terminal's row chosen, and whether by the arrow keys, which leave the keys with the list.
     @ObservationIgnored var onChoose: @MainActor (String, _ byKeys: Bool) -> Void = { _, _ in }
     @ObservationIgnored var onClose: @MainActor (String) -> Void = { _ in }

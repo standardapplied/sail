@@ -67,11 +67,49 @@ extension LocalTerminals.Row {
     }
 }
 
+extension TerminalAttention {
+    /// The glyph a row whose terminal wants the person leads with, over the mark of what runs in it (DESIGN-SYSTEM.md section 6,
+    /// Terminals): `Needs you`, or `Failed` for work that failed.
+    var glyph: Kit.RowGlyph {
+        .status(status.glyph, said: status.said)
+    }
+}
+
+extension LocalTerminals.Row {
+    /// Its glyph where its terminal wants the person for `wanted`: ended, the stopped glyph still; else what wants them, else the
+    /// program's mark.
+    func glyph(wanted: TerminalAttention?) -> Kit.RowGlyph {
+        ended ? glyph : wanted?.glyph ?? glyph
+    }
+
+    /// What it says at its end: Ended; else what its terminal wants the person for, in its folder's place; else its folder, which
+    /// gives way to the title.
+    func accessory(wanted: TerminalAttention?) -> Kit.RowAccessory {
+        if ended { return .word(mark) }
+        if let wanted { return .word(wanted.said) }
+        return mark.isEmpty ? .none : .path(mark)
+    }
+}
+
+extension TerminalsPanelModel.CloudRow {
+    /// Its glyph: what its terminal wants the person for, else the mark of what runs in it.
+    func glyph(wanted: TerminalAttention?) -> Kit.RowGlyph {
+        wanted?.glyph ?? .mark(.line(program.icon), said: program.said)
+    }
+
+    /// What it says at its end: Open elsewhere while another client holds it; else what its terminal wants the person for.
+    func accessory(wanted: TerminalAttention?) -> Kit.RowAccessory {
+        (detail ?? wanted?.said).map { .word($0) } ?? .none
+    }
+}
+
 /// F2, which renames the row chosen.
 private let renameKey = KeyEquivalent(Character(Keys.chord(.rename).key))
 
 /// One of this Mac's terminals (one line): the program running in it (``ProgramMark``), or, ended, the stopped glyph; its title; at
 /// its end its folder (`~/a/b`, none for the home), giving way to the title from its head, or Ended; under the pointer Close alone.
+/// While its terminal wants the person (``TerminalAlerts``): the `Needs you` glyph (`Failed` for work that failed) over its program's
+/// mark, its title strong, and what it wants in its folder's place, said to VoiceOver after its title.
 /// A double-click on its title renames it, its right-click menu offers Rename, Split Right, Split Down and Close. Its title is a field
 /// while it is renamed.
 private struct LocalRowView: View {
@@ -79,16 +117,17 @@ private struct LocalRowView: View {
     let panel: TerminalsPanelModel
 
     var body: some View {
+        let wanted = row.ended ? nil : panel.wants(row.session)
         Kit.ListRow(
-            row.title, glyph: row.glyph,
-            accessory: row.mark.isEmpty ? .none : row.ended ? .word(row.mark) : .path(row.mark),
+            row.title, glyph: row.glyph(wanted: wanted), accessory: row.accessory(wanted: wanted),
             actions: panel.renaming == row.session ? [] : [Kit.RowAction(.symbol(.close), tip: TerminalsWords.close) { panel.onClose(row.session) }],
-            selected: panel.isChosen(row.session), rename: renaming, context: (panel.menu(row.session), { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.session) } }),
+            selected: panel.isChosen(row.session), emphasised: wanted != nil, rename: renaming, context: (panel.menu(row.session), { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.session) } }),
             again: { panel.clicked(row.session, count: 2) }, press: { panel.clicked(row.session, count: 1) }
         )
         .accessibilityAction(named: TerminalsWords.rename) { panel.beginRename(row.session) }
         .accessibilityAction(named: TerminalsWords.splitRight) { panel.act(.splitRight, on: row.session) }
         .accessibilityAction(named: TerminalsWords.splitDown) { panel.act(.splitDown, on: row.session) }
+        .accessibilityValue(wanted?.said ?? "")
         .accessibilityIdentifier(ShellIDs.terminal(row.session))
     }
 
@@ -137,18 +176,21 @@ private struct CloudLines: View {
 /// A Cloud session's row (level 1, one line): the mark of what runs in it (its host's report, else its harness's, else the terminal's), its title, at its end Open elsewhere while another client holds it
 /// (``TerminalsPanelModel/CloudRow/detail``), as a terminal of this Mac's says its folder;
 /// no hover actions: a double-click on its title or its right-click menu renames it; why the server refused its rename under it. A
-/// click shows it in place in the main surface.
+/// click shows it in place in the main surface. While its terminal wants the person, as one of this Mac's: the glyph over its mark, its
+/// title strong, and what it wants at its end where it does not say Open elsewhere.
 private struct CloudRowView: View {
     let row: TerminalsPanelModel.CloudRow
     let panel: TerminalsPanelModel
 
     var body: some View {
+        let wanted = panel.wants(row.id)
         Kit.ListRow(
-            row.title, glyph: .mark(.line(row.program.icon), said: row.program.said), accessory: row.detail.map { .word($0) } ?? .none,
-            level: 1, selected: panel.isChosen(row.id), rename: renaming, context: (panel.menu(row.id), { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.id) } }),
+            row.title, glyph: row.glyph(wanted: wanted), accessory: row.accessory(wanted: wanted),
+            level: 1, selected: panel.isChosen(row.id), emphasised: wanted != nil, rename: renaming, context: (panel.menu(row.id), { id in TerminalsPanelModel.RowItem(rawValue: id).map { panel.act($0, on: row.id) } }),
             again: { panel.clicked(row.id, count: 2) }, press: { panel.clicked(row.id, count: 1) }
         )
         .accessibilityAction(named: TerminalsWords.rename) { panel.beginRename(row.id) }
+        .accessibilityValue(wanted?.said ?? "")
         .accessibilityIdentifier(ShellIDs.cloudTerminal(row.id))
         if let refused = panel.refused, refused.row == row.id {
             Kit.RowNote(refused.why, level: 1, failed: true, identifier: ShellIDs.cloudNote)

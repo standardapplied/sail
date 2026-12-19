@@ -98,6 +98,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The search line, which ⌘K turns into the jump field.
     package let line: SearchLine
     package let jumpField: JumpField
+    /// What every terminal the app holds asks of the person, heard in one place (``TerminalAlerts``).
+    package let alerts: TerminalAlerts
     /// What keeps a release of the app at its control plane's release; none for any other build.
     package internal(set) var updates: AppUpdate?
     /// A release staged, and that the app runs from a copy macOS made, said over whichever place shows.
@@ -163,6 +165,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             fonts: resources.appending(path: "Fonts"), helper: FileManager.default.isExecutableFile(atPath: helper) ? helper : nil,
             look: Look.of(NSApplication.shared.effectiveAppearance), passkeys: passkeys, connect: connect, longPoll: longPoll, vault: vault
         )
+        alerts.notices = SystemNotices(bundle: bundle) { [weak self] terminal in self?.openFromNotice(terminal) }
         follow(AppUpdate.of(bundle))
     }
 
@@ -204,7 +207,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.theme = Appearance.stored(in: defaults)
         flow = AccountFlow(account: Account(authenticator: passkeys { [weak window] in window }, vault: vault, on: .mac, connect: connect, longPoll: longPoll), memory: SignInMemory(defaults))
         account = AccountModel(flow: flow)
-        accountPane = NSHostingView(rootView: AccountSurface(shell: model, account: account, mono: MonoFaces(labels)))
+        alerts = TerminalAlerts(defaults: defaults)
+        accountPane = NSHostingView(rootView: AccountSurface(shell: model, account: account, alerts: alerts, mono: MonoFaces(labels)))
         accountPane.sizingOptions = []
         accountSheets = AccountSheets(model: account, look: look, titleFont: title, labels: labels) { [weak window] in window }
         welcome = WelcomeView(flow: flow, look: look, title: title, mono: labels, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
@@ -224,8 +228,15 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self, let reached = signedIn(), let api = client() else { return nil }
                 return (reached.handle, api)
             }, host: local, fonts: mono, onSignIn: { [weak self] in self?.signInAgain() },
-            files: { [weak self] in self?.filesSupply ?? .standard }
+            files: { [weak self] in self?.filesSupply ?? .standard }, alerts: alerts
         )
+        terminals.alerts = alerts
+        channels.terminalsPanel.alerts = alerts
+        alerts.onChange = { [weak self] in
+            guard let self else { return }
+            model.terminalsWanting = alerts.count
+        }
+        alerts.title = { [weak self] terminal in self?.title(ofTerminal: terminal) }
         channels.environment.machine = channels.pane.machine
         terminals.machine = channels.pane.machine
         channels.pane.machine.map { $0.panes.hearPressure(alsoRelieving: $0.keptFiles) }

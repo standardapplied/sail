@@ -153,7 +153,7 @@ struct HeadPage: View {
     }
 }
 
-/// S3.10: the Inbox badge at its counts, the count on a row, and every state's glyph.
+/// S3.10: the Inbox badge at its counts, the Terminals' quiet one, the count on a row, and every state's glyph.
 struct BadgePage: View {
     static let glyphs: [(SailDesign.StatusGlyph?, String, String)] = [
         (.needsYou, "Needs you", "accent"), (.waitsOnYou, "For review", "ink · waits on you"), (.working, "Working", "ink-2 · turns in 2.4 s"), (.ready, "Ready", "ink-2"),
@@ -171,6 +171,12 @@ struct BadgePage: View {
                             .padding(Look.Space.m)
                             .background(RoundedRectangle(cornerRadius: Look.Corner.panel).fill(Color(look.chrome)))
                     }
+                }
+                Specimen("Terminals · quiet, inverse") {
+                    Kit.IconButton(.symbol(.terminals), tip: "Terminals", size: .rail) {}
+                        .kitBadge(2, quiet: true)
+                        .padding(Look.Space.m)
+                        .background(RoundedRectangle(cornerRadius: Look.Corner.panel).fill(Color(look.chrome)))
                 }
                 Specimen("Count · plain number, ink-3; ink-2 on a selected row") {
                     Panel {

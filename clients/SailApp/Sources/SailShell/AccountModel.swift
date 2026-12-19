@@ -413,4 +413,7 @@ package final class AccountModel {
 package enum AccountWords {
     package static let account = "Account", addKey = "Add key", replace = "Replace", remove = "Remove"
     package static let thisMac = "This Mac", theme = "Theme"
+    /// What a terminal that wants the person does on this Mac, each a setting, and its two values.
+    package static let terminalSound = "Play a sound when a terminal wants you", terminalNotices = "Notify when a terminal wants you"
+    package static let onOrOff = [(value: true, title: "On"), (value: false, title: "Off")]
 }
