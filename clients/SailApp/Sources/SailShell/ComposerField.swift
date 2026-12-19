@@ -13,7 +13,7 @@ import SailLook
 /// text, or one that ends in a line break): the field holds that one's kind (``lastKind``), and the typing attributes carry its
 /// lines, which is what TextKit lays the empty last line out by.
 ///
-/// Formatting is done three ways, all one edit (``replace(_:with:last:select:splitting:)``) and one undo step each: a format's
+/// Formatting is done three ways, all one edit (``replace(_:with:last:select:)``) and one undo step each: a format's
 /// button or key (``apply(_:)``), a mark typed (``ComposerShorthand``: one undo puts the typed marks back), and Return and
 /// Backspace in a list, a quote or a code block (``takes(_:)``). None acts while an input method composes. A paste is plain words,
 /// or what was copied from a composer with its styles, or over a selection an address that links it.
@@ -458,7 +458,7 @@ final class ComposerField: ArrowTextView {
     }
 
     /// The paragraphs `range` touches made `kind`; a code block's words lose their styles.
-    private func make(_ kind: ComposedText.Kind, lines range: NSRange, select: NSRange? = nil, splitting: Bool = false) {
+    private func make(_ kind: ComposedText.Kind, lines range: NSRange, select: NSRange? = nil) {
         guard let storage = textStorage else { return }
         let span = storage.mutableString.paragraphRange(for: range)
         let text = NSMutableAttributedString(attributedString: ComposerStyle.styles(storage.attributedSubstring(from: span))), whole = NSRange(location: 0, length: text.length)
@@ -466,7 +466,7 @@ final class ComposerField: ArrowTextView {
             for key in ComposerStyle.all { text.removeAttribute(key, range: whole) }
         }
         text.addAttribute(ComposerStyle.kind, value: kind.boxed, range: whole)
-        replace(span, with: text, last: reachesLast(range) ? kind : lastKind, select: select ?? selectedRange(), splitting: splitting)
+        replace(span, with: text, last: reachesLast(range) ? kind : lastKind, select: select ?? selectedRange())
     }
 
     /// The styles of `range` changed by `change`, the selection kept.
@@ -479,11 +479,12 @@ final class ComposerField: ArrowTextView {
 
     /// The one edit every format is: `text`, its styles alone, in place of `range`, the empty last paragraph `last`, `select`
     /// selected after it; one undo step, which puts back what stood there, the last paragraph's kind and the selection.
-    /// `splitting` starts that step apart from what was typed in the same event, so undoing it leaves the typing.
-    func replace(_ range: NSRange, with text: NSAttributedString, last: ComposedText.Kind, select: NSRange, splitting: Bool = false) {
+    /// The step starts apart from what was typed or done before it in the same event, so undoing it leaves that: the marks a
+    /// format was typed with stay as typed.
+    func replace(_ range: NSRange, with text: NSAttributedString, last: ComposedText.Kind, select: NSRange) {
         guard let storage = textStorage, NSMaxRange(range) <= storage.length else { return }
         breakUndoCoalescing()
-        if splitting, history.groupsByEvent, history.groupingLevel == 1, !history.isUndoing, !history.isRedoing {
+        if history.groupsByEvent, history.groupingLevel == 1, !history.isUndoing, !history.isRedoing {
             history.endUndoGrouping()
             history.beginUndoGrouping()
         }
@@ -596,7 +597,7 @@ final class ComposerField: ArrowTextView {
             }
             rest.addAttribute(ComposerStyle.kind, value: block.boxed, range: whole)
             let last = NSMaxRange(paragraph.whole) == string.length && NSMaxRange(paragraph.words) == NSMaxRange(paragraph.whole)
-            replace(paragraph.whole, with: rest, last: last ? block : lastKind, select: NSRange(location: paragraph.whole.location, length: 0), splitting: true)
+            replace(paragraph.whole, with: rest, last: last ? block : lastKind, select: NSRange(location: paragraph.whole.location, length: 0))
             return
         }
         guard let closed = ComposerShorthand.closed(line) else { return }
@@ -608,7 +609,7 @@ final class ComposerField: ArrowTextView {
         text.deleteCharacters(in: NSRange(location: 0, length: closed.open.count))
         let style = Self.style(closed.style)
         Self.set(style, on: true, in: text)
-        replace(range, with: text, last: lastKind, select: NSRange(location: range.location + text.length, length: 0), splitting: true)
+        replace(range, with: text, last: lastKind, select: NSRange(location: range.location + text.length, length: 0))
         var typing = typingAttributes
         typing[style] = nil
         typingAttributes = typing

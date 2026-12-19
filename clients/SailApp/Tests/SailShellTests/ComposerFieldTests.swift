@@ -189,6 +189,23 @@ import Testing
         #expect(Self.lines(composer) == [Line(.paragraph, "next")])
     }
 
+    /// Each format is an undo step of its own though no event ended between it and what was typed or done before it.
+    @Test func aFormatIsItsOwnUndoStepWithinOneEvent() throws {
+        let composer = try Self.composer(), field = composer.field
+        field.insertText("ship it", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try Self.select("it", in: composer)
+        field.apply(.bold)
+        field.apply(.italic)
+        #expect(composer.text == "ship ***it***")
+        field.undoStep(nil)
+        #expect(composer.text == "ship **it**")
+        field.undoStep(nil)
+        #expect(composer.text == "ship it")
+        field.redoStep(nil)
+        field.redoStep(nil)
+        #expect(composer.text == "ship ***it***")
+    }
+
     /// Code holds no other style: made code, words lose them, and none is put on code; in a code block no style of words is
     /// offered, and why is said.
     @Test func codeHoldsNoOtherStyle() async throws {
