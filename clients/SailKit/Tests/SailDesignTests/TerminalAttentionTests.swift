@@ -87,9 +87,21 @@ import Testing
         #expect(attentions.heard(.bell, of: "b", watched: false, at: Self.at(5)) == .raised(TerminalAttention(.bell, since: Self.at(5)), sounds: true, notifies: true), "another terminal's bell was hushed")
     }
 
-    /// The program saying it works, rests or cleared its record takes back what it said of its work, looked at or not; never a
+    /// A program that finished or failed and then rests at its prompt still wants the person; resting takes back only a block.
+    @Test func restingTakesBackABlockAndNeverThatItFinishedOrFailed() {
+        var attentions = TerminalAttentions()
+        for (terminal, event) in [("blocked", ScreenEvent.status(.blocked(.question), message: "")), ("done", .status(.done, message: "")), ("failed", .status(.error, message: ""))] {
+            _ = attentions.heard(event, of: terminal, watched: false, at: Self.at(0))
+        }
+        #expect(attentions.heard(.status(.idle, message: ""), of: "blocked", watched: false, at: Self.at(1)) == .cleared)
+        #expect(attentions.heard(.status(.idle, message: ""), of: "done", watched: false, at: Self.at(1)) == .none)
+        #expect(attentions.heard(.status(.idle, message: ""), of: "failed", watched: true, at: Self.at(1)) == .none)
+        #expect(attentions.wanting.keys.sorted() == ["done", "failed"])
+    }
+
+    /// The program saying it works again or cleared its record takes back what it said of its work, looked at or not; never a
     /// bell or a notification.
-    @Test(arguments: [ProgramState.working, .idle, .clear])
+    @Test(arguments: [ProgramState.working, .clear])
     func theProgramTakesBackItsOwnWordOnly(_ state: ProgramState) {
         var attentions = TerminalAttentions()
         for (terminal, event) in [("blocked", ScreenEvent.status(.blocked(.question), message: "")), ("done", .status(.done, message: "")), ("failed", .status(.error, message: "")), ("bell", .bell), ("note", .notification(title: "a", body: ""))] {

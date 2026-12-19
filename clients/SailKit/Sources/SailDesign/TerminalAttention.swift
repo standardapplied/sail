@@ -115,8 +115,9 @@ public enum AttentionWords {
 /// looking at (shown, in the key window of the app in front) raises nothing. Any other keeps the newest thing its program asked
 /// until it is next shown to them (``shown(_:)``): a stronger reason stands over a weaker one (blocked, failed, done, a
 /// notification, a bell), an equal one takes its place and its time, a weaker one is not heard; but what the program says of its
-/// own work is one record, so its next report stands over its last whatever each says, and a report that it works, rests or
-/// cleared its record takes back what it said (never a bell or a notification, which only being shown answers). Nothing is kept
+/// own work is one record, so its next report stands over its last whatever each says, and a report that it works again or
+/// cleared its record takes back what it said, one that it rests only that it was blocked (never a bell or a notification, which
+/// only being shown answers). Nothing is kept
 /// between launches.
 public struct TerminalAttentions: Equatable, Sendable {
     /// What hearing something changed.
@@ -153,7 +154,7 @@ public struct TerminalAttentions: Equatable, Sendable {
     public mutating func heard(_ event: ScreenEvent, of terminal: String, watched: Bool, at now: ContinuousClock.Instant) -> Change {
         let held = wanting[terminal]
         guard let reason = Self.reason(of: event) else {
-            guard Self.takesBackItsWord(event), held?.reason.isTheProgramsWord == true else { return .none }
+            guard let held, Self.takesBack(held.reason, event) else { return .none }
             wanting[terminal] = nil
             return .cleared
         }
@@ -186,12 +187,15 @@ public struct TerminalAttentions: Equatable, Sendable {
         }
     }
 
-    /// Whether `event` is the program saying it works, rests, or cleared its record: what it said before of its work stands no
-    /// longer.
-    static func takesBackItsWord(_ event: ScreenEvent) -> Bool {
+    /// Whether `event` takes back `said`, what the program said of its work: saying it works again or clearing its record takes
+    /// back anything it said; saying it rests takes back only that it was blocked, since a program that finished or failed and
+    /// then rests at its prompt has still finished or failed, and the person has not seen it.
+    static func takesBack(_ said: TerminalAttention.Reason, _ event: ScreenEvent) -> Bool {
+        guard said.isTheProgramsWord else { return false }
         switch event {
-        case .status(.working, _), .status(.idle, _), .status(.clear, _): true
-        default: false
+        case .status(.working, _), .status(.clear, _): return true
+        case .status(.idle, _): if case .blocked = said { return true } else { return false }
+        default: return false
         }
     }
 }
