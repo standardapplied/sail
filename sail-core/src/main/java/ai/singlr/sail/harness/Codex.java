@@ -58,6 +58,12 @@ final class Codex implements Harness {
   }
 
   @Override
+  public String interactiveNotificationArgs() {
+    return " -c tui.notifications=true -c tui.notification_method=osc777"
+        + " -c tui.notification_condition=always";
+  }
+
+  @Override
   public InteractiveLogin interactiveLogin(LoginKind kind) {
     return new InteractiveLogin("", provider(kind));
   }

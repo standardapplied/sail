@@ -92,7 +92,8 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
       PtyMessage.Agent agent,
       Instant createdAt,
       String endedReason,
-      PtyMessage.Program program)
+      PtyMessage.Program program,
+      PtyMessage.Attention attention)
       implements Listed {
     static Session of(PtyMessage.SessionInfo info) {
       return new Session(
@@ -105,7 +106,8 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
           info.agent(),
           DateTimeUtils.ofMillis(info.createdAtMillis()),
           Strings.isBlank(info.endedReason()) ? null : info.endedReason(),
-          info.program());
+          info.program(),
+          info.attention());
     }
 
     @Override
@@ -131,7 +133,8 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
 
     /**
      * Thread-terminal wire shape: {@code name}, optional {@code title}, {@code opener}, {@code
-     * attached}, {@code created_at}, {@code command}, {@code agent}, and optional {@code program}.
+     * attached}, {@code created_at}, {@code command}, {@code agent}, optional {@code program}, and
+     * optional {@code attention}.
      */
     Map<String, Object> toThreadSessionMap(String title) {
       var m = new LinkedHashMap<String, Object>();
@@ -152,7 +155,26 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
       if (!program.isEmpty()) {
         m.put("program", Map.of("argv0", program.argv0(), "argv1", program.argv1()));
       }
+      if (!attention.isEmpty()) {
+        m.put("attention", attentionMap(attention));
+      }
       return m;
+    }
+
+    private static Map<String, Object> attentionMap(PtyMessage.Attention attention) {
+      var a = new LinkedHashMap<String, Object>();
+      a.put("kind", attention.kind());
+      if (!attention.why().isEmpty()) {
+        a.put("why", attention.why());
+      }
+      if (!attention.title().isEmpty()) {
+        a.put("title", attention.title());
+      }
+      if (!attention.body().isEmpty()) {
+        a.put("body", attention.body());
+      }
+      a.put("at", DateTimeUtils.format(DateTimeUtils.ofMillis(attention.atMillis())));
+      return a;
     }
 
     /**

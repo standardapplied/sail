@@ -261,7 +261,9 @@ class SessionLoginTest {
 
     assertEquals(0, ran.status(), ran.output());
     assertEquals(
-        "args: [--dangerously-bypass-approvals-and-sandbox] [-c] [model_provider=sail_ID] [-c]"
+        "args: [--dangerously-bypass-approvals-and-sandbox] [-c] [tui.notifications=true] [-c]"
+            + " [tui.notification_method=osc777] [-c] [tui.notification_condition=always] [-c]"
+            + " [model_provider=sail_ID] [-c]"
             + " [model_providers.sail_ID={name=\"OpenAI\", base_url=\"https://api.openai.com/v1\","
             + " env_key=\"CODEX_API_KEY\", wire_api=\"responses\"}] [-c]"
             + " [shell_environment_policy.set.CODEX_API_KEY=\"\"]\nkey: "
@@ -269,6 +271,10 @@ class SessionLoginTest {
             + "\n",
         ran.output().replaceAll("sail_[0-9a-f]{12}", "sail_ID"),
         "the provider reads the key from the environment; its home holds nothing");
+    assertEquals(
+        List.of("codex", "--dangerously-bypass-approvals-and-sandbox"),
+        SessionLogin.shown(Harnesses.of("codex"), "full-access"),
+        "shown command keeps only the harness mode, not host notification flags");
   }
 
   /**

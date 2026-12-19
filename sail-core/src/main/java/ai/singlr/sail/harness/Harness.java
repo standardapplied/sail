@@ -105,6 +105,15 @@ public interface Harness {
   }
 
   /**
+   * Extra CLI arguments appended when the host launches an interactive session of this harness so
+   * it emits terminal notifications Sail parses (BEL, OSC 9, OSC 777, or OSC 7501) by default.
+   * Empty when the harness already notifies via OSC 7501 or needs no extra flags.
+   */
+  default String interactiveNotificationArgs() {
+    return "";
+  }
+
+  /**
    * How an interactive session takes a login of {@code kind}, exported as the kind's variable:
    * {@code step}, shell text run before the harness starts, and {@code args}, appended to its
    * command, each naming no value.

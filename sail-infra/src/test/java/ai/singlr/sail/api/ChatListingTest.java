@@ -791,7 +791,8 @@ class ChatListingTest {
         PtyMessage.Agent.NONE,
         at,
         null,
-        PtyMessage.Program.NONE);
+        PtyMessage.Program.NONE,
+        PtyMessage.Attention.NONE);
   }
 
   private static ChatStore.Chat chat(

@@ -307,7 +307,9 @@ class PtyAgentIT extends AbstractIncusIT {
               ada.ask(create("a2", new PtyMessage.Agent("codex", "full-access", false, false))));
           assertEquals(
               List.of(
-                  "codex --dangerously-bypass-approvals-and-sandbox -c model_provider=sail_ID -c"
+                  "codex --dangerously-bypass-approvals-and-sandbox -c tui.notifications=true -c"
+                      + " tui.notification_method=osc777 -c tui.notification_condition=always -c"
+                      + " model_provider=sail_ID -c"
                       + " model_providers.sail_ID={name=\"OpenAI\","
                       + " base_url=\"https://api.openai.com/v1\", env_key=\"CODEX_API_KEY\","
                       + " wire_api=\"responses\"} -c shell_environment_policy.set.CODEX_API_KEY=\"\"",

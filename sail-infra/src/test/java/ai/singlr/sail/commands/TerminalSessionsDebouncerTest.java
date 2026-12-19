@@ -52,6 +52,18 @@ class TerminalSessionsDebouncerTest {
       assertTrue(emitted.contains("a-5"), "trailing callback wins: " + emitted);
       assertTrue(emitted.contains("b-0"), emitted.toString());
     }
+
+    // Continuous burst past 4x debounce still flushes instead of starving indefinitely.
+    var flushed = new CountDownLatch(1);
+    try (var debouncer = new TerminalSessionsDebouncer(Duration.ofMillis(30))) {
+      var ws = new TerminalSessionsDebouncer.Key("acme", "ws-burst", "sam");
+      var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+      while (flushed.getCount() > 0 && System.nanoTime() < deadline) {
+        debouncer.schedule(ws, flushed::countDown);
+        Thread.sleep(10);
+      }
+      assertEquals(0, flushed.getCount(), "continuous burst must flush at max-wait cap");
+    }
   }
 
   @Test
@@ -145,6 +157,39 @@ class TerminalSessionsDebouncerTest {
       access.programChanged(real);
 
       assertTrue(latch.await(5, TimeUnit.SECONDS), "expected debounced notification");
+      Thread.sleep(100);
+      assertEquals(List.of("acme/th-42/sam"), notified);
+
+      // Attention changes use the exact same debounce and workspace filter.
+      notified.clear();
+      access.attentionChanged(
+          new PtySession.Origin(
+              "s-sign",
+              "i1",
+              "sam",
+              "acme",
+              "",
+              List.of("claude"),
+              "ws-1",
+              new PtyMessage.Agent("claude-code", "", true, true)));
+      access.attentionChanged(
+          new PtySession.Origin("s-local", "i2", "sam", "", "", List.of("bash")));
+      access.attentionChanged(
+          new PtySession.Origin(
+              "s-tpl",
+              "i3",
+              "sam",
+              "acme",
+              "",
+              List.of("bash"),
+              PtyMessage.TEMPLATE_PLACE,
+              PtyMessage.Agent.NONE));
+      access.attentionChanged(real);
+      access.attentionChanged(real);
+      var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (notified.isEmpty() && System.nanoTime() < deadline) {
+        Thread.sleep(10);
+      }
       Thread.sleep(100);
       assertEquals(List.of("acme/th-42/sam"), notified);
     }

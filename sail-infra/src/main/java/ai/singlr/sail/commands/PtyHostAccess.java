@@ -207,31 +207,19 @@ final class PtyHostAccess
 
   @Override
   public void attachmentChanged(PtySession.Origin origin) {
-    if (origin.agent().signIn()) {
-      return;
+    if (!origin.agent().signIn()) {
+      TerminalSessionsDebouncer.notifyChanged(origin, operations);
     }
-    notifySessionsChanged(origin);
   }
 
   @Override
   public void programChanged(PtySession.Origin origin) {
-    if (origin.agent().signIn()
-        || origin.project().isBlank()
-        || origin.workspace().isBlank()
-        || PtyMessage.TEMPLATE_PLACE.equals(origin.workspace())) {
-      return;
-    }
-    var key =
-        new TerminalSessionsDebouncer.Key(origin.project(), origin.workspace(), origin.ownerFde());
-    programChanges.schedule(key, () -> notifySessionsChanged(origin));
+    programChanges.scheduleChanged(origin, operations);
   }
 
-  private void notifySessionsChanged(PtySession.Origin origin) {
-    try (var opened = operations.get()) {
-      opened
-          .pty()
-          .notifyTerminalSessionsChanged(origin.project(), origin.workspace(), origin.ownerFde());
-    }
+  @Override
+  public void attentionChanged(PtySession.Origin origin) {
+    programChanges.scheduleChanged(origin, operations);
   }
 
   @Override

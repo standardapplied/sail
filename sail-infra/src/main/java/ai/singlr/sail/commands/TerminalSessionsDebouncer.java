@@ -5,10 +5,14 @@
 
 package ai.singlr.sail.commands;
 
+import ai.singlr.sail.api.HostOperations;
+import ai.singlr.sail.pty.PtyMessage;
+import ai.singlr.sail.pty.PtySession;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Per-workspace trailing debouncer for {@code terminal.sessions.changed} notifications driven by
@@ -25,6 +29,7 @@ final class TerminalSessionsDebouncer implements AutoCloseable {
 
   private static final class Entry {
     Runnable task;
+    long firstScheduledNanos;
     long deadlineNanos;
     boolean pending;
     boolean workerActive;
@@ -32,6 +37,7 @@ final class TerminalSessionsDebouncer implements AutoCloseable {
   }
 
   private final long debounceNanos;
+  private final long maxWaitNanos;
   private final Object lock = new Object();
   private final Map<Key, Entry> entries = new HashMap<>();
   private boolean closed;
@@ -42,9 +48,36 @@ final class TerminalSessionsDebouncer implements AutoCloseable {
 
   TerminalSessionsDebouncer(Duration debounce) {
     this.debounceNanos = Math.max(1L, Objects.requireNonNull(debounce, "debounce").toNanos());
+    this.maxWaitNanos = Math.multiplyExact(this.debounceNanos, 4L);
   }
 
-  /** Schedules {@code task} for {@code key}, extending any pending quiet window. */
+  /**
+   * Debounces {@code terminal.sessions.changed} for Cloud thread workspaces (skipping sign-in,
+   * local, and template sessions).
+   */
+  void scheduleChanged(PtySession.Origin origin, Supplier<HostOperations> operations) {
+    if (origin.agent().signIn()
+        || origin.project().isBlank()
+        || origin.workspace().isBlank()
+        || PtyMessage.TEMPLATE_PLACE.equals(origin.workspace())) {
+      return;
+    }
+    var key = new Key(origin.project(), origin.workspace(), origin.ownerFde());
+    schedule(key, () -> notifyChanged(origin, operations));
+  }
+
+  static void notifyChanged(PtySession.Origin origin, Supplier<HostOperations> operations) {
+    try (var opened = operations.get()) {
+      opened
+          .pty()
+          .notifyTerminalSessionsChanged(origin.project(), origin.workspace(), origin.ownerFde());
+    }
+  }
+
+  /**
+   * Schedules {@code task} for {@code key}, extending any pending quiet window up to {@code 4x}
+   * {@code debounce} from the first event in a continuous burst so bursts never starve emission.
+   */
   void schedule(Key key, Runnable task) {
     Objects.requireNonNull(key, "key");
     Objects.requireNonNull(task, "task");
@@ -52,9 +85,15 @@ final class TerminalSessionsDebouncer implements AutoCloseable {
       if (closed) {
         return;
       }
+      var now = System.nanoTime();
       var entry = entries.computeIfAbsent(key, ignored -> new Entry());
       entry.task = task;
-      entry.deadlineNanos = System.nanoTime() + debounceNanos;
+      if (!entry.pending) {
+        entry.firstScheduledNanos = now;
+      }
+      var maxDeadline = entry.firstScheduledNanos + maxWaitNanos;
+      var trailing = now + debounceNanos;
+      entry.deadlineNanos = trailing - maxDeadline < 0L ? trailing : maxDeadline;
       entry.pending = true;
       if (!entry.workerActive) {
         entry.workerActive = true;

@@ -3292,6 +3292,218 @@ class PtySessionTest {
     }
   }
 
+  /**
+   * L1/L2: unattached output raises unread attention and persists it in {@link SessionMeta}; parked
+   * attachments neither clear nor suppress it; transitioning to shown clears it and suppresses
+   * further signals while shown; detached {@code OSC 7501;?} queries receive an automatic host
+   * reply; and {@link PtySession#handoff}/{@link PtySession#resume} keeps persisted attention
+   * without replaying old bells from the ring journal.
+   */
+  @Test
+  void attentionTracksUnattachedAndParkedOutputClearsOnShownAnswers7501QueryAndSurvivesHandoff()
+      throws Exception {
+    var attentionEvents = new java.util.concurrent.atomic.AtomicInteger();
+    var events =
+        new PtyEvents() {
+          @Override
+          public void sessionStarted(PtySession.Origin origin) {}
+
+          @Override
+          public void sessionAttached(PtySession.Origin origin, String fde) {}
+
+          @Override
+          public void sessionEnded(PtySession.Origin origin, String reason) {}
+
+          @Override
+          public void attentionChanged(PtySession.Origin origin) {
+            attentionEvents.incrementAndGet();
+          }
+        };
+    var files = SessionFiles.in(dir, "attn-life");
+    var origin =
+        new PtySession.Origin("attn-life", "inst-attn-life", "uday", "acme", "", List.of("sh"));
+    var argv = new ArrayList<>(PtyChildShim.onClassPath(files.exit()));
+    argv.addAll(
+        List.of(
+            "sh",
+            "-c",
+            "printf '\\007READY\\n'; read a;"
+                + " printf '\\033]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\\007BLOCKED\\n';"
+                + " read b;"
+                + " printf '\\007WHILE_SHOWN\\n'; read c"));
+    var session =
+        PtySession.start(
+            origin,
+            events,
+            argv,
+            Map.of("TERM", "xterm-256color"),
+            dir,
+            files,
+            64 * 1024,
+            80,
+            24,
+            "0.84.16",
+            SdNotify.NONE);
+    PtySession resumed = null;
+    try {
+      // Unattached BEL raises bell and persists it.
+      awaitCondition(() -> "bell".equals(session.lastAttention().kind()), "unattached BEL raised");
+      assertTrue(attentionEvents.get() >= 1);
+      assertEquals("bell", SessionMeta.read(files.meta()).lastAttention().kind());
+
+      // Parked attach (shown=false) does not clear unread attention.
+      var parked = new Collector();
+      var parkedId =
+          session.attach(parked, true, "uday", "pane-p", true, false, PtyMessage.Attach.NO_RESUME);
+      parked.awaitOutput("READY");
+      assertEquals("bell", session.lastAttention().kind(), "parked attach must not clear");
+
+      // Shown attach clears unread attention and persists NONE.
+      var driver = new Collector();
+      var driverId =
+          session.attach(driver, true, "uday", "pane-d", true, true, PtyMessage.Attach.NO_RESUME);
+      driver.awaitFrame(PtyMessage.WriterChanged.class);
+      assertEquals(
+          PtyMessage.Attention.NONE,
+          session.lastAttention(),
+          "shown attach clears unread attention");
+      assertEquals(PtyMessage.Attention.NONE, SessionMeta.read(files.meta()).lastAttention());
+
+      // OSC 7501 blocked and BEL while shown are both suppressed.
+      session.input(driverId, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      driver.awaitOutput("BLOCKED");
+      assertEquals(
+          PtyMessage.Attention.NONE,
+          session.lastAttention(),
+          "shown subscriber suppresses new attention");
+
+      session.input(driverId, 2, "\n".getBytes(StandardCharsets.UTF_8));
+      driver.awaitOutput("WHILE_SHOWN");
+      assertEquals(PtyMessage.Attention.NONE, session.lastAttention());
+
+      session.detach(driverId);
+      session.detach(parkedId);
+
+      // Handoff with cleared attention -> resume must NOT replay old BEL/OSC 7501 from ring!
+      var fd = session.handoff();
+      var metaAfterClear = SessionMeta.read(files.meta());
+      assertEquals(PtyMessage.Attention.NONE, metaAfterClear.lastAttention());
+      resumed =
+          PtySession.resume(
+              metaAfterClear,
+              events,
+              Pty.adopt(fd),
+              RingJournal.open(files.ring(), 64 * 1024),
+              files,
+              SdNotify.NONE);
+      assertEquals(
+          PtyMessage.Attention.NONE,
+          resumed.lastAttention(),
+          "resume must not replay old bells from the ring journal");
+    } finally {
+      if (resumed != null) {
+        resumed.close();
+      } else {
+        session.close();
+      }
+    }
+
+    // Separate focused check: parked Presence(true) clears unread attention, and handoff preserves
+    // unread attention across resume.
+    var files2 = SessionFiles.in(dir, "attn-presence");
+    var origin2 =
+        new PtySession.Origin(
+            "attn-presence", "inst-attn-presence", "uday", "acme", "", List.of("sh"));
+    var argv2 = new ArrayList<>(PtyChildShim.onClassPath(files2.exit()));
+    argv2.addAll(
+        List.of(
+            "sh",
+            "-c",
+            "printf '\\033]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\\007WAIT\\n';"
+                + " read a"));
+    var session2 =
+        PtySession.start(
+            origin2,
+            events,
+            argv2,
+            Map.of("TERM", "xterm-256color"),
+            dir,
+            files2,
+            64 * 1024,
+            80,
+            24,
+            "0.84.16",
+            SdNotify.NONE);
+    PtySession resumed2 = null;
+    try {
+      awaitCondition(
+          () ->
+              "blocked".equals(session2.lastAttention().kind())
+                  && "permission".equals(session2.lastAttention().why())
+                  && "trust this folder".equals(session2.lastAttention().body()),
+          "unattached OSC 7501 blocked raised");
+
+      // Handoff preserves unread attention across restart.
+      var fd2 = session2.handoff();
+      var meta2 = SessionMeta.read(files2.meta());
+      assertEquals("blocked", meta2.lastAttention().kind());
+      assertEquals("permission", meta2.lastAttention().why());
+      resumed2 =
+          PtySession.resume(
+              meta2,
+              events,
+              Pty.adopt(fd2),
+              RingJournal.open(files2.ring(), 64 * 1024),
+              files2,
+              SdNotify.NONE);
+      assertEquals(meta2.lastAttention(), resumed2.lastAttention());
+
+      // Parked attach keeps it; Presence(true) clears it!
+      var parked2 = new Collector();
+      var parkedId2 =
+          resumed2.attach(
+              parked2, true, "uday", "pane-p2", true, false, PtyMessage.Attach.NO_RESUME);
+      parked2.awaitOutput("WAIT");
+      assertEquals("blocked", resumed2.lastAttention().kind());
+      assertTrue(resumed2.presence(parkedId2, true));
+      assertEquals(PtyMessage.Attention.NONE, resumed2.lastAttention());
+      assertEquals(PtyMessage.Attention.NONE, SessionMeta.read(files2.meta()).lastAttention());
+    } finally {
+      if (resumed2 != null) {
+        resumed2.close();
+      } else {
+        session2.close();
+      }
+    }
+
+    // L2: detached session automatically answers OSC 7501;? so CLIs like claude & agy emit
+    // structured OSC 7501 even with no attached terminal emulator; cooldown prevents echo loops
+    // and never starves user input.
+    try (var querySession =
+        session(
+            "stty -echo -icanon min 1 time 0; printf '\\033]7501;?\\007';"
+                + " hex=$(dd bs=1 count=9 2>/dev/null | od -An -tx1 | tr -d ' \\n');"
+                + " if [ \"$hex\" = 1b5d373530313b3f07 ]; then"
+                + " printf '\\033]7501;state=done:msg=b2s=\\007'; fi;"
+                + " stty icanon; read line; printf 'ECHO=%s\\n' \"$line\"",
+            events, 64 * 1024)) {
+      awaitCondition(
+          () ->
+              "done".equals(querySession.lastAttention().kind())
+                  && "ok".equals(querySession.lastAttention().body()),
+          "detached host auto-replied to OSC 7501;? and child emitted OSC 7501 done");
+
+      // Attaching shown clears attention and user input succeeds with zero starvation.
+      var user = new Collector();
+      var userId = querySession.attach(user, true, "uday");
+      user.awaitFrame(PtyMessage.WriterChanged.class);
+      assertEquals(
+          PtySession.WriteOutcome.ACCEPTED,
+          querySession.input(userId, 1, "hello\n".getBytes(StandardCharsets.UTF_8)));
+      user.awaitOutput("ECHO=hello");
+    }
+  }
+
   private static String framesGoldenJson(List<PtyMessage> frames) {
     var entries =
         frames.stream()

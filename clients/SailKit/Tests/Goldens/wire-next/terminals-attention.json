@@ -1,0 +1,85 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/terminals"
+  },
+  "response": {
+    "body": {
+      "schema_version": 1,
+      "terminals": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000047",
+          "computer": {
+            "state": "running"
+          },
+          "sessions": [
+            {
+              "agent": {
+                "display": "Claude Code",
+                "harness": "claude-code",
+                "login": "inside",
+                "mode": "default",
+                "sign_in": false
+              },
+              "attached": 0,
+              "attention": {
+                "at": "2026-11-27T09:00:00.000Z",
+                "body": "trust this folder",
+                "kind": "blocked",
+                "why": "permission"
+              },
+              "command": [
+                "claude"
+              ],
+              "created_at": "2026-11-27T09:00:00.000Z",
+              "name": "app-claude",
+              "opener": "sam",
+              "title": "API server"
+            },
+            {
+              "attached": 0,
+              "attention": {
+                "at": "2026-11-27T08:59:55.000Z",
+                "body": "Approval requested",
+                "kind": "notification",
+                "title": "Codex"
+              },
+              "command": [
+                "bash",
+                "-l"
+              ],
+              "created_at": "2026-11-27T08:59:00.000Z",
+              "name": "app-shell",
+              "opener": "sam"
+            },
+            {
+              "attached": 0,
+              "attention": {
+                "at": "2026-11-27T08:59:50.000Z",
+                "kind": "bell"
+              },
+              "command": [
+                "bash",
+                "-l"
+              ],
+              "created_at": "2026-11-27T08:58:00.000Z",
+              "name": "app-held",
+              "opener": "sam",
+              "program": {
+                "argv0": "node",
+                "argv1": "codex"
+              }
+            }
+          ],
+          "thread_id": "00000000-0000-7000-8000-000000000046",
+          "thread_state": "quiet",
+          "title": "Fix the flaky upload test"
+        }
+      ]
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

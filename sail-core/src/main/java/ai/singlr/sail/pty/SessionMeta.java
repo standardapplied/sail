@@ -35,13 +35,44 @@ public record SessionMeta(
     String hostVersion,
     boolean everAttached,
     String lastCwd,
-    PtyMessage.Program lastProgram) {
+    PtyMessage.Program lastProgram,
+    PtyMessage.Attention lastAttention) {
 
   private static final int VERSION = 1;
 
   public SessionMeta {
     lastCwd = Objects.toString(lastCwd, "");
     lastProgram = Objects.requireNonNullElse(lastProgram, PtyMessage.Program.NONE);
+    lastAttention = Objects.requireNonNullElse(lastAttention, PtyMessage.Attention.NONE);
+  }
+
+  public SessionMeta(
+      PtySession.Origin origin,
+      String cwd,
+      int cols,
+      int rows,
+      String writerFde,
+      long writerId,
+      long childPid,
+      long createdAt,
+      String hostVersion,
+      boolean everAttached,
+      String lastCwd,
+      PtyMessage.Program lastProgram) {
+    this(
+        origin,
+        cwd,
+        cols,
+        rows,
+        writerFde,
+        writerId,
+        childPid,
+        createdAt,
+        hostVersion,
+        everAttached,
+        lastCwd,
+        lastProgram,
+        PtyMessage.Attention.NONE);
   }
 
   public SessionMeta(
@@ -68,7 +99,8 @@ public record SessionMeta(
         hostVersion,
         everAttached,
         lastCwd,
-        PtyMessage.Program.NONE);
+        PtyMessage.Program.NONE,
+        PtyMessage.Attention.NONE);
   }
 
   public SessionMeta(
@@ -94,7 +126,8 @@ public record SessionMeta(
         hostVersion,
         everAttached,
         "",
-        PtyMessage.Program.NONE);
+        PtyMessage.Program.NONE,
+        PtyMessage.Attention.NONE);
   }
 
   public void write(Path path) throws IOException {
@@ -128,6 +161,19 @@ public record SessionMeta(
       if (!lastProgram.argv1().isEmpty()) {
         map.put("last_program_argv1", lastProgram.argv1());
       }
+    }
+    if (!lastAttention.isEmpty()) {
+      map.put("last_attention_kind", lastAttention.kind());
+      if (!lastAttention.why().isEmpty()) {
+        map.put("last_attention_why", lastAttention.why());
+      }
+      if (!lastAttention.title().isEmpty()) {
+        map.put("last_attention_title", lastAttention.title());
+      }
+      if (!lastAttention.body().isEmpty()) {
+        map.put("last_attention_body", lastAttention.body());
+      }
+      map.put("last_attention_at", lastAttention.atMillis());
     }
     var temp = path.resolveSibling(path.getFileName() + ".tmp");
     Files.deleteIfExists(temp);
@@ -172,7 +218,8 @@ public record SessionMeta(
           string(map, "host_version"),
           Boolean.TRUE.equals(map.get("ever_attached")),
           map.get("last_cwd") instanceof String value ? value : "",
-          program(map));
+          program(map),
+          attention(map));
     } catch (IOException e) {
       throw new IOException("Session sidecar " + path + " is unreadable: " + e.getMessage(), e);
     } catch (RuntimeException e) {
@@ -198,6 +245,18 @@ public record SessionMeta(
     return argv0.isEmpty() && argv1.isEmpty()
         ? PtyMessage.Program.NONE
         : new PtyMessage.Program(argv0, argv1);
+  }
+
+  private static PtyMessage.Attention attention(Map<String, Object> map) {
+    var kind = map.get("last_attention_kind") instanceof String value ? value : "";
+    if (kind.isEmpty()) {
+      return PtyMessage.Attention.NONE;
+    }
+    var why = map.get("last_attention_why") instanceof String value ? value : "";
+    var title = map.get("last_attention_title") instanceof String value ? value : "";
+    var body = map.get("last_attention_body") instanceof String value ? value : "";
+    var at = map.get("last_attention_at") instanceof Number value ? value.longValue() : 0L;
+    return new PtyMessage.Attention(kind, why, title, body, at);
   }
 
   private static String string(Map<String, Object> map, String key) throws IOException {

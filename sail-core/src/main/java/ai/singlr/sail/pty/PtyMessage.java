@@ -909,6 +909,32 @@ public sealed interface PtyMessage {
   }
 
   /**
+   * The strongest unread attention signal observed in a session's output while no shown client was
+   * watching: {@code kind} is one of {@code "bell"}, {@code "notification"}, {@code "blocked"},
+   * {@code "done"}, or {@code "error"} (blank for {@link #NONE}); {@code why} is {@code
+   * "permission"}, {@code "question"}, or {@code "auth"} when {@code kind} is {@code "blocked"}
+   * (blank otherwise); {@code title} and {@code body} carry sanitized untrusted text when provided;
+   * {@code atMillis} is the epoch millisecond timestamp when raised (0 for {@link #NONE}).
+   */
+  record Attention(String kind, String why, String title, String body, long atMillis) {
+
+    /** No unread attention. */
+    public static final Attention NONE = new Attention("", "", "", "", 0L);
+
+    public Attention {
+      kind = Objects.toString(kind, "");
+      why = Objects.toString(why, "");
+      title = Objects.toString(title, "");
+      body = Objects.toString(body, "");
+    }
+
+    /** Whether no unread attention is present. */
+    public boolean isEmpty() {
+      return kind.isEmpty();
+    }
+  }
+
+  /**
    * {@code fde} holds the keyboard now; {@code yours} when it is the receiving connection that
    * holds it, so two clients of one person each know which of them types.
    */
@@ -947,12 +973,48 @@ public sealed interface PtyMessage {
       long createdAtMillis,
       String endedReason,
       Agent agent,
-      Program program)
+      Program program,
+      Attention attention)
       implements PtyMessage {
 
     public SessionInfo {
       agent = Objects.requireNonNullElse(agent, Agent.NONE);
       program = Objects.requireNonNullElse(program, Program.NONE);
+      attention = Objects.requireNonNullElse(attention, Attention.NONE);
+    }
+
+    /** A session whose unread attention is not reported (backward-compatible constructor). */
+    public SessionInfo(
+        String name,
+        String instanceId,
+        boolean live,
+        int attached,
+        String writerFde,
+        String room,
+        List<String> command,
+        String project,
+        String workspace,
+        String opener,
+        long createdAtMillis,
+        String endedReason,
+        Agent agent,
+        Program program) {
+      this(
+          name,
+          instanceId,
+          live,
+          attached,
+          writerFde,
+          room,
+          command,
+          project,
+          workspace,
+          opener,
+          createdAtMillis,
+          endedReason,
+          agent,
+          program,
+          Attention.NONE);
     }
 
     /** A session whose foreground program is not reported (backward-compatible constructor). */
@@ -984,7 +1046,8 @@ public sealed interface PtyMessage {
           createdAtMillis,
           endedReason,
           agent,
-          Program.NONE);
+          Program.NONE,
+          Attention.NONE);
     }
 
     /** A session in no workspace, its opener unsaid. */
@@ -1010,7 +1073,8 @@ public sealed interface PtyMessage {
           0,
           "",
           Agent.NONE,
-          Program.NONE);
+          Program.NONE,
+          Attention.NONE);
     }
 
     /**
@@ -1032,7 +1096,8 @@ public sealed interface PtyMessage {
           createdAtMillis,
           endedReason,
           agent,
-          program);
+          program,
+          attention);
     }
 
     /** This session, opened at {@code createdAtMillis} and ended for {@code endedReason}. */
@@ -1051,7 +1116,8 @@ public sealed interface PtyMessage {
           createdAtMillis,
           endedReason,
           agent,
-          program);
+          program,
+          attention);
     }
 
     /** This session, running {@code agent}. */
@@ -1070,7 +1136,8 @@ public sealed interface PtyMessage {
           createdAtMillis,
           endedReason,
           agent,
-          program);
+          program,
+          attention);
     }
 
     /** This session, with {@code program} currently in front. */
@@ -1089,7 +1156,28 @@ public sealed interface PtyMessage {
           createdAtMillis,
           endedReason,
           agent,
-          program);
+          program,
+          attention);
+    }
+
+    /** This session, with unread {@code attention} raised while no shown client was watching. */
+    public SessionInfo alerting(Attention attention) {
+      return new SessionInfo(
+          name,
+          instanceId,
+          live,
+          attached,
+          writerFde,
+          room,
+          command,
+          project,
+          workspace,
+          opener,
+          createdAtMillis,
+          endedReason,
+          agent,
+          program,
+          attention);
     }
   }
 

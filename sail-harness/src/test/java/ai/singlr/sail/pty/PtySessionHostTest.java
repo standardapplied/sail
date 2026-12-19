@@ -3381,6 +3381,93 @@ class PtySessionHostTest {
     }
   }
 
+  /**
+   * L1 over the host socket: {@link PtyMessage.ListSessions} carries unread {@link
+   * PtyMessage.Attention} for an unattached session, preserves it across a parked attach, and
+   * clears it once a client attaches shown.
+   */
+  @Test
+  void listSessionsReportsUnreadAttentionAndClearsOnShownAttach() throws Exception {
+    startHost();
+    try (var control = connect("tok-mady")) {
+      PtyWire.write(
+          control,
+          new PtyMessage.Create(
+              "alerting",
+              List.of(
+                  "sh",
+                  "-c",
+                  "printf '\\033]7501;state=blocked:kind=question:msg=UmVhZHk/\\007UP\\n'; read a"),
+              "/tmp",
+              "",
+              "",
+              80,
+              24));
+      assertInstanceOf(PtyMessage.Ok.class, readControl(control));
+
+      // Wait for unattached session's OSC 7501 attention to appear in ListSessions.
+      var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      PtyMessage.Attention observed = PtyMessage.Attention.NONE;
+      while (observed.isEmpty()) {
+        if (System.nanoTime() > deadline) {
+          throw new AssertionError("timed out waiting for unread attention in ListSessions");
+        }
+        observed = listed(control, "alerting").attention();
+        if (observed.isEmpty()) {
+          Thread.sleep(25);
+        }
+      }
+      assertEquals("blocked", observed.kind());
+      assertEquals("question", observed.why());
+      assertEquals("Ready?", observed.body());
+      assertTrue(observed.atMillis() > 0L);
+
+      // Parked attach does NOT clear attention in ListSessions.
+      try (var parked = connect("tok-mady")) {
+        PtyWire.write(
+            parked,
+            new PtyMessage.Attach(
+                "alerting", true, "pane-p", true, false, PtyMessage.Attach.NO_RESUME));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(parked));
+        awaitText(parked, "UP");
+        assertFalse(awaitWriterChanged(parked).yours(), "parked attach does not hold keyboard");
+        assertEquals("blocked", listed(control, "alerting").attention().kind());
+
+        // Presence(shown=true) clears it!
+        PtyWire.write(parked, new PtyMessage.Presence(true));
+        assertTrue(awaitWriterChanged(parked).yours(), "unparking reclaims free keyboard");
+        assertEquals(PtyMessage.Attention.NONE, listed(control, "alerting").attention());
+      }
+
+      // Direct Attach(shown=true) also clears unread attention immediately.
+      PtyWire.write(
+          control,
+          new PtyMessage.Create(
+              "alerting-direct",
+              List.of("sh", "-c", "printf '\\007UP2\\n'; read a"),
+              "/tmp",
+              "",
+              "",
+              80,
+              24));
+      assertInstanceOf(PtyMessage.Ok.class, readControl(control));
+      var directDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (listed(control, "alerting-direct").attention().isEmpty()) {
+        if (System.nanoTime() > directDeadline) {
+          throw new AssertionError("timed out waiting for bell on alerting-direct");
+        }
+        Thread.sleep(25);
+      }
+      assertEquals("bell", listed(control, "alerting-direct").attention().kind());
+      try (var shown = connect("tok-mady")) {
+        PtyWire.write(shown, new PtyMessage.Attach("alerting-direct", true));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(shown));
+        awaitWriterChanged(shown);
+        assertEquals(PtyMessage.Attention.NONE, listed(control, "alerting-direct").attention());
+      }
+    }
+  }
+
   private static void awaitCwd(SocketChannel channel, String expectedPath) throws IOException {
     while (true) {
       var msg = PtyWire.read(channel);

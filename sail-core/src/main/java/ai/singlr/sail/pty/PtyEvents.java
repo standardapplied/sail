@@ -53,4 +53,11 @@ public interface PtyEvents {
    * a shell). Never called when the probed foreground program is unchanged.
    */
   default void programChanged(PtySession.Origin origin) {}
+
+  /**
+   * The unread attention state of {@code origin} changed due to terminal output (raised, upgraded,
+   * or cleared by program status, prompt mark, or reset). Attention cleared by a shown attach or
+   * {@link PtyMessage.Presence} transition is already announced by {@link #attachmentChanged}.
+   */
+  default void attentionChanged(PtySession.Origin origin) {}
 }

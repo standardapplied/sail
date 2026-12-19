@@ -176,4 +176,33 @@ class SessionMetaTest {
     assertFalse(Files.readString(emptyPath).contains("last_program_"));
     assertEquals(PtyMessage.Program.NONE, SessionMeta.read(emptyPath).lastProgram());
   }
+
+  @Test
+  void lastAttentionPersistsAcrossRoundTripAndDefaultsToNoneWhenAbsent() throws IOException {
+    var path = dir.resolve("attn.meta");
+    var attn = new PtyMessage.Attention("blocked", "permission", "Claude", "trust folder", 987654L);
+    var withAttn =
+        new SessionMeta(
+            sample().origin(),
+            "/",
+            80,
+            24,
+            "uday",
+            1L,
+            4242L,
+            1L,
+            "0.84.16",
+            true,
+            "/home/dev/workspace",
+            PtyMessage.Program.NONE,
+            attn);
+    withAttn.write(path);
+    assertEquals(attn, SessionMeta.read(path).lastAttention());
+    assertEquals(withAttn, SessionMeta.read(path));
+
+    var emptyPath = dir.resolve("empty-attn.meta");
+    sample().write(emptyPath);
+    assertFalse(Files.readString(emptyPath).contains("last_attention_"));
+    assertEquals(PtyMessage.Attention.NONE, SessionMeta.read(emptyPath).lastAttention());
+  }
 }

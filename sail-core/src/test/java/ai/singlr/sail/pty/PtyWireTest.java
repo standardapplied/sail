@@ -1115,4 +1115,57 @@ class PtyWireTest {
             () -> PtyWire.read(Channels.newChannel(new java.io.ByteArrayInputStream(wire))));
     assertTrue(refused.getMessage().contains("99 programs"), refused.getMessage());
   }
+
+  @Test
+  void sessionAttentionRoundTripsOmitsBytesWhenNoneAndRejectsMismatchedPageCount()
+      throws Exception {
+    var blocked =
+        new PtyMessage.Attention("blocked", "permission", "", "trust this folder", 1_700_000_001L);
+    var notif =
+        new PtyMessage.Attention("notification", "", "Codex", "Approval requested", 1_700_000_002L);
+    assertEquals(PtyMessage.Attention.NONE, new PtyMessage.Attention(null, null, null, null, 0L));
+    assertTrue(PtyMessage.Attention.NONE.isEmpty());
+    assertFalse(blocked.isEmpty());
+
+    var withAttn =
+        new PtyMessage.SessionInfo("s1", "i1", true, 0, "", "", List.of("claude"))
+            .placed("acme", "ws", "uday")
+            .lived(1_700_000_000_000L, "")
+            .alerting(blocked);
+    var withNotif =
+        new PtyMessage.SessionInfo("s2", "i2", true, 0, "", "", List.of("bash", "-l"))
+            .placed("acme", "ws", "uday")
+            .lived(1_700_000_000_000L, "")
+            .inFront(new PtyMessage.Program("node", "codex"))
+            .alerting(notif);
+    var plain =
+        new PtyMessage.SessionInfo("s3", "i3", true, 1, "uday", "", List.of("bash", "-l"))
+            .placed("acme", "ws", "uday")
+            .lived(1_700_000_000_000L, "");
+
+    assertEquals(withAttn, roundTrip(withAttn));
+    assertEquals(plain, roundTrip(plain));
+
+    var pageWithAttn = new PtyMessage.Sessions(List.of(withAttn, plain, withNotif), "s3");
+    assertEquals(pageWithAttn, roundTrip(pageWithAttn));
+
+    // Corrupt trailing attentions count in Sessions frame must be rejected cleanly.
+    var raw = new java.io.ByteArrayOutputStream();
+    PtyWire.write(Channels.newChannel(raw), new PtyMessage.Sessions(List.of(withAttn), ""));
+    var wire = raw.toByteArray();
+    var attnBytes =
+        4
+            + (4 + "blocked".length())
+            + (4 + "permission".length())
+            + (4 + 0)
+            + (4 + "trust this folder".length())
+            + 8;
+    var countOffset = wire.length - attnBytes;
+    ByteBuffer.wrap(wire, countOffset, 4).putInt(7);
+    var refused =
+        assertThrows(
+            IOException.class,
+            () -> PtyWire.read(Channels.newChannel(new java.io.ByteArrayInputStream(wire))));
+    assertTrue(refused.getMessage().contains("7 sessions"), refused.getMessage());
+  }
 }

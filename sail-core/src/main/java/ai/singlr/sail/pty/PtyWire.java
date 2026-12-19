@@ -239,8 +239,12 @@ public final class PtyWire {
       case PtyMessage.Paused m -> out.type(25);
       case PtyMessage.Continued m -> out.type(26);
       case PtyMessage.SessionEnded m -> out.type(27).string(m.reason());
-      case PtyMessage.SessionInfo m ->
-          encodeProgram(encodePlace(encodeInfo(out.type(28), m), m), m.program());
+      case PtyMessage.SessionInfo m -> {
+        encodeProgram(encodePlace(encodeInfo(out.type(28), m), m), m.program());
+        if (!m.attention().isEmpty()) {
+          encodeAttention(out, m.attention());
+        }
+      }
       case PtyMessage.Sessions m -> {
         out.type(29);
         out.i32(m.sessions().size());
@@ -255,6 +259,12 @@ public final class PtyWire {
         out.i32(m.sessions().size());
         for (var info : m.sessions()) {
           encodeProgram(out, info.program());
+        }
+        if (m.sessions().stream().anyMatch(info -> !info.attention().isEmpty())) {
+          out.i32(m.sessions().size());
+          for (var info : m.sessions()) {
+            encodeAttention(out, info.attention());
+          }
         }
       }
       case PtyMessage.Ok m -> out.type(30);
@@ -542,6 +552,9 @@ public final class PtyWire {
         if (in.hasRemaining()) {
           info = info.inFront(new PtyMessage.Program(string(in), string(in)));
         }
+        if (in.hasRemaining()) {
+          info = info.alerting(decodeAttention(in));
+        }
         yield info;
       }
       case 29 -> {
@@ -572,6 +585,20 @@ public final class PtyWire {
           for (var i = 0; i < count; i++) {
             sessions.set(
                 i, sessions.get(i).inFront(new PtyMessage.Program(string(in), string(in))));
+          }
+        }
+        if (in.hasRemaining()) {
+          var attentions = in.getInt();
+          if (attentions != count) {
+            throw new IOException(
+                "Corrupt pty frame: a page alerts "
+                    + attentions
+                    + " sessions but holds "
+                    + count
+                    + ".");
+          }
+          for (var i = 0; i < count; i++) {
+            sessions.set(i, sessions.get(i).alerting(decodeAttention(in)));
           }
         }
         yield new PtyMessage.Sessions(List.copyOf(sessions), next);
@@ -635,6 +662,26 @@ public final class PtyWire {
   private static Writer encodeProgram(Writer out, PtyMessage.Program program) {
     var value = program == null ? PtyMessage.Program.NONE : program;
     return out.string(value.argv0()).string(value.argv1());
+  }
+
+  private static Writer encodeAttention(Writer out, PtyMessage.Attention attention) {
+    var value = attention == null ? PtyMessage.Attention.NONE : attention;
+    return out.string(value.kind())
+        .string(value.why())
+        .string(value.title())
+        .string(value.body())
+        .i64(value.atMillis());
+  }
+
+  private static PtyMessage.Attention decodeAttention(ByteBuffer in) throws IOException {
+    var kind = string(in);
+    var why = string(in);
+    var title = string(in);
+    var body = string(in);
+    var atMillis = in.getLong();
+    return kind.isEmpty()
+        ? PtyMessage.Attention.NONE
+        : new PtyMessage.Attention(kind, why, title, body, atMillis);
   }
 
   private static PtyMessage.SessionInfo decodeInfo(ByteBuffer in) throws IOException {

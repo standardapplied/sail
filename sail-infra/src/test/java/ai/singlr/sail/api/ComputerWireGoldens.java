@@ -327,6 +327,67 @@ final class ComputerWireGoldens {
           null);
       recorder.record(http::send, "terminals", "GET", "/v1/terminals", sam, null);
 
+      sessions.set(
+          List.of(
+              new PtyMessage.SessionInfo(
+                  "app-claude",
+                  "i-claude",
+                  true,
+                  0,
+                  "",
+                  "",
+                  List.of("claude"),
+                  "acme",
+                  ws,
+                  "sam",
+                  nowMs,
+                  null,
+                  claude,
+                  PtyMessage.Program.NONE,
+                  new PtyMessage.Attention(
+                      "blocked", "permission", "", "trust this folder", nowMs)),
+              new PtyMessage.SessionInfo(
+                  "app-shell",
+                  "i-shell",
+                  true,
+                  0,
+                  "",
+                  "",
+                  List.of("bash", "-l"),
+                  "acme",
+                  ws,
+                  "sam",
+                  nowMs - 60_000L,
+                  null,
+                  PtyMessage.Agent.NONE,
+                  PtyMessage.Program.NONE,
+                  new PtyMessage.Attention(
+                      "notification", "", "Codex", "Approval requested", nowMs - 5_000L)),
+              new PtyMessage.SessionInfo(
+                  "app-held",
+                  "i-held",
+                  true,
+                  0,
+                  "",
+                  "",
+                  List.of("bash", "-l"),
+                  "acme",
+                  ws,
+                  "sam",
+                  nowMs - 120_000L,
+                  null,
+                  PtyMessage.Agent.NONE,
+                  new PtyMessage.Program("node", "codex"),
+                  new PtyMessage.Attention("bell", "", "", "", nowMs - 10_000L))));
+      recorder.record(
+          http::send,
+          "thread-terminal-sessions-attention",
+          "GET",
+          "/v1/threads/" + thread + "/terminal/sessions",
+          sam,
+          null);
+      recorder.record(http::send, "terminals-attention", "GET", "/v1/terminals", sam, null);
+
       bench
           .stores
           .computers()

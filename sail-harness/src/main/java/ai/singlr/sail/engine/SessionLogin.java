@@ -77,7 +77,8 @@ public final class SessionLogin {
     if (!login.step().isEmpty()) {
       steps.add(login.step());
     }
-    steps.add("exec " + harness.interactive(mode) + login.args());
+    steps.add(
+        "exec " + harness.interactive(mode) + harness.interactiveNotificationArgs() + login.args());
     return List.of("bash", "-lc", String.join("; ", steps));
   }
 

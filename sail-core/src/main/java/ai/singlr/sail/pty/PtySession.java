@@ -10,13 +10,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -27,6 +27,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * One live conversation: a {@link Pty} and its child, a gather thread that drains the pty
@@ -326,6 +328,7 @@ public final class PtySession implements AutoCloseable {
   private final long createdAtMillis;
   private final TermBoundary boundary = new TermBoundary();
   private final TermModes modes;
+  private final TermAttention attention;
   private final CwdWatcher cwdWatcher;
   private final Runnable sameSizeWinch;
 
@@ -357,6 +360,12 @@ public final class PtySession implements AutoCloseable {
    */
   static final int MAX_INPUT_BACKLOG_BYTES = 1 << 20;
 
+  /** Minimum interval between host-synthesized {@code OSC 7501;?} replies (stops echo loops). */
+  static final long HOST_REPLY_COOLDOWN_NANOS = TimeUnit.SECONDS.toNanos(1);
+
+  /** Minimum interval between sidecar writes for rapid same-kind attention updates on gather. */
+  private static final long ATTENTION_PERSIST_COOLDOWN_NANOS = TimeUnit.SECONDS.toNanos(1);
+
   /** The attach replay window: everything the journal holds. */
   private final int replayMax;
 
@@ -366,8 +375,43 @@ public final class PtySession implements AutoCloseable {
   /** Replays of its end under way to attaches that came after it ended ({@link #replayEnded}). */
   private final AtomicInteger replaying = new AtomicInteger();
 
-  private final BlockingQueue<Keystroke> inputQueue = new ArrayBlockingQueue<>(MAX_INPUT_BACKLOG);
+  private final ReentrantLock inputLock = new ReentrantLock();
+  private final Condition inputAvailable = inputLock.newCondition();
+  private final Deque<Keystroke> inputQueue = new ArrayDeque<>(MAX_INPUT_BACKLOG);
   private final Semaphore inputBudget = new Semaphore(MAX_INPUT_BACKLOG_BYTES);
+  private final HostReplySlot hostReplies = new HostReplySlot();
+
+  /** Single coalesced, cooldown-throttled slot for detached {@code OSC 7501;?} host replies. */
+  private static final class HostReplySlot {
+    private byte[] pending;
+    private long lastReplyNanos;
+    private boolean hasReplied;
+
+    boolean offer(byte[] bytes, long nowNanos) {
+      if (hasReplied && nowNanos - lastReplyNanos < HOST_REPLY_COOLDOWN_NANOS) {
+        return false;
+      }
+      hasReplied = true;
+      lastReplyNanos = nowNanos;
+      pending = bytes;
+      return true;
+    }
+
+    boolean isEmpty() {
+      return pending == null;
+    }
+
+    byte[] poll() {
+      var reply = pending;
+      pending = null;
+      return reply;
+    }
+
+    void clear() {
+      pending = null;
+    }
+  }
+
   private final Object fanout = new Object();
   private final AtomicLong subscriberIds = new AtomicLong();
   private final AtomicLong lastInputSeq = new AtomicLong(-1);
@@ -408,6 +452,7 @@ public final class PtySession implements AutoCloseable {
       CwdProbe.Tracking cwdTracking,
       String initialCwd,
       PtyMessage.Program initialProgram,
+      PtyMessage.Attention initialAttention,
       Runnable sameSizeWinch) {
     this.origin = origin;
     this.events = events;
@@ -424,6 +469,7 @@ public final class PtySession implements AutoCloseable {
     this.rows = rows;
     this.replayMax = (int) Math.min(journal.capacity(), Integer.MAX_VALUE);
     this.modes = new TermModes(journal.capacity());
+    this.attention = new TermAttention(initialAttention);
     this.currentProgram = initialProgram;
     var tracking = Objects.requireNonNullElse(cwdTracking, CwdProbe.Tracking.LOCAL);
     this.cwdWatcher =
@@ -724,6 +770,7 @@ public final class PtySession implements AutoCloseable {
             tracking,
             tracking.initialCwd(),
             null,
+            PtyMessage.Attention.NONE,
             sameSizeWinch);
     session.persistMeta();
     session.cwdWatcher.armOnOutput();
@@ -853,6 +900,7 @@ public final class PtySession implements AutoCloseable {
             tracking,
             initialCwd,
             meta.lastProgram().isEmpty() ? null : meta.lastProgram(),
+            meta.lastAttention(),
             sameSizeWinch);
     session.writerId = meta.writerId();
     session.writerFde = meta.writerFde();
@@ -936,7 +984,8 @@ public final class PtySession implements AutoCloseable {
         hostVersion,
         everAttached,
         cwdWatcher.current(),
-        lastProgram());
+        lastProgram(),
+        lastAttention());
   }
 
   /** The last known shell working directory, or blank when none has been observed yet. */
@@ -953,6 +1002,14 @@ public final class PtySession implements AutoCloseable {
   }
 
   /**
+   * The strongest unread attention raised while no shown client was watching, or {@link
+   * PtyMessage.Attention#NONE} when none is pending.
+   */
+  public PtyMessage.Attention lastAttention() {
+    return attention.current();
+  }
+
+  /**
    * Rewrites the sidecar. A failure is logged and swallowed: a sidecar the successor cannot read
    * costs the handoff of this one session, which is the loud {@code lost in handoff} at the next
    * start, never a refused resize or attach now. After a handoff the sidecar belongs to the
@@ -965,8 +1022,12 @@ public final class PtySession implements AutoCloseable {
     if (handedOff) {
       return;
     }
+    writeMetaQuietly(meta());
+  }
+
+  private void writeMetaQuietly(SessionMeta snapshot) {
     try {
-      meta().write(files.meta());
+      snapshot.write(files.meta());
     } catch (IOException | RuntimeException e) {
       System.err.println(
           "pty-host: sidecar write failed session=" + origin.name() + " reason=" + e);
@@ -983,17 +1044,44 @@ public final class PtySession implements AutoCloseable {
    */
   public int handoff() {
     cwdWatcher.stop();
-    persistMeta();
-    handedOff = true;
+    SessionMeta snapshot;
+    synchronized (this) {
+      snapshot = meta();
+      writeMetaQuietly(snapshot);
+      handedOff = true;
+    }
     pty.release();
     var writer = writerThread;
     if (writer != null) {
       writer.interrupt();
     }
+    var gathered = false;
     try {
-      var unused = gatherDone.await(5, TimeUnit.SECONDS);
+      gathered = gatherDone.await(5, TimeUnit.SECONDS);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
+    }
+    if (gathered && live()) {
+      var finalAttention = lastAttention();
+      if (!finalAttention.equals(snapshot.lastAttention())) {
+        synchronized (this) {
+          writeMetaQuietly(
+              new SessionMeta(
+                  snapshot.origin(),
+                  snapshot.cwd(),
+                  snapshot.cols(),
+                  snapshot.rows(),
+                  snapshot.writerFde(),
+                  snapshot.writerId(),
+                  snapshot.childPid(),
+                  snapshot.createdAt(),
+                  snapshot.hostVersion(),
+                  snapshot.everAttached(),
+                  snapshot.lastCwd(),
+                  snapshot.lastProgram(),
+                  finalAttention));
+        }
+      }
     }
     synchronized (this) {
       subscribers.values().forEach(subscriber -> subscriber.queue().clearAnd(new PtyMessage.Ok()));
@@ -1028,11 +1116,20 @@ public final class PtySession implements AutoCloseable {
         if (n < 0) {
           break;
         }
+        PtyMessage.Attention beforeAttention;
+        PtyMessage.Attention afterAttention;
+        boolean attentionChanged;
+        byte[] statusQueryReply;
         synchronized (fanout) {
           var at = journal.totalWritten();
           journal.append(buf, n);
           boundary.feed(buf, n);
           modes.feed(at, buf, n);
+          beforeAttention = attention.current();
+          var update = attention.feed(buf, n, hasShownSubscriber(), System.currentTimeMillis());
+          afterAttention = attention.current();
+          attentionChanged = update.changed();
+          statusQueryReply = hasLiveWriter() ? null : update.statusQueryReply();
           if (boundaryKnown && boundary.atSafeLineStart()) {
             journal.markSafe();
           }
@@ -1040,6 +1137,19 @@ public final class PtySession implements AutoCloseable {
           System.arraycopy(buf, 0, chunk, 0, n);
           var output = new PtyMessage.Output(lastInputSeq.get(), chunk);
           subscribers.values().forEach(subscriber -> subscriber.queue().enqueue(output));
+        }
+        if (statusQueryReply != null) {
+          offerHostReply(statusQueryReply);
+        }
+        if (attentionChanged) {
+          if (attention.shouldPersist(
+              beforeAttention,
+              afterAttention,
+              System.nanoTime(),
+              ATTENTION_PERSIST_COOLDOWN_NANOS)) {
+            persistMeta();
+          }
+          emitQuietly(() -> events.attentionChanged(origin));
         }
         cwdWatcher.noteOutput();
       }
@@ -1129,12 +1239,29 @@ public final class PtySession implements AutoCloseable {
   private void drainInput() {
     try {
       while (true) {
-        var keystroke = inputQueue.take();
+        Keystroke keystroke = null;
+        byte[] hostReply = null;
+        inputLock.lock();
         try {
-          lastInputSeq.set(keystroke.seq());
-          pty.write(keystroke.bytes());
+          while (inputQueue.isEmpty() && hostReplies.isEmpty()) {
+            inputAvailable.await();
+          }
+          keystroke = inputQueue.pollFirst();
+          if (keystroke == null) {
+            hostReply = hostReplies.poll();
+          }
         } finally {
-          inputBudget.release(keystroke.bytes().length);
+          inputLock.unlock();
+        }
+        if (keystroke != null) {
+          try {
+            lastInputSeq.set(keystroke.seq());
+            pty.write(keystroke.bytes());
+          } finally {
+            inputBudget.release(keystroke.bytes().length);
+          }
+        } else if (hostReply != null && !hasLiveWriterSynced()) {
+          pty.write(hostReply);
         }
       }
     } catch (InterruptedException e) {
@@ -1373,6 +1500,9 @@ public final class PtySession implements AutoCloseable {
               req.wantsWrite(),
               new AtomicBoolean(req.shown()),
               req.reads());
+      var willGrant =
+          req.shown() && req.wantsWrite() && mayTake(req.fde(), req.asker(), req.takes());
+      boolean attentionCleared;
       synchronized (fanout) {
         subscriber.queue().force(new PtyMessage.Resized(cols, rows));
         replayMessages(
@@ -1382,15 +1512,21 @@ public final class PtySession implements AutoCloseable {
                 subscriber.reads(PtyMessage.Attach.READ_PROGRAM))
             .forEach(subscriber.queue()::force);
         subscribers.put(subscriber.id, subscriber);
+        if (willGrant) {
+          writerId = subscriber.id;
+          writerFde = req.fde();
+          writerClient = req.asker();
+        }
+        attentionCleared = req.shown() && attention.clear();
         if (endedReason != null) {
           subscriber.queue().force(new PtyMessage.SessionEnded(endedReason));
         }
       }
-      if (req.shown() && req.wantsWrite() && mayTake(req.fde(), req.asker(), req.takes())) {
+      if (willGrant) {
         grant(subscriber.id, req.fde(), req.asker());
       } else {
         subscriber.queue().force(new PtyMessage.WriterChanged(writerFde, false));
-        if (firstAttach) {
+        if (firstAttach || attentionCleared) {
           persistMeta();
         }
       }
@@ -1417,18 +1553,39 @@ public final class PtySession implements AutoCloseable {
       if (subscriber == null) {
         return false;
       }
-      var was = subscriber.shown().getAndSet(shown);
-      if (was == shown) {
-        return false;
-      }
-      if (!shown) {
-        if (writerId == subscriberId) {
-          releaseWriter();
+      var attentionCleared = false;
+      var releasedWriter = false;
+      var grantedWriter = false;
+      synchronized (fanout) {
+        var was = subscriber.shown().getAndSet(shown);
+        if (was == shown) {
+          return false;
         }
-      } else if (writerId < 0
-          && subscriber.wantsWrite()
-          && subscriber.fde().equals(origin.ownerFde())) {
+        if (!shown) {
+          if (writerId == subscriberId) {
+            writerId = -1;
+            writerFde = "";
+            writerClient = "";
+            releasedWriter = true;
+          }
+        } else {
+          attentionCleared = attention.clear();
+          if (writerId < 0
+              && subscriber.wantsWrite()
+              && subscriber.fde().equals(origin.ownerFde())) {
+            writerId = subscriberId;
+            writerFde = subscriber.fde();
+            writerClient = subscriber.asker();
+            grantedWriter = true;
+          }
+        }
+      }
+      if (releasedWriter) {
+        releaseWriter();
+      } else if (grantedWriter) {
         grant(subscriberId, subscriber.fde(), subscriber.asker());
+      } else if (attentionCleared) {
+        persistMeta();
       }
     }
     emitQuietly(() -> events.attachmentChanged(origin));
@@ -1517,12 +1674,67 @@ public final class PtySession implements AutoCloseable {
     if (!inputBudget.tryAcquire(bytes.length)) {
       return WriteOutcome.BACKLOG;
     }
-    if (inputQueue.offer(new Keystroke(seq, bytes.clone()))) {
+    var accepted = false;
+    inputLock.lock();
+    try {
+      if (inputQueue.size() < MAX_INPUT_BACKLOG) {
+        inputQueue.addLast(new Keystroke(seq, bytes.clone()));
+        inputAvailable.signal();
+        accepted = true;
+      }
+    } finally {
+      inputLock.unlock();
+    }
+    if (accepted) {
       cwdWatcher.noteInput();
       return WriteOutcome.ACCEPTED;
     }
     inputBudget.release(bytes.length);
     return WriteOutcome.BACKLOG;
+  }
+
+  private boolean hasShownSubscriber() {
+    for (var subscriber : subscribers.values()) {
+      if (subscriber.shown().get()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private boolean hasLiveWriter() {
+    var holder = writerId;
+    return holder >= 0 && subscribers.containsKey(holder);
+  }
+
+  private boolean hasLiveWriterSynced() {
+    synchronized (fanout) {
+      return hasLiveWriter();
+    }
+  }
+
+  private void offerHostReply(byte[] bytes) {
+    if (endedReason != null || handedOff) {
+      return;
+    }
+    var now = System.nanoTime();
+    inputLock.lock();
+    try {
+      if (hostReplies.offer(bytes, now)) {
+        inputAvailable.signal();
+      }
+    } finally {
+      inputLock.unlock();
+    }
+  }
+
+  private void clearHostReply() {
+    inputLock.lock();
+    try {
+      hostReplies.clear();
+    } finally {
+      inputLock.unlock();
+    }
   }
 
   /** Whether {@code subscriberId} holds the write token: only the writer uploads, as it types. */
@@ -1581,9 +1793,12 @@ public final class PtySession implements AutoCloseable {
    * after the host said {@code Ok} — the ending is what the newcomer hears.
    */
   private void grant(long subscriberId, String fde, String asker) {
-    writerId = subscriberId;
-    writerFde = fde;
-    writerClient = asker;
+    synchronized (fanout) {
+      writerId = subscriberId;
+      writerFde = fde;
+      writerClient = asker;
+    }
+    clearHostReply();
     subscribers
         .values()
         .forEach(
@@ -1637,9 +1852,11 @@ public final class PtySession implements AutoCloseable {
   }
 
   private void releaseWriter() {
-    writerId = -1;
-    writerFde = "";
-    writerClient = "";
+    synchronized (fanout) {
+      writerId = -1;
+      writerFde = "";
+      writerClient = "";
+    }
     persistMeta();
     var free = new PtyMessage.WriterChanged("", false);
     subscribers.values().forEach(left -> left.queue().force(free));
@@ -1648,12 +1865,24 @@ public final class PtySession implements AutoCloseable {
   public void detach(long subscriberId) {
     var wasShown = false;
     synchronized (this) {
-      var subscriber = subscribers.remove(subscriberId);
+      Subscriber subscriber;
+      var lostWriter = false;
+      synchronized (fanout) {
+        subscriber = subscribers.remove(subscriberId);
+        if (subscriber != null) {
+          wasShown = subscriber.shown().get();
+        }
+        if (writerId == subscriberId) {
+          writerId = -1;
+          writerFde = "";
+          writerClient = "";
+          lostWriter = true;
+        }
+      }
       if (subscriber != null) {
-        wasShown = subscriber.shown().get();
         subscriber.queue().clearAnd(new PtyMessage.Ok());
       }
-      if (writerId == subscriberId) {
+      if (lostWriter) {
         releaseWriter();
       }
     }
