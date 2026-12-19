@@ -70,24 +70,24 @@ import Testing
         #expect(words.says)
         words.hidden(yours: true)
         #expect(!words.says && words.parked)
-        words.writerChanged(free: true)
+        words.writerChanged(free: true, yours: false)
         #expect(!words.says, "a keyboard let go of by parking was said out of sight")
-        words.shown(free: true)
+        words.shown(elsewhere: false)
         #expect(!words.says, "the keyboard its own unpark takes back was said")
-        words.writerChanged(free: false)
+        words.writerChanged(free: false, yours: true)
         #expect(words.says)
         words.hidden(yours: true)
-        words.writerChanged(free: false)
-        words.shown(free: false)
+        words.writerChanged(free: true, yours: false)
+        words.writerChanged(free: false, yours: false)
+        words.shown(elsewhere: true)
         #expect(words.says, "a keyboard another took meanwhile was not said")
         words.hidden(yours: false)
-        words.shown(free: true)
+        words.shown(elsewhere: false)
         #expect(words.says, "a keyboard it did not hold was not said")
-        words.shown(free: true)
+        words.shown(elsewhere: false)
         words.hidden(yours: false)
         words.hidden(yours: true)
-        words.writerChanged(free: false)
-        words.shown(free: true)
+        words.shown(elsewhere: false)
         #expect(words.says, "a second hide changed what it held as it parked")
     }
 
@@ -97,25 +97,101 @@ import Testing
     @Test func aParksReleaseHeardAfterThePaneIsShownAgainIsNotSaid() {
         var words = KeyboardWords()
         words.hidden(yours: true)
-        words.shown(free: false)
+        words.shown(elsewhere: false)
         #expect(!words.says && words.awaiting, "a pane shown before its park's release arrived said the keyboard")
-        words.writerChanged(free: true)
+        words.writerChanged(free: true, yours: false)
         #expect(!words.says, "the park's release, heard late, was said as No one holds the keyboard")
-        words.writerChanged(free: false)
+        words.writerChanged(free: false, yours: true)
         #expect(words.says && !words.awaiting)
 
         var never = KeyboardWords()
         never.hidden(yours: true)
-        never.shown(free: false)
-        never.writerChanged(free: true)
-        never.settle()
-        #expect(never.says, "a keyboard the host never gave back stayed unsaid past the wait")
+        never.shown(elsewhere: false)
+        never.writerChanged(free: true, yours: false)
+        let settled = never.settle(never.waits)
+        #expect(settled && never.says, "a keyboard the host never gave back stayed unsaid past the wait")
 
         var taken = KeyboardWords()
         taken.hidden(yours: true)
-        taken.shown(free: false)
-        taken.writerChanged(free: false)
+        taken.shown(elsewhere: false)
+        taken.writerChanged(free: false, yours: false)
         #expect(taken.says, "a keyboard another device took was not said")
+    }
+
+    /// The hosted runner's flash (18 Dec): a pane shown, hidden and shown again faster than its host answers. Hidden before the
+    /// keyboard its unpark asked for came back, that keyboard is the pane's still: it and the second park's release arrive later,
+    /// the release not said, the earlier give-back not taken for the last one, whether they arrive before the pane is shown once
+    /// more or after, or every answer after every switch. Someone else taking it meanwhile is said at once.
+    @Test func aPaneHiddenAgainBeforeItsKeyboardCameBackStillWaitsForItShownOnceMore() {
+        var words = KeyboardWords()
+        words.hidden(yours: true)
+        words.writerChanged(free: true, yours: false)
+        words.shown(elsewhere: false)
+        words.hidden(yours: false)
+        words.writerChanged(free: false, yours: true)
+        words.writerChanged(free: true, yours: false)
+        words.shown(elsewhere: false)
+        #expect(!words.says && words.awaiting, "a keyboard on its way back as the pane was hidden again was said free once shown")
+        words.writerChanged(free: false, yours: true)
+        #expect(words.says)
+
+        var late = KeyboardWords()
+        late.hidden(yours: true)
+        late.writerChanged(free: true, yours: false)
+        late.shown(elsewhere: false)
+        late.hidden(yours: false)
+        late.shown(elsewhere: false)
+        late.writerChanged(free: false, yours: true)
+        #expect(!late.says, "the keyboard given back for an earlier unpark ended the wait, its park's release still to come")
+        late.writerChanged(free: true, yours: false)
+        #expect(!late.says, "the second park's release was said as No one holds the keyboard")
+        late.writerChanged(free: false, yours: true)
+        #expect(late.says)
+
+        var ahead = KeyboardWords()
+        ahead.hidden(yours: true)
+        ahead.shown(elsewhere: false)
+        ahead.hidden(yours: true)
+        ahead.shown(elsewhere: false)
+        for (free, yours) in [(true, false), (false, true), (true, false)] {
+            ahead.writerChanged(free: free, yours: yours)
+            #expect(!ahead.says, "an answer to an earlier switch ended the wait")
+        }
+        ahead.writerChanged(free: false, yours: true)
+        #expect(ahead.says)
+
+        var taken = KeyboardWords()
+        taken.hidden(yours: true)
+        taken.shown(elsewhere: false)
+        taken.hidden(yours: true)
+        taken.shown(elsewhere: false)
+        taken.writerChanged(free: true, yours: false)
+        taken.writerChanged(free: false, yours: false)
+        #expect(taken.says, "a keyboard someone else took between the switches was not said")
+    }
+
+    /// A wait's end settles its own wait only: a pane hidden and shown again since waits anew, and the earlier wait's end, late,
+    /// does not cut that short. A new connection owes no release of the last one's, so its keyboard given back ends the wait.
+    @Test func anEarlierWaitsEndSettlesNoLaterWait() {
+        var words = KeyboardWords()
+        words.hidden(yours: true)
+        words.shown(elsewhere: false)
+        let first = words.waits
+        words.hidden(yours: false)
+        words.shown(elsewhere: false)
+        let early = words.settle(first)
+        #expect(!early && !words.says, "an earlier wait's end said the keyboard this wait is for")
+        let settled = words.settle(words.waits)
+        #expect(settled && words.says)
+        let twice = words.settle(words.waits)
+        #expect(!twice, "a wait settled twice")
+
+        var again = KeyboardWords()
+        again.hidden(yours: true)
+        again.shown(elsewhere: false)
+        again.attached()
+        again.writerChanged(free: false, yours: true)
+        #expect(again.says, "a release owed on a connection gone kept the pane waiting")
     }
 
     /// A first attach's loader, by a test clock: its ground alone for 150 ms, so an attach ready sooner lifts it at once having said

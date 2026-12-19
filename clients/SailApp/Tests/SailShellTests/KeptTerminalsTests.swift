@@ -412,6 +412,41 @@ import Testing
         #expect(await Support.until { kept.door.shown("app-a") == [true, false, true, false, true] && kept.door.shown("app-b") == [true, false] })
     }
 
+    /// The hosted drive's flash (18 Dec): a pane shown, hidden and shown again before its host answered any of it, at a door that
+    /// parks keyboards as the host does. The keyboard given back for the first show, the second park's release and the keyboard
+    /// given back again arrive after, in that order: at none of them, nor as it is shown, does it say no one holds the keyboard,
+    /// which it does say once someone else took and left it.
+    @Test func aPaneShownHiddenAndShownAgainAheadOfItsHostNeverSaysNoOneHoldsTheKeyboard() async throws {
+        let kept = try await Self.kept(holding: ["app-a"])
+        kept.door.parksKeyboards = true
+        try await Self.show("app-a", kept)
+        let pane = try #require(kept.terminal.pane)
+        #expect(await Support.until { pane.keyboard.yours })
+        kept.holder.isHidden = true
+        #expect(await Support.until { pane.keyboard.free && pane.keyboard.opener == "" })
+        var heard = 0, said: [String] = []
+        let wiring = pane.wiring
+        pane.wire(PaneWiring(
+            onEvent: { pane, event in
+                wiring.onEvent(pane, event)
+                guard case .writerChanged = event else { return }
+                heard += 1
+                if let says = pane.status.says { said.append(says) }
+            },
+            onSignIn: wiring.onSignIn, onClose: wiring.onClose, onOpenAgain: wiring.onOpenAgain, onDrop: wiring.onDrop, onRefused: wiring.onRefused,
+            menu: wiring.menu, openPath: wiring.openPath
+        ))
+        kept.holder.isHidden = false
+        kept.holder.isHidden = true
+        kept.holder.isHidden = false
+        #expect(pane.status.says == nil, "shown again, it said \(pane.status.says ?? "") of a keyboard on its way back")
+        #expect(await Support.until { heard == 3 } && pane.keyboard.yours)
+        #expect(said.isEmpty && pane.status.says == nil, "it said \(said) as its host's answers arrived")
+        kept.door.takeKeyboard("app-a", by: "grace")
+        kept.door.leaveKeyboard("app-a")
+        #expect(await Support.until { pane.status.says == "No one holds the keyboard." && pane.status.offers == [Keyboard.take] })
+    }
+
     @Test func aPaneOpenedOutOfSightAttachesParked() async throws {
         let kept = try await Self.kept(holding: ["app-a"])
         kept.terminal.attach("app-a")

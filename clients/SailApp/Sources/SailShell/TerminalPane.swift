@@ -345,7 +345,7 @@ public final class TerminalPane: NSView {
     private func tellShown() {
         guard place.onRunner else { return }
         let shown = !isHiddenOrHasHiddenAncestor
-        if shown { keyboardWords.shown(free: keyboard.free) } else { keyboardWords.hidden(yours: keyboard.yours) }
+        if shown { keyboardWords.shown(elsewhere: keyboard.elsewhere != nil) } else { keyboardWords.hidden(yours: keyboard.yours) }
         if session?.state.phase == .attached, banner.isHidden || banner.shown == keyboardShown { sayKeyboard() }
         if shown, keyboardWords.awaiting { settleKeyboard() }
         session?.setShown(shown)
@@ -506,6 +506,7 @@ public final class TerminalPane: NSView {
         switch event {
         case .phase(.attached):
             attaches += 1
+            keyboardWords.attached()
             banner.hide()
         case let .writerChanged(writer, yours) where place.onRunner && !person.isEmpty:
             showKeyboard(writer, yours: yours)
@@ -625,20 +626,20 @@ public final class TerminalPane: NSView {
     /// once it is here again, the line goes.
     private func showKeyboard(_ writer: String, yours: Bool) {
         keyboard.writerChanged(to: writer, yours: yours, me: person)
-        keyboardWords.writerChanged(free: keyboard.free)
+        keyboardWords.writerChanged(free: keyboard.free, yours: keyboard.yours)
         refusedSaid = false
         sayKeyboard()
         if keyboard.needsOpener { Task { await learnOpener() } }
     }
 
     /// A keyboard awaited after the pane was shown again that the host never settles (a host that gives back only its owner's):
-    /// said as it stands once ``Look/Timing/firstShown`` passed.
+    /// said as it stands once ``Look/Timing/firstShown`` passed, unless the pane was hidden since: shown again it waits anew, and
+    /// an earlier wait's end does not cut that one short.
     private func settleKeyboard() {
-        let wait = showWait
+        let waited = keyboardWords.waits, wait = showWait
         Task { [weak self] in
             await wait(.seconds(Look.Timing.firstShown))
-            guard let self, keyboardWords.awaiting, !keyboardWords.parked else { return }
-            keyboardWords.settle()
+            guard let self, keyboardWords.settle(waited) else { return }
             sayKeyboard()
         }
     }
@@ -892,43 +893,63 @@ struct FirstShow: Equatable {
 
 /// Whether a runner pane says who holds its keyboard (``Keyboard/said``): never while it is out of sight, parked at its host, which
 /// lets go of the keyboard a parked connection held (WIRE.md 4n, `Presence`); and, seen again, not while the keyboard it held as it
-/// parked may still be on its way back, until the host says someone holds it. The host answers a park and an unpark in order on the
-/// connection, so a pane shown again before it heard its park's release hears that release (a free keyboard) after it is shown and
-/// the keyboard given back after that: a free keyboard heard while it waits is that release, not the host's last word, and is not
-/// said. So switching between kept Cloud terminals says nothing of a keyboard only this app let go of for a moment, however fast
-/// the switch or slow the host; one another device took meanwhile is said, and a keyboard the host never gives back is said once
-/// the pane's wait ends (``settle()``).
+/// parked may still be on its way back. The host answers in order on the connection, a park of the keyboard's holder with its
+/// release (a free keyboard) and an unpark onto a free keyboard with that keyboard given back, and the pane may be hidden and shown
+/// again before it heard any of it. So it counts the releases still to be heard (``owed``). Hidden while it waits, the keyboard
+/// on its way back is its own still, and that park owes a release as well. A free keyboard heard is a release, never said while it
+/// waits. The keyboard given back ends the wait only once no release is owed: one given back sooner is an earlier unpark's, its
+/// release and the next one given back still to come. So switching between kept Cloud terminals says nothing of a keyboard only
+/// this app let go of for a moment, however fast the switches or slow the host; one someone else holds is the host's last word and
+/// is said as it comes, and a keyboard the host never gives back is said once the pane's wait ends (``settle(_:)``).
 struct KeyboardWords: Equatable {
     private(set) var parked = false
     private var heldWhenParked = false
-    /// Whether the host said who holds the keyboard since the pane parked.
-    private var heardWhileParked = false
+    /// The releases the host has yet to say: one for each park of a keyboard the pane held, or awaited.
+    private var owed = 0
     private(set) var awaiting = false
+    /// The waits begun so far: the end of one settles only its own (``settle(_:)``).
+    private(set) var waits = 0
 
-    /// The pane went out of sight, holding the keyboard (`yours`) or not.
+    /// The pane went out of sight, holding the keyboard (`yours`) or not; one it still waits for is held as well, the host giving
+    /// it back before it answers this park.
     mutating func hidden(yours: Bool) {
         guard !parked else { return }
-        (parked, heldWhenParked, heardWhileParked) = (true, yours, false)
+        (parked, heldWhenParked, awaiting) = (true, yours || awaiting, false)
+        if heldWhenParked { owed += 1 }
     }
 
-    /// The pane is seen again, its keyboard free (`free`) or not as last heard: it waits for the keyboard it held where the host
-    /// let it go, or where its release is not heard yet.
-    mutating func shown(free: Bool) {
+    /// The pane is seen again, its keyboard with someone else (`elsewhere`) or not as last heard: it waits for the keyboard it
+    /// held as it parked, unless the host gave it to another meanwhile.
+    mutating func shown(elsewhere: Bool) {
         guard parked else { return }
         parked = false
-        awaiting = heldWhenParked && (free || !heardWhileParked)
+        awaiting = heldWhenParked && !elsewhere
+        if awaiting { waits += 1 }
     }
 
-    /// The host said who holds the keyboard, `free` when no one: that settles a wait for it, unless it says the keyboard is free,
-    /// which a wait takes for the park's release still arriving.
-    mutating func writerChanged(free: Bool) {
-        if parked { heardWhileParked = true }
-        if !free || parked { awaiting = false }
+    /// A new connection attached: the host says who holds the keyboard anew, and no release owed on the last one is heard on it.
+    mutating func attached() {
+        owed = 0
     }
 
-    /// The wait for the keyboard ends with the host saying nothing more: it is said as it stands.
-    mutating func settle() {
-        awaiting = false
+    /// The host said who holds the keyboard: no one (`free`), a release; this pane (`yours`), which ends a wait once no release
+    /// is owed; or someone else, which ends it at once, no release coming after.
+    mutating func writerChanged(free: Bool, yours: Bool) {
+        if free {
+            owed = max(owed - 1, 0)
+        } else if !yours {
+            (owed, awaiting) = (0, false)
+        } else if owed == 0 {
+            awaiting = false
+        }
+    }
+
+    /// The wait numbered `wait` (``waits`` as it began) ended with the host saying nothing more: the keyboard is said as it
+    /// stands; false, nothing settled, where that wait is over or the pane waits anew since.
+    mutating func settle(_ wait: Int) -> Bool {
+        guard awaiting, wait == waits else { return false }
+        (owed, awaiting) = (0, false)
+        return true
     }
 
     /// Whether the keyboard's words are said now.
