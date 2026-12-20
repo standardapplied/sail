@@ -43,6 +43,8 @@ final class ServerMainLoop implements AutoCloseable {
     Objects.requireNonNull(messaging, "messaging");
     Objects.requireNonNull(automation, "automation");
     Objects.requireNonNull(shell, "shell");
+    var oauthClient =
+        automation.connectors() != null ? automation.connectors().oauthClient() : null;
     var inputs =
         new MainLoopOnTheBox.Inputs(
             messaging.db(),
@@ -55,7 +57,8 @@ final class ServerMainLoop implements AutoCloseable {
             companySocketsDir,
             tracesDir,
             wakeSpawnedChild,
-            threadId -> messaging.runners().runnerOfThread(threadId).isPresent());
+            threadId -> messaging.runners().runnerOfThread(threadId).isPresent(),
+            oauthClient);
     return new ServerMainLoop(MainLoopOnTheBox.open(inputs));
   }
 

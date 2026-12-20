@@ -41,10 +41,11 @@ public final class OAuthTokenClient {
           "email",
           "https://www.googleapis.com/auth/gmail.readonly",
           "https://www.googleapis.com/auth/gmail.compose",
-          "https://www.googleapis.com/auth/calendar.readonly",
           "https://www.googleapis.com/auth/calendar.events",
           "https://www.googleapis.com/auth/drive.readonly",
-          "https://www.googleapis.com/auth/drive.file");
+          "https://www.googleapis.com/auth/drive.file",
+          "https://www.googleapis.com/auth/documents",
+          "https://www.googleapis.com/auth/spreadsheets");
 
   public static final List<String> MICROSOFT_DEFAULT_SCOPES =
       List.of(
@@ -52,10 +53,10 @@ public final class OAuthTokenClient {
           "email",
           "offline_access",
           "User.Read",
-          "Mail.Read",
+          "Mail.ReadWrite",
           "Mail.Send",
           "Calendars.ReadWrite",
-          "Files.ReadWrite");
+          "Files.ReadWrite.All");
 
   /** Minimal HTTP seam so unit tests verify every OAuth exchange without network I/O. */
   @FunctionalInterface
@@ -174,6 +175,28 @@ public final class OAuthTokenClient {
    */
   public String freshAccessToken(
       ConnectorStore connectorStore, OAuthAppStore appStore, ConnectorRecord record) {
+    return resolveAccessToken(connectorStore, appStore, record, null);
+  }
+
+  /**
+   * Forces a refresh after an upstream {@code 401 Unauthorized} for {@code rejectedToken}. If
+   * another thread already rotated to a newer unexpired token while waiting for the lock, returns
+   * that rotated token without double-refreshing.
+   */
+  public String forceRefreshAccessToken(
+      ConnectorStore connectorStore,
+      OAuthAppStore appStore,
+      ConnectorRecord record,
+      String rejectedToken) {
+    return resolveAccessToken(
+        connectorStore, appStore, record, Strings.requireNonBlank(rejectedToken, "rejectedToken"));
+  }
+
+  private String resolveAccessToken(
+      ConnectorStore connectorStore,
+      OAuthAppStore appStore,
+      ConnectorRecord record,
+      String rejectedToken) {
     var id = record.summary().id();
     synchronized (refreshLocks.computeIfAbsent(id, ignored -> new Object())) {
       var latest =
@@ -186,10 +209,17 @@ public final class OAuthTokenClient {
       if (latest.summary().status() == ConnectorStatus.DISABLED) {
         throw new IllegalStateException("Connector '" + latest.summary().name() + "' is disabled.");
       }
+      if (latest.summary().status() == ConnectorStatus.NEEDS_REAUTH) {
+        throw new ReauthRequiredException(
+            "Connector '" + latest.summary().name() + "' needs reconnection in Sail Settings.");
+      }
       var creds = connectorStore.decryptCredentials(latest);
       var accessToken = creds.get("access_token");
-      if (!Strings.isBlank(accessToken)
-          && !OAuthTokenParser.isExpiring(creds.get("expires_at"), clock.instant())) {
+      var usableCached =
+          !Strings.isBlank(accessToken)
+              && !accessToken.equals(rejectedToken)
+              && !OAuthTokenParser.isExpiring(creds.get("expires_at"), clock.instant());
+      if (usableCached) {
         return accessToken;
       }
       var refreshToken = creds.get("refresh_token");

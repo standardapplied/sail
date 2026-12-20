@@ -43,6 +43,17 @@ public final class ConnectorRouter {
     this(store, List.of(new HttpApiConnectorProvider()));
   }
 
+  /** Creates a router wired with all built-in host providers ({@code http_api}, Google, MS365). */
+  public ConnectorRouter(
+      ConnectorStore store, OAuthAppStore oauthApps, OAuthTokenClient oauthClient) {
+    this(
+        store,
+        List.of(
+            new HttpApiConnectorProvider(),
+            new GoogleWorkspaceProvider(store, oauthApps, oauthClient),
+            new Microsoft365Provider(store, oauthApps, oauthClient)));
+  }
+
   public ConnectorRouter(ConnectorStore store, List<ConnectorProvider> providers) {
     this.store = Objects.requireNonNull(store, "store");
     var map = new EnumMap<ConnectorProviderKind, ConnectorProvider>(ConnectorProviderKind.class);
@@ -100,10 +111,23 @@ public final class ConnectorRouter {
     var provider = requireProvider(record.summary().provider());
     var effect = provider.classifyEffect(record.summary(), toolName, args);
     var policy = evaluatePolicy(record.summary().toolPolicies(), toolName, effect);
+    if (isAlwaysGated(provider, record.summary(), toolName) && policy != ToolPolicy.DENY) {
+      policy = ToolPolicy.ASK_INBOX;
+    }
     if (askAll && policy == ToolPolicy.AUTO) {
       policy = ToolPolicy.ASK_INBOX;
     }
     return new CallDecision(effect, policy);
+  }
+
+  private static boolean isAlwaysGated(
+      ConnectorProvider provider, ConnectorSummary summary, String toolName) {
+    for (var spec : provider.tools(summary)) {
+      if (spec.name().equals(toolName)) {
+        return spec.alwaysGate();
+      }
+    }
+    return false;
   }
 
   /** Executes {@code toolName} strictly on the host and scrubs any secret from the result. */
@@ -111,22 +135,38 @@ public final class ConnectorRouter {
   public CallResult call(ConnectorRecord record, String toolName, Map<String, Object> args) {
     var provider = requireProvider(record.summary().provider());
     var effect = provider.classifyEffect(record.summary(), toolName, args);
-    var credentials = store.decryptCredentials(record);
-    var secretValues = credentials.values();
+    var latestBefore = store.findRecordById(record.summary().id()).orElse(record);
+    var credentials = store.decryptCredentials(latestBefore);
+    var secretValues = java.util.concurrent.ConcurrentHashMap.<String>newKeySet();
+    secretValues.addAll(credentials.values());
+    OAuthApiSupport.beginCallContext(secretValues);
     try {
       var rawOutput =
-          provider.execute(record, credentials, toolName, args == null ? Map.of() : args);
+          provider.execute(latestBefore, credentials, toolName, args == null ? Map.of() : args);
+      collectCurrentSecrets(record.summary().id(), secretValues);
       var scrubbed =
           (Map<String, Object>)
               SecretScrubber.scrubObject(new LinkedHashMap<>(rawOutput), secretValues);
       return new CallResult(record.summary(), toolName, effect, scrubbed);
     } catch (RuntimeException e) {
+      collectCurrentSecrets(record.summary().id(), secretValues);
       var safeMessage = SecretScrubber.scrub(e.getMessage(), secretValues);
       if (e instanceof IllegalArgumentException) {
         throw new IllegalArgumentException(safeMessage);
       }
+      if (e instanceof OAuthTokenClient.ReauthRequiredException) {
+        throw new OAuthTokenClient.ReauthRequiredException(safeMessage);
+      }
       throw new IllegalStateException(safeMessage);
+    } finally {
+      OAuthApiSupport.endCallContext();
     }
+  }
+
+  private void collectCurrentSecrets(String id, java.util.Set<String> sink) {
+    store
+        .findRecordById(id)
+        .ifPresent(latest -> sink.addAll(store.decryptCredentials(latest).values()));
   }
 
   private ConnectorProvider requireProvider(ConnectorProviderKind kind) {

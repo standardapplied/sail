@@ -8,6 +8,8 @@ package ai.singlr.sail.mainloop;
 import ai.singlr.sail.capability.IntegrationSecrets;
 import ai.singlr.sail.connector.ConnectorRouter;
 import ai.singlr.sail.connector.ConnectorStore;
+import ai.singlr.sail.connector.OAuthAppStore;
+import ai.singlr.sail.connector.OAuthTokenClient;
 import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.ChannelStore;
@@ -78,10 +80,22 @@ public record CompanyStores(
 
   /** Opens a {@link CompanyStores} bundle over {@code db}, {@code streamLog}, and {@code clock}. */
   public static CompanyStores open(Sqlite db, StreamLog streamLog, InstantSource clock) {
+    return open(db, streamLog, clock, null);
+  }
+
+  /**
+   * Opens a {@link CompanyStores} bundle sharing {@code sharedOAuthClient} (when provided) with the
+   * HTTP API layer so connector refresh locks and delete-time evictions stay unified.
+   */
+  public static CompanyStores open(
+      Sqlite db, StreamLog streamLog, InstantSource clock, OAuthTokenClient sharedOAuthClient) {
     Objects.requireNonNull(db, "db");
     Objects.requireNonNull(streamLog, "streamLog");
     Objects.requireNonNull(clock, "clock");
-    var connectorStore = new ConnectorStore(db, IntegrationSecrets.defaultKey(), clock);
+    var secrets = IntegrationSecrets.defaultKey();
+    var connectorStore = new ConnectorStore(db, secrets, clock);
+    var oauthAppStore = new OAuthAppStore(db, secrets, clock);
+    var oauthClient = sharedOAuthClient != null ? sharedOAuthClient : new OAuthTokenClient(clock);
     return new CompanyStores(
         new ChannelStore(db, streamLog),
         new ThreadStore(db, streamLog),
@@ -92,6 +106,6 @@ public record CompanyStores(
         new AskStore(db, streamLog),
         clock,
         new RoutineGrantStore(db, clock),
-        new ConnectorRouter(connectorStore));
+        new ConnectorRouter(connectorStore, oauthAppStore, oauthClient));
   }
 }

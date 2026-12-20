@@ -124,7 +124,17 @@ public final class ConnectorTypes {
 
   /** Describes one callable host-side tool exposed by a {@link ConnectorProvider}. */
   public record ToolSpec(
-      String name, String description, ToolEffect defaultEffect, Map<String, String> parameters) {
+      String name,
+      String description,
+      ToolEffect defaultEffect,
+      Map<String, String> parameters,
+      boolean alwaysGate) {
+
+    public ToolSpec(
+        String name, String description, ToolEffect defaultEffect, Map<String, String> parameters) {
+      this(name, description, defaultEffect, parameters, false);
+    }
+
     public ToolSpec {
       Objects.requireNonNull(name, "name");
       description = description == null ? "" : description;

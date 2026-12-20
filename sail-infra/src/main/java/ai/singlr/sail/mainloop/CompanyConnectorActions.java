@@ -64,6 +64,9 @@ final class CompanyConnectorActions {
                                 tm.put("name", tool.name());
                                 tm.put("description", tool.description());
                                 tm.put("default_effect", tool.defaultEffect().wire());
+                                if (tool.alwaysGate()) {
+                                  tm.put("always_gate", true);
+                                }
                                 tm.put("parameters", tool.parameters());
                                 return (Map<String, Object>) tm;
                               })
@@ -156,25 +159,151 @@ final class CompanyConnectorActions {
 
   private static String buildApprovalSummary(
       String name, String qualifiedSlug, String tool, Map<String, Object> toolArgs) {
-    var method =
-        toolArgs.get("method") instanceof String m
-            ? m.trim().toUpperCase(java.util.Locale.ROOT)
-            : null;
-    var url =
-        toolArgs.get("url") instanceof String u
-            ? MessagingLimits.truncateChars(stripControls(u.trim()), URL_PREVIEW_MAX)
-            : null;
-    if (method != null && url != null) {
-      return "Approve connector '" + name + "' (" + qualifiedSlug + ") " + method + " " + url + "?";
+    var header = "'" + stripControls(name) + "' (" + stripControls(qualifiedSlug) + ")";
+    return switch (tool) {
+      case "request" -> {
+        var method =
+            toolArgs.get("method") instanceof String m
+                ? m.trim().toUpperCase(java.util.Locale.ROOT)
+                : null;
+        var url = previewArg(toolArgs.get("url"), URL_PREVIEW_MAX);
+        yield method != null && url != null
+            ? "Approve connector " + header + " " + method + " " + url + "?"
+            : "Approve connector " + header + " tool 'request'?";
+      }
+      case "gmail.send", "mail.send" -> mailApprovalSummary("Send email", header, toolArgs);
+      case "gmail.draft", "mail.draft" ->
+          mailApprovalSummary("Create email draft", header, toolArgs);
+      case "calendar.create" -> calendarApprovalSummary(header, toolArgs);
+      case "docs.create" ->
+          "Create Google Doc via " + header + " — '" + previewArg(toolArgs.get("title"), 80) + "'?";
+      case "docs.append" ->
+          "Append text to Google Doc '"
+              + previewArg(toolArgs.get("document_id"), 48)
+              + "' via "
+              + header
+              + "?";
+      case "sheets.write" -> sheetsApprovalSummary(header, toolArgs);
+      case "excel.write_range" ->
+          "Write Excel range '"
+              + previewArg(toolArgs.get("worksheet"), 48)
+              + "!"
+              + previewArg(toolArgs.get("address"), 48)
+              + "' on item '"
+              + previewArg(toolArgs.get("item_id"), 48)
+              + "' via "
+              + header
+              + "?";
+      case "drive.upload" ->
+          "Upload file via " + header + " to '" + previewArg(toolArgs.get("path"), 96) + "'?";
+      default -> "Approve connector " + header + " tool '" + stripControls(tool) + "'?";
+    };
+  }
+
+  private static String mailApprovalSummary(
+      String verb, String header, Map<String, Object> toolArgs) {
+    var sb = new StringBuilder();
+    sb.append(verb)
+        .append(" via ")
+        .append(header)
+        .append(" to ")
+        .append(previewRecipients(toolArgs.get("to")));
+    var cc = previewRecipients(toolArgs.get("cc"));
+    if (!cc.isEmpty()) {
+      sb.append(" [CC: ").append(cc).append(']');
     }
-    return "Approve connector '" + name + "' (" + qualifiedSlug + ") tool '" + tool + "'?";
+    var bcc = previewRecipients(toolArgs.get("bcc"));
+    if (!bcc.isEmpty()) {
+      sb.append(" [BCC: ").append(bcc).append(']');
+    }
+    sb.append(" — Subject: ").append(previewArg(toolArgs.get("subject"), 80)).append('?');
+    return sb.toString();
+  }
+
+  private static String calendarApprovalSummary(String header, Map<String, Object> toolArgs) {
+    var sb = new StringBuilder();
+    sb.append("Create calendar event via ")
+        .append(header)
+        .append(" — '")
+        .append(previewArg(toolArgs.get("summary"), 80))
+        .append("' (")
+        .append(previewArg(toolArgs.get("start"), 32))
+        .append(" to ")
+        .append(previewArg(toolArgs.get("end"), 32))
+        .append(')');
+    var attendees = previewRecipients(toolArgs.get("attendees"));
+    if (!attendees.isEmpty()) {
+      sb.append(" with ").append(attendees);
+    }
+    return sb.append('?').toString();
+  }
+
+  private static String sheetsApprovalSummary(String header, Map<String, Object> toolArgs) {
+    var mode =
+        toolArgs.get("mode") instanceof String m && !m.isBlank()
+            ? stripControls(m.trim().toLowerCase(java.util.Locale.ROOT))
+            : "overwrite";
+    var inputOpt =
+        toolArgs.get("value_input_option") instanceof String v
+                && "USER_ENTERED".equalsIgnoreCase(v.trim())
+            ? " [USER_ENTERED formulas]"
+            : "";
+    return "Write ("
+        + mode
+        + inputOpt
+        + ") Google Sheet '"
+        + previewArg(toolArgs.get("spreadsheet_id"), 48)
+        + "' range '"
+        + previewArg(toolArgs.get("range"), 64)
+        + "' via "
+        + header
+        + "?";
+  }
+
+  private static String previewRecipients(Object raw) {
+    if (raw instanceof String s) {
+      return previewArg(s, 96);
+    }
+    if (raw instanceof java.util.List<?> list && !list.isEmpty()) {
+      var joined =
+          list.stream()
+              .limit(5)
+              .map(String::valueOf)
+              .collect(java.util.stream.Collectors.joining(", "));
+      var suffix = list.size() > 5 ? " (+" + (list.size() - 5) + " more)" : "";
+      return previewArg(joined + suffix, 160);
+    }
+    return "";
+  }
+
+  private static String previewArg(Object raw, int max) {
+    if (raw == null) {
+      return "";
+    }
+    return MessagingLimits.truncateChars(stripControls(String.valueOf(raw).trim()), max);
   }
 
   private static String stripControls(String value) {
+    if (value == null) {
+      return "";
+    }
     var sb = new StringBuilder(value.length());
     for (var i = 0; i < value.length(); i++) {
       var ch = value.charAt(i);
-      if (ch >= 0x20 && ch != 0x7F) {
+      var unsafe =
+          ch < 0x20
+              || ch == 0x7F
+              || (ch >= 0x80 && ch <= 0x9F)
+              || ch == 0x061C
+              || ch == 0x200E
+              || ch == 0x200F
+              || (ch >= 0x200B && ch <= 0x200D)
+              || ch == 0x2028
+              || ch == 0x2029
+              || (ch >= 0x202A && ch <= 0x202E)
+              || (ch >= 0x2066 && ch <= 0x2069)
+              || ch == 0xFEFF;
+      if (!unsafe) {
         sb.append(ch);
       }
     }

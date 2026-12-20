@@ -26,13 +26,13 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
- * IP-pinned TLS/HTTP/1.1 transport for {@code http_api} connectors. Connects a plain TCP {@link
- * Socket} directly to a pre-validated {@link InetAddress} (with connect-only fallback across up to
- * two validated addresses for dual-stack hosts), wraps it with explicit {@code peerHost} via {@link
- * SSLSocketFactory#createSocket(Socket, String, int, boolean)} for TLS SNI and RFC 2818 HTTPS
- * hostname verification, enforces a single end-to-end wall-clock deadline (&lt; host socket
- * timeout) across connect, handshake, headers, and body reads, refuses redirects, and bounds
- * response reads to 256 KiB via {@link PinnedHttp1Reader}.
+ * IP-pinned TLS/HTTP/1.1 transport shared by {@code http_api} and OAuth connector providers.
+ * Connects a plain TCP {@link Socket} directly to a pre-validated {@link InetAddress} (with
+ * connect-only fallback across up to two validated addresses for dual-stack hosts), wraps it with
+ * explicit {@code peerHost} via {@link SSLSocketFactory#createSocket(Socket, String, int, boolean)}
+ * for TLS SNI and RFC 2818 HTTPS hostname verification, enforces a single end-to-end wall-clock
+ * deadline (&lt; host socket timeout) across connect, handshake, headers, and body reads, refuses
+ * redirects, and bounds response reads via {@link PinnedHttp1Reader}.
  */
 final class HttpApiTransport {
 
@@ -67,30 +67,78 @@ final class HttpApiTransport {
       int connectTimeoutMs,
       int totalDeadlineMs) {
     return (method, uri, pinnedAddresses, headers, body) -> {
-      var host = stripTrailingDots(uri.getHost());
       var deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalDeadlineMs);
-      var raw = connectRaw(pinnedAddresses, port, connectTimeoutMs, deadlineNanos);
-      SSLSocket socket;
-      try {
-        socket = (SSLSocket) sslFactory.createSocket(raw, host, port, true);
-      } catch (IOException | RuntimeException wrapFailed) {
-        closeQuietly(raw);
-        throw wrapFailed;
-      }
-      try (var tls = socket) {
-        tls.setSoTimeout(remainingMillis(deadlineNanos));
-        var sslParams = tls.getSSLParameters();
-        sslParams.setEndpointIdentificationAlgorithm("HTTPS");
-        sslParams.setServerNames(List.of(new SNIHostName(host)));
-        tls.setSSLParameters(sslParams);
-        tls.startHandshake();
-
-        tls.setSoTimeout(remainingMillis(deadlineNanos));
-        writeRequest(tls, method, uri, host, headers, body);
-        var in = new BufferedInputStream(new DeadlineInputStream(tls, deadlineNanos));
-        return PinnedHttp1Reader.readResponse(in, method, maxResponseBytes);
-      }
+      var bodyBytes = body == null ? null : body.getBytes(StandardCharsets.UTF_8);
+      return sendPinnedBytes(
+          method,
+          uri,
+          pinnedAddresses,
+          headers,
+          bodyBytes,
+          maxResponseBytes,
+          sslFactory,
+          port,
+          connectTimeoutMs,
+          deadlineNanos);
     };
+  }
+
+  static HttpApiConnectorProvider.HttpExecutor.HttpResult sendPinnedBytes(
+      String method,
+      URI uri,
+      InetAddress[] pinnedAddresses,
+      Map<String, String> headers,
+      byte[] bodyBytes,
+      int maxResponseBytes,
+      long deadlineNanos)
+      throws IOException {
+    return sendPinnedBytes(
+        method,
+        uri,
+        pinnedAddresses,
+        headers,
+        bodyBytes,
+        maxResponseBytes,
+        (SSLSocketFactory) SSLSocketFactory.getDefault(),
+        HTTPS_PORT,
+        CONNECT_TIMEOUT_MS,
+        deadlineNanos);
+  }
+
+  private static HttpApiConnectorProvider.HttpExecutor.HttpResult sendPinnedBytes(
+      String method,
+      URI uri,
+      InetAddress[] pinnedAddresses,
+      Map<String, String> headers,
+      byte[] bodyBytes,
+      int maxResponseBytes,
+      SSLSocketFactory sslFactory,
+      int port,
+      int connectTimeoutMs,
+      long deadlineNanos)
+      throws IOException {
+    var host = stripTrailingDots(uri.getHost());
+    var raw = connectRaw(pinnedAddresses, port, connectTimeoutMs, deadlineNanos);
+    SSLSocket socket;
+    try {
+      socket = (SSLSocket) sslFactory.createSocket(raw, host, port, true);
+    } catch (IOException | RuntimeException wrapFailed) {
+      closeQuietly(raw);
+      throw wrapFailed;
+    }
+    try (var tls = socket) {
+      tls.setSoTimeout(remainingMillis(deadlineNanos));
+      var sslParams = tls.getSSLParameters();
+      sslParams.setEndpointIdentificationAlgorithm("HTTPS");
+      sslParams.setServerNames(List.of(new SNIHostName(host)));
+      tls.setSSLParameters(sslParams);
+      tls.startHandshake();
+
+      tls.setSoTimeout(remainingMillis(deadlineNanos));
+      writeRequest(tls, method, uri, host, headers, bodyBytes);
+      var in = new BufferedInputStream(new DeadlineInputStream(tls, deadlineNanos));
+      return PinnedHttp1Reader.readResponse(in, method, maxResponseBytes);
+    }
   }
 
   static Map<String, String> filterAndScrubHeaders(
@@ -129,7 +177,7 @@ final class HttpApiTransport {
         : new IOException("No validated addresses available to connect.");
   }
 
-  private static int remainingMillis(long deadlineNanos) throws SocketTimeoutException {
+  static int remainingMillis(long deadlineNanos) throws SocketTimeoutException {
     var remainingNanos = deadlineNanos - System.nanoTime();
     if (remainingNanos <= 0L) {
       throw new SocketTimeoutException("Connector HTTP request exceeded total deadline.");
@@ -152,13 +200,12 @@ final class HttpApiTransport {
       URI uri,
       String host,
       Map<String, String> headers,
-      String body)
+      byte[] bodyBytes)
       throws IOException {
     var rawPath = uri.getRawPath();
     var target =
         (rawPath == null || rawPath.isEmpty() ? "/" : rawPath)
             + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
-    var bodyBytes = body == null ? null : body.getBytes(StandardCharsets.UTF_8);
     var req = new StringBuilder();
     req.append(method).append(' ').append(target).append(" HTTP/1.1\r\n");
     req.append("Host: ").append(host).append("\r\n");

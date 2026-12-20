@@ -7,7 +7,11 @@ package ai.singlr.sail.commands;
 
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.mainloop.CompanySocketClient;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,10 +64,14 @@ public final class CompanyCommand implements Runnable {
   }
 
   int invoke(String action, Map<String, Object> args) {
-    var target = CompanySocketClient.resolveSocketPath(socket, System::getenv);
-    var result = CompanySocketClient.call(target, action, args);
+    var result = callRaw(action, args);
     System.out.println(result.rawJson());
     return result.exitCode();
+  }
+
+  CompanySocketClient.CallResult callRaw(String action, Map<String, Object> args) {
+    var target = CompanySocketClient.resolveSocketPath(socket, System::getenv);
+    return CompanySocketClient.call(target, action, args);
   }
 
   @Command(
@@ -403,6 +411,10 @@ public final class CompanyCommand implements Runnable {
     int invoke(String action, Map<String, Object> args) {
       return parent.invoke(action, args);
     }
+
+    CompanySocketClient.CallResult callRaw(String action, Map<String, Object> args) {
+      return parent.callRaw(action, args);
+    }
   }
 
   @Command(
@@ -412,6 +424,8 @@ public final class CompanyCommand implements Runnable {
       exitCodeOnInvalidInput = CompanySocketClient.EXIT_ERROR,
       exitCodeOnExecutionException = CompanySocketClient.EXIT_ERROR)
   static final class ConnectorCall implements Callable<Integer> {
+
+    private static final int MAX_INPUT_FILE_BYTES = 40 * 1024;
 
     @ParentCommand private ConnectorGroup parent;
 
@@ -430,28 +444,112 @@ public final class CompanyCommand implements Runnable {
         description = "Optional JSON object of tool arguments.")
     private String jsonArgs;
 
+    @Option(
+        names = "--in",
+        paramLabel = "<file>",
+        description = "Optional local file (<= 40 KiB) to attach as content_base64 for uploads.")
+    private Path inputFile;
+
+    @Option(
+        names = "--out",
+        paramLabel = "<file>",
+        description =
+            "Optional local file path to write downloaded content_base64/content directly.")
+    private Path outputFile;
+
     @Override
     public Integer call() {
       var args = new LinkedHashMap<String, Object>();
       args.put("connector", connector);
       args.put("tool", tool);
+      Map<String, Object> toolArgs = new LinkedHashMap<>();
       if (jsonArgs != null && !jsonArgs.isBlank()) {
         try {
-          args.put("args", YamlUtil.parseMapStrict(jsonArgs));
+          toolArgs.putAll(YamlUtil.parseMapStrict(jsonArgs));
         } catch (RuntimeException badJson) {
-          System.out.println(
-              YamlUtil.dumpJson(
-                  Map.of(
-                      "ok",
-                      false,
-                      "status",
-                      "error",
-                      "error",
-                      "Invalid --json arguments: " + badJson.getMessage())));
-          return CompanySocketClient.EXIT_ERROR;
+          return printCliError("Invalid --json arguments: " + badJson.getMessage());
         }
       }
-      return parent.invoke("connector_call", args);
+      if (inputFile != null) {
+        if (toolArgs.containsKey("content") || toolArgs.containsKey("content_base64")) {
+          return printCliError("Cannot combine --in with 'content' or 'content_base64' in --json.");
+        }
+        try (var in = Files.newInputStream(inputFile)) {
+          var bytes = in.readNBytes(MAX_INPUT_FILE_BYTES + 1);
+          if (bytes.length > MAX_INPUT_FILE_BYTES) {
+            return printCliError(
+                "Input file exceeds maximum inline upload size of "
+                    + MAX_INPUT_FILE_BYTES
+                    + " bytes.");
+          }
+          toolArgs.put("content_base64", Base64.getEncoder().encodeToString(bytes));
+        } catch (IOException readFailed) {
+          return printCliError("Could not read --in file: " + readFailed.getMessage());
+        }
+      }
+      if (!toolArgs.isEmpty()) {
+        args.put("args", toolArgs);
+      }
+      if (outputFile == null) {
+        return parent.invoke("connector_call", args);
+      }
+      var res = parent.callRaw("connector_call", args);
+      if (!res.ok()) {
+        System.out.println(res.rawJson());
+        return res.exitCode();
+      }
+      return writeOutputAndPrint(res.rawJson());
+    }
+
+    @SuppressWarnings("unchecked")
+    private int writeOutputAndPrint(String rawJson) {
+      try {
+        if (Files.isSymbolicLink(outputFile)) {
+          return printCliError("Refusing to write --out through symbolic link: " + outputFile);
+        }
+        var parsed =
+            new LinkedHashMap<>(
+                YamlUtil.parseJsonLine(rawJson, CompanySocketClient.MAX_RESPONSE_BYTES));
+        if (parsed.get("data") instanceof Map<?, ?> dataRaw
+            && dataRaw.get("result") instanceof Map<?, ?> resultRaw) {
+          var data = new LinkedHashMap<String, Object>((Map<String, Object>) dataRaw);
+          var result = new LinkedHashMap<String, Object>((Map<String, Object>) resultRaw);
+          byte[] bytes = null;
+          if (result.get("content_base64") instanceof String b64) {
+            bytes = Base64.getDecoder().decode(b64);
+            result.remove("content_base64");
+          } else if (result.get("content") instanceof String text) {
+            bytes = text.getBytes(StandardCharsets.UTF_8);
+            result.remove("content");
+          }
+          if (bytes != null) {
+            var parentDir = outputFile.toAbsolutePath().getParent();
+            if (parentDir != null) {
+              Files.createDirectories(parentDir);
+            }
+            Files.write(outputFile, bytes);
+            result.put("written_path", outputFile.toString());
+            result.put("written_bytes", bytes.length);
+            if (Boolean.TRUE.equals(result.get("truncated"))) {
+              result.put("warning", "File content was truncated at host download limit.");
+            }
+            data.put("result", result);
+            parsed.put("data", data);
+            System.out.println(YamlUtil.dumpJson(parsed));
+            return CompanySocketClient.EXIT_OK;
+          }
+        }
+        System.out.println(rawJson);
+        return CompanySocketClient.EXIT_OK;
+      } catch (IOException | IllegalArgumentException writeFailed) {
+        return printCliError("Could not write --out file: " + writeFailed.getMessage());
+      }
+    }
+
+    private static int printCliError(String message) {
+      System.out.println(
+          YamlUtil.dumpJson(Map.of("ok", false, "status", "error", "error", message)));
+      return CompanySocketClient.EXIT_ERROR;
     }
   }
 }

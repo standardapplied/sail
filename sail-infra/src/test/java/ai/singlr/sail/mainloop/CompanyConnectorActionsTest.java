@@ -412,6 +412,287 @@ class CompanyConnectorActionsTest {
     }
   }
 
+  @Test
+  void companyCliExportsAndUploadsFilesAndAlwaysGatesEmailSend() throws Exception {
+    try (var world = new CompanyTestWorld(tempDir)) {
+      var secrets = IntegrationSecrets.at(tempDir.resolve("c2-secrets.key"));
+      var connectorStore = new ConnectorStore(world.db, secrets, world.clock);
+      var oauthApps = new ai.singlr.sail.connector.OAuthAppStore(world.db, secrets, world.clock);
+      var oauthClient = new ai.singlr.sail.connector.OAuthTokenClient(world.clock);
+      var realGoogle =
+          new ai.singlr.sail.connector.GoogleWorkspaceProvider(
+              connectorStore, oauthApps, oauthClient);
+      var realMs365 =
+          new ai.singlr.sail.connector.Microsoft365Provider(connectorStore, oauthApps, oauthClient);
+
+      var uploadedBytes = new AtomicReference<byte[]>();
+      var sentEmails = new AtomicInteger(0);
+      var fakeBytes = new byte[] {0x50, 0x4B, 0x03, 0x04, 0x42};
+      var googleStub =
+          new ai.singlr.sail.connector.ConnectorProvider() {
+            @Override
+            public ConnectorProviderKind kind() {
+              return ConnectorProviderKind.GOOGLE_WORKSPACE;
+            }
+
+            @Override
+            public List<ai.singlr.sail.connector.ConnectorTypes.ToolSpec> tools(
+                ai.singlr.sail.connector.ConnectorTypes.ConnectorSummary c) {
+              return realGoogle.tools(c);
+            }
+
+            @Override
+            public ai.singlr.sail.connector.ConnectorTypes.ToolEffect classifyEffect(
+                ai.singlr.sail.connector.ConnectorTypes.ConnectorSummary c,
+                String tool,
+                Map<String, Object> args) {
+              return realGoogle.classifyEffect(c, tool, args);
+            }
+
+            @Override
+            public Map<String, Object> execute(
+                ai.singlr.sail.connector.ConnectorTypes.ConnectorRecord c,
+                Map<String, String> creds,
+                String tool,
+                Map<String, Object> args) {
+              if ("drive.export".equals(tool)) {
+                return Map.of(
+                    "file_id",
+                    args.get("file_id"),
+                    "name",
+                    "Budget.xlsx",
+                    "mime_type",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "size_bytes",
+                    fakeBytes.length,
+                    "content_base64",
+                    java.util.Base64.getEncoder().encodeToString(fakeBytes));
+              }
+              if ("gmail.send".equals(tool)) {
+                sentEmails.incrementAndGet();
+                return Map.of("message_id", "sm_1", "sent", true);
+              }
+              return Map.of("ok", true);
+            }
+          };
+      var msStub =
+          new ai.singlr.sail.connector.ConnectorProvider() {
+            @Override
+            public ConnectorProviderKind kind() {
+              return ConnectorProviderKind.MICROSOFT_365;
+            }
+
+            @Override
+            public List<ai.singlr.sail.connector.ConnectorTypes.ToolSpec> tools(
+                ai.singlr.sail.connector.ConnectorTypes.ConnectorSummary c) {
+              return realMs365.tools(c);
+            }
+
+            @Override
+            public ai.singlr.sail.connector.ConnectorTypes.ToolEffect classifyEffect(
+                ai.singlr.sail.connector.ConnectorTypes.ConnectorSummary c,
+                String tool,
+                Map<String, Object> args) {
+              return realMs365.classifyEffect(c, tool, args);
+            }
+
+            @Override
+            public Map<String, Object> execute(
+                ai.singlr.sail.connector.ConnectorTypes.ConnectorRecord c,
+                Map<String, String> creds,
+                String tool,
+                Map<String, Object> args) {
+              if ("drive.upload".equals(tool)) {
+                uploadedBytes.set(
+                    java.util.Base64.getDecoder().decode(args.get("content_base64").toString()));
+                return Map.of("id", "up_1", "uploaded_bytes", uploadedBytes.get().length);
+              }
+              return Map.of("ok", true);
+            }
+          };
+
+      var stores =
+          world.stores.withConnectors(
+              new ConnectorRouter(connectorStore, List.of(googleStub, msStub)));
+      var gSaved =
+          connectorStore
+              .saveOAuthConnectionPositioned(
+                  "ada",
+                  null,
+                  "google-workspace",
+                  "Ada Google",
+                  ConnectorScope.PERSON,
+                  null,
+                  world.adaId,
+                  ConnectorProviderKind.GOOGLE_WORKSPACE,
+                  "ada@example.com",
+                  Map.of("access_token", "ya29.secret_tok_999"),
+                  List.of("openid", "email"))
+              .value();
+      // Even with "*": AUTO, gmail.send MUST remain Inbox-gated!
+      connectorStore.updatePositioned(
+          "ada",
+          gSaved.id(),
+          true,
+          world.adaId,
+          new ai.singlr.sail.connector.ConnectorTypes.UpdateConnector(
+              null, null, null, null, Map.of("*", ToolPolicy.AUTO)));
+      connectorStore.saveOAuthConnectionPositioned(
+          "ada",
+          null,
+          "ms365",
+          "Ada MS365",
+          ConnectorScope.PERSON,
+          null,
+          world.adaId,
+          ConnectorProviderKind.MICROSOFT_365,
+          "ada@contoso.com",
+          Map.of("access_token", "ms.secret_tok_888"),
+          List.of("openid", "email"));
+
+      var scope = world.scope(ApprovalPolicy.ASK_OUTBOUND, 0);
+      var sockPath = tempDir.resolve("c2.sock");
+      var actions = new SailCompanyActions(stores, scope);
+      var outFile = tempDir.resolve("exports/budget.xlsx");
+      var inFile = tempDir.resolve("upload.bin");
+      Files.write(inFile, new byte[] {10, 20, 30, 40});
+      var tooBigFile = tempDir.resolve("huge.bin");
+      Files.write(tooBigFile, new byte[41 * 1024]);
+
+      String sendApprovalKey;
+      try (var sock = SailCompanySocket.start(sockPath, actions)) {
+        // 1. Listing includes always_gate: true for gmail.send and mail.send.
+        var listed = runCli("--socket", sockPath.toString(), "connectors");
+        assertEquals(0, listed.exitCode());
+        assertTrue(listed.stdout().contains("\"always_gate\": true"), listed.stdout());
+
+        // 2. --out writes binary exported file directly to workspace and strips base64 from stdout.
+        var exported =
+            runCli(
+                "--socket",
+                sockPath.toString(),
+                "connector",
+                "call",
+                "google-workspace",
+                "drive.export",
+                "--json",
+                "{\"file_id\":\"sh_1\",\"format\":\"xlsx\"}",
+                "--out",
+                outFile.toString());
+        assertEquals(0, exported.exitCode(), exported.stdout());
+        assertFalse(exported.stdout().contains("content_base64"));
+        assertTrue(exported.stdout().contains("written_path"));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(fakeBytes, Files.readAllBytes(outFile));
+
+        // 3. gmail.send ALWAYS gates in Inbox with a readable summary showing CC/BCC even under
+        // "*": AUTO.
+        var sendGated =
+            runCli(
+                "--socket",
+                sockPath.toString(),
+                "connector",
+                "call",
+                "google-workspace",
+                "gmail.send",
+                "--json",
+                "{\"to\":[\"bob@example.com\"],\"cc\":[\"cfo@example.com\"],\"bcc\":[\"audit@example.com\"],\"subject\":\"Q4 Update\",\"body\":\"Hello\"}");
+        assertEquals(CompanySocketClient.EXIT_APPROVAL_REQUIRED, sendGated.exitCode());
+        assertEquals(0, sentEmails.get());
+        var gatedMap = YamlUtil.parseMap(sendGated.stdout());
+        sendApprovalKey = gatedMap.get("approval_key").toString();
+        assertTrue(sendGated.stdout().contains("Send email via 'Ada Google'"));
+        assertTrue(sendGated.stdout().contains("[CC: cfo@example.com]"));
+        assertTrue(sendGated.stdout().contains("[BCC: audit@example.com]"));
+
+        // 4. --in rejects files > 40 KiB and rejects collision with inline 'content'.
+        var tooBig =
+            runCli(
+                "--socket",
+                sockPath.toString(),
+                "connector",
+                "call",
+                "ms365",
+                "drive.upload",
+                "--json",
+                "{\"path\":\"Reports/big.bin\"}",
+                "--in",
+                tooBigFile.toString());
+        assertEquals(CompanySocketClient.EXIT_ERROR, tooBig.exitCode());
+        assertTrue(tooBig.stdout().contains("40960"));
+        var conflictIn =
+            runCli(
+                "--socket",
+                sockPath.toString(),
+                "connector",
+                "call",
+                "ms365",
+                "drive.upload",
+                "--json",
+                "{\"path\":\"Reports/c.bin\",\"content\":\"inline\"}",
+                "--in",
+                inFile.toString());
+        assertEquals(CompanySocketClient.EXIT_ERROR, conflictIn.exitCode());
+        assertTrue(conflictIn.stdout().contains("Cannot combine --in"));
+
+        // 5. --in attaches small file as content_base64 and gates drive.upload in Inbox.
+        var uploadGated =
+            runCli(
+                "--socket",
+                sockPath.toString(),
+                "connector",
+                "call",
+                "ms365",
+                "drive.upload",
+                "--json",
+                "{\"path\":\"Reports/q4.bin\"}",
+                "--in",
+                inFile.toString());
+        assertEquals(CompanySocketClient.EXIT_APPROVAL_REQUIRED, uploadGated.exitCode());
+        var uploadKey = YamlUtil.parseMap(uploadGated.stdout()).get("approval_key").toString();
+
+        // 6. Resume with approved keys executes both gmail.send and drive.upload cleanly!
+        var resumed =
+            new SailCompanyActions(
+                stores,
+                scope,
+                ThreadSpawner.overThreadStore(stores.threads(), stores.messages()),
+                Set.of(sendApprovalKey, uploadKey),
+                ignored -> {});
+        var resumeSock = tempDir.resolve("c2-resume.sock");
+        try (var sock2 = SailCompanySocket.start(resumeSock, resumed)) {
+          var sentOk =
+              runCli(
+                  "--socket",
+                  resumeSock.toString(),
+                  "connector",
+                  "call",
+                  "google-workspace",
+                  "gmail.send",
+                  "--json",
+                  "{\"to\":[\"bob@example.com\"],\"cc\":[\"cfo@example.com\"],\"bcc\":[\"audit@example.com\"],\"subject\":\"Q4 Update\",\"body\":\"Hello\"}");
+          assertEquals(0, sentOk.exitCode(), sentOk.stdout());
+          assertEquals(1, sentEmails.get());
+
+          var uploadOk =
+              runCli(
+                  "--socket",
+                  resumeSock.toString(),
+                  "connector",
+                  "call",
+                  "ms365",
+                  "drive.upload",
+                  "--json",
+                  "{\"path\":\"Reports/q4.bin\"}",
+                  "--in",
+                  inFile.toString());
+          assertEquals(0, uploadOk.exitCode(), uploadOk.stdout());
+          org.junit.jupiter.api.Assertions.assertArrayEquals(
+              new byte[] {10, 20, 30, 40}, uploadedBytes.get());
+        }
+      }
+    }
+  }
+
   private record CliResult(int exitCode, String stdout) {}
 
   private static CliResult runCli(String... args) {

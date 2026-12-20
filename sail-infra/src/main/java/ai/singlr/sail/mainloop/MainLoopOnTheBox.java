@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.mainloop;
 
+import ai.singlr.sail.connector.OAuthTokenClient;
 import ai.singlr.sail.engine.CompanySocketMount;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.helios.ColdTraceSessionStore;
@@ -49,7 +50,36 @@ public final class MainLoopOnTheBox implements AutoCloseable {
       Path companySocketsDir,
       Path tracesDir,
       BiConsumer<String, String> wakeSpawnedChild,
-      Predicate<String> isRemoteThread) {}
+      Predicate<String> isRemoteThread,
+      OAuthTokenClient oauthClient) {
+
+    public Inputs(
+        Sqlite db,
+        StreamLog streamLog,
+        RoutineStore routines,
+        WakeStore wakes,
+        InstantSource clock,
+        ShellExec shell,
+        Path locksDir,
+        Path companySocketsDir,
+        Path tracesDir,
+        BiConsumer<String, String> wakeSpawnedChild,
+        Predicate<String> isRemoteThread) {
+      this(
+          db,
+          streamLog,
+          routines,
+          wakes,
+          clock,
+          shell,
+          locksDir,
+          companySocketsDir,
+          tracesDir,
+          wakeSpawnedChild,
+          isRemoteThread,
+          null);
+    }
+  }
 
   private final Inputs inputs;
   private final CompanyStores companyStores;
@@ -74,7 +104,8 @@ public final class MainLoopOnTheBox implements AutoCloseable {
     Objects.requireNonNull(inputs, "inputs");
     sweepQuietly(inputs.companySocketsDir());
     var traces = new ColdTraceStore(inputs.tracesDir(), inputs.clock());
-    var companyStores = CompanyStores.open(inputs.db(), inputs.streamLog(), inputs.clock());
+    var companyStores =
+        CompanyStores.open(inputs.db(), inputs.streamLog(), inputs.clock(), inputs.oauthClient());
     var sockets =
         new CompanySocketHub(
             companyStores,

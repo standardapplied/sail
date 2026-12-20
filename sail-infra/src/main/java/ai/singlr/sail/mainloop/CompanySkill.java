@@ -25,7 +25,7 @@ public final class CompanySkill {
       - `%s [--mine]` — list visible tasks
       - `%s` — list owner's Inbox items
       - `%s` — list visible org, channel, and personal connectors and their tools
-      - `%s [--json '<args>']` — invoke a host-brokered connector tool (writes gate in Inbox)
+      - `%s [--json '<args>'] [--in <file>] [--out <file>]` — invoke a host-brokered connector tool (writes gate in Inbox)
       - `%s --channel <id> --title <t> --prompt <p> [--agent <a>] [--runtime <r>]` — spawn child thread (depth <= 2)
       - `%s [--mention <id>...]` — post message (cross-thread posts gate in Inbox)
       - `%s [--stage <s>] [--accountable <id>] [--needs <id>]` — update task
