@@ -1,0 +1,1 @@
+- **The composer's caret and selection sit evenly on the words.** The words stand in the middle of their line; before, all of a line's spare room was above them.

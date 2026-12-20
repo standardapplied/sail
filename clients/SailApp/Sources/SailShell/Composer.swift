@@ -1,6 +1,7 @@
 import AppKit
 import SailChat
 import SailControls
+import SailDesign
 import SailLook
 
 /// A thread's composer at the conversation's foot (DESIGN-SYSTEM.md section 5, Composer): a card on the `field` ground in the
@@ -149,9 +150,10 @@ package final class ComposerView: NSView {
         if !notice.isHidden { showNotice() }
     }
 
-    /// `words` as its placeholder draws them.
+    /// `words` as its placeholder draws them: on the field's lines, raised as its words are.
     private func placed(_ words: String) -> NSAttributedString {
-        NSAttributedString(string: words, attributes: [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.textTertiary), .paragraphStyle: ComposerDress.body.lines()])
+        let body = ComposerDress.body, rise = TextLine.centring(lineHeight: body.lineHeight, ascent: Double(body.font.ascender), descent: -Double(body.font.descender))
+        return NSAttributedString(string: words, attributes: [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.textTertiary), .paragraphStyle: body.lines(), .baselineOffset: rise])
     }
 
     override package var isFlipped: Bool {

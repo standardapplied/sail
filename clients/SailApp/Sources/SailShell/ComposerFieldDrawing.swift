@@ -56,7 +56,7 @@ extension ComposerField {
         }
         guard ComposerStyle.endsEmpty(string), layout.extraLineFragmentTextContainer != nil else { return found }
         let used = layout.extraLineFragmentUsedRect, font = dress?.base(lastKind) ?? NSFont.interface(.body)
-        add(lastKind, top: Double(used.minY), bottom: Double(used.maxY), baseline: (Double(used.maxY) + Double(font.descender)).rounded(), next: nil)
+        add(lastKind, top: Double(used.minY), bottom: Double(used.maxY), baseline: (Double(used.maxY) + Double(font.descender)).rounded() - (dress?.rise(lastKind) ?? 0), next: nil)
         return found
     }
 

@@ -133,6 +133,27 @@ import Testing
         #expect(colours == 0, "\(colours) runs of the storage hold a colour")
     }
 
+    /// The words stand in the middle of their line, so the caret and a selection, as tall as the line, stand evenly over them: the
+    /// room over a line's tallest letters and the room under its lowest differ by less than two points (the words stand on whole
+    /// points), in a paragraph and in code, for
+    /// words loaded and for words typed after.
+    @Test func wordsStandInTheMiddleOfTheirLine() async throws {
+        let composer = try Self.composer(), field = composer.field, layout = try #require(field.layoutManager)
+        field.load(ComposedText([Line(.paragraph, "Hfgp"), Line(.code, "let a")]))
+        field.setSelectedRange(NSRange(location: 4, length: 0))
+        field.insertText("y", replacementRange: field.selectedRange())
+        for words in ["Hfgpy", "let a"] {
+            let at = (field.string as NSString).range(of: words)
+            try #require(at.location != NSNotFound)
+            let glyph = layout.glyphIndexForCharacter(at: NSMaxRange(at) - 1), line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let font = try #require(field.textStorage?.attribute(.font, at: at.location, effectiveRange: nil) as? NSFont)
+            let style = try #require(field.textStorage?.attribute(.paragraphStyle, at: at.location, effectiveRange: nil) as? NSParagraphStyle)
+            let tall = Double(style.maximumLineHeight), under = Double(line.height) - Double(layout.location(forGlyphAt: glyph).y) + Double(font.descender)
+            let over = tall - under - Double(font.ascender - font.descender)
+            #expect(abs(over - under) < 2 && over >= 0 && under >= 0, "\(words): \(over) over, \(under) under, in a line \(tall) tall")
+        }
+    }
+
     // MARK: Formats by a button's command
 
     /// A style of words goes on over the selection, off again once all of it has it, and with nothing selected on for what is

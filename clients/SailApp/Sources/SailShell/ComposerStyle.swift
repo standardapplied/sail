@@ -1,6 +1,7 @@
 import AppKit
 import SailChat
 import SailControls
+import SailDesign
 import SailLook
 
 /// The composer's styles as its text storage holds them: one attribute of its own for each style of words (strong, stressed,
@@ -151,7 +152,7 @@ extension ComposedText.Kind {
 /// How the composer's styles are drawn (DESIGN-SYSTEM.md section 5, Composer), as a message draws the same Markdown
 /// (``ChatInk/inline(_:_:ink:code:)``, ``ListBlock``, ``QuoteBlock``, ``CodeBlock``): the one pass that turns the styles of a
 /// paragraph into fonts, lines and indents. Strong words in the semibold, stressed slanted, a mention in the medium weight unless
-/// it is strong, code in the mono face with the wash's room before and after it, struck words struck, a link underlined; a list's
+/// it is strong, the words raised to their line's middle (``rise(_:)``), code in the mono face with the wash's room before and after it, struck words struck, a link underlined; a list's
 /// item and a quote's line indented for the marker and the bar the field draws there, a code block's line in the mono face inside
 /// the block's padding; a block of another kind than the one before it a block's gap under it. It sets no colour: the field
 /// draws its words in the look's ink as it draws them, so a change of look edits nothing.
@@ -216,6 +217,14 @@ struct ComposerDress {
         kind == .code ? code.font : bodyFont
     }
 
+    /// How far a paragraph of `kind` raises its words in its line, so they stand in the line's middle: AppKit sets a line taller
+    /// than its font with all the room over the words, and the caret and a selection, which are as tall as the line, then stand
+    /// over them with a gap above and none below.
+    func rise(_ kind: ComposedText.Kind) -> Double {
+        let setting = kind == .code ? code : Self.body, font = setting.font
+        return TextLine.centring(lineHeight: setting.lineHeight, ascent: Double(font.ascender), descent: -Double(font.descender))
+    }
+
     /// The paragraphs of `storage` that `range` touches and the one after them (whose room over it is from the kind before it)
     /// dressed from their styles: each made of one kind, its first character's, then its lines, fonts, strikes, underlines and
     /// code's room set; underlines not a link's are left where `keepingUnderlines`, an input method's under the words it composes. `mentions` gives where mentions stand in a paragraph's words, nil where none can. Returns how many paragraphs it dressed.
@@ -245,6 +254,7 @@ struct ComposerDress {
         let codeFirst = words.length > 0 && storage.attribute(ComposerStyle.code, at: words.location, effectiveRange: nil) != nil
         storage.addAttribute(.paragraphStyle, value: lines(kind, after: previous, codeFirst: codeFirst), range: whole)
         storage.addAttribute(.font, value: base(kind), range: whole)
+        storage.addAttribute(.baselineOffset, value: rise(kind), range: whole)
         for key in [NSAttributedString.Key.kern, .strikethroughStyle, .underlineStyle] where key != .underlineStyle || !keepingUnderlines {
             storage.removeAttribute(key, range: whole)
         }

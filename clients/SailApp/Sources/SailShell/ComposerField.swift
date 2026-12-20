@@ -252,6 +252,7 @@ final class ComposerField: ArrowTextView {
         let before = storage.length > 0 && ComposerStyle.endsEmpty(storage.mutableString) ? self.kind(at: storage.length - 1) : nil
         typing[.font] = dress?.base(lastKind)
         typing[.paragraphStyle] = dress?.lines(lastKind, after: before)
+        typing[.baselineOffset] = dress?.rise(lastKind)
         return typing
     }
 
