@@ -96,7 +96,7 @@ extension Kit {
                 if let parent {
                     Kit.Button(parent.title, kind: .quiet, size: .small, action: parent.press)
                         .frame(maxWidth: HeaderMeasure.parentMost, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .fixedSize()
                         .tip(parent.title)
                         .accessibilityIdentifier(parent.identifier)
                         .layoutPriority(1)
