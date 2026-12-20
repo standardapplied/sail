@@ -307,6 +307,7 @@ public final class SailApiServer implements AutoCloseable {
     serve("/v1/server", messaging, UnaryOperator.identity());
     serve("/v1/people", messaging, UnaryOperator.identity());
     serve("/v1/company", messaging, UnaryOperator.identity());
+    serve("/v1/agents/", messaging, UnaryOperator.identity());
     serve("/v1/tasks", messaging, UnaryOperator.identity());
     serve("/v1/running", messaging, UnaryOperator.identity());
     serve("/v1/terminals", messaging, UnaryOperator.identity());

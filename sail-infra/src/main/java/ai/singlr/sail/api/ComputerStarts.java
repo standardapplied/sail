@@ -169,6 +169,11 @@ final class ComputerStarts {
     wake.accept(threadId);
   }
 
+  /** Runs thread {@code threadId}'s pending make or start synchronously under its lock. */
+  void runNow(String threadId) {
+    run(threadId);
+  }
+
   /**
    * One of person {@code ownerId}'s computers stopped counting to their cap: their threads that may
    * wait for one are woken, each to ask for its computer again.

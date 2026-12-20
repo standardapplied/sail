@@ -35,14 +35,20 @@ private func served(_ name: String, first list: String, _ change: (inout [String
         #expect(body.people.map(\.role) == [.known(.admin), .known(.member), .unknown("viewer")])
     }
 
-    /// The agents the company offers, by harness, each saying whether it asks first and which of the caller's channels offer it.
+    /// The agents the company offers, by harness, each saying whether it asks first, which of the caller's channels offer it, and
+    /// the caller's own sign-in status.
     @Test func theAgentsSayWhetherTheyAskFirstAndWhereTheyAreOffered() async throws {
         #expect(Endpoint.companyAgents.request.route == "GET /v1/company/agents")
         let (body, at) = try await served("company-agents").read(.companyAgents)
         #expect(at == Cursor(4) && body.agents == [
-            CompanyAgent(id: "claude-code", name: "Claude Code", harness: "claude-code", asksFirst: true, channels: [channel, "00000000-0000-7000-8000-000000000054"]),
-            CompanyAgent(id: "codex", name: "Codex CLI", harness: "codex", asksFirst: false, channels: [channel]),
+            CompanyAgent(id: "claude-code", name: "Claude Code", harness: "claude-code", asksFirst: true, channels: [channel, "00000000-0000-7000-8000-000000000054"], signedIn: false),
+            CompanyAgent(id: "codex", name: "Codex CLI", harness: "codex", asksFirst: false, channels: [channel], signedIn: false),
         ])
+        let signed = try await served("company-agents", first: "agents") {
+            $0["signed_in"] = true
+            $0["auth_source"] = "subscription"
+        }.send(.companyAgents)
+        #expect(signed.agents.first?.signedIn == true && signed.agents.first?.authSource == .known(.subscription))
     }
 
     @Test func routinesSayWhatWakesThemByTheirSchedule() async throws {

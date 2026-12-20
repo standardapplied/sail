@@ -452,6 +452,13 @@ class StreamLogTest {
               MessagingObjects.personChangedObject(ada, "Ada", "ada", "member", true),
               DateTimeUtils.now());
           log.append(
+              StreamLog.Audience.personOnly(ada),
+              StreamLog.EventType.AGENT_AUTH_CHANGED,
+              AgentAuthStore.eventPayload(
+                  "claude-code",
+                  AgentAuthStore.Status.signedIn(AgentAuthStore.AuthSource.SUBSCRIPTION)),
+              DateTimeUtils.now());
+          log.append(
               StreamLog.Audience.company(),
               StreamLog.EventType.FOUNDATIONS_CHANGED,
               Map.of("kind", "skill", "id", "00000000-0000-7000-8000-000000000001"),
@@ -467,7 +474,8 @@ class StreamLogTest {
             StreamLog.EventType.INBOX_ADDED,
             StreamLog.EventType.INBOX_CHANGED,
             StreamLog.EventType.INBOX_REMOVED,
-            StreamLog.EventType.TERMINAL_SESSIONS_CHANGED);
+            StreamLog.EventType.TERMINAL_SESSIONS_CHANGED,
+            StreamLog.EventType.AGENT_AUTH_CHANGED);
 
     for (var item : published) {
       var event = item.event();

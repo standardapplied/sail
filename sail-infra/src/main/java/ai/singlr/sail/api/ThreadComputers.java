@@ -258,6 +258,12 @@ final class ThreadComputers {
     return body;
   }
 
+  /** Verifies {@code personId} owns {@code threadId} and has runner access to it. */
+  void checkLocalThreadOwner(String personId, String threadId) {
+    var own = computers.owned(personId, threadId, Words.TERMINAL.notOwner());
+    enforceRunnerAccess(own.value(), personId);
+  }
+
   private String handleOf(String personId) {
     return fdes.byId(personId).map(FdeStore.Fde::handle).orElse(personId);
   }

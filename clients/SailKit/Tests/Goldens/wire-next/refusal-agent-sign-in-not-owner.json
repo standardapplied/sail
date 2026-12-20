@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "thread_id": "00000000-0000-7000-8000-000000000067"
+    },
+    "method": "POST",
+    "path": "/v1/agents/claude-code:sign-in-ticket"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only the thread's owner opens its Terminal and Files."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

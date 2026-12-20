@@ -180,16 +180,30 @@ final class WakeDispatch {
       sessionId = ensureChatSession(thread, wake.agentId());
     }
 
+    var billingSource = billingSourceFor("helios".equalsIgnoreCase(runtimeKind), sessionId);
+    if (stores.routines() != null && runId != null && billingSource != null) {
+      stores.routines().setRunBillingSource(runId, billingSource);
+    }
+
     var claimToken = wake.id() + "#" + wake.attempt();
     var claimedOpt =
-        stores.turns().claimProactive(thread.id(), wake.agentId(), sessionId, claimToken);
+        stores
+            .turns()
+            .claimProactive(thread.id(), wake.agentId(), sessionId, claimToken, billingSource);
     if (claimedOpt.isEmpty()) {
       handleClaimMiss(wake, routine, thread, runId, workerLeaseOwner);
       return;
     }
 
     runClaimedTurn(
-        wake, thread, routine, claimedOpt.get(), effectivePayload, runId, workerLeaseOwner);
+        wake,
+        thread,
+        routine,
+        claimedOpt.get(),
+        effectivePayload,
+        runId,
+        workerLeaseOwner,
+        billingSource);
   }
 
   private void runClaimedTurn(
@@ -199,10 +213,11 @@ final class WakeDispatch {
       TurnStore.Claimed claimedTurn,
       Map<String, Object> payload,
       String runId,
-      String workerLeaseOwner) {
+      String workerLeaseOwner,
+      String billingSource) {
     ColdTraceStore.TraceRecord trace = null;
     try {
-      trace = openColdTrace(wake, thread, claimedTurn, payload);
+      trace = openColdTrace(wake, thread, claimedTurn, payload, billingSource);
       var raw =
           executor.execute(
               new WakeExecutor.WakeContext(wake, thread, routine, claimedTurn, trace, payload));
@@ -329,11 +344,23 @@ final class WakeDispatch {
     return sessionId;
   }
 
+  private String billingSourceFor(boolean isHelios, String sessionId) {
+    if (isHelios) {
+      return "api_key";
+    }
+    return stores
+        .chats()
+        .find(sessionId)
+        .map(chat -> chat.inside() ? "subscription" : "api_key")
+        .orElse(null);
+  }
+
   private ColdTraceStore.TraceRecord openColdTrace(
       WakeStore.Wake wake,
       ThreadStore.Thread thread,
       TurnStore.Claimed claimedTurn,
-      Map<String, Object> payload) {
+      Map<String, Object> payload,
+      String billingSource) {
     if (stores.traces() == null) {
       return null;
     }
@@ -357,6 +384,7 @@ final class WakeDispatch {
                 model,
                 cloaked,
                 meta.rlOptIn(),
-                restricted));
+                restricted,
+                billingSource));
   }
 }

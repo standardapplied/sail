@@ -17,6 +17,10 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     public let turnID: String?
     /// What a `steps` message stands for: the tool calls of a turn and how long it took.
     public let steps: Steps?
+    /// How the turn behind a `steps` message was billed (`subscription` or `api_key`); absent otherwise.
+    public let billingSource: Open<BillingSource>?
+    /// Cost in cents for an `api_key`-billed `steps` message; omitted for subscription turns.
+    public let costCents: Int?
     /// True on an agent's `text` that was cut at 200,000 characters; the whole is in the steps' detail. Absent otherwise.
     public let clipped: Bool?
     /// What an `ask` message asks of the thread's owner, and where it stands.
@@ -28,7 +32,8 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
 
     public init(
         id: String, clientID: ClientID? = nil, threadID: String, seq: Int, author: String, at: Date, kind: Open<Kind>,
-        text: String? = nil, mentions: [String]? = nil, turnID: String? = nil, steps: Steps? = nil, clipped: Bool? = nil, ask: Ask? = nil,
+        text: String? = nil, mentions: [String]? = nil, turnID: String? = nil, steps: Steps? = nil,
+        billingSource: Open<BillingSource>? = nil, costCents: Int? = nil, clipped: Bool? = nil, ask: Ask? = nil,
         answer: Answer? = nil, event: Int = 0
     ) {
         self.id = id
@@ -42,10 +47,17 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         self.mentions = mentions
         self.turnID = turnID
         self.steps = steps
+        self.billingSource = billingSource
+        self.costCents = costCents
         self.clipped = clipped
         self.ask = ask
         self.answer = answer
         self.event = event
+    }
+
+    public enum BillingSource: String, Sendable {
+        case subscription
+        case apiKey = "api_key"
     }
 
     public struct Steps: Codable, Equatable, Sendable {
@@ -128,6 +140,8 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, event
+        case billingSource = "billing_source"
+        case costCents = "cost_cents"
         case turnID = "turn_id"
         case clientID = "client_id"
         case threadID = "thread_id"

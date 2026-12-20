@@ -198,19 +198,22 @@ class PtyHostYieldTest {
                 ai.singlr.sail.api.HostPty.class.getClassLoader(),
                 new Class<?>[] {ai.singlr.sail.api.HostPty.class},
                 (proxy, method, args) -> {
+                  if ("captureSignInAuth".equals(method.getName())) {
+                    captured.add(args[0] + ":" + args[1] + ":" + args[2] + ":" + args[3]);
+                    return null;
+                  }
                   if ("capturePersonAuth".equals(method.getName())) {
-                    captured.add(String.valueOf(args[0]));
+                    captured.add("async:" + args[0]);
                     done.countDown();
                     return null;
                   }
                   throw new UnsupportedOperationException(method.getName());
                 });
     var events = (PtyEvents) PtyHostAccessOver.over(pty);
-    events.sessionEnded(
+    var shellOrigin =
         new ai.singlr.sail.pty.PtySession.Origin(
-            "shell", "inst-1", "mady", "acme", "", List.of("bash"), "try"),
-        "exited(0)");
-    events.sessionEnded(
+            "shell", "inst-1", "mady", "acme", "", List.of("bash"), "try");
+    var tmplOrigin =
         new ai.singlr.sail.pty.PtySession.Origin(
             "tmpl-signin",
             "inst-2",
@@ -219,9 +222,8 @@ class PtyHostYieldTest {
             "",
             List.of("claude"),
             PtyMessage.TEMPLATE_PLACE,
-            PtyMessage.Agent.signIn("claude-code")),
-        "exited(0)");
-    events.sessionEnded(
+            PtyMessage.Agent.signIn("claude-code"));
+    var signInOrigin =
         new ai.singlr.sail.pty.PtySession.Origin(
             "signin",
             "inst-3",
@@ -230,11 +232,38 @@ class PtyHostYieldTest {
             "",
             List.of("claude"),
             "try",
-            PtyMessage.Agent.signIn("claude-code")),
-        "exited(0)");
+            PtyMessage.Agent.signIn("claude-code"));
+    var insideOrigin =
+        new ai.singlr.sail.pty.PtySession.Origin(
+            "agent",
+            "inst-4",
+            "mady",
+            "acme",
+            "",
+            List.of("claude"),
+            "try",
+            new PtyMessage.Agent("claude-code", "default", true, false));
 
-    assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS), "sign-in exit captured");
-    assertEquals(List.of("acme-try"), captured);
+    events.beforeSessionEnded(shellOrigin, "exited(0)");
+    events.sessionEnded(shellOrigin, "exited(0)");
+    events.beforeSessionEnded(tmplOrigin, "exited(0)");
+    events.sessionEnded(tmplOrigin, "exited(0)");
+    // Non-zero exit (Ctrl-C / timeout / failure) must NOT trigger durable capture or signed_in.
+    events.beforeSessionEnded(signInOrigin, "exited(130)");
+    events.sessionEnded(signInOrigin, "exited(130)");
+    assertEquals(List.of(), captured, "cancelled sign-in must not capture");
+
+    events.beforeSessionEnded(signInOrigin, "exited(0)");
+    events.sessionEnded(signInOrigin, "exited(0)");
+    assertEquals(
+        List.of("acme-try:mady:claude-code:exited(0)"),
+        captured,
+        "sign-in captured synchronously on exit 0");
+
+    events.beforeSessionEnded(insideOrigin, "exited(0)");
+    events.sessionEnded(insideOrigin, "exited(0)");
+    assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS), "inside exit captured async");
+    assertEquals(List.of("acme-try:mady:claude-code:exited(0)", "async:acme-try"), captured);
   }
 
   /**

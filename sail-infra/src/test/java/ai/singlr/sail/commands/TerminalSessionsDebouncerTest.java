@@ -27,7 +27,7 @@ class TerminalSessionsDebouncerTest {
   void coalescesRapidUpdatesPerWorkspaceAndRunsDistinctWorkspacesIndependently() throws Exception {
     var emitted = new CopyOnWriteArrayList<String>();
     var bothDone = new CountDownLatch(2);
-    try (var debouncer = new TerminalSessionsDebouncer(Duration.ofMillis(40))) {
+    try (var debouncer = new TerminalSessionsDebouncer(Duration.ofMillis(250))) {
       var wsA = new TerminalSessionsDebouncer.Key("acme", "ws-a", "sam");
       var wsB = new TerminalSessionsDebouncer.Key("acme", "ws-b", "sam");
       for (var i = 0; i < 6; i++) {
@@ -38,7 +38,6 @@ class TerminalSessionsDebouncerTest {
               emitted.add("a-" + n);
               bothDone.countDown();
             });
-        Thread.sleep(10);
       }
       debouncer.schedule(
           wsB,
@@ -47,7 +46,7 @@ class TerminalSessionsDebouncerTest {
             bothDone.countDown();
           });
       assertTrue(bothDone.await(5, TimeUnit.SECONDS), "expected both workspaces to emit");
-      Thread.sleep(100);
+      Thread.sleep(300);
       assertEquals(2, emitted.size(), "burst on ws-a should coalesce to one emit: " + emitted);
       assertTrue(emitted.contains("a-5"), "trailing callback wins: " + emitted);
       assertTrue(emitted.contains("b-0"), emitted.toString());

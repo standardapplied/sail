@@ -98,7 +98,9 @@ public final class SessionLogin {
     return List.of(
         "bash",
         "-lc",
-        installed(harness)
+        SubscriptionEnv.unsetCommand(harness)
+            + "; "
+            + installed(harness)
             + "; timeout -k 10s --foreground "
             + SIGN_IN_MINUTES
             + "m "

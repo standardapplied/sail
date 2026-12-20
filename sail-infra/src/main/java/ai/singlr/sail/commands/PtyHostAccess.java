@@ -190,8 +190,25 @@ final class PtyHostAccess
   public void sessionAttached(PtySession.Origin origin, String fde) {}
 
   @Override
+  public void beforeSessionEnded(PtySession.Origin origin, String reason) {
+    if ("exited(0)".equals(reason)
+        && origin.agent().signIn()
+        && !origin.project().isBlank()
+        && !origin.workspace().isBlank()
+        && !PtyMessage.TEMPLATE_PLACE.equals(origin.workspace())) {
+      try (var opened = operations.get()) {
+        opened
+            .pty()
+            .captureSignInAuth(
+                origin.instance(), origin.ownerFde(), origin.agent().harness(), reason);
+      }
+    }
+  }
+
+  @Override
   public void sessionEnded(PtySession.Origin origin, String reason) {
-    if ((origin.agent().signIn() || origin.agent().inside())
+    if (!origin.agent().signIn()
+        && origin.agent().inside()
         && !origin.project().isBlank()
         && !origin.workspace().isBlank()
         && !PtyMessage.TEMPLATE_PLACE.equals(origin.workspace())) {

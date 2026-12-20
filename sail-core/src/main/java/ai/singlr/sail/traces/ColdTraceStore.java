@@ -38,7 +38,8 @@ public final class ColdTraceStore implements AutoCloseable {
   private static final String SELECT_COLUMNS =
       "SELECT trace_id, run_id, company_id, thread_id, agent_id, runtime_kind, model, status,"
           + " tokens_in, tokens_out, cost_micro_usd, human_approved, human_steered, zfs_reverted,"
-          + " task_outcome, cloaked, rl_eligible, file_path, created_at FROM traces";
+          + " task_outcome, cloaked, rl_eligible, file_path, created_at, billing_source"
+          + " FROM traces";
 
   /** Inputs for opening a new cold trace run. */
   public record OpenRun(
@@ -51,7 +52,34 @@ public final class ColdTraceStore implements AutoCloseable {
       String model,
       boolean cloaked,
       boolean companyRlOptIn,
-      boolean restrictedThread) {}
+      boolean restrictedThread,
+      String billingSource) {
+
+    public OpenRun(
+        String traceId,
+        String runId,
+        String companyId,
+        String threadId,
+        String agentId,
+        String runtimeKind,
+        String model,
+        boolean cloaked,
+        boolean companyRlOptIn,
+        boolean restrictedThread) {
+      this(
+          traceId,
+          runId,
+          companyId,
+          threadId,
+          agentId,
+          runtimeKind,
+          model,
+          cloaked,
+          companyRlOptIn,
+          restrictedThread,
+          "helios".equals(runtimeKind) ? "api_key" : null);
+    }
+  }
 
   /** Verifiable reward signal updates; null components keep their stored value. */
   public record RewardUpdate(
@@ -77,7 +105,52 @@ public final class ColdTraceStore implements AutoCloseable {
       boolean cloaked,
       boolean rlEligible,
       String filePath,
-      Instant createdAt) {}
+      Instant createdAt,
+      String billingSource) {
+
+    public TraceRecord(
+        String traceId,
+        String runId,
+        String companyId,
+        String threadId,
+        String agentId,
+        String runtimeKind,
+        String model,
+        String status,
+        long tokensIn,
+        long tokensOut,
+        long costMicroUsd,
+        Boolean humanApproved,
+        boolean humanSteered,
+        boolean zfsReverted,
+        String taskOutcome,
+        boolean cloaked,
+        boolean rlEligible,
+        String filePath,
+        Instant createdAt) {
+      this(
+          traceId,
+          runId,
+          companyId,
+          threadId,
+          agentId,
+          runtimeKind,
+          model,
+          status,
+          tokensIn,
+          tokensOut,
+          costMicroUsd,
+          humanApproved,
+          humanSteered,
+          zfsReverted,
+          taskOutcome,
+          cloaked,
+          rlEligible,
+          filePath,
+          createdAt,
+          null);
+    }
+  }
 
   private final Path tracesDir;
   private final Sqlite tracesDb;
@@ -130,6 +203,7 @@ public final class ColdTraceStore implements AutoCloseable {
     var resolved = TracePaths.resolveFile(tracesDir, relativePath);
     PrivateDirectory.ensure(resolved.getParent());
     var rlEligible = computeRlEligible(run.companyRlOptIn(), run.restrictedThread());
+    var billingSource = Strings.isBlank(run.billingSource()) ? null : run.billingSource().trim();
     tracesDb.transaction(
         () ->
             tracesDb.execute(
@@ -137,9 +211,10 @@ public final class ColdTraceStore implements AutoCloseable {
                 INSERT INTO traces (
                     trace_id, run_id, company_id, thread_id, agent_id, runtime_kind, model,
                     status, tokens_in, tokens_out, cost_micro_usd, human_approved, human_steered,
-                    zfs_reverted, task_outcome, cloaked, rl_eligible, file_path, created_at)
+                    zfs_reverted, task_outcome, cloaked, rl_eligible, file_path, created_at,
+                    billing_source)
                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'running', 0, 0, 0, NULL, 0, 0, NULL,
-                        ?8, ?9, ?10, ?11)""",
+                        ?8, ?9, ?10, ?11, ?12)""",
                 traceId,
                 runId,
                 companyId,
@@ -150,7 +225,8 @@ public final class ColdTraceStore implements AutoCloseable {
                 boolInt(run.cloaked()),
                 boolInt(rlEligible),
                 relativePath,
-                createdAt));
+                createdAt,
+                billingSource));
     return new TraceRecord(
         traceId,
         runId,
@@ -170,7 +246,8 @@ public final class ColdTraceStore implements AutoCloseable {
         run.cloaked(),
         rlEligible,
         relativePath,
-        createdAt);
+        createdAt,
+        billingSource);
   }
 
   /** Appends one JSONL event line to the compressed trajectory file of {@code traceId}. */
@@ -335,8 +412,14 @@ public final class ColdTraceStore implements AutoCloseable {
                   cloaked INTEGER NOT NULL DEFAULT 0,
                   rl_eligible INTEGER NOT NULL DEFAULT 0,
                   file_path TEXT NOT NULL,
-                  created_at INTEGER NOT NULL
+                  created_at INTEGER NOT NULL,
+                  billing_source TEXT
               )""");
+          var hasBilling =
+              db.query("PRAGMA table_info(traces)", row -> row.text(1)).contains("billing_source");
+          if (!hasBilling) {
+            db.execute("ALTER TABLE traces ADD COLUMN billing_source TEXT");
+          }
           db.execute(
               """
               CREATE INDEX IF NOT EXISTS idx_traces_company_rl_created
@@ -411,7 +494,8 @@ public final class ColdTraceStore implements AutoCloseable {
         row.integer(15) != 0,
         row.integer(16) != 0,
         row.text(17),
-        row.instant(18));
+        row.instant(18),
+        row.text(19));
   }
 
   private static long boolInt(boolean value) {

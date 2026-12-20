@@ -226,7 +226,12 @@ final class RoutinesViews {
     map.put("trigger_source", run.triggerSource());
     map.put("thread_id", run.threadId());
     map.put("status", run.status().wire());
-    map.put("cost_cents", run.costCents());
+    if (run.billingSource() != null) {
+      map.put("billing_source", run.billingSource());
+    }
+    if (!"subscription".equals(run.billingSource())) {
+      map.put("cost_cents", run.costCents());
+    }
     map.put("summary", run.summary());
     map.put("error", run.error());
     map.put("started_at", DateTimeUtils.format(run.startedAt()));

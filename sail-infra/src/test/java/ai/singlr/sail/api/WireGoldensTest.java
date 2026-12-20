@@ -234,6 +234,7 @@ class WireGoldensTest {
       CompanyAndFoundationsWireGoldens.record(recorder, ADA_ID, BOB_ID);
       ChannelMenuWireGoldens.record(recorder, ADA_ID, BOB_ID);
       SharedRoomWireGoldens.record(recorder, ADA_ID, BOB_ID);
+      AgentAuthWireGoldens.record(turnDir.resolve("agent-auth"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -507,6 +508,7 @@ class WireGoldensTest {
           || type == StreamLog.EventType.ENVIRONMENT_CHANGED
           || type == StreamLog.EventType.SERVER_CHANGED
           || type == StreamLog.EventType.TERMINAL_SESSIONS_CHANGED
+          || type == StreamLog.EventType.AGENT_AUTH_CHANGED
           || type == StreamLog.EventType.PERSON_CHANGED
           || type == StreamLog.EventType.FOUNDATIONS_CHANGED
           || type.wire().startsWith("inbox.")

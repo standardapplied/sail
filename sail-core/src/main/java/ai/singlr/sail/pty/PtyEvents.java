@@ -32,6 +32,14 @@ public interface PtyEvents {
 
   void sessionAttached(PtySession.Origin origin, String fde);
 
+  /**
+   * Called synchronously on the session's gather thread after the child process has exited and its
+   * end reason is known, strictly before {@link PtyMessage.SessionEnded} is enqueued to attached
+   * subscribers. Used by {@code sign_in} sessions to finish durable host-side credential capture
+   * and emit {@code agent_auth.changed} before clients see {@code SessionEnded}.
+   */
+  default void beforeSessionEnded(PtySession.Origin origin, String reason) {}
+
   void sessionEnded(PtySession.Origin origin, String reason);
 
   /**

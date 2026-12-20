@@ -9,11 +9,14 @@ import ai.singlr.sail.access.Access;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.access.Decision;
 import ai.singlr.sail.access.Resources;
+import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.engine.PersonAuthStore;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.AgentAuthStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.LoginStore;
 import java.util.List;
@@ -81,6 +84,7 @@ public final class LoginOperations {
             .anyMatch(
                 stored -> stored.harness().equals(known.yamlName()) && stored.name().equals(named));
     var row = stored(() -> logins().store(person.id(), known, named, kind, value));
+    announceAgentAuthChanged(person.id(), known.yamlName());
     return new LoginResponse(view(person, row), replacing ? SESSIONS_KEEP : null);
   }
 
@@ -94,6 +98,7 @@ public final class LoginOperations {
     }
     var known = harness(harness);
     var row = found(() -> logins().use(person.id(), known, name));
+    announceAgentAuthChanged(person.id(), known.yamlName());
     return new LoginResponse(view(person, row), SESSIONS_KEEP);
   }
 
@@ -120,7 +125,14 @@ public final class LoginOperations {
               + "; nothing was removed.");
     }
     var row = removed.get();
+    announceAgentAuthChanged(person.id(), known.yamlName());
     return new LoginResponse(view(person, row), SESSIONS_KEEP);
+  }
+
+  private void announceAgentAuthChanged(String personId, String harness) {
+    var db = fdes.db();
+    AgentAuthStore.notifyChanged(
+        db, personId, harness, logins(), PersonAuthStore.beside(db.path()), DateTimeUtils.now());
   }
 
   private String unreached(FdeStore.Fde person) {

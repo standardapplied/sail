@@ -331,7 +331,8 @@ class WakeWorkerTest {
       var blockerSession = env.openSession(env.rootThreadId, "claude-code");
       var blockingTurn =
           env.turns
-              .claimProactive(env.rootThreadId, "claude-code", blockerSession, "external-wake")
+              .claimProactive(
+                  env.rootThreadId, "claude-code", blockerSession, "external-wake", null)
               .orElseThrow();
 
       var wake =
@@ -484,7 +485,8 @@ class WakeWorkerTest {
                             child.id(),
                             "claude-code",
                             staleTurn.session(),
-                            reclaimed.id() + "#" + reclaimed.attempt())
+                            reclaimed.id() + "#" + reclaimed.attempt(),
+                            null)
                         .orElseThrow();
                 takeoverTurnRef.set(newerTurn);
                 // Now stale worker finishes and returns DONE — all side effects must be fenced!

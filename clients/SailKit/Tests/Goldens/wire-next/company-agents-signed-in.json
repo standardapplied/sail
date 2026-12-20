@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/company/agents"
+  },
+  "response": {
+    "body": {
+      "agents": [
+        {
+          "asks_first": true,
+          "channels": [
+            "00000000-0000-7000-8000-000000000065"
+          ],
+          "harness": "antigravity",
+          "id": "antigravity",
+          "name": "Antigravity CLI",
+          "signed_in": false
+        },
+        {
+          "asks_first": true,
+          "auth_source": "subscription",
+          "channels": [
+            "00000000-0000-7000-8000-000000000065"
+          ],
+          "harness": "claude-code",
+          "id": "claude-code",
+          "name": "Claude Code",
+          "signed_in": true
+        },
+        {
+          "asks_first": false,
+          "auth_source": "api_key",
+          "channels": [
+            "00000000-0000-7000-8000-000000000065",
+            "00000000-0000-7000-8000-000000000066"
+          ],
+          "harness": "codex",
+          "id": "codex",
+          "name": "Codex CLI",
+          "signed_in": true
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "8"
+    },
+    "status": 200
+  }
+}

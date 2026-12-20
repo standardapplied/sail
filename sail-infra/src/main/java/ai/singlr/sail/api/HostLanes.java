@@ -17,6 +17,7 @@ import ai.singlr.sail.engine.HostAccess;
 import ai.singlr.sail.engine.HostToken;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.PersonAuthMount;
+import ai.singlr.sail.engine.PersonAuthStore;
 import ai.singlr.sail.engine.ProjectCatalogRename;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.SessionLogin;
@@ -31,6 +32,7 @@ import ai.singlr.sail.pty.PtyAdmission;
 import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.ssh.SshGateway;
+import ai.singlr.sail.store.AgentAuthStore;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.ChannelComputers;
 import ai.singlr.sail.store.ChatStore;
@@ -569,6 +571,33 @@ final class HostLanes {
     @Override
     public void capturePersonAuth(String instance) {
       PersonAuthMount.captureAsync(shell, instance);
+    }
+
+    @Override
+    public void captureSignInAuth(
+        String instance, String ownerHandle, String harness, String reason) {
+      if (!"exited(0)".equals(reason)
+          || ownerHandle == null
+          || ownerHandle.isBlank()
+          || harness == null
+          || harness.isBlank()) {
+        return;
+      }
+      if (!PersonAuthMount.captureFromContainer(shell, instance)) {
+        return;
+      }
+      var fdes = new FdeStore(db);
+      var person = fdes.byHandle(ownerHandle).orElse(null);
+      if (person == null) {
+        return;
+      }
+      AgentAuthStore.recordCaptured(
+          db,
+          person.id(),
+          harness,
+          fdes.logins(),
+          PersonAuthStore.beside(db.path()),
+          DateTimeUtils.now());
     }
 
     @Override

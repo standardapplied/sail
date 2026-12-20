@@ -167,6 +167,12 @@ public final class TracesRouter implements HttpHandler, RouteTable {
     map.put("tokens_in", r.tokensIn());
     map.put("tokens_out", r.tokensOut());
     map.put("cost_micro_usd", r.costMicroUsd());
+    if (r.billingSource() != null) {
+      map.put("billing_source", r.billingSource());
+      if ("api_key".equals(r.billingSource())) {
+        map.put("cost_cents", Math.round(r.costMicroUsd() / 10_000.0));
+      }
+    }
     if (r.humanApproved() != null) {
       map.put("human_approved", r.humanApproved());
     }

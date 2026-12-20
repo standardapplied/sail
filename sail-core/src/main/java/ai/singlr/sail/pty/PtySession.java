@@ -1207,6 +1207,7 @@ public final class PtySession implements AutoCloseable {
     cwdWatcher.stop();
     var reason = endReason(failure);
     notify.removeFd(origin.name());
+    emitQuietly(() -> events.beforeSessionEnded(origin, reason));
     synchronized (fanout) {
       endedAtNanos = System.nanoTime();
       endedReason = reason;

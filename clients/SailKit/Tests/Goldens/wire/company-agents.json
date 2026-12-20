@@ -14,7 +14,8 @@
           ],
           "harness": "claude-code",
           "id": "claude-code",
-          "name": "Claude Code"
+          "name": "Claude Code",
+          "signed_in": false
         },
         {
           "asks_first": false,
@@ -23,7 +24,8 @@
           ],
           "harness": "codex",
           "id": "codex",
-          "name": "Codex CLI"
+          "name": "Codex CLI",
+          "signed_in": false
         }
       ],
       "schema_version": 1

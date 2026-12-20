@@ -420,7 +420,7 @@ final class SharedRoomWireApiTest {
       var child1Session = openChat(chats, ada.id(), "claude-code", child1.id());
       var child1Claim =
           turnStore
-              .claimProactive(child1.id(), "claude-code", child1Session, "wake-1")
+              .claimProactive(child1.id(), "claude-code", child1Session, "wake-1", null)
               .orElseThrow();
       var parentDetailRunning =
           YamlUtil.parseMap(
@@ -886,7 +886,7 @@ final class SharedRoomWireApiTest {
         var childChat = openChat(chats, ada.id(), "claude-code", restrictedChild.id());
         var opened =
             turnStore
-                .claimProactive(restrictedChild.id(), "claude-code", childChat, "w-sec-1")
+                .claimProactive(restrictedChild.id(), "claude-code", childChat, "w-sec-1", null)
                 .orElseThrow();
         turnStore.closedDirectTurn(
             opened.threadId(), opened.turn(), null, childChat, "done", null, Instant.now());
@@ -953,7 +953,7 @@ final class SharedRoomWireApiTest {
                     ch2, openParent, "Classified Ch2 Work", ada.id(), "claude-code");
         var crossChat = openChat(chats, ada.id(), "claude-code", crossChild.id());
         turnStore
-            .claimProactive(crossChild.id(), "claude-code", crossChat, "w-sec-2")
+            .claimProactive(crossChild.id(), "claude-code", crossChat, "w-sec-2", null)
             .orElseThrow();
 
         // Bob must receive ZERO events (no spawn note, no parent thread.changed)

@@ -121,7 +121,7 @@ final class WakeSettlement {
               now);
       if (stores.routines() != null) {
         var addedCents = Math.round(outcome.costMicroUsd() / 10_000.0);
-        stores.routines().finishTurnForThread(thread.id(), addedCents, now);
+        stores.routines().finishTurnForThread(thread.id(), addedCents, "api_key", now);
       }
     } else {
       stores

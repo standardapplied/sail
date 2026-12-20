@@ -8,6 +8,7 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.Task;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.List;
@@ -45,6 +46,9 @@ final class ComputerLifecycle {
    */
   private record Looks(int underWay, long ended) {}
 
+  /** Idle duration before a standalone per-person sign-in container is stopped. */
+  static final Duration SIGN_IN_IDLE = Duration.ofMinutes(15);
+
   private final ComputerStore store;
   private final ComputerMaker maker;
   private final ComputerStarts starts;
@@ -52,6 +56,7 @@ final class ComputerLifecycle {
   private final ComputerMemory memory;
   private final AtomicLong lookTurns = new AtomicLong();
   private final Map<ComputerMaker.Place, Looks> looks = new ConcurrentHashMap<>();
+  private final Map<ComputerMaker.Place, Instant> signInIdleSince = new ConcurrentHashMap<>();
 
   /**
    * {@code clock}, the store's own, is read once here as this process's start, which an idle time
@@ -145,7 +150,47 @@ final class ComputerLifecycle {
     for (var each : listed) {
       starts.tryExclusive(each.threadId(), () -> tend(each, seen, read, now));
     }
+    tendSignInContainers(seen, now);
     looks.values().removeIf(at -> at.underWay() == 0 && at.ended() <= read);
+  }
+
+  /** Resets idle tracking for a standalone sign-in container that just issued a fresh ticket. */
+  void touchSignIn(ComputerMaker.Place place) {
+    signInIdleSince.remove(place);
+  }
+
+  private void tendSignInContainers(ComputerMaker.Seen seen, Instant now) {
+    signInIdleSince.keySet().retainAll(seen.running().keySet());
+    if (seen.unattended().isPresent()) {
+      return;
+    }
+    for (var entry : seen.threads().entrySet()) {
+      var place = entry.getKey();
+      var tag = entry.getValue();
+      if (tag == null || !tag.startsWith(TurnComputers.SIGN_IN_TAG_PREFIX)) {
+        continue;
+      }
+      if (!Boolean.TRUE.equals(seen.running().get(place)) || seen.attended().contains(place)) {
+        signInIdleSince.remove(place);
+        continue;
+      }
+      var since = signInIdleSince.computeIfAbsent(place, ignored -> now);
+      if (Duration.between(since, now).compareTo(SIGN_IN_IDLE) >= 0) {
+        starts.tryExclusive(
+            tag,
+            () -> {
+              try {
+                if (maker.rest(place, tag)) {
+                  signInIdleSince.remove(place);
+                }
+              } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+              } catch (Exception failed) {
+                memory.logAgain(tag, "sign-in container left running: " + failed.getMessage());
+              }
+            });
+      }
+    }
   }
 
   /**

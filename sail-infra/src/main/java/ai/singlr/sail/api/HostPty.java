@@ -104,6 +104,14 @@ public interface HostPty {
    */
   void capturePersonAuth(String instance);
 
+  /**
+   * Synchronous durable capture of subscription credentials from {@code instance} after an
+   * interactive {@code sign_in} session exits cleanly ({@code "exited(0)"}), clearing any prior
+   * signed-out marker and emitting personal {@code agent_auth.changed} strictly before {@code
+   * SessionEnded} is delivered.
+   */
+  void captureSignInAuth(String instance, String ownerHandle, String harness, String reason);
+
   /** Waits briefly for any in-flight background person auth captures to finish. */
   void drainPersonAuthCaptures();
 }

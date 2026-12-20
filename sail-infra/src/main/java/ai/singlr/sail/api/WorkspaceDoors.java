@@ -180,12 +180,21 @@ public final class WorkspaceDoors {
     if (thread.isEmpty()) {
       return;
     }
+    var owner = found.key(BoxInstances.OWNER_KEY).equals(Optional.ofNullable(handle));
+    if (thread.get().startsWith(ChannelComputers.SIGN_IN_TAG_PREFIX)) {
+      if (owner && members.owns(handle, project, name, thread.get())) {
+        return;
+      }
+      throw new ApiException(
+          ErrorCode.CONFLICT,
+          "Sign-in workspace " + name + " is stopped, so " + act + ".",
+          Remedy.of(NOT_THE_OWNERS));
+    }
     var state = members.state(project, name, thread.get());
     if (state.filter(ComputerStore.State::up).isPresent()) {
       return;
     }
     var failed = state.filter(ComputerStore.State.FAILED::equals).isPresent();
-    var owner = found.key(BoxInstances.OWNER_KEY).equals(Optional.ofNullable(handle));
     throw new ApiException(
         ErrorCode.CONFLICT,
         "Thread computer "
@@ -374,7 +383,8 @@ public final class WorkspaceDoors {
           ErrorCode.FORBIDDEN,
           "This credential names no person, and a workspace is created for the person who asks.");
     }
-    if (name.startsWith(THREADS_PREFIX)
+    if ((name.startsWith(THREADS_PREFIX)
+            || name.startsWith(ChannelComputers.SIGN_IN_WORKSPACE_PREFIX))
         && keys.stream().noneMatch(key -> key.startsWith(BoxInstances.THREAD_KEY + "="))) {
       throw new FieldsRefused(THREADS_NAMES, Map.of("name", THREADS_NAMES));
     }

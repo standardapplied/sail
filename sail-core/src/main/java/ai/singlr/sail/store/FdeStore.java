@@ -39,6 +39,11 @@ public final class FdeStore {
     this.db = db;
   }
 
+  /** Backing SQLite handle for this roster store. */
+  public Sqlite db() {
+    return db;
+  }
+
   public static final String DEFAULT_ROLE = "member";
   static final String ADMIN = "admin";
   private static final Set<String> ROLES = Set.of("admin", "member", "viewer");

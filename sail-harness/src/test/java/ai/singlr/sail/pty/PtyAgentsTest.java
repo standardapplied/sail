@@ -340,11 +340,12 @@ class PtyAgentsTest {
               List.of(
                   "bash",
                   "-lc",
-                  "command -v claude > /dev/null 2>&1 || { echo \"Claude Code is not installed in"
-                      + " this workspace: its template was built before the project installed"
-                      + " it. Start it in a new workspace.\"; exit 127; }; timeout -k 10s --foreground 15m claude auth login;"
-                      + " ended=$?; case $ended in 124|137) echo \"The sign-in waited 15 minutes"
-                      + " for a code, so it stopped.\";; esac; exit $ended")),
+                  "unset -v -- ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY; command -v"
+                      + " claude > /dev/null 2>&1 || { echo \"Claude Code is not installed in this"
+                      + " workspace: its template was built before the project installed it. Start"
+                      + " it in a new workspace.\"; exit 127; }; timeout -k 10s --foreground 15m"
+                      + " claude auth login; ended=$?; case $ended in 124|137) echo \"The sign-in"
+                      + " waited 15 minutes for a code, so it stopped.\";; esac; exit $ended")),
           awaitArgv());
     }
   }
@@ -559,6 +560,36 @@ class PtyAgentsTest {
           List.of("acme-dock", file),
           withdrawn.poll(30, TimeUnit.SECONDS),
           "the inside session, ended first, had none to withdraw");
+    }
+  }
+
+  /** Sign-in workspaces admit only sign-in sessions, refusing shells and normal agent chats. */
+  @Test
+  void aSignInWorkspaceRefusesNonSignInSessions() throws Exception {
+    try (var ignored = startHost();
+        var channel = connect()) {
+      var shellRefusal =
+          ask(
+              channel,
+              new PtyMessage.Create("s", List.of(), "/tmp", "acme", "", 80, 24, "signin-deadbeef"));
+      assertInstanceOf(PtyMessage.Err.class, shellRefusal);
+      assertTrue(((PtyMessage.Err) shellRefusal).message().contains("sign-in workspace"));
+
+      var chatRefusal =
+          ask(
+              channel,
+              agent(
+                  "c",
+                  List.of(),
+                  "signin-deadbeef",
+                  new PtyMessage.Agent("claude-code", "bypassPermissions", true, false)));
+      assertInstanceOf(PtyMessage.Err.class, chatRefusal);
+
+      assertInstanceOf(
+          PtyMessage.Ok.class,
+          ask(
+              channel,
+              agent("ok", List.of(), "signin-deadbeef", PtyMessage.Agent.signIn("claude-code"))));
     }
   }
 

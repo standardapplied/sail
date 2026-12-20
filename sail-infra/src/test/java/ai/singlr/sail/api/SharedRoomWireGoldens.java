@@ -173,7 +173,7 @@ final class SharedRoomWireGoldens {
               START,
               null,
               child.id()));
-      turnStore.claimProactive(child.id(), "claude-code", childChat, "wake-g1").orElseThrow();
+      turnStore.claimProactive(child.id(), "claude-code", childChat, "wake-g1", null).orElseThrow();
 
       recorder.record(
           fixture::send,

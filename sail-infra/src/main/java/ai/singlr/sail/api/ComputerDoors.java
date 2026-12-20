@@ -16,6 +16,9 @@ import java.util.Map;
  */
 public interface ComputerDoors {
 
+  /** Target local workspace for an interactive agent sign-in terminal session. */
+  record SignInPlace(String project, String workspace, long seq) {}
+
   /** {@code POST /v1/threads/{t}/computer:start}: begun, or as it is once up. */
   Positioned<ComputerStore.Begun> start(String personId, String threadId);
 
@@ -27,6 +30,14 @@ public interface ComputerDoors {
 
   /** {@code POST /v1/threads/{t}/computer:delete}: begun, as {@code confirm} confirms. */
   Positioned<ComputerStore.Begun> delete(String personId, String threadId, String confirm);
+
+  /**
+   * Prepares a running local workspace owned by {@code personId} where {@code harness}'s sign-in
+   * can run: preferring {@code threadId}'s running computer (or starting it) when given, else
+   * reusing an already-running local computer offering {@code harness} or starting a reusable
+   * per-person sign-in workspace.
+   */
+  SignInPlace prepareSignIn(String personId, String harness, String threadId);
 
   /**
    * No computers: each door refuses all but the thread's owner as {@code stores} say, and them as a

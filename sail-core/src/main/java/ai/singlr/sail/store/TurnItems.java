@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -33,7 +34,9 @@ final class TurnItems {
   static final String SIGNED_OUT_KIND = ChatWire.kind(ChatItem.SignedOut.class);
   static final String CLIPPED_DETAIL = YamlUtil.dumpJson(Map.of("clipped", true));
 
-  record Folded(String text, boolean clipped, long steps, List<String> notes) {}
+  record Note(String text, String detail) {}
+
+  record Folded(String text, boolean clipped, long steps, List<Note> notes, boolean signedOut) {}
 
   private record Joined(String text, boolean clipped) {}
 
@@ -52,15 +55,19 @@ final class TurnItems {
     noticeItems.addAll(
         items.between(session, SIGNED_OUT_KIND, from, to, MessagingLimits.TURN_ITEMS_MAX));
     noticeItems.sort(Comparator.comparingLong(ChatStore.Item::seq));
-    var notes = new ArrayList<String>(noticeItems.size());
+    var notes = new ArrayList<Note>(noticeItems.size());
+    var signedOut = false;
     for (var notice : noticeItems) {
-      var noteText = noteTextOf(notice, agent, ownerName);
-      if (noteText != null) {
-        notes.add(noteText);
+      var note = noteOf(notice, agent, ownerName);
+      if (note != null) {
+        notes.add(note);
+      }
+      if (SIGNED_OUT_KIND.equals(notice.kind())) {
+        signedOut = true;
       }
     }
     var clipped = joined.clipped() || more;
-    return new Folded(joined.text(), clipped, steps, List.copyOf(notes));
+    return new Folded(joined.text(), clipped, steps, List.copyOf(notes), signedOut);
   }
 
   static void writeClosedDirect(
@@ -89,8 +96,9 @@ final class TurnItems {
         agent,
         lastSeq,
         since,
-        new Folded(text, clipped, 0L, List.of()),
+        new Folded(text, clipped, 0L, List.of(), false),
         usage,
+        null,
         at);
   }
 
@@ -105,6 +113,7 @@ final class TurnItems {
       Instant since,
       Folded folded,
       TurnStore.Usage usage,
+      String billingSource,
       Instant at) {
     var nextSeq = lastSeq;
     if (!Strings.isBlank(folded.text())) {
@@ -155,11 +164,11 @@ final class TurnItems {
               turn,
               folded.steps(),
               seconds,
-              null,
+              stepsDetail(billingSource, usage),
               0L),
           List.of());
     }
-    for (var noteText : folded.notes()) {
+    for (var note : folded.notes()) {
       nextSeq++;
       MessageWrite.into(
           db,
@@ -173,16 +182,38 @@ final class TurnItems {
               agent,
               at,
               ThreadMessages.MessageKind.NOTE,
-              noteText,
+              note.text(),
               List.of(),
               null,
               turn,
               null,
               null,
-              null,
+              note.detail(),
               0L),
           List.of());
     }
+  }
+
+  static String stepsDetail(String billingSource, TurnStore.Usage usage) {
+    if (Strings.isBlank(billingSource)) {
+      return null;
+    }
+    var detail = new LinkedHashMap<String, Object>();
+    detail.put("billing_source", billingSource);
+    if (AgentAuthStore.AuthSource.API_KEY.wire().equals(billingSource)
+        && usage != null
+        && usage.costUsd() != null
+        && usage.costUsd() >= 0.0) {
+      detail.put("cost_cents", Math.round(usage.costUsd() * 100.0));
+    }
+    return YamlUtil.dumpJson(detail);
+  }
+
+  static String signedOutDetail(String agent) {
+    var detail = new LinkedHashMap<String, Object>();
+    detail.put("reason", "agent_signed_out");
+    detail.put("agent", agent);
+    return YamlUtil.dumpJson(detail);
   }
 
   private static Joined joinText(List<ChatStore.Item> textItems) {
@@ -212,16 +243,16 @@ final class TurnItems {
     return new Joined(words.toString(), clipped);
   }
 
-  private static String noteTextOf(ChatStore.Item item, String agent, String ownerName) {
+  private static Note noteOf(ChatStore.Item item, String agent, String ownerName) {
     if (SIGNED_OUT_KIND.equals(item.kind())) {
-      return signedOutSentence(agent, ownerName);
+      return new Note(signedOutSentence(agent, ownerName), signedOutDetail(agent));
     }
     var fields = YamlUtil.parseJsonLine(item.payload(), ChatStore.MAX_PAYLOAD_CHARS);
     var words = fields.get("words") instanceof String s ? s : null;
     if (Strings.isBlank(words)) {
       return null;
     }
-    return MessagingLimits.truncateChars(words, MessagingLimits.AGENT_TEXT_MAX);
+    return new Note(MessagingLimits.truncateChars(words, MessagingLimits.AGENT_TEXT_MAX), null);
   }
 
   static String signedOutSentence(String agent, String ownerName) {

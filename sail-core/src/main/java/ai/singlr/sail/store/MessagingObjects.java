@@ -159,12 +159,23 @@ public final class MessagingObjects {
   }
 
   public static Map<String, Object> companyAgentObject(ChannelStore.CompanyAgent agent) {
+    return companyAgentObject(agent, null);
+  }
+
+  public static Map<String, Object> companyAgentObject(
+      ChannelStore.CompanyAgent agent, AgentAuthStore.Status auth) {
     var map = new LinkedHashMap<String, Object>();
     map.put("id", agent.id());
     map.put("name", agent.name());
     map.put("harness", agent.harness());
     map.put("asks_first", agent.asksFirst());
     map.put("channels", agent.channels());
+    if (auth != null) {
+      map.put("signed_in", auth.signedIn());
+      if (Boolean.TRUE.equals(auth.signedIn()) && auth.authSource() != null) {
+        map.put("auth_source", auth.authSource().wire());
+      }
+    }
     return map;
   }
 

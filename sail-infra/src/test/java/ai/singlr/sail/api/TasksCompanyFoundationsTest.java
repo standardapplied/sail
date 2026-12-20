@@ -299,17 +299,31 @@ class TasksCompanyFoundationsTest {
       assertEquals(
           List.of(
               Map.of(
-                  "id", "claude-code",
-                  "name", "Claude Code",
-                  "harness", "claude-code",
-                  "asks_first", true,
-                  "channels", expectedClaudeChannels),
+                  "id",
+                  "claude-code",
+                  "name",
+                  "Claude Code",
+                  "harness",
+                  "claude-code",
+                  "asks_first",
+                  true,
+                  "channels",
+                  expectedClaudeChannels,
+                  "signed_in",
+                  false),
               Map.of(
-                  "id", "codex",
-                  "name", "Codex CLI",
-                  "harness", "codex",
-                  "asks_first", false,
-                  "channels", List.of(chOwn))),
+                  "id",
+                  "codex",
+                  "name",
+                  "Codex CLI",
+                  "harness",
+                  "codex",
+                  "asks_first",
+                  false,
+                  "channels",
+                  List.of(chOwn),
+                  "signed_in",
+                  false)),
           agents);
       // Verify unjoined and left channels never leak.
       assertFalse(resp.body().contains(chSecret));

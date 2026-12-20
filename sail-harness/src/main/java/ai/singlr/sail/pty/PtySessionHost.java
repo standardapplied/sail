@@ -1470,6 +1470,13 @@ public final class PtySessionHost implements AutoCloseable {
       requireValidGeometry(m.cols(), m.rows());
       cwd = requireValidCwd(m.cwd());
       requireValidAgent(m);
+      if (!m.workspace().isBlank()
+          && m.workspace()
+              .startsWith(ai.singlr.sail.store.ChannelComputers.SIGN_IN_WORKSPACE_PREFIX)
+          && !m.agent().signIn()) {
+        throw new IllegalArgumentException(
+            "A sign-in workspace only admits an agent sign-in session.");
+      }
     } catch (IllegalArgumentException bad) {
       log("refused", who.fde(), m.session(), bad.getMessage());
       return PtyMessage.Err.of(bad);

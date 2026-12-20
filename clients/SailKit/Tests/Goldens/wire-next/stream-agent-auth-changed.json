@@ -1,0 +1,14 @@
+{
+  "data": {
+    "channel_id": "",
+    "object": {
+      "auth_source": "subscription",
+      "harness": "claude-code",
+      "signed_in": true
+    },
+    "schema_version": 1,
+    "type": "agent_auth.changed"
+  },
+  "event": "change",
+  "id": 11
+}

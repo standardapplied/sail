@@ -32,6 +32,11 @@ final class EndingEvents implements PtyEvents {
   }
 
   @Override
+  public void beforeSessionEnded(PtySession.Origin origin, String reason) {
+    events.beforeSessionEnded(origin, reason);
+  }
+
+  @Override
   public void sessionEnded(PtySession.Origin origin, String reason) {
     events.sessionEnded(origin, reason);
     ended.accept(origin);

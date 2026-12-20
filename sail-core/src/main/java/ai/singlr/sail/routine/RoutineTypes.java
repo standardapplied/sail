@@ -330,7 +330,34 @@ public final class RoutineTypes {
       String summary,
       String error,
       Instant startedAt,
-      Instant endedAt) {}
+      Instant endedAt,
+      String billingSource) {
+
+    public RoutineRun(
+        String id,
+        String routineId,
+        String triggerSource,
+        String threadId,
+        RunStatus status,
+        long costCents,
+        String summary,
+        String error,
+        Instant startedAt,
+        Instant endedAt) {
+      this(
+          id,
+          routineId,
+          triggerSource,
+          threadId,
+          status,
+          costCents,
+          summary,
+          error,
+          startedAt,
+          endedAt,
+          null);
+    }
+  }
 
   /** Atomically claimed routine and its freshly opened run row. */
   public record ClaimedRun(Routine routine, RoutineRun run) {}

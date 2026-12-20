@@ -139,6 +139,15 @@ public interface Harness {
     return List.of();
   }
 
+  /**
+   * Home-relative path whose presence (a non-empty regular file, or a directory containing at least
+   * one non-empty regular file) indicates a persisted subscription sign-in for this harness.
+   */
+  default Optional<String> primaryLoginPath() {
+    var logins = storedLogins();
+    return logins.isEmpty() ? Optional.empty() : Optional.of(logins.getFirst());
+  }
+
   /** The key kinds this harness reads from its environment. */
   List<LoginKind> loginKinds();
 

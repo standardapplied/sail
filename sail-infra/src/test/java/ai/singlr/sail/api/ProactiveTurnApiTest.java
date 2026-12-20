@@ -163,7 +163,7 @@ final class ProactiveTurnApiTest {
       var claimed =
           bench
               .turnStore
-              .claimProactive(thread.id(), "claude-code", ready.sessionId(), "wake_1#1")
+              .claimProactive(thread.id(), "claude-code", ready.sessionId(), "wake_1#1", null)
               .orElseThrow();
       var refreshed = bench.stores.threads().findShared(thread.id()).orElseThrow();
       proactive.dispatch(refreshed, claimed, ready.container(), "Run morning check");
@@ -191,7 +191,7 @@ final class ProactiveTurnApiTest {
       var secondClaim =
           bench
               .turnStore
-              .claimProactive(thread.id(), "claude-code", ready.sessionId(), "wake_2#1")
+              .claimProactive(thread.id(), "claude-code", ready.sessionId(), "wake_2#1", null)
               .orElseThrow();
       var companyAsk =
           bench
@@ -262,7 +262,7 @@ final class ProactiveTurnApiTest {
       var neverTakenClaim =
           bench
               .turnStore
-              .claimProactive(thread.id(), "claude-code", ready.sessionId(), "wake_3#1")
+              .claimProactive(thread.id(), "claude-code", ready.sessionId(), "wake_3#1", null)
               .orElseThrow();
       var neverTakenClient = ThreadWorkspaces.clientIdOf(neverTakenClaim.turnId());
       new ChatStore(db)

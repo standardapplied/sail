@@ -419,7 +419,8 @@ class RoutineStoreTest {
         routines.listRunsForPerson(adaId, created.id(), 5).getFirst().status());
     routines.markResumed(firstThread);
     assertEquals(
-        Optional.of(50L), routines.finishTurnForThread(firstThread, 75L, now.get().plusSeconds(5)));
+        Optional.of(50L),
+        routines.finishTurnForThread(firstThread, 75L, null, now.get().plusSeconds(5)));
     assertEquals(
         RunStatus.BUDGET_EXCEEDED,
         routines.listRunsForPerson(adaId, created.id(), 5).getFirst().status());
@@ -432,7 +433,7 @@ class RoutineStoreTest {
     assertEquals(firstThread, reusedThread, "reuse_thread posts into existing thread");
     assertEquals(
         Optional.empty(),
-        routines.finishTurnForThread(reusedThread, 10L, now.get().plusSeconds(15)));
+        routines.finishTurnForThread(reusedThread, 10L, null, now.get().plusSeconds(15)));
 
     channels.updateChannel(adaId, channelId, false, null, true);
     var pausedClaim =

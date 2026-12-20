@@ -1,0 +1,26 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/agents/claude-code:sign-in-ticket"
+  },
+  "response": {
+    "body": {
+      "address": "127.0.0.1:7900",
+      "expires_at": "2026-11-27T09:00:30.000Z",
+      "harness": "claude-code",
+      "place": {
+        "project": "acme",
+        "workspace": "try"
+      },
+      "schema_version": 1,
+      "session": "signin-00000001",
+      "start": "open",
+      "ticket": "tkt-golden"
+    },
+    "headers": {
+      "seq": "10"
+    },
+    "status": 201
+  }
+}

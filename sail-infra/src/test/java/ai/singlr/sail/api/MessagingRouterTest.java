@@ -831,6 +831,7 @@ class MessagingRouterTest {
    */
   private static final List<String> COMPUTER =
       List.of(
+          "POST /v1/agents/{harness}:sign-in-ticket",
           "GET /v1/threads/{thread}/computer",
           "POST /v1/threads/{thread}/computer:start",
           "POST /v1/threads/{thread}/computer:stop",

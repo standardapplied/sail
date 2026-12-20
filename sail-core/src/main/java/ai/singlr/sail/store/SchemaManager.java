@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1034;
+  public static final int CURRENT_VERSION = 1035;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1529,7 +1529,23 @@ public final class SchemaManager {
                       agent TEXT NOT NULL,
                       at INTEGER NOT NULL,
                       PRIMARY KEY (thread_id, person_id, client_id)
-                  ) WITHOUT ROWID""")));
+                  ) WITHOUT ROWID""")),
+          new Migration(
+              1035,
+              List.of(
+                  """
+                  CREATE TABLE person_agent_auth (
+                      person_id TEXT NOT NULL REFERENCES fdes(id) ON DELETE CASCADE,
+                      harness TEXT NOT NULL,
+                      signed_out_at INTEGER,
+                      PRIMARY KEY (person_id, harness)
+                  ) WITHOUT ROWID""",
+                  "ALTER TABLE thread_turns ADD COLUMN billing_source TEXT"
+                      + " CHECK (billing_source IS NULL"
+                      + " OR billing_source IN ('subscription', 'api_key'))",
+                  "ALTER TABLE routine_runs ADD COLUMN billing_source TEXT"
+                      + " CHECK (billing_source IS NULL"
+                      + " OR billing_source IN ('subscription', 'api_key'))")));
 
   private final Sqlite db;
 

@@ -74,6 +74,10 @@ public final class MessagingNotFoundException extends RuntimeException {
     return new MessagingNotFoundException("That agent is not in this thread.");
   }
 
+  public static MessagingNotFoundException agent(String harness) {
+    return new MessagingNotFoundException("No agent named '" + harness + "'.");
+  }
+
   public static MessagingNotFoundException stream() {
     return new MessagingNotFoundException("Stream not found.");
   }

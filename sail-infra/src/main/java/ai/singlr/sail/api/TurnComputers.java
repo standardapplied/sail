@@ -6,13 +6,19 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.harness.Harnesses;
+import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.AgentAuthStore;
+import ai.singlr.sail.store.ChannelComputers;
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -35,8 +41,12 @@ final class TurnComputers implements ComputerDoors {
         String threadId, String project, String workspace, String ownerId, String turnId);
   }
 
+  /** Prefix of {@code user.sail.thread} labels on reusable per-person sign-in containers. */
+  static final String SIGN_IN_TAG_PREFIX = ChannelComputers.SIGN_IN_TAG_PREFIX;
+
   private final MessagingRouter.Stores stores;
   private final ThreadTurns.WorkspaceHolder holder;
+  private final ComputerMaker maker;
   private final ComputerStarts computers;
   private final ComputerEnds ends;
   private final ComputerLifecycle lifecycle;
@@ -56,6 +66,7 @@ final class TurnComputers implements ComputerDoors {
       Consumer<String> wake) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.holder = Objects.requireNonNull(holder, "holder");
+    this.maker = machines.maker();
     this.computers =
         new ComputerStarts(
             stores.computers(),
@@ -96,6 +107,135 @@ final class TurnComputers implements ComputerDoors {
   @Override
   public Positioned<ComputerStore.Begun> delete(String personId, String threadId, String confirm) {
     return ends.delete(personId, threadId, confirm);
+  }
+
+  @Override
+  public SignInPlace prepareSignIn(String personId, String harness, String threadId) {
+    if (threadId != null) {
+      return prepareThreadSignIn(personId, harness, threadId);
+    }
+    return prepareStandaloneSignIn(personId, harness);
+  }
+
+  private SignInPlace prepareThreadSignIn(String personId, String harness, String threadId) {
+    var owned =
+        stores.computers().owned(personId, threadId, ThreadComputers.Words.TERMINAL.notOwner());
+    var runnerId = owned.value().runnerId();
+    if (runnerId != null) {
+      var runnerKind = stores.runners().findById(runnerId).map(RunnerStore.Runner::kind);
+      var display = Harnesses.displayName(harness);
+      if (runnerKind.filter(kind -> kind == RunnerStore.Kind.PERSONAL_MAC).isPresent()) {
+        throw new MessagingConflictException(
+            "This thread runs on your Mac; sign in to " + display + " locally on your Mac.");
+      }
+      throw new MessagingConflictException(
+          "This thread runs on a remote runner; sign in to "
+              + display
+              + " directly on that runner.");
+    }
+    var held = owned.value().computer();
+    var offering = Set.copyOf(AgentAuthStore.projectsOffering(stores.db(), personId, harness));
+    if (held != null
+        && held.state() == ComputerStore.State.RUNNING
+        && offering.contains(held.project())
+        && holder.holds(
+            personId, held.project(), held.workspace(), held.shared() ? null : threadId)) {
+      return new SignInPlace(held.project(), held.workspace(), owned.seq());
+    }
+    var warm = findWarmSignInPlace(personId, offering);
+    if (warm != null) {
+      return new SignInPlace(warm.project(), warm.workspace(), owned.seq());
+    }
+    if (owned.value().project() != null && !offering.contains(owned.value().project())) {
+      return prepareStandaloneSignIn(personId, harness);
+    }
+    computers.start(personId, threadId);
+    computers.runNow(threadId);
+    var after =
+        stores.computers().owned(personId, threadId, ThreadComputers.Words.TERMINAL.notOwner());
+    var computer = after.value().computer();
+    if (computer == null || computer.state() != ComputerStore.State.RUNNING) {
+      var reason = after.value().reason();
+      throw new MessagingConflictException(
+          reason != null ? reason : ThreadComputers.COULD_NOT_START);
+    }
+    return new SignInPlace(computer.project(), computer.workspace(), after.seq());
+  }
+
+  private SignInPlace prepareStandaloneSignIn(String personId, String harness) {
+    var offeringList = AgentAuthStore.projectsOffering(stores.db(), personId, harness);
+    var warm = findWarmSignInPlace(personId, Set.copyOf(offeringList));
+    if (warm != null) {
+      return warm;
+    }
+    var project = pickReadySignInProject(offeringList, harness);
+    var workspace = signInWorkspaceName(personId);
+    var tag = SIGN_IN_TAG_PREFIX + personId;
+    var place = new ComputerMaker.Place(project, workspace);
+    var actor = Actor.current();
+    computers.exclusive(
+        tag,
+        () -> {
+          try {
+            Actor.call(actor, () -> maker.bringUp(place, tag, "Agent sign-in", false));
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new MessagingConflictException("Sign-in container startup was interrupted.");
+          } catch (Exception failed) {
+            throw new MessagingConflictException(ComputerStarts.reasonOf(failed));
+          }
+        });
+    lifecycle.touchSignIn(place);
+    return new SignInPlace(project, workspace, stores.streamLog().position());
+  }
+
+  private String pickReadySignInProject(java.util.List<String> offering, String harness) {
+    String firstRefusal = null;
+    for (var candidate : offering) {
+      if (!maker.hasProject(candidate)) {
+        continue;
+      }
+      var readiness = maker.readiness(candidate);
+      if (readiness instanceof ComputerMaker.Ready) {
+        return candidate;
+      }
+      if (firstRefusal == null) {
+        firstRefusal =
+            readiness instanceof ComputerMaker.Unavailable(var words)
+                ? words
+                : "The environment for "
+                    + Harnesses.displayName(harness)
+                    + " has no template built yet.";
+      }
+    }
+    throw new MessagingConflictException(
+        firstRefusal != null
+            ? firstRefusal
+            : "No channel environment on this box offers "
+                + Harnesses.displayName(harness)
+                + " yet.");
+  }
+
+  private SignInPlace findWarmSignInPlace(String personId, Set<String> offering) {
+    if (offering.isEmpty()) {
+      return null;
+    }
+    for (var running : AgentAuthStore.runningLocalComputers(stores.db(), personId)) {
+      if (offering.contains(running.project())
+          && holder.holds(
+              personId,
+              running.project(),
+              running.workspace(),
+              running.shared() ? null : running.threadId())) {
+        return new SignInPlace(
+            running.project(), running.workspace(), stores.streamLog().position());
+      }
+    }
+    return null;
+  }
+
+  static String signInWorkspaceName(String personId) {
+    return ChannelComputers.signInWorkspaceName(personId);
   }
 
   /** {@link ComputerStarts#recover}. */

@@ -135,7 +135,9 @@ public final class TurnStore {
       String channelId,
       long lastSeq,
       List<String> restrictedTo,
-      String ownerName) {}
+      String ownerName,
+      String ownerId,
+      String billingSource) {}
 
   static final String WAITING_THREAD_SQL =
       """
@@ -228,9 +230,16 @@ public final class TurnStore {
                   THEN COALESCE((SELECT group_concat(p.member_id)
                          FROM thread_participants p
                          WHERE p.thread_id = t.id), '') END,
-             COALESCE(NULLIF(f.display_name, ''), f.handle, om.name, t.owner_id)
+             COALESCE(NULLIF(f.display_name, ''), f.handle, om.name, t.owner_id),
+             t.owner_id,
+             COALESCE(
+                 u.billing_source,
+                 CASE WHEN s.inside = 0 THEN 'api_key'
+                      WHEN s.inside = 1 THEN 'subscription'
+                      ELSE NULL END)
       FROM thread_turns u
       JOIN threads t ON t.id = u.thread_id
+      LEFT JOIN chat_sessions s ON s.id = u.session
       LEFT JOIN fdes f ON f.id = t.owner_id
       LEFT JOIN channel_members om
         ON om.channel_id = t.channel_id AND om.member_id = t.owner_id
@@ -255,8 +264,10 @@ public final class TurnStore {
       """
       INSERT INTO thread_turns
           (thread_id, turn, agent, session, handed_from, handed_to, first_item, last_item, since,
-           wake_id)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9)""";
+           wake_id, billing_source)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9,
+              COALESCE(?10, (SELECT CASE WHEN inside = 0 THEN 'api_key' ELSE 'subscription' END
+                             FROM chat_sessions WHERE id = ?4)))""";
 
   private final Sqlite db;
   private final StreamLog streamLog;
@@ -379,6 +390,7 @@ public final class TurnStore {
               handedTo,
               null,
               now,
+              null,
               null);
           db.execute(CLAIM_HAND_AGENT_SQL, handedTo, threadId, agent);
           db.execute(CLAIM_HAND_SQL, handedTo, threadId, agent);
@@ -391,12 +403,13 @@ public final class TurnStore {
   /**
    * Atomically claims a proactive turn driven by wake {@code wakeId} without requiring any new
    * human text message ({@code handed_from = handed_to = agent_handed}) and without writing any
-   * synthetic human message or {@code chat_items} row. Enforces the same
+   * synthetic human message or {@code chat_items} row, recording optional explicit {@code
+   * billingSource} ({@code "subscription"} or {@code "api_key"}). Enforces the same
    * single-open-turn-per-thread, open-session, and {@link MessagingAccess#OWNER_ACTS} invariants as
    * {@link #claim}.
    */
   public Optional<Claimed> claimProactive(
-      String threadId, String agent, String session, String wakeId) {
+      String threadId, String agent, String session, String wakeId, String billingSource) {
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requirePersonId(agent, "Agent id");
     Strings.requireNonBlank(session, "Session");
@@ -411,7 +424,17 @@ public final class TurnStore {
           var handed = state.agentHanded();
           var now = DateTimeUtils.now();
           db.execute(
-              INSERT_TURN_SQL, threadId, turn, agent, session, handed, handed, null, now, wakeId);
+              INSERT_TURN_SQL,
+              threadId,
+              turn,
+              agent,
+              session,
+              handed,
+              handed,
+              null,
+              now,
+              wakeId,
+              billingSource);
           announceThreadChanged(db, streamLog, threadId, now, true);
           return Optional.of(
               new Claimed(threadId, turn, agent, session, handed, handed, now, List.of(), wakeId));
@@ -553,6 +576,7 @@ public final class TurnStore {
               handed,
               item,
               at,
+              null,
               null);
           announceThreadChanged(db, streamLog, found.threadId(), at, true);
           return Optional.of(new Open(found.threadId(), turn, agent));
@@ -693,7 +717,9 @@ public final class TurnStore {
         row.text(6),
         row.integer(7),
         row.isNull(8) ? null : MessagingAccess.parseParticipants(row.text(8)),
-        row.text(9));
+        row.text(9),
+        row.text(10),
+        row.text(11));
   }
 
   private Closed closeDirectInTx(ClosingRow open, String replyText, Usage usage, Instant at) {
@@ -763,7 +789,11 @@ public final class TurnStore {
         open.since(),
         folded,
         usage,
+        open.billingSource(),
         at);
+    if (folded.signedOut()) {
+      AgentAuthStore.recordSignedOutInTx(db, streamLog, open.ownerId(), open.agent(), at);
+    }
     db.execute(
         "UPDATE thread_turns SET first_item = COALESCE(first_item, ?1), last_item = ?2,"
             + " ended_at = ?3, steps = ?4, tokens_in = ?5, tokens_out = ?6,"

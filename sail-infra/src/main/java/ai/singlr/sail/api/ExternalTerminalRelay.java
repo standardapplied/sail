@@ -32,9 +32,10 @@ final class ExternalTerminalRelay {
     inProcessSeqs.clear();
   }
 
-  /** Records an in-process {@code terminal.sessions.changed} event so polling skips it. */
+  /** Records an in-process personal relay event so external polling skips it. */
   void recordInProcess(StreamLog.Event event) {
-    if (event.type() == StreamLog.EventType.TERMINAL_SESSIONS_CHANGED) {
+    if (event.type() == StreamLog.EventType.TERMINAL_SESSIONS_CHANGED
+        || event.type() == StreamLog.EventType.AGENT_AUTH_CHANGED) {
       inProcessSeqs.add(event.seq());
     }
   }

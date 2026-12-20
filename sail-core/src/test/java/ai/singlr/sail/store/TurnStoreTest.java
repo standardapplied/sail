@@ -797,6 +797,7 @@ class TurnStoreTest {
             StreamLog.EventType.MESSAGE_ADDED,
             StreamLog.EventType.MESSAGE_ADDED,
             StreamLog.EventType.MESSAGE_ADDED,
+            StreamLog.EventType.AGENT_AUTH_CHANGED,
             StreamLog.EventType.THREAD_CHANGED),
         published.stream().map(StreamLog.Event::type).toList());
 
@@ -1144,7 +1145,9 @@ class TurnStoreTest {
 
     // Proactive wake claims a real active turn with handedFrom == handedTo == 1 and wake_id
     var claimed =
-        turns.claimProactive(thread.id(), "claude-code", session, "wake-cron-001").orElseThrow();
+        turns
+            .claimProactive(thread.id(), "claude-code", session, "wake-cron-001", null)
+            .orElseThrow();
     assertTrue(claimed.proactive());
     assertEquals("wake-cron-001", claimed.wakeId());
     assertEquals(2L, claimed.turn());
@@ -1187,7 +1190,7 @@ class TurnStoreTest {
     // Concurrency invariant: a second proactive wake and an interactive claim both refuse
     assertEquals(
         Optional.empty(),
-        turns.claimProactive(thread.id(), "claude-code", session, "wake-cron-002"));
+        turns.claimProactive(thread.id(), "claude-code", session, "wake-cron-002", null));
     var humanMsg =
         threadMessages
             .postMessage(
@@ -1243,7 +1246,7 @@ class TurnStoreTest {
     // While the interactive turn is open, a proactive wake cannot collide with it
     assertEquals(
         Optional.empty(),
-        turns.claimProactive(thread.id(), "claude-code", session, "wake-collide"));
+        turns.claimProactive(thread.id(), "claude-code", session, "wake-collide", null));
   }
 
   @Test
@@ -1255,7 +1258,9 @@ class TurnStoreTest {
 
     // Fresh child thread has last_seq == 0 and no human messages at all
     var claimed =
-        turns.claimProactive(child.id(), "claude-code", session, "wake-child-1").orElseThrow();
+        turns
+            .claimProactive(child.id(), "claude-code", session, "wake-child-1", null)
+            .orElseThrow();
     assertEquals(0L, claimed.handedFrom());
     assertEquals(0L, claimed.handedTo());
     // Unclaiming a proactive turn returns waitAgain == false (no human messages waiting)
@@ -1264,7 +1269,9 @@ class TurnStoreTest {
 
     // Re-claim, open, and abandon (failure path)
     var reclaimed =
-        turns.claimProactive(child.id(), "claude-code", session, "wake-child-2").orElseThrow();
+        turns
+            .claimProactive(child.id(), "claude-code", session, "wake-child-2", null)
+            .orElseThrow();
     turns.opened(session, 1L, AT);
     turns.abandon(child.id(), reclaimed.turn(), AT.plusSeconds(1));
     assertFalse(threads.thread(ada, child.id()).value().turnOpen());
@@ -1273,25 +1280,25 @@ class TurnStoreTest {
     db.execute("UPDATE fdes SET status = 'disabled' WHERE id = ?1", ada);
     assertEquals(
         Optional.empty(),
-        turns.claimProactive(child.id(), "claude-code", session, "wake-disabled-owner"));
+        turns.claimProactive(child.id(), "claude-code", session, "wake-disabled-owner", null));
     db.execute("UPDATE fdes SET status = 'active' WHERE id = ?1", ada);
 
     // OWNER_ACTS guard: owner who left the channel cannot have proactive turns claimed
     channels.removeMember(ada, channelId, ada);
     assertEquals(
         Optional.empty(),
-        turns.claimProactive(child.id(), "claude-code", session, "wake-left-owner"));
+        turns.claimProactive(child.id(), "claude-code", session, "wake-left-owner", null));
 
     // Unknown thread / non-open session return empty; blank wakeId throws
     assertEquals(
         Optional.empty(),
-        turns.claimProactive(Ids.newId().toString(), "claude-code", session, "wake-x"));
+        turns.claimProactive(Ids.newId().toString(), "claude-code", session, "wake-x", null));
     assertEquals(
         Optional.empty(),
-        turns.claimProactive(child.id(), "claude-code", "no-such-session", "wake-x"));
+        turns.claimProactive(child.id(), "claude-code", "no-such-session", "wake-x", null));
     assertThrows(
         IllegalArgumentException.class,
-        () -> turns.claimProactive(child.id(), "claude-code", session, "  "));
+        () -> turns.claimProactive(child.id(), "claude-code", session, "  ", null));
   }
 
   private static List<Object> openTurnOf(ThreadStore.Thread thread) {

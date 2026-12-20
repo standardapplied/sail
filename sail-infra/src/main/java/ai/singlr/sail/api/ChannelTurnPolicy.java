@@ -14,6 +14,7 @@ import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.mainloop.TurnLifecycle;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
+import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.TurnStore;
@@ -155,17 +156,28 @@ final class ChannelTurnPolicy implements TurnPolicy {
     if (lifecycle.hasPendingApproval(threadId)) {
       routines.markWaitingApproval(threadId);
     } else {
-      onTurnClosed(threadId, usage);
+      var billingSource =
+          session == null
+              ? null
+              : new ChatStore(db)
+                  .find(session)
+                  .map(chat -> chat.inside() ? "subscription" : "api_key")
+                  .orElse(null);
+      finishRoutineTurn(threadId, usage, billingSource);
     }
     lifecycle.onTurnClosed(threadId, session, lastItemSeq, usage);
   }
 
   @Override
   public void onTurnClosed(String threadId, TurnStore.Usage usage) {
+    finishRoutineTurn(threadId, usage, null);
+  }
+
+  private void finishRoutineTurn(String threadId, TurnStore.Usage usage, String billingSource) {
     var addedCents =
         usage != null && usage.costUsd() != null ? Math.round(usage.costUsd() * 100.0) : 0L;
     routines
-        .finishTurnForThread(threadId, addedCents, clock.instant())
+        .finishTurnForThread(threadId, addedCents, billingSource, clock.instant())
         .ifPresent(
             cap ->
                 messages.note(

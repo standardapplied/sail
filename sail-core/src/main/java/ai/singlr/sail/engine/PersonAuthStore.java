@@ -6,6 +6,7 @@
 package ai.singlr.sail.engine;
 
 import ai.singlr.sail.common.PrivateDirectory;
+import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -16,8 +17,10 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -30,7 +33,17 @@ public final class PersonAuthStore {
   /** Strict identifier pattern for per-person auth directories: no separators, no traversal. */
   public static final Pattern SAFE_PERSON_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
 
+  /**
+   * Empty in-memory store for databases with no file on disk: reports no persisted subscription
+   * credentials without ever inspecting the host's {@code ~/.sail/person-auth} directory.
+   */
+  public static final PersonAuthStore EMPTY = new PersonAuthStore();
+
   private final Path root;
+
+  private PersonAuthStore() {
+    this.root = null;
+  }
 
   /**
    * Creates a store backed by {@code root}.
@@ -44,6 +57,18 @@ public final class PersonAuthStore {
   /** Returns the store backed by this box's {@link SailPaths#personAuthDir()}. */
   public static PersonAuthStore onThisBox() {
     return new PersonAuthStore(SailPaths.personAuthDir());
+  }
+
+  /**
+   * Returns the store beside {@code dbPath} ({@code <db-parent>/person-auth}), or {@link #EMPTY}
+   * when {@code dbPath} is null (in-memory database).
+   */
+  public static PersonAuthStore beside(Path dbPath) {
+    if (dbPath == null) {
+      return EMPTY;
+    }
+    var parent = dbPath.toAbsolutePath().normalize().getParent();
+    return parent == null ? EMPTY : new PersonAuthStore(parent.resolve("person-auth"));
   }
 
   /** Returns the configured store root path. */
@@ -89,6 +114,24 @@ public final class PersonAuthStore {
     rejectSymlink(candidate);
     ensurePrivate(candidate);
     return requireContained(rootReal, candidate);
+  }
+
+  /**
+   * Returns whether {@code personId} holds non-empty persisted subscription credentials for {@code
+   * harness} on this host, without creating any directories or following symlinks.
+   */
+  public boolean hasCredentials(String personId, Harness harness) throws IOException {
+    return credentialsModifiedAt(personId, harness).isPresent();
+  }
+
+  /**
+   * Returns the newest modification instant of non-empty regular credential file(s) under {@code
+   * harness.primaryLoginPath()} for {@code personId}, or empty when absent/empty. Never creates
+   * directories and refuses symlinks along any path segment.
+   */
+  public Optional<Instant> credentialsModifiedAt(String personId, Harness harness)
+      throws IOException {
+    return PersonAuthProbe.modifiedAt(root, personId, harness);
   }
 
   /**

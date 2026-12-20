@@ -50,6 +50,7 @@ public final class StreamLog {
     RUNNER_REMOVED("runner.removed"),
     SERVER_CHANGED("server.changed"),
     TERMINAL_SESSIONS_CHANGED("terminal.sessions.changed"),
+    AGENT_AUTH_CHANGED("agent_auth.changed"),
     PERSON_CHANGED("person.changed"),
     FOUNDATIONS_CHANGED("foundations.changed");
 
@@ -203,9 +204,9 @@ public final class StreamLog {
       """
       SELECT seq, channel_id, thread_id, person_id, type, payload, at
       FROM stream_events
-      WHERE seq > ?1 AND channel_id = '' AND person_id IS NOT NULL AND type = ?2
+      WHERE seq > ?1 AND channel_id = '' AND person_id IS NOT NULL AND type IN (?2, ?3)
       ORDER BY seq ASC
-      LIMIT ?3""";
+      LIMIT ?4""";
 
   static final String TRIM_SQL =
       "DELETE FROM stream_events WHERE seq <= COALESCE((SELECT MAX(seq) FROM ("
@@ -337,6 +338,7 @@ public final class StreamLog {
                   StreamLog::mapEvent,
                   after,
                   EventType.TERMINAL_SESSIONS_CHANGED.wire(),
+                  EventType.AGENT_AUTH_CHANGED.wire(),
                   limit);
           for (var event : events) {
             deliver.accept(event);

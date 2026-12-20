@@ -75,6 +75,7 @@ class SchemaManagerTest {
             "integrations",
             "materialized_files",
             "messages",
+            "person_agent_auth",
             "preferences",
             "project_files",
             "project_grants",
@@ -250,7 +251,7 @@ class SchemaManagerTest {
     assertEquals(
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
-            1032L, 1033L, 1034L),
+            1032L, 1033L, 1034L, 1035L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -390,7 +391,8 @@ class SchemaManagerTest {
             Map.entry(1031, "0a9ade51d44733bbbf597376b9a184b9be35496f1648a937841a5a7935a9849d"),
             Map.entry(1032, "03df5df9e81e39592eb9d9263c64aa18c057e1b5c08091d7e8815766d181f0a3"),
             Map.entry(1033, "5ad10cbc5ead25973e30b8dc4e26e872286bec001afbd64ce906a38c01ba25e4"),
-            Map.entry(1034, "7a7c9f1d23d002b650594fd3cfefdb48e04e4d8404974e1f476d26edc43c6874")),
+            Map.entry(1034, "7a7c9f1d23d002b650594fd3cfefdb48e04e4d8404974e1f476d26edc43c6874"),
+            Map.entry(1035, "41ebeedade2a27583f3e206ccac49f4f86d78910fd8c5c023c858520a4068bfb")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1179,7 +1181,7 @@ class SchemaManagerTest {
 
     var copy = new SchemaManager(db).migrate();
     assertTrue(copy.isPresent(), "v1033 database gets a pre-migration backup");
-    assertEquals(1034, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertTrue(
         db.queryOne(
                 "SELECT directed FROM messages WHERE thread_id = 't1' AND seq = 1",

@@ -49,26 +49,40 @@ public struct CompanyAgents: Codable, Equatable, Sendable {
     }
 }
 
-/// An agent the company offers, as Configure ▸ Agents lists it: its name, its harness, whether it asks before it acts, and the
-/// channels that offer it.
+/// An agent the company offers, as Configure ▸ Agents lists it: its name, its harness, whether it asks before it acts, the
+/// channels that offer it, and the caller's own sign-in status.
 public struct CompanyAgent: Codable, Equatable, Sendable, Identifiable {
+    public enum AuthSource: String, Sendable {
+        case subscription
+        case apiKey = "api_key"
+    }
+
     public let id: String
     public let name: String
     public let harness: String
     public let asksFirst: Bool
     public let channels: [String]
+    public let signedIn: Bool?
+    public let authSource: Open<AuthSource>?
 
-    public init(id: String, name: String, harness: String, asksFirst: Bool, channels: [String]) {
+    public init(
+        id: String, name: String, harness: String, asksFirst: Bool, channels: [String],
+        signedIn: Bool? = nil, authSource: Open<AuthSource>? = nil
+    ) {
         self.id = id
         self.name = name
         self.harness = harness
         self.asksFirst = asksFirst
         self.channels = channels
+        self.signedIn = signedIn
+        self.authSource = authSource
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, harness, channels
         case asksFirst = "asks_first"
+        case signedIn = "signed_in"
+        case authSource = "auth_source"
     }
 }
 

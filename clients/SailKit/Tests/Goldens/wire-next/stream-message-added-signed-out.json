@@ -1,0 +1,24 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000065",
+    "object": {
+      "agent": "claude-code",
+      "at": "2026-11-27T09:05:01.000Z",
+      "author": "claude-code",
+      "client_id": "00000000-0000-7000-8000-000000000068",
+      "event": 14,
+      "id": "00000000-0000-7000-8000-000000000067.2",
+      "kind": "note",
+      "reason": "agent_signed_out",
+      "seq": 2,
+      "text": "Claude Code is not signed in in Sam's workspace. Sam signs in there in a terminal, and the next message here starts it.",
+      "thread_id": "00000000-0000-7000-8000-000000000067",
+      "turn_id": "00000000-0000-7000-8000-000000000067.1"
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000067",
+    "type": "message.added"
+  },
+  "event": "change",
+  "id": 14
+}

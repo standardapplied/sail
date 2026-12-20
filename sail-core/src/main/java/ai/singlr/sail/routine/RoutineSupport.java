@@ -256,19 +256,35 @@ final class RoutineSupport {
 
   static RoutineRun insertRunInTx(
       Sqlite db, String routineId, String triggerSource, Instant startedAt) {
+    return insertRunInTx(db, routineId, triggerSource, startedAt, null);
+  }
+
+  static RoutineRun insertRunInTx(
+      Sqlite db, String routineId, String triggerSource, Instant startedAt, String billingSource) {
     var runId = Ids.newId().toString();
     db.execute(
         """
         INSERT INTO routine_runs (
             id, routine_id, trigger_source, thread_id, status, cost_cents, summary, error,
-            started_at, ended_at)
-        VALUES (?1, ?2, ?3, NULL, 'running', 0, NULL, NULL, ?4, NULL)""",
+            started_at, ended_at, billing_source)
+        VALUES (?1, ?2, ?3, NULL, 'running', 0, NULL, NULL, ?4, NULL, ?5)""",
         runId,
         routineId,
         triggerSource,
-        startedAt);
+        startedAt,
+        billingSource);
     return new RoutineRun(
-        runId, routineId, triggerSource, null, RunStatus.RUNNING, 0L, null, null, startedAt, null);
+        runId,
+        routineId,
+        triggerSource,
+        null,
+        RunStatus.RUNNING,
+        0L,
+        null,
+        null,
+        startedAt,
+        null,
+        billingSource);
   }
 
   static Optional<String> checkDailyBudgetExceeded(Sqlite db, Routine routine, Instant now) {
@@ -320,6 +336,7 @@ final class RoutineSupport {
         row.text(6),
         row.text(7),
         row.instant(8),
-        row.isNull(9) ? null : row.instant(9));
+        row.isNull(9) ? null : row.instant(9),
+        row.text(10));
   }
 }

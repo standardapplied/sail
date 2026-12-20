@@ -50,7 +50,7 @@ public final class RoutineStore {
   private static final String RUN_COLS =
       """
       id, routine_id, trigger_source, thread_id, status, cost_cents, summary, error,
-      started_at, ended_at""";
+      started_at, ended_at, billing_source""";
 
   private static final String ACTIVE_RUN_EXISTS =
       "EXISTS (SELECT 1 FROM routine_runs rr WHERE rr.routine_id = r.id"
@@ -763,17 +763,31 @@ public final class RoutineStore {
   }
 
   /**
-   * Adds {@code addedCents} to the active run for {@code threadId} and finishes it: marks {@code
-   * budget_exceeded} (returning the exceeded budget cap) if over budget, else marks {@code
-   * completed} (returning empty).
+   * Records {@code billingSource} ({@code "subscription"} or {@code "api_key"}) on {@code runId}.
    */
-  public Optional<Long> finishTurnForThread(String threadId, long addedCents, Instant endedAt) {
+  public void setRunBillingSource(String runId, String billingSource) {
+    if (Strings.isBlank(runId) || Strings.isBlank(billingSource)) {
+      return;
+    }
+    db.transaction(
+        () ->
+            db.execute(
+                "UPDATE routine_runs SET billing_source = ?2 WHERE id = ?1", runId, billingSource));
+  }
+
+  /**
+   * Finishes the active run for {@code threadId}, recording optional {@code billingSource}; when
+   * {@code billingSource} is {@code "subscription"}, dollar cost stays {@code 0} and API dollar
+   * budget caps are not tripped.
+   */
+  public Optional<Long> finishTurnForThread(
+      String threadId, long addedCents, String billingSource, Instant endedAt) {
     return db.transaction(
         () -> {
           var active =
               db.queryOne(
                   """
-                  SELECT rr.id, rr.routine_id, r.budget_cents, rr.cost_cents
+                  SELECT rr.id, rr.routine_id, r.budget_cents, rr.cost_cents, rr.billing_source
                   FROM routine_runs rr
                   JOIN routines r ON r.id = rr.routine_id
                   WHERE rr.thread_id = ?1
@@ -781,34 +795,44 @@ public final class RoutineStore {
                   ORDER BY rr.started_at DESC
                   LIMIT 1""",
                   row ->
-                      new ActiveRun(
-                          row.text(0),
-                          row.text(1),
-                          row.integer(2),
-                          ApprovalPolicy.ASK_OUTBOUND,
-                          row.integer(3)),
+                      new Object[] {
+                        new ActiveRun(
+                            row.text(0),
+                            row.text(1),
+                            row.integer(2),
+                            ApprovalPolicy.ASK_OUTBOUND,
+                            row.integer(3)),
+                        row.text(4)
+                      },
                   threadId);
           if (active.isEmpty()) {
             return Optional.empty();
           }
-          var current = active.get();
-          var totalCost = current.costCents() + Math.max(0L, addedCents);
-          if (totalCost > current.budgetCents()) {
+          var current = (ActiveRun) active.get()[0];
+          var existingBilling = (String) active.get()[1];
+          var effectiveBilling = Strings.isBlank(billingSource) ? existingBilling : billingSource;
+          var subscription = "subscription".equals(effectiveBilling);
+          var totalCost = subscription ? 0L : current.costCents() + Math.max(0L, addedCents);
+          if (!subscription && totalCost > current.budgetCents()) {
             db.execute(
                 "UPDATE routine_runs SET status = 'budget_exceeded', cost_cents = ?2,"
-                    + " error = ?3, ended_at = ?4 WHERE id = ?1",
+                    + " error = ?3, ended_at = ?4, billing_source = COALESCE(?5, billing_source)"
+                    + " WHERE id = ?1",
                 current.runId(),
                 totalCost,
                 "Budget cap of " + current.budgetCents() + " cents exceeded.",
-                endedAt);
+                endedAt,
+                effectiveBilling);
             return Optional.of(current.budgetCents());
           }
           db.execute(
-              "UPDATE routine_runs SET status = 'completed', cost_cents = ?2, ended_at = ?3"
+              "UPDATE routine_runs SET status = 'completed', cost_cents = ?2, ended_at = ?3,"
+                  + " billing_source = COALESCE(?4, billing_source)"
                   + " WHERE id = ?1",
               current.runId(),
               totalCost,
-              endedAt);
+              endedAt,
+              effectiveBilling);
           db.execute(
               "UPDATE routines SET consecutive_failures = 0, paused_reason = NULL WHERE id = ?1",
               current.routineId());

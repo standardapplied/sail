@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.store.ComputerStore;
+import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.Positioned;
 import java.util.Map;
 
@@ -29,6 +30,15 @@ record NoComputers(MessagingRouter.Stores stores) implements ComputerDoors {
   @Override
   public Positioned<ComputerStore.Begun> delete(String personId, String threadId, String confirm) {
     throw none(personId, threadId, ComputerEnds.NOT_OWNER_DELETES);
+  }
+
+  @Override
+  public SignInPlace prepareSignIn(String personId, String harness, String threadId) {
+    if (threadId != null) {
+      stores.computers().owned(personId, threadId, ThreadComputers.Words.TERMINAL.notOwner());
+    }
+    throw new MessagingConflictException(
+        "This server has no computer available for agent sign-in.");
   }
 
   /** Refused as {@code notOwner} to all but the thread's owner, and to them: none made here. */
