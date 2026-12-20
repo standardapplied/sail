@@ -18,12 +18,19 @@ extension SessionStore {
         }
     }
 
-    /// The first page of thread `id`'s sub-threads read, unless they are held at a cursor.
+    /// The first page of thread `id`'s sub-threads read, unless they are held at a cursor. An answer, or a failure, that comes
+    /// once no screen wants them (the thread no longer listed nor open: taken away, or its channel gone) is let go. One the
+    /// server refuses (the thread gone, or no longer the person's to read) lets go of what was held of them; any other failure
+    /// is kept for the screen to say.
     func readChildren(of id: String) {
         guard childrenAt[id] == nil else { return }
+        let failed: @MainActor (SailError) -> Void = { [self] error in
+            if case .refused = error { letGo(childrenOf: id) } else { self.failed[.children(id)] = error }
+            onChange(.children)
+        }
         fetch(
-            .children(id), { [client] () async throws(SailError) in try await client.read(.children(thread: id, limit: Self.page)) },
-            still: { [self] in childrenAt[id] == nil }
+            .children(id), failure: failed, { [client] () async throws(SailError) in try await client.read(.children(thread: id, limit: Self.page)) },
+            still: { [self] in childrenAt[id] == nil && (listedChildren.contains(id) || openThread == id) }
         ) { [self] page, at in
             hold(page, childrenOf: id, at: at)
         }
@@ -82,6 +89,7 @@ extension SessionStore {
     /// read: it is left to the page that lists it.
     func place(child thread: ChannelThread, of parent: String, at cursor: Cursor, adds: Bool, answer: Bool) {
         parents[thread.id] = parent
+        refusals[thread.id] = nil
         guard let list = children[parent] else { return }
         let held = list.first { $0.id == thread.id }
         guard held != nil || adds, fresh(&childrenAt[parent], cursor, .child(thread.id), answer: answer) else { return }
@@ -99,6 +107,15 @@ extension SessionStore {
         letGo(childrenOf: thread.id)
         guard let parent = thread.parentThreadID ?? parents[thread.id], children[parent] != nil, fresh(&childrenAt[parent], cursor) else { return }
         children[parent]?.removeAll { $0.id == thread.id }
+        readSpawned()
+    }
+
+    /// A change of sub-thread `id` told alone, with no `thread.changed` (its task, its computer), made to its row among its
+    /// parent's where it is held and not newer; whether it was.
+    func alter(child id: String, at cursor: Cursor, _ changed: (ChannelThread) -> ChannelThread) -> Bool {
+        guard let parent = parents[id], let list = children[parent], list.contains(where: { $0.id == id }), fresh(&childrenAt[parent], cursor, .child(id)) else { return false }
+        children[parent] = list.map { $0.id == id ? changed($0) : $0 }
+        return true
     }
 
     /// Every sub-thread held of channel `channel` read up to `cursor`, as its threads are (``read(threadsOf:at:)``).
@@ -114,10 +131,12 @@ extension SessionStore {
         list(childrenOf: listedChildren)
     }
 
-    /// The sub-threads of channel `channel`'s threads `held`, and every sub-thread in that channel, are let go with it.
+    /// The sub-threads of channel `channel`'s threads `held` and of its sub-threads held, and every sub-thread in that channel,
+    /// are let go with it.
     func forgetChildren(in channel: String, of held: Set<String>) {
-        for id in held { letGo(childrenOf: id) }
-        listedChildren.subtract(held)
+        let inChannel = held.union(children.values.joined().filter { $0.channelID == channel }.map(\.id))
+        for id in inChannel { letGo(childrenOf: id) }
+        listedChildren.subtract(inChannel)
         children = children.mapValues { list in list.filter { $0.channelID != channel } }
     }
 

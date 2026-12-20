@@ -271,6 +271,38 @@ import Testing
         #expect(bench.store.children.isEmpty && bench.store.listedChildren.isEmpty && bench.store.childrenAt.isEmpty)
     }
 
+    /// A task's change is told alone, with no `thread.changed`: it reaches a sub-thread's row among its parent's.
+    @Test func aSubThreadsTaskChangedAloneReachesItsRow() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await bench.open(channel: channelID)
+        try await bench.list(children: [try recordedChild()], at: 3)
+        let asked = bench.gets
+        stream.write(try Wire.frame("task-changed", id: 30) { data in
+            data["thread_id"] = childID
+            data["channel_id"] = channelID
+        })
+        await bench.until { bench.store.cursor == Cursor(30) }
+        #expect(bench.store.children[threadID]?.first?.task != nil && bench.store.childrenAt[threadID] == Cursor(30) && bench.gets == asked)
+        #expect(bench.said.last?.contains(.children) == true)
+    }
+
+    @Test func subThreadsTheServerRefusesAreLetGoAndAnAnswerForAThreadNoLongerWantedIsNotHeld() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await bench.open(channel: channelID)
+        bench.store.list(childrenOf: [threadID])
+        try await bench.asked("GET /v1/threads/\(threadID)/children?limit=50").answer(try Wire.answer("refusal-not-found", seq: 4))
+        await bench.until { bench.said.contains(.children) }
+        #expect(bench.store.children[threadID] == nil && bench.store.failed[.children(threadID)] == nil)
+        bench.store.list(childrenOf: [threadID])
+        let read = try await bench.asked("GET /v1/threads/\(threadID)/children?limit=50")
+        bench.store.list(childrenOf: [])
+        read.answer(try Wire.answer("thread-children", in: "wire-next", seq: 5))
+        await bench.until { bench.store.reading == 0 }
+        #expect(bench.store.children[threadID] == nil && bench.store.childrenAt[threadID] == nil)
+    }
+
     @Test func aSubThreadsTurnIsStoppedBeforeItIsOpenAndItsAnswerHeldAmongItsParents() async throws {
         let bench = Bench()
         let stream = try await bench.launch()

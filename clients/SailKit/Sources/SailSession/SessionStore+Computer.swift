@@ -202,6 +202,7 @@ extension SessionStore {
             threads[channel] = list.map { $0.id == id ? $0.computed(told) : $0 }
             changed.insert(.threads)
         }
+        if alter(child: id, at: change.id, { $0.computed(told) }) { changed.insert(.children) }
         if openThread == id, fresh(&threadAt, change.id, .thread(id)), !answered(.computer(id), after: change.id) {
             thread = thread?.computed(told)
             readWhy()

@@ -145,7 +145,7 @@ extension SessionStore {
                 let (thread, at) = try await answered(write.done ? .markDone(thread: id) : .reopen(thread: id))
                 threadDoneWrites[id] = nil
                 place(thread, at: at, answer: true)
-                onChange([.threads, .thread])
+                onChange([.threads, .thread, .children])
             } catch {
                 guard !Task.isCancelled, !ends(error), var failing = threadDoneWrites[id] else { return }
                 failing.failed = error

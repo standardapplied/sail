@@ -136,6 +136,7 @@ extension SessionStore {
             threads[channel] = list.map { $0.id == id ? $0.tasked(task) : $0 }
             changed.insert(.threads)
         }
+        if alter(child: id, at: change.id, { $0.tasked(task) }) { changed.insert(.children) }
         if openThread == id, fresh(&threadAt, change.id, .thread(id)) {
             thread = thread?.tasked(task)
             changed.insert(.thread)
