@@ -42,8 +42,10 @@ extension Kit {
     /// A place's name as the header says it (DESIGN-SYSTEM.md section 4, item 6): its state's glyph (its column kept where it has none,
     /// so the title stands where it always does); its channel as a quiet small button that goes to the channel's page, then `›`;
     /// its title in `heading` `ink`; its quiet secondary line in `small` `ink-3`; a mark after them with its words on hover (a
-    /// restricted thread's lock). The secondary line gives way first, then the channel, then the title, each cut at its end and said
-    /// whole on hover while cut.
+    /// restricted thread's lock). A sub-thread's line names the thread it was started from between its channel and its title, a
+    /// quiet small button as the channel's that opens that thread, then `›` (`parent`), never wider than ``HeaderMeasure/parentMost``
+    /// and whole on hover. The secondary line gives way first, then the channel and the parent, then the title, each cut at its
+    /// end and said whole on hover while cut.
     public struct PlaceLine: View {
         /// The channel's quiet button: its words, what VoiceOver and the drive find it by, and where it goes.
         public struct Crumb {
@@ -60,6 +62,7 @@ extension Kit {
 
         let glyph: RowGlyph
         let crumb: Crumb?
+        let parent: Crumb?
         let title: String
         let detail: String
         let mark: (icon: KitIcon, tip: String)?
@@ -69,11 +72,12 @@ extension Kit {
         /// `renames`: a double-click on its title or its secondary line begins the rename, its `hint` on their tooltip, the title
         /// found by `identifier`.
         public init(
-            glyph: RowGlyph = .none, crumb: Crumb? = nil, title: String, detail: String = "", mark: (icon: KitIcon, tip: String)? = nil,
+            glyph: RowGlyph = .none, crumb: Crumb? = nil, parent: Crumb? = nil, title: String, detail: String = "", mark: (icon: KitIcon, tip: String)? = nil,
             renames: (hint: String, identifier: String, begin: () -> Void)? = nil
         ) {
             self.glyph = glyph
             self.crumb = crumb
+            self.parent = parent
             self.title = title
             self.detail = detail
             self.mark = mark
@@ -87,13 +91,16 @@ extension Kit {
                     Kit.Button(crumb.title, kind: .quiet, size: .small, action: crumb.press)
                         .accessibilityIdentifier(crumb.identifier)
                         .layoutPriority(1)
-                    Text(ShellWords.between)
-                        .font(.interface(.label))
-                        .foregroundStyle(Color(look.textTertiary))
-                        .padding(.leading, HeaderMeasure.beforeBetween)
-                        .padding(.trailing, HeaderMeasure.afterBetween)
-                        .fixedSize()
-                        .accessibilityHidden(true)
+                    between
+                }
+                if let parent {
+                    Kit.Button(parent.title, kind: .quiet, size: .small, action: parent.press)
+                        .frame(maxWidth: HeaderMeasure.parentMost, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .tip(parent.title)
+                        .accessibilityIdentifier(parent.identifier)
+                        .layoutPriority(1)
+                    between
                 }
                 CutText(title, font: .interface(.labelStrong), ink: look.text, fills: false, hint: renames?.hint)
                     .layoutPriority(2)
@@ -116,6 +123,17 @@ extension Kit {
             }
             .lineLimit(1)
             .accessibilityElement(children: .contain)
+        }
+
+        /// The `›` between a crumb and what follows it.
+        private var between: some View {
+            Text(ShellWords.between)
+                .font(.interface(.label))
+                .foregroundStyle(Color(look.textTertiary))
+                .padding(.leading, HeaderMeasure.beforeBetween)
+                .padding(.trailing, HeaderMeasure.afterBetween)
+                .fixedSize()
+                .accessibilityHidden(true)
         }
 
         @ViewBuilder private var glyphView: some View {

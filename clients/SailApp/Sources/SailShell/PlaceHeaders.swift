@@ -76,7 +76,8 @@ package final class ThreadActions {
 }
 
 /// A thread's header row over its conversation (DESIGN-SYSTEM.md section 4, item 6), the kit's: its state's glyph, its channel as a
-/// quiet button to the channel's page and `›` (``channel``), its title, and in the small style what it is doing (``said``); a
+/// quiet button to the channel's page and `›` (``channel``), for a sub-thread the thread it was started from as another, which
+/// opens that thread (``parent``), its title, and in the small style what it is doing (``said``); a
 /// restricted thread's lock after them; at its trailing end who is in it, a quiet button with their count whose menu lists its
 /// people and its agents (``ThreadMembers``), then the thread's controls (``ThreadActions``). Hosted in the thread's pane,
 /// which lays it at its top.
@@ -88,6 +89,7 @@ package final class ThreadHeader: NSView, GlidesItsLead {
         var status: Status?
         var said = ""
         var channel: String?
+        var parent: String?
         var members: ThreadMembers?
         var membersOpen = false
         var look: Look
@@ -126,6 +128,15 @@ package final class ThreadHeader: NSView, GlidesItsLead {
 
     package var onChannel: @MainActor () -> Void = {}
 
+    /// The thread a sub-thread was started from, by its title, as the row says it between the channel and the title; nil, none.
+    /// Pressed, ``onParent``.
+    package var parent: String? {
+        get { model.parent }
+        set { if model.parent != newValue { model.parent = newValue } }
+    }
+
+    package var onParent: @MainActor () -> Void = {}
+
     /// Who is in the thread; nil, not read yet: no members button.
     package var members: ThreadMembers? {
         get { model.members }
@@ -158,10 +169,12 @@ package final class ThreadHeader: NSView, GlidesItsLead {
         self.model = model
         self.actions = actions
         actions?.menuOpen = false
-        hosting = NSHostingView(rootView: ThreadHeaderView(facts: facts, model: model, actions: actions, mono: MonoFaces(mono), onChannel: {}))
+        hosting = NSHostingView(rootView: ThreadHeaderView(facts: facts, model: model, actions: actions, mono: MonoFaces(mono), onChannel: {}, onParent: {}))
         super.init(frame: .zero)
         hosting.sizingOptions = []
-        hosting.rootView = ThreadHeaderView(facts: facts, model: model, actions: actions, mono: MonoFaces(mono)) { [weak self] in self?.onChannel() }
+        hosting.rootView = ThreadHeaderView(
+            facts: facts, model: model, actions: actions, mono: MonoFaces(mono), onChannel: { [weak self] in self?.onChannel() }, onParent: { [weak self] in self?.onParent() }
+        )
         pin(hosting)
     }
 
@@ -206,6 +219,7 @@ extension NSView {
 /// The accessibility identifiers the drive finds a place's header's controls by.
 package enum HeaderIDs {
     package static let channel = "thread.channel", more = "thread.more", members = "channel.members", threadMembers = "thread.members"
+    package static let parent = "thread.parent"
     package static let terminalChannel = "terminals.channel", terminalFiles = "terminals.files", openThread = "terminals.openThread"
     package static let terminalTitle = "terminals.title", terminalSplitRight = "terminals.splitRight", terminalSplitDown = "terminals.splitDown", terminalClose = "terminals.close"
 
@@ -224,12 +238,14 @@ private struct ThreadHeaderView: View {
     let actions: ThreadActions?
     let mono: MonoFaces
     let onChannel: () -> Void
+    let onParent: () -> Void
 
     var body: some View {
         Kit.HeaderBar {
             Kit.PlaceLine(
                 glyph: model.status.map { .status($0.glyph, said: $0.said) } ?? .none,
                 crumb: model.channel.map { Kit.PlaceLine.Crumb($0, identifier: HeaderIDs.channel, press: onChannel) },
+                parent: model.parent.map { Kit.PlaceLine.Crumb($0, identifier: HeaderIDs.parent, press: onParent) },
                 title: facts.title, detail: model.said, mark: facts.restricted ? (.symbol(.lock), ThreadWords.restricted) : nil
             )
         } trail: {

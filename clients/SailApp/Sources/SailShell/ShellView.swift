@@ -162,6 +162,11 @@ package enum ShellIDs {
         "panel.thread.\(id)"
     }
 
+    /// A thread row's chevron, which shows its sub-threads or puts them away.
+    package static func threadDisclosure(_ id: String) -> String {
+        "panel.thread.disclosure.\(id)"
+    }
+
     /// An item's row in the Inbox's side panel, by its id.
     package static func inboxTab(_ tab: InboxTab) -> String {
         "panel.inbox.tab.\(tab.rawValue)"

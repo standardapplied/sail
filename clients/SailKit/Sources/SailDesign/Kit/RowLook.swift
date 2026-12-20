@@ -70,11 +70,12 @@ public enum RowBlock: Equatable, Sendable {
 }
 
 /// A side panel's list row's measures (DESIGN-SYSTEM.md section 6): the tile 6 in from the panel's sides, the content 6 inside it
-/// (12 from the panel's edge), the glyph column 16 and 8 after it, a level 24 further in, two at most; one line 28, two lines 52
+/// (12 from the panel's edge), the glyph column 16 and 8 after it, a level 24 further in, three at most (Home's: a channel, its
+/// thread, a sub-thread, and a sub-thread of that); one line 28, two lines 52
 /// (8 over the title's 20, the detail's 18, 6 under); hover actions 2 apart; the dot 6. The main surface's rows are 32 and 52 with
 /// a 20 content inset and no tile inset.
 public enum ListRowMeasure {
-    public static let tileInset = 6.0, contentInset = 6.0, glyph = 16.0, glyphGap = Look.Space.s, level = Look.Space.xxl, levels = 2
+    public static let tileInset = 6.0, contentInset = 6.0, glyph = 16.0, glyphGap = Look.Space.s, level = Look.Space.xxl, levels = 3
     public static let oneLine = Look.Size.rowSide, twoLine = Look.Size.rowTwoLine, twoLineTop = Look.Space.s
     public static let actionGap = 2.0, dot = 6.0
     public static let mainOneLine = Look.Size.rowLine, mainInset = Look.Space.xl

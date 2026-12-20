@@ -48,6 +48,7 @@ public enum Symbol: String, CaseIterable, Sendable {
     case integration = "puzzlepiece.extension"
     case environment = "shippingbox"
     case computer = "desktopcomputer"
+    case subThreads = "arrow.triangle.branch"
 
     /// Points along the line, so it is mirrored right to left.
     public var mirrors: Bool {

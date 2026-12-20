@@ -4,11 +4,12 @@ import SailControls
 import SailLook
 import SailSession
 
-/// A thread's conversation (``ThreadLine``): its lines, oldest first, as their components draw them, each a ``MessageRow`` or an
-/// ``AskCard``, in the chat's column (``ChatColumn``) of the quiet scroll view, at its foot while they are fewer than fill it, as the
-/// chat's own conversation stands them. A line keeps its view while it stays the same (its facts, that it is a comment, the names
-/// its words mention); an ask's card whose standing alone
-/// changed is told so, and keeps what the person chose on it. Each line is measured once at the column's width, by its component.
+/// A thread's conversation (``ThreadLine``): its lines, oldest first, as their components draw them, each a ``MessageRow``, an
+/// ``AskCard`` or, where the thread's agent started sub-threads, a ``SpawnBlock``, in the chat's column (``ChatColumn``) of the
+/// quiet scroll view, at its foot while they are fewer than fill it, as the chat's own conversation stands them. A line keeps its
+/// view while it stays the same (its facts, that it is a comment, the names its words mention); an ask's card whose standing alone
+/// changed is told so, and keeps what the person chose on it, and a block of sub-threads is told its rows as they change. Each
+/// line is measured once at the column's width, by its component.
 /// At the bottom it stays pinned to the newest line; scrolled up it stays where the person is, the first line in sight held in place
 /// while older lines come in above it. What the agent says as it speaks changes only its own line (``speak(_:)``).
 @MainActor
@@ -32,6 +33,9 @@ package final class ThreadConversation: NSView {
     var onSteps: @MainActor (String) -> Void = { _ in }
     var onAnswer: @MainActor (String, ChatAnswer) -> Void = { _, _ in }
     var onTryAgain: @MainActor (ClientID) -> Void = { _ in }
+    /// Inspect and Take over pressed on a sub-thread's row, with the sub-thread's id.
+    var onInspect: @MainActor (String) -> Void = { _ in }
+    var onTakeOver: @MainActor (String) -> Void = { _ in }
     /// Its top came into sight, scrolled to, or drawn with every line in sight (told once the draw's change is done, so a read it
     /// starts is not the one that drew it); what is in sight moved.
     var onTop: @MainActor () -> Void = {}
@@ -114,6 +118,9 @@ package final class ThreadConversation: NSView {
         if case let .ask(now) = line.facts, case let .ask(then)? = was, now.asks(as: then), let card = views[line.key] as? AskCard {
             return card.show(now)
         }
+        if case let .spawned(now) = line.facts, let block = views[line.key] as? SpawnBlock {
+            return block.show(now)
+        }
         views.removeValue(forKey: line.key)?.removeFromSuperview()
         draws.made += 1
         let view: NSView
@@ -126,6 +133,11 @@ package final class ThreadConversation: NSView {
         case let .ask(facts):
             let id = if case let .message(id) = line.key { id } else { "" }
             view = AskCard(facts, look: look, mono: mono) { [weak self] answer in self?.onAnswer(id, answer) }
+        case let .spawned(facts):
+            let block = SpawnBlock(facts, look: look, mono: mono)
+            block.onInspect = { [weak self] id in self?.onInspect(id) }
+            block.onTakeOver = { [weak self] id in self?.onTakeOver(id) }
+            view = block
         }
         Self.direct(view, userInterfaceLayoutDirection)
         views[line.key] = view
@@ -242,10 +254,10 @@ package final class ThreadConversation: NSView {
         if case let .message(message) = facts { MessageRowMeasure.above(message) } else { ConversationMeasure.gap }
     }
 
-    /// How far `view` stands in from the column's leading edge: an ask's card after the messages' author column, as the thread
-    /// specimen lines it up under its agent's words; a message lays its own column.
+    /// How far `view` stands in from the column's leading edge: an ask's card and a block of sub-threads after the messages'
+    /// author column, as the thread specimen lines them up under its agent's words; a message lays its own column.
     private static func lead(_ view: NSView) -> Double {
-        view is AskCard ? MessageRowMeasure.avatar + MessageRowMeasure.avatarGap : 0
+        view is AskCard || view is SpawnBlock ? MessageRowMeasure.avatar + MessageRowMeasure.avatarGap : 0
     }
 
     /// `view`'s height `width` wide, by its component.
@@ -253,6 +265,7 @@ package final class ThreadConversation: NSView {
         switch view {
         case let row as MessageRow: row.fit(width)
         case let card as AskCard: card.height(at: width)
+        case let block as SpawnBlock: block.height
         default: 0
         }
     }

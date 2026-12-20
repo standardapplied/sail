@@ -2,13 +2,15 @@
 /// surface's content inset (20, where its lists' rows start their content), its controls ending 8 in from its trailing edge, 4
 /// apart (IconButton: "the 28 size in a 44 bar, 4 apart"), a group's 16 between the place and its controls. The place reads: a
 /// state's glyph, 4 to the channel's quiet button, `›` 4 after it and 8 before the title, the quiet secondary line 8 after the
-/// title, a mark (a restricted thread's lock) 4 after that.
+/// title, a mark (a restricted thread's lock) 4 after that. A sub-thread's parent, a second quiet button after the channel's, is
+/// at most 200 wide.
 public enum HeaderMeasure {
     public static let height = Look.Size.bar, leading = Look.Space.xl, trailing = Look.Space.s
     public static let gap = Look.Space.l, controlGap = Look.Space.xs
     /// Extra room before a header's last control when it is a different kind of action from those before it (a terminal's Close after Files).
     public static let endGap = Look.Space.s
     public static let glyphGap = Look.Space.xs, beforeBetween = Look.Space.xs, afterBetween = Look.Space.s, detailGap = Look.Space.s, markGap = Look.Space.xs
+    public static let parentMost = 200.0
 }
 
 /// Where the rail's Inbox badge stands on its icon's tile (DESIGN-SYSTEM.md section 5, Badge, as the approved gallery draws it): its

@@ -271,6 +271,8 @@ public final class ChannelsView: NSView {
         pane.onExpanded = { [weak self] in self?.showExpansion() }
         pane.onShowing = { [weak self] in self?.showExpansion() }
         pane.onChannel = { [weak self] id in self?.go(to: id, part: .threads, thread: nil) }
+        pane.onThread = { [weak self] id in self?.open(thread: id) }
+        pane.onTakeOver = { [weak self] id in self?.open(thread: id, takingOver: true) }
         board.onOpen = { [weak self] id in
             guard let self else { return }
             leaving(unless: store?.openThread == id) { [weak self] in self?.openFromTheBoard(id) }
@@ -393,6 +395,7 @@ public final class ChannelsView: NSView {
             case let .letGo(id): store.discard(channel: id)
             case let .markAgain(id): store.retry(done: id)
             case let .letGoMark(id): store.discard(done: id)
+            case let .moreChildren(id): if store.failed[.children(id)] != nil { store.retry(.children(id)) } else { store.moreChildren(of: id) }
             case .more: break
             }
         }
@@ -400,6 +403,7 @@ public final class ChannelsView: NSView {
         channelsPanel.onMark = { [weak self] id, done in self?.store?.mark(thread: id, done: done) }
         channelsPanel.onArchive = { [weak self] id in self?.askArchive(id) }
         channelsPanel.onOpened = { [weak self] in self?.drawPanels() }
+        channelsPanel.onListing = { [weak self] in self?.listChildren() }
         changed([.me, .threads, .connection])
     }
 
@@ -428,6 +432,7 @@ public final class ChannelsView: NSView {
             guard let self else { return timer.invalidate() }
             MainActor.assumeIsolated {
                 if self.inboxShows { self.drawInbox() }
+                if !self.pane.isHiddenOrHasHiddenAncestor { self.pane.sayAges() }
             }
         }
     }
@@ -524,10 +529,10 @@ public final class ChannelsView: NSView {
         } else if let store, store.me != nil, store.openThread == nil, let thread = pane.keptToReopen() {
             store.open(thread: thread)
         }
-        if !opened, !changed.isDisjoint(with: [.me, .threads, .connection]) { drawPanels() }
+        if !opened, !changed.isDisjoint(with: [.me, .threads, .children, .connection]) { drawPanels() }
         if changed.contains(.thread) { channelsPanel.show(open: chosenRow) }
         if changed.contains(.threads) { openTheStarted() }
-        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .board, .connection]) || changed.subtracting(.computers).isEmpty && pane.starting != nil {
+        if !changed.isDisjoint(with: [.thread, .messages, .spoken, .children, .board, .connection]) || changed.subtracting(.computers).isEmpty && pane.starting != nil {
             pane.changed(changed)
         } else if !changed.isDisjoint(with: [.me, .threads]) {
             pane.channelChanged()
@@ -568,6 +573,21 @@ public final class ChannelsView: NSView {
             store?.closeThread()
             drawPanels()
         }
+    }
+
+    /// Thread `id` opened from the thread shown (the thread a sub-thread was started from; a sub-thread, by Inspect or Take
+    /// over), in its channel's threads, once the thread shown lets go. `takingOver`: its agent's open turn is stopped as it opens
+    /// (WIRE.md 4.1 item 9: its owner's take over is the interrupt, then their own words), and the keys go to its composer.
+    private func open(thread id: String, takingOver: Bool = false) {
+        guard let store, let channel = store.held(thread: id)?.channelID ?? store.thread?.channelID else { return }
+        leaving(unless: keeps(channel, part: .threads, thread: id), { [weak self] in
+            guard let self else { return }
+            if takingOver {
+                store.interrupt(thread: id)
+                pane.writeIn(id)
+            }
+            goNow(to: channel, part: .threads, thread: id)
+        }, otherwise: { [weak self] in self?.drawPanels() })
     }
 
     /// `go`, which lets go of the thread shown, once its Files' unsaved file is saved or discarded, at once with none or `unless`
@@ -1044,8 +1064,11 @@ public final class ChannelsView: NSView {
             guard case let .channel(channel) = entry, shown.contains(channel.id) || store?.threads[channel.id] != nil else { return nil }
             return (channel.id, threads(of: channel.id))
         }, uniquingKeysWith: { first, _ in first })
-        channelsPanel.show(entries, chosen: chosen, open: chosenRow, threads: held, notice: notice)
+        let parents = channelsPanel.showsChildren.union(store?.children.keys.map(\.self) ?? [])
+        let children = Dictionary(uniqueKeysWithValues: parents.compactMap { id in store.map { (id, $0.childRows(of: id, now: now())) } })
+        channelsPanel.show(entries, chosen: chosen, open: chosenRow, threads: held, children: children, notice: notice)
         listOpened()
+        listChildren()
         if terminalsChosen { terminalsPanel.show(mac: TerminalsWords.mac, terminals.rows, chosen: terminals.shownID, note: terminals.refusedFolder) }
         showCompose()
     }
@@ -1069,6 +1092,13 @@ public final class ChannelsView: NSView {
         guard let store else { return }
         let listed = channelsPanel.opened.subtracting([store.openChannel].compactMap(\.self))
         if listed != store.listed { store.list(channels: listed) }
+    }
+
+    /// The threads whose sub-threads show under them in Home's side panel listed in the store, which reads them: told whenever
+    /// the panel is drawn and whenever the person shows or puts away a thread's.
+    private func listChildren() {
+        guard let store, channelsPanel.listing != store.listedChildren else { return }
+        store.list(childrenOf: channelsPanel.listing)
     }
 
     /// The row chosen under the chosen channel: the new thread written, else the thread open.

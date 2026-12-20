@@ -12,27 +12,33 @@ extension Kit {
     }
 
     /// What a row says at its trailing end: a count, a state word, or the 6 pt dot (the accent for a folded channel that holds a
-    /// thread needing you), never cut; or a folder, which gives way to the title, cut from its head (``PathCut``).
+    /// thread needing you, or a thread that holds a sub-thread needing you), never cut; a mark of what works in the row (a
+    /// sub-thread's agent), its name on hover; or a folder, which gives way to the title, cut from its head (``PathCut``).
     public enum RowAccessory: Equatable {
         case none
         case count(Int)
         case word(String)
         case dot
+        case mark(KitIcon, said: String?)
         case path(String)
     }
 
-    /// A row's disclosure (a channel's, whose threads nest under it): whether what it holds shows, what VoiceOver calls opening and
-    /// closing it, what the drive finds its chevron by, and what a click on the chevron does, which chooses nothing.
+    /// A row's disclosure (a channel's, whose threads nest under it; a thread's, whose sub-threads do): whether what it holds
+    /// shows, what VoiceOver calls opening and closing it, what the drive finds its chevron by, and what a click on the chevron
+    /// does, which chooses nothing. `atEnd`: its chevron stands at the row's end, after its accessory, always drawn (a thread's,
+    /// after its count of sub-threads); else after its title, drawn under the pointer and while folded (a channel's).
     public struct Disclosure {
         let open: Bool
         let said: (open: String, close: String)
         let identifier: String?
+        let atEnd: Bool
         let toggle: () -> Void
 
-        public init(open: Bool, said: (open: String, close: String), identifier: String? = nil, toggle: @escaping () -> Void) {
+        public init(open: Bool, said: (open: String, close: String), identifier: String? = nil, atEnd: Bool = false, toggle: @escaping () -> Void) {
             self.open = open
             self.said = said
             self.identifier = identifier
+            self.atEnd = atEnd
             self.toggle = toggle
         }
     }
@@ -90,7 +96,8 @@ extension Kit {
     /// right-click menu too. In the main surface (`main`) it is 32 or 52 tall, its content 20 in and no tile inset. A row that
     /// discloses (`disclosure`) has the section head's chevron 4 after its title, 10 in `ink-3`, pointing trailing closed and down
     /// open, turning over `Look.Timing.chevron`, drawn under the pointer and always where a click reaches it: a click on it opens or
-    /// closes the row and chooses nothing.
+    /// closes the row and chooses nothing. A row whose disclosure stands at its end (a thread with sub-threads) has that chevron
+    /// after its accessory, a row's gap apart, always drawn; its hover actions take the accessory's place, never the chevron's.
     public struct ListRow: View {
         let title: String
         let detail: String?
@@ -233,11 +240,11 @@ extension Kit {
         @ViewBuilder private func titleView(_ paint: RowLook) -> some View {
             if let rename {
                 Kit.RenameField(title, end: rename).padding(.leading, -FieldSize.row.inset)
-            } else if mark != nil || disclosure != nil {
+            } else if mark != nil || disclosure?.atEnd == false {
                 HStack(spacing: ButtonSize.markGap) {
                     HStack(spacing: SectionMeasure.chevronGap) {
                         CutText(title, font: .interface(TextStyle.label.weighted(paint.weight)), ink: paint.title, fills: false)
-                        if let disclosure { chevron(disclosure, shown: state.hovered || !disclosure.open) }
+                        if let disclosure, !disclosure.atEnd { chevron(disclosure, shown: state.hovered || !disclosure.open) }
                     }
                     if let mark { Kit.StatusGlyph(mark.glyph, said: mark.said, ink: paint.detail) }
                     if !yields { Spacer(minLength: 0) }
@@ -283,6 +290,7 @@ extension Kit {
                 } else {
                     held.fixedSize()
                 }
+                if let disclosure, disclosure.atEnd { chevron(disclosure, shown: true) }
             }
         }
 
@@ -301,6 +309,8 @@ extension Kit {
             case let .count(count): Kit.Count(count, selected: selected)
             case let .word(word): Text(word).font(.interface(.small)).foregroundStyle(Color(paint.detail)).lineLimit(1)
             case .dot: Circle().fill(Color(look.accent)).frame(width: ListRowMeasure.dot, height: ListRowMeasure.dot)
+            case let .mark(icon, said):
+                Kit.Icon(icon, side: ListRowMeasure.glyph, even: true).foregroundStyle(Color(paint.detail)).tip(said).accessibilityHidden(true)
             case let .path(path): Kit.CutPath(path, ink: paint.detail)
             }
         }

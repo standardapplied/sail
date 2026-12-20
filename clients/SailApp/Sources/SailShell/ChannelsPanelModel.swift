@@ -18,7 +18,9 @@ package enum ChannelThreads: Equatable, Sendable {
 /// (``cap`` at first, never fewer than those that need them or run) and Show more while there are more, or the one line that says they load, there are none or why they could not
 /// be read; the channel chosen and the thread open in it; and whether New thread and New channel can act. Which channels show open
 /// is the person's, kept on this Mac a channel at a time; one never opened or closed shows open while it is chosen, and the channel
-/// of the thread open always does. A stream's event that changes none of it re-evaluates none of its rows.
+/// of the thread open always does. A thread that has sub-threads says how many and, shown open, lists them one level in under it,
+/// theirs in turn under them (``Line/child(_:channel:parent:level:)``); which threads show open is the person's too, kept on this
+/// Mac. A stream's event that changes none of it re-evaluates none of its rows.
 @Observable
 @MainActor
 package final class ChannelsPanelModel {
@@ -28,13 +30,15 @@ package final class ChannelsPanelModel {
         case channel(String, ChannelRow, open: Bool)
         /// A thread's row under its channel.
         case thread(ThreadRowFacts, channel: String)
+        /// A sub-thread's row under the thread `parent` it was started from, at row level `level`: 2, or 3 for a sub-thread's own.
+        case child(ThreadRowFacts, channel: String, parent: String, level: Int)
         /// A line that says something in place of rows, or presses to read more.
         case note(Note)
 
         package var id: String {
             switch self {
             case let .channel(id, _, _): id
-            case let .thread(facts, _): facts.id
+            case let .thread(facts, _), let .child(facts, _, _, _): facts.id
             case let .note(note): note.id
             }
         }
@@ -59,6 +63,8 @@ package final class ChannelsPanelModel {
             case markAgain(String)
             /// Lets go of the person's mark of the thread that failed.
             case letGoMark(String)
+            /// Reads the next page of the thread's sub-threads, or asks again the read of them that failed.
+            case moreChildren(String)
         }
 
         package let id: String
@@ -112,6 +118,10 @@ package final class ChannelsPanelModel {
     package static let openKey = "home.channels.open"
     /// The defaults key whether the Channels section is folded is kept under.
     package static let foldedKey = "home.channels.folded"
+    /// The defaults key the threads whose sub-threads the person showed are kept under.
+    package static let expandedKey = "home.threads.expanded"
+    /// The deepest row level a sub-thread stands at: a sub-thread's own sub-threads (WIRE.md 4r: two levels under a thread).
+    package static let deepest = 3
 
     package private(set) var lines: [Line] = []
     /// The channel chosen, whose place the main surface shows.
@@ -125,8 +135,11 @@ package final class ChannelsPanelModel {
     /// Whether the store asks the server: New channel asks for one, and a channel's row writes a new thread in it and adds
     /// people to it.
     package private(set) var createsChannels = false
-    /// The channels shown folded that hold a thread needing the person: their rows carry the accent's dot.
+    /// The channels shown folded that hold a thread needing the person, and the threads shown folded that hold a sub-thread
+    /// needing them, as far as their sub-threads are held: their rows carry the accent's dot.
     package private(set) var needing: Set<String> = []
+    /// The threads whose sub-threads show under them now: what the store is asked to list.
+    package private(set) var listing: Set<String> = []
     /// The Channels section folded under its head, kept on this Mac.
     package var channelsFolded: Bool {
         didSet { if channelsFolded != oldValue { defaults?.set(channelsFolded, forKey: Self.foldedKey) } }
@@ -141,6 +154,8 @@ package final class ChannelsPanelModel {
     @ObservationIgnored var onAgain: @MainActor (Note.Press) -> Void = { _ in }
     /// The channels shown open changed: their threads are to be read.
     @ObservationIgnored var onOpened: @MainActor () -> Void = {}
+    /// The threads whose sub-threads show changed: their sub-threads are to be read.
+    @ObservationIgnored var onListing: @MainActor () -> Void = {}
     @ObservationIgnored var onNewThread: @MainActor () -> Void = {}
     /// New thread in this channel, from a channel's row: that channel chosen and a new thread written in it.
     @ObservationIgnored var onNewThreadIn: @MainActor (String) -> Void = { _ in }
@@ -174,12 +189,16 @@ package final class ChannelsPanelModel {
     @ObservationIgnored private var shown: [String: Int] = [:]
     private var entries: [SidebarEntry] = []
     @ObservationIgnored private var threads: [String: ChannelThreads] = [:]
+    /// The sub-threads held of each thread, and the threads whose sub-threads the person showed.
+    @ObservationIgnored private var children: [String: ThreadChildren] = [:]
+    @ObservationIgnored private var expanded: Set<String>
     @ObservationIgnored private var notice: Note?
 
     /// `defaults` keeps which channels show open; none keeps nothing past the model.
     package init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
         kept = defaults?.dictionary(forKey: Self.openKey) as? [String: Bool] ?? [:]
+        expanded = Set(defaults?.stringArray(forKey: Self.expandedKey) ?? [])
         channelsFolded = defaults?.bool(forKey: Self.foldedKey) ?? false
     }
 
@@ -189,16 +208,38 @@ package final class ChannelsPanelModel {
     }
 
     /// Its rows as `entries` say them: channel `chosen` the one chosen, and `open` the row of its thread open; under each channel
-    /// shown open its `threads`; `notice`, where the person could not be read, in place of every channel's threads.
-    package func show(_ entries: [SidebarEntry], chosen: String?, open: String?, threads: [String: ChannelThreads], notice: Note? = nil) {
+    /// shown open its `threads`, and under each thread shown open its `children`, the sub-threads held of it; `notice`, where the
+    /// person could not be read, in place of every channel's threads.
+    package func show(
+        _ entries: [SidebarEntry], chosen: String?, open: String?, threads: [String: ChannelThreads], children: [String: ThreadChildren] = [:], notice: Note? = nil
+    ) {
         let before = opened
         self.entries = entries
         self.chosen = chosen
         self.open = chosen == nil ? nil : open
         self.threads = threads
+        self.children = children
         self.notice = notice
         relay()
         if opened != before { onOpened() }
+    }
+
+    /// The threads whose sub-threads the person showed, shown or not now: what is held of each is asked of the store.
+    package var showsChildren: Set<String> {
+        expanded
+    }
+
+    /// Whether thread `id`'s sub-threads show under it.
+    package func isExpanded(_ id: String) -> Bool {
+        expanded.contains(id)
+    }
+
+    /// Thread `id`'s sub-threads shown under it, or put away, as the person asked: kept on this Mac.
+    package func setExpanded(_ id: String, _ shows: Bool) {
+        guard expanded.contains(id) != shows else { return }
+        if shows { expanded.insert(id) } else { expanded.remove(id) }
+        defaults?.set(expanded.sorted(), forKey: Self.expandedKey)
+        relay()
     }
 
     /// The row of the thread open in the chosen channel, or of the new thread written in it, alone: what opening a thread changes.
@@ -255,7 +296,7 @@ package final class ChannelsPanelModel {
         Dictionary(lines.compactMap { line in
             switch line {
             case let .channel(id, row, _): (id, row.name)
-            case let .thread(facts, _): (facts.id, facts.row.title)
+            case let .thread(facts, _), let .child(facts, _, _, _): (facts.id, facts.row.title)
             case .note: nil
             }
         }, uniquingKeysWith: { first, _ in first })
@@ -269,7 +310,7 @@ package final class ChannelsPanelModel {
         lines.compactMap { line in
             switch line {
             case let .channel(_, row, _): row.pending ? nil : line.id
-            case .thread: line.id
+            case .thread, .child: line.id
             case .note: nil
             }
         }
@@ -285,7 +326,7 @@ package final class ChannelsPanelModel {
         for line in lines where line.id == id {
             switch line {
             case let .channel(_, row, _): return row.pending ? () : onChoose(id)
-            case let .thread(facts, channel): return onOpen(facts.key, channel)
+            case let .thread(facts, channel), let .child(facts, channel, _, _): return onOpen(facts.key, channel)
             case .note: return
             }
         }
@@ -303,14 +344,19 @@ package final class ChannelsPanelModel {
         onOpened()
     }
 
-    /// ← and → on the row the keys stand on: a channel closed or opened; ← on a thread goes to its channel.
+    /// ← and → on the row the keys stand on: a channel closed or opened; a thread's sub-threads shown or put away; ← on a
+    /// thread that shows none goes to what it stands under, its channel or the thread it was started from.
     package func fold(_ isOpen: Bool) {
         guard let keyed else { return }
         for line in lines where line.id == keyed {
             switch line {
             case let .channel(id, _, _): setOpen(id, isOpen)
+            case let .thread(facts, _) where facts.children > 0 && isOpen != isExpanded(facts.id),
+                 let .child(facts, _, _, _) where facts.children > 0 && isOpen != isExpanded(facts.id):
+                setExpanded(facts.id, isOpen)
             case let .thread(_, channel) where !isOpen: onChoose(channel)
-            case .thread, .note: break
+            case let .child(_, channel, parent, _) where !isOpen: onOpen(.thread(parent), channel)
+            case .thread, .child, .note: break
             }
         }
     }
@@ -445,7 +491,7 @@ package final class ChannelsPanelModel {
             case .channel: nil
             case let .thread(facts, of) where of == channel: facts.row.new ? facts.row.title + ", new" : facts.row.title
             case let .note(note) where note.id == Self.noteID(channel): note.words
-            case .thread, .note: nil
+            case .thread, .child, .note: nil
             }
         }
     }
@@ -467,6 +513,24 @@ package final class ChannelsPanelModel {
         "panel.mark.\(id)"
     }
 
+    /// The id of the note under thread `id`'s row that stands for its sub-threads: their skeleton, why they could not be read, or
+    /// Show more.
+    package static func childrenID(_ id: String) -> String {
+        "panel.children.\(id)"
+    }
+
+    /// What the panel says under thread `id`, line by line, as the drive reads it: its sub-threads' titles, each after its state's
+    /// word where it has one ("Working: Drive steps"), and its note's words.
+    package func said(under id: String) -> [String] {
+        lines.compactMap { line in
+            switch line {
+            case let .child(facts, _, parent, _) where parent == id: facts.row.status.map { "\($0.said): \(facts.row.title)" } ?? facts.row.title
+            case let .note(note) where note.id == Self.childrenID(id): note.words
+            case .channel, .thread, .child, .note: nil
+            }
+        }
+    }
+
     /// The note that says how a write failed, as other rows say it (``CommandOutcome``): refused, in the server's words with
     /// Discard; not known, with Ask again; none while it is on its way or once it was taken.
     static func outcomeNote(_ outcome: CommandOutcome?, id: String, level: Int, again: Note.Press, letGo: Note.Press) -> [Line] {
@@ -483,7 +547,40 @@ package final class ChannelsPanelModel {
             guard case let .channel(channel) = entry, channel.needsYou, !isOpen(channel.id) else { return nil }
             return channel.id
         })
-        if flagged != needing { needing = flagged }
+        var parents: Set<String> = [], folded: Set<String> = []
+        for line in lines {
+            guard let facts = line.thread, facts.children > 0 else { continue }
+            let nests = if case let .child(_, _, _, level) = line { level < Self.deepest } else { true }
+            if isExpanded(facts.id), nests { parents.insert(facts.id) } else if holdsNeed(facts.id) { folded.insert(facts.id) }
+        }
+        if flagged.union(folded) != needing { needing = flagged.union(folded) }
+        guard parents != listing else { return }
+        listing = parents
+        onListing()
+    }
+
+    /// Whether a sub-thread held of thread `id`, or one held of those, needs the person.
+    private func holdsNeed(_ id: String) -> Bool {
+        (children[id]?.rows ?? []).contains { $0.rank == 0 || holdsNeed($0.id) }
+    }
+
+    /// The lines under thread `parent`, a row at `level - 1`, while its sub-threads show: a skeleton of them until they are read;
+    /// why they could not be; or their rows, newest made first, each with its own under it, and Show more while more are left.
+    private func nested(under parent: ThreadRowFacts, channel: String, level: Int) -> [Line] {
+        guard parent.children > 0, isExpanded(parent.id), level <= Self.deepest else { return [] }
+        let id = Self.childrenID(parent.id), held = children[parent.id]
+        guard let rows = held?.rows else {
+            guard let error = held?.failed else { return [.note(Note(id, PanelWords.loading, level: level, loading: true))] }
+            let again = error.mayTryAgain
+            return [.note(Note(id, SubThreadWords.cannotList, failed: true, press: again ? .moreChildren(parent.id) : nil, action: again ? Said.tryAgain : nil, level: level))]
+        }
+        let shown = rows.flatMap { facts in
+            [Line.child(facts, channel: channel, parent: parent.id, level: level)]
+                + Self.outcomeNote(facts.marking, id: Self.markID(facts.id), level: level, again: .markAgain(facts.id), letGo: .letGoMark(facts.id))
+                + nested(under: facts, channel: channel, level: level + 1)
+        }
+        if held?.failed != nil { return shown + [.note(Note(id, PanelWords.readFailed, failed: true, press: .moreChildren(parent.id), level: level))] }
+        return shown + (held?.more == true ? [.note(Note(id, SubThreadWords.showMore, press: .moreChildren(parent.id), level: level))] : [])
     }
 
     private func lines(of entry: SidebarEntry) -> [Line] {
@@ -521,11 +618,22 @@ package final class ChannelsPanelModel {
             let shown = ordered.prefix(showing).flatMap { facts in
                 [Line.thread(facts, channel: id)]
                     + Self.outcomeNote(facts.marking, id: Self.markID(facts.id), level: 1, again: .markAgain(facts.id), letGo: .letGoMark(facts.id))
+                    + nested(under: facts, channel: id, level: 2)
             }
             if failed != nil { return shown + [note(PanelWords.readFailed, true, .more(id), nil)] }
             let hidden = rows.count - shown.count
             guard hidden > 0 || more else { return shown }
             return shown + [note(more ? PanelWords.showMore : PanelWords.showMore(hidden), false, .more(id), nil)]
+        }
+    }
+}
+
+extension ChannelsPanelModel.Line {
+    /// The thread it is the row of, a channel's own or a sub-thread; nil for a channel's row and a note.
+    var thread: ThreadRowFacts? {
+        switch self {
+        case let .thread(facts, _), let .child(facts, _, _, _): facts
+        case .channel, .note: nil
         }
     }
 }

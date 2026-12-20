@@ -141,6 +141,11 @@ package final class ThreadPane: NSView {
     var onShowing: @MainActor () -> Void = {}
     /// The channel's button in the thread's header pressed: channel `id`'s page shown.
     var onChannel: @MainActor (String) -> Void = { _ in }
+    /// A thread to be opened from this one: the thread a sub-thread was started from (its header), or a sub-thread (Inspect and
+    /// Take over, in the conversation), by its id.
+    var onThread: @MainActor (String) -> Void = { _ in }
+    /// A sub-thread to be taken over, by its id: its agent's turn stopped, and it opened with the keys in its composer.
+    var onTakeOver: @MainActor (String) -> Void = { _ in }
     /// Whether the person asked for less motion, which a drawer opening follows; a test gives one of its own.
     var motion = Motion.shared
     /// The drawer the person is closing, while it is put away: its views leave by its leg (``leaving(_:)``).
@@ -281,6 +286,8 @@ package final class ThreadPane: NSView {
         conversation.onSteps = { [weak self] id in self?.store?.toggle(steps: id) }
         conversation.onAnswer = { [weak self] id, answer in self?.store?.answer(ask: id, with: answer) }
         conversation.onTryAgain = { [weak self] id in self?.store?.retry(id) }
+        conversation.onInspect = { [weak self] id in self?.onThread(id) }
+        conversation.onTakeOver = { [weak self] id in self?.onTakeOver(id) }
         conversation.onTop = { [weak self] in self?.store?.older() }
         conversation.onMoved = { [weak self] in self?.markRead() }
         say(.choose)
@@ -371,8 +378,8 @@ package final class ThreadPane: NSView {
         let fresh = showing != .thread(screen.id)
         if fresh { open(screen.id) }
         self.screen = screen
-        if fresh || !changed.isDisjoint(with: [.thread, .board, .connection]) { drawHeader(screen) }
-        if fresh || !changed.isDisjoint(with: [.messages, .connection]) {
+        if fresh || !changed.isDisjoint(with: [.thread, .children, .board, .connection]) { drawHeader(screen) }
+        if fresh || !changed.isDisjoint(with: [.messages, .children, .connection]) {
             conversation.show(screen.lines)
         } else if changed.contains(.spoken) {
             conversation.speak(store.speakingLine())
@@ -387,6 +394,10 @@ package final class ThreadPane: NSView {
         warn(screen.head == nil || !conversationShows ? nil : screen.failed)
         settleKeys()
         markRead()
+        if let writesIn, fresh || writesIn == screen.id {
+            self.writesIn = nil
+            if writesIn == screen.id { _ = focusComposer() }
+        }
     }
 
     /// What is written here is the person's signed in now: what another wrote (their drafts, the picks in them, the drawers they had
@@ -454,6 +465,7 @@ package final class ThreadPane: NSView {
         header?.members = screen.members
         let thread = store?.thread.flatMap { $0.id == screen.id ? $0 : nil }
         if let header, let channel = thread?.channelID { crumb(header, channel) }
+        showParent()
         let stage = thread?.task.flatMap { if case let .known(stage) = $0.stage { stage } else { nil } }
         let task = task(screen.id)
         header?.status = Status(screen.state, stage: stage)
@@ -464,6 +476,32 @@ package final class ThreadPane: NSView {
         actions.computer = computerItems(screen)
         note(noted(screen.id))
         showLook()
+    }
+
+    /// The header of a sub-thread names the thread it was started from, by its title where the store holds it, which opens that
+    /// thread; any other names none.
+    private func showParent() {
+        guard let store, let header, store.thread?.id == screen?.id else { return }
+        let parent = store.openParent
+        header.parent = parent.map { $0.title ?? SubThreadWords.parent }
+        header.onParent = { [weak self] in
+            if let parent { self?.onThread(parent.id) }
+        }
+    }
+
+    /// The person took over thread `id` (``onTakeOver``): once it shows, the keys go to its composer; another thread shown
+    /// first, they stay where they are.
+    func writeIn(_ id: String) {
+        writesIn = id
+    }
+
+    private var writesIn: String?
+
+    /// What the conversation says of how long ago, said again as of now: a block of sub-threads says how long each has worked.
+    func sayAges() {
+        guard let store, let screen = store.threadScreen(now: now()), showing == .thread(screen.id), screen.lines != self.screen?.lines else { return }
+        self.screen = screen
+        conversation.show(screen.lines)
     }
 
     /// `header` led by channel `id`, `# app`, which goes to the channel's page; none where the person's channels do not name it.
@@ -666,7 +704,9 @@ package final class ThreadPane: NSView {
     /// again, as its placeholder names the channel's default agent and the thread's by the members' names.
     func channelChanged() {
         if case .composing = showing { return composed() }
-        if let screen, showing == .thread(screen.id) { offer(screen) }
+        guard let screen, showing == .thread(screen.id) else { return }
+        offer(screen)
+        showParent()
     }
 
     /// The person sent `text`, the composer's Markdown, naming whom its words mention and no one else
@@ -1347,7 +1387,8 @@ package final class ThreadPane: NSView {
     }
 
     /// What the conversation says, line by line: a message's words, the person's own while it is sent or after it was not, the
-    /// agent's as it speaks, folded work's line and its steps while open, a quiet line, New, and an ask's eyebrow and standing.
+    /// agent's as it speaks, folded work's line and its steps while open, a quiet line, New, an ask's eyebrow and standing, and a
+    /// block of sub-threads' head and each row's title and what it is doing.
     package var said: [String] {
         conversation.lines.map { line in
             switch line.facts {
@@ -1361,6 +1402,7 @@ package final class ThreadPane: NSView {
             case let .message(.line(text)): text
             case .message(.new): ThreadWords.new
             case let .ask(ask): [ask.about, Self.standing(ask.state)].joined(separator: ": ") + (ask.refused.map { ", " + $0 } ?? "")
+            case let .spawned(block): ([block.head] + block.rows.map { $0.said.isEmpty ? $0.title : "\($0.title): \($0.said)" }).joined(separator: ", ")
             }
         }
     }
