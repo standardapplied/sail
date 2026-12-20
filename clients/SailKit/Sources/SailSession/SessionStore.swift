@@ -108,7 +108,8 @@ public final class SessionStore {
     /// (`foundations.changed`, 4p), `agents` the agents the person's channels offer (`foundations.changed` of kind `agent`, and a
     /// channel joined or left, 4n),
     /// `runners` a runner (`runner.changed`, 4o), and `people` the company's people, one who joined, left or changed role
-    /// (`person.changed`, 4n).
+    /// (`person.changed`, 4n). `children` is the sub-threads held of a thread (``children``), which its row in the side panel and
+    /// its conversation show.
     public struct Changed: OptionSet, Sendable {
         public let rawValue: Int
 
@@ -121,17 +122,19 @@ public final class SessionStore {
         public static let environment = Self(rawValue: 256), computers = Self(rawValue: 512), terminals = Self(rawValue: 1024)
         public static let routines = Self(rawValue: 2048), skills = Self(rawValue: 4096), integrations = Self(rawValue: 8192)
         public static let runners = Self(rawValue: 16384), people = Self(rawValue: 32768), agents = Self(rawValue: 65536)
-        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment]
+        public static let children = Self(rawValue: 131_072)
+        static let held: Self = [.me, .threads, .thread, .messages, .spoken, .board, .inbox, .environment, .children]
     }
 
     /// What is asked of the server one at a time: a read, whose failure a screen says and asks again, or, quietly, a thread's read
     /// mark, a thread read alone for its row, one read alone for its card on the open board, or why the open thread's computer
     /// failed, read by its owner; or a channel's Environment while a screen shows it. A board's first page and its next are
     /// asked apart (`board` and `cards`), so the one never holds the other back, and the inbox's likewise (`inbox` and `inboxPage`),
-    /// each of the list it reads.
+    /// each of the list it reads. A thread's sub-threads are asked by the thread (`children`), their next page as a channel's is.
     public enum Scope: Hashable, Sendable {
         case me
         case channel(String)
+        case children(String)
         case thread(String)
         case board(BoardScope)
         case cards(BoardScope)
@@ -147,6 +150,7 @@ public final class SessionStore {
             switch self {
             case .me: [.me, .inbox]
             case .channel: .threads
+            case .children: .children
             case .thread: [.thread, .messages, .spoken]
             case .mark: .held
             case .row: [.threads, .thread]
@@ -167,9 +171,10 @@ public final class SessionStore {
 
     /// An object a command's answer placed, by the piece it placed it in: the person's channels (a channel's `unread`), a list's
     /// row, a member of a channel's list, the open thread, a card of the open board, an item of the open inbox, the open
-    /// thread's computer, or the open Environment, by its channel.
+    /// thread's computer, or the open Environment, by its channel; or a sub-thread among its parent's.
     enum Placed: Hashable {
         case me(String), list(String), member(String, String), thread(String), card(String), item(String), computer(String), environment(String)
+        case child(String)
     }
 
     /// The people who can be added to a channel, as Add People holds them: being read, read, or why they could not be.
@@ -188,6 +193,11 @@ public final class SessionStore {
     /// The channels whose threads a screen lists beside the open one's (Home's side panel's channels shown open): each held as the
     /// open one's is, and read again with it after a break (``list(channels:)``).
     public internal(set) var listed: Set<String> = []
+    /// The sub-threads held of each thread they were asked of, newest made first (``list(childrenOf:)``).
+    public internal(set) var children: [String: [ChannelThread]] = [:]
+    /// The threads whose sub-threads a screen lists under them (Home's side panel's threads shown open): each read again after a
+    /// break while it is listed.
+    public internal(set) var listedChildren: Set<String> = []
     public internal(set) var openThread: String?
     public internal(set) var thread: ChannelThread?
     /// The open thread's messages, oldest first.
@@ -269,6 +279,12 @@ public final class SessionStore {
     /// The token of each held list's next page; none after its last.
     var next: [String: String] = [:]
     var threadAt: Cursor?
+    /// The cursor each thread's sub-threads are held at, and the token of their next page; none after their last.
+    var childrenAt: [String: Cursor] = [:]
+    var childrenNext: [String: String] = [:]
+    /// Each sub-thread met, and the thread it was started from, which never changes: a message of it moves no row of its
+    /// channel's list, which holds no sub-thread.
+    var parents: [String: String] = [:]
     /// The newest message of each thread the server took this app's read mark through.
     var marked: [String: Int] = [:]
     /// The newest message each thread's read mark failed through, and whether reading the thread again may mend it.
@@ -444,6 +460,8 @@ public final class SessionStore {
         case let .channel(id) where listsAt[id] != nil: more(channel: id)
         case let .channel(id) where openChannel == id: open(channel: id)
         case let .channel(id) where listed.contains(id): readList(of: id)
+        case let .children(id) where childrenAt[id] != nil: moreChildren(of: id)
+        case let .children(id): readChildren(of: id)
         case let .thread(id) where openThread == id && threadAt != nil && (messages.first?.seq ?? 1) > 1: older(id)
         case let .thread(id) where openThread == id: open(thread: id)
         case let .board(scope): open(board: scope)
@@ -630,6 +648,7 @@ public final class SessionStore {
     /// As a channel's; what was pressed on each ask it says is settled is let go too.
     func hold(_ thread: ChannelThread, _ page: MessagePage, at: Cursor) {
         failed[.thread(thread.id)] = nil
+        if let parent = thread.parentThreadID { parents[thread.id] = parent }
         if threadAt == nil { unreadFrom = page.messages.map(\.seq).filter { $0 > page.lastReadSeq }.min() }
         let read = (threadAt != nil && answered(.thread(thread.id), after: at) ? self.thread ?? thread : thread).read(upTo: readTo[thread.channelID])
         self.thread = keepingStart(read, below: at)
@@ -641,6 +660,7 @@ public final class SessionStore {
         pending.removeAll { outgoing in page.messages.contains { $0.clientID == outgoing.clientID } }
         for message in page.messages where message.ask?.answered != nil || message.ask?.withdrawn != nil { pressed[message.id] = nil }
         readWhy()
+        readSpawned()
     }
 
     /// The person as a read at `at` tells them, but for what a command answered above it placed: a channel's `unread`, the only part

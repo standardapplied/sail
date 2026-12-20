@@ -65,6 +65,13 @@ extension SessionStore {
     /// while the thread is not ``writable``.
     public func interrupt() {
         guard writable, let id = openThread else { return }
+        interrupt(thread: id)
+    }
+
+    /// Stops the agent's open turn in thread `id`, the open one or a sub-thread its owner takes over before it is opened; a
+    /// refusal is kept as the thread's until the thread changes. Nothing is sent unless the store ``asks``.
+    public func interrupt(thread id: String) {
+        guard asks else { return }
         command(id) { [self] () async throws(SailError) in
             let (thread, at) = try await answered(.interrupt(thread: id))
             place(thread, at: at, answer: true)

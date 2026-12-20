@@ -52,11 +52,14 @@ public struct ThreadLine: Equatable, Sendable {
         case speaking
         /// Where the person's unread messages began when the thread was opened.
         case new
+        /// The sub-threads the thread's agent started one after another, by the id of the first one's note.
+        case spawned(String)
     }
 
     public enum Facts: Equatable, Sendable {
         case message(MessageFacts)
         case ask(AskFacts)
+        case spawned(SpawnFacts)
     }
 
     public let key: Key
@@ -264,7 +267,7 @@ extension SessionStore {
             add(.mine(post.clientID), .mine(by: me.map(named) ?? Self.someone, at: Ago.said((uptime() - post.sent) / .seconds(1)), text: post.text, sending: sending, grouped: me != nil && said == me), names: post.text)
             said = me
         }
-        return lines
+        return spawnBlocks(in: lines, me: me, now: now)
     }
 
     /// A `steps` message's line, open with its detail while the person has it open.

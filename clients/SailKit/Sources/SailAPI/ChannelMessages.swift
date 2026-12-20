@@ -32,12 +32,18 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     public let directed: Bool?
     /// The cursor of the message's own `message.added`, wherever the message is written: a page, an event, an answer.
     public let event: Int
+    /// Why a `note` was written, where it says: ``Spawned/reason`` on the note of a sub-thread's start, with the three fields
+    /// after it; nil on any other message.
+    public let reason: String?
+    public let childThreadID: String?
+    public let childTitle: String?
+    public let childAgent: String?
 
     public init(
         id: String, clientID: ClientID? = nil, threadID: String, seq: Int, author: String, at: Date, kind: Open<Kind>,
         text: String? = nil, mentions: [String]? = nil, turnID: String? = nil, steps: Steps? = nil,
         billingSource: Open<BillingSource>? = nil, costCents: Int? = nil, clipped: Bool? = nil, ask: Ask? = nil,
-        answer: Answer? = nil, directed: Bool? = nil, event: Int = 0
+        answer: Answer? = nil, directed: Bool? = nil, event: Int = 0, spawned: Spawned? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -57,6 +63,34 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         self.answer = answer
         self.directed = directed
         self.event = event
+        reason = spawned.map { _ in Spawned.reason }
+        childThreadID = spawned?.thread
+        childTitle = spawned?.title
+        childAgent = spawned?.agent
+    }
+
+    /// The sub-thread a `note` says an agent started from this thread, written in the same transaction as the sub-thread; nil
+    /// for any other message.
+    public var spawned: Spawned? {
+        guard kind == .known(.note), reason == Spawned.reason, let childThreadID else { return nil }
+        return Spawned(thread: childThreadID, title: childTitle ?? "", agent: childAgent)
+    }
+
+    /// A sub-thread as the note of its start names it (`reason: "subthread_spawned"`): its id, its title then, and the agent it
+    /// was started for, when it has one.
+    public struct Spawned: Equatable, Sendable {
+        /// What the note's `reason` says.
+        public static let reason = "subthread_spawned"
+
+        public let thread: String
+        public let title: String
+        public let agent: String?
+
+        public init(thread: String, title: String, agent: String? = nil) {
+            self.thread = thread
+            self.title = title
+            self.agent = agent
+        }
     }
 
     public enum BillingSource: String, Sendable {
@@ -148,9 +182,12 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, directed, event
+        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, directed, event, reason
         case billingSource = "billing_source"
         case costCents = "cost_cents"
+        case childThreadID = "child_thread_id"
+        case childTitle = "child_title"
+        case childAgent = "child_agent"
         case turnID = "turn_id"
         case clientID = "client_id"
         case threadID = "thread_id"

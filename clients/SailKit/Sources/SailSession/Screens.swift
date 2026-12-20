@@ -116,13 +116,21 @@ public struct ThreadRowFacts: Equatable, Sendable {
     public let done: Bool
     /// Where the person's mark of it done or open again stands; nil when none is under way or failed.
     public let marking: CommandOutcome?
+    /// How many sub-threads it has that the person may see (`children_count`); 0, none.
+    public let children: Int
+    /// A sub-thread's agent's mark, where the app has one for it; nil on a channel's own thread.
+    public let agent: ProgramMark?
 
-    public init(key: Key, row: TwoLineRow, offer: Offer? = nil, done: Bool = false, marking: CommandOutcome? = nil) {
+    public init(
+        key: Key, row: TwoLineRow, offer: Offer? = nil, done: Bool = false, marking: CommandOutcome? = nil, children: Int = 0, agent: ProgramMark? = nil
+    ) {
         self.key = key
         self.row = row
         self.offer = offer
         self.done = done
         self.marking = marking
+        self.children = children
+        self.agent = agent
     }
 
     public var id: String {
@@ -195,12 +203,7 @@ extension SessionStore {
             return ThreadRowFacts(key: .starting(post.clientID), row: TwoLineRow(title: title, time: "", detail: detail, keepsGlyphSlot: true), offer: offer)
         }
         let rows = threads[id].map { threads in
-            starting + threads.map { thread in
-                let row = TwoLineRow.thread(thread, author: named(thread.last.author), words: preview(thread.last.text, in: id), state: state(of: thread, named: named), now: now)
-                let write = threadDoneWrites[thread.id]
-                let done = write.map { $0.failed == nil ? $0.done : thread.done == true } ?? (thread.done == true)
-                return ThreadRowFacts(key: .thread(thread.id), row: row, done: done, marking: outcome(ofDone: thread.id))
-            }
+            starting + threads.map { row(of: $0, now: now) }
         }
         let people = members[id]?.filter { $0.kind == .known(.person) && !$0.left }.count ?? 0
         return ChannelScreen(name: channel.name, rows: rows, failed: failed[.channel(id)], people: people, more: next[id] != nil, connection: connection)

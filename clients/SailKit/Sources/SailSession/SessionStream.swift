@@ -56,6 +56,7 @@ extension SessionStore {
         let shown = [openChannel].compactMap(\.self) + listed.subtracting([openChannel].compactMap(\.self)).sorted()
         for id in threads.keys where !shown.contains(id) { letGo(channel: id) }
         recent = [:]
+        readChildrenAgain()
         for channel in shown {
             let opening = opens[.channel(channel)]
             switch await again(asked, { [self] () async throws(SailError) in try await readChannel(channel) }) {
@@ -320,6 +321,7 @@ extension SessionStore {
     /// Channel `id` gone from the person's channels (removed, archived, or left), and all the store held of it.
     func forget(channel id: String) {
         let held = Set((threads[id] ?? []).map(\.id))
+        forgetChildren(in: id, of: held)
         threadDoneWrites = threadDoneWrites.filter { !held.contains($0.key) }
         me = me?.replacing(me?.channels.filter { $0.id != id } ?? [])
         letGo(channel: id)
@@ -348,12 +350,15 @@ extension SessionStore {
     /// its lowest position and is read. The bound: one read of a thread at a time, and one for each time such an event is
     /// applied to the list, which is once, or twice for an event heard while a read of the list was on its way, applied again
     /// to that read's answer; a read that fails or is refused is asked again by nothing else. A thread added, told with the
-    /// person's own mark and not their channel and left unread by that mark, says their channel holds something unread.
+    /// person's own mark and not their channel and left unread by that mark, says their channel holds something unread. A
+    /// sub-thread is no row of its channel's list: it is placed among its parent's (``place(child:of:at:adds:answer:)``).
     func place(_ thread: ChannelThread, at cursor: Cursor, adds: Bool = false, answer: Bool = false) {
         if adds, openChannel != thread.channelID || listsAt[thread.channelID] != nil { pending.removeAll { $0.clientID == thread.clientID } }
         let list = threads[thread.channelID] ?? []
         let held = list.first { $0.id == thread.id }
-        if held != nil || adds {
+        if let parent = thread.parentThreadID {
+            place(child: thread, of: parent, at: cursor, adds: adds, answer: answer)
+        } else if held != nil || adds {
             if fresh(&listsAt[thread.channelID], cursor, .list(thread.id), answer: answer) {
                 if held == nil, thread.lastReadSeq == nil { firstUnheard = (thread.id, cursor) }
                 threads[thread.channelID] = (list.filter { $0.id != thread.id } + [thread.keeping(held, met: me?.person.id)]).sorted(by: Self.newest)
@@ -383,6 +388,7 @@ extension SessionStore {
     /// is read again when the channel shows unread, unless they were read after it already.
     private func remove(_ thread: ChannelThread, at cursor: Cursor) {
         if fresh(&listsAt[thread.channelID], cursor) { threads[thread.channelID]?.removeAll { $0.id == thread.id } }
+        remove(child: thread, at: cursor)
         recent[thread.id] = nil
         if openThread == thread.id, fresh(&threadAt, cursor) { show(thread: nil) }
         removeCard(thread.id, in: thread.channelID, at: cursor)
@@ -414,6 +420,7 @@ extension SessionStore {
         readTo[channel.id] = max(readTo[channel.id] ?? 0, upTo)
         threads[channel.id] = threads[channel.id]?.map { firstUnheard?.thread == $0.id ? $0 : $0.read(upTo: upTo) }
         if thread?.channelID == channel.id { thread = thread?.read(upTo: upTo) }
+        read(childrenIn: channel.id, upTo: upTo)
         guard rises else { return }
         readRise[channel.id] = at
         reread((threads[channel.id] ?? []) + [thread].compactMap(\.self), of: channel.id, at: nil)
@@ -435,11 +442,13 @@ extension SessionStore {
     /// page of one, when the list holds it or a message moved it up (`adds`), never for a mark alone: in place of the row held,
     /// unless a command answered above it placed that row there, read as far as the channel's read reaches, and the list then held
     /// at the older of its cursor and the read's, the events after that applied again. The open thread, when it is this one, takes
-    /// its mark.
+    /// its mark. One read that is a sub-thread joins no list: it is known as one from then, and its messages ask no more.
     func read(row id: String, of channel: String, adds: Bool) {
         fetch(.row(id), failure: { _ in }, { [client] () async throws(SailError) in try await client.read(.thread(id)) }, still: { true }) { [self] read, at in
             let row = threads[channel]?.first { $0.id == id }
-            if let held = listsAt[channel], let list = threads[channel], row != nil || adds {
+            if let parent = read.parentThreadID {
+                parents[id] = parent
+            } else if let held = listsAt[channel], let list = threads[channel], row != nil || adds {
                 let placed = answered(.list(id), after: at) ? row ?? read : read.read(upTo: readTo[channel])
                 threads[channel] = (list.filter { $0.id != id } + [placed]).sorted(by: Self.newest)
                 listsAt[channel] = min(held, at)
@@ -469,11 +478,14 @@ extension SessionStore {
             if added {
                 thread = thread?.moved(by: message, reader: me?.person.id, readTo: channel.flatMap { readTo[$0] })
                 if message.turnID == spoken?.turnID, message.kind == .known(.text) { spoken = nil }
+                if message.spawned != nil { readSpawned() }
             }
         }
         guard added, let channel else { return }
         moveCard(by: message, in: channel, at: cursor, answer: answer)
-        if fresh(&listsAt[channel], cursor, answer: answer), let list = threads[channel] {
+        if let parent = parents[message.threadID] {
+            move(childBy: message, of: parent, in: channel, at: cursor, answer: answer)
+        } else if fresh(&listsAt[channel], cursor, answer: answer), let list = threads[channel] {
             if list.contains(where: { $0.id == message.threadID }) {
                 threads[channel] = list.map { $0.id == message.threadID ? $0.moved(by: message, reader: me?.person.id, readTo: readTo[channel]) : $0 }.sorted(by: Self.newest)
             } else {

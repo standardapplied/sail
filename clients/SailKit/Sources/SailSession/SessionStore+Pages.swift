@@ -46,6 +46,7 @@ extension SessionStore {
         ) { [self] page, at in
             messages = (page.messages.filter { row in !messages.contains { $0.id == row.id } } + messages).sorted { $0.seq < $1.seq }
             threadAt = min(threadAt ?? at, at)
+            readSpawned()
         }
     }
 

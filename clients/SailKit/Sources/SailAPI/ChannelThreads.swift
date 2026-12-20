@@ -40,13 +40,20 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     public let done: Bool?
     /// The agents that wait behind the open turn, in the order they will run; absent when none waits.
     public let queue: [Queued]?
+    /// The thread an agent started this one from, to hand off a piece of its work; nil for a thread of its channel's own list.
+    public let parentThreadID: String?
+    /// How many threads stand over it, 1 or 2; nil for a thread of its channel's own list.
+    public let spawnDepth: Int?
+    /// How many sub-threads of its own the caller may see, and how many of those have an agent's turn open; each nil for none.
+    public let childrenCount: Int?
+    public let childrenRunning: Int?
 
     public init(
         id: String, clientID: ClientID? = nil, channelID: String, title: String, visibility: Open<Visibility>, owner: String,
         participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int?, computer: Computer, createdAt: Date,
         direct: Open<Agent.Direct>? = nil, agent: Agent? = nil, agents: [Agent]? = nil, channel: ChannelUnread? = nil,
         turn: Turn? = nil, ask: Ask? = nil, task: BoardTask? = nil, done: Bool? = nil,
-        queue: [Queued]? = nil
+        queue: [Queued]? = nil, parentThreadID: String? = nil, spawnDepth: Int? = nil, childrenCount: Int? = nil, childrenRunning: Int? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -69,6 +76,10 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         self.task = task
         self.done = done
         self.queue = queue
+        self.parentThreadID = parentThreadID
+        self.spawnDepth = spawnDepth
+        self.childrenCount = childrenCount
+        self.childrenRunning = childrenRunning
     }
 
     /// Whether the caller has not read the newest message. A thread with no mark of theirs counts
@@ -290,11 +301,15 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         case channelID = "channel_id"
         case lastReadSeq = "last_read_seq"
         case createdAt = "created_at"
+        case parentThreadID = "parent_thread_id"
+        case spawnDepth = "spawn_depth"
+        case childrenCount = "children_count"
+        case childrenRunning = "children_running"
     }
 }
 
-/// A page of a channel's threads, newest activity first. `next` is the token for the page after
-/// it, when there is one.
+/// A page of a channel's threads, newest activity first, or of a thread's sub-threads, newest made first. `next` is the token for
+/// the page after it, when there is one.
 public struct ThreadPage: Codable, Equatable, Sendable {
     public let threads: [ChannelThread]
     public let next: String?
@@ -319,6 +334,10 @@ extension Route {
     package static func participants(thread id: String) -> [String] {
         thread(id) + ["participants"]
     }
+
+    package static func children(thread id: String) -> [String] {
+        thread(id) + ["children"]
+    }
 }
 
 private struct NewThread: Encodable {
@@ -342,6 +361,11 @@ extension Endpoint where Response == ThreadPage {
     /// A page of `channel`'s threads: the newest, or those after the page that gave `before`.
     public static func threads(channel id: String, before: String? = nil, limit: Int? = nil) -> Self {
         Self(.get, Route.threads(channel: id), query: [("before", before), ("limit", limit.map(String.init))])
+    }
+
+    /// A page of thread `id`'s sub-threads the caller may see: the newest made, or those after the page that gave `before`.
+    public static func children(thread id: String, before: String? = nil, limit: Int? = nil) -> Self {
+        Self(.get, Route.children(thread: id), query: [("before", before), ("limit", limit.map(String.init))])
     }
 }
 
