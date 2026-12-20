@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.commands;
 
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.mainloop.CompanySocketClient;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -35,6 +36,8 @@ import picocli.CommandLine.ScopeType;
       CompanyCommand.ThreadRead.class,
       CompanyCommand.Tasks.class,
       CompanyCommand.Inbox.class,
+      CompanyCommand.Connectors.class,
+      CompanyCommand.ConnectorGroup.class,
       CompanyCommand.Spawn.class,
       CompanyCommand.Post.class,
       CompanyCommand.TaskGroup.class,
@@ -362,6 +365,93 @@ public final class CompanyCommand implements Runnable {
         args.put("options", options);
       }
       return parent.invoke("ask", args);
+    }
+  }
+
+  @Command(
+      name = "connectors",
+      description = "List visible org, channel, and personal connectors and their tools.",
+      mixinStandardHelpOptions = true,
+      exitCodeOnInvalidInput = CompanySocketClient.EXIT_ERROR,
+      exitCodeOnExecutionException = CompanySocketClient.EXIT_ERROR)
+  static final class Connectors implements Callable<Integer> {
+
+    @ParentCommand private CompanyCommand parent;
+
+    @Override
+    public Integer call() {
+      return parent.invoke("connectors", Map.of());
+    }
+  }
+
+  @Command(
+      name = "connector",
+      description = "Invoke host-brokered external connectors without container secrets.",
+      mixinStandardHelpOptions = true,
+      exitCodeOnInvalidInput = CompanySocketClient.EXIT_ERROR,
+      exitCodeOnExecutionException = CompanySocketClient.EXIT_ERROR,
+      subcommands = {CompanyCommand.ConnectorCall.class})
+  static final class ConnectorGroup implements Runnable {
+
+    @ParentCommand private CompanyCommand parent;
+
+    @Override
+    public void run() {
+      CommandLine.usage(this, System.out);
+    }
+
+    int invoke(String action, Map<String, Object> args) {
+      return parent.invoke(action, args);
+    }
+  }
+
+  @Command(
+      name = "call",
+      description = "Call a tool on a visible connector (writes may require Inbox approval).",
+      mixinStandardHelpOptions = true,
+      exitCodeOnInvalidInput = CompanySocketClient.EXIT_ERROR,
+      exitCodeOnExecutionException = CompanySocketClient.EXIT_ERROR)
+  static final class ConnectorCall implements Callable<Integer> {
+
+    @ParentCommand private ConnectorGroup parent;
+
+    @Parameters(
+        index = "0",
+        paramLabel = "<connector>",
+        description = "Connector id, scope:slug, or unambiguous slug.")
+    private String connector;
+
+    @Parameters(index = "1", paramLabel = "<tool>", description = "Tool name to invoke.")
+    private String tool;
+
+    @Option(
+        names = "--json",
+        paramLabel = "<json>",
+        description = "Optional JSON object of tool arguments.")
+    private String jsonArgs;
+
+    @Override
+    public Integer call() {
+      var args = new LinkedHashMap<String, Object>();
+      args.put("connector", connector);
+      args.put("tool", tool);
+      if (jsonArgs != null && !jsonArgs.isBlank()) {
+        try {
+          args.put("args", YamlUtil.parseMapStrict(jsonArgs));
+        } catch (RuntimeException badJson) {
+          System.out.println(
+              YamlUtil.dumpJson(
+                  Map.of(
+                      "ok",
+                      false,
+                      "status",
+                      "error",
+                      "error",
+                      "Invalid --json arguments: " + badJson.getMessage())));
+          return CompanySocketClient.EXIT_ERROR;
+        }
+      }
+      return parent.invoke("connector_call", args);
     }
   }
 }

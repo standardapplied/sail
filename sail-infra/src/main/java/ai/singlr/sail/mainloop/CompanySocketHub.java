@@ -12,7 +12,6 @@ import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.routine.RoutineTypes;
 import ai.singlr.sail.store.ThreadAgents;
-import ai.singlr.sail.store.ThreadStore;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -161,7 +160,7 @@ public final class CompanySocketHub implements AutoCloseable {
       }
       try {
         var hostDir = CompanySocketMount.ensureAttached(shell, locksDir, hostRoot, container);
-        var scope = buildScope(thread, sessionId);
+        var scope = CompanyScopeBuilder.build(stores, routines, thread, sessionId);
         var spawner = ThreadSpawner.overThreadStoreAtomic(stores.threads(), stores.messages());
         var granted = pendingApprovalKeys.remove(threadId);
         var approvedKeys = granted == null ? Set.<String>of() : Set.copyOf(granted);
@@ -272,56 +271,8 @@ public final class CompanySocketHub implements AutoCloseable {
     return threadLocks.computeIfAbsent(threadId, ignored -> new Object());
   }
 
-  private CompanyActionScope buildScope(ThreadStore.Thread thread, String sessionId) {
-    var policy = ApprovalPolicy.ASK_OUTBOUND;
-    String routineId = null;
-    String routineName = null;
-    String agent = !Strings.isBlank(thread.turnAgent()) ? thread.turnAgent() : thread.agent();
-    if (routines != null) {
-      var activeRun = routines.activeRunForThread(thread.id());
-      if (activeRun.isPresent()) {
-        policy = mapPolicy(activeRun.get().approvalPolicy());
-        routineId = activeRun.get().routineId();
-        var found = routines.findById(routineId);
-        if (found.isPresent()) {
-          routineName = found.get().name();
-          if (Strings.isBlank(agent)) {
-            agent = found.get().agent();
-          }
-        }
-      } else if (!Strings.isBlank(agent)) {
-        var found = routines.findById(agent);
-        if (found.isPresent()) {
-          policy = mapPolicy(found.get().approvalPolicy());
-          routineId = found.get().id();
-          routineName = found.get().name();
-        }
-      }
-    }
-    return new CompanyActionScope(
-        thread.id(),
-        thread.channelId(),
-        thread.ownerId(),
-        sessionId,
-        policy,
-        thread.spawnDepth(),
-        CompanyActionScope.DEFAULT_MAX_CHILDREN_PER_RUN,
-        Set.of(thread.id()),
-        agent,
-        routineId,
-        routineName);
-  }
-
   static ApprovalPolicy mapPolicy(RoutineTypes.ApprovalPolicy policy) {
-    if (policy == null) {
-      return ApprovalPolicy.ASK_OUTBOUND;
-    }
-    return switch (policy) {
-      case AUTO -> ApprovalPolicy.AUTO;
-      case ASK_BLUEPRINT -> ApprovalPolicy.ASK_BLUEPRINT;
-      case ASK_OUTBOUND -> ApprovalPolicy.ASK_OUTBOUND;
-      case ASK_ALL -> ApprovalPolicy.ASK_ALL;
-    };
+    return CompanyScopeBuilder.mapPolicy(policy);
   }
 
   private static void closeQuietly(SailCompanySocket socket, boolean nonBlocking) {

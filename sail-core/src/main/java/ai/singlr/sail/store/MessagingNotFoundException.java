@@ -85,4 +85,12 @@ public final class MessagingNotFoundException extends RuntimeException {
   public static MessagingNotFoundException grant() {
     return new MessagingNotFoundException("Grant not found.");
   }
+
+  public static MessagingNotFoundException connector() {
+    return new MessagingNotFoundException("Connector not found.");
+  }
+
+  public static MessagingNotFoundException oauthApp() {
+    return new MessagingNotFoundException("OAuth app is not configured for this provider.");
+  }
 }

@@ -241,6 +241,12 @@ final class MessagingServerFixture implements AutoCloseable {
         environments);
   }
 
+  static MessagingServerFixture wrap(
+      Sqlite db, MessagingRouter.Stores stores, SailApiServer server) {
+    return new MessagingServerFixture(
+        db, new FdeStore(db), new TokenStore(db), new AuthSessionStore(db), stores, server);
+  }
+
   private static MessagingServerFixture start(
       RateLimitGate rateLimits,
       StreamHub hub,
@@ -399,7 +405,7 @@ final class MessagingServerFixture implements AutoCloseable {
     return sendRaw(method, path, token, contentType, rawBody, Map.of());
   }
 
-  private HttpResponse<String> sendRaw(
+  HttpResponse<String> sendRaw(
       String method,
       String path,
       String token,

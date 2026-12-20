@@ -14,7 +14,7 @@ import ai.singlr.sail.engine.OperatorCommand;
  */
 public final class CompanySkill {
 
-  /** Compact skill prompt documenting the 9 scoped company CLI subcommands. */
+  /** Compact skill prompt documenting the scoped company CLI subcommands. */
   public static final String SKILL_MD =
       """
       # Sail Company CLI
@@ -24,6 +24,8 @@ public final class CompanySkill {
       - `%s` — read a thread and its messages
       - `%s [--mine]` — list visible tasks
       - `%s` — list owner's Inbox items
+      - `%s` — list visible org, channel, and personal connectors and their tools
+      - `%s [--json '<args>']` — invoke a host-brokered connector tool (writes gate in Inbox)
       - `%s --channel <id> --title <t> --prompt <p> [--agent <a>] [--runtime <r>]` — spawn child thread (depth <= 2)
       - `%s [--mention <id>...]` — post message (cross-thread posts gate in Inbox)
       - `%s [--stage <s>] [--accountable <id>] [--needs <id>]` — update task
@@ -36,6 +38,8 @@ public final class CompanySkill {
               OperatorCommand.client("company thread <thread_id>"),
               OperatorCommand.client("company tasks"),
               OperatorCommand.client("company inbox"),
+              OperatorCommand.client("company connectors"),
+              OperatorCommand.client("company connector call <connector> <tool>"),
               OperatorCommand.client("company spawn"),
               OperatorCommand.client("company post <thread_id> <text>"),
               OperatorCommand.client("company task set <thread_id>"),

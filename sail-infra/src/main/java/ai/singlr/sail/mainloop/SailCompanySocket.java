@@ -43,7 +43,7 @@ public final class SailCompanySocket implements AutoCloseable {
   public static final int MAX_CONCURRENT_CONNECTIONS = 32;
 
   /** Default server-side wall-clock deadline for reading a request and writing its response. */
-  public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(5);
+  public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(35);
 
   private static final Duration CLOSE_JOIN_TIMEOUT = Duration.ofSeconds(2);
   private static final Set<PosixFilePermission> OWNER_ONLY =

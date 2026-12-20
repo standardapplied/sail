@@ -141,6 +141,10 @@ public final class SailCompanyActions {
         case "thread", "read_thread" -> CompanyReadActions.readThread(stores, scope, safeArgs);
         case "tasks", "list_tasks" -> CompanyReadActions.listTasks(stores, scope, safeArgs);
         case "inbox", "list_inbox" -> CompanyReadActions.listInbox(stores, scope, safeArgs);
+        case "connectors", "list_connectors" ->
+            CompanyConnectorActions.listConnectors(stores, scope);
+        case "connector_call" ->
+            CompanyConnectorActions.callConnector(stores, scope, this, safeArgs);
         case "spawn_thread" -> spawnThread(safeArgs);
         case "spawn_plan" -> CompanySpawnPlan.execute(stores, scope, this, safeArgs);
         case "post_message" -> postMessage(safeArgs);
@@ -345,8 +349,11 @@ public final class SailCompanyActions {
     var targetThread = stores.threads().thread(scope.actingPersonId(), threadId).value();
     var isOutbound = !ownedThreads.contains(threadId);
     if (needsThreadMutationApproval(isOutbound)) {
-      var canonicalArgs =
-          taskCanonicalArgs(threadId, stage == null ? null : stage.wire(), accountable, needs);
+      var canonicalArgs = new LinkedHashMap<String, Object>();
+      canonicalArgs.put("thread_id", threadId);
+      canonicalArgs.put("stage", stage == null ? null : stage.wire());
+      canonicalArgs.put("accountable", accountable);
+      canonicalArgs.put("needs", needs);
       var approvalKey = approvalKey("task_set", canonicalArgs);
       if (!approvedKeys.remove(approvalKey)) {
         var approval = CompanyApprovalPayloads.taskSet(stores, scope, targetThread);
@@ -400,6 +407,10 @@ public final class SailCompanyActions {
 
   boolean consumeApprovedKey(String approvalKey) {
     return approvedKeys.remove(approvalKey);
+  }
+
+  void markSideEffect() {
+    performedSideEffect.set(true);
   }
 
   private boolean tryReserveSpawnSlots(int count) {
@@ -462,16 +473,6 @@ public final class SailCompanyActions {
     m.put("thread_id", threadId);
     m.put("text", text);
     m.put("mentions", mentions);
-    return m;
-  }
-
-  static Map<String, Object> taskCanonicalArgs(
-      String threadId, String stage, String accountable, String needs) {
-    var m = new LinkedHashMap<String, Object>();
-    m.put("thread_id", threadId);
-    m.put("stage", stage);
-    m.put("accountable", accountable);
-    m.put("needs", needs);
     return m;
   }
 

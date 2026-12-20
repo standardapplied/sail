@@ -93,7 +93,18 @@ class CommandTaxonomyTest {
     var company = new CommandLine(new CompanyCommand());
 
     assertEquals(
-        Set.of("channels", "threads", "thread", "tasks", "inbox", "spawn", "post", "task", "ask"),
+        Set.of(
+            "channels",
+            "threads",
+            "thread",
+            "tasks",
+            "inbox",
+            "connectors",
+            "connector",
+            "spawn",
+            "post",
+            "task",
+            "ask"),
         company.getSubcommands().keySet());
   }
 

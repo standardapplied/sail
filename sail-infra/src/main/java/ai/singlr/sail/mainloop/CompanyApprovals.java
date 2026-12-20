@@ -132,13 +132,9 @@ final class CompanyApprovals {
   }
 
   static String canonicalApprovalKey(String action, Map<String, Object> normalizedArgs) {
-    var sorted = new TreeMap<String, Object>();
-    if (normalizedArgs != null) {
-      sorted.putAll(normalizedArgs);
-    }
     var envelope = new LinkedHashMap<String, Object>();
     envelope.put("action", action);
-    envelope.put("args", sorted);
+    envelope.put("args", deepCanonicalize(normalizedArgs == null ? Map.of() : normalizedArgs));
     var canonical = YamlUtil.dumpJson(envelope);
     try {
       var digest = MessageDigest.getInstance("SHA-256");
@@ -147,6 +143,18 @@ final class CompanyApprovals {
     } catch (NoSuchAlgorithmException impossible) {
       throw new IllegalStateException("SHA-256 unavailable", impossible);
     }
+  }
+
+  private static Object deepCanonicalize(Object value) {
+    if (value instanceof Map<?, ?> map) {
+      var sorted = new TreeMap<String, Object>();
+      map.forEach((k, v) -> sorted.put(String.valueOf(k), deepCanonicalize(v)));
+      return sorted;
+    }
+    if (value instanceof List<?> list) {
+      return list.stream().map(CompanyApprovals::deepCanonicalize).toList();
+    }
+    return value;
   }
 
   private static String requireChatSessionId(CompanyActionScope scope) {

@@ -1,0 +1,26 @@
+{
+  "request": {
+    "body": {
+      "client_id": "sail-google-client-id",
+      "client_secret": "super-secret-never-echoed",
+      "redirect_base_url": "https://sail.example.com"
+    },
+    "method": "PUT",
+    "path": "/v1/connectors/oauth-apps/google_workspace"
+  },
+  "response": {
+    "body": {
+      "client_id": "sail-google-client-id",
+      "has_client_secret": true,
+      "provider": "google_workspace",
+      "redirect_base_url": "https://sail.example.com",
+      "schema_version": 1,
+      "updated_at": "2026-11-11T09:00:00.656Z",
+      "updated_by": "ada"
+    },
+    "headers": {
+      "seq": "4"
+    },
+    "status": 200
+  }
+}

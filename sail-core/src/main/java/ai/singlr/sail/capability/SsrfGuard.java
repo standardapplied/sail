@@ -21,13 +21,25 @@ final class SsrfGuard {
 
   static void validateUrl(
       String url, TransportValidator.HostResolver resolver, boolean allowLocal) {
+    if (allowLocal) {
+      var uri = parseHttpUri(url);
+      if (Strings.isBlank(uri.getHost())) {
+        throw new IllegalArgumentException("mcp_http URL must include a host.");
+      }
+      return;
+    }
+    resolveAndValidate(url, resolver, false);
+  }
+
+  static InetAddress[] resolveAndValidate(
+      String url, TransportValidator.HostResolver resolver, boolean allowLocal) {
     var uri = parseHttpUri(url);
     var host = uri.getHost();
     if (Strings.isBlank(host)) {
       throw new IllegalArgumentException("mcp_http URL must include a host.");
     }
     if (allowLocal) {
-      return;
+      return resolveHost(host, resolver);
     }
     var lowerHost = stripTrailingDots(host.toLowerCase(Locale.ROOT));
     if (lowerHost.isEmpty()
@@ -38,7 +50,8 @@ final class SsrfGuard {
       throw new IllegalArgumentException(
           "mcp_http URL host '" + host + "' is a private or local host and is refused.");
     }
-    for (var addr : resolveHost(host, resolver)) {
+    var addresses = resolveHost(host, resolver);
+    for (var addr : addresses) {
       if (BlockedAddresses.isBlocked(addr)) {
         throw new IllegalArgumentException(
             "mcp_http URL host '"
@@ -46,6 +59,7 @@ final class SsrfGuard {
                 + "' resolves to a blocked private, loopback, or link-local address.");
       }
     }
+    return addresses;
   }
 
   private static URI parseHttpUri(String url) {

@@ -5,6 +5,9 @@
 
 package ai.singlr.sail.mainloop;
 
+import ai.singlr.sail.capability.IntegrationSecrets;
+import ai.singlr.sail.connector.ConnectorRouter;
+import ai.singlr.sail.connector.ConnectorStore;
 import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.ChannelStore;
@@ -28,7 +31,8 @@ public record CompanyStores(
     InboxStore inbox,
     AskStore asks,
     InstantSource clock,
-    RoutineGrantStore grants) {
+    RoutineGrantStore grants,
+    ConnectorRouter connectors) {
 
   public CompanyStores(
       ChannelStore channels,
@@ -39,7 +43,20 @@ public record CompanyStores(
       InboxStore inbox,
       AskStore asks,
       InstantSource clock) {
-    this(channels, threads, messages, tasks, taskBoard, inbox, asks, clock, null);
+    this(channels, threads, messages, tasks, taskBoard, inbox, asks, clock, null, null);
+  }
+
+  public CompanyStores(
+      ChannelStore channels,
+      ThreadStore threads,
+      ThreadMessages messages,
+      TaskStore tasks,
+      TaskBoard taskBoard,
+      InboxStore inbox,
+      AskStore asks,
+      InstantSource clock,
+      RoutineGrantStore grants) {
+    this(channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, null);
   }
 
   public CompanyStores {
@@ -53,11 +70,18 @@ public record CompanyStores(
     Objects.requireNonNull(clock, "clock");
   }
 
+  /** Returns a copy of this bundle wired with {@code router} for host-side connector execution. */
+  public CompanyStores withConnectors(ConnectorRouter router) {
+    return new CompanyStores(
+        channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, router);
+  }
+
   /** Opens a {@link CompanyStores} bundle over {@code db}, {@code streamLog}, and {@code clock}. */
   public static CompanyStores open(Sqlite db, StreamLog streamLog, InstantSource clock) {
     Objects.requireNonNull(db, "db");
     Objects.requireNonNull(streamLog, "streamLog");
     Objects.requireNonNull(clock, "clock");
+    var connectorStore = new ConnectorStore(db, IntegrationSecrets.defaultKey(), clock);
     return new CompanyStores(
         new ChannelStore(db, streamLog),
         new ThreadStore(db, streamLog),
@@ -67,6 +91,7 @@ public record CompanyStores(
         new InboxStore(db, streamLog, clock),
         new AskStore(db, streamLog),
         clock,
-        new RoutineGrantStore(db, clock));
+        new RoutineGrantStore(db, clock),
+        new ConnectorRouter(connectorStore));
   }
 }

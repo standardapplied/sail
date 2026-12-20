@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1038;
+  public static final int CURRENT_VERSION = 1039;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1768,7 +1768,59 @@ public final class SchemaManager {
                       + " SELECT thread_id, seq FROM messages"
                       + " WHERE kind = 'text' AND text IS NOT NULL AND text != ''"
                       + " ORDER BY thread_id, seq",
-                  "INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")));
+                  "INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")),
+          new Migration(
+              1039,
+              List.of(
+                  """
+                  CREATE TABLE connector_oauth_apps (
+                      provider TEXT PRIMARY KEY
+                          CHECK (provider IN ('google_workspace', 'microsoft_365')),
+                      client_id TEXT NOT NULL,
+                      client_secret_enc BLOB,
+                      tenant_id TEXT,
+                      redirect_base_url TEXT,
+                      updated_by TEXT NOT NULL,
+                      updated_at INTEGER NOT NULL
+                  )""",
+                  """
+                  CREATE TABLE connectors (
+                      id TEXT PRIMARY KEY,
+                      slug TEXT NOT NULL,
+                      name TEXT NOT NULL,
+                      scope TEXT NOT NULL CHECK (scope IN ('company', 'channel', 'person')),
+                      channel_id TEXT REFERENCES channels(id) ON DELETE CASCADE,
+                      person_id TEXT REFERENCES fdes(id) ON DELETE CASCADE,
+                      provider TEXT NOT NULL
+                          CHECK (provider IN (
+                              'google_workspace', 'microsoft_365', 'http_api', 'custom_mcp')),
+                      account_email TEXT,
+                      status TEXT NOT NULL
+                          CHECK (status IN ('connected', 'needs_reauth', 'disabled')),
+                      config_json TEXT NOT NULL DEFAULT '{}',
+                      credentials_enc BLOB,
+                      scopes_json TEXT NOT NULL DEFAULT '[]',
+                      tool_policies_json TEXT NOT NULL DEFAULT '{}',
+                      created_by TEXT NOT NULL,
+                      updated_by TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      updated_at INTEGER NOT NULL,
+                      CHECK (
+                          (scope = 'company' AND channel_id IS NULL AND person_id IS NULL)
+                          OR (scope = 'channel' AND channel_id IS NOT NULL AND person_id IS NULL)
+                          OR (scope = 'person' AND channel_id IS NULL AND person_id IS NOT NULL)
+                      )
+                  )""",
+                  "CREATE UNIQUE INDEX idx_connectors_company_slug"
+                      + " ON connectors(slug) WHERE scope = 'company'",
+                  "CREATE UNIQUE INDEX idx_connectors_channel_slug"
+                      + " ON connectors(channel_id, slug) WHERE scope = 'channel'",
+                  "CREATE UNIQUE INDEX idx_connectors_person_slug"
+                      + " ON connectors(person_id, slug) WHERE scope = 'person'",
+                  "CREATE INDEX idx_connectors_channel"
+                      + " ON connectors(channel_id) WHERE channel_id IS NOT NULL",
+                  "CREATE INDEX idx_connectors_person"
+                      + " ON connectors(person_id) WHERE person_id IS NOT NULL")));
 
   private final Sqlite db;
 

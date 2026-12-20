@@ -70,6 +70,16 @@ public final class TransportValidator {
   }
 
   /**
+   * Resolves {@code url}'s host once, validates every returned address against {@link
+   * BlockedAddresses}, and returns the pinned safe addresses so callers never suffer DNS-rebinding
+   * TOCTOU between validation and connect.
+   */
+  public InetAddress[] resolveAndValidateHttpUrl(String url) {
+    TransportSanitizer.requireNoControlChars(url, "transport.url");
+    return SsrfGuard.resolveAndValidate(url, resolver, allowLocalForTests);
+  }
+
+  /**
    * Validates secret keys and values against control characters and key syntax for {@code kind}.
    */
   public Map<String, String> validateSecrets(IntegrationKind kind, Map<String, String> secrets) {

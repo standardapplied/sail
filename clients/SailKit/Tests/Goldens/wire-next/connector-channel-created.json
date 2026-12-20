@@ -1,0 +1,53 @@
+{
+  "request": {
+    "body": {
+      "channel_id": "00000000-0000-7000-8000-000000000094",
+      "config": {
+        "allowed_hosts": [
+          "api.linear.app"
+        ]
+      },
+      "credentials": {
+        "token": "lin_api_example_secret"
+      },
+      "name": "Ops Linear",
+      "provider": "http_api",
+      "scope": "channel",
+      "slug": "linear"
+    },
+    "method": "POST",
+    "path": "/v1/connectors"
+  },
+  "response": {
+    "body": {
+      "channel_id": "00000000-0000-7000-8000-000000000094",
+      "config": {
+        "allowed_hosts": [
+          "api.linear.app"
+        ],
+        "auth_header": "Authorization",
+        "auth_scheme": "Bearer"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "created_by": "ada",
+      "credential_keys": [
+        "token"
+      ],
+      "id": "00000000-0000-7000-8000-000000000096",
+      "name": "Ops Linear",
+      "provider": "http_api",
+      "schema_version": 1,
+      "scope": "channel",
+      "scopes": [],
+      "slug": "linear",
+      "status": "connected",
+      "tool_policies": {},
+      "updated_at": "2026-11-11T09:00:00.656Z",
+      "updated_by": "ada"
+    },
+    "headers": {
+      "seq": "6"
+    },
+    "status": 201
+  }
+}

@@ -239,6 +239,7 @@ class WireGoldensTest {
           turnDir.resolve("inbox-approvals"), recorder, ADA_ID, BOB_ID);
       ConfigureWireGoldens.record(turnDir.resolve("configure-k4"), recorder, ADA_ID, BOB_ID);
       ScaleWireGoldens.record(turnDir.resolve("scale-k5"), recorder, ADA_ID, BOB_ID);
+      ConnectorWireGoldens.record(turnDir.resolve("connectors-c1"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

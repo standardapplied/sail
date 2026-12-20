@@ -67,6 +67,8 @@ class SchemaManagerTest {
             "chunks",
             "commit_emails",
             "company_seeds",
+            "connector_oauth_apps",
+            "connectors",
             "default_template",
             "enrollment_tickets",
             "fde_ssh_keys",
@@ -264,7 +266,7 @@ class SchemaManagerTest {
     assertEquals(
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
-            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L),
+            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -408,7 +410,8 @@ class SchemaManagerTest {
             Map.entry(1035, "41ebeedade2a27583f3e206ccac49f4f86d78910fd8c5c023c858520a4068bfb"),
             Map.entry(1036, "582a8c7149d10ee38ca74be87fa78b30bfe9690b699ad7bdeea9d0a4c865e579"),
             Map.entry(1037, "529bbe2816c14cc725c50b8d7746197b44d53473acda3d00198f4ff11e49a90e"),
-            Map.entry(1038, "104a7ff68a459b50c4af16a5baee78c695d2ee977e5a7448a66c898fa56a1e72")),
+            Map.entry(1038, "104a7ff68a459b50c4af16a5baee78c695d2ee977e5a7448a66c898fa56a1e72"),
+            Map.entry(1039, "e6110e44410fad7b98d7224563a58c4894af8989b0305cda3633accfdd58e478")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1425,7 +1428,7 @@ class SchemaManagerTest {
         VALUES ('t1', 1, 'fde_ada', 'text', 'Check Northwind contract clause', 1, 1)""");
 
     new SchemaManager(db).migrate();
-    assertEquals(1038, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertEquals(
         List.of("t1"),
         db.query(
@@ -1513,6 +1516,79 @@ class SchemaManagerTest {
               .filter(p -> !p.equals("SCAN active") && !p.equals("SCAN open_tasks"))
               .noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
           "CountsChanged query must not full-scan or temp-sort: " + check);
+    }
+  }
+
+  @Test
+  void aV1038DatabaseMigratesToV1039AndConnectorQueriesUseIndexesWithoutScans() {
+    stageReleaseThrough(1038);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, client_id, created_by, created_at)"
+            + " VALUES ('ch1', 'ops', 'c-ops', 'fde_ada', 1)");
+
+    new SchemaManager(db).migrate();
+    assertEquals(1039, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of(),
+        db.query("PRAGMA foreign_key_check", row -> row.text(0)),
+        "no foreign key violations after 1038 -> 1039 migration");
+
+    for (var plan :
+        List.of(
+            db.query(
+                "EXPLAIN QUERY PLAN SELECT id FROM connectors"
+                    + " WHERE scope = 'company' AND slug = ?1",
+                row -> row.text(3),
+                "stripe"),
+            db.query(
+                "EXPLAIN QUERY PLAN SELECT id FROM connectors"
+                    + " WHERE scope = 'channel' AND channel_id = ?1 AND slug = ?2",
+                row -> row.text(3),
+                "ch1",
+                "stripe"),
+            db.query(
+                "EXPLAIN QUERY PLAN SELECT id FROM connectors"
+                    + " WHERE scope = 'person' AND person_id = ?1 AND slug = ?2",
+                row -> row.text(3),
+                "fde_ada",
+                "gmail"),
+            db.query(
+                "EXPLAIN QUERY PLAN SELECT id FROM connectors"
+                    + " WHERE scope = 'channel' AND channel_id = ?1",
+                row -> row.text(3),
+                "ch1"),
+            db.query(
+                "EXPLAIN QUERY PLAN SELECT id FROM connectors"
+                    + " WHERE scope = 'person' AND person_id = ?1",
+                row -> row.text(3),
+                "fde_ada"),
+            db.query(
+                """
+                EXPLAIN QUERY PLAN
+                SELECT c.id FROM connectors c WHERE c.scope = 'company'
+                UNION ALL
+                SELECT c.id FROM channel_members cm
+                JOIN channels ch ON ch.id = cm.channel_id
+                JOIN connectors c ON c.channel_id = cm.channel_id AND c.scope = 'channel'
+                WHERE cm.member_id = ?1 AND cm.left_at IS NULL AND ch.archived_at IS NULL""",
+                row -> row.text(3),
+                "fde_ada"))) {
+      assertTrue(
+          plan.stream()
+              .noneMatch(
+                  p ->
+                      (p.contains("SCAN")
+                              && !p.contains("USING INDEX")
+                              && !p.contains("USING COVERING INDEX"))
+                          || p.contains("TEMP B-TREE")),
+          "Connector query must use index without full table scan: " + plan);
+      assertTrue(
+          plan.stream()
+              .anyMatch(p -> p.contains("USING INDEX") || p.contains("USING COVERING INDEX")),
+          "Connector query must hit an index: " + plan);
     }
   }
 

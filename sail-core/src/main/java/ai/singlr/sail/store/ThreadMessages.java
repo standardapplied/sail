@@ -567,6 +567,77 @@ public final class ThreadMessages {
     }
   }
 
+  /**
+   * Returns {@code true} iff the human message(s) driving {@code sessionId} on {@code threadId}
+   * belong strictly to {@code ownerId}. Uses {@code channel_members} (including former/deleted
+   * members) so deleted non-owner authors never fall back to the owner, scopes to the exact {@code
+   * thread_turns} {@code (handed_from, handed_to]} batch when present, and fails closed ({@code
+   * false}) when no human prompt exists.
+   */
+  public boolean isTurnDrivenSolelyByOwner(String threadId, String sessionId, String ownerId) {
+    if (threadId == null || threadId.isBlank() || ownerId == null || ownerId.isBlank()) {
+      return false;
+    }
+    return db.read(
+        () -> {
+          var range =
+              sessionId == null || sessionId.isBlank()
+                  ? Optional.<long[]>empty()
+                  : db.queryOne(
+                      """
+                      SELECT handed_from, handed_to
+                      FROM thread_turns
+                      WHERE thread_id = ?1 AND session = ?2
+                      ORDER BY turn DESC
+                      LIMIT 1""",
+                      row -> new long[] {row.integer(0), row.integer(1)},
+                      threadId,
+                      sessionId);
+          if (range.isPresent()) {
+            var from = range.get()[0];
+            var to = range.get()[1];
+            if (to <= from) {
+              return false;
+            }
+            var humanAuthors =
+                db.query(
+                    """
+                    SELECT DISTINCT m.author_id
+                    FROM messages m
+                    JOIN threads t ON t.id = m.thread_id
+                    JOIN channel_members cm
+                      ON cm.channel_id = t.channel_id
+                     AND cm.member_id = m.author_id
+                     AND cm.kind = 'person'
+                    WHERE m.thread_id = ?1
+                      AND m.kind = 'text'
+                      AND m.seq > ?2
+                      AND m.seq <= ?3""",
+                    row -> row.text(0),
+                    threadId,
+                    from,
+                    to);
+            return !humanAuthors.isEmpty() && humanAuthors.stream().allMatch(ownerId::equals);
+          }
+          return db.queryOne(
+                  """
+                  SELECT m.author_id
+                  FROM messages m
+                  JOIN threads t ON t.id = m.thread_id
+                  JOIN channel_members cm
+                    ON cm.channel_id = t.channel_id
+                   AND cm.member_id = m.author_id
+                   AND cm.kind = 'person'
+                  WHERE m.thread_id = ?1 AND m.kind = 'text'
+                  ORDER BY m.seq DESC
+                  LIMIT 1""",
+                  row -> row.text(0),
+                  threadId)
+              .map(ownerId::equals)
+              .orElse(false);
+        });
+  }
+
   static Message mapMessage(Sqlite.Row row) {
     var threadId = row.text(0);
     var seq = row.integer(1);

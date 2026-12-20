@@ -11,6 +11,9 @@ import ai.singlr.sail.capability.SkillRegistryStore;
 import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.common.Rebinding;
 import ai.singlr.sail.config.ListenConfig;
+import ai.singlr.sail.connector.ConnectorStore;
+import ai.singlr.sail.connector.OAuthAppStore;
+import ai.singlr.sail.connector.OAuthTokenClient;
 import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.routine.RoutineRunner;
 import ai.singlr.sail.routine.RoutineStore;
@@ -46,7 +49,37 @@ public final class SailApiServer implements AutoCloseable {
         new PrivateNetwork(Optional.empty(), Optional.empty());
   }
 
-  /** Routines, triggers, skills, MCP integrations, wakes, and cold traces mounted on the API. */
+  /** Connector registry, box OAuth app store, OAuth token client, and pending PKCE flow store. */
+  public record Connectors(
+      OAuthAppStore oauthApps,
+      ConnectorStore store,
+      OAuthTokenClient oauthClient,
+      PendingOAuthStore pendingOAuth,
+      String defaultOrigin) {
+
+    public Connectors {
+      Objects.requireNonNull(oauthApps, "oauthApps");
+      Objects.requireNonNull(store, "store");
+      Objects.requireNonNull(oauthClient, "oauthClient");
+      Objects.requireNonNull(pendingOAuth, "pendingOAuth");
+    }
+
+    public Connectors withDefaultOrigin(String origin) {
+      return new Connectors(oauthApps, store, oauthClient, pendingOAuth, origin);
+    }
+
+    public static Connectors open(MessagingRouter.Stores stores) {
+      var secrets = IntegrationSecrets.defaultKey();
+      return new Connectors(
+          new OAuthAppStore(stores.db(), secrets, stores.clock()),
+          new ConnectorStore(stores.db(), secrets, stores.clock()),
+          new OAuthTokenClient(stores.clock()),
+          new PendingOAuthStore(stores.clock()),
+          null);
+    }
+  }
+
+  /** Routines, triggers, skills, MCP integrations, connectors, wakes, and cold traces on API. */
   public record Automation(
       RoutineStore routines,
       RoutineTriggerStore triggers,
@@ -54,10 +87,22 @@ public final class SailApiServer implements AutoCloseable {
       IntegrationStore integrations,
       RateLimiter webhookLimiter,
       WakeStore wakes,
-      ColdTraceStore traces) {
+      ColdTraceStore traces,
+      Connectors connectors) {
 
     private static final int WEBHOOK_RPM = 30;
     private static final int WEBHOOK_BURST = 10;
+
+    public Automation(
+        RoutineStore routines,
+        RoutineTriggerStore triggers,
+        SkillRegistryStore skills,
+        IntegrationStore integrations,
+        RateLimiter webhookLimiter,
+        WakeStore wakes,
+        ColdTraceStore traces) {
+      this(routines, triggers, skills, integrations, webhookLimiter, wakes, traces, null);
+    }
 
     public Automation {
       Objects.requireNonNull(routines, "routines");
@@ -69,7 +114,19 @@ public final class SailApiServer implements AutoCloseable {
 
     public Automation withTraces(ColdTraceStore coldTraces) {
       return new Automation(
-          routines, triggers, skills, integrations, webhookLimiter, wakes, coldTraces);
+          routines, triggers, skills, integrations, webhookLimiter, wakes, coldTraces, connectors);
+    }
+
+    public Automation withConnectors(Connectors nextConnectors) {
+      return new Automation(
+          routines,
+          triggers,
+          skills,
+          integrations,
+          webhookLimiter,
+          wakes,
+          traces,
+          Objects.requireNonNull(nextConnectors, "connectors"));
     }
 
     public static Automation open(MessagingRouter.Stores stores) {
@@ -84,7 +141,8 @@ public final class SailApiServer implements AutoCloseable {
               stores.clock()),
           RateLimiter.perMinute(WEBHOOK_RPM, WEBHOOK_BURST),
           new WakeStore(stores.db(), stores.clock()),
-          null);
+          null,
+          Connectors.open(stores));
     }
   }
 
@@ -234,6 +292,18 @@ public final class SailApiServer implements AutoCloseable {
       var capabilities =
           new CapabilitiesRouter(
               mounted.stores().fdes(), auto.skills(), auto.integrations(), auth, rateLimits);
+      var connectorDeps =
+          auto.connectors() != null ? auto.connectors() : Connectors.open(mounted.stores());
+      var connectorsRouter =
+          new ConnectorsRouter(
+              mounted.stores().fdes(),
+              connectorDeps.oauthApps(),
+              connectorDeps.store(),
+              connectorDeps.oauthClient(),
+              connectorDeps.pendingOAuth(),
+              connectorDeps.defaultOrigin(),
+              auth,
+              rateLimits);
       var routineRunner =
           new RoutineRunner(
               auto.routines(),
@@ -271,7 +341,12 @@ public final class SailApiServer implements AutoCloseable {
               network.terminal(),
               auth,
               rateLimits,
-              capabilities::tryDispatchAuthenticated);
+              exchange -> {
+                var delegated = capabilities.tryDispatchAuthenticated(exchange);
+                return delegated != null
+                    ? delegated
+                    : connectorsRouter.tryDispatchAuthenticated(exchange);
+              });
       var portalsAndDocsRouter =
           new PortalsAndDocsRouter(
               mounted.portalsAndDocs(), mounted.stores().fdes(), auth, rateLimits, messagingRouter);
@@ -287,6 +362,7 @@ public final class SailApiServer implements AutoCloseable {
           routines,
           tracesRouter,
           capabilities,
+          connectorsRouter,
           streamHandler,
           apiRouter);
     } else {
@@ -308,6 +384,7 @@ public final class SailApiServer implements AutoCloseable {
       RoutinesRouter routines,
       TracesRouter traces,
       CapabilitiesRouter capabilities,
+      ConnectorsRouter connectors,
       StreamHandler stream,
       ApiRouter api) {
     serve("/v1/me/", api, UnaryOperator.identity());
@@ -330,6 +407,8 @@ public final class SailApiServer implements AutoCloseable {
     serve("/v1/traces", traces, UnaryOperator.identity());
     serve("/v1/skills", capabilities, UnaryOperator.identity());
     serve("/v1/integrations", capabilities, UnaryOperator.identity());
+    serve("/v1/connectors", connectors, UnaryOperator.identity());
+    serve("/v1/me/connectors", connectors, UnaryOperator.identity());
     serve("/v1/stream", stream, UnaryOperator.identity());
   }
 

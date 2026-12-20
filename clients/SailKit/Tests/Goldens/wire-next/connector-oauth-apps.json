@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/connectors/oauth-apps"
+  },
+  "response": {
+    "body": {
+      "oauth_apps": [
+        {
+          "client_id": "sail-google-client-id",
+          "has_client_secret": true,
+          "provider": "google_workspace",
+          "redirect_base_url": "https://sail.example.com",
+          "updated_at": "2026-11-11T09:00:00.656Z",
+          "updated_by": "ada"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "4"
+    },
+    "status": 200
+  }
+}

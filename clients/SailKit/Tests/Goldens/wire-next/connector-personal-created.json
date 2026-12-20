@@ -1,0 +1,51 @@
+{
+  "request": {
+    "body": {
+      "config": {
+        "allowed_hosts": [
+          "api.github.com"
+        ]
+      },
+      "credentials": {
+        "token": "ghp_example_secret"
+      },
+      "name": "Bob GitHub",
+      "provider": "http_api",
+      "slug": "github"
+    },
+    "method": "POST",
+    "path": "/v1/me/connectors"
+  },
+  "response": {
+    "body": {
+      "config": {
+        "allowed_hosts": [
+          "api.github.com"
+        ],
+        "auth_header": "Authorization",
+        "auth_scheme": "Bearer"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "created_by": "bob",
+      "credential_keys": [
+        "token"
+      ],
+      "id": "00000000-0000-7000-8000-000000000097",
+      "name": "Bob GitHub",
+      "person_id": "fde_00000000000000000000000000000002",
+      "provider": "http_api",
+      "schema_version": 1,
+      "scope": "person",
+      "scopes": [],
+      "slug": "github",
+      "status": "connected",
+      "tool_policies": {},
+      "updated_at": "2026-11-11T09:00:00.656Z",
+      "updated_by": "bob"
+    },
+    "headers": {
+      "seq": "7"
+    },
+    "status": 201
+  }
+}

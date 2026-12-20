@@ -25,7 +25,8 @@ public record CompanyActionScope(
     Set<String> allowedOwnedThreadIds,
     String agent,
     String routineId,
-    String routineName) {
+    String routineName,
+    boolean personalConnectorsAllowed) {
 
   /** Default per-run cap on child threads spawned by one agent run. */
   public static final int DEFAULT_MAX_CHILDREN_PER_RUN = 5;
@@ -65,6 +66,33 @@ public record CompanyActionScope(
       ApprovalPolicy approvalPolicy,
       int spawnDepth,
       int maxChildrenPerRun,
+      Set<String> allowedOwnedThreadIds,
+      String agent,
+      String routineId,
+      String routineName) {
+    this(
+        threadId,
+        channelId,
+        actingPersonId,
+        chatSessionId,
+        approvalPolicy,
+        spawnDepth,
+        maxChildrenPerRun,
+        allowedOwnedThreadIds,
+        agent,
+        routineId,
+        routineName,
+        true);
+  }
+
+  public CompanyActionScope(
+      String threadId,
+      String channelId,
+      String actingPersonId,
+      String chatSessionId,
+      ApprovalPolicy approvalPolicy,
+      int spawnDepth,
+      int maxChildrenPerRun,
       Set<String> allowedOwnedThreadIds) {
     this(
         threadId,
@@ -77,7 +105,8 @@ public record CompanyActionScope(
         allowedOwnedThreadIds,
         null,
         null,
-        null);
+        null,
+        true);
   }
 
   public CompanyActionScope(
@@ -98,7 +127,8 @@ public record CompanyActionScope(
         Set.of(threadId),
         null,
         null,
-        null);
+        null,
+        true);
   }
 
   /** Whether {@code targetThreadId} is owned by this scope's initial ownership set. */

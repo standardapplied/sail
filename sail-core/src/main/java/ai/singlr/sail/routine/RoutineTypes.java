@@ -370,7 +370,33 @@ public final class RoutineTypes {
       String routineId,
       long budgetCents,
       ApprovalPolicy approvalPolicy,
-      long costCents) {}
+      long costCents,
+      String triggerSource) {
+
+    public ActiveRun(
+        String runId,
+        String routineId,
+        long budgetCents,
+        ApprovalPolicy approvalPolicy,
+        long costCents) {
+      this(runId, routineId, budgetCents, approvalPolicy, costCents, null);
+    }
+
+    /**
+     * Whether this active run was triggered by an owner-controlled schedule or manually by the
+     * routine owner themselves. External webhook/event runs and runs triggered manually by a
+     * different user (such as an admin) return {@code false}.
+     */
+    public boolean isOwnerTriggered(String ownerId) {
+      if (triggerSource == null) {
+        return false;
+      }
+      if ("schedule".equals(triggerSource) || triggerSource.startsWith("schedule:")) {
+        return true;
+      }
+      return ownerId != null && ("manual:" + ownerId).equals(triggerSource);
+    }
+  }
 
   /** Validated input to create a new routine. */
   public record CreateSpec(

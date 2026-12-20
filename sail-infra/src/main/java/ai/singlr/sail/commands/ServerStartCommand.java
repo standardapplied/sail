@@ -188,6 +188,11 @@ public final class ServerStartCommand implements Runnable {
     var serverRunners = ServerRunners.boot(host, runnerPort, messaging.runners(), shutdown);
     var shell = new ShellExecutor(false);
     var automation = SailApiServer.Automation.open(messaging);
+    if (configured && !webauthn.origins().isEmpty()) {
+      automation =
+          automation.withConnectors(
+              automation.connectors().withDefaultOrigin(webauthn.origins().getFirst()));
+    }
     var environmentBox = operations.environmentBox();
     var wakeThread = new AtomicReference<Consumer<String>>(id -> {});
     var wakeSpawnedChild = new AtomicReference<BiConsumer<String, String>>((id, owner) -> {});

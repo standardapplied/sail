@@ -6,6 +6,7 @@
 package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.connector.ConnectorTypes.ConnectorSummary;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.ThreadStore;
 import java.util.LinkedHashMap;
@@ -92,6 +93,42 @@ final class CompanyApprovalPayloads {
       approval.put("target_thread_title", targetThread.title());
     }
     return approval;
+  }
+
+  static Map<String, Object> connectorCall(
+      CompanyActionScope scope,
+      ConnectorSummary connector,
+      String tool,
+      Map<String, Object> toolArgs) {
+    var approval = base("connector_call", scope);
+    approval.put("connector_id", connector.id());
+    approval.put("connector_slug", connector.slug());
+    approval.put("connector_name", connector.name());
+    approval.put("connector_scope", connector.scope().wire());
+    approval.put("connector_provider", connector.provider().wire());
+    if (connector.channelId() != null) {
+      approval.put("target_channel_id", connector.channelId());
+    }
+    approval.put("tool", tool);
+    if (toolArgs != null && !toolArgs.isEmpty()) {
+      approval.put("args", truncatePreview(toolArgs));
+    }
+    return approval;
+  }
+
+  private static Object truncatePreview(Object value) {
+    if (value instanceof String text) {
+      return MessagingLimits.truncateChars(text, MessagingLimits.TEXT_MAX);
+    }
+    if (value instanceof Map<?, ?> map) {
+      var copy = new LinkedHashMap<Object, Object>(map.size());
+      map.forEach((k, v) -> copy.put(k, truncatePreview(v)));
+      return copy;
+    }
+    if (value instanceof List<?> list) {
+      return list.stream().map(CompanyApprovalPayloads::truncatePreview).toList();
+    }
+    return value;
   }
 
   static Map<String, Object> spawnPlanEntry(
