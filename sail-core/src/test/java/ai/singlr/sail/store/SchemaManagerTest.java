@@ -75,6 +75,12 @@ class SchemaManagerTest {
             "integrations",
             "materialized_files",
             "messages",
+            "messages_fts",
+            "messages_fts_config",
+            "messages_fts_data",
+            "messages_fts_docsize",
+            "messages_fts_idx",
+            "messages_fts_map",
             "person_agent_auth",
             "preferences",
             "project_files",
@@ -107,6 +113,12 @@ class SchemaManagerTest {
             "thread_tasks",
             "thread_turns",
             "threads",
+            "threads_fts",
+            "threads_fts_config",
+            "threads_fts_data",
+            "threads_fts_docsize",
+            "threads_fts_idx",
+            "threads_fts_map",
             "webauthn_challenges",
             "webauthn_credentials"),
         tables);
@@ -252,7 +264,7 @@ class SchemaManagerTest {
     assertEquals(
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
-            1032L, 1033L, 1034L, 1035L, 1036L, 1037L),
+            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -395,7 +407,8 @@ class SchemaManagerTest {
             Map.entry(1034, "7a7c9f1d23d002b650594fd3cfefdb48e04e4d8404974e1f476d26edc43c6874"),
             Map.entry(1035, "41ebeedade2a27583f3e206ccac49f4f86d78910fd8c5c023c858520a4068bfb"),
             Map.entry(1036, "582a8c7149d10ee38ca74be87fa78b30bfe9690b699ad7bdeea9d0a4c865e579"),
-            Map.entry(1037, "529bbe2816c14cc725c50b8d7746197b44d53473acda3d00198f4ff11e49a90e")),
+            Map.entry(1037, "529bbe2816c14cc725c50b8d7746197b44d53473acda3d00198f4ff11e49a90e"),
+            Map.entry(1038, "104a7ff68a459b50c4af16a5baee78c695d2ee977e5a7448a66c898fa56a1e72")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1329,7 +1342,7 @@ class SchemaManagerTest {
   void aV1036DatabaseMigratesToV1037AndK4QueriesUseIndexesWithoutScans() {
     stageReleaseThrough(1036);
     new SchemaManager(db).migrate();
-    assertEquals(1037, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertTrue(columns(db, "catalog").contains("agents_paused"));
     assertTrue(columns(db, "chat_sessions").contains("owner_agent"));
     assertEquals(
@@ -1388,6 +1401,119 @@ class SchemaManagerTest {
     assertTrue(
         openChatPlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
         "openFor thread/agent lookup must not full-scan or temp-sort: " + openChatPlan);
+  }
+
+  @Test
+  void aV1037DatabaseMigratesToV1038BackfillingFtsAndK5QueriesUseIndexesWithoutScans() {
+    stageReleaseThrough(1037);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, client_id, created_by, created_at)"
+            + " VALUES ('ch1', 'ops', 'c-ops', 'fde_ada', 1)");
+    db.execute(
+        """
+        INSERT INTO threads (
+            id, channel_id, title, visibility, owner_id, last_seq, last_author_id,
+            last_text, last_at, activity, created_at)
+        VALUES ('t1', 'ch1', 'Northwind renewal plan', 'channel', 'fde_ada', 1, 'fde_ada',
+                'Check contract clause', 1, 1, 1)""");
+    db.execute(
+        """
+        INSERT INTO messages (thread_id, seq, author_id, kind, text, at, event)
+        VALUES ('t1', 1, 'fde_ada', 'text', 'Check Northwind contract clause', 1, 1)""");
+
+    new SchemaManager(db).migrate();
+    assertEquals(1038, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of("t1"),
+        db.query(
+            "SELECT f.thread_id FROM threads_fts"
+                + " JOIN threads_fts_map f ON f.fts_rowid = threads_fts.rowid"
+                + " WHERE threads_fts MATCH '\"northwind\"*'",
+            row -> row.text(0)),
+        "v1038 migration backfills existing thread titles into threads_fts");
+    assertEquals(
+        List.of("t1:1"),
+        db.query(
+            "SELECT f.thread_id || ':' || f.seq FROM messages_fts"
+                + " JOIN messages_fts_map f ON f.fts_rowid = messages_fts.rowid"
+                + " WHERE messages_fts MATCH '\"contract\"*'",
+            row -> row.text(0)),
+        "v1038 migration backfills existing text messages into messages_fts");
+    assertEquals(
+        List.of(),
+        db.query("PRAGMA foreign_key_check", row -> row.text(0)),
+        "no foreign key violations after 1037 -> 1038 migration");
+
+    for (var check :
+        List.of(
+            db.query(
+                "EXPLAIN QUERY PLAN " + ActiveChannelThreads.UNREAD_FIRST_SQL,
+                row -> row.text(3),
+                "ch1",
+                "fde_ada",
+                51),
+            db.query(
+                "EXPLAIN QUERY PLAN " + ActiveChannelThreads.UNREAD_BEFORE_SQL,
+                row -> row.text(3),
+                "ch1",
+                "fde_ada",
+                100L,
+                51),
+            db.query(
+                "EXPLAIN QUERY PLAN " + ActiveChannelThreads.OPEN_ASK_SQL,
+                row -> row.text(3),
+                "ch1",
+                "fde_ada"),
+            db.query(
+                "EXPLAIN QUERY PLAN " + ActiveChannelThreads.TASK_NEEDS_SQL,
+                row -> row.text(3),
+                "ch1",
+                "fde_ada"),
+            db.query(
+                "EXPLAIN QUERY PLAN " + ActiveChannelThreads.OPEN_TURN_SQL,
+                row -> row.text(3),
+                "ch1",
+                "fde_ada"),
+            db.query(
+                "EXPLAIN QUERY PLAN " + ActiveChannelThreads.hydrateSql(2),
+                row -> row.text(3),
+                null,
+                "fde_ada",
+                "t1",
+                "t2"))) {
+      assertTrue(
+          check.stream()
+              .filter(p -> !p.equals("SCAN s"))
+              .noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+          "ActiveChannelThreads query must not full-scan or temp-sort: " + check);
+    }
+
+    for (var check :
+        List.of(
+            db.query(
+                "EXPLAIN QUERY PLAN " + CountsChanged.COUNTS_FOR_PERSON_SQL,
+                row -> row.text(3),
+                "fde_ada"),
+            db.query(
+                "EXPLAIN QUERY PLAN " + CountsChanged.TURN_CHANGE_VIEWERS_SQL,
+                row -> row.text(3),
+                "t1"),
+            db.query(
+                "EXPLAIN QUERY PLAN " + CountsChanged.COMPUTER_OWNER_SQL, row -> row.text(3), "t1"),
+            db.query(
+                "EXPLAIN QUERY PLAN " + CountsChanged.COUNTS_IF_VISIBLE_SQL,
+                row -> row.text(3),
+                "t1",
+                "fde_ada"))) {
+      assertTrue(
+          check.stream()
+              .filter(p -> !p.equals("SCAN active") && !p.equals("SCAN open_tasks"))
+              .noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+          "CountsChanged query must not full-scan or temp-sort: " + check);
+    }
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

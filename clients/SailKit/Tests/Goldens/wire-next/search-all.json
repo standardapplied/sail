@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/search?q=Northwind"
+  },
+  "response": {
+    "body": {
+      "messages": [
+        {
+          "at": "2026-11-27T09:00:00.000Z",
+          "author": "fde_00000000000000000000000000000001",
+          "channel_id": "00000000-0000-7000-8000-000000000091",
+          "channel_name": "acme",
+          "id": "00000000-0000-7000-8000-000000000092.1",
+          "seq": 1,
+          "snippet": "Drafting Northwind pricing clause for review.",
+          "text": "Drafting Northwind pricing clause for review.",
+          "thread_id": "00000000-0000-7000-8000-000000000092",
+          "thread_title": "Northwind Q4 renewal"
+        },
+        {
+          "at": "2026-11-27T09:00:00.000Z",
+          "author": "fde_00000000000000000000000000000001",
+          "channel_id": "00000000-0000-7000-8000-000000000091",
+          "channel_name": "acme",
+          "id": "00000000-0000-7000-8000-000000000093.1",
+          "seq": 1,
+          "snippet": "Completed Northwind onboarding handoff.",
+          "text": "Completed Northwind onboarding handoff.",
+          "thread_id": "00000000-0000-7000-8000-000000000093",
+          "thread_title": "Northwind onboarding checklist"
+        }
+      ],
+      "people": [],
+      "query": "Northwind",
+      "schema_version": 1,
+      "threads": [
+        {
+          "activity": 12,
+          "channel_id": "00000000-0000-7000-8000-000000000091",
+          "channel_name": "acme",
+          "id": "00000000-0000-7000-8000-000000000092",
+          "last_at": "2026-11-27T09:00:00.000Z",
+          "snippet": "Northwind Q4 renewal",
+          "title": "Northwind Q4 renewal",
+          "visibility": "channel"
+        },
+        {
+          "activity": 10,
+          "channel_id": "00000000-0000-7000-8000-000000000091",
+          "channel_name": "acme",
+          "id": "00000000-0000-7000-8000-000000000093",
+          "last_at": "2026-11-27T09:00:00.000Z",
+          "snippet": "Northwind onboarding checklist",
+          "title": "Northwind onboarding checklist",
+          "visibility": "channel"
+        }
+      ]
+    },
+    "headers": {
+      "seq": "23"
+    },
+    "status": 200
+  }
+}

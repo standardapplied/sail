@@ -185,6 +185,7 @@ public final class TaskStore {
           if (!beforeNeedsYou.isEmpty()) {
             ChannelNeedsYou.announceFlips(db, streamLog, thread.channelId(), beforeNeedsYou, now);
           }
+          CountsChanged.announceForTaskChange(db, streamLog, threadId, task, null, now);
           var updated =
               active.lapsed() ? access.requireThread(personId, threadId) : thread.withTask(null);
           return new Positioned<>(updated, streamLog.position());
@@ -232,6 +233,7 @@ public final class TaskStore {
             updatedTask = task.movedTo(Task.Stage.IN_PROGRESS, now, personId, now);
           }
           appendChanged(thread, updatedTask, now);
+          CountsChanged.announceForTaskChange(db, streamLog, threadId, task, updatedTask, now);
           var updatedThread =
               active.lapsed()
                   ? access.requireThread(personId, threadId)
@@ -274,6 +276,7 @@ public final class TaskStore {
           db.execute(TaskLapse.CLEAR_CLAIM_SQL, threadId, now);
           var released = task.movedTo(Task.Stage.READY, now, null, null);
           appendChanged(thread, released, now);
+          CountsChanged.announceForTaskChange(db, streamLog, threadId, task, released, now);
           return new Positioned<>(thread.withTask(released), streamLog.position());
         });
   }
@@ -328,6 +331,7 @@ public final class TaskStore {
     if (!beforeNeedsYou.isEmpty()) {
       ChannelNeedsYou.announceFlips(db, streamLog, thread.channelId(), beforeNeedsYou, now);
     }
+    CountsChanged.announceForTaskChange(db, streamLog, thread.id(), null, created, now);
     return new Created<>(thread.withTask(created), true, streamLog.position());
   }
 
@@ -360,6 +364,7 @@ public final class TaskStore {
       if (!beforeNeedsYou.isEmpty()) {
         ChannelNeedsYou.announceFlips(db, streamLog, thread.channelId(), beforeNeedsYou, now);
       }
+      CountsChanged.announceForTaskChange(db, streamLog, thread.id(), task, next, now);
     }
     var result =
         active.lapsed() ? access.requireThread(personId, thread.id()) : thread.withTask(next);

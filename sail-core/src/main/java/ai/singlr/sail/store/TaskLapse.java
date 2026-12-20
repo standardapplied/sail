@@ -104,6 +104,7 @@ final class TaskLapse {
         StreamLog.EventType.TASK_CHANGED,
         MessagingObjects.withPeople(MessagingObjects.taskObject(ready), people),
         now);
+    CountsChanged.announceForTaskChange(db, streamLog, threadId, task, ready, now);
     return ready;
   }
 

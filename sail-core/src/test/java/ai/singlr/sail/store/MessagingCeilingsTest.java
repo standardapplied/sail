@@ -64,10 +64,17 @@ class MessagingCeilingsTest {
   static final long READ_THREAD_STATEMENTS = 10L;
   static final long READ_CHANNEL_STATEMENTS = 10L;
   static final long REMOVE_PERSON_STATEMENTS = 7L;
+
+  /**
+   * What emitting one personal {@code counts.changed} event costs: one indexed read of the person's
+   * {@code (running, tasks_open)} counts and one {@code stream_events} insert.
+   */
+  static final long COUNTS_CHANGED_STATEMENTS = 2L;
+
   static final long TURN_WAITING_STATEMENTS = 5L;
-  static final long TURN_CLAIM_STATEMENTS = 12L;
+  static final long TURN_CLAIM_STATEMENTS = 12L + COUNTS_CHANGED_STATEMENTS;
   static final long TURN_OPENED_STATEMENTS = 4L;
-  static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 23L;
+  static final long TURN_CLOSED_TEXT_AND_STEPS_STATEMENTS = 23L + COUNTS_CHANGED_STATEMENTS;
   static final long TURN_UNOWNED_STATEMENTS = 4L;
   static final long TURN_STEPS_OF_STATEMENTS = 5L;
 
@@ -92,7 +99,7 @@ class MessagingCeilingsTest {
   static final long ASK_READ_STATEMENTS = 4L;
   static final long ASK_ANSWERED_STATEMENTS =
       27L + INBOX_TOLD_STATEMENTS + CHANNEL_NEEDS_YOU_FLIP_STATEMENTS;
-  static final long TASK_PUT_ON_BOARD_STATEMENTS = 7L;
+  static final long TASK_PUT_ON_BOARD_STATEMENTS = 7L + COUNTS_CHANGED_STATEMENTS;
   static final long TASK_CHANGE_STATEMENTS = 8L;
   static final long TASK_CLAIM_STATEMENTS = 7L;
   static final long TASK_RENEW_STATEMENTS = 6L;
@@ -103,7 +110,7 @@ class MessagingCeilingsTest {
    * each of which then takes three more (its thread read, its people lookup, and its {@code
    * task.changed}).
    */
-  static final long TASK_REMOVE_STATEMENTS = 8L;
+  static final long TASK_REMOVE_STATEMENTS = 8L + COUNTS_CHANGED_STATEMENTS;
 
   static final long TASK_LAPSE_ONE_STATEMENTS = 10L;
   static final long BOARD_PAGE_STATEMENTS = 5L;

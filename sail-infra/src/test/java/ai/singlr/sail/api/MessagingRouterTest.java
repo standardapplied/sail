@@ -1060,7 +1060,14 @@ class MessagingRouterTest {
     positioned(asked, "GET", "/v1/company/agents", "/v1/company/agents", ada, null);
     positioned(asked, "GET", "/v1/tasks", "/v1/tasks", ada, null);
     positioned(asked, "GET", "/v1/running", "/v1/running", ada, null);
+    positioned(asked, "GET", "/v1/search", "/v1/search?q=app", ada, null);
     positioned(asked, "GET", "/v1/terminals", "/v1/terminals", ada, null);
+    var typingBefore = fixture.stores().streamLog().position();
+    var typed = fixture.send("POST", thread + "/typing", ada.token(), Map.of());
+    assertEquals(204, typed.statusCode());
+    assertEquals(
+        typingBefore, fixture.stores().streamLog().position(), "typing writes zero stream events");
+    asked.add("POST /v1/threads/{thread}/typing");
     positioned(
         asked,
         "PUT",

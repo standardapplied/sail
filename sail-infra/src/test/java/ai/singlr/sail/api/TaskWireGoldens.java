@@ -112,10 +112,12 @@ final class TaskWireGoldens {
         var taskChangedFrame = live.nextFrame(WAIT);
         assertEquals("task.changed", taskChangedFrame.json().get("type"));
         recorder.recordFrame("stream-task-changed", taskChangedFrame);
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
         fixture.send(
             "PUT", "/v1/threads/" + t2 + "/task", ada.token(), Map.of("waits_for", List.of(t1)));
         assertEquals("task.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
         var boardPage1 =
             recorder.record(
@@ -239,6 +241,7 @@ final class TaskWireGoldens {
         fixture.send("PUT", "/v1/threads/" + t1 + "/task", ada.token(), Map.of("stage", "done"));
         assertEquals("task.changed", live.nextFrame(WAIT).json().get("type"));
         assertEquals("inbox.removed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
         fixture.stores().tasks().claim(bob.id(), t2, "claim-lapse", false, TaskStore.Claimer.AGENT);
         assertEquals("task.changed", live.nextFrame(WAIT).json().get("type"));

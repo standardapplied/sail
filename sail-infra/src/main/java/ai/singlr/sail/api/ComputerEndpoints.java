@@ -8,9 +8,9 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.store.ActiveChannelThreads;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
-import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
@@ -52,18 +52,16 @@ final class ComputerEndpoints {
 
   /**
    * {@code GET /v1/running}: caller's own threads with a starting or running computer, plus visible
-   * threads whose agent turn is open.
+   * threads whose agent turn is open, optionally cursor-paged via {@code before} and {@code limit}
+   * (K5f).
    */
   ApiResponse running(String personId, HttpExchange exchange, Map<String, String> params) {
-    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    var listed = threads.running(personId);
-    return MessagingViews.positioned(
-        Map.of(
-            "threads",
-            listed.value().stream()
-                .map(thread -> MessagingObjects.threadObject(thread, true))
-                .toList()),
-        listed.seq());
+    var query = ApiExchange.query(exchange.getRequestURI());
+    MessagingRequest.rejectUnknownQuery(query, Set.of("before", "limit"));
+    var page =
+        ActiveChannelThreads.runningPage(
+            threads, personId, MessagingRequest.before(query), MessagingRequest.limit(query));
+    return MessagingViews.threads(page);
   }
 
   /**

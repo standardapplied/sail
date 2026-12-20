@@ -76,6 +76,10 @@ final class ThreadParticipants {
     var trackNeedsYou = memberToAddId.equals(effectiveNeeds(updated));
     var beforeNeedsYou =
         trackNeedsYou && access.channelNeedsYou(updated.channelId(), memberToAddId);
+    var beforeCounts =
+        CountsChanged.threadAffectsPersonCounts(updated, memberToAddId)
+            ? CountsChanged.snapshot(db, List.of(memberToAddId))
+            : java.util.Map.<String, CountsChanged.Counts>of();
     var since =
         streamLog.appendMoving(
             StreamLog.Audience.thread(updated.channelId(), updated.id(), updated.participants()),
@@ -105,6 +109,9 @@ final class ThreadParticipants {
       ThreadHierarchy.announceParentForPersonInTx(
           db, streamLog, access, memberToAddId, moved.parentThreadId(), now);
     }
+    if (!beforeCounts.isEmpty()) {
+      CountsChanged.announceFlips(db, streamLog, beforeCounts, now);
+    }
     return moved;
   }
 
@@ -129,6 +136,11 @@ final class ThreadParticipants {
                   && memberToRemoveId.equals(effectiveNeeds(thread));
           var beforeNeedsYou =
               trackNeedsYou && access.channelNeedsYou(thread.channelId(), memberToRemoveId);
+          var beforeCounts =
+              thread.visibility() == ThreadStore.Visibility.RESTRICTED
+                      && CountsChanged.threadAffectsPersonCounts(thread, memberToRemoveId)
+                  ? CountsChanged.snapshot(db, List.of(memberToRemoveId))
+                  : java.util.Map.<String, CountsChanged.Counts>of();
           db.execute(KEEP_READ_OF_RESTRICTED_SQL, threadId, memberToRemoveId);
           db.execute(
               "DELETE FROM thread_participants WHERE thread_id = ?1 AND member_id = ?2",
@@ -157,6 +169,9 @@ final class ThreadParticipants {
             if (updated.parentThreadId() != null) {
               ThreadHierarchy.announceParentForPersonInTx(
                   db, streamLog, access, memberToRemoveId, updated.parentThreadId(), now);
+            }
+            if (!beforeCounts.isEmpty()) {
+              CountsChanged.announceFlips(db, streamLog, beforeCounts, now);
             }
           }
           return new Positioned<>(updated, streamLog.position());

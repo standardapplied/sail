@@ -206,8 +206,12 @@ class TurnStoreTest {
     assertEquals(1L, claimed.handedTo());
     assertEquals(AT, claimed.since());
 
-    assertEquals(1, published.size());
-    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(
+        List.of(
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
+        published.stream().map(StreamLog.Event::type).toList());
     assertNull(published.getFirst().personId());
     var payloadObj = objectOf(published.getFirst());
     assertEquals(
@@ -602,8 +606,12 @@ class TurnStoreTest {
         db.queryOne(
                 "SELECT agent_handed FROM threads WHERE id = ?", row -> row.integer(0), thread.id())
             .orElseThrow());
-    assertEquals(1, published.size());
-    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(
+        List.of(
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
+        published.stream().map(StreamLog.Event::type).toList());
 
     published.clear();
     turns.unclaim(thread.id(), 99L);
@@ -742,8 +750,12 @@ class TurnStoreTest {
     var selfStarted = turns.opened(session, 11L, AT.plusSeconds(5)).orElseThrow();
     assertEquals(new TurnStore.Open(thread.id(), 2L, "claude-code"), selfStarted);
     assertEquals(11L, firstItemOf(thread.id(), 2L));
-    assertEquals(1, published.size());
-    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(
+        List.of(
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
+        published.stream().map(StreamLog.Event::type).toList());
     var bounds =
         db.queryOne(
                 "SELECT handed_from, handed_to FROM thread_turns WHERE thread_id = ? AND turn = 2",
@@ -798,7 +810,9 @@ class TurnStoreTest {
             StreamLog.EventType.MESSAGE_ADDED,
             StreamLog.EventType.MESSAGE_ADDED,
             StreamLog.EventType.AGENT_AUTH_CHANGED,
-            StreamLog.EventType.THREAD_CHANGED),
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
         published.stream().map(StreamLog.Event::type).toList());
 
     var msgs = threadMessages.messages(ada, thread.id(), null, 10).value().messages().reversed();
@@ -1080,7 +1094,9 @@ class TurnStoreTest {
             StreamLog.EventType.MESSAGE_CHANGED,
             StreamLog.EventType.INBOX_REMOVED,
             StreamLog.EventType.CHANNEL_CHANGED,
-            StreamLog.EventType.THREAD_CHANGED),
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
         published.stream().map(StreamLog.Event::type).toList());
     assertEquals(
         AskStore.withdrawnSentence("claude-code"),
@@ -1111,7 +1127,9 @@ class TurnStoreTest {
             StreamLog.EventType.MESSAGE_CHANGED,
             StreamLog.EventType.INBOX_REMOVED,
             StreamLog.EventType.CHANNEL_CHANGED,
-            StreamLog.EventType.THREAD_CHANGED),
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
         published.stream().map(StreamLog.Event::type).toList());
     assertEquals(
         AskStore.withdrawnSentence("claude-code"),
@@ -1177,7 +1195,10 @@ class TurnStoreTest {
                 2L)
             .orElseThrow());
     assertEquals(
-        List.of(StreamLog.EventType.THREAD_CHANGED),
+        List.of(
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
         published.stream().map(StreamLog.Event::type).toList());
     assertTrue(threads.thread(ada, thread.id()).value().turnOpen());
 

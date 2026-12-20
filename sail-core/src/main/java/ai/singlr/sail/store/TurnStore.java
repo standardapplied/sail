@@ -973,8 +973,11 @@ public final class TurnStore {
         .ifPresent(
             updated -> {
               ThreadQueue.announceThreadChangedWithQueue(db, streamLog, access, updated, at);
-              if (notifyParent && updated.parentThreadId() != null) {
-                ThreadHierarchy.announceParentForChildInTx(db, streamLog, access, updated, at);
+              if (notifyParent) {
+                if (updated.parentThreadId() != null) {
+                  ThreadHierarchy.announceParentForChildInTx(db, streamLog, access, updated, at);
+                }
+                CountsChanged.announceForTurnChange(db, streamLog, threadId, at);
               }
             });
   }

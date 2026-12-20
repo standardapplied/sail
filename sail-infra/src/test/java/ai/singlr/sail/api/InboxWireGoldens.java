@@ -172,7 +172,7 @@ final class InboxWireGoldens {
       if (type.startsWith("inbox.")) {
         return frame;
       }
-      assertTrue(List.of("message.added", "task.changed").contains(type), type);
+      assertTrue(List.of("message.added", "task.changed", "counts.changed").contains(type), type);
     }
   }
 

@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1037;
+  public static final int CURRENT_VERSION = 1038;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1662,7 +1662,113 @@ public final class SchemaManager {
                   "DROP INDEX idx_chat_sessions_thread_harness",
                   "CREATE UNIQUE INDEX idx_chat_sessions_thread_agent"
                       + " ON chat_sessions(thread_id, COALESCE(owner_agent, harness))"
-                      + " WHERE thread_id IS NOT NULL AND ended_at IS NULL")));
+                      + " WHERE thread_id IS NOT NULL AND ended_at IS NULL")),
+          new Migration(
+              1038,
+              List.of(
+                  """
+                  CREATE TABLE threads_fts_map (
+                      fts_rowid INTEGER PRIMARY KEY,
+                      thread_id TEXT NOT NULL UNIQUE
+                  )""",
+                  """
+                  CREATE VIEW threads_fts_source AS
+                  SELECT f.fts_rowid, t.title
+                  FROM threads_fts_map f
+                  JOIN threads t ON t.id = f.thread_id""",
+                  """
+                  CREATE VIRTUAL TABLE threads_fts USING fts5(
+                      title,
+                      content='threads_fts_source',
+                      content_rowid='fts_rowid',
+                      tokenize='unicode61 remove_diacritics 2'
+                  )""",
+                  """
+                  CREATE TRIGGER threads_fts_ai AFTER INSERT ON threads BEGIN
+                      INSERT INTO threads_fts_map (thread_id) VALUES (NEW.id);
+                      INSERT INTO threads_fts (rowid, title) VALUES (last_insert_rowid(), NEW.title);
+                  END""",
+                  """
+                  CREATE TRIGGER threads_fts_ad AFTER DELETE ON threads BEGIN
+                      INSERT INTO threads_fts (threads_fts, rowid, title)
+                      SELECT 'delete', fts_rowid, OLD.title
+                      FROM threads_fts_map WHERE thread_id = OLD.id;
+                      DELETE FROM threads_fts_map WHERE thread_id = OLD.id;
+                  END""",
+                  """
+                  CREATE TRIGGER threads_fts_au AFTER UPDATE OF title ON threads BEGIN
+                      INSERT INTO threads_fts (threads_fts, rowid, title)
+                      SELECT 'delete', fts_rowid, OLD.title
+                      FROM threads_fts_map WHERE thread_id = OLD.id;
+                      INSERT INTO threads_fts (rowid, title)
+                      SELECT fts_rowid, NEW.title
+                      FROM threads_fts_map WHERE thread_id = OLD.id;
+                  END""",
+                  "INSERT INTO threads_fts_map (thread_id) SELECT id FROM threads ORDER BY id",
+                  "INSERT INTO threads_fts(threads_fts) VALUES('rebuild')",
+                  """
+                  CREATE TABLE messages_fts_map (
+                      fts_rowid INTEGER PRIMARY KEY,
+                      thread_id TEXT NOT NULL,
+                      seq INTEGER NOT NULL,
+                      UNIQUE (thread_id, seq)
+                  )""",
+                  """
+                  CREATE VIEW messages_fts_source AS
+                  SELECT f.fts_rowid, m.text
+                  FROM messages_fts_map f
+                  JOIN messages m ON m.thread_id = f.thread_id AND m.seq = f.seq""",
+                  """
+                  CREATE VIRTUAL TABLE messages_fts USING fts5(
+                      text,
+                      content='messages_fts_source',
+                      content_rowid='fts_rowid',
+                      tokenize='unicode61 remove_diacritics 2'
+                  )""",
+                  """
+                  CREATE TRIGGER messages_fts_ai AFTER INSERT ON messages
+                  WHEN NEW.kind = 'text' AND NEW.text IS NOT NULL AND NEW.text != '' BEGIN
+                      INSERT INTO messages_fts_map (thread_id, seq)
+                      VALUES (NEW.thread_id, NEW.seq);
+                      INSERT INTO messages_fts (rowid, text)
+                      VALUES (last_insert_rowid(), NEW.text);
+                  END""",
+                  """
+                  CREATE TRIGGER messages_fts_ad AFTER DELETE ON messages
+                  WHEN OLD.kind = 'text' AND OLD.text IS NOT NULL AND OLD.text != '' BEGIN
+                      INSERT INTO messages_fts (messages_fts, rowid, text)
+                      SELECT 'delete', fts_rowid, OLD.text
+                      FROM messages_fts_map
+                      WHERE thread_id = OLD.thread_id AND seq = OLD.seq;
+                      DELETE FROM messages_fts_map
+                      WHERE thread_id = OLD.thread_id AND seq = OLD.seq;
+                  END""",
+                  """
+                  CREATE TRIGGER messages_fts_au AFTER UPDATE OF kind, text ON messages
+                  WHEN (OLD.kind = 'text' AND OLD.text IS NOT NULL AND OLD.text != '')
+                    OR (NEW.kind = 'text' AND NEW.text IS NOT NULL AND NEW.text != '') BEGIN
+                      INSERT INTO messages_fts (messages_fts, rowid, text)
+                      SELECT 'delete', fts_rowid, OLD.text
+                      FROM messages_fts_map
+                      WHERE OLD.kind = 'text' AND OLD.text IS NOT NULL AND OLD.text != ''
+                        AND thread_id = OLD.thread_id AND seq = OLD.seq;
+                      DELETE FROM messages_fts_map
+                      WHERE OLD.kind = 'text' AND OLD.text IS NOT NULL AND OLD.text != ''
+                        AND thread_id = OLD.thread_id AND seq = OLD.seq;
+                      INSERT INTO messages_fts_map (thread_id, seq)
+                      SELECT NEW.thread_id, NEW.seq
+                      WHERE NEW.kind = 'text' AND NEW.text IS NOT NULL AND NEW.text != '';
+                      INSERT INTO messages_fts (rowid, text)
+                      SELECT fts_rowid, NEW.text
+                      FROM messages_fts_map
+                      WHERE NEW.kind = 'text' AND NEW.text IS NOT NULL AND NEW.text != ''
+                        AND thread_id = NEW.thread_id AND seq = NEW.seq;
+                  END""",
+                  "INSERT INTO messages_fts_map (thread_id, seq)"
+                      + " SELECT thread_id, seq FROM messages"
+                      + " WHERE kind = 'text' AND text IS NOT NULL AND text != ''"
+                      + " ORDER BY thread_id, seq",
+                  "INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")));
 
   private final Sqlite db;
 

@@ -1,0 +1,13 @@
+{
+  "data": {
+    "channel_id": "",
+    "object": {
+      "running": 0,
+      "tasks_open": 1
+    },
+    "schema_version": 1,
+    "type": "counts.changed"
+  },
+  "event": "change",
+  "id": 15
+}

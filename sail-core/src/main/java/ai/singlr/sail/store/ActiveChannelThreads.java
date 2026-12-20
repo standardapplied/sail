@@ -1,0 +1,186 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.store;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Indexed queries for active root threads in a channel ({@code GET
+ * /v1/channels/{c}/threads?filter=active}, K5d) and cursor-paged running threads ({@code GET
+ * /v1/running?before=&limit=}, K5f). Every SQL query runs without full table scans or temporary
+ * B-tree sorts.
+ */
+public final class ActiveChannelThreads {
+
+  private static final int HYDRATE_BATCH_SIZE = 200;
+
+  static final String UNREAD_FIRST_SQL =
+      "SELECT t.id"
+          + " FROM channel_members m"
+          + " JOIN threads t ON t.channel_id = m.channel_id AND t.activity > m.unread_above"
+          + " WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL"
+          + "   AND t.parent_thread_id IS NULL AND "
+          + MessagingAccess.unread("?2", "m.read_through")
+          + " ORDER BY t.activity DESC LIMIT ?3";
+
+  static final String UNREAD_BEFORE_SQL =
+      "SELECT t.id"
+          + " FROM channel_members m"
+          + " JOIN threads t ON t.channel_id = m.channel_id"
+          + "   AND t.activity > m.unread_above AND t.activity < ?3"
+          + " WHERE m.channel_id = ?1 AND m.member_id = ?2 AND m.left_at IS NULL"
+          + "   AND t.parent_thread_id IS NULL AND "
+          + MessagingAccess.unread("?2", "m.read_through")
+          + " ORDER BY t.activity DESC LIMIT ?4";
+
+  static final String OPEN_ASK_SQL =
+      "SELECT t.id"
+          + " FROM threads t"
+          + " WHERE t.channel_id = ?1 AND t.open_ask_to = ?2"
+          + "   AND t.parent_thread_id IS NULL AND "
+          + MessagingAccess.visible("?2");
+
+  static final String TASK_NEEDS_SQL =
+      "SELECT k.thread_id"
+          + " FROM thread_tasks k"
+          + " JOIN threads t ON t.id = k.thread_id"
+          + " WHERE k.channel_id = ?1 AND k.needs = ?2"
+          + "   AND t.parent_thread_id IS NULL AND t.open_ask_to IS NULL AND "
+          + MessagingAccess.visible("?2");
+
+  static final String OPEN_TURN_SQL =
+      "SELECT u.thread_id"
+          + " FROM thread_turns u"
+          + " JOIN threads t ON t.id = u.thread_id"
+          + " WHERE u.ended_at IS NULL AND u.thread_id > ''"
+          + "   AND t.channel_id = ?1 AND t.parent_thread_id IS NULL AND "
+          + MessagingAccess.visible("?2");
+
+  private ActiveChannelThreads() {}
+
+  /**
+   * Lists visible active root threads in {@code channelId} for {@code personId} (unread, open ask
+   * for caller, task needing caller, or open agent turn), newest {@code activity} first, paged via
+   * {@link PageToken#encode(long)} (K5d).
+   */
+  public static Positioned<ThreadStore.ThreadPage> activeThreads(
+      Sqlite db,
+      StreamLog streamLog,
+      String personId,
+      String channelId,
+      String beforeToken,
+      Integer limit) {
+    Objects.requireNonNull(db, "db");
+    Objects.requireNonNull(streamLog, "streamLog");
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireChannelId(channelId);
+    var pageLimit = MessagingLimits.requirePageLimit(limit);
+    var beforeActivity = beforeToken == null ? null : PageToken.decode(beforeToken);
+    return db.read(
+        () -> {
+          new MessagingAccess(db).requireChannelMember(personId, channelId);
+          var position = streamLog.position();
+          var ids = new LinkedHashSet<String>();
+          ids.addAll(
+              beforeActivity == null
+                  ? db.query(
+                      UNREAD_FIRST_SQL, row -> row.text(0), channelId, personId, pageLimit + 1)
+                  : db.query(
+                      UNREAD_BEFORE_SQL,
+                      row -> row.text(0),
+                      channelId,
+                      personId,
+                      beforeActivity,
+                      pageLimit + 1));
+          ids.addAll(db.query(OPEN_ASK_SQL, row -> row.text(0), channelId, personId));
+          ids.addAll(db.query(TASK_NEEDS_SQL, row -> row.text(0), channelId, personId));
+          ids.addAll(db.query(OPEN_TURN_SQL, row -> row.text(0), channelId, personId));
+          if (ids.isEmpty()) {
+            return new Positioned<>(
+                new ThreadStore.ThreadPage(List.of(), Optional.empty()), position);
+          }
+          var hydrated = hydrate(db, personId, List.copyOf(ids));
+          var filtered =
+              hydrated.stream()
+                  .filter(t -> beforeActivity == null || t.activity() < beforeActivity)
+                  .sorted(Comparator.comparingLong(ThreadStore.Thread::activity).reversed())
+                  .toList();
+          var hasMore = filtered.size() > pageLimit;
+          var page = hasMore ? filtered.subList(0, pageLimit) : filtered;
+          var next =
+              hasMore
+                  ? Optional.of(PageToken.encode(page.getLast().activity()))
+                  : Optional.<String>empty();
+          return new Positioned<>(new ThreadStore.ThreadPage(List.copyOf(page), next), position);
+        });
+  }
+
+  /**
+   * Lists cursor-paged running threads for {@code personId} ({@code GET
+   * /v1/running?before=&limit=}, K5f), preserving {@link ThreadStore#running(String)}'s {@code
+   * (activity DESC, id ASC)} ordering.
+   */
+  public static Positioned<ThreadStore.ThreadPage> runningPage(
+      ThreadStore threads, String personId, String beforeToken, Integer limit) {
+    Objects.requireNonNull(threads, "threads");
+    MessagingLimits.requirePersonId(personId, "Person id");
+    var pageLimit = MessagingLimits.requirePageLimit(limit);
+    var cursor =
+        beforeToken == null ? null : PageToken.decodePosition(PageToken.Scope.RUNNING, beforeToken);
+    var active = threads.runningActive(personId);
+    var rows =
+        active.value().stream()
+            .map(ThreadStore.ActiveThread::thread)
+            .filter(
+                t ->
+                    cursor == null
+                        || t.activity() < cursor.millis()
+                        || (t.activity() == cursor.millis() && t.id().compareTo(cursor.id()) > 0))
+            .toList();
+    var hasMore = rows.size() > pageLimit;
+    var page = hasMore ? rows.subList(0, pageLimit) : rows;
+    var next =
+        hasMore
+            ? Optional.of(
+                PageToken.encodePosition(
+                    PageToken.Scope.RUNNING,
+                    new PageToken.Position(0L, page.getLast().activity(), page.getLast().id())))
+            : Optional.<String>empty();
+    return new Positioned<>(new ThreadStore.ThreadPage(List.copyOf(page), next), active.seq());
+  }
+
+  static String hydrateSql(int count) {
+    var placeholders = new StringBuilder();
+    for (var i = 0; i < count; i++) {
+      if (i > 0) {
+        placeholders.append(", ");
+      }
+      placeholders.append('?').append(i + 3);
+    }
+    return MessagingAccess.threadsSeen("t.id IN (" + placeholders + ")", "");
+  }
+
+  private static List<ThreadStore.Thread> hydrate(
+      Sqlite db, String personId, List<String> threadIds) {
+    var result = new ArrayList<ThreadStore.Thread>(threadIds.size());
+    for (var start = 0; start < threadIds.size(); start += HYDRATE_BATCH_SIZE) {
+      var chunk = threadIds.subList(start, Math.min(start + HYDRATE_BATCH_SIZE, threadIds.size()));
+      var params = new Object[chunk.size() + 2];
+      params[0] = null;
+      params[1] = personId;
+      for (var i = 0; i < chunk.size(); i++) {
+        params[i + 2] = chunk.get(i);
+      }
+      result.addAll(db.query(hydrateSql(chunk.size()), ThreadStore::mapThread, params));
+    }
+    return result;
+  }
+}

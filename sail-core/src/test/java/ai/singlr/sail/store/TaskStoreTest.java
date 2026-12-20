@@ -109,8 +109,10 @@ class TaskStoreTest {
     assertEquals(List.of(), task.waitsFor());
     assertNull(task.limit());
     assertEquals(activityBefore, placed.value().activity(), "task write does not move activity");
-    assertEquals(eventsBefore + 1, ChannelStoreTest.eventCount(db));
-    assertEquals("task.changed", ChannelStoreTest.readEvents(db).getLast().get("type"));
+    assertEquals(eventsBefore + 2, ChannelStoreTest.eventCount(db));
+    var placedEvents = ChannelStoreTest.readEvents(db);
+    assertEquals("task.changed", placedEvents.get(placedEvents.size() - 2).get("type"));
+    assertEquals("counts.changed", placedEvents.getLast().get("type"));
 
     var noChange =
         tasks.put(
@@ -119,7 +121,7 @@ class TaskStoreTest {
             new TaskStore.Change(
                 Task.Stage.READY, bob, MessagingLimits.TASK_NEEDS_NOBODY, List.of(), null, null));
     assertFalse(noChange.created());
-    assertEquals(eventsBefore + 1, ChannelStoreTest.eventCount(db), "no-op writes no event");
+    assertEquals(eventsBefore + 2, ChannelStoreTest.eventCount(db), "no-op writes no event");
 
     var t2 = openThread(ada, "t2");
     var explicit =
@@ -660,7 +662,8 @@ class TaskStoreTest {
     var settledEvents = ChannelStoreTest.readEvents(db);
     var tail = settledEvents.subList(eventsBeforeSettleClaim, settledEvents.size());
     assertEquals(
-        List.of("message.added", "task.changed", "task.changed"),
+        List.of(
+            "message.added", "task.changed", "counts.changed", "task.changed", "counts.changed"),
         tail.stream().map(e -> e.get("type")).toList());
     var noteObj = eventObject(tail.getFirst());
     assertEquals("note", noteObj.get("kind"));
@@ -675,7 +678,7 @@ class TaskStoreTest {
         ChannelStoreTest.readEvents(db)
             .subList(eventsBeforePass, ChannelStoreTest.readEvents(db).size());
     assertEquals(
-        List.of("message.added", "task.changed"),
+        List.of("message.added", "task.changed", "counts.changed"),
         passTail.stream().map(e -> e.get("type")).toList());
     var t2Msgs = messages.messages(ada, t2, null, 10).value().messages();
     assertEquals(ThreadMessages.MessageKind.NOTE, t2Msgs.getFirst().kind());
@@ -746,9 +749,12 @@ class TaskStoreTest {
     tasks.put(ada, waiter, waitsOnly(List.of()));
     var removed = tasks.remove(ada, dep);
     assertNull(removed.value().task());
-    var lastEvent = ChannelStoreTest.readEvents(db).getLast();
-    assertEquals("task.removed", lastEvent.get("type"));
-    var removedObj = eventObject(lastEvent);
+    var removedEvent =
+        ChannelStoreTest.readEvents(db).stream()
+            .filter(e -> "task.removed".equals(e.get("type")))
+            .reduce((first, second) -> second)
+            .orElseThrow();
+    var removedObj = eventObject(removedEvent);
     assertEquals(Task.Stage.IN_PROGRESS.wire(), removedObj.get("stage"));
     assertEquals(bob, removedObj.get("claimant"));
     assertEquals(
@@ -968,8 +974,13 @@ class TaskStoreTest {
     tasks.release(ada, secret, claimed.token());
     tasks.remove(ada, secret);
 
-    assertEquals(4, told.size());
-    told.forEach(audience -> assertEquals(List.of(ada), audience.participants()));
+    assertEquals(6, told.size());
+    var sharedAudiences = told.stream().filter(a -> a.personId() == null).toList();
+    assertEquals(4, sharedAudiences.size());
+    sharedAudiences.forEach(audience -> assertEquals(List.of(ada), audience.participants()));
+    var personalAudiences = told.stream().filter(a -> a.personId() != null).toList();
+    assertEquals(2, personalAudiences.size());
+    personalAudiences.forEach(audience -> assertEquals(ada, audience.personId()));
   }
 
   @Test
@@ -1225,8 +1236,13 @@ class TaskStoreTest {
 
     assertEquals(1, tasks.lapse());
 
-    assertEquals(2, told.size());
-    told.forEach(audience -> assertNull(audience.participants()));
+    assertEquals(3, told.size());
+    var sharedLapse = told.stream().filter(a -> a.personId() == null).toList();
+    assertEquals(2, sharedLapse.size());
+    sharedLapse.forEach(audience -> assertNull(audience.participants()));
+    assertEquals(
+        List.of(StreamLog.Audience.personOnly(bob)),
+        told.stream().filter(a -> a.personId() != null).toList());
   }
 
   @Test
@@ -1372,7 +1388,9 @@ class TaskStoreTest {
         "The claim was lost.",
         assertThrows(MessagingConflictException.class, () -> tasks.renew(bob, tid, claim.token()))
             .getMessage());
-    assertEquals("task.changed", ChannelStoreTest.readEvents(db).getLast().get("type"));
+    var lastEvents = ChannelStoreTest.readEvents(db);
+    assertEquals("task.changed", lastEvents.get(lastEvents.size() - 2).get("type"));
+    assertEquals("counts.changed", lastEvents.getLast().get("type"));
   }
 
   @Test
@@ -1648,7 +1666,12 @@ class TaskStoreTest {
     @SuppressWarnings("unchecked")
     var claimPeople =
         (List<Map<String, Object>>)
-            eventObject(ChannelStoreTest.readEvents(db).getLast()).get("people");
+            eventObject(
+                    ChannelStoreTest.readEvents(db).stream()
+                        .filter(e -> "task.changed".equals(e.get("type")))
+                        .reduce((first, second) -> second)
+                        .orElseThrow())
+                .get("people");
     assertEquals(
         List.of(ada, bob, carol).stream().sorted().toList(),
         claimPeople.stream().map(p -> p.get("id").toString()).toList());
@@ -1659,7 +1682,12 @@ class TaskStoreTest {
     @SuppressWarnings("unchecked")
     var lapsePeople =
         (List<Map<String, Object>>)
-            eventObject(ChannelStoreTest.readEvents(db).getLast()).get("people");
+            eventObject(
+                    ChannelStoreTest.readEvents(db).stream()
+                        .filter(e -> "task.changed".equals(e.get("type")))
+                        .reduce((first, second) -> second)
+                        .orElseThrow())
+                .get("people");
     assertEquals(
         List.of(ada, carol).stream().sorted().toList(),
         lapsePeople.stream().map(p -> p.get("id").toString()).toList());

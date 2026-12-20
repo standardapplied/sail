@@ -90,16 +90,21 @@ class ComputerStoreTest {
         new ThreadStore.Computer(
             "app", "t-00000001", ComputerStore.State.STARTING, null, AT, false, null),
         computer);
-    assertEquals(events + 1, ChannelStoreTest.eventCount(db));
+    assertEquals(events + 2, ChannelStoreTest.eventCount(db));
     assertEquals(log.position(), begun.seq());
-    var event = ChannelStoreTest.readEvents(db).getLast();
+    var written = ChannelStoreTest.readEvents(db);
+    var event = written.get(written.size() - 2);
     assertEquals("computer.changed", event.get("type"));
+    assertEquals("counts.changed", written.getLast().get("type"));
     assertEquals(thread, event.get("thread_id"));
     assertNull(event.get("person_id"), "shared, to the thread's audience");
     assertEquals(
         Map.of("kind", "workspace", "state", "starting", "since", DateTimeUtils.format(AT)),
         YamlUtil.parseMap((String) event.get("payload")).get("object"));
-    assertEquals(List.of(StreamLog.Audience.thread(channelId, thread, null)), told);
+    assertEquals(
+        List.of(
+            StreamLog.Audience.thread(channelId, thread, null), StreamLog.Audience.personOnly(ada)),
+        told);
     var read = threads.thread(bob, thread).value();
     assertEquals(computer, read.computer(), "everyone who reads the thread reads its computer");
     assertEquals(activity, read.activity(), "a computer moves no activity");
@@ -107,7 +112,7 @@ class ComputerStoreTest {
     var again = computers.begin(ada, thread, List.of("t-00000001"), 4, true);
     assertFalse(again.value().begun());
     assertEquals(computer, again.value().computer());
-    assertEquals(events + 1, ChannelStoreTest.eventCount(db), "nothing is written");
+    assertEquals(events + 2, ChannelStoreTest.eventCount(db), "nothing is written");
     assertTrue(computers.ran(thread, 1L, "v3"));
     assertFalse(computers.begin(ada, thread, List.of("t-00000001"), 4, true).value().begun());
   }
@@ -152,14 +157,15 @@ class ComputerStoreTest {
     assertFalse(computers.failed(thread, 1L, "no pool", "It failed."), "only once");
 
     var written = ChannelStoreTest.readEvents(db);
-    assertEquals(events + 2, written.size());
-    assertEquals("message.added", written.get(written.size() - 2).get("type"));
-    assertEquals("computer.changed", written.getLast().get("type"));
+    assertEquals(events + 3, written.size());
+    assertEquals("message.added", written.get(written.size() - 3).get("type"));
+    assertEquals("computer.changed", written.get(written.size() - 2).get("type"));
+    assertEquals("counts.changed", written.getLast().get("type"));
     var note = threads.thread(bob, thread).value().last();
     assertEquals(lastBefore + 1, note.seq());
     assertEquals(Actor.SYSTEM_HANDLE, note.authorId());
     assertEquals("It failed.", note.text());
-    assertFalse(written.getLast().get("payload").toString().contains("no pool"));
+    assertFalse(written.get(written.size() - 2).get("payload").toString().contains("no pool"));
     var owned = computers.owned(ada, thread, "No.").value();
     assertEquals("no pool", owned.reason());
     assertEquals(ComputerStore.State.FAILED, owned.computer().state());
@@ -195,10 +201,12 @@ class ComputerStoreTest {
     assertEquals("v3", threads.thread(ada, thread).value().computer().templateVersion());
 
     assertTrue(computers.moved(thread, ComputerStore.State.RUNNING, ComputerStore.State.GONE));
+    var goneEvents = ChannelStoreTest.readEvents(db);
     assertEquals(
         Map.of("kind", "none", "state", "none"),
-        YamlUtil.parseMap((String) ChannelStoreTest.readEvents(db).getLast().get("payload"))
+        YamlUtil.parseMap((String) goneEvents.get(goneEvents.size() - 2).get("payload"))
             .get("object"));
+    assertEquals("counts.changed", goneEvents.getLast().get("type"));
     var anew = computers.begin(ada, thread, List.of("t-00000002"), 4, true).value().computer();
     assertEquals("t-00000002", anew.workspace());
     assertNull(anew.templateVersion());
@@ -474,7 +482,7 @@ class ComputerStoreTest {
     assertEquals(BEGIN_UP_STATEMENTS, db.statements() - up);
   }
 
-  static final long BEGIN_STATEMENTS = 10;
+  static final long BEGIN_STATEMENTS = 12;
   static final long BEGIN_UP_STATEMENTS = 5;
 
   /**
@@ -653,9 +661,16 @@ class ComputerStoreTest {
         told, new EnvironmentStore(db, log, InstantSource.fixed(AT)).retell(channelId, facts));
   }
 
-  /** The object of the last event, a {@code computer.changed}. */
+  /**
+   * The object of the last {@code computer.changed} event (ignoring trailing {@code
+   * counts.changed}).
+   */
   private Map<?, ?> lastChanged() {
-    var event = ChannelStoreTest.readEvents(db).getLast();
+    var events = ChannelStoreTest.readEvents(db);
+    var event = events.getLast();
+    if ("counts.changed".equals(event.get("type"))) {
+      event = events.get(events.size() - 2);
+    }
     assertEquals("computer.changed", event.get("type"));
     return (Map<?, ?>) YamlUtil.parseMap((String) event.get("payload")).get("object");
   }

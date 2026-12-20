@@ -5,11 +5,13 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.WireSchema;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.StreamLog;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -70,6 +72,15 @@ public final class StreamConnection {
       data.put("index", index);
       data.put("text", text);
       return control("words", data);
+    }
+
+    static Delivery typing(String threadId, String personId, Instant expiresAt) {
+      var data = new LinkedHashMap<String, Object>();
+      data.put(WireSchema.FIELD, WireSchema.VERSION);
+      data.put("thread_id", threadId);
+      data.put("person_id", personId);
+      data.put("expires_at", DateTimeUtils.format(expiresAt));
+      return control("typing", data);
     }
 
     static Delivery hello(String serverId, String serverName, String streamId, long cursor) {

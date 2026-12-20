@@ -130,6 +130,14 @@ public final class RoutineDeskThread {
       return;
     }
     var cleanTitle = MessagingLimits.requireTitle(newTitle);
+    var oldOwnerId =
+        db.queryOne("SELECT owner_id FROM threads WHERE id = ?1", row -> row.text(0), threadId)
+            .orElse(null);
+    var candidates =
+        oldOwnerId == null || oldOwnerId.equals(newOwnerId)
+            ? List.of(newOwnerId)
+            : List.of(oldOwnerId, newOwnerId);
+    var beforeCounts = CountsChanged.snapshot(db, candidates);
     db.execute(
         "UPDATE threads SET title = ?2, owner_id = ?3 WHERE id = ?1",
         threadId,
@@ -142,6 +150,7 @@ public final class RoutineDeskThread {
         newOwnerId,
         StreamLog.position(db));
     announceChangedInTx(db, threadId, now);
+    CountsChanged.announceFlips(db, new StreamLog(db, db.streamListener()), beforeCounts, now);
   }
 
   /**

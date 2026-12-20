@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/running?limit=1"
+  },
+  "response": {
+    "body": {
+      "next": "cnVubmluZy4wLjEyLjAwMDAwMDAwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDA5Mg",
+      "schema_version": 1,
+      "threads": [
+        {
+          "activity": 12,
+          "agent": {
+            "direct": "owner",
+            "direct_effective": "owner",
+            "for_person": "fde_00000000000000000000000000000001",
+            "id": "claude-code"
+          },
+          "agents": [
+            {
+              "direct": "owner",
+              "direct_effective": "owner",
+              "for_person": "fde_00000000000000000000000000000001",
+              "id": "claude-code"
+            }
+          ],
+          "channel_id": "00000000-0000-7000-8000-000000000091",
+          "client_id": "th-k5g-active",
+          "computer": {
+            "kind": "none",
+            "state": "none"
+          },
+          "created_at": "2026-11-27T09:00:00.000Z",
+          "direct": "owner",
+          "id": "00000000-0000-7000-8000-000000000092",
+          "last": {
+            "at": "2026-11-27T09:00:00.000Z",
+            "author": "fde_00000000000000000000000000000001",
+            "seq": 1,
+            "text": "Drafting Northwind pricing clause for review."
+          },
+          "last_read_seq": 0,
+          "owner": "fde_00000000000000000000000000000001",
+          "participants": [
+            "fde_00000000000000000000000000000001"
+          ],
+          "task": {
+            "accountable": "fde_00000000000000000000000000000002",
+            "needs": "nobody",
+            "stage": "ready",
+            "stage_at": "2026-11-27T09:00:00.000Z",
+            "waits_for": []
+          },
+          "title": "Northwind Q4 renewal",
+          "turn": {
+            "agent": "claude-code",
+            "since": "2026-11-27T09:00:00.000Z",
+            "turn_id": "00000000-0000-7000-8000-000000000092.1"
+          },
+          "visibility": "channel"
+        }
+      ]
+    },
+    "headers": {
+      "seq": "23"
+    },
+    "status": 200
+  }
+}

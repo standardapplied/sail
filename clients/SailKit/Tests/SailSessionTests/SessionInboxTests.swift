@@ -102,7 +102,7 @@ func inboxOpen(_ bench: Bench) -> Int? {
         let bench = Bench()
         let stream = try await bench.launch()
         #expect(inboxOpen(bench) == 0)
-        for (frame, event, open) in [("inbox-added", 9, 1), ("inbox-added-waits", 11, 2), ("inbox-changed", 13, 1), ("inbox-changed-replied", 16, 1), ("inbox-removed", 20, 1)] {
+        for (frame, event, open) in [("inbox-added", 9, 1), ("inbox-added-waits", 11, 2), ("inbox-changed", 14, 1), ("inbox-changed-replied", 17, 1), ("inbox-removed", 21, 1)] {
             stream.write(try Wire.frame(frame))
             await bench.until { bench.store.cursor == Cursor(event) }
             #expect(inboxOpen(bench) == open && bench.said.last == .inbox, "\(frame)")

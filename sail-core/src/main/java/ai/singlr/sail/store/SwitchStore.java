@@ -466,6 +466,9 @@ public final class SwitchStore {
               conversion.ownerId(),
               thread.id(),
               now);
+          if (conversion.state().up()) {
+            CountsChanged.announceForComputerChange(db, streamLog, thread.id(), now);
+          }
           return new Converted(Outcome.MADE, thread.id());
         });
   }

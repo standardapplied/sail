@@ -51,6 +51,7 @@ public final class StreamLog {
     SERVER_CHANGED("server.changed"),
     TERMINAL_SESSIONS_CHANGED("terminal.sessions.changed"),
     AGENT_AUTH_CHANGED("agent_auth.changed"),
+    COUNTS_CHANGED("counts.changed"),
     PERSON_CHANGED("person.changed"),
     FOUNDATIONS_CHANGED("foundations.changed");
 
@@ -284,6 +285,24 @@ public final class StreamLog {
                   },
                   threadId)
               .ifPresent(tell);
+          return null;
+        });
+  }
+
+  /**
+   * Verifies {@code personId} currently reads {@code threadId} and, when {@code tell} is non-null,
+   * delivers the thread's live audience before releasing the database read lock (K5c typing).
+   */
+  public void whoReadsAsMember(String personId, String threadId, Consumer<Audience> tell) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    db.read(
+        () -> {
+          var threadAccess = new MessagingAccess(db).requireThreadAccess(personId, threadId);
+          if (tell != null) {
+            tell.accept(
+                Audience.thread(threadAccess.channelId(), threadId, threadAccess.restrictedTo()));
+          }
           return null;
         });
   }

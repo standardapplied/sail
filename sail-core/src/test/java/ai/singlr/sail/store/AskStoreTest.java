@@ -774,9 +774,13 @@ class AskStoreTest {
     assertNull(askOf(thread.id()));
     var types = events.stream().map(StreamLog.Event::type).toList();
     assertEquals(StreamLog.EventType.MESSAGE_CHANGED, types.getFirst());
-    assertEquals(StreamLog.EventType.THREAD_CHANGED, types.getLast());
-    assertEquals(1, types.stream().filter(StreamLog.EventType.THREAD_CHANGED::equals).count());
-    var told = objectOf(events.getLast());
+    var threadChangedEvents =
+        events.stream().filter(e -> e.type() == StreamLog.EventType.THREAD_CHANGED).toList();
+    assertEquals(1, threadChangedEvents.size());
+    assertTrue(
+        types.subList(types.indexOf(StreamLog.EventType.THREAD_CHANGED) + 1, types.size()).stream()
+            .allMatch(StreamLog.EventType.COUNTS_CHANGED::equals));
+    var told = objectOf(threadChangedEvents.getFirst());
     assertFalse(told.containsKey("ask"));
     assertFalse(told.containsKey("turn"));
   }

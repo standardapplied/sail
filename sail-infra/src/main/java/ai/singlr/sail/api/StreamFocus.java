@@ -88,8 +88,17 @@ final class StreamFocus {
     return current == null || current.contains(threadId);
   }
 
+  boolean isFocused(StreamConnection connection, String threadId) {
+    var current = focusByConnection.get(connection);
+    return current != null && current.contains(threadId);
+  }
+
   boolean isWanted(String threadId) {
     return unfocusedCount.get() > 0 || focusedByThread.containsKey(threadId);
+  }
+
+  boolean hasFocused(String threadId) {
+    return focusedByThread.containsKey(threadId);
   }
 
   static boolean parseFocusedWords(Map<String, String> query) {

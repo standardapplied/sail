@@ -163,12 +163,9 @@ final class MessagingEndpoints {
 
   ApiResponse threads(String personId, HttpExchange exchange, Map<String, String> params) {
     var query = ApiExchange.query(exchange.getRequestURI());
+    MessagingRequest.rejectUnknownQuery(query, Set.of("before", "limit", "filter"));
     var positioned =
-        threads.threads(
-            personId,
-            params.get("channel"),
-            MessagingRequest.before(query),
-            MessagingRequest.limit(query));
+        ScaleEndpoints.channelThreads(stores, threads, personId, params.get("channel"), query);
     var response = MessagingViews.threads(positioned);
     ThreadQueueEndpoints.enrichThreadList(stores, personId, positioned.value().threads(), response);
     return response;

@@ -44,6 +44,7 @@ final class MessagingRoutes {
     var environment = new EnvironmentEndpoints(environments);
     var template = new TemplateEndpoints(environments, terminal);
     var queue = new ThreadQueueEndpoints(stores, turns);
+    var scale = new ScaleEndpoints(stores);
     var ofTemplate = CHANNEL + "/environment/template";
     var membership = Gate.MEMBERSHIP;
     var writes = Gate.MEMBERSHIP_WRITES;
@@ -58,6 +59,7 @@ final class MessagingRoutes {
         route(POST, "/v1/agents/{harness}:sign-in-ticket", Gate.TERMINAL, computer::signInTicket),
         route(GET, "/v1/tasks", membership, task::tasks),
         route(GET, "/v1/running", membership, computer::running),
+        route(GET, "/v1/search", membership, scale::search),
         route(GET, "/v1/terminals", membership, computer::terminals),
         route(POST, "/v1/channels", writes, endpoints::createChannel),
         route(POST, CHANNEL + ":read", membership, endpoints::readChannel),
@@ -108,6 +110,7 @@ final class MessagingRoutes {
         route(POST, THREAD + ":done", writes, menu::doneThread),
         route(POST, THREAD + ":reopen", writes, menu::reopenThread),
         route(POST, THREAD + ":interrupt", writes, endpoints::interrupt),
+        route(POST, THREAD + "/typing", writes, scale::typing),
         route(GET, THREAD, membership, endpoints::thread),
         route(GET, THREAD + "/messages", membership, endpoints::messages),
         route(POST, THREAD + "/messages", writes, endpoints::postMessage),

@@ -207,6 +207,18 @@ class MigrateCommandTest {
     var path = Files.createDirectories(tempDir.resolve("before")).resolve("sail.db");
     try (var before = Sqlite.open(path)) {
       new SchemaManager(before).migrate();
+      before.execute("DROP TRIGGER messages_fts_au");
+      before.execute("DROP TRIGGER messages_fts_ad");
+      before.execute("DROP TRIGGER messages_fts_ai");
+      before.execute("DROP TABLE messages_fts");
+      before.execute("DROP VIEW messages_fts_source");
+      before.execute("DROP TABLE messages_fts_map");
+      before.execute("DROP TRIGGER threads_fts_au");
+      before.execute("DROP TRIGGER threads_fts_ad");
+      before.execute("DROP TRIGGER threads_fts_ai");
+      before.execute("DROP TABLE threads_fts");
+      before.execute("DROP VIEW threads_fts_source");
+      before.execute("DROP TABLE threads_fts_map");
       before.execute("DROP INDEX idx_chat_sessions_thread_agent");
       before.execute(
           "CREATE UNIQUE INDEX idx_chat_sessions_thread_harness"

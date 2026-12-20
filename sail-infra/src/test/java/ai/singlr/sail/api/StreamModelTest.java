@@ -325,6 +325,11 @@ class StreamModelTest {
         inboxOpen = ((Number) obj.get("inbox_open")).longValue();
         return;
       }
+      if (event.type() == StreamLog.EventType.COUNTS_CHANGED) {
+        assertTrue(((Number) obj.get("running")).longValue() >= 0L);
+        assertTrue(((Number) obj.get("tasks_open")).longValue() >= 0L);
+        return;
+      }
       if (event.type() != StreamLog.EventType.CHANNEL_ADDED
           && event.type() != StreamLog.EventType.CHANNEL_REMOVED) {
         var hydrated = channelHydratedAt.get(chId);

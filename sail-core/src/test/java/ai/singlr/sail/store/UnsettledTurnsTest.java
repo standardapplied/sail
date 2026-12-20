@@ -198,8 +198,12 @@ class UnsettledTurnsTest {
     assertTrue(published.isEmpty(), "unopened orphan is unclaimed, never abandoned");
 
     turns.abandon(openedOrphan.id(), 1L, AT.plusSeconds(5));
-    assertEquals(1, published.size());
-    assertEquals(StreamLog.EventType.THREAD_CHANGED, published.getFirst().type());
+    assertEquals(
+        List.of(
+            StreamLog.EventType.THREAD_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED,
+            StreamLog.EventType.COUNTS_CHANGED),
+        published.stream().map(StreamLog.Event::type).toList());
     assertFalse(threads.thread(ada, openedOrphan.id()).value().turnOpen());
     assertEquals(
         1, threadMessages.messages(ada, openedOrphan.id(), null, 10).value().messages().size());

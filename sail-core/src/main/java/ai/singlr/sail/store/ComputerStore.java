@@ -399,6 +399,7 @@ public final class ComputerStore {
               new ThreadStore.Computer(
                   project, name, State.STARTING, version, now, shared, current);
           tell(threadId, computer, now);
+          CountsChanged.announceForComputerChange(db, streamLog, threadId, now);
           return new Positioned<>(new Begun(computer, true, attempt), position());
         });
   }
@@ -565,6 +566,9 @@ public final class ComputerStore {
           var computer =
               db.queryOne(ROW_SQL, row -> ThreadStore.Computer.map(row, 0), threadId).orElseThrow();
           tell(threadId, computer, now);
+          if (from.up() != to.up()) {
+            CountsChanged.announceForComputerChange(db, streamLog, threadId, now);
+          }
           return true;
         });
   }

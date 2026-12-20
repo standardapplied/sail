@@ -238,6 +238,7 @@ class WireGoldensTest {
       InboxApprovalsWireGoldens.record(
           turnDir.resolve("inbox-approvals"), recorder, ADA_ID, BOB_ID);
       ConfigureWireGoldens.record(turnDir.resolve("configure-k4"), recorder, ADA_ID, BOB_ID);
+      ScaleWireGoldens.record(turnDir.resolve("scale-k5"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -512,6 +513,7 @@ class WireGoldensTest {
           || type == StreamLog.EventType.SERVER_CHANGED
           || type == StreamLog.EventType.TERMINAL_SESSIONS_CHANGED
           || type == StreamLog.EventType.AGENT_AUTH_CHANGED
+          || type == StreamLog.EventType.COUNTS_CHANGED
           || type == StreamLog.EventType.PERSON_CHANGED
           || type == StreamLog.EventType.FOUNDATIONS_CHANGED
           || type.wire().startsWith("inbox.")

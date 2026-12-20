@@ -103,6 +103,7 @@ final class ChannelMembership {
             false,
             null);
     var needsYou = ChannelNeedsYou.of(db, channelId, target.id());
+    var beforeCounts = CountsChanged.snapshot(db, List.of(target.id()));
     streamLog.append(
         StreamLog.Audience.person(channelId, null, target.id()),
         StreamLog.EventType.CHANNEL_ADDED,
@@ -139,6 +140,7 @@ final class ChannelMembership {
     } else {
       join(db, channelId, target.id(), target.name(), now, joined);
     }
+    CountsChanged.announceFlips(db, streamLog, beforeCounts, now);
     return new Created<>(member, true, streamLog.position());
   }
 
@@ -168,6 +170,7 @@ final class ChannelMembership {
                 "Cannot remove the last remaining member of a channel.");
           }
           var now = DateTimeUtils.now();
+          var beforeCounts = CountsChanged.snapshot(db, List.of(memberToRemoveId));
           db.execute(KEEP_READS_OF_RESTRICTED_SQL, channelId, memberToRemoveId);
           db.execute(
               "UPDATE channel_members SET left_at = ?3 WHERE channel_id = ?1 AND member_id = ?2",
@@ -207,6 +210,7 @@ final class ChannelMembership {
               now);
           announceOpenTurnQueuesInChannel(db, streamLog, channelId, now);
           InboxItems.lost(db, streamLog, memberToRemoveId, channelId, null, now);
+          CountsChanged.announceFlips(db, streamLog, beforeCounts, now);
           return streamLog.position();
         });
   }
@@ -254,6 +258,7 @@ final class ChannelMembership {
                   row -> row.text(0),
                   channelId);
           var now = DateTimeUtils.now();
+          var beforeCounts = CountsChanged.snapshot(db, activeMembers);
           db.execute("UPDATE channels SET archived_at = ?2 WHERE id = ?1", channelId, now);
           db.execute(
               "UPDATE channel_members SET left_at = ?2 WHERE channel_id = ?1 AND left_at IS NULL",
@@ -279,6 +284,7 @@ final class ChannelMembership {
                 now);
           }
           InboxItems.lostChannel(db, streamLog, channelId, now);
+          CountsChanged.announceFlips(db, streamLog, beforeCounts, now);
           return streamLog.position();
         });
   }

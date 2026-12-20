@@ -64,6 +64,7 @@ class TasksCompanyFoundationsTest {
         assertEquals(
             List.of(Map.of("id", ada.id(), "name", "Ada Lovelace")),
             asMap(putFrame.get("object")).get("people"));
+        assertEquals("counts.changed", stream.nextFrame(WAIT).json().get("type"));
 
         fixture.send(
             "POST",
@@ -111,6 +112,7 @@ class TasksCompanyFoundationsTest {
         // Verify agent claim lapse emits task.changed with people.
         fixture.stores().tasks().claim(ada.id(), t2, "agent-claim", false, TaskStore.Claimer.AGENT);
         assertEquals("task.changed", stream.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", stream.nextFrame(WAIT).json().get("type"));
         // Clear needs so the agent claim can lapse.
         fixture.send(
             "PUT", "/v1/threads/" + t2 + "/task", carol.token(), Map.of("needs", "nobody"));
@@ -125,6 +127,7 @@ class TasksCompanyFoundationsTest {
         assertEquals(
             List.of(Map.of("id", carol.id(), "name", "carol")),
             asMap(lapseTask.get("object")).get("people"));
+        assertEquals("counts.changed", stream.nextFrame(WAIT).json().get("type"));
 
         // Disabled accountable and claimant people still resolve in GET /v1/tasks and task.changed.
         fixture.db().execute("UPDATE fdes SET status = 'disabled' WHERE id = ?", bob.id());

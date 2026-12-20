@@ -85,6 +85,7 @@ final class ComputerWireGoldens {
         bench.executor.hold();
         recorder.record(http::send, "thread-computer-start", "POST", start(thread), sam, null);
         recorder.recordFrame("stream-computer-changed-starting", changed(live));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
         recorder.record(http::send, "thread-computer-starting", "GET", computer(thread), sam, null);
         recorder.record(
             http::send, "thread-computer-start-again", "POST", start(thread), sam, null);
@@ -101,8 +102,10 @@ final class ComputerWireGoldens {
         http.send("POST", start(failing), sam, null);
         bench.executor.quiesce();
         assertEquals("computer.changed", live.nextFrame(WAIT).json().get("type"));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
         assertEquals("message.added", live.nextFrame(WAIT).json().get("type"));
         recorder.recordFrame("stream-computer-changed-failed", changed(live));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
         recorder.record(http::send, "thread-computer-failed", "GET", computer(failing), sam, null);
         bench.computers.failure = null;
 
@@ -181,6 +184,7 @@ final class ComputerWireGoldens {
         http.send("POST", start(thread), sam, null);
         bench.executor.quiesce();
         changed(live);
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
         changed(live);
 
         bench.executor.hold();
@@ -190,6 +194,7 @@ final class ComputerWireGoldens {
         bench.executor.release();
         bench.executor.quiesce();
         recorder.recordFrame("stream-computer-changed-stopped", changed(live));
+        assertEquals("counts.changed", live.nextFrame(WAIT).json().get("type"));
 
         bench.computers.holdings.put(
             new ComputerMaker.Place("acme", ComputerRules.nameOf(thread)), HOLDING);

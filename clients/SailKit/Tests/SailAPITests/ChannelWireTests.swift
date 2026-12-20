@@ -394,7 +394,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (read, cursor) = try await client.read(.thread(turned))
         #expect(read.turn == .init(turnID: "\(turned).1", agent: "claude-code", since: read.turn?.since ?? .distantPast, words: "done", nextIndex: 1))
         #expect(read.computer == .init(kind: .known(.workspace), state: .known(.running), since: recordedSince))
-        #expect(cursor == Cursor(9))
+        #expect(cursor == Cursor(10))
     }
 
     /// Its owner asks the thread which workspace its computer is, and for a ticket to its terminal by the thread alone: the
@@ -402,7 +402,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     @Test func theOwnerAsksTheThreadForItsComputerAndATerminalTicket() async throws {
         let (_, computerClient) = served(try recorded("thread-computer"))
         let (computer, at) = try await computerClient.read(.threadComputer(turned))
-        #expect(computer.place == ThreadPlace(project: "acme", workspace: "try") && computer.kind == .known(.workspace) && at == Cursor(9))
+        #expect(computer.place == ThreadPlace(project: "acme", workspace: "try") && computer.kind == .known(.workspace) && at == Cursor(10))
         let (_, ticketClient) = served(try recorded("thread-terminal-ticket"))
         let ticket = try await ticketClient.send(try .threadTerminalTicket(turned))
         #expect(ticket.session == "app-shell" && ticket.start == .attach && ticket.place == ThreadPlace(project: "acme", workspace: "try"))
@@ -455,7 +455,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (server, client) = served(try recorded("thread-files-ticket"))
         let (ticket, at) = try await client.read(.threadFilesTicket(turned))
         #expect(ticket.place == ThreadPlace(project: "acme", workspace: "try") && ticket.terminal.ticket == "tkt-golden" && ticket.terminal.address == "127.0.0.1:7900")
-        #expect(at == Cursor(9))
+        #expect(at == Cursor(10))
         let request = try #require(await server.requests.first)
         #expect(request.body == nil && request.path == "/v1/threads/\(turned)/files:ticket")
         let refused: [(String, String, ErrorCode, String)] = [
@@ -476,7 +476,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         for name in ["thread-computer-start", "thread-computer-start-again"] {
             let (server, client) = served(try recorded(name))
             let (started, at) = try await client.read(.startComputer(computing))
-            #expect(started == ComputerAnswer(threadID: computing, computer: starting) && at == Cursor(9), "\(name)")
+            #expect(started == ComputerAnswer(threadID: computing, computer: starting) && at == Cursor(10), "\(name)")
             let request = try #require(await server.requests.first)
             #expect(request.body == nil && request.path == "/v1/threads/\(computing)/computer:start", "\(name)")
         }
@@ -501,13 +501,13 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let stoppedComputer = ChannelThread.Computer(kind: .known(.workspace), state: .known(.stopped), templateVersion: "v4", since: recordedSince)
         let (stopServer, stopClient) = served(try recorded("thread-computer-stop"))
         let (stopping, stopAt) = try await stopClient.read(.stopComputer(ended))
-        #expect(stopping == ComputerAnswer(threadID: ended, computer: running) && stopAt == Cursor(10))
+        #expect(stopping == ComputerAnswer(threadID: ended, computer: running) && stopAt == Cursor(11))
         let stop = try #require(await stopServer.requests.first)
         #expect(stop.method == .post && stop.body == nil && stop.path == "/v1/threads/\(ended)/computer:stop")
 
         let (lookServer, lookClient) = served(try recorded("thread-computer-holdings"))
         let (looked, lookAt) = try await lookClient.read(.computerHoldings(ended))
-        #expect(lookAt == Cursor(11))
+        #expect(lookAt == Cursor(13))
         #expect(looked == ComputerHoldings(
             threadID: ended, computer: stoppedComputer, shared: false,
             repositories: [
@@ -532,7 +532,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
 
         let (deleteServer, deleteClient) = served(try recorded("thread-computer-delete"))
         let (deleting, deleteAt) = try await deleteClient.read(try .deleteComputer(ended, confirm: looked.confirm))
-        #expect(deleting == ComputerAnswer(threadID: ended, computer: stoppedComputer) && deleteAt == Cursor(11))
+        #expect(deleting == ComputerAnswer(threadID: ended, computer: stoppedComputer) && deleteAt == Cursor(13))
         let delete = try #require(await deleteServer.requests.first)
         #expect(try json(delete.body)?["confirm"] as? String == looked.confirm && delete.path == "/v1/threads/\(ended)/computer:delete")
         let told = try #require(try Goldens.object("wire/stream-computer-changed-stopped.json")["data"] as? [String: Any])

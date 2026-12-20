@@ -234,6 +234,32 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
         });
   }
 
+  /** Whether any live stream connection currently has {@code threadId} explicitly focused. */
+  boolean isFocused(String threadId) {
+    return focus.hasFocused(threadId);
+  }
+
+  /**
+   * Offers one transient {@code typing} frame only to other people's connections currently focused
+   * on {@code audience.threadId()} (K5c), using the same bounded sheddable lane as {@link #words}.
+   */
+  void typing(StreamLog.Audience audience, String senderPersonId, StreamConnection.Delivery frame) {
+    Objects.requireNonNull(audience, "audience");
+    Objects.requireNonNull(senderPersonId, "senderPersonId");
+    Objects.requireNonNull(frame, "frame");
+    var channelId = audience.channelId();
+    var threadId = Objects.requireNonNull(audience.threadId(), "threadId");
+    forEachSharedTarget(
+        audience,
+        connection -> {
+          if (!connection.personId().equals(senderPersonId)
+              && focus.isFocused(connection, threadId)) {
+            wordsOffered.increment();
+            connection.offerWords(channelId, threadId, frame);
+          }
+        });
+  }
+
   /**
    * Registers one listener invoked after {@link #appended} offers an event to live connections.
    * Must never touch the database directly (hand work to an async executor instead).
