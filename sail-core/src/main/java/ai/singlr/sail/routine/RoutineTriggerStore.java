@@ -15,6 +15,7 @@ import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineTrigger;
 import ai.singlr.sail.routine.RoutineTypes.TriggerRuleKind;
 import ai.singlr.sail.routine.RoutineTypes.UpdateTriggerSpec;
+import ai.singlr.sail.store.DatabaseCatalog;
 import ai.singlr.sail.store.MessagingAccess;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
@@ -38,7 +39,7 @@ import java.util.Optional;
 public final class RoutineTriggerStore {
 
   private static final String ROUTINE_COLS = RoutineSupport.ROUTINE_COLS;
-  private static final String TRIGGER_COLS =
+  static final String TRIGGER_COLS =
       """
       t.id, t.routine_id, t.kind, t.enabled, t.schedule_cron, t.timezone, t.next_run_at,
       t.event_type, t.event_channel_id, t.event_stage, t.webhook_secret_hash,
@@ -307,6 +308,7 @@ public final class RoutineTriggerStore {
                   RoutineTriggerStore::mapTrigger,
                   now,
                   limit);
+          var companyPaused = DatabaseCatalog.isAgentsPaused(db);
           var claimed = new ArrayList<ClaimedTriggerRun>(due.size());
           for (var trigger : due) {
             var nextRun =
@@ -317,7 +319,7 @@ public final class RoutineTriggerStore {
                 trigger.id(),
                 nextRun,
                 now);
-            if (hasActiveRunInTx(trigger.routineId())) {
+            if (companyPaused || hasActiveRunInTx(trigger.routineId())) {
               continue;
             }
             var routine = loadRoutineInTx(trigger.routineId()).orElse(null);
@@ -407,6 +409,7 @@ public final class RoutineTriggerStore {
                     + " WHERE t.enabled = 1 AND t.kind = 'event' AND t.event_type = ?1"
                     + "   AND COALESCE(t.event_channel_id, r.channel_id) = ?2"
                     + "   AND r.enabled = 1 AND c.agents_paused = 0 AND c.archived_at IS NULL"
+                    + "   AND (SELECT agents_paused FROM catalog) = 0"
                     + "   AND (ec.id IS NULL OR (ec.agents_paused = 0 AND ec.archived_at IS NULL))"
                     + " ORDER BY t.created_at ASC, t.id ASC",
                 row -> new MatchedEventTrigger(mapTrigger(row), RoutineSupport.mapRoutine(row, 15)),
@@ -539,7 +542,7 @@ public final class RoutineTriggerStore {
     return CronSchedule.parse(cron, zone).nextAfter(now);
   }
 
-  private static RoutineTrigger mapTrigger(Sqlite.Row row) {
+  static RoutineTrigger mapTrigger(Sqlite.Row row) {
     return new RoutineTrigger(
         row.text(0),
         row.text(1),

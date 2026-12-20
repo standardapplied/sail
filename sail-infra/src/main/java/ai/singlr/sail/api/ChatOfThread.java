@@ -130,6 +130,17 @@ final class ChatOfThread {
       String workspace,
       String harness,
       boolean stored) {
+    return open(thread, owner, project, workspace, harness, null, stored);
+  }
+
+  String open(
+      String thread,
+      String owner,
+      String project,
+      String workspace,
+      String harness,
+      String ownerAgent,
+      boolean stored) {
     if (isRemote(thread)) {
       var session =
           callRemote(
@@ -151,7 +162,8 @@ final class ChatOfThread {
               0,
               timing.clock().get(),
               null,
-              thread));
+              thread,
+              ownerAgent));
       return session;
     }
     return launch.asPerson(
@@ -176,7 +188,8 @@ final class ChatOfThread {
                   0,
                   timing.clock().get(),
                   null,
-                  thread));
+                  thread,
+                  ownerAgent));
           return session;
         });
   }

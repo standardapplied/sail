@@ -12,7 +12,9 @@ import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
+import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.ThreadVisibility;
 import ai.singlr.sail.traces.ColdTraceStore;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
@@ -39,6 +41,7 @@ public final class TracesRouter implements HttpHandler, RouteTable {
     ApiResponse run(HttpExchange exchange, Map<String, String> params);
   }
 
+  private final Sqlite db;
   private final FdeStore fdes;
   private final ThreadStore threads;
   private final ColdTraceStore traces;
@@ -47,11 +50,13 @@ public final class TracesRouter implements HttpHandler, RouteTable {
   private final List<Route<Endpoint>> routes;
 
   public TracesRouter(
+      Sqlite db,
       FdeStore fdes,
       ThreadStore threads,
       ColdTraceStore traces,
       ApiAuth auth,
       RateLimitGate rateLimits) {
+    this.db = Objects.requireNonNull(db, "db");
     this.fdes = Objects.requireNonNull(fdes, "fdes");
     this.threads = Objects.requireNonNull(threads, "threads");
     this.traces = traces;
@@ -110,9 +115,16 @@ public final class TracesRouter implements HttpHandler, RouteTable {
       throw MessagingNotFoundException.thread();
     }
     var candidates = traces.listRecent(threadFilter, threadFilter == null ? MAX_SCAN : limit);
+    var visibleIds =
+        threadFilter != null
+            ? Set.<String>of()
+            : ThreadVisibility.visibleThreadIds(
+                db,
+                personId,
+                candidates.stream().map(ColdTraceStore.TraceRecord::threadId).toList());
     var visible = new ArrayList<Map<String, Object>>(Math.min(candidates.size(), limit));
     for (var record : candidates) {
-      if (threadFilter != null || canSeeThread(personId, record.threadId())) {
+      if (threadFilter != null || visibleIds.contains(record.threadId())) {
         visible.add(traceMap(record));
         if (visible.size() >= limit) {
           break;

@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.mainloop;
 
+import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.store.TurnStore;
 
 /**
@@ -22,6 +23,13 @@ public interface TurnLifecycle {
 
   /** Returns whether {@code threadId}'s active company socket recorded a pending Inbox approval. */
   default boolean hasPendingApproval(String threadId) {
+    return false;
+  }
+
+  /**
+   * Returns whether {@code threadId}'s active company socket executed a mutating company action.
+   */
+  default boolean performedSideEffect(String threadId) {
     return false;
   }
 
@@ -52,6 +60,15 @@ public interface TurnLifecycle {
   default void onAskAnswered(
       String threadId, String approvedKey, String editedKey, String editedText) {
     onAskAnswered(threadId, approvedKey);
+  }
+
+  /**
+   * Enqueues a wake for a Company Agent ({@code routine}) mentioned or active in a channel thread
+   * (K4e), returning {@code true} when queued for dual-runtime execution.
+   */
+  default boolean onCompanyAgentMentioned(
+      Routine routine, TurnStore.Waiting waiting, long handedTo, String prompt) {
+    return false;
   }
 
   /** Called after a turn completes normally and commits its folded messages and usage. */

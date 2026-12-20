@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Positioned;
@@ -143,6 +144,13 @@ final class TurnRunner {
     }
     var waiting = waitingOpt.get();
     if (tap.policy().isChannelPaused(waiting.channelId())) {
+      return;
+    }
+    if (!Harnesses.names().contains(waiting.agent())) {
+      var handedTo = waiting.messages().getLast().seq();
+      if (tap.policy().dispatchCompanyAgentTurn(waiting, handedTo)) {
+        stores.agents().advanceHanded(threadId, waiting.agent(), handedTo);
+      }
       return;
     }
     var target = sessions.resolve(waiting, true).target();

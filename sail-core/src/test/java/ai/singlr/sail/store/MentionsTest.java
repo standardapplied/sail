@@ -89,7 +89,7 @@ class MentionsTest {
     assertFalse(ChannelAgents.ownerDirectsAlone("claude-code"));
     assertFalse(ChannelAgents.ownerDirectsAlone("antigravity"));
     assertTrue(ChannelAgents.ownerDirectsAlone("codex"));
-    assertFalse(ChannelAgents.ownerDirectsAlone("no-such-harness"));
+    assertTrue(ChannelAgents.ownerDirectsAlone("no-such-harness"));
     assertFalse(ChannelAgents.ownerDirectsAlone(null));
 
     assertEquals(

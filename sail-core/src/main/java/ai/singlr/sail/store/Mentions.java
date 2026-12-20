@@ -53,6 +53,16 @@ final class Mentions {
    * channel member.
    */
   static List<String> resolveAgents(Sqlite db, String channelId, List<String> mentions) {
+    return resolveAgents(db, null, channelId, mentions);
+  }
+
+  /**
+   * Resolves {@code mentions} against {@code channelId} inside the write transaction, returning the
+   * offered harnesses and visible enabled Company Agents (normalized to canonical routine id) in
+   * mention order, or an empty list when every mention is an active channel member (K4e).
+   */
+  static List<String> resolveAgents(
+      Sqlite db, String personId, String channelId, List<String> mentions) {
     if (mentions.isEmpty()) {
       return List.of();
     }
@@ -73,13 +83,29 @@ final class Mentions {
         continue;
       }
       if (offered.contains(id)) {
-        agents.add(id);
-      } else if (isKnownPersonOrHarness(db, id)) {
+        if (!agents.contains(id)) {
+          agents.add(id);
+        }
+        continue;
+      }
+      if (personId != null) {
+        var visible = VisibleCompanyAgents.findVisible(db, personId, id).orElse(null);
+        if (visible != null) {
+          if (!visible.enabled()) {
+            throw new MessagingMentionException(
+                Why.UNKNOWN, "Company agent '" + visible.name() + "' is paused.");
+          }
+          if (!agents.contains(visible.id())) {
+            agents.add(visible.id());
+          }
+          continue;
+        }
+      }
+      if (isKnownPersonOrHarness(db, id)) {
         throw new MessagingMentionException(
             Why.NOT_IN_CHANNEL, "Mention '" + id + "' is not in this channel.");
-      } else {
-        throw new MessagingMentionException(Why.UNKNOWN, UNKNOWN_MENTION_MESSAGE);
       }
+      throw new MessagingMentionException(Why.UNKNOWN, UNKNOWN_MENTION_MESSAGE);
     }
     return List.copyOf(agents);
   }

@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000085/members"
+  },
+  "response": {
+    "body": {
+      "members": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000085",
+          "handle": "sam",
+          "id": "fde_00000000000000000000000000000001",
+          "kind": "person",
+          "left": false,
+          "name": "Sam"
+        },
+        {
+          "asks_first": true,
+          "channel_id": "00000000-0000-7000-8000-000000000085",
+          "handle": "claude-code",
+          "harness": "claude-code",
+          "id": "claude-code",
+          "kind": "agent",
+          "left": false,
+          "name": "Claude Code"
+        },
+        {
+          "asks_first": true,
+          "channel_id": "00000000-0000-7000-8000-000000000085",
+          "handle": "chief-of-staff",
+          "harness": "claude-code",
+          "id": "00000000-0000-7000-8000-000000000084",
+          "kind": "company_agent",
+          "left": false,
+          "name": "Chief of Staff"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "9"
+    },
+    "status": 200
+  }
+}

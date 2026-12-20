@@ -1744,7 +1744,10 @@ class MessagingCeilingsTest {
     assertFalse(openTasks.contains("AUTOMATIC"), openTasks);
     assertFalse(openTasks.contains("idx_threads_channel_activity"), openTasks);
 
-    var running = explain(ThreadStore.RUNNING_THREADS_SQL, null, ada).replace("SCAN active", "");
+    var running =
+        explain(ThreadStore.RUNNING_THREADS_SQL, null, ada)
+            .replace("SCAN active", "")
+            .replace("SCAN catalog", "");
     assertTrue(running.contains("idx_thread_computers_up"), running);
     assertTrue(running.contains("idx_thread_turns_open"), running);
     assertFalse(running.contains("SCAN"), running);
@@ -1761,11 +1764,12 @@ class MessagingCeilingsTest {
     assertFalse(runningCount.contains("idx_threads_channel_activity"), runningCount);
 
     var summary =
-        explain(ChannelStore.ME_SUMMARY_SQL, ada)
+        explain(ChannelStore.ME_SUMMARY_SQL, ada, Instant.EPOCH)
             .replace("SCAN CONSTANT ROW", "")
             .replace("SCAN catalog", "")
             .replace("SCAN open_tasks", "")
             .replace("SCAN active", "");
+    assertTrue(summary.contains("idx_routine_runs_started"), summary);
     assertFalse(summary.contains("SCAN"), summary);
     assertFalse(summary.contains("USE TEMP B-TREE"), summary);
     assertFalse(summary.contains("AUTOMATIC"), summary);

@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.store.DailySpend;
 import ai.singlr.sail.store.DatabaseCatalog;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.Positioned;
@@ -20,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * HTTP handlers for company/server metadata ({@code PATCH /v1/server}) and company logo ({@code
@@ -44,14 +46,16 @@ final class ServerEndpoints {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var update = MessagingRequest.updateServer(JsonBody.readMap(exchange));
     return serverResponse(
-        catalog.updateSettings(
-            update.hasName(),
-            update.name(),
-            update.cloakDefault(),
-            update.rlOptIn(),
-            update.dailyBudgetCents(),
-            streamLog,
-            clock));
+        () ->
+            catalog.updateSettings(
+                update.hasName(),
+                update.name(),
+                update.cloakDefault(),
+                update.rlOptIn(),
+                update.dailyBudgetCents(),
+                update.agentsPaused(),
+                streamLog,
+                clock));
   }
 
   ApiResponse serverLogo(String personId, HttpExchange exchange, Map<String, String> params) {
@@ -117,25 +121,32 @@ final class ServerEndpoints {
           "Company logo must be at most 256 KiB.",
           "Upload a PNG image of at most 256 KiB.");
     }
-    return serverResponse(catalog.updateLogo(bytes, streamLog, clock));
+    return serverResponse(() -> catalog.updateLogo(bytes, streamLog, clock));
   }
 
   ApiResponse deleteServerLogo(String personId, HttpExchange exchange, Map<String, String> params) {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    return serverResponse(catalog.removeLogo(streamLog, clock));
+    return serverResponse(() -> catalog.removeLogo(streamLog, clock));
   }
 
-  private static ApiResponse serverResponse(Positioned<DatabaseCatalog.Metadata> positioned) {
-    var meta = positioned.value();
-    return MessagingViews.positioned(
-        MessagingObjects.serverObject(
-            meta.id(),
-            meta.name(),
-            meta.logoEtag(),
-            meta.cloakDefault(),
-            meta.rlOptIn(),
-            meta.dailyBudgetCents()),
-        positioned.seq());
+  private ApiResponse serverResponse(Supplier<Positioned<DatabaseCatalog.Metadata>> mutation) {
+    return db.transaction(
+        () -> {
+          var positioned = mutation.get();
+          var meta = positioned.value();
+          var dailySpentCents = DailySpend.companyDailySpentCents(db, clock.instant());
+          return MessagingViews.positioned(
+              MessagingObjects.serverObject(
+                  meta.id(),
+                  meta.name(),
+                  meta.logoEtag(),
+                  meta.cloakDefault(),
+                  meta.rlOptIn(),
+                  meta.dailyBudgetCents(),
+                  meta.agentsPaused(),
+                  dailySpentCents),
+              positioned.seq());
+        });
   }
 
   private static boolean isPngContentType(String contentType) {

@@ -38,7 +38,7 @@ public final class UnsettledTurns {
           + " WHERE s.thread_id IS NOT NULL AND s.ended_at IS NULL"
           + " AND (t.id IS NULL OR NOT EXISTS ("
           + "     SELECT 1 FROM thread_agents ta"
-          + "     WHERE ta.thread_id = t.id AND ta.agent = s.harness)"
+          + "     WHERE ta.thread_id = t.id AND ta.agent = COALESCE(s.owner_agent, s.harness))"
           + " OR NOT "
           + MessagingAccess.OWNER_ACTS
           + ")";

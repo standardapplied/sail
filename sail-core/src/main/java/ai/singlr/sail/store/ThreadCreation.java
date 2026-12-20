@@ -58,7 +58,7 @@ final class ThreadCreation {
           var channelAccess = access.requireChannelMember(personId, channelId);
           var expectedAgents =
               ChannelAgents.resolveInitialAgents(
-                  db, channelId, channelAccess.defaultAgent(), cleanMentions, agent);
+                  db, personId, channelId, channelAccess.defaultAgent(), cleanMentions, agent);
           var existingId =
               db.queryOne(
                   FIND_THREAD_BY_CLIENT_ID_SQL,

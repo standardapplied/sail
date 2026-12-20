@@ -207,6 +207,13 @@ class MigrateCommandTest {
     var path = Files.createDirectories(tempDir.resolve("before")).resolve("sail.db");
     try (var before = Sqlite.open(path)) {
       new SchemaManager(before).migrate();
+      before.execute("DROP INDEX idx_chat_sessions_thread_agent");
+      before.execute(
+          "CREATE UNIQUE INDEX idx_chat_sessions_thread_harness"
+              + " ON chat_sessions(thread_id, harness)"
+              + " WHERE thread_id IS NOT NULL AND ended_at IS NULL");
+      before.execute("ALTER TABLE chat_sessions DROP COLUMN owner_agent");
+      before.execute("ALTER TABLE catalog DROP COLUMN agents_paused");
       before.execute("DROP INDEX idx_routines_thread");
       before.execute("DROP INDEX idx_inbox_items_agent_paused");
       before.execute("DROP TABLE routine_channel_grants");

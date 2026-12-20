@@ -7,6 +7,7 @@ package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
 import ai.singlr.sail.store.WakeStore;
@@ -223,6 +224,40 @@ public final class MainLoopLifecycle implements TurnLifecycle, AutoCloseable {
         WakeStore.DEFAULT_MAX_ATTEMPTS);
   }
 
+  @Override
+  public boolean onCompanyAgentMentioned(
+      Routine routine, TurnStore.Waiting waiting, long handedTo, String prompt) {
+    if (wakes == null || routine == null || waiting == null) {
+      return false;
+    }
+    var payload = new LinkedHashMap<String, Object>();
+    payload.put("routine_id", routine.id());
+    payload.put("routine_name", routine.name());
+    payload.put("session_harness", routine.agent());
+    payload.put("runtime_kind", routine.runtimeKind().wire());
+    if (routine.model() != null) {
+      payload.put("model", routine.model());
+    }
+    payload.put("cloak_mode", routine.cloakMode().wire());
+    if (routine.instructionsMd() != null) {
+      payload.put("instructions_md", routine.instructionsMd());
+    }
+    payload.put("approval_policy", routine.approvalPolicy().wire());
+    payload.put("trigger_kind", "mention");
+    payload.put("silent_on_noop", false);
+    payload.put("prompt", prompt);
+    var coalesceKey = "mention:" + waiting.threadId() + ":" + routine.id() + ":" + handedTo;
+    wakes.enqueue(
+        routine.id(),
+        waiting.threadId(),
+        WakeStore.TriggerKind.EVENT,
+        coalesceKey,
+        YamlUtil.dumpJson(payload),
+        clock.instant(),
+        WakeStore.DEFAULT_MAX_ATTEMPTS);
+    return true;
+  }
+
   private static String resolveResumeAgent(ThreadStore.Thread thread, WakeStore.Wake priorWake) {
     if (priorWake != null && thread.agents().contains(priorWake.agentId())) {
       return priorWake.agentId();
@@ -253,6 +288,8 @@ public final class MainLoopLifecycle implements TurnLifecycle, AutoCloseable {
     for (var key :
         java.util.List.of(
             "runtime_kind",
+            "session_harness",
+            "trigger_kind",
             "model",
             "cloak_mode",
             "instructions_md",

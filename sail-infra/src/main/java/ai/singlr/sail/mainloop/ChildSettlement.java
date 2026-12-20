@@ -23,6 +23,7 @@ final class ChildSettlement {
   private static final List<String> INHERITED_KEYS =
       List.of(
           "runtime_kind",
+          "session_harness",
           "model",
           "cloak_mode",
           "instructions_md",

@@ -8,12 +8,14 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.WireSchema;
 import ai.singlr.sail.routine.RoutineGrantStore;
+import ai.singlr.sail.routine.RoutineSummaries;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.CloakMode;
 import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
 import ai.singlr.sail.routine.RoutineTypes.CreatedRoutine;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
+import ai.singlr.sail.routine.RoutineTypes.RoutineTrigger;
 import ai.singlr.sail.routine.RoutineTypes.RuntimeKind;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
@@ -128,10 +130,14 @@ final class RoutinesViews {
         optionalNullableLong(body, "daily_budget_cents"));
   }
 
-  static ApiResponse listResponse(List<Routine> routines) {
+  static ApiResponse listSummaryResponse(List<RoutineSummaries.Summary> summaries) {
     var body = new LinkedHashMap<String, Object>();
     body.put(WireSchema.FIELD, WireSchema.VERSION);
-    body.put("routines", routines.stream().map(RoutinesViews::routineMap).toList());
+    body.put(
+        "routines",
+        summaries.stream()
+            .map(s -> routineMap(s.routine(), s.triggers(), s.dailySpentCents()))
+            .toList());
     return ApiResponse.ok(body);
   }
 
@@ -182,6 +188,18 @@ final class RoutinesViews {
     map.put("action", grant.action());
     map.put("granted_by", grant.grantedBy());
     map.put("created_at", DateTimeUtils.format(grant.createdAt()));
+    return map;
+  }
+
+  static Map<String, Object> routineMap(
+      Routine r, List<RoutineTrigger> triggers, long dailySpentCents) {
+    var map = routineMap(r);
+    if (dailySpentCents > 0L) {
+      map.put("daily_spent_cents", dailySpentCents);
+    }
+    if (triggers != null && !triggers.isEmpty()) {
+      map.put("triggers", triggers.stream().map(RoutineTriggerViews::triggerMap).toList());
+    }
     return map;
   }
 

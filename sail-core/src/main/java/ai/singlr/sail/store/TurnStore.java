@@ -197,7 +197,8 @@ public final class TurnStore {
                  (SELECT MAX(u2.turn) FROM thread_turns u2 WHERE u2.thread_id = t.id), 0),
              EXISTS (
                  SELECT 1 FROM chat_sessions s
-                 WHERE s.id = ?2 AND s.thread_id = t.id AND s.harness = ?3
+                 WHERE s.id = ?2 AND s.thread_id = t.id
+                   AND COALESCE(s.owner_agent, s.harness) = ?3
                    AND s.ended_at IS NULL),
              t.agent,
              %s
@@ -217,15 +218,16 @@ public final class TurnStore {
 
   static final String OPENED_LOOKUP_SQL =
       """
-      SELECT s.thread_id, s.harness, s.ended_at IS NOT NULL,
+      SELECT s.thread_id, COALESCE(s.owner_agent, s.harness), s.ended_at IS NOT NULL,
              ta.handed,
              u.turn, u.session, u.agent, u.first_item,
              COALESCE(
                  (SELECT MAX(u2.turn) FROM thread_turns u2 WHERE u2.thread_id = t.id), 0)
       FROM chat_sessions s
       LEFT JOIN threads t ON t.id = s.thread_id
-      LEFT JOIN thread_agents ta ON ta.thread_id = s.thread_id AND ta.agent = s.harness
       LEFT JOIN thread_turns u ON u.thread_id = t.id AND u.ended_at IS NULL
+      LEFT JOIN thread_agents ta
+        ON ta.thread_id = s.thread_id AND ta.agent = COALESCE(s.owner_agent, s.harness)
       WHERE s.id = ?1""";
 
   static final String CLOSED_LOOKUP_SQL =

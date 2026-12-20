@@ -79,7 +79,7 @@ final class MessagingEndpoints {
   }
 
   ApiResponse me(String personId, HttpExchange exchange, Map<String, String> params) {
-    return MessagingViews.me(channels.me(personId));
+    return MessagingViews.me(channels.me(personId, stores.clock().instant().toEpochMilli()));
   }
 
   ApiResponse createChannel(String personId, HttpExchange exchange, Map<String, String> params)

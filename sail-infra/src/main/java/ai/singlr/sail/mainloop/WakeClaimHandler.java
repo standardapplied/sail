@@ -85,7 +85,9 @@ final class WakeClaimHandler {
       WakeStore.Wake wake, Routine routine, java.util.Map<String, Object> payload) {
     if (routine == null
         || wake.triggerKind() == WakeStore.TriggerKind.CHILD_SETTLED
-        || (wake.coalesceKey() != null && wake.coalesceKey().startsWith("ask_answered:"))) {
+        || (wake.coalesceKey() != null
+            && (wake.coalesceKey().startsWith("ask_answered:")
+                || wake.coalesceKey().startsWith("mention:")))) {
       return null;
     }
     var triggerId = WakeDispatch.stringField(payload, "trigger_id", null);

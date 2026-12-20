@@ -13,6 +13,7 @@ import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.mainloop.TurnLifecycle;
 import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineSummaries;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.Sqlite;
@@ -81,6 +82,30 @@ final class ChannelTurnPolicy implements TurnPolicy {
   @Override
   public boolean isChannelPaused(String channelId) {
     return routines.isChannelPaused(channelId);
+  }
+
+  @Override
+  public boolean dispatchCompanyAgentTurn(TurnStore.Waiting waiting, long handedTo) {
+    var routine = routines.findById(waiting.agent()).orElse(null);
+    if (routine == null) {
+      return true;
+    }
+    if (!routine.enabled()
+        || routines.isCompanyPaused()
+        || routines.isChannelPaused(waiting.channelId())
+        || routines.isChannelPaused(routine.channelId())) {
+      return false;
+    }
+    var budgetRefusal = RoutineSummaries.checkDailyBudgetExceeded(db, routine, clock.instant());
+    if (budgetRefusal.isPresent()) {
+      messages.note(
+          waiting.threadId(),
+          "sail",
+          "Could not wake " + routine.name() + ": " + budgetRefusal.get());
+      return true;
+    }
+    var prompt = ThreadWorkspaces.batch(waiting.messages());
+    return lifecycle.onCompanyAgentMentioned(routine, waiting, handedTo, prompt);
   }
 
   @Override
@@ -168,7 +193,8 @@ final class ChannelTurnPolicy implements TurnPolicy {
                   .find(session)
                   .map(chat -> chat.inside() ? "subscription" : "api_key")
                   .orElse(null);
-      finishRoutineTurn(threadId, usage, billingSource, wroteVisible);
+      var effectiveVisible = wroteVisible || lifecycle.performedSideEffect(threadId);
+      finishRoutineTurn(threadId, usage, billingSource, effectiveVisible);
     }
     lifecycle.onTurnClosed(threadId, session, lastItemSeq, usage);
   }

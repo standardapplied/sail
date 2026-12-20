@@ -109,6 +109,37 @@ final class MentionExpander {
             return Boolean.TRUE;
           },
           personIds.toArray(new Object[0]));
+      var unresolved = personIds.stream().filter(id -> !labels.containsKey(id)).toList();
+      if (!unresolved.isEmpty()) {
+        var rPlaceholders = new StringBuilder();
+        for (var i = 0; i < unresolved.size(); i++) {
+          if (i > 0) {
+            rPlaceholders.append(", ");
+          }
+          rPlaceholders.append('?').append(i + 1);
+        }
+        var args = unresolved.toArray(new Object[0]);
+        db.query(
+            "SELECT id, slug, name FROM routines WHERE id IN ("
+                + rPlaceholders
+                + ") OR slug IN ("
+                + rPlaceholders
+                + ")",
+            row -> {
+              var id = row.text(0);
+              var slug = LINE_END.matcher(row.text(1)).replaceAll(" ");
+              var name = LINE_END.matcher(row.text(2)).replaceAll(" ");
+              var label = "@" + slug + " (" + name + ")";
+              if (unresolved.contains(id)) {
+                labels.put(id, label);
+              }
+              if (unresolved.contains(slug)) {
+                labels.put(slug, label);
+              }
+              return Boolean.TRUE;
+            },
+            args);
+      }
     }
     return labels;
   }

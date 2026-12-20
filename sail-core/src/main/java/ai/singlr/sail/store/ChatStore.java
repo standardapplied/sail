@@ -43,15 +43,57 @@ public final class ChatStore {
       long handed,
       Instant createdAt,
       Instant endedAt,
-      String thread) {
+      String thread,
+      String ownerAgent) {
 
     public Chat {
       Objects.requireNonNull(id, "id");
       Objects.requireNonNull(opener, "opener");
     }
 
+    public Chat(
+        String id,
+        String opener,
+        String project,
+        String workspace,
+        String harness,
+        String mode,
+        boolean inside,
+        String conversation,
+        boolean turnOpen,
+        boolean launched,
+        long handed,
+        Instant createdAt,
+        Instant endedAt,
+        String thread) {
+      this(
+          id,
+          opener,
+          project,
+          workspace,
+          harness,
+          mode,
+          inside,
+          conversation,
+          turnOpen,
+          launched,
+          handed,
+          createdAt,
+          endedAt,
+          thread,
+          null);
+    }
+
     public boolean ended() {
       return endedAt != null;
+    }
+
+    /**
+     * Logical thread agent owning this session ({@code ownerAgent} for Company Agents, else {@code
+     * harness}).
+     */
+    public String logicalAgent() {
+      return ownerAgent != null ? ownerAgent : harness;
     }
 
     static Chat from(Sqlite.Row row) {
@@ -69,7 +111,8 @@ public final class ChatStore {
           row.integer(10),
           row.instant(11),
           row.instant(12),
-          row.text(13));
+          row.text(13),
+          row.text(14));
     }
   }
 
@@ -143,7 +186,7 @@ public final class ChatStore {
 
   private static final String COLUMNS =
       "id, opener, project, workspace, harness, mode, inside, conversation, turn_open, launched,"
-          + " handed, created_at, ended_at, thread_id";
+          + " handed, created_at, ended_at, thread_id, owner_agent";
 
   static final String OPEN_FOR_THREAD_SQL =
       "SELECT "
@@ -154,7 +197,8 @@ public final class ChatStore {
       "SELECT "
           + COLUMNS
           + " FROM chat_sessions"
-          + " WHERE thread_id = ? AND harness = ? AND thread_id IS NOT NULL AND ended_at IS NULL";
+          + " WHERE thread_id = ? AND COALESCE(owner_agent, harness) = ?"
+          + " AND thread_id IS NOT NULL AND ended_at IS NULL";
 
   private final Sqlite db;
   private final Items items;
@@ -174,7 +218,7 @@ public final class ChatStore {
     db.execute(
         "INSERT INTO chat_sessions ("
             + COLUMNS
-            + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         chat.id(),
         chat.opener(),
         chat.project(),
@@ -188,7 +232,8 @@ public final class ChatStore {
         chat.handed(),
         chat.createdAt(),
         chat.endedAt(),
-        chat.thread());
+        chat.thread(),
+        chat.ownerAgent());
   }
 
   public Optional<Chat> find(String id) {
@@ -441,7 +486,7 @@ public final class ChatStore {
             + " FROM chat_sessions WHERE opener = ? AND project = ? AND workspace = ?"
             + " AND thread_id IS NULL"
             + " AND (ended_at IS NULL OR ended_at >= ?) ORDER BY created_at DESC, id LIMIT ?",
-        row -> new Listed(Chat.from(row), row.text(14)),
+        row -> new Listed(Chat.from(row), row.text(15)),
         chars,
         firstOf,
         opener,

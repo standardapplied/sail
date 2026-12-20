@@ -237,6 +237,7 @@ class WireGoldensTest {
       AgentAuthWireGoldens.record(turnDir.resolve("agent-auth"), recorder, ADA_ID, BOB_ID);
       InboxApprovalsWireGoldens.record(
           turnDir.resolve("inbox-approvals"), recorder, ADA_ID, BOB_ID);
+      ConfigureWireGoldens.record(turnDir.resolve("configure-k4"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

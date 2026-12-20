@@ -39,6 +39,19 @@ public final class MessagingObjects {
       boolean cloakDefault,
       boolean rlOptIn,
       long dailyBudgetCents) {
+    return serverObject(
+        serverId, serverName, logoEtag, cloakDefault, rlOptIn, dailyBudgetCents, false, 0L);
+  }
+
+  public static Map<String, Object> serverObject(
+      String serverId,
+      String serverName,
+      String logoEtag,
+      boolean cloakDefault,
+      boolean rlOptIn,
+      long dailyBudgetCents,
+      boolean agentsPaused,
+      long dailySpentCents) {
     var server = new LinkedHashMap<String, Object>();
     server.put("id", serverId);
     if (serverName != null) {
@@ -58,6 +71,12 @@ public final class MessagingObjects {
     }
     if (dailyBudgetCents > 0L) {
       server.put("daily_budget_cents", dailyBudgetCents);
+    }
+    if (dailySpentCents > 0L) {
+      server.put("daily_spent_cents", dailySpentCents);
+    }
+    if (agentsPaused) {
+      server.put("agents_paused", true);
     }
     return server;
   }
@@ -108,6 +127,11 @@ public final class MessagingObjects {
     if (member.kind() == ChannelStore.MemberKind.AGENT) {
       map.put("harness", member.id());
       map.put("asks_first", ChannelAgents.asksFirst(member.id()));
+    } else if (member.kind() == ChannelStore.MemberKind.COMPANY_AGENT) {
+      if (member.harness() != null) {
+        map.put("harness", member.harness());
+      }
+      map.put("asks_first", true);
     }
     map.put("left", member.left());
     return map;

@@ -245,6 +245,7 @@ public final class SailApiServer implements AutoCloseable {
               mounted.stores().clock());
       var routines =
           new RoutinesRouter(
+              mounted.stores().db(),
               mounted.stores().fdes(),
               auto.routines(),
               auto.triggers(),
@@ -256,7 +257,12 @@ public final class SailApiServer implements AutoCloseable {
               auto.webhookLimiter());
       var tracesRouter =
           new TracesRouter(
-              mounted.stores().fdes(), mounted.stores().threads(), auto.traces(), auth, rateLimits);
+              mounted.stores().db(),
+              mounted.stores().fdes(),
+              mounted.stores().threads(),
+              auto.traces(),
+              auth,
+              rateLimits);
       var messagingRouter =
           new MessagingRouter(
               mounted.stores(),

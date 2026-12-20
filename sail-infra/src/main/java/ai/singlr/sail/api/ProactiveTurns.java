@@ -52,17 +52,27 @@ public final class ProactiveTurns {
 
   /** Prepares a running computer and open chat session for a proactive wake turn. */
   public SessionPreparer.Result prepare(String threadId, String agentId) {
-    return prepare(threadId, agentId, false);
+    return prepare(threadId, agentId, agentId, false);
+  }
+
+  /**
+   * Prepares a running computer and open chat session for logical {@code agentId} (harness or
+   * Company Agent id) backed by harness {@code sessionHarness}.
+   */
+  public SessionPreparer.Result prepare(String threadId, String agentId, String sessionHarness) {
+    return prepare(threadId, agentId, sessionHarness, false);
   }
 
   /** Prepares only a running workspace computer (no harness CLI chat process) for Helios wakes. */
   public SessionPreparer.Result prepareContainerOnly(String threadId, String agentId) {
-    return prepare(threadId, agentId, true);
+    return prepare(threadId, agentId, agentId, true);
   }
 
-  private SessionPreparer.Result prepare(String threadId, String agentId, boolean containerOnly) {
+  private SessionPreparer.Result prepare(
+      String threadId, String agentId, String sessionHarness, boolean containerOnly) {
     var out = new AtomicReference<SessionPreparer.Result>();
-    runner.underLocks(threadId, () -> out.set(prepareOwned(threadId, agentId, containerOnly)));
+    runner.underLocks(
+        threadId, () -> out.set(prepareOwned(threadId, agentId, sessionHarness, containerOnly)));
     return out.get();
   }
 
@@ -97,7 +107,7 @@ public final class ProactiveTurns {
   }
 
   private SessionPreparer.Result prepareOwned(
-      String threadId, String agentId, boolean containerOnly) {
+      String threadId, String agentId, String sessionHarness, boolean containerOnly) {
     if (closing.getAsBoolean()) {
       return SessionPreparer.Result.starting("Server shutting down.");
     }
@@ -125,7 +135,7 @@ public final class ProactiveTurns {
       }
       return SessionPreparer.Result.containerReady(computer.project() + "-" + computer.workspace());
     }
-    var resolution = runner.sessions().resolve(synthetic, false);
+    var resolution = runner.sessions().resolve(synthetic, sessionHarness, false);
     if (resolution.refusedReason() != null) {
       return SessionPreparer.Result.unavailable(resolution.refusedReason());
     }

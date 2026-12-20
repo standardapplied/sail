@@ -708,7 +708,8 @@ class StreamLogTest {
             .findFirst()
             .orElseThrow();
     assertEquals(
-        new ChannelStore.Member(alpha, ChannelStore.MemberKind.PERSON, bob, "Bob", null, true),
+        new ChannelStore.Member(
+            alpha, ChannelStore.MemberKind.PERSON, bob, "Bob", null, true, null),
         listed);
 
     heard.clear();

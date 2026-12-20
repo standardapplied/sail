@@ -203,7 +203,7 @@ class ChannelStoreTest {
     var added = addedResult.value();
     assertEquals(
         new ChannelStore.Member(
-            channel.id(), ChannelStore.MemberKind.PERSON, bob, "bob", "bob", false),
+            channel.id(), ChannelStore.MemberKind.PERSON, bob, "bob", "bob", false, null),
         added);
     assertEquals(beforeAdd + 2, eventCount());
 
@@ -239,9 +239,10 @@ class ChannelStoreTest {
                     ada,
                     "Ada Lovelace",
                     "ada",
-                    false),
+                    false,
+                    null),
                 new ChannelStore.Member(
-                    channel.id(), ChannelStore.MemberKind.PERSON, bob, "bob", "bob", true))
+                    channel.id(), ChannelStore.MemberKind.PERSON, bob, "bob", "bob", true, null))
             .sorted(Comparator.comparing(ChannelStore.Member::id))
             .toList();
     assertEquals(expectedMembers, membersAfterRemove);
@@ -637,33 +638,53 @@ class ChannelStoreTest {
     assertEquals(
         List.of(
             new ChannelStore.Member(
-                app.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", "ada", false),
+                app.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", "ada", false, null),
             new ChannelStore.Member(
-                app.id(), ChannelStore.MemberKind.AGENT, "codex", "Codex CLI", "codex", false),
+                app.id(),
+                ChannelStore.MemberKind.AGENT,
+                "codex",
+                "Codex CLI",
+                "codex",
+                false,
+                "codex"),
             new ChannelStore.Member(
                 app.id(),
                 ChannelStore.MemberKind.AGENT,
                 "claude-code",
                 "Claude Code",
                 "claude-code",
-                false),
+                false,
+                "claude-code"),
             new ChannelStore.Member(
                 app.id(),
                 ChannelStore.MemberKind.AGENT,
                 "antigravity",
                 "Antigravity CLI",
                 "antigravity",
-                false)),
+                false,
+                "antigravity")),
         appMembers);
     assertEquals(
         List.of(
             new ChannelStore.Member(
-                plain.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", "ada", false)),
+                plain.id(),
+                ChannelStore.MemberKind.PERSON,
+                ada,
+                "Ada Lovelace",
+                "ada",
+                false,
+                null)),
         channels.members(ada, plain.id()).value());
     assertEquals(
         List.of(
             new ChannelStore.Member(
-                broken.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", "ada", false)),
+                broken.id(),
+                ChannelStore.MemberKind.PERSON,
+                ada,
+                "Ada Lovelace",
+                "ada",
+                false,
+                null)),
         channels.members(ada, broken.id()).value());
     assertEquals(
         eventsBefore, eventCount(), "listing offered agents stores nothing and emits none");

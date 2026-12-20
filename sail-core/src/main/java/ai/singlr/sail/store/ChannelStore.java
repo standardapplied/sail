@@ -20,7 +20,8 @@ public final class ChannelStore {
 
   public enum MemberKind {
     PERSON("person"),
-    AGENT("agent");
+    AGENT("agent"),
+    COMPANY_AGENT("company_agent");
 
     private final String wire;
 
@@ -90,7 +91,13 @@ public final class ChannelStore {
   }
 
   public record Member(
-      String channelId, MemberKind kind, String id, String name, String handle, boolean left) {}
+      String channelId,
+      MemberKind kind,
+      String id,
+      String name,
+      String handle,
+      boolean left,
+      String harness) {}
 
   public record CompanyAgent(
       String id, String name, String harness, boolean asksFirst, List<String> channels) {}
@@ -103,6 +110,8 @@ public final class ChannelStore {
       boolean serverCloakDefault,
       boolean serverRlOptIn,
       long serverDailyBudgetCents,
+      boolean serverAgentsPaused,
+      long serverDailySpentCents,
       List<Channel> channels,
       long inboxOpen,
       long inboxNeedsYou,
@@ -125,6 +134,8 @@ public final class ChannelStore {
           serverName,
           serverLogoEtag,
           false,
+          false,
+          0L,
           false,
           0L,
           channels,
@@ -153,6 +164,8 @@ public final class ChannelStore {
           serverLogoEtag,
           serverCloakDefault,
           serverRlOptIn,
+          0L,
+          false,
           0L,
           channels,
           inboxOpen,
@@ -233,7 +246,11 @@ public final class ChannelStore {
   }
 
   public Positioned<Me> me(String personId) {
-    return ChannelMe.read(db, streamLog, serverId, personId);
+    return me(personId, DateTimeUtils.now().toEpochMilli());
+  }
+
+  public Positioned<Me> me(String personId, long nowEpochMillis) {
+    return ChannelMe.read(db, streamLog, serverId, personId, nowEpochMillis);
   }
 
   public Created<Channel> createChannel(String personId, String clientId, String name) {

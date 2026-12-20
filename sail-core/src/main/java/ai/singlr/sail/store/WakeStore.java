@@ -533,7 +533,9 @@ public final class WakeStore {
     return db.read(
         () ->
             db.queryOne(
-                    "SELECT archived_at IS NOT NULL, agents_paused FROM channels WHERE id = ?1",
+                    "SELECT archived_at IS NOT NULL,"
+                        + " (agents_paused != 0 OR (SELECT agents_paused FROM catalog) != 0)"
+                        + " FROM channels WHERE id = ?1",
                     row -> {
                       if (row.integer(0) != 0) {
                         return ChannelState.ARCHIVED;

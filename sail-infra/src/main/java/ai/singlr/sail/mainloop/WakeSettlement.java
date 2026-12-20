@@ -6,6 +6,7 @@
 package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.routine.RoutineSummaries;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
 import ai.singlr.sail.store.ThreadStore;
@@ -15,6 +16,7 @@ import ai.singlr.sail.store.WakeStore.FailureOutcome;
 import ai.singlr.sail.traces.ColdTraceStore;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 
 /**
  * Lease-fenced terminal settlement for executed wakes: fences all side effects on lease ownership,
@@ -39,19 +41,57 @@ final class WakeSettlement {
       ThreadStore.Thread thread,
       Routine routine,
       String runId,
+      Map<String, Object> payload,
+      String billingSource,
       String leaseOwner,
       TurnStore.Claimed turn,
       ColdTraceStore.TraceRecord trace,
       WakeExecutor.WakeOutcome outcome) {
     var now = stores.clock().instant();
     switch (outcome.result()) {
-      case DONE -> settleDone(wake, thread, routine, leaseOwner, turn, trace, outcome, now);
+      case DONE ->
+          settleDone(
+              wake,
+              thread,
+              routine,
+              runId,
+              payload,
+              billingSource,
+              leaseOwner,
+              turn,
+              trace,
+              outcome,
+              now);
       case SUSPENDED_ON_APPROVAL ->
           settleSuspended(wake, thread, routine, leaseOwner, turn, trace, outcome, now);
       case TRANSIENT_FAILURE ->
-          settleFailure(wake, thread, routine, runId, leaseOwner, turn, trace, outcome, now, true);
+          settleFailure(
+              wake,
+              thread,
+              routine,
+              runId,
+              payload,
+              billingSource,
+              leaseOwner,
+              turn,
+              trace,
+              outcome,
+              now,
+              true);
       case HARD_FAILURE ->
-          settleFailure(wake, thread, routine, runId, leaseOwner, turn, trace, outcome, now, false);
+          settleFailure(
+              wake,
+              thread,
+              routine,
+              runId,
+              payload,
+              billingSource,
+              leaseOwner,
+              turn,
+              trace,
+              outcome,
+              now,
+              false);
     }
   }
 
@@ -100,6 +140,9 @@ final class WakeSettlement {
       WakeStore.Wake wake,
       ThreadStore.Thread thread,
       Routine routine,
+      String runId,
+      Map<String, Object> payload,
+      String billingSource,
       String leaseOwner,
       TurnStore.Claimed turn,
       ColdTraceStore.TraceRecord trace,
@@ -117,6 +160,11 @@ final class WakeSettlement {
             outcome.tokensOut(),
             outcome.costMicroUsd() / MICRO_USD_PER_USD,
             durationMs);
+    var effectiveBilling = outcome.direct() ? "api_key" : billingSource;
+    var costCents =
+        "subscription".equals(effectiveBilling)
+            ? 0L
+            : Math.round(outcome.costMicroUsd() / 10_000.0);
     if (outcome.direct()) {
       stores
           .turns()
@@ -129,11 +177,8 @@ final class WakeSettlement {
               usage,
               now);
       if (stores.routines() != null) {
-        var addedCents = Math.round(outcome.costMicroUsd() / 10_000.0);
         var wroteVisible = !Strings.isBlank(outcome.replyText()) || outcome.performedSideEffect();
-        stores
-            .routines()
-            .finishTurnForThread(thread.id(), addedCents, "api_key", wroteVisible, now);
+        stores.routines().finishTurnForThread(thread.id(), costCents, "api_key", wroteVisible, now);
       }
     } else {
       stores
@@ -146,6 +191,22 @@ final class WakeSettlement {
               outcome.lastChatItemSeq(),
               usage,
               now);
+    }
+    if (runId == null
+        && routine != null
+        && stores.routines() != null
+        && isMentionRun(wake, payload)) {
+      RoutineSummaries.recordMentionRun(
+          stores.routines(),
+          routine.id(),
+          thread.id(),
+          RunStatus.COMPLETED,
+          costCents,
+          effectiveBilling,
+          null,
+          null,
+          turn.since(),
+          now);
     }
     if (routine != null && stores.routines() != null) {
       stores.routines().recordRunSuccess(routine.id());
@@ -198,6 +259,8 @@ final class WakeSettlement {
       ThreadStore.Thread thread,
       Routine routine,
       String runId,
+      Map<String, Object> payload,
+      String billingSource,
       String leaseOwner,
       TurnStore.Claimed turn,
       ColdTraceStore.TraceRecord trace,
@@ -215,13 +278,27 @@ final class WakeSettlement {
     stores.turns().releaseTurn(turn.threadId(), turn.turn(), turn.wakeId(), now);
     var budgetExceeded = "budget_exceeded".equals(outcome.taskOutcome());
     if (failResult.outcome() == FailureOutcome.DEAD_LETTER) {
-      var costCents = Math.round(outcome.costMicroUsd() / 10_000.0);
-      completeFailedRoutineRun(
-          runId,
-          budgetExceeded ? RunStatus.BUDGET_EXCEEDED : RunStatus.FAILED,
-          costCents,
-          errorMsg,
-          now);
+      var effectiveBilling = outcome.direct() ? "api_key" : billingSource;
+      var costCents =
+          "subscription".equals(effectiveBilling)
+              ? 0L
+              : Math.round(outcome.costMicroUsd() / 10_000.0);
+      var status = budgetExceeded ? RunStatus.BUDGET_EXCEEDED : RunStatus.FAILED;
+      if (runId != null) {
+        completeFailedRoutineRun(runId, status, costCents, errorMsg, now);
+      } else if (routine != null && stores.routines() != null && isMentionRun(wake, payload)) {
+        RoutineSummaries.recordMentionRun(
+            stores.routines(),
+            routine.id(),
+            thread.id(),
+            status,
+            costCents,
+            effectiveBilling,
+            null,
+            errorMsg,
+            turn.since(),
+            now);
+      }
       if (!budgetExceeded) {
         recordRoutineHardFailure(routine, thread, errorMsg);
       }
@@ -235,6 +312,11 @@ final class WakeSettlement {
     var traceStatus =
         budgetExceeded ? "budget_exceeded" : (transientRetryable ? "transient_failure" : "failed");
     finishTraceBestEffort(trace, traceStatus, outcome);
+  }
+
+  private static boolean isMentionRun(WakeStore.Wake wake, Map<String, Object> payload) {
+    return WakeDispatch.isMentionWake(wake)
+        || "mention".equals(WakeDispatch.stringField(payload, "trigger_kind", null));
   }
 
   private void finishTraceBestEffort(

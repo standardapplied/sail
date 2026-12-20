@@ -9,6 +9,7 @@ import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.StageSkill;
+import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.CloakMode;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
@@ -61,6 +62,10 @@ final class RoutineSupport {
 
   static String requireSlug(String slug) {
     StageSkill.requireName(slug);
+    if (Harnesses.names().contains(slug)) {
+      throw new IllegalArgumentException(
+          "Slug '" + slug + "' is reserved for a built-in coding harness.");
+    }
     return slug;
   }
 
@@ -296,7 +301,8 @@ final class RoutineSupport {
       var routineSpent =
           db.queryOne(
                   "SELECT COALESCE(SUM(cost_cents), 0) FROM routine_runs"
-                      + " WHERE routine_id = ?1 AND started_at >= ?2",
+                      + " WHERE routine_id = ?1 AND started_at >= ?2"
+                      + "   AND (billing_source IS NULL OR billing_source != 'subscription')",
                   row -> row.integer(0),
                   routine.id(),
                   dayStart)
@@ -315,7 +321,9 @@ final class RoutineSupport {
     if (companyCap > 0L) {
       var companySpent =
           db.queryOne(
-                  "SELECT COALESCE(SUM(cost_cents), 0) FROM routine_runs WHERE started_at >= ?1",
+                  "SELECT COALESCE(SUM(cost_cents), 0) FROM routine_runs"
+                      + " WHERE started_at >= ?1"
+                      + "   AND (billing_source IS NULL OR billing_source != 'subscription')",
                   row -> row.integer(0),
                   dayStart)
               .orElse(0L);

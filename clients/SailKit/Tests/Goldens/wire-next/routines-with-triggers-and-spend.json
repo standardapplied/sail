@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/routines"
+  },
+  "response": {
+    "body": {
+      "routines": [
+        {
+          "agent": "claude-code",
+          "approval_policy": "ask_outbound",
+          "budget_cents": 500,
+          "channel_id": "00000000-0000-7000-8000-000000000085",
+          "created_at": "2026-11-27T09:00:00.000Z",
+          "created_by": "fde_00000000000000000000000000000001",
+          "daily_budget_cents": 2000,
+          "daily_spent_cents": 342,
+          "description": "",
+          "enabled": true,
+          "has_webhook_secret": false,
+          "id": "00000000-0000-7000-8000-000000000084",
+          "last_run_at": "2026-11-27T09:00:00.000Z",
+          "name": "Chief of Staff",
+          "next_run_at": "2026-11-30T08:00:00.000Z",
+          "owner_id": "fde_00000000000000000000000000000001",
+          "prompt": "Morning briefing.",
+          "schedule_cron": "0 8 * * 1-5",
+          "slug": "chief-of-staff",
+          "thread_mode": "new_thread",
+          "timezone": "UTC",
+          "trigger_kind": "schedule",
+          "triggers": [
+            {
+              "created_at": "2026-11-27T09:00:00.000Z",
+              "enabled": true,
+              "id": "00000000-0000-7000-8000-000000000086",
+              "kind": "schedule",
+              "next_run_at": "2026-11-30T08:30:00.000Z",
+              "routine_id": "00000000-0000-7000-8000-000000000084",
+              "schedule_cron": "30 8 * * 1-5",
+              "timezone": "UTC",
+              "updated_at": "2026-11-27T09:00:00.000Z"
+            },
+            {
+              "created_at": "2026-11-27T09:00:00.000Z",
+              "enabled": true,
+              "event_channel_id": "00000000-0000-7000-8000-000000000085",
+              "event_type": "thread.added",
+              "id": "00000000-0000-7000-8000-000000000087",
+              "kind": "event",
+              "routine_id": "00000000-0000-7000-8000-000000000084",
+              "updated_at": "2026-11-27T09:00:00.000Z"
+            }
+          ],
+          "updated_at": "2026-11-27T09:00:00.000Z"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "9"
+    },
+    "status": 200
+  }
+}

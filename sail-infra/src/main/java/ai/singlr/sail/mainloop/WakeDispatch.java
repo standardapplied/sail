@@ -73,7 +73,7 @@ final class WakeDispatch {
       return;
     }
     var thread = threadOpt.get();
-    var channelState = stores.wakes().channelState(thread.channelId());
+    var channelState = channelStateForWake(thread, routine);
     if (channelState != ChannelState.ACTIVE) {
       var reason =
           channelState == ChannelState.PAUSED ? "Channel agents are paused" : "Channel archived";
@@ -101,16 +101,23 @@ final class WakeDispatch {
     }
     var permanentMiss = permanentClaimBlock(thread, wake.agentId());
     if (permanentMiss != null) {
-      failPermanent(wake, routine, thread, runId, workerLeaseOwner, permanentMiss);
+      if (isMentionWake(wake)) {
+        stores.wakes().markSkippedPrecheck(wake.id(), workerLeaseOwner, permanentMiss);
+      } else {
+        failPermanent(wake, routine, thread, runId, workerLeaseOwner, permanentMiss);
+      }
       return;
     }
 
     var effectivePayload = payload;
     var runtimeKind = stringField(payload, "runtime_kind", "harness");
+    var sessionHarness =
+        stringField(payload, "session_harness", routine != null ? routine.agent() : wake.agentId());
+    var ownerAgent = wake.agentId().equals(sessionHarness) ? null : wake.agentId();
     String sessionId;
     if ("helios".equalsIgnoreCase(runtimeKind)) {
       if (sessionPreparer != null) {
-        var prepared = sessionPreparer.prepareContainerOnly(thread, wake.agentId());
+        var prepared = sessionPreparer.prepareContainerOnly(thread, sessionHarness);
         if (prepared.status() == SessionPreparer.Status.STARTING) {
           var detail =
               Strings.isBlank(prepared.detail())
@@ -150,9 +157,9 @@ final class WakeDispatch {
           return;
         }
       }
-      sessionId = ensureChatSession(thread, wake.agentId());
+      sessionId = ensureChatSession(thread, sessionHarness, ownerAgent);
     } else if (sessionPreparer != null) {
-      var prepared = sessionPreparer.prepare(thread, wake.agentId());
+      var prepared = sessionPreparer.prepare(thread, wake.agentId(), sessionHarness);
       if (prepared.status() == SessionPreparer.Status.STARTING) {
         var detail =
             Strings.isBlank(prepared.detail())
@@ -177,7 +184,7 @@ final class WakeDispatch {
         effectivePayload = Map.copyOf(enriched);
       }
     } else {
-      sessionId = ensureChatSession(thread, wake.agentId());
+      sessionId = ensureChatSession(thread, sessionHarness, ownerAgent);
     }
 
     var billingSource = billingSourceFor("helios".equalsIgnoreCase(runtimeKind), sessionId);
@@ -226,7 +233,16 @@ final class WakeDispatch {
               ? raw
               : WakeExecutor.WakeOutcome.hardFailure("WakeExecutor returned null outcome");
       settlement.settle(
-          wake, thread, routine, runId, workerLeaseOwner, claimedTurn, trace, outcome);
+          wake,
+          thread,
+          routine,
+          runId,
+          payload,
+          billingSource,
+          workerLeaseOwner,
+          claimedTurn,
+          trace,
+          outcome);
     } catch (Throwable failure) {
       var msg =
           Strings.isBlank(failure.getMessage())
@@ -237,6 +253,8 @@ final class WakeDispatch {
           thread,
           routine,
           runId,
+          payload,
+          billingSource,
           workerLeaseOwner,
           claimedTurn,
           trace,
@@ -260,7 +278,7 @@ final class WakeDispatch {
       return;
     }
     var current = refreshed.get();
-    var channelState = stores.wakes().channelState(current.channelId());
+    var channelState = channelStateForWake(current, routine);
     if (channelState != ChannelState.ACTIVE) {
       var reason =
           channelState == ChannelState.PAUSED ? "Channel agents are paused" : "Channel archived";
@@ -281,7 +299,11 @@ final class WakeDispatch {
     }
     var permanentMiss = permanentClaimBlock(current, wake.agentId());
     if (permanentMiss != null) {
-      failPermanent(wake, routine, current, runId, workerLeaseOwner, permanentMiss);
+      if (isMentionWake(wake)) {
+        stores.wakes().markSkippedPrecheck(wake.id(), workerLeaseOwner, permanentMiss);
+      } else {
+        failPermanent(wake, routine, current, runId, workerLeaseOwner, permanentMiss);
+      }
       return;
     }
     stores
@@ -315,8 +337,23 @@ final class WakeDispatch {
     }
   }
 
-  private String ensureChatSession(ThreadStore.Thread thread, String agentId) {
-    var existing = ChatStore.ThreadSessions.openFor(stores.chats(), thread.id(), agentId);
+  private ChannelState channelStateForWake(ThreadStore.Thread thread, Routine routine) {
+    var channelState = stores.wakes().channelState(thread.channelId());
+    if (channelState == ChannelState.ACTIVE
+        && routine != null
+        && !routine.channelId().equals(thread.channelId())) {
+      channelState = stores.wakes().channelState(routine.channelId());
+    }
+    return channelState;
+  }
+
+  static boolean isMentionWake(WakeStore.Wake wake) {
+    return wake.coalesceKey() != null && wake.coalesceKey().startsWith("mention:");
+  }
+
+  private String ensureChatSession(ThreadStore.Thread thread, String harness, String ownerAgent) {
+    var logicalAgent = ownerAgent != null ? ownerAgent : harness;
+    var existing = ChatStore.ThreadSessions.openFor(stores.chats(), thread.id(), logicalAgent);
     if (existing.isPresent()) {
       return existing.get().id();
     }
@@ -331,7 +368,7 @@ final class WakeDispatch {
                 thread.ownerId(),
                 project,
                 workspace,
-                agentId,
+                harness,
                 "default",
                 false,
                 null,
@@ -340,7 +377,8 @@ final class WakeDispatch {
                 0L,
                 stores.clock().instant(),
                 null,
-                thread.id()));
+                thread.id(),
+                ownerAgent));
     return sessionId;
   }
 

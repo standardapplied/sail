@@ -89,21 +89,34 @@ public final class ThreadAgents {
     return db.transaction(
         () -> {
           var thread = access.requireThread(personId, threadId);
-          if (thread.agents().contains(agent)) {
+          var offered = ChannelAgents.offered(db, thread.channelId()).contains(agent);
+          var visibleCompany =
+              offered
+                  ? Optional.<VisibleCompanyAgents.Info>empty()
+                  : VisibleCompanyAgents.findVisible(db, personId, agent);
+          var resolvedAgent = visibleCompany.map(VisibleCompanyAgents.Info::id).orElse(agent);
+          if (thread.agents().contains(resolvedAgent)) {
             return new Positioned<>(thread, streamLog.position());
           }
-          if (!access.mayAdd(personId, threadId, agent)) {
+          if (!access.mayAdd(personId, threadId, resolvedAgent)) {
             throw new MessagingRefusedException(
                 "Only this thread's owner adds an agent to it. Ask them to, or start a thread of"
                     + " your own.");
           }
-          if (!ChannelAgents.offered(db, thread.channelId()).contains(agent)) {
-            throw new IllegalArgumentException(
-                "Agent '" + agent + "' is not offered in this channel.");
+          if (!offered) {
+            if (visibleCompany.isEmpty()) {
+              throw new IllegalArgumentException(
+                  "Agent '" + agent + "' is not offered in this channel.");
+            }
+            if (!visibleCompany.get().enabled()) {
+              throw new IllegalArgumentException(
+                  "Company agent '" + visibleCompany.get().name() + "' is paused.");
+            }
           }
           var joinedAt = DateTimeUtils.now().toEpochMilli();
-          db.execute(INSERT_THREAD_AGENT_SQL, threadId, agent, thread.last().seq(), joinedAt);
-          db.execute(SET_AGENT_SQL, agent, thread.last().seq(), threadId);
+          db.execute(
+              INSERT_THREAD_AGENT_SQL, threadId, resolvedAgent, thread.last().seq(), joinedAt);
+          db.execute(SET_AGENT_SQL, resolvedAgent, thread.last().seq(), threadId);
           return new Positioned<>(announceThreadChanged(personId, threadId), streamLog.position());
         });
   }
@@ -119,12 +132,20 @@ public final class ThreadAgents {
           if (!thread.ownerId().equals(personId)) {
             throw new MessagingRefusedException("Only the thread's owner takes its agent out.");
           }
-          if (!thread.agents().contains(agent)) {
-            return new Positioned<>(thread, streamLog.position());
+          var target = agent;
+          if (!thread.agents().contains(target)) {
+            var resolved =
+                VisibleCompanyAgents.findVisible(db, personId, agent)
+                    .map(VisibleCompanyAgents.Info::id)
+                    .orElse(null);
+            if (resolved == null || !thread.agents().contains(resolved)) {
+              return new Positioned<>(thread, streamLog.position());
+            }
+            target = resolved;
           }
           db.execute(
-              "DELETE FROM thread_agents WHERE thread_id = ?1 AND agent = ?2", threadId, agent);
-          if (agent.equals(thread.agent())) {
+              "DELETE FROM thread_agents WHERE thread_id = ?1 AND agent = ?2", threadId, target);
+          if (target.equals(thread.agent())) {
             var remaining =
                 db.queryOne(
                     LATEST_REMAINING_AGENT_SQL,
@@ -183,6 +204,36 @@ public final class ThreadAgents {
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requirePersonId(agent, "Agent id");
     return db.read(() -> access.mayAdd(personId, threadId, agent));
+  }
+
+  /**
+   * Advances {@code agent}'s handed cursor on {@code threadId} up to {@code handedTo} and clears
+   * any {@code priority_at} override after handing a Company Agent mention off to {@link WakeStore}
+   * (K4e).
+   */
+  public void advanceHanded(String threadId, String agent, long handedTo) {
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requirePersonId(agent, "Agent id");
+    db.transaction(
+        () -> {
+          db.execute(
+              "UPDATE thread_agents"
+                  + " SET handed = MAX(handed, ?3),"
+                  + "     priority_at = CASE WHEN ?3 >= (SELECT last_seq FROM threads WHERE id = ?1)"
+                  + "                        THEN NULL ELSE priority_at END"
+                  + " WHERE thread_id = ?1 AND agent = ?2",
+              threadId,
+              agent,
+              handedTo);
+          db.execute(
+              "UPDATE threads"
+                  + " SET agent_handed = CASE WHEN agent = ?2 THEN MAX(agent_handed, ?3)"
+                  + "                         ELSE agent_handed END"
+                  + " WHERE id = ?1",
+              threadId,
+              agent,
+              handedTo);
+        });
   }
 
   /**

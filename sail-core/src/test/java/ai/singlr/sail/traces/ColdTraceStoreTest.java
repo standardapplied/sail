@@ -318,4 +318,54 @@ class ColdTraceStoreTest {
         () -> TraceExporter.exportRlJsonl(tracesDir, null, existingOut));
     assertEquals("keep-me\n", Files.readString(existingOut));
   }
+
+  @Test
+  void unfilteredListRecentUsesCreatedIndexWithoutTempSortAndUpgradesLegacyDb() throws Exception {
+    var tracesDir = dir.resolve("indexed-traces");
+    try (var store = new ColdTraceStore(tracesDir, () -> FIXED)) {
+      for (var i = 0; i < 5; i++) {
+        store.openRun(
+            new ColdTraceStore.OpenRun(
+                "tr-idx-" + i,
+                "run-" + i,
+                "co-a",
+                "th-" + i,
+                "claude-code",
+                "harness",
+                "m1",
+                false,
+                false,
+                false));
+      }
+      var listed = store.listRecent(null, 3);
+      assertEquals(3, listed.size());
+    }
+    try (var raw = Sqlite.open(tracesDir.resolve("traces.db"))) {
+      var plan =
+          raw.query(
+              "EXPLAIN QUERY PLAN SELECT trace_id FROM traces"
+                  + " ORDER BY created_at DESC, trace_id DESC LIMIT ?1",
+              row -> row.text(3),
+              50);
+      assertTrue(
+          plan.stream().anyMatch(p -> p.contains("idx_traces_created")),
+          "unfiltered listRecent must use idx_traces_created: " + plan);
+      assertTrue(
+          plan.stream().noneMatch(p -> p.contains("TEMP B-TREE")),
+          "unfiltered listRecent must not temp-sort: " + plan);
+
+      // Dropping idx_traces_created simulates a pre-K4 traces.db; reopening restores it.
+      raw.execute("DROP INDEX idx_traces_created");
+    }
+    try (var reopened = new ColdTraceStore(tracesDir, () -> FIXED)) {
+      assertEquals(5, reopened.listRecent(null, 50).size());
+    }
+    try (var raw = Sqlite.open(tracesDir.resolve("traces.db"))) {
+      var indexes =
+          raw.query(
+              "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_traces_created'",
+              row -> row.text(0));
+      assertEquals(List.of("idx_traces_created"), indexes);
+    }
+  }
 }

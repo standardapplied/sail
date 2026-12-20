@@ -336,7 +336,8 @@ public final class ThreadMessages {
             throw new MessagingConflictException(
                 "Client id '" + clientId + "' was already used for another message.");
           }
-          var mentionedAgents = Mentions.resolveAgents(db, threadAccess.channelId(), cleanMentions);
+          var mentionedAgents =
+              Mentions.resolveAgents(db, personId, threadAccess.channelId(), cleanMentions);
           var hasAgentContext = !mentionedAgents.isEmpty() || !threadAccess.agents().isEmpty();
           var direct = threadAccess.direct();
           var joiningAgents = new ArrayList<String>();

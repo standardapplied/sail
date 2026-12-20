@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/me"
+  },
+  "response": {
+    "body": {
+      "channels": [
+        {
+          "agents_paused": false,
+          "id": "00000000-0000-7000-8000-000000000085",
+          "name": "acme",
+          "needs_you": false,
+          "notifications": "all",
+          "pinned": false,
+          "unread": false
+        },
+        {
+          "agents_paused": false,
+          "id": "00000000-0000-7000-8000-000000000090",
+          "name": "beta",
+          "needs_you": false,
+          "notifications": "all",
+          "pinned": false,
+          "unread": false
+        }
+      ],
+      "inbox_needs_you": 0,
+      "inbox_open": 0,
+      "person": {
+        "id": "fde_00000000000000000000000000000001",
+        "name": "Sam"
+      },
+      "running": 0,
+      "schema_version": 1,
+      "server": {
+        "agents_paused": true,
+        "daily_budget_cents": 10000,
+        "daily_spent_cents": 342,
+        "id": "00000000000000000000000000000001"
+      },
+      "tasks_open": 0
+    },
+    "headers": {
+      "seq": "13"
+    },
+    "status": 200
+  }
+}

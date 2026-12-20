@@ -37,13 +37,20 @@ final class TurnSessions {
   }
 
   Resolution resolve(TurnStore.Waiting waiting, boolean recordFailure) {
+    return resolve(waiting, waiting.agent(), recordFailure);
+  }
+
+  Resolution resolve(TurnStore.Waiting waiting, String sessionHarness, boolean recordFailure) {
+    var logicalAgent = waiting.agent();
+    var ownerAgent = logicalAgent.equals(sessionHarness) ? null : logicalAgent;
     for (var open : seam.openSessions(waiting.threadId())) {
-      if (!open.harness().equals(waiting.agent())
-          && !stores.agents().participating(waiting.threadId(), open.harness())) {
+      var openAgent = open.logicalAgent();
+      if (!openAgent.equals(logicalAgent)
+          && !stores.agents().participating(waiting.threadId(), openAgent)) {
         seam.end(open.id());
       }
     }
-    var existing = seam.openSession(waiting.threadId(), waiting.agent()).orElse(null);
+    var existing = seam.openSession(waiting.threadId(), logicalAgent).orElse(null);
     ThreadStore.Computer computer;
     try {
       computer = computers.of(waiting);
@@ -51,21 +58,22 @@ final class TurnSessions {
       return refused(waiting, refused.getMessage(), recordFailure);
     }
     if (computer == null) {
-      if (existing != null && !waitsIn(existing, waiting)) {
+      if (existing != null && !waitsIn(existing, waiting, sessionHarness)) {
         seam.end(existing.id());
       }
       return new Resolution(null, null);
     }
     var sameBox =
         existing != null
-            && existing.harness().equals(waiting.agent())
+            && existing.logicalAgent().equals(logicalAgent)
+            && existing.harness().equals(sessionHarness)
             && existing.project().equals(computer.project())
             && existing.workspace().equals(computer.workspace());
     boolean mcpChanged;
     try {
       var container = computer.project() + "-" + computer.workspace();
       mcpChanged =
-          tap.policy().prepareTurn(waiting.channelId(), container, waiting.agent(), !sameBox);
+          tap.policy().prepareTurn(waiting.channelId(), container, sessionHarness, !sameBox);
     } catch (ApiException | IllegalArgumentException refused) {
       return refused(waiting, refused.getMessage(), recordFailure);
     }
@@ -82,8 +90,9 @@ final class TurnSessions {
               waiting.ownerId(),
               computer.project(),
               computer.workspace(),
-              waiting.agent(),
-              ThreadWorkspaces.hasStoredLogin(stores.fdes(), waiting.ownerId(), waiting.agent()));
+              sessionHarness,
+              ownerAgent,
+              ThreadWorkspaces.hasStoredLogin(stores.fdes(), waiting.ownerId(), sessionHarness));
       tap.track(session);
       return new Resolution(new Target(session, computer), null);
     } catch (ApiException | IllegalArgumentException refused) {
@@ -99,11 +108,13 @@ final class TurnSessions {
     return new Resolution(null, reason);
   }
 
-  private static boolean waitsIn(ChatStore.Chat existing, TurnStore.Waiting waiting) {
+  private static boolean waitsIn(
+      ChatStore.Chat existing, TurnStore.Waiting waiting, String sessionHarness) {
     var held = waiting.computer();
     return held != null
         && held.present()
-        && existing.harness().equals(waiting.agent())
+        && existing.logicalAgent().equals(waiting.agent())
+        && existing.harness().equals(sessionHarness)
         && existing.project().equals(held.project())
         && existing.workspace().equals(held.workspace());
   }

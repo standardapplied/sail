@@ -76,7 +76,8 @@ final class ServerMainLoop implements AutoCloseable {
     var proactive = ProactiveTurns.of(threadTurns);
     return delegate.createWakeWorker(
         SessionPreparer.of(
-            (thread, agentId) -> proactive.prepare(thread.id(), agentId),
+            (thread, agentId, sessionHarness) ->
+                proactive.prepare(thread.id(), agentId, sessionHarness),
             (thread, agentId) -> proactive.prepareContainerOnly(thread.id(), agentId)),
         proactive::dispatch,
         proactive::isClosing,

@@ -98,6 +98,16 @@ public final class RoutineRunner {
       RoutineTrigger trigger,
       String triggerPayload,
       String coalesceSuffix) {
+    if (routines.isCompanyPaused()) {
+      routines.completeRun(
+          run.id(),
+          RunStatus.CANCELLED,
+          0L,
+          "Skipped: company agents are paused.",
+          null,
+          clock.instant());
+      return null;
+    }
     if (routines.isChannelPaused(routine.channelId())
         || (trigger != null
             && trigger.eventChannelId() != null

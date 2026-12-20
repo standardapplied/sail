@@ -95,7 +95,9 @@ public final class RoutineWokeNote {
             .orElse(null);
     if (wake == null
         || "child_settled".equals(wake.triggerKind())
-        || (wake.coalesceKey() != null && wake.coalesceKey().startsWith("ask_answered:"))) {
+        || (wake.coalesceKey() != null
+            && (wake.coalesceKey().startsWith("ask_answered:")
+                || wake.coalesceKey().startsWith("mention:")))) {
       return false;
     }
     Map<String, Object> payload;

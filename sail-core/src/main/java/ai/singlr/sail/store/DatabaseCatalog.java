@@ -61,15 +61,26 @@ public final class DatabaseCatalog {
       String logoEtag,
       boolean cloakDefault,
       boolean rlOptIn,
-      long dailyBudgetCents) {
+      long dailyBudgetCents,
+      boolean agentsPaused) {
 
     public Metadata(String id, String name, String logoEtag) {
-      this(id, name, logoEtag, false, false, 0L);
+      this(id, name, logoEtag, false, false, 0L, false);
     }
 
     public Metadata(
         String id, String name, String logoEtag, boolean cloakDefault, boolean rlOptIn) {
-      this(id, name, logoEtag, cloakDefault, rlOptIn, 0L);
+      this(id, name, logoEtag, cloakDefault, rlOptIn, 0L, false);
+    }
+
+    public Metadata(
+        String id,
+        String name,
+        String logoEtag,
+        boolean cloakDefault,
+        boolean rlOptIn,
+        long dailyBudgetCents) {
+      this(id, name, logoEtag, cloakDefault, rlOptIn, dailyBudgetCents, false);
     }
   }
 
@@ -91,7 +102,7 @@ public final class DatabaseCatalog {
   public Metadata metadata() {
     return db.queryOne(
             "SELECT id, COALESCE(name, ''), COALESCE(logo_etag, ''), cloak_default, rl_opt_in,"
-                + " daily_budget_cents FROM catalog",
+                + " daily_budget_cents, agents_paused FROM catalog",
             row ->
                 new Metadata(
                     row.text(0),
@@ -99,7 +110,8 @@ public final class DatabaseCatalog {
                     row.text(2).isEmpty() ? null : row.text(2),
                     row.integer(3) != 0,
                     row.integer(4) != 0,
-                    row.integer(5)))
+                    row.integer(5),
+                    row.integer(6) != 0))
         .orElseThrow();
   }
 
@@ -117,6 +129,17 @@ public final class DatabaseCatalog {
   /** Company-wide daily spend ceiling in cents across all proactive runs; {@code 0} = unlimited. */
   public long dailyBudgetCents() {
     return db.queryOne("SELECT daily_budget_cents FROM catalog", row -> row.integer(0)).orElse(0L);
+  }
+
+  /** Company-wide kill switch pausing all interactive and proactive agents; defaults to false. */
+  public boolean agentsPaused() {
+    return isAgentsPaused(db);
+  }
+
+  /** Reads {@code catalog.agents_paused} on {@code db} in a single row lookup. */
+  public static boolean isAgentsPaused(Sqlite db) {
+    return db.queryOne("SELECT agents_paused FROM catalog", row -> row.integer(0) != 0)
+        .orElse(false);
   }
 
   /** Optional display name of this company/box; empty until an admin sets one. */
@@ -215,6 +238,24 @@ public final class DatabaseCatalog {
       Long dailyBudgetCents,
       StreamLog streamLog,
       InstantSource clock) {
+    return updateSettings(
+        hasName, rawName, cloakDefault, rlOptIn, dailyBudgetCents, null, streamLog, clock);
+  }
+
+  /**
+   * Atomically updates any combination of display name, {@code cloak_default}, {@code rl_opt_in},
+   * {@code daily_budget_cents}, and {@code agents_paused} and appends a company-wide {@code
+   * server.changed} event only when the stored server metadata actually changed.
+   */
+  public Positioned<Metadata> updateSettings(
+      boolean hasName,
+      String rawName,
+      Boolean cloakDefault,
+      Boolean rlOptIn,
+      Long dailyBudgetCents,
+      Boolean agentsPaused,
+      StreamLog streamLog,
+      InstantSource clock) {
     Objects.requireNonNull(streamLog, "streamLog");
     Objects.requireNonNull(clock, "clock");
     var validatedName = hasName ? validateName(rawName) : null;
@@ -228,22 +269,32 @@ public final class DatabaseCatalog {
           var nextCloak = cloakDefault != null ? cloakDefault : before.cloakDefault();
           var nextRl = rlOptIn != null ? rlOptIn : before.rlOptIn();
           var nextDaily = dailyBudgetCents != null ? dailyBudgetCents : before.dailyBudgetCents();
+          var nextPaused = agentsPaused != null ? agentsPaused : before.agentsPaused();
           if (Objects.equals(before.name(), nextName)
               && before.cloakDefault() == nextCloak
               && before.rlOptIn() == nextRl
-              && before.dailyBudgetCents() == nextDaily) {
+              && before.dailyBudgetCents() == nextDaily
+              && before.agentsPaused() == nextPaused) {
             return new Positioned<>(before, streamLog.position());
           }
           db.execute(
               "UPDATE catalog SET name = ?, cloak_default = ?, rl_opt_in = ?,"
-                  + " daily_budget_cents = ?",
+                  + " daily_budget_cents = ?, agents_paused = ?",
               nextName,
               nextCloak ? 1 : 0,
               nextRl ? 1 : 0,
-              nextDaily);
+              nextDaily,
+              nextPaused ? 1 : 0);
           var after =
-              new Metadata(before.id(), nextName, before.logoEtag(), nextCloak, nextRl, nextDaily);
-          emitServerChanged(streamLog, after, clock.instant());
+              new Metadata(
+                  before.id(),
+                  nextName,
+                  before.logoEtag(),
+                  nextCloak,
+                  nextRl,
+                  nextDaily,
+                  nextPaused);
+          emitServerChanged(db, streamLog, after, clock.instant());
           return new Positioned<>(after, streamLog.position());
         });
   }
@@ -270,8 +321,9 @@ public final class DatabaseCatalog {
                   etag,
                   before.cloakDefault(),
                   before.rlOptIn(),
-                  before.dailyBudgetCents());
-          emitServerChanged(streamLog, after, clock.instant());
+                  before.dailyBudgetCents(),
+                  before.agentsPaused());
+          emitServerChanged(db, streamLog, after, clock.instant());
           return new Positioned<>(after, streamLog.position());
         });
   }
@@ -297,8 +349,9 @@ public final class DatabaseCatalog {
                   null,
                   before.cloakDefault(),
                   before.rlOptIn(),
-                  before.dailyBudgetCents());
-          emitServerChanged(streamLog, after, clock.instant());
+                  before.dailyBudgetCents(),
+                  before.agentsPaused());
+          emitServerChanged(db, streamLog, after, clock.instant());
           return new Positioned<>(after, streamLog.position());
         });
   }
@@ -308,7 +361,8 @@ public final class DatabaseCatalog {
     return Secrets.hash(png).substring(0, ETAG_HEX_LENGTH);
   }
 
-  private static void emitServerChanged(StreamLog streamLog, Metadata meta, Instant at) {
+  private static void emitServerChanged(Sqlite db, StreamLog streamLog, Metadata meta, Instant at) {
+    var dailySpentCents = DailySpend.companyDailySpentCents(db, at);
     streamLog.append(
         StreamLog.Audience.company(),
         StreamLog.EventType.SERVER_CHANGED,
@@ -320,7 +374,9 @@ public final class DatabaseCatalog {
                 meta.logoEtag(),
                 meta.cloakDefault(),
                 meta.rlOptIn(),
-                meta.dailyBudgetCents())),
+                meta.dailyBudgetCents(),
+                meta.agentsPaused(),
+                dailySpentCents)),
         at);
   }
 

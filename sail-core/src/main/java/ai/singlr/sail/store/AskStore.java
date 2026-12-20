@@ -187,14 +187,15 @@ public final class AskStore {
     return Harnesses.displayName(agent) + " no longer waits for this answer.";
   }
 
-  /** Every thread chat session mapped to its harness name, loaded once at tap start. */
+  /** Every thread chat session mapped to its logical agent id, loaded once at tap start. */
   public Map<String, String> threadSessionAgents() {
     return db.read(
         () -> {
           var map = new LinkedHashMap<String, String>();
           for (var entry :
               db.query(
-                  "SELECT id, harness FROM chat_sessions WHERE thread_id IS NOT NULL ORDER BY id",
+                  "SELECT id, COALESCE(owner_agent, harness) FROM chat_sessions"
+                      + " WHERE thread_id IS NOT NULL ORDER BY id",
                   row -> Map.entry(row.text(0), row.text(1)))) {
             map.put(entry.getKey(), entry.getValue());
           }
@@ -202,13 +203,15 @@ public final class AskStore {
         });
   }
 
-  /** Harness name of chat session {@code session}, or empty when the session does not exist. */
+  /** Logical agent id of chat session {@code session}, or empty when the session does not exist. */
   public Optional<String> sessionAgent(String session) {
     Objects.requireNonNull(session, "session");
     return db.read(
         () ->
             db.queryOne(
-                "SELECT harness FROM chat_sessions WHERE id = ?1", row -> row.text(0), session));
+                "SELECT COALESCE(owner_agent, harness) FROM chat_sessions WHERE id = ?1",
+                row -> row.text(0),
+                session));
   }
 
   /** Thread id of {@code session}'s open turn, or empty when no turn is open for it. */

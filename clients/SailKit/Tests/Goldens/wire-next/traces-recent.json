@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/traces?limit=10"
+  },
+  "response": {
+    "body": {
+      "schema_version": 1,
+      "traces": [
+        {
+          "agent_id": "claude-code",
+          "billing_source": "api_key",
+          "cloaked": false,
+          "cost_cents": 342,
+          "cost_micro_usd": 3420000,
+          "created_at": "2026-11-27T09:00:00.000Z",
+          "model": "anthropic/claude-sonnet-4-6",
+          "rl_eligible": false,
+          "run_id": "00000000-0000-7000-8000-000000000089",
+          "runtime_kind": "helios",
+          "status": "completed",
+          "thread_id": "00000000-0000-7000-8000-000000000088",
+          "tokens_in": 1200,
+          "tokens_out": 340,
+          "trace_id": "tr-k4-1"
+        }
+      ]
+    },
+    "status": 200
+  }
+}

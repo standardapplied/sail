@@ -595,7 +595,7 @@ class MessagingLimitsTest {
     var personMember =
         MessagingObjects.memberObject(
             new ChannelStore.Member(
-                channelId, ChannelStore.MemberKind.PERSON, "fde_a", "Ada", "ada", false));
+                channelId, ChannelStore.MemberKind.PERSON, "fde_a", "Ada", "ada", false, null));
     assertEquals(false, personMember.containsKey("harness"));
     assertEquals(false, personMember.containsKey("asks_first"));
     assertEquals("ada", personMember.get("handle"));
@@ -607,14 +607,21 @@ class MessagingLimitsTest {
                 "claude-code",
                 "Claude Code",
                 "claude-code",
-                false));
+                false,
+                "claude-code"));
     assertEquals("claude-code", agentMember.get("harness"));
     assertEquals("claude-code", agentMember.get("handle"));
     assertEquals(true, agentMember.get("asks_first"));
     var codexMember =
         MessagingObjects.memberObject(
             new ChannelStore.Member(
-                channelId, ChannelStore.MemberKind.AGENT, "codex", "Codex CLI", "codex", false));
+                channelId,
+                ChannelStore.MemberKind.AGENT,
+                "codex",
+                "Codex CLI",
+                "codex",
+                false,
+                "codex"));
     assertEquals(false, codexMember.get("asks_first"));
 
     var waitId = Ids.newId().toString();

@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -1275,6 +1276,27 @@ class ThreadStoreTest {
     // child
     var bobCounts = threads.childCounts(bob, List.of(p1.id(), p2.id(), p2Restricted.id()));
     assertEquals(Map.of(p1.id(), 3, p2.id(), 1), bobCounts);
+
+    // K4d: visibleThreadIds runs in 1 batched query and enforces channel + restricted visibility.
+    assertEquals(Set.of(), ThreadVisibility.visibleThreadIds(db, ada, List.of()));
+    assertEquals(Set.of(), ThreadVisibility.visibleThreadIds(db, ada, null));
+    var beforeVis = db.statements();
+    var bobVisible =
+        ThreadVisibility.visibleThreadIds(
+            db,
+            bob,
+            List.of(
+                p1.id(),
+                p2.id(),
+                p2Restricted.id(),
+                cHiddenChannel.id(),
+                "not-a-real-thread",
+                p1.id()));
+    assertEquals(Set.of(p1.id(), p2.id()), bobVisible);
+    assertEquals(
+        3L,
+        db.statements() - beforeVis,
+        "visibleThreadIds runs in one batched query (BEGIN + SELECT + COMMIT)");
   }
 
   @Test

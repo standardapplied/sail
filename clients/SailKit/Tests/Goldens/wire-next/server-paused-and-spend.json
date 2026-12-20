@@ -1,0 +1,23 @@
+{
+  "request": {
+    "body": {
+      "agents_paused": true,
+      "daily_budget_cents": 10000
+    },
+    "method": "PATCH",
+    "path": "/v1/server"
+  },
+  "response": {
+    "body": {
+      "agents_paused": true,
+      "daily_budget_cents": 10000,
+      "daily_spent_cents": 342,
+      "id": "00000000000000000000000000000001",
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "13"
+    },
+    "status": 200
+  }
+}

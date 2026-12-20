@@ -428,6 +428,10 @@ public final class ColdTraceStore implements AutoCloseable {
               """
               CREATE INDEX IF NOT EXISTS idx_traces_thread_created
                   ON traces(thread_id, created_at DESC, trace_id DESC)""");
+          db.execute(
+              """
+              CREATE INDEX IF NOT EXISTS idx_traces_created
+                  ON traces(created_at DESC, trace_id DESC)""");
         });
   }
 

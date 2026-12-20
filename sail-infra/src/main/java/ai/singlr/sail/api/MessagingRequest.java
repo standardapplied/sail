@@ -28,7 +28,7 @@ final class MessagingRequest {
   private static final Set<String> UPDATE_CHANNEL_FIELDS =
       Set.of("name", "default_agent", "agents_paused");
   private static final Set<String> UPDATE_SERVER_FIELDS =
-      Set.of("name", "cloak_default", "rl_opt_in", "daily_budget_cents");
+      Set.of("name", "cloak_default", "rl_opt_in", "daily_budget_cents", "agents_paused");
   private static final Set<String> ID_FIELDS = Set.of("id");
   private static final Set<String> CREATE_THREAD_FIELDS =
       Set.of("client_id", "title", "text", "visibility", "mentions", "agent");
@@ -54,7 +54,12 @@ final class MessagingRequest {
       String name, boolean hasDefaultAgent, String defaultAgent, Boolean agentsPaused) {}
 
   record UpdateServer(
-      boolean hasName, String name, Boolean cloakDefault, Boolean rlOptIn, Long dailyBudgetCents) {}
+      boolean hasName,
+      String name,
+      Boolean cloakDefault,
+      Boolean rlOptIn,
+      Long dailyBudgetCents,
+      Boolean agentsPaused) {}
 
   record MemberId(String id) {}
 
@@ -111,9 +116,10 @@ final class MessagingRequest {
     var hasCloak = body.containsKey("cloak_default");
     var hasRl = body.containsKey("rl_opt_in");
     var hasDaily = body.containsKey("daily_budget_cents");
-    if (!hasName && !hasCloak && !hasRl && !hasDaily) {
+    var hasPaused = body.containsKey("agents_paused");
+    if (!hasName && !hasCloak && !hasRl && !hasDaily && !hasPaused) {
       throw new IllegalArgumentException(
-          "name, cloak_default, rl_opt_in or daily_budget_cents is required.");
+          "name, cloak_default, rl_opt_in, daily_budget_cents or agents_paused is required.");
     }
     var cloakRaw = body.get("cloak_default");
     if (hasCloak && !(cloakRaw instanceof Boolean)) {
@@ -122,6 +128,10 @@ final class MessagingRequest {
     var rlRaw = body.get("rl_opt_in");
     if (hasRl && !(rlRaw instanceof Boolean)) {
       throw new IllegalArgumentException("rl_opt_in must be true or false.");
+    }
+    var pausedRaw = body.get("agents_paused");
+    if (hasPaused && !(pausedRaw instanceof Boolean)) {
+      throw new IllegalArgumentException("agents_paused must be true or false.");
     }
     Long dailyBudget = null;
     if (hasDaily) {
@@ -136,7 +146,8 @@ final class MessagingRequest {
         hasName ? optionalString(body, "name") : null,
         (Boolean) cloakRaw,
         (Boolean) rlRaw,
-        dailyBudget);
+        dailyBudget,
+        (Boolean) pausedRaw);
   }
 
   static String renameTerminalSession(Map<String, Object> body) {

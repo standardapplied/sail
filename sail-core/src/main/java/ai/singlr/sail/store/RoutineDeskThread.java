@@ -145,6 +145,43 @@ public final class RoutineDeskThread {
   }
 
   /**
+   * Detaches a deleted routine from every thread where it was attached via {@code thread_agents}
+   * (K4e), updating {@code threads.agent} / {@code threads.agent_handed} to the latest remaining
+   * agent (or {@code NULL}) and emitting {@code thread.changed} for each affected thread.
+   */
+  public static List<String> detachDeletedRoutineInTx(Sqlite db, String routineId, Instant now) {
+    if (Strings.isBlank(routineId)) {
+      return List.of();
+    }
+    var affected =
+        db.query(
+            "SELECT DISTINCT thread_id FROM thread_agents WHERE agent = ?1"
+                + " UNION SELECT id FROM threads WHERE agent = ?1",
+            row -> row.text(0),
+            routineId);
+    if (affected.isEmpty()) {
+      return List.of();
+    }
+    db.execute("DELETE FROM thread_agents WHERE agent = ?1", routineId);
+    for (var threadId : affected) {
+      var remaining =
+          db.queryOne(
+              "SELECT agent, handed FROM thread_agents WHERE thread_id = ?1"
+                  + " ORDER BY joined_at DESC, agent DESC LIMIT 1",
+              row -> new Object[] {row.text(0), row.integer(1)},
+              threadId);
+      db.execute(
+          "UPDATE threads SET agent = ?1, agent_handed = ?2 WHERE id = ?3 AND agent = ?4",
+          remaining.map(r -> (String) r[0]).orElse(null),
+          remaining.map(r -> (Long) r[1]).orElse(0L),
+          threadId,
+          routineId);
+      announceChangedInTx(db, threadId, now);
+    }
+    return affected;
+  }
+
+  /**
    * Parses the correlated {@code routine_ref} JSON column into a {@link ThreadStore.RoutineRef}.
    */
   static ThreadStore.RoutineRef parseRoutineRef(String json) {

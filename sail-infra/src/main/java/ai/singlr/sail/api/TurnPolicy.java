@@ -68,6 +68,15 @@ interface TurnPolicy {
     return false;
   }
 
+  /**
+   * Routes a waiting Company Agent (routine) turn through the main-loop dual-runtime wake pipeline
+   * (K4e), returning {@code true} when handed off (or terminally refused by budget) so the caller
+   * advances {@code thread_agents.handed}.
+   */
+  default boolean dispatchCompanyAgentTurn(TurnStore.Waiting waiting, long handedTo) {
+    return false;
+  }
+
   default boolean prepareTurn(String channelId, String container, String harness, boolean force) {
     return false;
   }

@@ -289,6 +289,13 @@ public final class CompanySocketHub implements AutoCloseable {
             agent = found.get().agent();
           }
         }
+      } else if (!Strings.isBlank(agent)) {
+        var found = routines.findById(agent);
+        if (found.isPresent()) {
+          policy = mapPolicy(found.get().approvalPolicy());
+          routineId = found.get().id();
+          routineName = found.get().name();
+        }
       }
     }
     return new CompanyActionScope(

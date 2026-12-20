@@ -55,7 +55,17 @@ final class ChannelAgents {
    */
   static List<String> resolveInitialAgents(
       Sqlite db, String channelId, String channelDefault, List<String> mentions, String explicit) {
-    var mentionedAgents = Mentions.resolveAgents(db, channelId, mentions);
+    return resolveInitialAgents(db, null, channelId, channelDefault, mentions, explicit);
+  }
+
+  static List<String> resolveInitialAgents(
+      Sqlite db,
+      String personId,
+      String channelId,
+      String channelDefault,
+      List<String> mentions,
+      String explicit) {
+    var mentionedAgents = Mentions.resolveAgents(db, personId, channelId, mentions);
     if (NONE.equals(explicit)) {
       if (!mentionedAgents.isEmpty()) {
         throw new IllegalArgumentException(
@@ -64,12 +74,20 @@ final class ChannelAgents {
       return List.of();
     }
     if (explicit != null) {
+      var resolvedExplicit = explicit;
       if (!offered(db, channelId).contains(explicit)) {
-        throw new IllegalArgumentException(
-            "Agent '" + explicit + "' is not offered in this channel.");
+        var companyAgent =
+            personId == null
+                ? null
+                : VisibleCompanyAgents.resolveVisibleEnabled(db, personId, explicit);
+        if (companyAgent == null) {
+          throw new IllegalArgumentException(
+              "Agent '" + explicit + "' is not offered in this channel.");
+        }
+        resolvedExplicit = companyAgent;
       }
       var combined = new ArrayList<String>(mentionedAgents.size() + 1);
-      combined.add(explicit);
+      combined.add(resolvedExplicit);
       for (var mentioned : mentionedAgents) {
         if (!combined.contains(mentioned)) {
           combined.add(mentioned);
@@ -91,9 +109,9 @@ final class ChannelAgents {
     return Stream.concat(existing.stream(), Stream.of(added)).sorted().toList();
   }
 
-  /** Channel {@code channelId}'s people together with its offered agents as channel members. */
+  /** Channel {@code channelId}'s people, offered harnesses, and visible Company Agents (K4e). */
   static List<ChannelStore.Member> members(
-      Sqlite db, String channelId, List<ChannelStore.Member> people) {
+      Sqlite db, String personId, String channelId, List<ChannelStore.Member> people) {
     var agents =
         offered(db, channelId).stream()
             .map(
@@ -104,8 +122,10 @@ final class ChannelAgents {
                         agent,
                         Harnesses.displayName(agent),
                         agent,
-                        false));
-    return Stream.concat(people.stream(), agents).toList();
+                        false,
+                        agent));
+    var companyAgents = VisibleCompanyAgents.members(db, personId, channelId).stream();
+    return Stream.concat(Stream.concat(people.stream(), agents), companyAgents).toList();
   }
 
   /**
@@ -160,11 +180,12 @@ final class ChannelAgents {
   }
 
   /**
-   * Whether {@code agent}'s harness never asks a person before a call it was not allowed, so only
-   * the thread's owner may direct it.
+   * Whether only the thread's owner may direct {@code agent}: true for Company Agents (preventing
+   * cross-channel participants who lack access to the routine's home channel from steering it) and
+   * for any harness that never asks a person before a call it was not allowed.
    */
   static boolean ownerDirectsAlone(String agent) {
-    return !asksFirst(agent);
+    return agent != null && (!Harnesses.names().contains(agent) || !asksFirst(agent));
   }
 
   private static boolean hasOwnEnvironment(Sqlite db, String channelId) {

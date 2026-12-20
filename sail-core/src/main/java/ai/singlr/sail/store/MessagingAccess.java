@@ -249,7 +249,7 @@ public final class MessagingAccess {
             """
             + TemplateCurrent.OF_A_COMPUTER,
         ", s.agents_paused",
-        ", c.agents_paused AS agents_paused",
+        ", (c.agents_paused != 0 OR (SELECT agents_paused FROM catalog) != 0) AS agents_paused",
         "1 = 1",
         "");
   }

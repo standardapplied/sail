@@ -49,7 +49,21 @@ public interface SessionPreparer {
     }
   }
 
+  /** Full-session preparer distinguishing logical {@code agentId} from {@code sessionHarness}. */
+  @FunctionalInterface
+  interface FullPreparer {
+    Result prepare(ThreadStore.Thread thread, String agentId, String sessionHarness);
+  }
+
   Result prepare(ThreadStore.Thread thread, String agentId);
+
+  /**
+   * Prepares a running workspace computer and open chat session for logical {@code agentId} backed
+   * by harness {@code sessionHarness}.
+   */
+  default Result prepare(ThreadStore.Thread thread, String agentId, String sessionHarness) {
+    return prepare(thread, sessionHarness);
+  }
 
   /**
    * Ensures only the thread's workspace computer is running (without opening a harness CLI chat
@@ -65,10 +79,27 @@ public interface SessionPreparer {
       BiFunction<ThreadStore.Thread, String, Result> containerOnly) {
     Objects.requireNonNull(full, "full");
     Objects.requireNonNull(containerOnly, "containerOnly");
+    return of(
+        (thread, agentId, sessionHarness) -> full.apply(thread, sessionHarness), containerOnly);
+  }
+
+  /**
+   * Creates a {@link SessionPreparer} with logical-agent/harness full-session preparation and a
+   * distinct container-only handler.
+   */
+  static SessionPreparer of(
+      FullPreparer full, BiFunction<ThreadStore.Thread, String, Result> containerOnly) {
+    Objects.requireNonNull(full, "full");
+    Objects.requireNonNull(containerOnly, "containerOnly");
     return new SessionPreparer() {
       @Override
       public Result prepare(ThreadStore.Thread thread, String agentId) {
-        return full.apply(thread, agentId);
+        return full.prepare(thread, agentId, agentId);
+      }
+
+      @Override
+      public Result prepare(ThreadStore.Thread thread, String agentId, String sessionHarness) {
+        return full.prepare(thread, agentId, sessionHarness);
       }
 
       @Override

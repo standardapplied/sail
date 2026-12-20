@@ -252,7 +252,7 @@ class SchemaManagerTest {
     assertEquals(
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
-            1032L, 1033L, 1034L, 1035L, 1036L),
+            1032L, 1033L, 1034L, 1035L, 1036L, 1037L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -394,7 +394,8 @@ class SchemaManagerTest {
             Map.entry(1033, "5ad10cbc5ead25973e30b8dc4e26e872286bec001afbd64ce906a38c01ba25e4"),
             Map.entry(1034, "7a7c9f1d23d002b650594fd3cfefdb48e04e4d8404974e1f476d26edc43c6874"),
             Map.entry(1035, "41ebeedade2a27583f3e206ccac49f4f86d78910fd8c5c023c858520a4068bfb"),
-            Map.entry(1036, "582a8c7149d10ee38ca74be87fa78b30bfe9690b699ad7bdeea9d0a4c865e579")),
+            Map.entry(1036, "582a8c7149d10ee38ca74be87fa78b30bfe9690b699ad7bdeea9d0a4c865e579"),
+            Map.entry(1037, "529bbe2816c14cc725c50b8d7746197b44d53473acda3d00198f4ff11e49a90e")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -511,7 +512,8 @@ class SchemaManagerTest {
             "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
             row -> row.text(0));
     assertFalse(indexes.contains("idx_chat_sessions_thread"));
-    assertTrue(indexes.contains("idx_chat_sessions_thread_harness"));
+    assertFalse(indexes.contains("idx_chat_sessions_thread_harness"));
+    assertTrue(indexes.contains("idx_chat_sessions_thread_agent"));
     assertTrue(indexes.contains("idx_thread_turns_open"));
   }
 
@@ -1321,6 +1323,71 @@ class SchemaManagerTest {
         List.of(),
         db.query("PRAGMA foreign_key_check", row -> row.text(0)),
         "no foreign key violations after 1033 -> 1034 migration");
+  }
+
+  @Test
+  void aV1036DatabaseMigratesToV1037AndK4QueriesUseIndexesWithoutScans() {
+    stageReleaseThrough(1036);
+    new SchemaManager(db).migrate();
+    assertEquals(1037, new SchemaManager(db).currentVersion());
+    assertTrue(columns(db, "catalog").contains("agents_paused"));
+    assertTrue(columns(db, "chat_sessions").contains("owner_agent"));
+    assertEquals(
+        0L, db.queryOne("SELECT agents_paused FROM catalog", row -> row.integer(0)).orElseThrow());
+
+    var visiblePlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + ThreadVisibility.visibleThreadsSql(3),
+            row -> row.text(3),
+            "fde_ada",
+            "t1",
+            "t2",
+            "t3");
+    assertTrue(
+        visiblePlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "visibleThreadsSql must not full-scan or temp-sort: " + visiblePlan);
+
+    var spendPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN SELECT routine_id, cost_cents FROM routine_runs"
+                + " WHERE started_at >= ?1 AND cost_cents > 0"
+                + "   AND (billing_source IS NULL OR billing_source != 'subscription')",
+            row -> row.text(3),
+            0L);
+    assertTrue(
+        spendPlan.stream().anyMatch(p -> p.contains("idx_routine_runs_started")),
+        "daily routine spend query uses idx_routine_runs_started: " + spendPlan);
+    assertTrue(
+        spendPlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "daily routine spend query must not full-scan or temp-sort: " + spendPlan);
+
+    var triggersPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN SELECT id, routine_id FROM routine_triggers"
+                + " WHERE routine_id IN (?1, ?2)"
+                + " ORDER BY routine_id ASC, created_at ASC, id ASC",
+            row -> row.text(3),
+            "r1",
+            "r2");
+    assertTrue(
+        triggersPlan.stream().anyMatch(p -> p.contains("idx_routine_triggers_routine")),
+        "batched routine_triggers query uses idx_routine_triggers_routine: " + triggersPlan);
+    assertTrue(
+        triggersPlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "batched routine_triggers query must not full-scan or temp-sort: " + triggersPlan);
+
+    var openChatPlan =
+        db.query(
+            "EXPLAIN QUERY PLAN " + ChatStore.OPEN_FOR_THREAD_HARNESS_SQL,
+            row -> row.text(3),
+            "t1",
+            "r1");
+    assertTrue(
+        openChatPlan.stream().anyMatch(p -> p.contains("idx_chat_sessions_thread_agent")),
+        "openFor thread/agent lookup uses idx_chat_sessions_thread_agent: " + openChatPlan);
+    assertTrue(
+        openChatPlan.stream().noneMatch(p -> p.contains("SCAN") || p.contains("TEMP B-TREE")),
+        "openFor thread/agent lookup must not full-scan or temp-sort: " + openChatPlan);
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

@@ -14,11 +14,13 @@ import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.routine.RoutineRunner;
 import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineSummaries;
 import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
+import ai.singlr.sail.store.Sqlite;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
@@ -45,6 +47,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
     ApiResponse run(HttpExchange exchange, Map<String, String> params) throws IOException;
   }
 
+  private final Sqlite db;
   private final FdeStore fdes;
   private final RoutineStore routines;
   private final RoutineTriggerStore triggers;
@@ -57,6 +60,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
   private final List<Route<Endpoint>> routes;
 
   public RoutinesRouter(
+      Sqlite db,
       FdeStore fdes,
       RoutineStore routines,
       RoutineTriggerStore triggers,
@@ -66,6 +70,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
       ApiAuth auth,
       RateLimitGate rateLimits,
       RateLimiter webhookLimiter) {
+    this.db = Objects.requireNonNull(db, "db");
     this.fdes = Objects.requireNonNull(fdes, "fdes");
     this.routines = Objects.requireNonNull(routines, "routines");
     this.triggers = Objects.requireNonNull(triggers, "triggers");
@@ -170,8 +175,10 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
   }
 
   private ApiResponse list(HttpExchange exchange, Map<String, String> params) {
-    var positioned = routines.listForPerson(MessagingEndpoints.personId(fdes));
-    return MessagingViews.at(RoutinesViews.listResponse(positioned.value()), positioned.seq());
+    var positioned =
+        RoutineSummaries.listForPerson(db, MessagingEndpoints.personId(fdes), clock.instant());
+    return MessagingViews.at(
+        RoutinesViews.listSummaryResponse(positioned.value()), positioned.seq());
   }
 
   private ApiResponse create(HttpExchange exchange, Map<String, String> params) throws IOException {

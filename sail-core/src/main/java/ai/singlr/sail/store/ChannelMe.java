@@ -5,6 +5,8 @@
 
 package ai.singlr.sail.store;
 
+import java.time.Instant;
+
 /** Builds the caller's {@code /v1/me} snapshot and reads server identity from {@code catalog}. */
 final class ChannelMe {
 
@@ -38,6 +40,9 @@ final class ChannelMe {
           + " (SELECT cloak_default FROM catalog),"
           + " (SELECT rl_opt_in FROM catalog),"
           + " (SELECT daily_budget_cents FROM catalog),"
+          + " (SELECT agents_paused FROM catalog),"
+          + " (SELECT COALESCE(SUM(cost_cents), 0) FROM routine_runs"
+          + " WHERE started_at >= ?2 AND (billing_source IS NULL OR billing_source != 'subscription')),"
           + " ("
           + InboxItems.OPEN_COUNT_SQL
           + "),"
@@ -62,8 +67,9 @@ final class ChannelMe {
   }
 
   static Positioned<ChannelStore.Me> read(
-      Sqlite db, StreamLog streamLog, String serverId, String personId) {
+      Sqlite db, StreamLog streamLog, String serverId, String personId, long nowEpochMillis) {
     MessagingLimits.requirePersonId(personId, "Person id");
+    var dayStart = DailySpend.utcDayStart(Instant.ofEpochMilli(nowEpochMillis));
     return db.read(
         () -> {
           var position = streamLog.position();
@@ -98,13 +104,16 @@ final class ChannelMe {
                             row.integer(2) != 0,
                             row.integer(3) != 0,
                             row.integer(4),
-                            channels,
-                            row.integer(5),
+                            row.integer(5) != 0,
                             row.integer(6),
+                            channels,
                             row.integer(7),
-                            row.integer(8));
+                            row.integer(8),
+                            row.integer(9),
+                            row.integer(10));
                       },
-                      personId)
+                      personId,
+                      dayStart)
                   .orElseThrow();
           return new Positioned<>(me, position);
         });

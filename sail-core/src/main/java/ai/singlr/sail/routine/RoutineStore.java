@@ -21,6 +21,7 @@ import ai.singlr.sail.routine.RoutineTypes.RuntimeKind;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
+import ai.singlr.sail.store.DatabaseCatalog;
 import ai.singlr.sail.store.InboxStore;
 import ai.singlr.sail.store.MessagingAccess;
 import ai.singlr.sail.store.MessagingConflictException;
@@ -466,10 +467,11 @@ public final class RoutineStore {
           RoutineSupport.requireOwnerOrAdmin(personId, current.ownerId(), isAdmin);
           var now = clock.instant();
           InboxStore.resolveAgentPausedInTx(db, current.id(), now);
+          var detachedThreads = RoutineDeskThread.detachDeletedRoutineInTx(db, current.id(), now);
           db.execute("DELETE FROM routines WHERE id = ?1", current.id());
           StreamLog.foundationChanged(
               db, StreamLog.Audience.channel(current.channelId()), "routine", current.id(), now);
-          if (current.threadId() != null) {
+          if (current.threadId() != null && !detachedThreads.contains(current.threadId())) {
             RoutineDeskThread.announceChangedInTx(db, current.threadId(), now);
           }
           return StreamLog.position(db);
@@ -555,12 +557,14 @@ public final class RoutineStore {
                   RoutineSupport::mapRoutine,
                   now,
                   limit);
+          var companyPaused = DatabaseCatalog.isAgentsPaused(db);
           var claimed = new ArrayList<ClaimedRun>(due.size());
           for (var routine : due) {
             var nextRun =
                 CronSchedule.parse(routine.scheduleCron(), ZoneId.of(routine.timezone()))
                     .nextAfter(now);
-            if (RoutineSupport.checkDailyBudgetExceeded(db, routine, now).isPresent()) {
+            if (companyPaused
+                || RoutineSupport.checkDailyBudgetExceeded(db, routine, now).isPresent()) {
               db.execute(
                   "UPDATE routines SET next_run_at = ?2, updated_at = ?3 WHERE id = ?1",
                   routine.id(),
@@ -937,15 +941,25 @@ public final class RoutineStore {
         });
   }
 
-  /** Returns whether {@code channelId} has {@code agents_paused = 1}. */
+  /**
+   * Returns whether either company-wide {@code catalog.agents_paused = 1} or {@code channelId} has
+   * {@code agents_paused = 1}.
+   */
   public boolean isChannelPaused(String channelId) {
     return db.read(
         () ->
             db.queryOne(
-                    "SELECT agents_paused FROM channels WHERE id = ?1",
+                    "SELECT CASE WHEN (SELECT agents_paused FROM catalog) != 0 THEN 1"
+                        + " ELSE COALESCE((SELECT agents_paused FROM channels WHERE id = ?1), 0)"
+                        + " END",
                     row -> row.integer(0) != 0,
                     channelId)
                 .orElse(false));
+  }
+
+  /** Returns whether the company-wide {@code catalog.agents_paused} switch is enabled. */
+  public boolean isCompanyPaused() {
+    return db.read(() -> DatabaseCatalog.isAgentsPaused(db));
   }
 
   /** Returns whether {@code personId} is an active member of {@code channelId} and active FDE. */

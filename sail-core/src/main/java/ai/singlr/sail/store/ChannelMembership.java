@@ -62,9 +62,10 @@ final class ChannelMembership {
                           row.text(2),
                           row.text(3),
                           row.text(5),
-                          !row.isNull(4)),
+                          !row.isNull(4),
+                          null),
                   channelId);
-          return new Positioned<>(ChannelAgents.members(db, channelId, people), position);
+          return new Positioned<>(ChannelAgents.members(db, personId, channelId, people), position);
         });
   }
 
@@ -81,7 +82,13 @@ final class ChannelMembership {
     if (existing.isPresent() && !existing.get().left()) {
       return new Created<>(
           new ChannelStore.Member(
-              channelId, existing.get().kind(), target.id(), target.name(), target.handle(), false),
+              channelId,
+              existing.get().kind(),
+              target.id(),
+              target.name(),
+              target.handle(),
+              false,
+              null),
           false,
           streamLog.position());
     }
@@ -93,7 +100,8 @@ final class ChannelMembership {
             target.id(),
             target.name(),
             target.handle(),
-            false);
+            false,
+            null);
     var needsYou = ChannelNeedsYou.of(db, channelId, target.id());
     streamLog.append(
         StreamLog.Audience.person(channelId, null, target.id()),
@@ -179,7 +187,8 @@ final class ChannelMembership {
                   memberToRemoveId,
                   existing.get().name(),
                   existing.get().handle(),
-                  true);
+                  true,
+                  null);
           streamLog.append(
               StreamLog.Audience.person(channelId, null, memberToRemoveId),
               StreamLog.EventType.CHANNEL_REMOVED,
@@ -286,7 +295,8 @@ final class ChannelMembership {
                     personId,
                     row.text(2),
                     row.text(3),
-                    true),
+                    true,
+                    null),
             personId)
         .forEach(
             member ->
@@ -353,7 +363,8 @@ final class ChannelMembership {
                 memberId,
                 row.text(1),
                 row.text(2),
-                !row.isNull(3)),
+                !row.isNull(3),
+                null),
         channelId,
         memberId);
   }
