@@ -43,11 +43,24 @@ extension Driver {
             let says = await waitUntil(step.seconds ?? 10) { said() == word }
             return (says, "the header says \(said().map { "“\($0)”" } ?? "nothing, as there is none"); “\(word)” wanted")
         }
+        if let said = step.subThreadsSay, let title = said.first {
+            let panel = view.channelsPanel
+            let under = { panel.lines.compactMap(\.thread).first { $0.row.title == title }.map { panel.said(under: $0.id) } }
+            let says = await waitUntil(step.seconds ?? 10) { under() == Array(said.dropFirst()) }
+            return (says, "under \(title) the panel says \(under().map { "\($0)" } ?? "nothing, as no row says it"); \(Array(said.dropFirst())) wanted")
+        }
+        if let counted = step.subThreadCount, counted.count == 2 {
+            let panel = view.channelsPanel
+            let count = { panel.lines.compactMap(\.thread).first { $0.row.title == counted[0] }.map { String($0.children) } }
+            let says = await waitUntil(step.seconds ?? 10) { count() == counted[1] }
+            return (says, "\(counted[0]) says \(count() ?? "nothing, as no row says it") sub-threads; \(counted[1]) wanted")
+        }
         if let title = step.chooseThread {
             let panel = view.channelsPanel
             let id = { panel.lines.lazy.compactMap { line -> String? in
                 switch line {
                 case let .thread(facts, channel) where channel == view.chosen && facts.row.title == title: ShellIDs.thread(facts.id)
+                case let .child(facts, channel, _, _) where channel == view.chosen && facts.row.title == title: ShellIDs.thread(facts.id)
                 case let .note(note) where note.id == ChannelsPanelModel.noteID(view.chosen ?? "") && note.words == title: note.id
                 default: nil
                 }

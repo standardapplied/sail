@@ -630,7 +630,7 @@ package final class ChannelsPanelModel {
 
 extension ChannelsPanelModel.Line {
     /// The thread it is the row of, a channel's own or a sub-thread; nil for a channel's row and a note.
-    var thread: ThreadRowFacts? {
+    package var thread: ThreadRowFacts? {
         switch self {
         case let .thread(facts, _), let .child(facts, _, _, _): facts
         case .channel, .note: nil

@@ -1388,7 +1388,7 @@ package final class ThreadPane: NSView {
 
     /// What the conversation says, line by line: a message's words, the person's own while it is sent or after it was not, the
     /// agent's as it speaks, folded work's line and its steps while open, a quiet line, New, an ask's eyebrow and standing, and a
-    /// block of sub-threads' head and each row's title and what it is doing.
+    /// block of sub-threads' head and each row's title and its state's word (how long it has worked is the clock's to say).
     package var said: [String] {
         conversation.lines.map { line in
             switch line.facts {
@@ -1402,7 +1402,7 @@ package final class ThreadPane: NSView {
             case let .message(.line(text)): text
             case .message(.new): ThreadWords.new
             case let .ask(ask): [ask.about, Self.standing(ask.state)].joined(separator: ": ") + (ask.refused.map { ", " + $0 } ?? "")
-            case let .spawned(block): ([block.head] + block.rows.map { $0.said.isEmpty ? $0.title : "\($0.title): \($0.said)" }).joined(separator: ", ")
+            case let .spawned(block): ([block.head] + block.rows.map { row in row.status.map { "\(row.title): \($0.said)" } ?? row.title }).joined(separator: ", ")
             }
         }
     }

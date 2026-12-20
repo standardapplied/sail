@@ -75,6 +75,11 @@ actor GoldenDesk: Transport {
         if let upTo = answer.upTo, let page = try JSONSerialization.jsonObject(with: exchange.body) as? [String: Any], let messages = page["messages"] as? [[String: Any]] {
             exchange = try exchange.altered(at: ["messages"], to: messages.filter { ($0["seq"] as? Int ?? 0) <= upTo })
         }
+        for (path, times) in answer.repeats ?? [:] {
+            let steps = path.split(separator: ".").map { Int($0).map { $0 as any JSONPathStep } ?? String($0) }
+            guard let list = Self.value(at: path, in: try JSONSerialization.jsonObject(with: exchange.body)) as? [Any], let first = list.first else { continue }
+            exchange = try exchange.altered(at: steps, to: Array(repeating: first, count: times) + list.dropFirst())
+        }
         for (field, value) in answer.fields ?? [:] {
             exchange = try exchange.altered(at: [field], to: value)
         }
@@ -86,6 +91,14 @@ actor GoldenDesk: Transport {
         }
         let headers = answer.seq.map { exchange.headers.merging(["seq": String($0)]) { $1 } } ?? exchange.headers
         answers[answer.route] = HTTPResponse(status: exchange.status, headers: headers, body: exchange.body)
+    }
+
+    /// What `object` holds at `path`, its keys and its lists' places joined by dots; nil where it holds nothing there.
+    private static func value(at path: String, in object: Any) -> Any? {
+        path.split(separator: ".").reduce(object as Any?) { held, step in
+            if let place = Int(step) { return (held as? [Any]).flatMap { $0.indices.contains(place) ? $0[place] : nil } }
+            return (held as? [String: Any])?[String(step)]
+        }
     }
 
     /// `response` under the `client_id` `request` named, where both name one.

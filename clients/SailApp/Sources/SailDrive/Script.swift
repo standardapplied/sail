@@ -557,6 +557,12 @@ struct Step: Decodable {
     var threadsSay: [String]?
     /// The chosen channel's header says this of the connection, "" for nothing.
     var channelHeaderSays: String?
+    /// Under the chosen channel's thread row of the first title, Home's side panel says the rest, its sub-threads' lines
+    /// (``ChannelsPanelModel/said(under:)``), none while they are put away, within `seconds`.
+    var subThreadsSay: [String]?
+    /// The chosen channel's thread row of the first title says it has as many sub-threads as the second ("2"), "0" for none,
+    /// within `seconds`.
+    var subThreadCount: [String]?
     /// The chosen channel's thread row of this title in Home's side panel, or its row that shows more, pressed.
     var chooseThread: String?
     /// Home's side panel's row of this name clicked, Home clicked on the rail first where another destination shows: the section
@@ -776,6 +782,9 @@ struct Step: Decodable {
         /// Values of the answer given anew, any JSON, by their path as `texts`' (`may.template`): a key is added where its
         /// object holds none.
         var values: [String: JSONValue]?
+        /// Lists of the answer, by their path, that hold their first item so many times over, before `fields`, `texts` and
+        /// `values` give each its own: a page of two threads from a recorded page of one.
+        var repeats: [String: Int]?
         var seq: Int?
     }
 }
