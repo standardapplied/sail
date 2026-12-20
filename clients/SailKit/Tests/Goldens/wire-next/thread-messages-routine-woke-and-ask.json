@@ -1,0 +1,97 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000070/messages?limit=50"
+  },
+  "response": {
+    "body": {
+      "last_read_seq": 0,
+      "messages": [
+        {
+          "ask": {
+            "approval": {
+              "action": "post_message",
+              "agent": "claude-code",
+              "always_allow_scope": {
+                "channel_id": "00000000-0000-7000-8000-000000000074",
+                "channel_name": "sales",
+                "kind": "channel_outbound_post"
+              },
+              "mentions": [
+                "fde_00000000000000000000000000000002"
+              ],
+              "routine_id": "00000000-0000-7000-8000-000000000072",
+              "routine_name": "Chief of Staff",
+              "target_channel_id": "00000000-0000-7000-8000-000000000074",
+              "target_channel_name": "sales",
+              "target_thread_id": "00000000-0000-7000-8000-000000000075",
+              "target_thread_title": "Northwind renewal",
+              "text": "Heads up: Northwind legal redlines are ready for sign-off before Friday."
+            },
+            "options": [
+              "allow",
+              "allow_always",
+              "deny"
+            ],
+            "question": "Approve outbound post to 'Northwind renewal': Heads up: Northwind legal redlines are ready for sign-off before Friday.",
+            "request": {
+              "agent": "",
+              "always": [
+                {
+                  "words": [
+                    "channel:00000000-0000-7000-8000-000000000074"
+                  ]
+                }
+              ],
+              "call": "",
+              "clipped": false,
+              "detail": {
+                "clipped": false,
+                "input": "{\"thread_id\": \"00000000-0000-7000-8000-000000000075\", \"text\": \"Heads up: Northwind legal redlines are ready for sign-off before Friday.\", \"mentions\": [\"fde_00000000000000000000000000000002\"]}",
+                "name": "post_message",
+                "type": "other"
+              },
+              "id": "approval-post_message:0000000000000000000000000000000000000000000000000000000000000001@00000000-0000-7000-8000-000000000077",
+              "kind": "other",
+              "reason": "",
+              "type": "permission",
+              "words": "Approve outbound post to 'Northwind renewal': Heads up: Northwind legal redlines are ready for sign-off before Friday."
+            },
+            "request_id": "approval-post_message:0000000000000000000000000000000000000000000000000000000000000001@00000000-0000-7000-8000-000000000077",
+            "to": "fde_00000000000000000000000000000001"
+          },
+          "at": "2026-11-27T09:00:00.000Z",
+          "author": "claude-code",
+          "client_id": "00000000-0000-7000-8000-000000000076",
+          "event": 18,
+          "id": "00000000-0000-7000-8000-000000000070.2",
+          "kind": "ask",
+          "seq": 2,
+          "thread_id": "00000000-0000-7000-8000-000000000070",
+          "turn_id": "00000000-0000-7000-8000-000000000070.1"
+        },
+        {
+          "at": "2026-11-27T09:00:00.000Z",
+          "author": "claude-code",
+          "client_id": "woke:00000000-0000-7000-8000-000000000078",
+          "event": 17,
+          "id": "00000000-0000-7000-8000-000000000070.1",
+          "kind": "note",
+          "reason": "routine_woke",
+          "routine_id": "00000000-0000-7000-8000-000000000072",
+          "run_id": "00000000-0000-7000-8000-000000000078",
+          "seq": 1,
+          "text": "Woke on schedule, weekdays 08:30",
+          "thread_id": "00000000-0000-7000-8000-000000000070",
+          "trigger_kind": "schedule",
+          "trigger_label": "weekdays 08:30"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "21"
+    },
+    "status": 200
+  }
+}

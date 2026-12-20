@@ -159,6 +159,35 @@ public final class InboxStore {
                    LIMIT ?2)
       RETURNING id""";
 
+  private static final String AGENT_PAUSED_SQL =
+      """
+      INSERT INTO inbox_items
+          (id, person_id, thread_id, channel_id, cause, ask_seq, kind, message_seq, text, detail,
+           at)
+      SELECT ?1, ?2, t.id, t.channel_id, '%s', 0, '%s', NULL, ?4, ?5, ?6
+      FROM threads t
+      WHERE t.id = ?3 AND %s
+      ON CONFLICT (person_id, thread_id, cause, ask_seq) WHERE state != 'done' DO UPDATE
+      SET message_seq = NULL, text = excluded.text, detail = excluded.detail, at = excluded.at,
+          state = 'open', snoozed_until = NULL, snoozed_to_reply = 0, done_at = NULL
+      RETURNING id"""
+          .formatted(
+              InboxItems.Cause.AGENT_PAUSED.wire(),
+              InboxItem.Kind.AGENT_PAUSED.wire(),
+              MessagingAccess.acts("?2"));
+
+  private static final String AGENT_PAUSED_ALIVE_SQL =
+      "SELECT 1 FROM routines WHERE id = ?1 AND enabled = 0 AND paused_reason IS NOT NULL";
+
+  private static final String RESOLVE_AGENT_PAUSED_SQL =
+      """
+      UPDATE inbox_items
+      SET state = 'done', done_at = ?2, snoozed_until = NULL, snoozed_to_reply = 0
+      WHERE cause = 'agent_paused'
+        AND state != 'done'
+        AND json_extract(detail, '$.routine_id') = ?1
+      RETURNING id, person_id, channel_id, thread_id, open, kind""";
+
   private static final String ALERT_SQL =
       """
       INSERT INTO inbox_items
@@ -367,6 +396,79 @@ public final class InboxStore {
   }
 
   /**
+   * Posts a structured {@code agent_paused} inbox alert for {@code personId} scoped to {@code
+   * threadId} with {@code routine_id}, {@code routine_name}, {@code consecutive_failures}, and
+   * {@code paused_reason} (K3e), without colliding with real {@code mention} items on the thread.
+   */
+  public Optional<InboxItem> postAgentPaused(
+      String personId,
+      String threadId,
+      String routineId,
+      String routineName,
+      int consecutiveFailures,
+      String pausedReason,
+      String text) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    Strings.requireNonBlank(routineId, "Routine id");
+    var preview = MessagingLimits.preview(Strings.requireNonBlank(text, "Alert text").trim());
+    var detail =
+        ApprovalDetail.agentPausedDetailJson(
+            routineId, routineName, consecutiveFailures, pausedReason);
+    return db.transaction(
+        () -> {
+          var now = now();
+          var minted = Ids.newId().toString();
+          var id =
+              db.queryOne(
+                  AGENT_PAUSED_SQL,
+                  row -> row.text(0),
+                  minted,
+                  personId,
+                  threadId,
+                  preview,
+                  detail,
+                  now);
+          if (id.isEmpty()) {
+            return Optional.empty();
+          }
+          var item = InboxItems.loadOne(db, id.get());
+          var told =
+              item.id().equals(minted)
+                  ? InboxItems.Told.added(personId, item)
+                  : InboxItems.Told.replaced(personId, item);
+          InboxItems.tell(db, streamLog, List.of(told), now);
+          return Optional.of(item);
+        });
+  }
+
+  /**
+   * Marks every open or snoozed {@code agent_paused} inbox item for {@code routineId} as {@code
+   * done} inside the caller's active write transaction and emits personal {@code inbox.removed}.
+   */
+  public static void resolveAgentPausedInTx(Sqlite db, String routineId, Instant at) {
+    if (Strings.isBlank(routineId)) {
+      return;
+    }
+    var resolved =
+        db.query(
+            RESOLVE_AGENT_PAUSED_SQL,
+            row ->
+                InboxItems.Told.removed(
+                    row.text(1),
+                    row.text(0),
+                    row.text(2),
+                    row.text(3),
+                    row.integer(4) != 0,
+                    InboxItems.isNeedsYouKind(row.text(5))),
+            routineId,
+            at);
+    if (!resolved.isEmpty()) {
+      InboxItems.tell(db, new StreamLog(db, db.streamListener()), resolved, at);
+    }
+  }
+
+  /**
    * Posts a durable system alert into {@code personId}'s inbox scoped to {@code threadId} (such as
    * an auto-paused routine notice), returning empty when {@code personId} no longer acts in the
    * thread.
@@ -422,6 +524,15 @@ public final class InboxStore {
             yield InboxItems.Cause.NEEDS;
           }
           case MENTION -> InboxItems.Cause.MENTION;
+          case AGENT_PAUSED -> {
+            var routineId = ApprovalDetail.pausedRoutineId(item.detail()).orElse(null);
+            if (routineId == null
+                || db.queryOne(AGENT_PAUSED_ALIVE_SQL, row -> row.integer(0), routineId)
+                    .isEmpty()) {
+              throw new MessagingConflictException("This agent has already been resumed.");
+            }
+            yield InboxItems.Cause.AGENT_PAUSED;
+          }
           case ASK, APPROVAL -> throw new MessagingConflictException(ANSWERED_IN_THREAD);
         };
     if (db.queryOne(

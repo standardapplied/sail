@@ -11,6 +11,7 @@ import ai.singlr.sail.access.Decision;
 import ai.singlr.sail.access.Resources;
 import ai.singlr.sail.api.RouteTable.Served;
 import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.routine.RoutineRunner;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.routine.RoutineTriggerStore;
@@ -37,6 +38,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
   static final String WEBHOOK_SECRET_HEADER = "X-Sail-Webhook-Secret";
   static final int MAX_WEBHOOK_BYTES = 64 * 1024;
   private static final int DEFAULT_RUNS_LIMIT = 50;
+  private static final java.util.Set<String> GRANT_DELETE_QUERY = java.util.Set.of("channel_id");
 
   @FunctionalInterface
   private interface Endpoint {
@@ -46,6 +48,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
   private final FdeStore fdes;
   private final RoutineStore routines;
   private final RoutineTriggerStore triggers;
+  private final RoutineGrantStore grants;
   private final RoutineRunner runner;
   private final InstantSource clock;
   private final ApiAuth auth;
@@ -57,6 +60,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
       FdeStore fdes,
       RoutineStore routines,
       RoutineTriggerStore triggers,
+      RoutineGrantStore grants,
       RoutineRunner runner,
       InstantSource clock,
       ApiAuth auth,
@@ -65,6 +69,7 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
     this.fdes = Objects.requireNonNull(fdes, "fdes");
     this.routines = Objects.requireNonNull(routines, "routines");
     this.triggers = Objects.requireNonNull(triggers, "triggers");
+    this.grants = Objects.requireNonNull(grants, "grants");
     this.runner = Objects.requireNonNull(runner, "runner");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.auth = Objects.requireNonNull(auth, "auth");
@@ -77,6 +82,14 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
             new Route<>("POST", "/v1/routines/{id}:run", Gate.MEMBERSHIP_WRITES, this::runNow),
             new Route<>("POST", "/v1/routines/{id}:resume", Gate.MEMBERSHIP_WRITES, this::resume),
             new Route<>("GET", "/v1/routines/{id}/runs", Gate.MEMBERSHIP, this::runs),
+            new Route<>("GET", "/v1/routines/{id}/grants", Gate.MEMBERSHIP, this::listGrants),
+            new Route<>(
+                "DELETE",
+                "/v1/routines/{id}/grants/{grantId}",
+                Gate.MEMBERSHIP_WRITES,
+                this::deleteGrant),
+            new Route<>(
+                "DELETE", "/v1/routines/{id}/grants", Gate.MEMBERSHIP_WRITES, this::deleteGrants),
             new Route<>("GET", "/v1/routines/{id}/triggers", Gate.MEMBERSHIP, this::listTriggers),
             new Route<>(
                 "POST", "/v1/routines/{id}/triggers", Gate.MEMBERSHIP_WRITES, this::createTrigger),
@@ -205,6 +218,30 @@ public final class RoutinesRouter implements HttpHandler, RouteTable {
   private ApiResponse resume(HttpExchange exchange, Map<String, String> params) {
     var updated = routines.resume(MessagingEndpoints.personId(fdes), params.get("id"), isAdmin());
     return MessagingViews.at(RoutinesViews.routineResponse(updated.value()), updated.seq());
+  }
+
+  private ApiResponse listGrants(HttpExchange exchange, Map<String, String> params) {
+    var listed = grants.listForPerson(MessagingEndpoints.personId(fdes), params.get("id"));
+    return MessagingViews.at(RoutinesViews.grantsResponse(listed.value()), listed.seq());
+  }
+
+  private ApiResponse deleteGrant(HttpExchange exchange, Map<String, String> params) {
+    var deleted =
+        grants.delete(
+            MessagingEndpoints.personId(fdes), params.get("id"), params.get("grantId"), isAdmin());
+    return MessagingViews.at(ApiResponse.noContent(), deleted.seq());
+  }
+
+  private ApiResponse deleteGrants(HttpExchange exchange, Map<String, String> params) {
+    var query = ApiExchange.query(exchange.getRequestURI());
+    MessagingRequest.rejectUnknown(query, GRANT_DELETE_QUERY);
+    var deleted =
+        grants.deleteMatching(
+            MessagingEndpoints.personId(fdes),
+            params.get("id"),
+            query.get("channel_id"),
+            isAdmin());
+    return MessagingViews.at(ApiResponse.noContent(), deleted.seq());
   }
 
   private ApiResponse listTriggers(HttpExchange exchange, Map<String, String> params) {

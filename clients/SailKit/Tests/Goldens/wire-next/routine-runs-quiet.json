@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/routines/00000000-0000-7000-8000-000000000072/runs?limit=5"
+  },
+  "response": {
+    "body": {
+      "runs": [
+        {
+          "cost_cents": 0,
+          "ended_at": "2026-11-27T09:00:21.000Z",
+          "id": "00000000-0000-7000-8000-000000000082",
+          "routine_id": "00000000-0000-7000-8000-000000000072",
+          "started_at": "2026-11-27T09:00:20.000Z",
+          "status": "skipped_precheck",
+          "summary": "Skipped precheck: no new tickets",
+          "thread_id": "00000000-0000-7000-8000-000000000070",
+          "trigger_source": "schedule"
+        },
+        {
+          "billing_source": "subscription",
+          "ended_at": "2026-11-27T09:00:15.000Z",
+          "id": "00000000-0000-7000-8000-000000000083",
+          "routine_id": "00000000-0000-7000-8000-000000000072",
+          "started_at": "2026-11-27T09:00:10.000Z",
+          "status": "noop",
+          "thread_id": "00000000-0000-7000-8000-000000000070",
+          "trigger_source": "schedule"
+        }
+      ],
+      "schema_version": 1
+    },
+    "status": 200
+  }
+}

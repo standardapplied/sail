@@ -84,7 +84,16 @@ final class WakeSettlement {
             + " failures: "
             + reason
             + ". Resume or inspect trace.";
-    stores.inbox().postAlert(recipient, thread.id(), alert);
+    stores
+        .inbox()
+        .postAgentPaused(
+            recipient,
+            thread.id(),
+            updated.id(),
+            updated.name(),
+            failure.get().consecutiveFailures(),
+            updated.pausedReason(),
+            alert);
   }
 
   private void settleDone(
@@ -121,7 +130,10 @@ final class WakeSettlement {
               now);
       if (stores.routines() != null) {
         var addedCents = Math.round(outcome.costMicroUsd() / 10_000.0);
-        stores.routines().finishTurnForThread(thread.id(), addedCents, "api_key", now);
+        var wroteVisible = !Strings.isBlank(outcome.replyText()) || outcome.performedSideEffect();
+        stores
+            .routines()
+            .finishTurnForThread(thread.id(), addedCents, "api_key", wroteVisible, now);
       }
     } else {
       stores

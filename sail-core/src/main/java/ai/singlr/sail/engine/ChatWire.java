@@ -82,12 +82,15 @@ public final class ChatWire {
     }
   }
 
+  /** Maximum UTF-16 length of {@code edited_text} carried with an approval reply. */
+  public static final int MAX_EDITED_TEXT_CHARS = 16_000;
+
   /**
    * What a person answers a request with: the {@code decision}, the words a denial carries ({@code
-   * message}, null for none) and the answers to a question's questions, the only decision that has
-   * any. Which line tells its harness is the harness's own ({@code HarnessChat.Asked}).
+   * message}, null for none), the answers to a question's questions, and optional {@code
+   * editedText} overriding the proposed text on a {@code post_message} approval.
    */
-  public record Reply(Decision decision, String message, List<Answer> answers) {
+  public record Reply(Decision decision, String message, List<Answer> answers, String editedText) {
     public Reply {
       Objects.requireNonNull(decision, "decision");
       answers = List.copyOf(answers);
@@ -102,6 +105,25 @@ public final class ChatWire {
         throw new IllegalArgumentException(
             "message is the person's own words; leave it out to say none.");
       }
+      if (editedText != null) {
+        if (decision != Decision.ALLOW && decision != Decision.ALLOW_ALWAYS) {
+          throw new IllegalArgumentException("edited_text goes with allow or allow_always alone.");
+        }
+        if (editedText.isBlank()) {
+          throw new IllegalArgumentException("edited_text must not be blank.");
+        }
+        if (editedText.indexOf('\0') >= 0) {
+          throw new IllegalArgumentException("edited_text must not contain NUL characters.");
+        }
+        if (editedText.length() > MAX_EDITED_TEXT_CHARS) {
+          throw new IllegalArgumentException(
+              "edited_text exceeds " + MAX_EDITED_TEXT_CHARS + " characters.");
+        }
+      }
+    }
+
+    public Reply(Decision decision, String message, List<Answer> answers) {
+      this(decision, message, answers, null);
     }
   }
 

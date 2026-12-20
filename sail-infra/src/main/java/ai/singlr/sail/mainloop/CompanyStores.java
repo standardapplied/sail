@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.mainloop;
 
+import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.InboxStore;
@@ -26,7 +27,20 @@ public record CompanyStores(
     TaskBoard taskBoard,
     InboxStore inbox,
     AskStore asks,
-    InstantSource clock) {
+    InstantSource clock,
+    RoutineGrantStore grants) {
+
+  public CompanyStores(
+      ChannelStore channels,
+      ThreadStore threads,
+      ThreadMessages messages,
+      TaskStore tasks,
+      TaskBoard taskBoard,
+      InboxStore inbox,
+      AskStore asks,
+      InstantSource clock) {
+    this(channels, threads, messages, tasks, taskBoard, inbox, asks, clock, null);
+  }
 
   public CompanyStores {
     Objects.requireNonNull(channels, "channels");
@@ -52,6 +66,7 @@ public record CompanyStores(
         new TaskBoard(db, streamLog),
         new InboxStore(db, streamLog, clock),
         new AskStore(db, streamLog),
-        clock);
+        clock,
+        new RoutineGrantStore(db, clock));
   }
 }

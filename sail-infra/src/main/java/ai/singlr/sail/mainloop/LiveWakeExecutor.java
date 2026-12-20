@@ -73,8 +73,10 @@ public final class LiveWakeExecutor implements WakeExecutor {
     var thread = context.thread();
     var session = context.turn().session();
     var approvedKey = WakeDispatch.stringField(context.payload(), "approved_key", null);
+    var editedKey = WakeDispatch.stringField(context.payload(), "approved_edited_key", null);
+    var editedText = WakeDispatch.stringField(context.payload(), "approved_edited_text", null);
     if (approvedKey != null) {
-      lifecycle.grantApprovalKey(thread.id(), approvedKey);
+      lifecycle.grantApproval(thread.id(), approvedKey, editedKey, editedText);
     }
     var waiter = lifecycle.registerAwaiting(thread.id());
     try {

@@ -38,7 +38,7 @@ final class MessagingRequest {
       Set.of("client_id", "text", "when", "mentions");
   private static final Set<String> DIRECT_FIELDS = Set.of("direct");
   private static final Set<String> ANSWER_ASK_FIELDS =
-      Set.of("client_id", "decision", "message", "answers");
+      Set.of("client_id", "decision", "message", "answers", "edited_text");
   private static final Set<String> STEPS_QUERY = Set.of("after");
   private static final Set<String> TERMINAL_TICKET_FIELDS = Set.of("session", "open");
   private static final Set<String> RENAME_SESSION_FIELDS = Set.of("title");
@@ -229,9 +229,16 @@ final class MessagingRequest {
   static AnswerAsk answerAsk(Map<String, Object> body) {
     rejectUnknown(body, ANSWER_ASK_FIELDS);
     var clientId = requireString(body, "client_id");
+    var editedText = optionalString(body, "edited_text");
     var replyBody = new LinkedHashMap<>(body);
     replyBody.remove("client_id");
-    return new AnswerAsk(clientId, ChatAnswers.reply(replyBody));
+    replyBody.remove("edited_text");
+    var base = ChatAnswers.reply(replyBody);
+    var reply =
+        editedText == null
+            ? base
+            : new ChatWire.Reply(base.decision(), base.message(), base.answers(), editedText);
+    return new AnswerAsk(clientId, reply);
   }
 
   /** Until when an inbox item is snoozed: an instant, or {@code next_reply}. */

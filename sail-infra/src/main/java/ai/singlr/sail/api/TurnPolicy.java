@@ -53,7 +53,8 @@ interface TurnPolicy {
 
   void onAskAnswered(String threadId);
 
-  default void onAskAnswered(String threadId, String approvedKey) {
+  default void onAskAnswered(
+      String threadId, String approvedKey, String editedKey, String editedText) {
     onAskAnswered(threadId);
   }
 
@@ -78,7 +79,11 @@ interface TurnPolicy {
   }
 
   default void onTurnClosed(
-      String threadId, String session, long lastItemSeq, TurnStore.Usage usage) {
+      String threadId,
+      String session,
+      long lastItemSeq,
+      TurnStore.Usage usage,
+      boolean wroteVisible) {
     onTurnClosed(threadId, usage);
   }
 

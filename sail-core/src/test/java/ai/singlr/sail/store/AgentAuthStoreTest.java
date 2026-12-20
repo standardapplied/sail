@@ -282,7 +282,7 @@ class AgentAuthStoreTest {
     routines.setRunBillingSource(claimedSub.run().id(), "subscription");
     assertEquals(
         Optional.empty(),
-        routines.finishTurnForThread(tSub.id(), 500L, "subscription", T0.plusSeconds(5)),
+        routines.finishTurnForThread(tSub.id(), 500L, "subscription", true, T0.plusSeconds(5)),
         "subscription run does not trip dollar cap");
     var finishedSub = routines.findRunById(claimedSub.run().id()).orElseThrow();
     assertEquals("subscription", finishedSub.billingSource());
@@ -294,7 +294,7 @@ class AgentAuthStoreTest {
     routines.attachThread(claimedKey.run().id(), rSub.id(), tKey.id(), false);
     assertEquals(
         Optional.of(10L),
-        routines.finishTurnForThread(tKey.id(), 25L, "api_key", T0.plusSeconds(15)));
+        routines.finishTurnForThread(tKey.id(), 25L, "api_key", true, T0.plusSeconds(15)));
     var finishedKey = routines.findRunById(claimedKey.run().id()).orElseThrow();
     assertEquals("api_key", finishedKey.billingSource());
     assertEquals(25L, finishedKey.costCents());

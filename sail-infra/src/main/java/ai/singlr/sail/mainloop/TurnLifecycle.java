@@ -44,6 +44,16 @@ public interface TurnLifecycle {
     onAskAnswered(threadId);
   }
 
+  /**
+   * Called when a human answers an ask on {@code threadId}, optionally carrying an {@code
+   * editedKey}/{@code editedText} override approved via {@code Edit first} for {@code post_message}
+   * (K3c).
+   */
+  default void onAskAnswered(
+      String threadId, String approvedKey, String editedKey, String editedText) {
+    onAskAnswered(threadId, approvedKey);
+  }
+
   /** Called after a turn completes normally and commits its folded messages and usage. */
   default void onTurnClosed(
       String threadId, String session, long lastItemSeq, TurnStore.Usage usage) {}

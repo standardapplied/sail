@@ -484,7 +484,7 @@ final class MainLoopLiveWiringTest {
         assertTrue(skipWorker.processOne());
       }
       var skippedRun = routines.findRunById(claimedRun.run().id()).orElseThrow();
-      assertEquals(RoutineTypes.RunStatus.CANCELLED, skippedRun.status());
+      assertEquals(RoutineTypes.RunStatus.SKIPPED_PRECHECK, skippedRun.status());
 
       var bothRunning = new CountDownLatch(2);
       var release = new CountDownLatch(1);
@@ -585,6 +585,7 @@ final class MainLoopLiveWiringTest {
         false,
         null,
         0,
+        null,
         null);
   }
 

@@ -31,7 +31,39 @@ public record InboxItem(
     Snooze snoozed,
     Instant doneAt,
     String threadTitle,
-    boolean unread) {
+    boolean unread,
+    String detail) {
+
+  public InboxItem(
+      String id,
+      Kind kind,
+      String threadId,
+      String channelId,
+      MessageId message,
+      String text,
+      List<String> options,
+      Instant at,
+      State state,
+      Snooze snoozed,
+      Instant doneAt,
+      String threadTitle,
+      boolean unread) {
+    this(
+        id,
+        kind,
+        threadId,
+        channelId,
+        message,
+        text,
+        options,
+        at,
+        state,
+        snoozed,
+        doneAt,
+        threadTitle,
+        unread,
+        null);
+  }
 
   public InboxItem {
     Objects.requireNonNull(id, "id");
@@ -88,7 +120,8 @@ public record InboxItem(
     APPROVAL("approval"),
     REVIEW("review"),
     WAITS("waits"),
-    MENTION("mention");
+    MENTION("mention"),
+    AGENT_PAUSED("agent_paused");
 
     private final String wire;
 

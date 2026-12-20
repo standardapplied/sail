@@ -176,7 +176,8 @@ final class ThreadTurnTap implements ChatLog.Tap {
               if (ended == null) {
                 asks.policy().onTurnCut(done.threadId(), session, "Turn was cut or interrupted.");
               } else {
-                asks.policy().onTurnClosed(done.threadId(), session, item, usage);
+                asks.policy()
+                    .onTurnClosed(done.threadId(), session, item, usage, done.wroteVisible());
               }
               wake.accept(done.threadId());
             });
@@ -216,6 +217,16 @@ final class ThreadTurnTap implements ChatLog.Tap {
 
   private void asked(String session, ChatItem.Request request) {
     var prompt = ChatWire.prompt(request);
+    Map<String, Object> approval = null;
+    if (request instanceof ChatItem.Permission perm && perm.kind() == ChatItem.ToolKind.MCP) {
+      var map = new LinkedHashMap<String, Object>();
+      map.put("action", "mcp_tool");
+      var agent = sessionAgents.get(session);
+      if (agent != null) {
+        map.put("agent", agent);
+      }
+      approval = map;
+    }
     turnStore
         .asks()
         .asked(
@@ -224,6 +235,7 @@ final class ThreadTurnTap implements ChatLog.Tap {
             prompt.question(),
             prompt.options(),
             ChatWire.requestObject(request),
+            approval,
             clock.get());
   }
 

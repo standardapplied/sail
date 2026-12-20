@@ -487,14 +487,15 @@ class AgentSignInApiTest {
       var subClaim =
           routines.claimTriggered(routine.id(), "manual", false, clock.instant()).orElseThrow();
       routines.attachThread(subClaim.run().id(), routine.id(), threadId, false);
-      routines.finishTurnForThread(threadId, 42L, "subscription", clock.instant().plusSeconds(1));
+      routines.finishTurnForThread(
+          threadId, 42L, "subscription", true, clock.instant().plusSeconds(1));
 
       var keyClaim =
           routines
               .claimTriggered(routine.id(), "manual", false, clock.instant().plusSeconds(2))
               .orElseThrow();
       routines.attachThread(keyClaim.run().id(), routine.id(), threadId, false);
-      routines.finishTurnForThread(threadId, 42L, "api_key", clock.instant().plusSeconds(3));
+      routines.finishTurnForThread(threadId, 42L, "api_key", true, clock.instant().plusSeconds(3));
 
       var runsResp =
           fixture.send("GET", "/v1/routines/" + routine.id() + "/runs", ada.token(), null);
@@ -1113,7 +1114,7 @@ class AgentSignInApiTest {
       var policy = new ChannelTurnPolicy(db, routines, integrations, messages, clock);
 
       // Null session branch.
-      policy.onTurnClosed(th.id(), null, 0L, null);
+      policy.onTurnClosed(th.id(), null, 0L, null, true);
 
       // Inside chat session -> billing_source = "subscription".
       var chats = new ai.singlr.sail.store.ChatStore(db);
@@ -1162,7 +1163,8 @@ class AgentSignInApiTest {
           th.id(),
           "sess-inside",
           1L,
-          new ai.singlr.sail.store.TurnStore.Usage(10L, 5L, 0.50, 100L));
+          new ai.singlr.sail.store.TurnStore.Usage(10L, 5L, 0.50, 100L),
+          true);
       var finished = routines.findRunById(claim.run().id()).orElseThrow();
       assertEquals("subscription", finished.billingSource());
       assertEquals(0L, finished.costCents());

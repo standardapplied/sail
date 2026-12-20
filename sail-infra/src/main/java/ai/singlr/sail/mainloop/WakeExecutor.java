@@ -54,7 +54,8 @@ public interface WakeExecutor {
       String taskOutcome,
       long lastChatItemSeq,
       String replyText,
-      boolean direct) {
+      boolean direct,
+      boolean performedSideEffect) {
 
     public WakeOutcome {
       Objects.requireNonNull(result, "result");
@@ -62,6 +63,43 @@ public interface WakeExecutor {
       tokensOut = Math.max(0L, tokensOut);
       costMicroUsd = Math.max(0L, costMicroUsd);
       lastChatItemSeq = Math.max(0L, lastChatItemSeq);
+    }
+
+    public WakeOutcome(
+        WakeResult result,
+        String error,
+        long tokensIn,
+        long tokensOut,
+        long costMicroUsd,
+        String taskOutcome,
+        long lastChatItemSeq,
+        String replyText,
+        boolean direct) {
+      this(
+          result,
+          error,
+          tokensIn,
+          tokensOut,
+          costMicroUsd,
+          taskOutcome,
+          lastChatItemSeq,
+          replyText,
+          direct,
+          false);
+    }
+
+    public WakeOutcome withPerformedSideEffect(boolean sideEffect) {
+      return new WakeOutcome(
+          result,
+          error,
+          tokensIn,
+          tokensOut,
+          costMicroUsd,
+          taskOutcome,
+          lastChatItemSeq,
+          replyText,
+          direct,
+          sideEffect);
     }
 
     public WakeOutcome(

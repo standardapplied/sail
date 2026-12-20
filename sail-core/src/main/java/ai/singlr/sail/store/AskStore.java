@@ -47,7 +47,8 @@ public final class AskStore {
       long lastSeq,
       List<String> restrictedTo,
       String openAskTo,
-      String taskNeeds) {}
+      String taskNeeds,
+      String wakeId) {}
 
   private record TurnScope(long handedTo, String channelId, List<String> restrictedTo) {}
 
@@ -66,7 +67,8 @@ public final class AskStore {
                          FROM thread_participants p
                          WHERE p.thread_id = t.id), '') END,
              t.open_ask_to,
-             (SELECT k.needs FROM thread_tasks k WHERE k.thread_id = t.id)
+             (SELECT k.needs FROM thread_tasks k WHERE k.thread_id = t.id),
+             u.wake_id
       FROM thread_turns u
       JOIN threads t ON t.id = u.thread_id
       WHERE u.session = ?1 AND u.ended_at IS NULL""";
@@ -232,6 +234,21 @@ public final class AskStore {
       List<String> options,
       Map<String, Object> requestFields,
       Instant at) {
+    return asked(session, requestId, question, options, requestFields, null, at);
+  }
+
+  /**
+   * Records one {@code ask} message for {@code session}'s open turn with optional structured {@code
+   * approval} payload (K3a) mirrored onto {@code ask.approval} and {@code inbox_items.detail}.
+   */
+  public Optional<ThreadMessages.Message> asked(
+      String session,
+      String requestId,
+      String question,
+      List<String> options,
+      Map<String, Object> requestFields,
+      Map<String, Object> approval,
+      Instant at) {
     Objects.requireNonNull(session, "session");
     Objects.requireNonNull(requestId, "requestId");
     Objects.requireNonNull(question, "question");
@@ -252,9 +269,13 @@ public final class AskStore {
                       db, open.channelId(), Arrays.asList(open.ownerId(), open.taskNeeds()))
                   : Map.<String, Boolean>of();
           withdrawAsked(open, requestId, audience, at);
-          var nextSeq = open.lastSeq() + 1L;
+          var wokeWritten =
+              RoutineWokeNote.ensureInTx(
+                  db, streamLog, open.threadId(), open.agent(), open.wakeId(), at);
+          var nextSeq = open.lastSeq() + (wokeWritten ? 2L : 1L);
           var detail =
-              AskDetail.askJson(open.ownerId(), requestId, question, options, requestFields);
+              AskDetail.askJson(
+                  open.ownerId(), requestId, question, options, requestFields, approval);
           var message =
               new ThreadMessages.Message(
                   new MessageId(open.threadId(), nextSeq),
@@ -278,7 +299,14 @@ public final class AskStore {
           }
           TurnStore.announceThreadChanged(db, streamLog, open.threadId(), at);
           InboxItems.asked(
-              db, streamLog, written, open.channelId(), open.ownerId(), question, options);
+              db,
+              streamLog,
+              written,
+              open.channelId(),
+              open.ownerId(),
+              question,
+              options,
+              ApprovalDetail.approvalInboxDetailJson(approval));
           if (!beforeNeedsYou.isEmpty()) {
             ChannelNeedsYou.announceFlips(db, streamLog, open.channelId(), beforeNeedsYou, at);
           }
@@ -531,6 +559,21 @@ public final class AskStore {
       String clientId,
       ChatWire.Reply reply,
       Instant at) {
+    return answered(personId, threadId, askSeq, clientId, reply, at, null);
+  }
+
+  /**
+   * Records {@code personId}'s answer to {@code (threadId, askSeq)} and, when newly created, runs
+   * optional {@code onCreatedInTx} atomically inside the same SQLite write transaction.
+   */
+  public Created<ThreadMessages.Message> answered(
+      String personId,
+      String threadId,
+      long askSeq,
+      String clientId,
+      ChatWire.Reply reply,
+      Instant at,
+      Runnable onCreatedInTx) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requirePositiveSeq(askSeq, "Ask seq");
@@ -613,6 +656,9 @@ public final class AskStore {
             ChannelNeedsYou.announceFlips(
                 db, streamLog, threadAccess.channelId(), beforeNeedsYou, at);
           }
+          if (onCreatedInTx != null) {
+            onCreatedInTx.run();
+          }
           return new Created<>(written, true, streamLog.position());
         });
   }
@@ -659,7 +705,8 @@ public final class AskStore {
                     row.integer(6),
                     row.isNull(7) ? null : MessagingAccess.parseParticipants(row.text(7)),
                     row.text(8),
-                    row.text(9)),
+                    row.text(9),
+                    row.text(10)),
             session)
         .orElse(null);
   }

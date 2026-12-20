@@ -235,6 +235,8 @@ class WireGoldensTest {
       ChannelMenuWireGoldens.record(recorder, ADA_ID, BOB_ID);
       SharedRoomWireGoldens.record(recorder, ADA_ID, BOB_ID);
       AgentAuthWireGoldens.record(turnDir.resolve("agent-auth"), recorder, ADA_ID, BOB_ID);
+      InboxApprovalsWireGoldens.record(
+          turnDir.resolve("inbox-approvals"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

@@ -46,7 +46,7 @@ final class WakeClaimHandler {
               : null;
       if (routine != null && !routine.enabled()) {
         if (stores.wakes().markSkippedPrecheck(wake.id(), workerLeaseOwner, "Routine disabled")) {
-          completeSkippedRun(runId, "Skipped: routine disabled.");
+          completeSkippedRun(runId, RunStatus.CANCELLED, "Skipped: routine disabled.");
         }
         return;
       }
@@ -66,7 +66,8 @@ final class WakeClaimHandler {
         }
         if (!check.shouldWake()) {
           if (stores.wakes().markSkippedPrecheck(wake.id(), workerLeaseOwner, check.summary())) {
-            completeSkippedRun(runId, "Skipped precheck: " + check.summary());
+            completeSkippedRun(
+                runId, RunStatus.SKIPPED_PRECHECK, "Skipped precheck: " + check.summary());
           }
           return;
         }
@@ -102,12 +103,11 @@ final class WakeClaimHandler {
     return routine.precheckCommand();
   }
 
-  private void completeSkippedRun(String runId, String summary) {
+  private void completeSkippedRun(String runId, RunStatus status, String summary) {
     if (runId != null && stores.routines() != null) {
       stores
           .routines()
-          .completeActiveRun(
-              runId, RunStatus.CANCELLED, 0L, summary, null, stores.clock().instant());
+          .completeActiveRun(runId, status, 0L, summary, null, stores.clock().instant());
     }
   }
 

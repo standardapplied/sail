@@ -104,8 +104,8 @@ final class ProactiveTurnApiTest {
 
       TurnPolicy.DEFAULT.onTurnStarting("t", "s", "c");
       assertFalse(TurnPolicy.DEFAULT.hasPendingApproval("t"));
-      TurnPolicy.DEFAULT.onAskAnswered("t", "k");
-      TurnPolicy.DEFAULT.onTurnClosed("t", "s", 1L, null);
+      TurnPolicy.DEFAULT.onAskAnswered("t", "k", null, null);
+      TurnPolicy.DEFAULT.onTurnClosed("t", "s", 1L, null, true);
       TurnPolicy.DEFAULT.onTurnCut("t", "s", "cut");
       TurnPolicy.DEFAULT.onTurnFailed("t", "s", "failed");
 
@@ -185,7 +185,7 @@ final class ProactiveTurnApiTest {
       assertFalse(policy.hasPendingApproval(thread.id()));
       pendingApproval.set(true);
       assertTrue(policy.hasPendingApproval(thread.id()));
-      policy.onTurnClosed(thread.id(), ready.sessionId(), 99L, null);
+      policy.onTurnClosed(thread.id(), ready.sessionId(), 99L, null, true);
       pendingApproval.set(false);
 
       var secondClaim =
@@ -443,7 +443,8 @@ final class ProactiveTurnApiTest {
                           Thread.currentThread().interrupt();
                         }
                         fake.says(
-                            "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"All clear\"}]}}",
+                            "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}}",
+                            "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"All clear\"}}}",
                             "{\"type\":\"result\",\"subtype\":\"success\",\"usage\":{\"input_tokens\":12,\"output_tokens\":6},\"total_cost_usd\":0.01,\"duration_ms\":40}");
                       }));
       try (var worker =

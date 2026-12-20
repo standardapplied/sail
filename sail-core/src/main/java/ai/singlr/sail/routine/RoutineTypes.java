@@ -146,6 +146,8 @@ public final class RoutineTypes {
     RUNNING("running"),
     WAITING_APPROVAL("waiting_approval"),
     COMPLETED("completed"),
+    NOOP("noop"),
+    SKIPPED_PRECHECK("skipped_precheck"),
     FAILED("failed"),
     BUDGET_EXCEEDED("budget_exceeded"),
     CANCELLED("cancelled");

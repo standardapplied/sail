@@ -6,10 +6,13 @@
 package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.Task;
 import ai.singlr.sail.store.TaskStore;
 import ai.singlr.sail.store.ThreadMessages;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -18,6 +21,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -44,10 +48,17 @@ public final class SailCompanyActions {
   private final ThreadSpawner spawner;
   private final Set<String> ownedThreads = ConcurrentHashMap.newKeySet();
   private final Set<String> approvedKeys = ConcurrentHashMap.newKeySet();
+  private final ConcurrentHashMap<String, EditedOverride> approvedTextOverrides =
+      new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, String> editedKeyToOriginal = new ConcurrentHashMap<>();
   private final List<ThreadSpawner.SpawnedThread> spawnedChildren = new CopyOnWriteArrayList<>();
   private final List<PendingApproval> pendingApprovals = new CopyOnWriteArrayList<>();
   private final AtomicInteger spawnCount = new AtomicInteger();
+  private final AtomicBoolean performedSideEffect = new AtomicBoolean();
   private final Consumer<ThreadSpawner.SpawnedThread> onChildSpawned;
+
+  /** Human-approved {@code edited_text} override paired with its original and edited keys (K3c). */
+  public record EditedOverride(String originalKey, String editedKey, String editedText) {}
 
   public SailCompanyActions(CompanyStores stores, CompanyActionScope scope) {
     this(
@@ -55,6 +66,7 @@ public final class SailCompanyActions {
         scope,
         ThreadSpawner.overThreadStore(stores.threads(), stores.messages()),
         Set.of(),
+        List.of(),
         null);
   }
 
@@ -64,11 +76,33 @@ public final class SailCompanyActions {
       ThreadSpawner spawner,
       Set<String> approvedKeys,
       Consumer<ThreadSpawner.SpawnedThread> onChildSpawned) {
+    this(stores, scope, spawner, approvedKeys, List.of(), onChildSpawned);
+  }
+
+  public SailCompanyActions(
+      CompanyStores stores,
+      CompanyActionScope scope,
+      ThreadSpawner spawner,
+      Set<String> approvedKeys,
+      List<EditedOverride> editedOverrides,
+      Consumer<ThreadSpawner.SpawnedThread> onChildSpawned) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.scope = Objects.requireNonNull(scope, "scope");
     this.spawner = Objects.requireNonNull(spawner, "spawner");
     if (approvedKeys != null) {
       this.approvedKeys.addAll(approvedKeys);
+    }
+    if (editedOverrides != null) {
+      for (var override : editedOverrides) {
+        if (override != null
+            && override.originalKey() != null
+            && override.editedKey() != null
+            && override.editedText() != null) {
+          this.approvedTextOverrides.put(override.originalKey(), override);
+          this.editedKeyToOriginal.put(override.editedKey(), override.originalKey());
+          this.approvedKeys.add(override.editedKey());
+        }
+      }
     }
     this.onChildSpawned = onChildSpawned == null ? ignored -> {} : onChildSpawned;
     this.ownedThreads.addAll(scope.allowedOwnedThreadIds());
@@ -92,6 +126,11 @@ public final class SailCompanyActions {
     return List.copyOf(spawnedChildren);
   }
 
+  /** Whether this action scope executed a visible mutating company action or ask in this run. */
+  public boolean performedSideEffect() {
+    return performedSideEffect.get();
+  }
+
   /** Dispatches a single company action and returns a structured JSON-ready response map. */
   public Map<String, Object> execute(String action, Map<String, Object> args) {
     var safeArgs = args == null ? Map.<String, Object>of() : args;
@@ -103,6 +142,7 @@ public final class SailCompanyActions {
         case "tasks", "list_tasks" -> CompanyReadActions.listTasks(stores, scope, safeArgs);
         case "inbox", "list_inbox" -> CompanyReadActions.listInbox(stores, scope, safeArgs);
         case "spawn_thread" -> spawnThread(safeArgs);
+        case "spawn_plan" -> CompanySpawnPlan.execute(stores, scope, this, safeArgs);
         case "post_message" -> postMessage(safeArgs);
         case "task_set", "upsert_task" -> taskSet(safeArgs);
         case "ask", "ask_human" -> askHuman(safeArgs);
@@ -137,22 +177,71 @@ public final class SailCompanyActions {
     if (needsSpawnApproval(crossChannel)) {
       var approvalKey = approvalKey("spawn_thread", canonicalArgs);
       if (!approvedKeys.remove(approvalKey)) {
+        var approval =
+            CompanyApprovalPayloads.spawnThread(stores, scope, channelId, title, prompt, agent);
         return gateWithInboxApproval(
             approvalKey,
             "spawn_thread",
             "Approve spawning child thread '" + title + "' in channel " + channelId + "?",
-            canonicalArgs);
+            canonicalArgs,
+            approval);
       }
     }
-    if (!tryReserveSpawnSlot()) {
+    if (!tryReserveSpawnSlots(1)) {
       return CompanyReadActions.error(
           "Per-run spawn cap (" + scope.maxChildrenPerRun() + ") reached.");
     }
     var spawned = invokeSpawner(channelId, title, prompt, agent, runtime);
     ownedThreads.add(spawned.threadId());
     spawnedChildren.add(spawned);
+    performedSideEffect.set(true);
     onChildSpawned.accept(spawned);
     return CompanyReadActions.ok(spawnResponseData(spawned));
+  }
+
+  Map<String, Object> spawnBatch(List<CompanySpawnPlan.Entry> entries) {
+    if (!tryReserveSpawnSlots(entries.size())) {
+      return CompanyReadActions.error(
+          "Per-run spawn cap (" + scope.maxChildrenPerRun() + ") reached.");
+    }
+    var results = new ArrayList<Map<String, Object>>(entries.size());
+    var spawnedIds = new ArrayList<String>(entries.size());
+    var remaining = entries.size();
+    try {
+      for (var entry : entries) {
+        var spawned =
+            spawner.spawn(
+                entry.channelId(),
+                scope.threadId(),
+                entry.title(),
+                entry.prompt(),
+                entry.agent(),
+                entry.runtime(),
+                scope.actingPersonId());
+        remaining--;
+        ownedThreads.add(spawned.threadId());
+        spawnedChildren.add(spawned);
+        spawnedIds.add(spawned.threadId());
+        performedSideEffect.set(true);
+        onChildSpawned.accept(spawned);
+        results.add(spawnResponseData(spawned));
+      }
+    } catch (Exception failed) {
+      if (!spawnedIds.isEmpty()) {
+        var err = new LinkedHashMap<String, Object>();
+        err.put("ok", false);
+        err.put("status", "error");
+        err.put("error", CompanyApprovals.safeErrorMessage(failed));
+        err.put("spawned_thread_ids", List.copyOf(spawnedIds));
+        return err;
+      }
+      throw failed;
+    } finally {
+      if (remaining > 0) {
+        spawnCount.addAndGet(-remaining);
+      }
+    }
+    return CompanyReadActions.ok(Map.of("threads", results));
   }
 
   private ThreadSpawner.SpawnedThread invokeSpawner(
@@ -176,19 +265,50 @@ public final class SailCompanyActions {
     var text = MessagingLimits.requireText(CompanyReadActions.requireString(args, "text"));
     var mentions = CompanyReadActions.listStringArg(args, "mentions");
     CompanyApprovals.validateMentions(mentions);
-    stores.threads().thread(scope.actingPersonId(), targetThreadId);
+    var targetThread = stores.threads().thread(scope.actingPersonId(), targetThreadId).value();
     var isOutbound = !ownedThreads.contains(targetThreadId);
-    if (needsThreadMutationApproval(isOutbound)) {
-      var canonicalArgs = postCanonicalArgs(targetThreadId, text, mentions);
-      var approvalKey = approvalKey("post_message", canonicalArgs);
-      if (!approvedKeys.remove(approvalKey)) {
-        var snippet = MessagingLimits.truncateChars(text, SNIPPET_MAX_CHARS);
-        return gateWithInboxApproval(
-            approvalKey,
-            "post_message",
-            "Approve outbound post to thread " + targetThreadId + ": " + snippet,
-            canonicalArgs);
+    var canonicalArgs = postCanonicalArgs(targetThreadId, text, mentions);
+    var approvalKey = approvalKey("post_message", canonicalArgs);
+    var textToPost = text;
+    var singleUseAuthorized = false;
+    var override = approvedTextOverrides.remove(approvalKey);
+    if (override != null) {
+      approvedKeys.remove(override.editedKey());
+      editedKeyToOriginal.remove(override.editedKey(), override.originalKey());
+      textToPost = override.editedText();
+      singleUseAuthorized = true;
+    } else if (approvedKeys.remove(approvalKey)) {
+      var origKey = editedKeyToOriginal.remove(approvalKey);
+      if (origKey != null) {
+        approvedTextOverrides.remove(origKey);
       }
+      singleUseAuthorized = true;
+    }
+    var hasStandingGrant =
+        isOutbound
+            && scope.approvalPolicy() != ApprovalPolicy.ASK_ALL
+            && scope.routineId() != null
+            && stores.grants() != null
+            && stores
+                .grants()
+                .hasGrant(
+                    scope.routineId(),
+                    targetThread.channelId(),
+                    RoutineGrantStore.ACTION_POST_MESSAGE);
+    if (!singleUseAuthorized && !hasStandingGrant && needsThreadMutationApproval(isOutbound)) {
+      var snippet = MessagingLimits.truncateChars(text, SNIPPET_MAX_CHARS);
+      var targetLabel =
+          Strings.isBlank(targetThread.title())
+              ? "thread " + targetThreadId
+              : "'" + targetThread.title() + "'";
+      var approval =
+          CompanyApprovalPayloads.postMessage(stores, scope, targetThread, text, mentions);
+      return gateWithInboxApproval(
+          approvalKey,
+          "post_message",
+          "Approve outbound post to " + targetLabel + ": " + snippet,
+          canonicalArgs,
+          approval);
     }
     var posted =
         stores
@@ -197,10 +317,11 @@ public final class SailCompanyActions {
                 scope.actingPersonId(),
                 targetThreadId,
                 "agent-post-" + Ids.newId(),
-                text,
+                textToPost,
                 ThreadMessages.ReplyWhen.AFTER_THIS_STEP,
                 mentions)
             .value();
+    performedSideEffect.set(true);
     return CompanyReadActions.ok(
         Map.of("thread_id", targetThreadId, "seq", posted.seq(), "posted", true));
   }
@@ -221,22 +342,25 @@ public final class SailCompanyActions {
     if (needs != null && !MessagingLimits.TASK_NEEDS_NOBODY.equals(needs)) {
       MessagingLimits.requirePersonId(needs, "Needs");
     }
-    stores.threads().thread(scope.actingPersonId(), threadId);
+    var targetThread = stores.threads().thread(scope.actingPersonId(), threadId).value();
     var isOutbound = !ownedThreads.contains(threadId);
     if (needsThreadMutationApproval(isOutbound)) {
       var canonicalArgs =
           taskCanonicalArgs(threadId, stage == null ? null : stage.wire(), accountable, needs);
       var approvalKey = approvalKey("task_set", canonicalArgs);
       if (!approvedKeys.remove(approvalKey)) {
+        var approval = CompanyApprovalPayloads.taskSet(stores, scope, targetThread);
         return gateWithInboxApproval(
             approvalKey,
             "task_set",
             "Approve updating task on thread " + threadId + "?",
-            canonicalArgs);
+            canonicalArgs,
+            approval);
       }
     }
     var change = new TaskStore.Change(stage, accountable, needs, null, null, null);
     var updated = stores.tasks().put(scope.actingPersonId(), threadId, change).value();
+    performedSideEffect.set(true);
     var data = new LinkedHashMap<String, Object>();
     data.put("thread_id", updated.id());
     data.put("stage", updated.task().stage().wire());
@@ -253,30 +377,44 @@ public final class SailCompanyActions {
     canonicalArgs.put("options", options);
     var pending = CompanyApprovals.askQuestion(stores, scope, question, options, canonicalArgs);
     pendingApprovals.add(pending);
+    performedSideEffect.set(true);
     return approvalRequiredResponse(pending);
   }
 
-  private Map<String, Object> gateWithInboxApproval(
-      String approvalKey, String action, String summary, Map<String, Object> canonicalArgs) {
+  Map<String, Object> gateWithInboxApproval(
+      String approvalKey,
+      String action,
+      String summary,
+      Map<String, Object> canonicalArgs,
+      Map<String, Object> approval) {
     var pending =
-        CompanyApprovals.askPermission(stores, scope, approvalKey, action, summary, canonicalArgs);
+        CompanyApprovals.askPermission(
+            stores, scope, approvalKey, action, summary, canonicalArgs, approval);
     pendingApprovals.add(pending);
     return approvalRequiredResponse(pending);
   }
 
-  private boolean tryReserveSpawnSlot() {
+  int remainingSpawnSlots() {
+    return Math.max(0, scope.maxChildrenPerRun() - spawnCount.get());
+  }
+
+  boolean consumeApprovedKey(String approvalKey) {
+    return approvedKeys.remove(approvalKey);
+  }
+
+  private boolean tryReserveSpawnSlots(int count) {
     while (true) {
       var current = spawnCount.get();
-      if (current >= scope.maxChildrenPerRun()) {
+      if (current + count > scope.maxChildrenPerRun()) {
         return false;
       }
-      if (spawnCount.compareAndSet(current, current + 1)) {
+      if (spawnCount.compareAndSet(current, current + count)) {
         return true;
       }
     }
   }
 
-  private boolean needsSpawnApproval(boolean crossChannel) {
+  boolean needsSpawnApproval(boolean crossChannel) {
     return switch (scope.approvalPolicy()) {
       case AUTO -> false;
       case ASK_OUTBOUND -> crossChannel;
@@ -298,6 +436,13 @@ public final class SailCompanyActions {
    */
   public static String approvalKey(String action, Map<String, Object> canonicalArgs) {
     return CompanyApprovals.canonicalApprovalKey(action, canonicalArgs);
+  }
+
+  /** Computes the canonical approval key for a {@code post_message} action. */
+  public static String postApprovalKey(String threadId, String text, List<String> mentions) {
+    return approvalKey(
+        "post_message",
+        postCanonicalArgs(threadId, text, mentions == null ? List.of() : List.copyOf(mentions)));
   }
 
   static Map<String, Object> spawnCanonicalArgs(

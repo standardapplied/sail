@@ -1,0 +1,35 @@
+{
+  "request": {
+    "body": {
+      "client_id": "ans-k3-always",
+      "decision": "allow_always"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000070/messages/00000000-0000-7000-8000-000000000070.4:answer"
+  },
+  "response": {
+    "body": {
+      "answer": {
+        "ask": "00000000-0000-7000-8000-000000000070.4",
+        "decision": "allow_always"
+      },
+      "at": "2026-11-27T09:00:00.000Z",
+      "author": "fde_00000000000000000000000000000001",
+      "channel": {
+        "id": "00000000-0000-7000-8000-000000000071",
+        "unread": false
+      },
+      "client_id": "ans-k3-always",
+      "event": 32,
+      "id": "00000000-0000-7000-8000-000000000070.5",
+      "kind": "answer",
+      "schema_version": 1,
+      "seq": 5,
+      "thread_id": "00000000-0000-7000-8000-000000000070"
+    },
+    "headers": {
+      "seq": "38"
+    },
+    "status": 201
+  }
+}

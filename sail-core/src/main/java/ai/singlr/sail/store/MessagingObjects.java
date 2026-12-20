@@ -240,6 +240,13 @@ public final class MessagingObjects {
     if (thread.cloakOverride() != null) {
       map.put("cloak_override", thread.cloakOverride());
     }
+    if (thread.routine() != null) {
+      var routine = new LinkedHashMap<String, Object>();
+      routine.put("id", thread.routine().id());
+      routine.put("slug", thread.routine().slug());
+      routine.put("name", thread.routine().name());
+      map.put("routine", routine);
+    }
     map.put("computer", computerObject(thread.computer()));
     map.put("created_at", DateTimeUtils.format(thread.createdAt()));
     return map;
@@ -432,6 +439,9 @@ public final class MessagingObjects {
     }
     if (item.doneAt() != null) {
       map.put("done_at", DateTimeUtils.format(item.doneAt()));
+    }
+    if (item.detail() != null && !item.detail().isBlank()) {
+      map.putAll(YamlUtil.parseJsonLine(item.detail(), MessagingLimits.DETAIL_MAX));
     }
     return map;
   }

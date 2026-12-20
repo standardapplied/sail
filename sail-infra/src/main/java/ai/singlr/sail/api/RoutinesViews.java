@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.WireSchema;
+import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.CloakMode;
 import ai.singlr.sail.routine.RoutineTypes.CreateSpec;
@@ -163,6 +164,25 @@ final class RoutinesViews {
     body.put(WireSchema.FIELD, WireSchema.VERSION);
     body.put("runs", runs.stream().map(RoutinesViews::runMap).toList());
     return ApiResponse.ok(body);
+  }
+
+  static ApiResponse grantsResponse(List<RoutineGrantStore.Grant> grants) {
+    var body = new LinkedHashMap<String, Object>();
+    body.put(WireSchema.FIELD, WireSchema.VERSION);
+    body.put("grants", grants.stream().map(RoutinesViews::grantMap).toList());
+    return ApiResponse.ok(body);
+  }
+
+  private static Map<String, Object> grantMap(RoutineGrantStore.Grant grant) {
+    var map = new LinkedHashMap<String, Object>();
+    map.put("id", grant.id());
+    map.put("routine_id", grant.routineId());
+    map.put("channel_id", grant.channelId());
+    map.put("channel_name", grant.channelName());
+    map.put("action", grant.action());
+    map.put("granted_by", grant.grantedBy());
+    map.put("created_at", DateTimeUtils.format(grant.createdAt()));
+    return map;
   }
 
   static Map<String, Object> routineMap(Routine r) {

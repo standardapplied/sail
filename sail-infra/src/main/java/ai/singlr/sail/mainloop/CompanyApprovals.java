@@ -40,12 +40,30 @@ final class CompanyApprovals {
       String action,
       String summary,
       Map<String, Object> canonicalArgs) {
+    return askPermission(stores, scope, approvalKey, action, summary, canonicalArgs, null);
+  }
+
+  static SailCompanyActions.PendingApproval askPermission(
+      CompanyStores stores,
+      CompanyActionScope scope,
+      String approvalKey,
+      String action,
+      String summary,
+      Map<String, Object> canonicalArgs,
+      Map<String, Object> approval) {
     var sessionId = requireChatSessionId(scope);
     var requestId = AskStore.COMPANY_APPROVAL_PREFIX + approvalKey + "@" + Ids.newId();
     var detail = new ChatItem.Detail.Other(action, YamlUtil.dumpJson(canonicalArgs), false);
+    var always =
+        approval != null
+                && approval.get("always_allow_scope") instanceof Map<?, ?> scopeMap
+                && scopeMap.get("channel_id") instanceof String chId
+                && !chId.isBlank()
+            ? List.of(new ChatItem.Always(List.of("channel:" + chId)))
+            : List.<ChatItem.Always>of();
     var permission =
         new ChatItem.Permission(
-            requestId, "", "", ChatItem.ToolKind.OTHER, summary, "", detail, List.of(), false);
+            requestId, "", "", ChatItem.ToolKind.OTHER, summary, "", detail, always, false);
     var prompt = ChatWire.prompt(permission);
     var msg =
         stores
@@ -56,6 +74,7 @@ final class CompanyApprovals {
                 prompt.question(),
                 prompt.options(),
                 ChatWire.requestObject(permission),
+                approval,
                 stores.clock().instant())
             .orElseThrow(() -> new IllegalStateException("No open turn for session " + sessionId));
     return new SailCompanyActions.PendingApproval(

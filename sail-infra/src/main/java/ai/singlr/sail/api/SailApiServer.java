@@ -11,6 +11,7 @@ import ai.singlr.sail.capability.SkillRegistryStore;
 import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.common.Rebinding;
 import ai.singlr.sail.config.ListenConfig;
+import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.routine.RoutineRunner;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.routine.RoutineTriggerStore;
@@ -247,6 +248,7 @@ public final class SailApiServer implements AutoCloseable {
               mounted.stores().fdes(),
               auto.routines(),
               auto.triggers(),
+              new RoutineGrantStore(mounted.stores().db(), mounted.stores().clock()),
               routineRunner,
               mounted.stores().clock(),
               auth,

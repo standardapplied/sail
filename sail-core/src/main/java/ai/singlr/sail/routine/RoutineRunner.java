@@ -202,7 +202,7 @@ public final class RoutineRunner {
       String threadId,
       String promptText,
       String coalesceSuffix) {
-    var wakeKind = mapTriggerKind(triggerSource);
+    var wakeKind = RoutineSupport.mapWakeTriggerKind(triggerSource);
     var payload = new LinkedHashMap<String, Object>();
     payload.put("routine_id", routine.id());
     payload.put("run_id", runId);
@@ -222,6 +222,10 @@ public final class RoutineRunner {
     if (trigger != null) {
       payload.put("trigger_id", trigger.id());
     }
+    var triggerLabel = RoutineSupport.triggerLabel(wakeKind, routine, trigger);
+    if (!Strings.isBlank(triggerLabel)) {
+      payload.put("trigger_label", triggerLabel);
+    }
     var coalesceKey =
         trigger != null && !Strings.isBlank(coalesceSuffix)
             ? "trigger:" + trigger.id() + ":" + coalesceSuffix
@@ -234,22 +238,6 @@ public final class RoutineRunner {
         YamlUtil.dumpJson(payload),
         clock.instant(),
         WakeStore.DEFAULT_MAX_ATTEMPTS);
-  }
-
-  private static WakeStore.TriggerKind mapTriggerKind(String triggerSource) {
-    if (triggerSource == null) {
-      return WakeStore.TriggerKind.MANUAL;
-    }
-    if (triggerSource.startsWith("schedule")) {
-      return WakeStore.TriggerKind.SCHEDULE;
-    }
-    if (triggerSource.startsWith("webhook")) {
-      return WakeStore.TriggerKind.WEBHOOK;
-    }
-    if (triggerSource.startsWith("event")) {
-      return WakeStore.TriggerKind.EVENT;
-    }
-    return WakeStore.TriggerKind.MANUAL;
   }
 
   private String dispatchToThread(Routine routine, String promptText) {

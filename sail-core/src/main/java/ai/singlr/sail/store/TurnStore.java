@@ -92,7 +92,12 @@ public final class TurnStore {
 
   public record Usage(Long tokensIn, Long tokensOut, Double costUsd, long durationMs) {}
 
-  public record Closed(String threadId, long turn) {}
+  public record Closed(String threadId, long turn, boolean wroteVisible) {
+
+    public Closed(String threadId, long turn) {
+      this(threadId, turn, true);
+    }
+  }
 
   public record StepsOf(String session, long firstItem, long lastItem, long seq) {}
 
@@ -137,7 +142,8 @@ public final class TurnStore {
       List<String> restrictedTo,
       String ownerName,
       String ownerId,
-      String billingSource) {}
+      String billingSource,
+      String wakeId) {}
 
   static final String WAITING_THREAD_SQL =
       """
@@ -236,7 +242,8 @@ public final class TurnStore {
                  u.billing_source,
                  CASE WHEN s.inside = 0 THEN 'api_key'
                       WHEN s.inside = 1 THEN 'subscription'
-                      ELSE NULL END)
+                      ELSE NULL END),
+             u.wake_id
       FROM thread_turns u
       JOIN threads t ON t.id = u.thread_id
       LEFT JOIN chat_sessions s ON s.id = u.session
@@ -719,7 +726,8 @@ public final class TurnStore {
         row.isNull(8) ? null : MessagingAccess.parseParticipants(row.text(8)),
         row.text(9),
         row.text(10),
-        row.text(11));
+        row.text(11),
+        row.text(12));
   }
 
   private Closed closeDirectInTx(ClosingRow open, String replyText, Usage usage, Instant at) {
@@ -732,6 +740,13 @@ public final class TurnStore {
         audience,
         AskStore.withdrawnSentence(open.agent()),
         at);
+    var wroteVisible = !Strings.isBlank(replyText);
+    var baseSeq = open.lastSeq();
+    if (wroteVisible
+        && RoutineWokeNote.ensureInTx(
+            db, streamLog, open.threadId(), open.agent(), open.wakeId(), at)) {
+      baseSeq += 1L;
+    }
     TurnItems.writeClosedDirect(
         db,
         streamLog,
@@ -739,7 +754,7 @@ public final class TurnStore {
         open.threadId(),
         open.turn(),
         open.agent(),
-        open.lastSeq(),
+        baseSeq,
         open.since(),
         replyText,
         usage,
@@ -757,7 +772,7 @@ public final class TurnStore {
         open.threadId(),
         open.turn());
     announceThreadChanged(db, streamLog, open.threadId(), at, true);
-    return new Closed(open.threadId(), open.turn());
+    return new Closed(open.threadId(), open.turn(), wroteVisible);
   }
 
   private Closed closeOpenInTx(
@@ -778,6 +793,24 @@ public final class TurnStore {
         at);
     var from = open.firstItem() != null ? open.firstItem() : item;
     var folded = TurnItems.fold(chats.items(), session, from, item, open.agent(), open.ownerName());
+    var silentCheckOnly =
+        Strings.isBlank(folded.text())
+            && folded.notes().isEmpty()
+            && folded.steps() > 0
+            && open.wakeId() != null
+            && RoutineWokeNote.isSilentOnNoopWakeInTx(db, open.wakeId());
+    var effectiveFolded =
+        silentCheckOnly ? new TurnItems.Folded("", false, 0L, List.of(), false) : folded;
+    var wroteVisible =
+        !Strings.isBlank(effectiveFolded.text())
+            || effectiveFolded.steps() > 0
+            || !effectiveFolded.notes().isEmpty();
+    var baseSeq = open.lastSeq();
+    if (wroteVisible
+        && RoutineWokeNote.ensureInTx(
+            db, streamLog, open.threadId(), open.agent(), open.wakeId(), at)) {
+      baseSeq += 1L;
+    }
     TurnItems.writeClosed(
         db,
         streamLog,
@@ -785,9 +818,9 @@ public final class TurnStore {
         open.threadId(),
         open.turn(),
         open.agent(),
-        open.lastSeq(),
+        baseSeq,
         open.since(),
-        folded,
+        effectiveFolded,
         usage,
         open.billingSource(),
         at);
@@ -810,7 +843,7 @@ public final class TurnStore {
         open.threadId(),
         open.turn());
     announceThreadChanged(db, streamLog, open.threadId(), at, true);
-    var result = new Closed(open.threadId(), open.turn());
+    var result = new Closed(open.threadId(), open.turn(), wroteVisible);
     if (afterCommit != null) {
       db.afterCommit(() -> afterCommit.accept(result));
     }

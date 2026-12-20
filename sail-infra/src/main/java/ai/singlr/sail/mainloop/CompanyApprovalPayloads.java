@@ -1,0 +1,140 @@
+/*
+ * Copyright (c) 2026 Standard Applied Intelligence Labs
+ * SPDX-License-Identifier: MIT
+ */
+
+package ai.singlr.sail.mainloop;
+
+import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.ThreadStore;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Structured {@code approval} wire-payload builders for {@link SailCompanyActions} (K3a, K3b). */
+final class CompanyApprovalPayloads {
+
+  private CompanyApprovalPayloads() {}
+
+  static Map<String, Object> postMessage(
+      CompanyStores stores,
+      CompanyActionScope scope,
+      ThreadStore.Thread targetThread,
+      String text,
+      List<String> mentions) {
+    var approval = base("post_message", scope);
+    var channelName = channelName(stores, scope.actingPersonId(), targetThread.channelId());
+    approval.put("target_channel_id", targetThread.channelId());
+    if (channelName != null) {
+      approval.put("target_channel_name", channelName);
+    }
+    approval.put("target_thread_id", targetThread.id());
+    if (!Strings.isBlank(targetThread.title())) {
+      approval.put("target_thread_title", targetThread.title());
+    }
+    approval.put("text", MessagingLimits.truncateChars(text, MessagingLimits.TEXT_MAX));
+    if (mentions != null && !mentions.isEmpty()) {
+      approval.put("mentions", List.copyOf(mentions));
+    }
+    if (!Strings.isBlank(scope.routineId()) && scope.approvalPolicy() != ApprovalPolicy.ASK_ALL) {
+      var alwaysScope = new LinkedHashMap<String, Object>();
+      alwaysScope.put("kind", "channel_outbound_post");
+      alwaysScope.put("channel_id", targetThread.channelId());
+      if (channelName != null) {
+        alwaysScope.put("channel_name", channelName);
+      }
+      approval.put("always_allow_scope", alwaysScope);
+    }
+    return approval;
+  }
+
+  static Map<String, Object> spawnThread(
+      CompanyStores stores,
+      CompanyActionScope scope,
+      String channelId,
+      String title,
+      String prompt,
+      String childAgent) {
+    var approval = base("spawn_thread", scope);
+    var channelName = channelName(stores, scope.actingPersonId(), channelId);
+    approval.put("target_channel_id", channelId);
+    if (channelName != null) {
+      approval.put("target_channel_name", channelName);
+    }
+    if (!Strings.isBlank(title)) {
+      approval.put("target_thread_title", title);
+    }
+    if (!Strings.isBlank(prompt)) {
+      approval.put("text", MessagingLimits.truncateChars(prompt, MessagingLimits.TEXT_MAX));
+    }
+    approval.put("spawn_plan", List.of(spawnPlanEntry(channelId, channelName, title, childAgent)));
+    return approval;
+  }
+
+  static Map<String, Object> spawnPlan(
+      CompanyActionScope scope, List<Map<String, Object>> planEntries) {
+    var approval = base("spawn_plan", scope);
+    approval.put("spawn_plan", List.copyOf(planEntries));
+    return approval;
+  }
+
+  static Map<String, Object> taskSet(
+      CompanyStores stores, CompanyActionScope scope, ThreadStore.Thread targetThread) {
+    var approval = base("task_set", scope);
+    var channelName = channelName(stores, scope.actingPersonId(), targetThread.channelId());
+    approval.put("target_channel_id", targetThread.channelId());
+    if (channelName != null) {
+      approval.put("target_channel_name", channelName);
+    }
+    approval.put("target_thread_id", targetThread.id());
+    if (!Strings.isBlank(targetThread.title())) {
+      approval.put("target_thread_title", targetThread.title());
+    }
+    return approval;
+  }
+
+  static Map<String, Object> spawnPlanEntry(
+      String channelId, String channelName, String title, String agent) {
+    var entry = new LinkedHashMap<String, Object>();
+    entry.put("title", title);
+    entry.put("channel_id", channelId);
+    if (channelName != null) {
+      entry.put("channel_name", channelName);
+    }
+    if (!Strings.isBlank(agent)) {
+      entry.put("agent", agent);
+    }
+    return entry;
+  }
+
+  static String channelName(CompanyStores stores, String personId, String channelId) {
+    if (Strings.isBlank(channelId)) {
+      return null;
+    }
+    try {
+      return stores.channels().me(personId).value().channels().stream()
+          .filter(ch -> ch.id().equals(channelId))
+          .map(ch -> ch.name())
+          .findFirst()
+          .orElse(null);
+    } catch (RuntimeException unavailable) {
+      return null;
+    }
+  }
+
+  private static LinkedHashMap<String, Object> base(String action, CompanyActionScope scope) {
+    var approval = new LinkedHashMap<String, Object>();
+    approval.put("action", action);
+    if (!Strings.isBlank(scope.agent())) {
+      approval.put("agent", scope.agent());
+    }
+    if (!Strings.isBlank(scope.routineId())) {
+      approval.put("routine_id", scope.routineId());
+    }
+    if (!Strings.isBlank(scope.routineName())) {
+      approval.put("routine_name", scope.routineName());
+    }
+    return approval;
+  }
+}

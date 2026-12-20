@@ -34,7 +34,8 @@ final class InboxItems {
     ASK("ask"),
     NEEDS("needs"),
     REVIEW("review"),
-    MENTION("mention");
+    MENTION("mention"),
+    AGENT_PAUSED("agent_paused");
 
     private final String wire;
 
@@ -165,7 +166,7 @@ final class InboxItems {
   private static final String THREAD_AND_READ_COLUMNS =
       ", t.title, (t.activity > COALESCE(m.read_through, 0) AND "
           + MessagingAccess.unread("i.person_id", "COALESCE(m.read_through, 0)")
-          + ")";
+          + "), i.detail";
 
   /**
    * The columns an item is read by ({@link #map}), including {@code t.title} and per-person {@code
@@ -319,8 +320,9 @@ final class InboxItems {
   static final String INSERT_SQL =
       """
       INSERT INTO inbox_items
-          (id, person_id, thread_id, channel_id, cause, ask_seq, kind, message_seq, text, options, at)
-      SELECT ?1, ?2, t.id, t.channel_id, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+          (id, person_id, thread_id, channel_id, cause, ask_seq, kind, message_seq, text, options,
+           detail, at)
+      SELECT ?1, ?2, t.id, t.channel_id, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
       FROM threads t
       WHERE t.id = ?3 AND %s
       RETURNING id"""
@@ -411,7 +413,8 @@ final class InboxItems {
       String channelId,
       String to,
       String question,
-      List<String> options) {
+      List<String> options,
+      String detailJson) {
     var approval = approves(options);
     var id = Ids.newId().toString();
     var kind = approval ? InboxItem.Kind.APPROVAL : InboxItem.Kind.ASK;
@@ -430,6 +433,7 @@ final class InboxItems {
             ask.seq(),
             text,
             storedOptions,
+            detailJson,
             ask.at());
     if (made.isPresent()) {
       var item = loadOne(db, id);
@@ -677,7 +681,7 @@ final class InboxItems {
     return db.queryOne(OPEN_COUNT_SQL, row -> row.integer(0), personId).orElseThrow();
   }
 
-  private static boolean isNeedsYouKind(String wire) {
+  static boolean isNeedsYouKind(String wire) {
     return !InboxItem.Kind.REVIEW.wire().equals(wire);
   }
 
@@ -738,7 +742,8 @@ final class InboxItems {
         snoozed,
         doneAt,
         row.text(13),
-        row.integer(14) != 0);
+        row.integer(14) != 0,
+        row.text(15));
   }
 
   private static String reviewer(Task task) {

@@ -22,7 +22,10 @@ public record CompanyActionScope(
     ApprovalPolicy approvalPolicy,
     int spawnDepth,
     int maxChildrenPerRun,
-    Set<String> allowedOwnedThreadIds) {
+    Set<String> allowedOwnedThreadIds,
+    String agent,
+    String routineId,
+    String routineName) {
 
   /** Default per-run cap on child threads spawned by one agent run. */
   public static final int DEFAULT_MAX_CHILDREN_PER_RUN = 5;
@@ -49,6 +52,32 @@ public record CompanyActionScope(
       }
     }
     allowedOwnedThreadIds = Set.copyOf(owned);
+    agent = Strings.isBlank(agent) ? null : agent.trim();
+    routineId = Strings.isBlank(routineId) ? null : routineId.trim();
+    routineName = Strings.isBlank(routineName) ? null : routineName.trim();
+  }
+
+  public CompanyActionScope(
+      String threadId,
+      String channelId,
+      String actingPersonId,
+      String chatSessionId,
+      ApprovalPolicy approvalPolicy,
+      int spawnDepth,
+      int maxChildrenPerRun,
+      Set<String> allowedOwnedThreadIds) {
+    this(
+        threadId,
+        channelId,
+        actingPersonId,
+        chatSessionId,
+        approvalPolicy,
+        spawnDepth,
+        maxChildrenPerRun,
+        allowedOwnedThreadIds,
+        null,
+        null,
+        null);
   }
 
   public CompanyActionScope(
@@ -66,7 +95,10 @@ public record CompanyActionScope(
         approvalPolicy,
         spawnDepth,
         DEFAULT_MAX_CHILDREN_PER_RUN,
-        Set.of(threadId));
+        Set.of(threadId),
+        null,
+        null,
+        null);
   }
 
   /** Whether {@code targetThreadId} is owned by this scope's initial ownership set. */

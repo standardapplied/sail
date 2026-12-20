@@ -6,6 +6,7 @@
 package ai.singlr.sail.mainloop;
 
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.FdeStore;
@@ -61,7 +62,15 @@ final class CompanyTestWorld implements AutoCloseable {
     this.turnStore = new TurnStore(db, streamLog);
     this.stores =
         new CompanyStores(
-            channels, threads, messages, taskStore, taskBoard, inboxStore, turnStore.asks(), clock);
+            channels,
+            threads,
+            messages,
+            taskStore,
+            taskBoard,
+            inboxStore,
+            turnStore.asks(),
+            clock,
+            new RoutineGrantStore(db, clock));
 
     this.adaId = fdes.add("ada", "Ada Lovelace", "ada@standardapplied.com", "admin").id();
     this.bobId = fdes.add("bob", "Bob Colleague", "bob@standardapplied.com", "member").id();

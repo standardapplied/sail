@@ -1,0 +1,37 @@
+{
+  "request": {
+    "body": {
+      "client_id": "ans-k3-edit",
+      "decision": "allow",
+      "edited_text": "Northwind legal redlines are ready for sign-off."
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000070/messages/00000000-0000-7000-8000-000000000070.2:answer"
+  },
+  "response": {
+    "body": {
+      "answer": {
+        "ask": "00000000-0000-7000-8000-000000000070.2",
+        "decision": "allow",
+        "edited_text": "Northwind legal redlines are ready for sign-off."
+      },
+      "at": "2026-11-27T09:00:00.000Z",
+      "author": "fde_00000000000000000000000000000001",
+      "channel": {
+        "id": "00000000-0000-7000-8000-000000000071",
+        "unread": false
+      },
+      "client_id": "ans-k3-edit",
+      "event": 22,
+      "id": "00000000-0000-7000-8000-000000000070.3",
+      "kind": "answer",
+      "schema_version": 1,
+      "seq": 3,
+      "thread_id": "00000000-0000-7000-8000-000000000070"
+    },
+    "headers": {
+      "seq": "27"
+    },
+    "status": 201
+  }
+}

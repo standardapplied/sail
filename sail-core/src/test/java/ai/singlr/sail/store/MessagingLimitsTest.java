@@ -437,6 +437,7 @@ class MessagingLimitsTest {
             false,
             null,
             0,
+            null,
             null);
     var encodedThread =
         YamlUtil.parseMap(YamlUtil.dumpJson(MessagingObjects.threadObject(threadNoClient, false)));
@@ -476,6 +477,7 @@ class MessagingLimitsTest {
             false,
             null,
             0,
+            null,
             null);
     var codexMap = MessagingObjects.threadObject(threadWithCodex, true);
     var codexKeys = List.copyOf(codexMap.keySet());

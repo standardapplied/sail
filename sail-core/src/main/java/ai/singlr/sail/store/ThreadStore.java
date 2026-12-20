@@ -118,6 +118,9 @@ public final class ThreadStore {
     }
   }
 
+  /** The routine whose pinned desk thread this is (K3h), null on ordinary threads. */
+  public record RoutineRef(String id, String slug, String name) {}
+
   public record Thread(
       String id,
       String clientId,
@@ -142,7 +145,8 @@ public final class ThreadStore {
       boolean done,
       String parentThreadId,
       int spawnDepth,
-      Boolean cloakOverride) {
+      Boolean cloakOverride,
+      RoutineRef routine) {
 
     public Thread {
       agents = agents == null ? List.of() : List.copyOf(agents);
@@ -178,7 +182,8 @@ public final class ThreadStore {
           done,
           parentThreadId,
           spawnDepth,
-          cloakOverride);
+          cloakOverride,
+          routine);
     }
 
     Thread withLastReadSeq(long updated) {
@@ -206,7 +211,8 @@ public final class ThreadStore {
           done,
           parentThreadId,
           spawnDepth,
-          cloakOverride);
+          cloakOverride,
+          routine);
     }
 
     Thread withActivity(long updated) {
@@ -234,7 +240,8 @@ public final class ThreadStore {
           done,
           parentThreadId,
           spawnDepth,
-          cloakOverride);
+          cloakOverride,
+          routine);
     }
 
     Thread withTask(Task updated) {
@@ -262,7 +269,8 @@ public final class ThreadStore {
           done,
           parentThreadId,
           spawnDepth,
-          cloakOverride);
+          cloakOverride,
+          routine);
     }
 
     Thread withDone(boolean updated) {
@@ -290,7 +298,8 @@ public final class ThreadStore {
           updated,
           parentThreadId,
           spawnDepth,
-          cloakOverride);
+          cloakOverride,
+          routine);
     }
 
     Thread withCloakOverride(Boolean updated) {
@@ -318,7 +327,8 @@ public final class ThreadStore {
           done,
           parentThreadId,
           spawnDepth,
-          updated);
+          updated,
+          routine);
     }
   }
 
@@ -701,36 +711,10 @@ public final class ThreadStore {
   }
 
   static ActiveThread mapActiveThread(Sqlite.Row row) {
-    return new ActiveThread(mapThread(row), row.integer(42) != 0);
+    return new ActiveThread(mapThread(row), row.integer(43) != 0);
   }
 
   static Thread mapThread(Sqlite.Row row) {
-    return new Thread(
-        row.text(0),
-        row.text(1),
-        row.text(2),
-        row.text(3),
-        Visibility.of(row.text(4)).orElseThrow(),
-        row.text(5),
-        MessagingAccess.parseParticipants(row.text(12)),
-        row.text(14),
-        MessagingAccess.parseAgents(row.text(37)),
-        ThreadAgents.Direct.of(row.text(15)).orElseThrow(),
-        row.integer(16),
-        row.text(17),
-        row.instant(18),
-        row.isNull(19)
-            ? null
-            : new OpenAsk(new MessageId(row.text(0), row.integer(19)), row.text(20)),
-        Computer.map(row, 21),
-        Task.map(row, 28),
-        new LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
-        row.integer(13),
-        row.integer(10),
-        row.instant(11),
-        row.integer(38) != 0,
-        row.text(39),
-        (int) row.integer(40),
-        row.isNull(41) ? null : row.integer(41) != 0);
+    return RoutineDeskThread.mapThread(row);
   }
 }

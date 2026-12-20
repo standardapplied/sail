@@ -103,8 +103,14 @@ public final class MainLoopLifecycle implements TurnLifecycle, AutoCloseable {
 
   /** Grants a single-use approved action key for {@code threadId}'s next turn. */
   public void grantApprovalKey(String threadId, String approvalKey) {
+    grantApproval(threadId, approvalKey, null, null);
+  }
+
+  /** Grants a single-use approved action key and optional {@code edited_text} override (K3c). */
+  public void grantApproval(
+      String threadId, String approvalKey, String editedKey, String editedText) {
     if (sockets != null) {
-      sockets.grantApprovalKey(threadId, approvalKey);
+      sockets.grantApproval(threadId, approvalKey, editedKey, editedText);
     }
   }
 
@@ -121,6 +127,15 @@ public final class MainLoopLifecycle implements TurnLifecycle, AutoCloseable {
   public boolean hasPendingApproval(String threadId) {
     return sockets != null
         && sockets.activeActions(threadId).map(SailCompanyActions::pendingApproval).isPresent();
+  }
+
+  /** Whether {@code threadId}'s active company socket performed a visible mutating action. */
+  public boolean performedSideEffect(String threadId) {
+    return sockets != null
+        && sockets
+            .activeActions(threadId)
+            .map(SailCompanyActions::performedSideEffect)
+            .orElse(false);
   }
 
   @Override
@@ -145,15 +160,24 @@ public final class MainLoopLifecycle implements TurnLifecycle, AutoCloseable {
 
   @Override
   public void onAskAnswered(String threadId) {
-    onAskAnswered(threadId, null);
+    onAskAnswered(threadId, null, null, null);
   }
 
   @Override
   public void onAskAnswered(String threadId, String approvedKey) {
-    if (!Strings.isBlank(approvedKey)) {
-      grantApprovalKey(threadId, approvedKey);
+    onAskAnswered(threadId, approvedKey, null, null);
+  }
+
+  @Override
+  public void onAskAnswered(
+      String threadId, String approvedKey, String editedKey, String editedText) {
+    if (Strings.isBlank(threadId)) {
+      return;
     }
-    if (wakes == null || Strings.isBlank(threadId)) {
+    if (wakes == null) {
+      if (!Strings.isBlank(approvedKey)) {
+        grantApproval(threadId, approvedKey, editedKey, editedText);
+      }
       return;
     }
     var threadOpt = threads.findShared(threadId);
@@ -172,16 +196,28 @@ public final class MainLoopLifecycle implements TurnLifecycle, AutoCloseable {
     }
     payloadMap.put(
         "prompt",
-        "The owner answered your pending Sail Inbox request in this thread. Read the latest thread"
-            + " messages and continue accordingly.");
+        !Strings.isBlank(editedText)
+            ? "The owner approved your pending Sail Inbox request with edited text. Read the"
+                + " latest thread messages and proceed using the owner's edited text."
+            : "The owner answered your pending Sail Inbox request in this thread. Read the latest"
+                + " thread messages and continue accordingly.");
     if (!Strings.isBlank(approvedKey)) {
       payloadMap.put("approved_key", approvedKey);
     }
+    if (!Strings.isBlank(editedKey) && !Strings.isBlank(editedText)) {
+      payloadMap.put("approved_edited_key", editedKey);
+      payloadMap.put("approved_edited_text", editedText);
+    }
+    var coalesceKey =
+        "ask_answered:"
+            + thread.id()
+            + ":"
+            + (Strings.isBlank(approvedKey) ? "reply" : approvedKey);
     wakes.enqueue(
         agent,
         thread.id(),
         WakeStore.TriggerKind.EVENT,
-        "ask_answered:" + thread.id(),
+        coalesceKey,
         YamlUtil.dumpJson(payloadMap),
         clock.instant(),
         WakeStore.DEFAULT_MAX_ATTEMPTS);

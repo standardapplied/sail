@@ -81,4 +81,8 @@ public final class MessagingNotFoundException extends RuntimeException {
   public static MessagingNotFoundException stream() {
     return new MessagingNotFoundException("Stream not found.");
   }
+
+  public static MessagingNotFoundException grant() {
+    return new MessagingNotFoundException("Grant not found.");
+  }
 }

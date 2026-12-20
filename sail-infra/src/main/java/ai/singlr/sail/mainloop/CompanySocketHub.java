@@ -12,8 +12,12 @@ import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.routine.RoutineTypes;
 import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.ThreadStore;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -46,6 +50,8 @@ public final class CompanySocketHub implements AutoCloseable {
   private final ConcurrentHashMap<String, ActiveSocket> bySession = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, Set<String>> pendingApprovalKeys =
       new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, Map<String, SailCompanyActions.EditedOverride>>
+      pendingEditedOverrides = new ConcurrentHashMap<>();
 
   public CompanySocketHub(
       CompanyStores stores,
@@ -93,12 +99,35 @@ public final class CompanySocketHub implements AutoCloseable {
    * Queues a single-use approved action key to be consumed when {@code threadId}'s next turn opens.
    */
   public void grantApprovalKey(String threadId, String approvalKey) {
-    if (Strings.isBlank(threadId) || Strings.isBlank(approvalKey)) {
+    grantApproval(threadId, approvalKey, null, null);
+  }
+
+  /**
+   * Queues a single-use approved action key and optional human-edited {@code post_message} override
+   * (K3c) to be consumed when {@code threadId}'s next turn opens.
+   */
+  public void grantApproval(
+      String threadId, String approvalKey, String editedKey, String editedText) {
+    if (Strings.isBlank(threadId)) {
       return;
     }
-    pendingApprovalKeys
-        .computeIfAbsent(threadId, ignored -> ConcurrentHashMap.newKeySet())
-        .add(approvalKey);
+    synchronized (lockFor(threadId)) {
+      if (!Strings.isBlank(approvalKey)
+          && !Strings.isBlank(editedKey)
+          && !Strings.isBlank(editedText)) {
+        pendingEditedOverrides
+            .computeIfAbsent(threadId, ignored -> new LinkedHashMap<>())
+            .put(
+                approvalKey,
+                new SailCompanyActions.EditedOverride(approvalKey, editedKey, editedText));
+        return;
+      }
+      if (!Strings.isBlank(approvalKey)) {
+        pendingApprovalKeys
+            .computeIfAbsent(threadId, ignored -> ConcurrentHashMap.newKeySet())
+            .add(approvalKey);
+      }
+    }
   }
 
   /**
@@ -132,24 +161,22 @@ public final class CompanySocketHub implements AutoCloseable {
       }
       try {
         var hostDir = CompanySocketMount.ensureAttached(shell, locksDir, hostRoot, container);
-        var policy = resolvePolicy(threadId);
-        var scope =
-            new CompanyActionScope(
-                thread.id(),
-                thread.channelId(),
-                thread.ownerId(),
-                sessionId,
-                policy,
-                thread.spawnDepth());
+        var scope = buildScope(thread, sessionId);
         var spawner = ThreadSpawner.overThreadStoreAtomic(stores.threads(), stores.messages());
         var granted = pendingApprovalKeys.remove(threadId);
         var approvedKeys = granted == null ? Set.<String>of() : Set.copyOf(granted);
+        var overrides = pendingEditedOverrides.remove(threadId);
+        var editedOverrides =
+            overrides == null
+                ? List.<SailCompanyActions.EditedOverride>of()
+                : List.copyOf(overrides.values());
         var actions =
             new SailCompanyActions(
                 stores,
                 scope,
                 spawner,
                 approvedKeys,
+                editedOverrides,
                 spawned -> onChildSpawned.accept(spawned.threadId(), thread.ownerId()));
         var hostSock = hostDir.resolve(CompanySocketMount.socketFileName(sessionId));
         var socket = SailCompanySocket.startForContainer(hostSock, actions);
@@ -245,14 +272,37 @@ public final class CompanySocketHub implements AutoCloseable {
     return threadLocks.computeIfAbsent(threadId, ignored -> new Object());
   }
 
-  private ApprovalPolicy resolvePolicy(String threadId) {
-    if (routines == null) {
-      return ApprovalPolicy.ASK_OUTBOUND;
+  private CompanyActionScope buildScope(ThreadStore.Thread thread, String sessionId) {
+    var policy = ApprovalPolicy.ASK_OUTBOUND;
+    String routineId = null;
+    String routineName = null;
+    String agent = !Strings.isBlank(thread.turnAgent()) ? thread.turnAgent() : thread.agent();
+    if (routines != null) {
+      var activeRun = routines.activeRunForThread(thread.id());
+      if (activeRun.isPresent()) {
+        policy = mapPolicy(activeRun.get().approvalPolicy());
+        routineId = activeRun.get().routineId();
+        var found = routines.findById(routineId);
+        if (found.isPresent()) {
+          routineName = found.get().name();
+          if (Strings.isBlank(agent)) {
+            agent = found.get().agent();
+          }
+        }
+      }
     }
-    return routines
-        .activeRunForThread(threadId)
-        .map(run -> mapPolicy(run.approvalPolicy()))
-        .orElse(ApprovalPolicy.ASK_OUTBOUND);
+    return new CompanyActionScope(
+        thread.id(),
+        thread.channelId(),
+        thread.ownerId(),
+        sessionId,
+        policy,
+        thread.spawnDepth(),
+        CompanyActionScope.DEFAULT_MAX_CHILDREN_PER_RUN,
+        Set.of(thread.id()),
+        agent,
+        routineId,
+        routineName);
   }
 
   static ApprovalPolicy mapPolicy(RoutineTypes.ApprovalPolicy policy) {

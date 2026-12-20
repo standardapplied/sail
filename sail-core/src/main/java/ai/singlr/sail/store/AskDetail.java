@@ -35,13 +35,17 @@ final class AskDetail {
       String requestId,
       String question,
       List<String> options,
-      Map<String, Object> requestFields) {
+      Map<String, Object> requestFields,
+      Map<String, Object> approval) {
     var ask = new LinkedHashMap<String, Object>();
     ask.put("to", to);
     ask.put("request_id", requestId);
     ask.put("question", question);
     ask.put("options", List.copyOf(options));
     ask.put("request", requestFields);
+    if (approval != null && !approval.isEmpty()) {
+      ask.put("approval", approval);
+    }
     return YamlUtil.dumpJson(Map.of("ask", ask));
   }
 

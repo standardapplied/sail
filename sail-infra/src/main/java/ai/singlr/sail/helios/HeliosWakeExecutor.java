@@ -163,8 +163,11 @@ public final class HeliosWakeExecutor implements WakeExecutor {
       return HeliosOutcomeMapper.unavailableContainerOutcome(thread.computer());
     }
     var approvedKey = HeliosOutcomeMapper.stringField(context.payload(), "approved_key", null);
+    var editedKey = HeliosOutcomeMapper.stringField(context.payload(), "approved_edited_key", null);
+    var editedText =
+        HeliosOutcomeMapper.stringField(context.payload(), "approved_edited_text", null);
     if (approvedKey != null) {
-      lifecycle.grantApprovalKey(thread.id(), approvedKey);
+      lifecycle.grantApproval(thread.id(), approvedKey, editedKey, editedText);
     }
 
     HeliosModelResolver.ResolvedModel resolved;
@@ -223,7 +226,8 @@ public final class HeliosWakeExecutor implements WakeExecutor {
         var costMicro = result.cost() == null ? 0L : result.cost().microUsd();
         return WakeOutcome.suspendedDirectOnApproval(tokensIn, tokensOut, costMicro);
       }
-      return HeliosOutcomeMapper.mapResult(context, result, resolved.secretRegistry());
+      return HeliosOutcomeMapper.mapResult(context, result, resolved.secretRegistry())
+          .withPerformedSideEffect(lifecycle.performedSideEffect(context.thread().id()));
     }
   }
 

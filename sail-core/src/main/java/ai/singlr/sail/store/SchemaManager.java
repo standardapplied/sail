@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1035;
+  public static final int CURRENT_VERSION = 1036;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1545,7 +1545,114 @@ public final class SchemaManager {
                       + " OR billing_source IN ('subscription', 'api_key'))",
                   "ALTER TABLE routine_runs ADD COLUMN billing_source TEXT"
                       + " CHECK (billing_source IS NULL"
-                      + " OR billing_source IN ('subscription', 'api_key'))")));
+                      + " OR billing_source IN ('subscription', 'api_key'))")),
+          new Migration(
+              1036,
+              List.of(
+                  """
+                  CREATE TABLE inbox_items_v1036 (
+                      id TEXT PRIMARY KEY,
+                      person_id TEXT NOT NULL REFERENCES fdes(id) ON DELETE CASCADE,
+                      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                      channel_id TEXT NOT NULL,
+                      cause TEXT NOT NULL
+                          CHECK (cause IN ('ask', 'needs', 'review', 'mention', 'agent_paused')),
+                      ask_seq INTEGER NOT NULL DEFAULT 0,
+                      kind TEXT NOT NULL
+                          CHECK (kind IN ('ask', 'approval', 'review', 'waits', 'mention',
+                                          'agent_paused')),
+                      message_seq INTEGER,
+                      text TEXT NOT NULL,
+                      options TEXT,
+                      detail TEXT CHECK (detail IS NULL OR json_valid(detail)),
+                      at INTEGER NOT NULL,
+                      state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'snoozed', 'done')),
+                      snoozed_until INTEGER,
+                      snoozed_to_reply INTEGER NOT NULL DEFAULT 0 CHECK (snoozed_to_reply IN (0, 1)),
+                      done_at INTEGER,
+                      open INTEGER GENERATED ALWAYS AS (state = 'open') VIRTUAL,
+                      CHECK (snoozed_until IS NULL OR snoozed_to_reply = 0),
+                      CHECK ((state = 'done' AND done_at IS NOT NULL AND snoozed_until IS NULL AND snoozed_to_reply = 0)
+                          OR (state = 'snoozed' AND done_at IS NULL AND (snoozed_until IS NOT NULL OR snoozed_to_reply = 1))
+                          OR (state = 'open' AND done_at IS NULL AND snoozed_until IS NULL AND snoozed_to_reply = 0))
+                  )""",
+                  """
+                  INSERT INTO inbox_items_v1036
+                      (id, person_id, thread_id, channel_id, cause, ask_seq, kind, message_seq,
+                       text, options, detail, at, state, snoozed_until, snoozed_to_reply, done_at)
+                  SELECT id, person_id, thread_id, channel_id, cause, ask_seq, kind, message_seq,
+                         text, options, NULL, at, state, snoozed_until, snoozed_to_reply, done_at
+                  FROM inbox_items""",
+                  "DROP TABLE inbox_items",
+                  "ALTER TABLE inbox_items_v1036 RENAME TO inbox_items",
+                  "CREATE UNIQUE INDEX idx_inbox_items_cause"
+                      + " ON inbox_items(person_id, thread_id, cause, ask_seq)"
+                      + " WHERE state != 'done'",
+                  "CREATE INDEX idx_inbox_items_person"
+                      + " ON inbox_items(person_id, open DESC, at DESC, id DESC)"
+                      + " WHERE state != 'done'",
+                  "CREATE INDEX idx_inbox_person_done"
+                      + " ON inbox_items(person_id, done_at DESC, id DESC)"
+                      + " WHERE state = 'done'",
+                  "CREATE INDEX idx_inbox_person_scope"
+                      + " ON inbox_items(person_id, channel_id, thread_id)",
+                  "CREATE INDEX idx_inbox_items_wake ON inbox_items(snoozed_until, id)"
+                      + " WHERE snoozed_until IS NOT NULL",
+                  "CREATE INDEX idx_inbox_items_reply ON inbox_items(thread_id)"
+                      + " WHERE snoozed_to_reply = 1",
+                  "CREATE INDEX idx_inbox_items_agent_paused ON inbox_items(cause)"
+                      + " WHERE cause = 'agent_paused' AND state != 'done'",
+                  """
+                  CREATE TABLE routine_runs_v1036 (
+                      id TEXT PRIMARY KEY,
+                      routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+                      trigger_source TEXT NOT NULL,
+                      thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL,
+                      status TEXT NOT NULL
+                          CHECK (status IN ('queued', 'running', 'waiting_approval', 'completed',
+                                            'noop', 'skipped_precheck', 'failed', 'budget_exceeded',
+                                            'cancelled')),
+                      cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+                      summary TEXT,
+                      error TEXT,
+                      started_at INTEGER NOT NULL,
+                      ended_at INTEGER,
+                      billing_source TEXT
+                          CHECK (billing_source IS NULL
+                              OR billing_source IN ('subscription', 'api_key'))
+                  )""",
+                  """
+                  INSERT INTO routine_runs_v1036
+                      (id, routine_id, trigger_source, thread_id, status, cost_cents, summary,
+                       error, started_at, ended_at, billing_source)
+                  SELECT id, routine_id, trigger_source, thread_id, status, cost_cents, summary,
+                         error, started_at, ended_at, billing_source
+                  FROM routine_runs""",
+                  "DROP TABLE routine_runs",
+                  "ALTER TABLE routine_runs_v1036 RENAME TO routine_runs",
+                  "CREATE INDEX idx_routine_runs_routine"
+                      + " ON routine_runs(routine_id, started_at DESC, id DESC)",
+                  "CREATE INDEX idx_routine_runs_active"
+                      + " ON routine_runs(routine_id)"
+                      + " WHERE status IN ('queued', 'running', 'waiting_approval')",
+                  "CREATE INDEX idx_routine_runs_thread"
+                      + " ON routine_runs(thread_id, started_at DESC)"
+                      + " WHERE thread_id IS NOT NULL",
+                  "CREATE INDEX idx_routine_runs_started ON routine_runs(started_at)",
+                  """
+                  CREATE TABLE routine_channel_grants (
+                      id TEXT PRIMARY KEY,
+                      routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+                      channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+                      action TEXT NOT NULL CHECK (action IN ('post_message')),
+                      granted_by TEXT REFERENCES fdes(id) ON DELETE SET NULL,
+                      created_at INTEGER NOT NULL,
+                      UNIQUE (routine_id, channel_id, action)
+                  )""",
+                  "CREATE INDEX idx_routine_channel_grants_routine"
+                      + " ON routine_channel_grants(routine_id, created_at DESC, id DESC)",
+                  "CREATE INDEX idx_routines_thread"
+                      + " ON routines(thread_id, created_at, id) WHERE thread_id IS NOT NULL")));
 
   private final Sqlite db;
 

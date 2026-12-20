@@ -21,11 +21,13 @@ import ai.singlr.sail.routine.RoutineTypes.RuntimeKind;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.routine.RoutineTypes.UpdateSpec;
+import ai.singlr.sail.store.InboxStore;
 import ai.singlr.sail.store.MessagingAccess;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.RoutineDeskThread;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import java.time.Instant;
@@ -192,6 +194,11 @@ public final class RoutineStore {
           if (db.queryOne("SELECT 1 FROM routines WHERE slug = ?1", row -> 1, slug).isPresent()) {
             throw new MessagingConflictException("Routine slug '" + slug + "' already exists.");
           }
+          var deskThreadId =
+              threadMode == ThreadMode.REUSE_THREAD
+                  ? RoutineDeskThread.createInTx(
+                      db, spec.channelId(), ownerId, agent, id, slug, name, now)
+                  : null;
           db.execute(
               """
               INSERT INTO routines (
@@ -200,8 +207,8 @@ public final class RoutineStore {
                   thread_id, budget_cents, approval_policy, next_run_at, last_run_at,
                   created_by, created_at, updated_at, precheck_command, silent_on_noop,
                   runtime_kind, model, cloak_mode, instructions_md, daily_budget_cents)
-              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL,
-                      ?15, ?16, ?17, NULL, ?18, ?19, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)""",
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                      ?16, ?17, ?18, NULL, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)""",
               id,
               slug,
               name,
@@ -216,6 +223,7 @@ public final class RoutineStore {
               agent,
               prompt,
               threadMode.wire(),
+              deskThreadId,
               spec.budgetCents(),
               policy.wire(),
               nextRunAt,
@@ -364,18 +372,30 @@ public final class RoutineStore {
               RoutineSupport.computeNextRun(enabled, triggerKind, scheduleCron, timezone, now);
           var consecutiveFailures = reEnabled ? 0 : current.consecutiveFailures();
           var pausedReason = reEnabled ? null : current.pausedReason();
+          var nextThreadId = current.threadId();
+          var detachedOldThreadId = (String) null;
+          if (threadMode == ThreadMode.NEW_THREAD && current.threadId() != null) {
+            detachedOldThreadId = current.threadId();
+            nextThreadId = null;
+          } else if (threadMode == ThreadMode.REUSE_THREAD
+              && (current.threadId() == null || !channelId.equals(current.channelId()))) {
+            detachedOldThreadId = current.threadId();
+            nextThreadId =
+                RoutineDeskThread.createInTx(
+                    db, channelId, ownerId, agent, current.id(), current.slug(), name, now);
+          }
 
           db.execute(
               """
               UPDATE routines
               SET name = ?2, description = ?3, enabled = ?4, trigger_kind = ?5,
                   schedule_cron = ?6, timezone = ?7, channel_id = ?8, owner_id = ?9,
-                  agent = ?10, prompt = ?11, thread_mode = ?12, budget_cents = ?13,
-                  approval_policy = ?14, next_run_at = ?15, updated_at = ?16,
-                  precheck_command = ?17, silent_on_noop = ?18,
-                  consecutive_failures = ?19, paused_reason = ?20,
-                  runtime_kind = ?21, model = ?22, cloak_mode = ?23,
-                  instructions_md = ?24, daily_budget_cents = ?25
+                  agent = ?10, prompt = ?11, thread_mode = ?12, thread_id = ?13,
+                  budget_cents = ?14, approval_policy = ?15, next_run_at = ?16, updated_at = ?17,
+                  precheck_command = ?18, silent_on_noop = ?19,
+                  consecutive_failures = ?20, paused_reason = ?21,
+                  runtime_kind = ?22, model = ?23, cloak_mode = ?24,
+                  instructions_md = ?25, daily_budget_cents = ?26
               WHERE id = ?1""",
               current.id(),
               name,
@@ -389,6 +409,7 @@ public final class RoutineStore {
               agent,
               prompt,
               threadMode.wire(),
+              nextThreadId,
               budget,
               policy.wire(),
               nextRunAt,
@@ -414,6 +435,18 @@ public final class RoutineStore {
             StreamLog.foundationChanged(
                 db, StreamLog.Audience.channel(current.channelId()), "routine", updated.id(), now);
           }
+          if (reEnabled) {
+            InboxStore.resolveAgentPausedInTx(db, updated.id(), now);
+          }
+          if (detachedOldThreadId != null) {
+            RoutineDeskThread.announceChangedInTx(db, detachedOldThreadId, now);
+          }
+          if (updated.threadId() != null
+              && updated.threadId().equals(current.threadId())
+              && (!Objects.equals(name, current.name())
+                  || !Objects.equals(ownerId, current.ownerId()))) {
+            RoutineDeskThread.syncMetadataInTx(db, updated.threadId(), name, ownerId, now);
+          }
           return new Positioned<>(updated, StreamLog.position(db));
         });
   }
@@ -431,13 +464,14 @@ public final class RoutineStore {
               RoutineSupport.findVisibleInTx(db, personId, idOrSlug)
                   .orElseThrow(MessagingNotFoundException::routine);
           RoutineSupport.requireOwnerOrAdmin(personId, current.ownerId(), isAdmin);
+          var now = clock.instant();
+          InboxStore.resolveAgentPausedInTx(db, current.id(), now);
           db.execute("DELETE FROM routines WHERE id = ?1", current.id());
           StreamLog.foundationChanged(
-              db,
-              StreamLog.Audience.channel(current.channelId()),
-              "routine",
-              current.id(),
-              clock.instant());
+              db, StreamLog.Audience.channel(current.channelId()), "routine", current.id(), now);
+          if (current.threadId() != null) {
+            RoutineDeskThread.announceChangedInTx(db, current.threadId(), now);
+          }
           return StreamLog.position(db);
         });
   }
@@ -609,7 +643,14 @@ public final class RoutineStore {
         () -> {
           db.execute("UPDATE routine_runs SET thread_id = ?2 WHERE id = ?1", runId, threadId);
           if (saveOnRoutine) {
-            db.execute("UPDATE routines SET thread_id = ?2 WHERE id = ?1", routineId, threadId);
+            db.execute(
+                "UPDATE routines SET thread_id = ?2"
+                    + " WHERE id = ?1 AND (thread_id IS NULL OR thread_id != ?2)",
+                routineId,
+                threadId);
+            if (db.changes() > 0) {
+              RoutineDeskThread.announceChangedInTx(db, threadId, clock.instant());
+            }
           }
         });
   }
@@ -778,16 +819,22 @@ public final class RoutineStore {
   /**
    * Finishes the active run for {@code threadId}, recording optional {@code billingSource}; when
    * {@code billingSource} is {@code "subscription"}, dollar cost stays {@code 0} and API dollar
-   * budget caps are not tripped.
+   * budget caps are not tripped. When {@code wroteVisible} is {@code false} and the routine has
+   * {@code silent_on_noop} enabled, records status {@code noop} instead of {@code completed}.
    */
   public Optional<Long> finishTurnForThread(
-      String threadId, long addedCents, String billingSource, Instant endedAt) {
+      String threadId,
+      long addedCents,
+      String billingSource,
+      boolean wroteVisible,
+      Instant endedAt) {
     return db.transaction(
         () -> {
           var active =
               db.queryOne(
                   """
-                  SELECT rr.id, rr.routine_id, r.budget_cents, rr.cost_cents, rr.billing_source
+                  SELECT rr.id, rr.routine_id, r.budget_cents, rr.cost_cents, rr.billing_source,
+                         r.silent_on_noop
                   FROM routine_runs rr
                   JOIN routines r ON r.id = rr.routine_id
                   WHERE rr.thread_id = ?1
@@ -802,7 +849,8 @@ public final class RoutineStore {
                             row.integer(2),
                             ApprovalPolicy.ASK_OUTBOUND,
                             row.integer(3)),
-                        row.text(4)
+                        row.text(4),
+                        row.integer(5) != 0
                       },
                   threadId);
           if (active.isEmpty()) {
@@ -810,6 +858,7 @@ public final class RoutineStore {
           }
           var current = (ActiveRun) active.get()[0];
           var existingBilling = (String) active.get()[1];
+          var silentOnNoop = Boolean.TRUE.equals(active.get()[2]);
           var effectiveBilling = Strings.isBlank(billingSource) ? existingBilling : billingSource;
           var subscription = "subscription".equals(effectiveBilling);
           var totalCost = subscription ? 0L : current.costCents() + Math.max(0L, addedCents);
@@ -825,11 +874,13 @@ public final class RoutineStore {
                 effectiveBilling);
             return Optional.of(current.budgetCents());
           }
+          var finalStatus = (!wroteVisible && silentOnNoop) ? RunStatus.NOOP : RunStatus.COMPLETED;
           db.execute(
-              "UPDATE routine_runs SET status = 'completed', cost_cents = ?2, ended_at = ?3,"
-                  + " billing_source = COALESCE(?4, billing_source)"
+              "UPDATE routine_runs SET status = ?2, cost_cents = ?3, ended_at = ?4,"
+                  + " billing_source = COALESCE(?5, billing_source)"
                   + " WHERE id = ?1",
               current.runId(),
+              finalStatus.wire(),
               totalCost,
               endedAt,
               effectiveBilling);
@@ -881,6 +932,7 @@ public final class RoutineStore {
                   .orElseThrow();
           StreamLog.foundationChanged(
               db, StreamLog.Audience.channel(updated.channelId()), "routine", updated.id(), now);
+          InboxStore.resolveAgentPausedInTx(db, updated.id(), now);
           return new Positioned<>(updated, StreamLog.position(db));
         });
   }
@@ -929,6 +981,7 @@ public final class RoutineStore {
               now);
           StreamLog.foundationChanged(
               db, StreamLog.Audience.channel(channelId.get()), "routine", routineId, now);
+          InboxStore.resolveAgentPausedInTx(db, routineId, now);
         });
   }
 

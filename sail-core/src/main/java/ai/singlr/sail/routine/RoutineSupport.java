@@ -13,12 +13,14 @@ import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.CloakMode;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineRun;
+import ai.singlr.sail.routine.RoutineTypes.RoutineTrigger;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
 import ai.singlr.sail.routine.RoutineTypes.RuntimeKind;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.WakeStore;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.DateTimeException;
@@ -338,5 +340,45 @@ final class RoutineSupport {
         row.instant(8),
         row.isNull(9) ? null : row.instant(9),
         row.text(10));
+  }
+
+  static WakeStore.TriggerKind mapWakeTriggerKind(String triggerSource) {
+    if (triggerSource == null) {
+      return WakeStore.TriggerKind.MANUAL;
+    }
+    if (triggerSource.startsWith("schedule")) {
+      return WakeStore.TriggerKind.SCHEDULE;
+    }
+    if (triggerSource.startsWith("webhook")) {
+      return WakeStore.TriggerKind.WEBHOOK;
+    }
+    if (triggerSource.startsWith("event")) {
+      return WakeStore.TriggerKind.EVENT;
+    }
+    return WakeStore.TriggerKind.MANUAL;
+  }
+
+  static String triggerLabel(
+      WakeStore.TriggerKind wakeKind, Routine routine, RoutineTrigger trigger) {
+    return switch (wakeKind) {
+      case SCHEDULE -> {
+        var cron = trigger != null ? trigger.scheduleCron() : routine.scheduleCron();
+        var tz = trigger != null ? trigger.timezone() : routine.timezone();
+        yield Strings.isBlank(cron)
+            ? "Scheduled check"
+            : cron + (Strings.isBlank(tz) ? "" : " " + tz);
+      }
+      case EVENT -> {
+        if (trigger != null && !Strings.isBlank(trigger.eventType())) {
+          yield Strings.isBlank(trigger.eventStage())
+              ? trigger.eventType()
+              : trigger.eventType() + " (" + trigger.eventStage() + ")";
+        }
+        yield "Channel event";
+      }
+      case WEBHOOK -> "Incoming webhook";
+      case MANUAL -> "Manual run";
+      case CHILD_SETTLED -> "Sub-thread settled";
+    };
   }
 }

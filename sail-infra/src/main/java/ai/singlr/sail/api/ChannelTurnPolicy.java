@@ -136,13 +136,14 @@ final class ChannelTurnPolicy implements TurnPolicy {
 
   @Override
   public void onAskAnswered(String threadId) {
-    onAskAnswered(threadId, null);
+    onAskAnswered(threadId, null, null, null);
   }
 
   @Override
-  public void onAskAnswered(String threadId, String approvedKey) {
+  public void onAskAnswered(
+      String threadId, String approvedKey, String editedKey, String editedText) {
     routines.markResumed(threadId);
-    lifecycle.onAskAnswered(threadId, approvedKey);
+    lifecycle.onAskAnswered(threadId, approvedKey, editedKey, editedText);
   }
 
   @Override
@@ -152,7 +153,11 @@ final class ChannelTurnPolicy implements TurnPolicy {
 
   @Override
   public void onTurnClosed(
-      String threadId, String session, long lastItemSeq, TurnStore.Usage usage) {
+      String threadId,
+      String session,
+      long lastItemSeq,
+      TurnStore.Usage usage,
+      boolean wroteVisible) {
     if (lifecycle.hasPendingApproval(threadId)) {
       routines.markWaitingApproval(threadId);
     } else {
@@ -163,21 +168,22 @@ final class ChannelTurnPolicy implements TurnPolicy {
                   .find(session)
                   .map(chat -> chat.inside() ? "subscription" : "api_key")
                   .orElse(null);
-      finishRoutineTurn(threadId, usage, billingSource);
+      finishRoutineTurn(threadId, usage, billingSource, wroteVisible);
     }
     lifecycle.onTurnClosed(threadId, session, lastItemSeq, usage);
   }
 
   @Override
   public void onTurnClosed(String threadId, TurnStore.Usage usage) {
-    finishRoutineTurn(threadId, usage, null);
+    finishRoutineTurn(threadId, usage, null, true);
   }
 
-  private void finishRoutineTurn(String threadId, TurnStore.Usage usage, String billingSource) {
+  private void finishRoutineTurn(
+      String threadId, TurnStore.Usage usage, String billingSource, boolean wroteVisible) {
     var addedCents =
         usage != null && usage.costUsd() != null ? Math.round(usage.costUsd() * 100.0) : 0L;
     routines
-        .finishTurnForThread(threadId, addedCents, billingSource, clock.instant())
+        .finishTurnForThread(threadId, addedCents, billingSource, wroteVisible, clock.instant())
         .ifPresent(
             cap ->
                 messages.note(

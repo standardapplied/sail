@@ -971,6 +971,7 @@ class ThreadStoreTest {
                 false,
                 null,
                 0,
+                null,
                 null);
 
     // Base states

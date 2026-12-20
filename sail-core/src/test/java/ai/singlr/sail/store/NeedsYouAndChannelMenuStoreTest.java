@@ -524,7 +524,7 @@ class NeedsYouAndChannelMenuStoreTest {
           "INSERT INTO messages (thread_id, seq, author_id, kind, text, at, event, turn, detail)"
               + " VALUES ('t1', 2, 'claude-code', 'ask', NULL, 2, 2, 1, ?1)",
           AskDetail.askJson(
-              "fde_1", "r1", "Run?", List.of("allow", "deny"), Map.of("type", "permission")));
+              "fde_1", "r1", "Run?", List.of("allow", "deny"), Map.of("type", "permission"), null));
       upgrading.execute(
           "INSERT INTO projects (name, definition, created_by, created_at, updated_by, updated_at)"
               + " VALUES ('proj1', '{}', 'ada', 1, 'ada', 1)");

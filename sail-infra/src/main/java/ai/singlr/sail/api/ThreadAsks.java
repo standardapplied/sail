@@ -5,7 +5,16 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.access.Access;
+import ai.singlr.sail.access.Action;
+import ai.singlr.sail.access.Decision;
+import ai.singlr.sail.access.Resources;
+import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.ChatWire;
+import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.mainloop.SailCompanyActions;
+import ai.singlr.sail.routine.RoutineGrantStore;
+import ai.singlr.sail.store.ApprovalDetail;
 import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.Created;
@@ -14,6 +23,8 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.ThreadMessages;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -138,20 +149,11 @@ final class ThreadAsks {
       throw new MessagingConflictException(ask.withdrawn());
     }
     if (AskStore.isCompanyAsk(ask.requestId())) {
-      var answered =
-          asks.answered(
-              answering.personId(),
-              answering.threadId(),
-              answering.askSeq(),
-              answering.clientId(),
-              answering.reply(),
-              stores.clock().instant());
-      var approvedKey =
-          answering.reply().decision() == ChatWire.Decision.ALLOW
-              ? AskStore.approvalKeyOf(ask.requestId())
-              : null;
-      policy.onAskAnswered(answering.threadId(), approvedKey);
-      return answered;
+      return answerCompanyAsk(ask, answering);
+    }
+    if (answering.reply().editedText() != null) {
+      throw new IllegalArgumentException(
+          "edited_text is only supported for outbound post_message approvals.");
     }
     try {
       ScopedValue.where(ANSWERING, answering)
@@ -160,5 +162,81 @@ final class ThreadAsks {
       throw new MessagingConflictException(refused.reason());
     }
     return Objects.requireNonNull(answering.made().get(), "the chat logged no answer");
+  }
+
+  private Created<ThreadMessages.Message> answerCompanyAsk(AskStore.Ask ask, Answering answering) {
+    var reply = answering.reply();
+    var approval =
+        ApprovalDetail.approvalOfAsk(stores.db(), answering.threadId(), answering.askSeq())
+            .orElse(Map.of());
+    var editedText = reply.editedText();
+    var editedKey = editedText == null ? null : computeEditedPostKey(approval, editedText);
+    var grantTarget =
+        reply.decision() == ChatWire.Decision.ALLOW_ALWAYS
+            ? requireAlwaysAllowTarget(approval)
+            : null;
+    var now = stores.clock().instant();
+    Runnable onCreatedInTx = null;
+    if (grantTarget != null) {
+      var isAdmin =
+          Access.decide(Actor.current(), Action.MANAGE_PEOPLE, Resources.people())
+              instanceof Decision.Allowed;
+      onCreatedInTx =
+          () ->
+              RoutineGrantStore.grantAuthorizedInTx(
+                  stores.db(),
+                  grantTarget.routineId(),
+                  grantTarget.channelId(),
+                  RoutineGrantStore.ACTION_POST_MESSAGE,
+                  answering.personId(),
+                  isAdmin,
+                  now);
+    }
+    var answered =
+        asks.answered(
+            answering.personId(),
+            answering.threadId(),
+            answering.askSeq(),
+            answering.clientId(),
+            reply,
+            now,
+            onCreatedInTx);
+    if (answered.created()) {
+      var allowed =
+          reply.decision() == ChatWire.Decision.ALLOW
+              || reply.decision() == ChatWire.Decision.ALLOW_ALWAYS;
+      var approvedKey = allowed ? AskStore.approvalKeyOf(ask.requestId()) : null;
+      policy.onAskAnswered(answering.threadId(), approvedKey, editedKey, editedText);
+    }
+    return answered;
+  }
+
+  private record GrantTarget(String routineId, String channelId) {}
+
+  private static String computeEditedPostKey(Map<String, Object> approval, String editedText) {
+    if (!"post_message".equals(approval.get("action"))
+        || !(approval.get("target_thread_id") instanceof String targetThreadId)
+        || Strings.isBlank(targetThreadId)) {
+      throw new IllegalArgumentException(
+          "edited_text is only supported for outbound post_message approvals.");
+    }
+    var mentions =
+        approval.get("mentions") instanceof List<?> list
+            ? list.stream().filter(String.class::isInstance).map(String.class::cast).toList()
+            : List.<String>of();
+    return SailCompanyActions.postApprovalKey(targetThreadId, editedText, mentions);
+  }
+
+  private static GrantTarget requireAlwaysAllowTarget(Map<String, Object> approval) {
+    if (approval.get("routine_id") instanceof String routineId
+        && !Strings.isBlank(routineId)
+        && approval.get("always_allow_scope") instanceof Map<?, ?> scope
+        && "channel_outbound_post".equals(scope.get("kind"))
+        && scope.get("channel_id") instanceof String channelId
+        && !Strings.isBlank(channelId)) {
+      return new GrantTarget(routineId, channelId);
+    }
+    throw new IllegalArgumentException(
+        "allow_always is only supported when always_allow_scope is present.");
   }
 }

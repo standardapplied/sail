@@ -121,6 +121,7 @@ final class ThreadCreation {
                   false,
                   null,
                   0,
+                  null,
                   null);
           var audience =
               StreamLog.Audience.thread(
@@ -227,6 +228,7 @@ final class ThreadCreation {
             false,
             null,
             0,
+            null,
             null);
     var audience = StreamLog.Audience.thread(channelId, threadId, participants);
     var added =
