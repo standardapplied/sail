@@ -39,8 +39,7 @@ final class ComposerTextView: UITextView {
         super.init(frame: .zero, textContainer: container)
         backgroundColor = .clear
         isScrollEnabled = false
-        textContainerInset = UIEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
-        allowsEditingTextAttributes = false
+                allowsEditingTextAttributes = false
         autocapitalizationType = .sentences
         smartQuotesType = .no
         smartDashesType = .no

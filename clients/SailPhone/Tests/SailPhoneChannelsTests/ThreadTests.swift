@@ -35,6 +35,13 @@ struct ComposerSpecTests {
         )
     }
 
+    @Test func theBoxSaysTheShortWordAndSpeaksTheFullOnes() {
+        let spec = ThreadComposerSpec(placeholder: ThreadWords.message(agent: "Claude Code"), canPost: true, sendOrQueue: false, canInterrupt: false, notice: nil)
+        let facts = ComposerFacts(spec)
+        #expect(facts.placeholder == ThreadWords.compactMessage)
+        #expect(facts.label == "Message Claude Code, or @ someone else")
+    }
+
     @Test func aThreadNotReadYetSaysReply() {
         #expect(ThreadComposerSpec.placeholder(thread: nil, channel: nil, members: [], me: "me", commentsOnly: false) == ThreadWords.reply)
     }

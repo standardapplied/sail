@@ -1,5 +1,6 @@
 import Observation
 import SailChat
+import SailDesign
 import SailTouchLook
 import SwiftUI
 import UIKit
@@ -12,13 +13,12 @@ import UIKit
 final class ComposerController: NSObject, UITextViewDelegate {
     @ObservationIgnored let textView = ComposerTextView()
     @ObservationIgnored private var dress: ComposerDress
-    /// How many lines the field grows to before it scrolls.
-    static let tallest = 7.0
-
     private(set) var hasWords = false
     /// No character and a plain paragraph: only then does the placeholder stand in the field.
     private(set) var isBlank = true
     private(set) var height = 0.0
+    /// The box's measures, which the one line's height (a bar, scaled with the text) and the text's line give.
+    private(set) var metrics: ComposerMetrics
     /// The `@` being typed, and what follows it.
     private(set) var query: ComposerEditing.Query?
     private(set) var tooLong: String?
@@ -46,6 +46,7 @@ final class ComposerController: NSObject, UITextViewDelegate {
         Self.made += 1
         self.look = look
         dress = ComposerDress(look: look)
+        metrics = ComposerMetrics(lineHeight: dress.lineHeight, oneLine: Look.Size.bar)
         super.init()
         textView.delegate = self
         // The width comes in the middle of a layout pass, which is no time to change what the layout is made from.
@@ -56,7 +57,8 @@ final class ComposerController: NSObject, UITextViewDelegate {
         textView.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { [weak self] (_: ComposerTextView, _) in
             self?.redress(sizeChanged: true)
         }
-        height = dress.lineHeight + 20
+        height = metrics.oneLine
+        fit()
         textView.typingAttributes = dress.typing(.paragraph, after: nil)
     }
 
@@ -94,6 +96,19 @@ final class ComposerController: NSObject, UITextViewDelegate {
 
     func clear() {
         load(markdown: "", name: { _ in nil })
+    }
+
+    /// The height of the box at rest, which the screen scales with the text size; the words are centred in it.
+    func setOneLine(_ oneLine: Double) {
+        guard oneLine != metrics.oneLine else { return }
+        metrics.oneLine = oneLine
+        fit()
+        measure(animated: false)
+    }
+
+    /// The room over and under the words that centres one line in the box.
+    private func fit() {
+        textView.textContainerInset = UIEdgeInsets(top: metrics.inset, left: 0, bottom: metrics.inset, right: 0)
     }
 
     func focus() {
@@ -347,7 +362,11 @@ final class ComposerController: NSObject, UITextViewDelegate {
     }
 
     private func redress(sizeChanged: Bool = false) {
-        if sizeChanged { dress = ComposerDress(look: look, traits: textView.traitCollection) }
+        if sizeChanged {
+            dress = ComposerDress(look: look, traits: textView.traitCollection)
+            metrics.lineHeight = dress.lineHeight
+            fit()
+        }
         settling = true
         dressAll()
         typing()
@@ -372,7 +391,7 @@ final class ComposerController: NSObject, UITextViewDelegate {
         if next != query { query = next }
     }
 
-    /// The field's height: its text's, the least one line, the most ``tallest`` lines, past which it scrolls.
+    /// The field's height: its text's, the least one line, the most ``ComposerMetrics/tallest`` lines, past which it scrolls.
     func measure(animated: Bool) {
         let width = textView.bounds.width
         guard width > 0, let container = textView.textContainer as NSTextContainer? else { return }
@@ -380,17 +399,14 @@ final class ComposerController: NSObject, UITextViewDelegate {
         container.size = CGSize(width: width, height: .greatestFiniteMagnitude)
         layout.ensureLayout(forCharacterRange: NSRange(location: 0, length: storage.length))
         layout.ensureLayout(for: container)
-        let insets = textView.textContainerInset.top + textView.textContainerInset.bottom
         let used = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentTextContainer != nil ? layout.extraLineFragmentRect.maxY : 0)
-        let wanted = used.rounded(.up) + insets
-        let least = dress.lineHeight + insets, most = dress.lineHeight * Self.tallest + insets
-        textView.isScrollEnabled = wanted > most + 0.5
-        let next = min(max(wanted, least), most)
-        guard abs(next - height) > 0.5 else { return }
-        if animated {
-            withAnimation(.snappy(duration: 0.18)) { height = next }
+        let fitted = metrics.fit(used)
+        textView.isScrollEnabled = fitted.scrolls
+        guard abs(fitted.height - height) > 0.5 else { return }
+        if animated, !UIAccessibility.isReduceMotionEnabled {
+            withAnimation(.smooth(duration: 0.25)) { height = fitted.height }
         } else {
-            height = next
+            height = fitted.height
         }
     }
 }

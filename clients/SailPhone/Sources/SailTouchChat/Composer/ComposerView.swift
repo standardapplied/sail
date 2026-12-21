@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A thread's composer: a growing field whose words show as they will read (typing `**strong**`, a backtick's code or `- ` makes the
 /// style), an `@` that lists the members to mention above it, the draft kept per thread, Send in the flare accent once there is
-/// something to send. Return on the software keyboard is a new line; on a hardware keyboard it sends, and Shift Return is a new line.
+/// something to send. At rest it is one line, a capsule on the page's margin; it grows with its words to six lines and is a box then. Return on the software keyboard is a new line; on a hardware keyboard it sends, and Shift Return is a new line.
 public struct ComposerView<Accessory: View>: View {
     private let thread: String
     private let facts: ComposerFacts
@@ -52,16 +52,16 @@ public struct ComposerView<Accessory: View>: View {
                 Text(notice)
                     .sailText(.small)
                     .foregroundStyle(controller.tooLong == nil ? Color(look.textSecondary) : Color(look.error))
-                    .padding(.horizontal, Look.Space.s)
+                    .padding(.horizontal, ComposerMetrics.textLead)
             }
             box
         }
-        .padding(.horizontal, Look.Space.m)
-        .padding(.top, Look.Space.xs)
-        .padding(.bottom, Look.Space.s)
+        .padding(.horizontal, Look.Space.l)
+        .padding(.vertical, Look.Space.s)
         .onChange(of: look, initial: true) { _, look in controller.look = look }
+        .onChange(of: row, initial: true) { _, row in controller.setOneLine(row) }
         .onChange(of: thread, initial: true) { _, thread in open(thread) }
-        .onChange(of: facts.placeholder, initial: true) { _, words in controller.textView.accessibilityLabel = words }
+        .onChange(of: facts.label, initial: true) { _, words in controller.textView.accessibilityLabel = words }
         .task {
             guard autofocus else { return }
             try? await Task.sleep(for: .milliseconds(600))
@@ -70,26 +70,28 @@ public struct ComposerView<Accessory: View>: View {
     }
 
     private var box: some View {
-        HStack(alignment: .bottom, spacing: 0) {
+        let shape = RoundedRectangle(cornerRadius: controller.metrics.corner(at: controller.height))
+        return HStack(alignment: .bottom, spacing: 0) {
             ZStack(alignment: .topLeading) {
                 ComposerFieldView(controller: controller)
                     .frame(height: controller.height)
                 if controller.isBlank {
+                    // Centred in the one line the box has at rest, wherever its first line stands.
                     Text(facts.placeholder)
                         .sailText(.body)
                         .foregroundStyle(Color(look.textTertiary))
-                        .lineLimit(2)
-                        .padding(.top, 10)
+                        .lineLimit(1)
+                        .frame(height: row)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.leading, Look.Space.l - 2)
+            .padding(.leading, ComposerMetrics.textLead)
             Button { controller.typeAt() } label: {
                 Image(systemName: "at")
                     .sailSymbol(.xl, weight: .medium)
                     .foregroundStyle(Color(look.textSecondary))
-                    .frame(width: Look.Size.bar, height: Look.Size.bar)
+                    .frame(width: Look.Size.bar, height: row)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -97,13 +99,10 @@ public struct ComposerView<Accessory: View>: View {
             .accessibilityIdentifier("composer-mention")
             action
         }
-        .padding(.trailing, Look.Space.xs)
-        .padding(.vertical, Look.Space.xs)
-        .background(Color(look.field), in: RoundedRectangle(cornerRadius: corner))
-        .overlay(RoundedRectangle(cornerRadius: corner).stroke(Color(controller.textView.isFirstResponder ? look.separatorDashed : look.separatorStrong), lineWidth: Look.hairline))
+        .background(Color(look.field), in: shape)
+        .overlay(shape.stroke(Color(look.separator), lineWidth: Look.hairline))
+        .sailDepth(.raised)
     }
-
-    private var corner: Double { Look.Corner.chatBox }
 
     @ViewBuilder
     private var action: some View {
@@ -114,21 +113,21 @@ public struct ComposerView<Accessory: View>: View {
                     .foregroundStyle(Color(look.onInverse))
                     .frame(width: 36, height: 36)
                     .background(Color(look.inverse), in: Circle())
-                    .frame(width: Look.Size.bar, height: Look.Size.bar)
+                    .frame(width: Look.Size.bar, height: row)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .tip("Stop")
             .accessibilityIdentifier("composer-stop")
         } else {
-            let ready = facts.canPost && controller.hasWords && controller.tooLong == nil
+            let ready = facts.canSend(hasWords: controller.hasWords, tooLong: controller.tooLong != nil)
             Button(action: submit) {
                 Image(systemName: Symbol.send.rawValue)
                     .sailSymbol(.xl, weight: .semibold)
                     .foregroundStyle(ready ? Color(look.onAccent) : Color(look.textTertiary))
                     .frame(width: 36, height: 36)
                     .background(ready ? Color(look.accent) : Color(look.fillWellStrong), in: Circle())
-                    .frame(width: Look.Size.bar, height: Look.Size.bar)
+                    .frame(width: Look.Size.bar, height: row)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -160,7 +159,7 @@ public struct ComposerView<Accessory: View>: View {
             controller.insertMention(id: first.id, name: first.name)
             return
         }
-        guard facts.canPost, controller.hasWords, controller.tooLong == nil else { return }
+        guard facts.canSend(hasWords: controller.hasWords, tooLong: controller.tooLong != nil) else { return }
         let words = controller.markdown
         controller.clear()
         send(words)

@@ -1,5 +1,6 @@
 import Foundation
 import SailChat
+import SailDesign
 import SailTouchLook
 import Testing
 import UIKit
@@ -233,6 +234,53 @@ struct ComposerTests {
         controller.load(markdown: "another thread", name: { _ in nil })
         controller.textView.history.undo()
         #expect(controller.textView.textStorage.string == "another thread")
+    }
+
+    @Test("one line is a capsule a bar tall with the words centred; more is a box, up to six lines, then it scrolls")
+    func boxMeasures() {
+        let metrics = ComposerMetrics(lineHeight: 24, oneLine: 44)
+        #expect(metrics.inset == 10)
+        #expect(metrics.fit(24) == (44, false))
+        #expect(metrics.fit(0) == (44, false))
+        #expect(metrics.fit(48) == (68, false))
+        #expect(metrics.fit(24 * 6) == (24 * 6 + 20, false))
+        #expect(metrics.fit(24 * 9) == (24 * 6 + 20, true))
+        #expect(metrics.corner(at: 44) == 22)
+        #expect(metrics.corner(at: 68) == Look.Corner.chatBox)
+        // The line outgrows the bar at an accessibility size: no room is taken from it, and the bar is the box's least.
+        let large = ComposerMetrics(lineHeight: 60, oneLine: 44)
+        #expect(large.inset == 0)
+        #expect(large.fit(60) == (60, false))
+        let scaled = ComposerMetrics(lineHeight: 60, oneLine: 90)
+        #expect(scaled.inset == 15)
+        #expect(scaled.corner(at: 90) == 45)
+    }
+
+    @Test("a box is one line tall at rest, six at most, and its words are centred")
+    func boxHeights() {
+        let controller = controller()
+        controller.textView.layoutIfNeeded()
+        controller.measure(animated: false)
+        #expect(controller.height == Look.Size.bar)
+        controller.load(markdown: (1 ... 30).map { "line \($0)" }.joined(separator: "\n\n"), name: { _ in nil })
+        controller.measure(animated: false)
+        #expect(controller.height == controller.metrics.tallestHeight)
+        controller.setOneLine(88)
+        controller.clear()
+        controller.measure(animated: false)
+        #expect(controller.height == 88)
+    }
+
+    @Test("Send is on only for words that may be posted and are not too long")
+    func sendState() {
+        let facts = ComposerFacts(placeholder: "Message")
+        #expect(facts.canSend(hasWords: true, tooLong: false))
+        #expect(!facts.canSend(hasWords: false, tooLong: false))
+        #expect(!facts.canSend(hasWords: true, tooLong: true))
+        var closed = facts
+        closed.canPost = false
+        #expect(!closed.canSend(hasWords: true, tooLong: false))
+        #expect(facts.label == "Message")
     }
 
     @Test("a screen making its composer's view again makes no composer")

@@ -60,6 +60,10 @@ public enum ThreadWords {
     /// What a thread's composer says before the person writes.
     public static let reply = "Reply", firstMessage = "Write the first message"
 
+    /// The phone's placeholder in every thread: its box is one line at rest, which the Mac's longer words (who hears a plain message)
+    /// would wrap. They stay the field's spoken label.
+    public static let compactMessage = "Message"
+
     /// The composer's placeholder in a thread of the channel named `channel`: "Message # sail".
     public static func message(_ channel: String) -> String {
         "Message # " + channel

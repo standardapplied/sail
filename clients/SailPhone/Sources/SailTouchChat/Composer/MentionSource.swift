@@ -59,8 +59,11 @@ public struct ComposerDrafts: Sendable {
 
 /// What the composer says of the thread it writes in.
 public struct ComposerFacts: Equatable, Sendable {
-    /// Before the person writes: "Message Claude Code, or @ someone else" (``ThreadWords``).
+    /// Before the person writes, in the one line the box has at rest: "Message" (``ThreadWords/compactMessage``).
     public var placeholder: String
+    /// What the field is called to VoiceOver: the fuller words, who hears a plain message ("Message Claude Code, or @ someone else",
+    /// ``ThreadWords``). The placeholder itself where there are none.
+    public var label: String
     /// Whether the person may post at all; Send is off while not.
     public var canPost: Bool
     /// An agent's turn is open and the person may stop it: Stop stands where Send does while there are no words.
@@ -68,8 +71,9 @@ public struct ComposerFacts: Equatable, Sendable {
     /// A line above the box: why a reply is a comment, the server's refusal of the last stop.
     public var notice: String?
 
-    public init(placeholder: String, canPost: Bool = true, canInterrupt: Bool = false, notice: String? = nil) {
+    public init(placeholder: String, label: String? = nil, canPost: Bool = true, canInterrupt: Bool = false, notice: String? = nil) {
         self.placeholder = placeholder
+        self.label = label ?? placeholder
         self.canPost = canPost
         self.canInterrupt = canInterrupt
         self.notice = notice
