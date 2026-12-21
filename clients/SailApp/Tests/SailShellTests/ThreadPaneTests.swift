@@ -117,7 +117,8 @@ import Testing
         try asked.answer(try Wire.answer("thread", seq: 7))
         try await bench.asked("GET /v1/threads/\(Wire.thread)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 7))
         await bench.until { pane.header != nil && !pane.conversation.lines.isEmpty }
-        let fades = pane.conversation.layer?.animation(forKey: ThreadLoader.arrivalKey) != nil
+        // The loader's own word, not the animation on the layer, which a slow machine may have finished and let go by now.
+        let fades = pane.loader.arrival != nil
         #expect(fades == (waited >= Look.Timing.skeletonDelay), "only a loader that showed hands over by a fade")
         #expect(waited >= Look.Timing.skeletonDelay || !pane.loader.stands, "a fast read leaves nothing standing")
     }

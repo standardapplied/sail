@@ -23,6 +23,9 @@ final class ThreadLoader: NSView {
     var clock: @MainActor () -> Date = { Date() }
     private var hosting: NSHostingView<AnyView>?
     private var wait: LoadingWait?
+    /// How long the conversation took to fade in when the last wait ended, nil when it took its place at once: what the last
+    /// hand-over was, which outlives the animation itself.
+    private(set) var arrival: Double?
 
     init(look: Look) {
         self.look = look
@@ -53,6 +56,7 @@ final class ThreadLoader: NSView {
         wait = nil
         let leaving = hosting
         hosting = nil
+        arrival = ended.arrival
         guard let fade = ended.arrival else {
             leaving?.removeFromSuperview()
             return
