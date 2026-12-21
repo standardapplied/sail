@@ -1,4 +1,3 @@
-#if LOCAL_HOST
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)
@@ -71,4 +70,3 @@ import Testing
         #expect(ChosenFolder.check("/dev/null", device, home: home) == .failure(.notAFolder("/dev/null")))
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if LOCAL_HOST
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)
@@ -783,4 +782,3 @@ import Testing
         #expect(panel.admissions == 2 && !panel.heard.contains { if case .filesListing(let listing) = $0 { listing.id == 50 } else { false } })
     }
 }
-#endif

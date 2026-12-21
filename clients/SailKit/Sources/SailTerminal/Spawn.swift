@@ -1,4 +1,3 @@
-#if LOCAL_HOST
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)
@@ -87,4 +86,3 @@ public struct SpawnRefused: Error, CustomStringConvertible {
         description = String(cString: strerror(code))
     }
 }
-#endif

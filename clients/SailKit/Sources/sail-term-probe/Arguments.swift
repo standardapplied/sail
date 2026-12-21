@@ -15,11 +15,9 @@ enum Mode: Equatable {
 
 struct Run: Equatable {
     enum Host: Equatable {
-        #if LOCAL_HOST
         /// This machine's own host: its socket, the binary that serves it when the probe owns it,
         /// and the folder a session opens in.
         case local(socket: String?, binary: String?, folder: String)
-        #endif
         /// A runner, through tickets the API at `api` hands the token in `tokenVariable`, a session
         /// opened in `workspace` of `project` (blank: the project's own container).
         case runner(api: URL, tokenVariable: String, project: String, workspace: String)
@@ -36,17 +34,13 @@ struct UsageError: Error, CustomStringConvertible {
 }
 
 enum Arguments {
-    private static let everywhere = """
+    static let usage = """
     Usage:
       sail-term-probe --dump BYTES --size COLUMNSxROWS
       sail-term-probe --bench [--report FILE]
       sail-term-probe --api URL --token-env NAME --project PROJECT [--workspace NAME] --script FILE [--report FILE]
+      sail-term-probe --local [--socket PATH] [--host-binary SAIL] [--folder PATH] --script FILE [--report FILE] [--capture FILE]
     """
-    #if LOCAL_HOST
-    static let usage = everywhere + "\n  sail-term-probe --local [--socket PATH] [--host-binary SAIL] [--folder PATH] --script FILE [--report FILE] [--capture FILE]"
-    #else
-    static let usage = everywhere
-    #endif
 
     static func parse(_ arguments: [String], currentDirectory: String) throws(UsageError) -> Mode {
         var options: [String: String] = [:]
@@ -56,10 +50,8 @@ enum Arguments {
             switch name {
             case "--bench":
                 flags.insert(name)
-            #if LOCAL_HOST
             case "--local":
                 flags.insert(name)
-            #endif
             case "--dump", "--size", "--socket", "--host-binary", "--folder", "--script", "--report", "--capture", "--api",
                  "--token-env", "--project", "--workspace":
                 guard let value = rest.popFirst(), !value.hasPrefix("--") else { throw UsageError(description: "\(name) needs a value") }
@@ -77,7 +69,6 @@ enum Arguments {
             return .bench(report: options["--report"])
         }
         guard let script = options["--script"] else { throw UsageError(description: "--script is required") }
-        #if LOCAL_HOST
         if flags.contains("--local") {
             try only(options, flags, ["--local", "--socket", "--host-binary", "--folder", "--script", "--report", "--capture"])
             let folder = options["--folder"] ?? currentDirectory
@@ -87,7 +78,6 @@ enum Arguments {
                 report: options["--report"], capture: options["--capture"]
             ))
         }
-        #endif
         try only(options, flags, ["--api", "--token-env", "--project", "--workspace", "--script", "--report"])
         guard let api = options["--api"], let url = URL(string: api), ["http", "https"].contains(url.scheme), url.host != nil else {
             throw UsageError(description: "--api must be an http or https URL")

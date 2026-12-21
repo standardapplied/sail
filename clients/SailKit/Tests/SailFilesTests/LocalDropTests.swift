@@ -1,4 +1,3 @@
-#if LOCAL_HOST
 import Foundation
 import SailAPI
 @testable import SailFiles
@@ -52,4 +51,3 @@ import Testing
         #expect(await Self.drop([from], into: inner) == .failed("from cannot be dropped into itself, so nothing was added."))
     }
 }
-#endif

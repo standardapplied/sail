@@ -1,4 +1,3 @@
-#if LOCAL_HOST
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)
@@ -125,4 +124,3 @@ import Testing
         #expect(!LocalDisk.Failure(code: EACCES).privacy && LocalDisk.Failure(code: EACCES).notPermitted)
     }
 }
-#endif

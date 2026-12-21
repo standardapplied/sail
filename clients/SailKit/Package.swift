@@ -2,18 +2,13 @@
 
 import PackageDescription
 
-/// `#if LOCAL_HOST`: what only a machine that hosts its own shells has: its terminal host, the processes it starts, and its
-/// folders and disk. A Mac's, and Linux's, which builds it for the kit's tests; never an iOS build's, whose app starts no
-/// process and lists no folder of the person's. The platforms are named, so one added later is left out until it is.
-let localHost: SwiftSetting = .define("LOCAL_HOST", .when(platforms: [.macOS, .linux]))
+let strict: [SwiftSetting] = [.enableUpcomingFeature("ExistentialAny")]
 
-let strict: [SwiftSetting] = [.enableUpcomingFeature("ExistentialAny"), localHost]
-
-let apple: [Platform] = [.macOS, .iOS]
+let apple: [Platform] = [.macOS]
 
 let package = Package(
     name: "SailKit",
-    platforms: [.macOS(.v15), .iOS(.v26)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "SailAPI", targets: ["SailAPI"]),
         .library(name: "SailEvents", targets: ["SailEvents"]),
@@ -65,7 +60,7 @@ let package = Package(
         .target(name: "SailSession", dependencies: ["SailAPI", "SailChat", "SailDesign", "SailEvents", "SailTerminal"], swiftSettings: strict),
         .target(
             name: "SailPanels",
-            dependencies: ["SailAPI", "SailAccount", "SailChat", "SailDesign", "SailSession", "SailTerminal", "SailVT"],
+            dependencies: ["SailAPI", "SailAccount", "SailChat", "SailDesign", "SailSession", "SailTerminal"],
             swiftSettings: strict
         ),
         .executableTarget(

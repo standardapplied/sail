@@ -1,4 +1,3 @@
-#if LOCAL_HOST
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)
@@ -84,4 +83,3 @@ public enum ChosenFolder {
         }
     }
 }
-#endif

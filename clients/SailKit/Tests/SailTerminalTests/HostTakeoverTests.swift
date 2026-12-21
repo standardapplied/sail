@@ -1,4 +1,3 @@
-#if LOCAL_HOST
 import Foundation
 import SailKitTestSupport
 import SailTerminal
@@ -142,4 +141,3 @@ import Testing
         #endif
     }
 }
-#endif

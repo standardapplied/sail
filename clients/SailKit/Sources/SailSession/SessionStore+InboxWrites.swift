@@ -15,9 +15,6 @@ public struct InboxWrite: Equatable, Sendable {
         case done
         /// Puts a done item back in the inbox, open.
         case reopen
-        /// Answers the agent's ask the item is for (`ask`, a message of `thread`) with `answer`, from the inbox: the item leaves it. Sent
-        /// again after a failure under the same `clientID`, which the server takes as the same answer.
-        case answer(ChatAnswer, ask: String, thread: String, clientID: ClientID)
     }
 
     public let item: String
@@ -44,16 +41,6 @@ extension SessionStore {
     /// as any refusal is. Nothing is sent while another write of the item is on its way, or unless the store ``asks``.
     public func reopen(item id: String) {
         write(.reopen, on: id)
-    }
-
-    /// Answers the agent's ask that inbox item `id` is for, from the inbox, with no thread open: the item leaves the inbox at once, as
-    /// one marked done does, and comes back as the server last told it if the answer is refused. Nothing is sent while another write of
-    /// the item is on its way, unless the store ``asks``, or for an item the open inbox does not hold or that holds no ask (a mention).
-    public func answer(item id: String, with answer: ChatAnswer) {
-        guard let item = inbox?.items.first(where: { $0.id == id }), let ask = item.message, item.kind == .known(.ask) || item.kind == .known(.approval) else { return }
-        // The same answer asked again after a failure is the same request: sent under the client id it was, as the thread's card does.
-        let clientID: ClientID = if case let .answer(failed, _, _, earlier)? = inboxWrites[id]?.kind, failed == answer { earlier } else { ClientID() }
-        write(.answer(answer, ask: ask, thread: item.threadID, clientID: clientID), on: id)
     }
 
     /// Sends again, as it was, the write of inbox item `id` that failed.
@@ -91,17 +78,10 @@ extension SessionStore {
         onChange(.inbox)
         spawn { [self] in
             do throws(SailError) {
-                if case let .answer(answer, ask, thread, clientID) = write.kind {
-                    let (posted, at) = try await answered(try .answer(ask: ask, thread: thread, clientID: clientID, with: answer))
-                    inboxWrites[id] = nil
-                    placed(posted, at: at)
-                    takeOut(id, at: at)
-                } else {
-                    let (counted, at) = try await answered(try Self.endpoint(of: write.kind, on: id))
-                    inboxWrites[id] = nil
-                    place(counted.item, at: at)
-                    count(counted.inboxOpen, needsYou: counted.inboxNeedsYou, at: at)
-                }
+                let (counted, at) = try await answered(try Self.endpoint(of: write.kind, on: id))
+                inboxWrites[id] = nil
+                place(counted.item, at: at)
+                count(counted.inboxOpen, needsYou: counted.inboxNeedsYou, at: at)
                 onChange(.inbox)
             } catch {
                 guard !Task.isCancelled, !ends(error), var failing = inboxWrites[id] else { return }
@@ -126,7 +106,6 @@ extension SessionStore {
         case let .snooze(until): try .snooze(item: id, until: until)
         case .done: .done(item: id)
         case .reopen: .reopen(item: id)
-        case .answer: throw .unsendable("an answer is sent as the ask's own")
         }
     }
 }

@@ -100,7 +100,7 @@ public struct Inbox: Equatable, Sendable {
         for write in writes.values where write.failed == nil {
             guard let item = items.first(where: { $0.id == write.item }) else { continue }
             switch write.kind {
-            case .done, .reopen, .answer: shown.remove(item.id)
+            case .done, .reopen: shown.remove(item.id)
             case let .snooze(until): shown.place(item.snoozed(until))
             }
         }

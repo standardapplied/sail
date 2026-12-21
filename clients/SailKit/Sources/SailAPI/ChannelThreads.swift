@@ -721,12 +721,10 @@ public struct ThreadSession: Codable, Equatable, Sendable {
     public let agent: RunnerAgent?
     public let title: String?
     public let program: ForegroundProgram?
-    /// What it asks of its person, nil while it asks nothing (WIRE.md 4t).
-    public let attention: SessionAttention?
 
     public init(
         name: String, opener: String, attached: Int, createdAt: Date, command: [String],
-        agent: RunnerAgent? = nil, title: String? = nil, program: ForegroundProgram? = nil, attention: SessionAttention? = nil
+        agent: RunnerAgent? = nil, title: String? = nil, program: ForegroundProgram? = nil
     ) {
         self.name = name
         self.opener = opener
@@ -736,11 +734,10 @@ public struct ThreadSession: Codable, Equatable, Sendable {
         self.agent = agent
         self.title = title
         self.program = program
-        self.attention = attention
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, opener, attached, command, agent, title, program, attention
+        case name, opener, attached, command, agent, title, program
         case createdAt = "created_at"
     }
 }
