@@ -94,14 +94,17 @@ final class PortalService {
     return portalDomain;
   }
 
-  ApiResponse listPortals(String personId, HttpExchange exchange, Map<String, String> params)
+  ApiResponse listPortals(
+      String personId, HttpExchange exchange, Map<String, String> params, RateLimitGate rateLimits)
       throws IOException {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var threadId = params.get("thread");
     var running =
         PortalsAndDocs.requireRunning(stores, turns, personId, threadId, NOT_OWNER, NOT_RUNNING);
     var listening = queryPorts(running.container());
-    var secure = PortalTokens.isSecureRequest(exchange.getRequestHeaders());
+    var secure =
+        PortalTokens.isSecureRequest(
+            exchange.getRequestHeaders(), exchange.getRemoteAddress(), rateLimits.trustedProxies());
     var items =
         listening.stream()
             .map(
@@ -120,7 +123,8 @@ final class PortalService {
     return MessagingViews.positioned(Map.of("portals", items), running.seq());
   }
 
-  ApiResponse createSession(String personId, HttpExchange exchange, Map<String, String> params)
+  ApiResponse createSession(
+      String personId, HttpExchange exchange, Map<String, String> params, RateLimitGate rateLimits)
       throws IOException {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     MessagingRequest.requireEmpty(JsonBody.readMap(exchange));
@@ -130,7 +134,9 @@ final class PortalService {
         PortalsAndDocs.requireRunning(stores, turns, personId, threadId, NOT_OWNER, NOT_RUNNING);
     var credentialHash = Secrets.hash(ApiAuth.credentialOf(exchange));
     var issued = tokens.mint(personId, threadId, port, credentialHash);
-    var secure = PortalTokens.isSecureRequest(exchange.getRequestHeaders());
+    var secure =
+        PortalTokens.isSecureRequest(
+            exchange.getRequestHeaders(), exchange.getRemoteAddress(), rateLimits.trustedProxies());
     var body = new LinkedHashMap<String, Object>();
     body.put("url", PortalLocations.portalPrefix(threadId, port) + "/");
     PortalSubdomain.subdomainUrl(portalDomain, threadId, port, secure)

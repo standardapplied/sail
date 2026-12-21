@@ -139,8 +139,18 @@ public final class PortalsAndDocsRouter implements HttpHandler, RouteTable {
     var writes = Gate.MEMBERSHIP_WRITES;
     var proxy = new Action.Proxy();
     return List.of(
-        json(GET, THREAD + "/portals", membership, portals::listPortals),
-        json(POST, THREAD + "/portals/{port}:session", writes, portals::createSession),
+        json(
+            GET,
+            THREAD + "/portals",
+            membership,
+            (personId, exchange, params) ->
+                portals.listPortals(personId, exchange, params, rateLimits)),
+        json(
+            POST,
+            THREAD + "/portals/{port}:session",
+            writes,
+            (personId, exchange, params) ->
+                portals.createSession(personId, exchange, params, rateLimits)),
         new Route<>(Route.ANY, THREAD + "/portals/{port}", writes, proxy),
         new Route<>(Route.ANY, THREAD + "/portals/{port}/{path...}", writes, proxy),
         json(GET, THREAD + "/computer/checkpoints", membership, checkpoints::list),

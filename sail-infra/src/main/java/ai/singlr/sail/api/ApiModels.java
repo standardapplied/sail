@@ -40,14 +40,19 @@ record HealthResponse(String status) implements Mappable {
 
 /**
  * A terminal ticket: presented within its life as the {@code Hello} token of one connection to the
- * terminal host at {@code address}, it admits that connection for what it was issued for.
+ * terminal host at {@code address} (or over WebSocket binary frames at {@code wsUrl} when a public
+ * HTTPS tunnel is configured), it admits that connection for what it was issued for.
  */
-record TicketResponse(String ticket, String address, String expiresAt) implements Mappable {
+record TicketResponse(String ticket, String address, String expiresAt, String wsUrl)
+    implements Mappable {
   @Override
   public Map<String, Object> toMap() {
     var m = new LinkedHashMap<String, Object>();
     m.put("ticket", ticket);
     m.put("address", address);
+    if (wsUrl != null && !wsUrl.isBlank()) {
+      m.put("ws_url", wsUrl);
+    }
     m.put("expires_at", expiresAt);
     return m;
   }

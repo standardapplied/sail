@@ -1,0 +1,91 @@
+# Local Caddy front door behind Cloudflare Tunnel (cloudflared).
+#
+# Topology:
+#   Client (Mac / iPhone / Remote Runner)
+#     --TLS/HTTP2/WSS--> Cloudflare Edge (443)
+#     --outbound QUIC--> cloudflared (127.0.0.1)
+#     --local HTTP-----> Caddy (127.0.0.1:8080, loopback-only bind)
+#     --loopback-------> Sail (7070 API/SSE/AASA, 7071 Runner+Terminal WS, 7072 Portals)
+#
+# Zero inbound ports need to be opened on the host firewall (ufw).
+#
+# Multi-company domain layout:
+#   - sail.standardapplied.com                    (shared passkey RP ID + AASA)
+#   - sa.sail.standardapplied.com                 (Standard Applied control plane)
+#   - <company>.sail.standardapplied.com          (isolated Sail instance per company)
+#   - *.portals.<company>.sail.standardapplied.com (optional wildcard portal subdomains)
+
+{
+	auto_https off
+	admin off
+	servers 127.0.0.1:8080 {
+		trusted_proxies static 127.0.0.1/8 ::1/128
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+# Shared passkey Relying Party apex: serves AASA (webcredentials) with 200 application/json
+# and no redirect.
+http://sail.standardapplied.com:8080 {
+	bind 127.0.0.1
+	handle /.well-known/apple-app-site-association {
+		reverse_proxy 127.0.0.1:7070 {
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-For {client_ip}
+			header_up -CF-Connecting-IP
+		}
+	}
+	handle {
+		respond "Not Found" 404
+	}
+}
+
+# Company control plane (replace "sa" or duplicate this block per company instance).
+http://sa.sail.standardapplied.com:8080 {
+	bind 127.0.0.1
+
+	# Outbound runner reverse tunnels & browser/app SAILPT10 binary WebSocket terminal door.
+	@ws_door {
+		path /v1/runner/connect /v1/terminal/ws
+	}
+	handle @ws_door {
+		reverse_proxy 127.0.0.1:7071 {
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-For {client_ip}
+			header_up -CF-Connecting-IP
+		}
+	}
+
+	# Long-lived SSE event stream: flush immediately (zero buffering).
+	handle /v1/stream {
+		reverse_proxy 127.0.0.1:7070 {
+			flush_interval -1
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-For {client_ip}
+			header_up -CF-Connecting-IP
+		}
+	}
+
+	# All remaining API routes, passkey ceremonies (/v1/auth/*, /login, /enroll),
+	# health probe (/v1/health), and /.well-known/apple-app-site-association.
+	handle {
+		reverse_proxy 127.0.0.1:7070 {
+			flush_interval -1
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-For {client_ip}
+			header_up -CF-Connecting-IP
+		}
+	}
+}
+
+# Optional wildcard subdomain portals (requires --portal-port 7072 and
+# --portal-domain portals.sa.sail.standardapplied.com).
+http://*.portals.sa.sail.standardapplied.com:8080 {
+	bind 127.0.0.1
+	reverse_proxy 127.0.0.1:7072 {
+		flush_interval -1
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-For {client_ip}
+		header_up -CF-Connecting-IP
+	}
+}

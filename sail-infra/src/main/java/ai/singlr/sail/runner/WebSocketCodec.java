@@ -44,6 +44,13 @@ public final class WebSocketCodec {
 
   public static Frame readFrame(InputStream in, boolean requireMasked, ControlHandler onControl)
       throws IOException {
+    return readFrame(in, requireMasked, MAX_FRAME_BYTES, onControl);
+  }
+
+  public static Frame readFrame(
+      InputStream in, boolean requireMasked, int maxFrameBytes, ControlHandler onControl)
+      throws IOException {
+    var limit = Math.min(Math.max(1, maxFrameBytes), MAX_FRAME_BYTES);
     var assembled = new ByteArrayOutputStream();
     var messageOpcode = -1;
     while (true) {
@@ -61,7 +68,7 @@ public final class WebSocketCodec {
       if (requireMasked && !masked) {
         throw new IOException("Client WebSocket frames must be masked.");
       }
-      var length = readPayloadLength(in, second & 0x7F);
+      var length = readPayloadLength(in, second & 0x7F, limit);
       if ((opcode & 0x08) != 0) {
         var control = readControlFrame(in, fin, opcode, masked, length);
         if (opcode == OP_CLOSE) {
@@ -72,7 +79,7 @@ public final class WebSocketCodec {
       }
       messageOpcode = resolveDataOpcode(messageOpcode, opcode);
       var payload = readPayload(in, masked, length);
-      if (assembled.size() + payload.length > MAX_FRAME_BYTES) {
+      if (assembled.size() + payload.length > limit) {
         throw new IOException("WebSocket message exceeds maximum size.");
       }
       assembled.write(payload);
@@ -146,7 +153,7 @@ public final class WebSocketCodec {
     return incoming;
   }
 
-  private static int readPayloadLength(InputStream in, int lenByte) throws IOException {
+  private static int readPayloadLength(InputStream in, int lenByte, int limit) throws IOException {
     long length = lenByte;
     if (lenByte == 126) {
       length = (readByte(in) << 8) | readByte(in);
@@ -156,7 +163,7 @@ public final class WebSocketCodec {
         length = (length << 8) | readByte(in);
       }
     }
-    if (length < 0 || length > MAX_FRAME_BYTES) {
+    if (length < 0 || length > limit) {
       throw new IOException("WebSocket frame exceeds maximum size: " + length);
     }
     return (int) length;

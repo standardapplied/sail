@@ -5,13 +5,13 @@
 
 package ai.singlr.sail.commands;
 
+import ai.singlr.sail.api.RateLimitGate;
 import ai.singlr.sail.api.RunnerRouter;
-import ai.singlr.sail.config.ListenConfig;
 import ai.singlr.sail.engine.GracefulShutdown;
 import ai.singlr.sail.runner.RemoteTerminalRelay;
 import ai.singlr.sail.runner.RunnerRegistry;
 import ai.singlr.sail.runner.RunnerTunnelDoor;
-import ai.singlr.sail.runner.WebSocketHandshake;
+import ai.singlr.sail.runner.TerminalWebSocketBridge;
 import ai.singlr.sail.store.RunnerStore;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -44,6 +44,18 @@ final class ServerRunners {
   static ServerRunners boot(
       String host, int runnerPort, RunnerStore runners, GracefulShutdown shutdown)
       throws IOException {
+    return boot(host, runnerPort, runners, shutdown, null, null, null);
+  }
+
+  static ServerRunners boot(
+      String host,
+      int runnerPort,
+      RunnerStore runners,
+      GracefulShutdown shutdown,
+      InetSocketAddress localTerminalAddress,
+      String publicHttpsOrigin,
+      RateLimitGate rateLimits)
+      throws IOException {
     runners.markAllOffline();
     var registry = RunnerRegistry.defaultSinks(runners::markOffline);
     shutdown.register(registry::closeAll);
@@ -52,12 +64,17 @@ final class ServerRunners {
     if (runnerPort > 0) {
       var bindAddress = new InetSocketAddress(host, runnerPort);
       var door = new RunnerTunnelDoor(bindAddress, runners, registry);
+      if (rateLimits != null) {
+        door.setPreAuthRateLimiter(rateLimits::tryAcquireAuthByAddress);
+      }
       door.start();
       var boundAddress = new InetSocketAddress(bindAddress.getAddress(), door.port());
-      var relay = new RemoteTerminalRelay(registry, boundAddress);
+      var terminalWsUrl = PublicTunnelUrls.terminalWsUrl(publicHttpsOrigin);
+      var relay = new RemoteTerminalRelay(registry, boundAddress, terminalWsUrl);
       door.setRawProtocolHandler(relay::handleRawProtocol);
+      door.setTerminalBridge(new TerminalWebSocketBridge(relay, localTerminalAddress));
       shutdown.register(door);
-      url = Optional.of(connectUrlFor(boundAddress));
+      url = Optional.of(PublicTunnelUrls.runnerConnectUrl(boundAddress, publicHttpsOrigin));
       remoteTerminal = Optional.of(relay);
     }
     var advertised = url;
@@ -93,7 +110,7 @@ final class ServerRunners {
   }
 
   static String connectUrlFor(InetSocketAddress bound) {
-    return "ws://" + ListenConfig.hostPort(bound) + WebSocketHandshake.CONNECT_PATH;
+    return PublicTunnelUrls.runnerConnectUrl(bound, null);
   }
 
   static java.util.Map<String, Object> handleRemoteTerminalEvent(

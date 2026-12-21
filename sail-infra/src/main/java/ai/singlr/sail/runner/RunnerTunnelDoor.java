@@ -40,6 +40,15 @@ public final class RunnerTunnelDoor implements AutoCloseable {
     void handle(SocketChannel socket, InputStream in, OutputStream out) throws IOException;
   }
 
+  /**
+   * Optional pre-auth rate limiter invoked before runner authentication or terminal WebSocket
+   * upgrade. Returns {@code 0} when permitted or the integer {@code Retry-After} delay in seconds.
+   */
+  @FunctionalInterface
+  public interface PreAuthRateLimiter {
+    long tryAcquire(InetSocketAddress remote, String xForwardedFor, String cfConnectingIp);
+  }
+
   public static final Duration DEFAULT_PING_INTERVAL = Duration.ofSeconds(15);
   public static final Duration DEFAULT_DEAD_PEER_TIMEOUT = Duration.ofSeconds(45);
   public static final Duration DEFAULT_HANDSHAKE_TIMEOUT = Duration.ofSeconds(10);
@@ -57,6 +66,8 @@ public final class RunnerTunnelDoor implements AutoCloseable {
   private final Semaphore handshakePermits;
   private final InstantSource clock;
   private final AtomicReference<RawProtocolHandler> rawHandler = new AtomicReference<>();
+  private final AtomicReference<TerminalWebSocketBridge> terminalBridge = new AtomicReference<>();
+  private final AtomicReference<PreAuthRateLimiter> preAuthRateLimiter = new AtomicReference<>();
   private final Set<SocketChannel> openSockets = ConcurrentHashMap.newKeySet();
   private final AtomicBoolean closed = new AtomicBoolean(false);
   private volatile ServerSocketChannel serverChannel;
@@ -100,6 +111,14 @@ public final class RunnerTunnelDoor implements AutoCloseable {
     rawHandler.set(handler);
   }
 
+  public void setTerminalBridge(TerminalWebSocketBridge bridge) {
+    terminalBridge.set(bridge);
+  }
+
+  public void setPreAuthRateLimiter(PreAuthRateLimiter limiter) {
+    preAuthRateLimiter.set(limiter);
+  }
+
   public void start() throws IOException {
     var channel = ServerSocketChannel.open();
     channel.bind(bindAddress);
@@ -121,7 +140,7 @@ public final class RunnerTunnelDoor implements AutoCloseable {
     if (!closed.compareAndSet(false, true)) {
       return;
     }
-    closeQuietly(serverChannel);
+    RunnerTunnelConnection.closeQuietly(serverChannel);
     if (pingThread != null) {
       pingThread.interrupt();
     }
@@ -129,8 +148,12 @@ public final class RunnerTunnelDoor implements AutoCloseable {
       acceptThread.interrupt();
     }
     registry.closeAll();
+    var bridge = terminalBridge.get();
+    if (bridge != null) {
+      bridge.closeAll();
+    }
     for (var socket : openSockets) {
-      closeQuietly(socket);
+      RunnerTunnelConnection.closeQuietly(socket);
     }
   }
 
@@ -155,7 +178,7 @@ public final class RunnerTunnelDoor implements AutoCloseable {
     openSockets.add(client);
     if (closed.get()) {
       openSockets.remove(client);
-      closeQuietly(client);
+      RunnerTunnelConnection.closeQuietly(client);
       return;
     }
     if (!handshakePermits.tryAcquire()) {
@@ -218,72 +241,78 @@ public final class RunnerTunnelDoor implements AutoCloseable {
                 }
               });
     }
+    var bridge = terminalBridge.get();
+    if (bridge != null) {
+      bridge.reapAndPing(deadPeerTimeout, PING_PAYLOAD);
+    }
   }
 
   private void handleConnection(SocketChannel socket) {
     var activeSession = new AtomicReference<RunnerSession>();
-    var permitHeld = true;
+    var permitHeld = new AtomicBoolean(true);
     try (socket) {
       var rawSocket = socket.socket();
       rawSocket.setSoTimeout(handshakeTimeoutMs);
+      var remote = socket.getRemoteAddress() instanceof InetSocketAddress isa ? isa : null;
       var in = new PushbackInputStream(new BufferedInputStream(rawSocket.getInputStream()), 4);
       var out = new BufferedOutputStream(rawSocket.getOutputStream());
-      var rawProtocol = rawHandler.get();
-      if (rawProtocol != null && RunnerTunnelConnection.peekMatchesSailPrefix(in)) {
-        handshakePermits.release();
-        permitHeld = false;
-        rawProtocol.handle(socket, in, out);
+      if (RunnerTunnelConnection.tryHandleRaw(
+          rawHandler.get(),
+          preAuthRateLimiter.get(),
+          socket,
+          remote,
+          in,
+          out,
+          () -> releasePermit(permitHeld))) {
         return;
       }
-      var handshake = RunnerTunnelConnection.authenticateHandshake(store, in, out);
-      if (handshake == null) {
-        return;
-      }
-      var runner = handshake.runner();
-      var candidate =
-          new RunnerSession(
-              runner,
+      var bridge = terminalBridge.get();
+      var deadlineNanos = System.nanoTime() + handshakeTimeoutMs * 1_000_000L;
+      var handshake =
+          RunnerTunnelConnection.readHandshake(
+              in,
               out,
-              () -> closeQuietly(socket),
-              clock,
-              new RunnerTunnelCallbacks(store, registry));
-      var upgraded =
-          candidate.runUpgrade(
-              () -> {
-                var ok =
-                    registry.activate(
-                        candidate,
-                        () ->
-                            !closed.get()
-                                && store
-                                    .markOnline(
-                                        runner.id(),
-                                        runner.os(),
-                                        runner.arch(),
-                                        runner.capabilitiesJson(),
-                                        runner.activeComputers())
-                                    .isPresent());
-                if (ok) {
-                  activeSession.set(candidate);
+              bridge != null,
+              deadlineNanos,
+              ms -> {
+                try {
+                  rawSocket.setSoTimeout(ms);
+                } catch (IOException ignored) {
+                  var unused = ignored;
                 }
-                return ok;
-              },
-              handshake.wsKey());
-      if (!upgraded) {
-        WebSocketHandshake.writeHttpError(
-            out, closed.get() ? 503 : 401, closed.get() ? "Service Unavailable" : "Unauthorized");
+              });
+      if (handshake == null
+          || RunnerTunnelConnection.isRateLimited(
+              preAuthRateLimiter.get(), out, remote, handshake)) {
         return;
       }
-      rawSocket.setSoTimeout(0);
-      handshakePermits.release();
-      permitHeld = false;
-      RunnerTunnelConnection.readLoop(in, candidate, closed::get);
+      if (WebSocketHandshake.TERMINAL_WS_PATH.equals(handshake.rawTarget()) && bridge != null) {
+        bridge.acceptUpgrade(
+            socket,
+            in,
+            out,
+            handshake.wsKey(),
+            clock,
+            closed::get,
+            () -> releasePermit(permitHeld));
+        return;
+      }
+      RunnerTunnelConnection.serveRunner(
+          socket,
+          in,
+          out,
+          handshake,
+          store,
+          registry,
+          clock,
+          closed::get,
+          activeSession,
+          () -> releasePermit(permitHeld),
+          () -> RunnerTunnelConnection.closeQuietly(socket));
     } catch (IOException ignored) {
       var unused = ignored;
     } finally {
-      if (permitHeld) {
-        handshakePermits.release();
-      }
+      releasePermit(permitHeld);
       openSockets.remove(socket);
       var session = activeSession.get();
       if (session != null) {
@@ -293,14 +322,9 @@ public final class RunnerTunnelDoor implements AutoCloseable {
     }
   }
 
-  private static void closeQuietly(AutoCloseable resource) {
-    if (resource == null) {
-      return;
-    }
-    try {
-      resource.close();
-    } catch (Exception ignored) {
-      var unused = ignored;
+  private void releasePermit(AtomicBoolean permitHeld) {
+    if (permitHeld.compareAndSet(true, false)) {
+      handshakePermits.release();
     }
   }
 }

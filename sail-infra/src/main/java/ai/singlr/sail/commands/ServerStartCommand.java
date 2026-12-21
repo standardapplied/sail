@@ -24,6 +24,7 @@ import ai.singlr.sail.auth.EnrollmentService;
 import ai.singlr.sail.auth.PasskeyService;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ListenConfig;
+import ai.singlr.sail.config.TrustedProxies;
 import ai.singlr.sail.config.WebauthnConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.BindPolicy;
@@ -135,6 +136,20 @@ public final class ServerStartCommand implements Runnable {
               + " host.yaml webauthn origins.")
   private List<String> origins;
 
+  @Option(
+      names = "--apple-app-id",
+      description =
+          "Apple Associated Domains app identifier for /.well-known/apple-app-site-association"
+              + " (e.g. 5PBCN46VSQ.sh.standardapplied.sail). Repeatable.")
+  private List<String> appleAppIds;
+
+  @Option(
+      names = "--trusted-proxy",
+      description =
+          "Trusted reverse-proxy IP or CIDR (e.g. 127.0.0.1/8, ::1/128) allowed to set"
+              + " X-Forwarded-For, CF-Connecting-IP, and X-Forwarded-Proto. Repeatable.")
+  private List<String> trustedProxyCidrs;
+
   @Override
   public void run() {
     CliCommand.run(this::execute);
@@ -187,7 +202,10 @@ public final class ServerStartCommand implements Runnable {
     shutdown.register(operations.chats());
 
     var webauthn = resolveWebauthn();
+    var trustedProxies = resolveTrustedProxies();
+    var rateLimits = RateLimitGate.withTrustedProxies(trustedProxies);
     var configured = webauthn.isConfigured();
+    var publicHttpsOrigin = PublicTunnelUrls.firstHttpsOrigin(webauthn);
     var passkeyService = configured ? buildPasskeyService(db, webauthn) : null;
     var enrollment =
         configured ? new EnrollmentService(new EnrollmentTicketStore(db), new FdeStore(db)) : null;
@@ -200,7 +218,15 @@ public final class ServerStartCommand implements Runnable {
             passkeyService, enrollment, auth, configured ? webauthn.origins() : null);
 
     var messaging = MessagingRouter.Stores.open(db);
-    var serverRunners = ServerRunners.boot(host, runnerPort, messaging.runners(), shutdown);
+    var serverRunners =
+        ServerRunners.boot(
+            host,
+            runnerPort,
+            messaging.runners(),
+            shutdown,
+            terminal.orElse(null),
+            publicHttpsOrigin,
+            rateLimits);
     var shell = new ShellExecutor(false);
     var automation = SailApiServer.Automation.open(messaging);
     if (configured && !webauthn.origins().isEmpty()) {
@@ -269,7 +295,6 @@ public final class ServerStartCommand implements Runnable {
       throw new IllegalArgumentException(
           "Invalid --portal-port: " + portalPort + ". Expected 0 (disabled) or 1..65535.");
     }
-    var rateLimits = new RateLimitGate();
     var portalsAndDocs =
         PortalsAndDocs.onTheBox(
             messaging, threadTurns, shell, roles, serverRunners.registry(), effectivePortalDomain);
@@ -309,6 +334,7 @@ public final class ServerStartCommand implements Runnable {
               eventTriggers.onStreamEvent(event, audience);
               portalsAndDocs.onStreamEvent(event);
             });
+    var terminalWsUrl = runnerPort > 0 ? PublicTunnelUrls.terminalWsUrl(publicHttpsOrigin) : null;
     var server =
         new SailApiServer(
             host,
@@ -320,7 +346,8 @@ public final class ServerStartCommand implements Runnable {
             rateLimits,
             new SailApiServer.PrivateNetwork(
                 privateApi,
-                terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address)),
+                terminal.map(
+                    address -> new TerminalTickets(new PtyHostDoor(), address, terminalWsUrl)),
                 serverRunners.remoteTerminal()),
             Optional.of(
                 new SailApiServer.Messaging(
@@ -329,7 +356,8 @@ public final class ServerStartCommand implements Runnable {
                     environments,
                     serverRunners.tunnel(),
                     apiAutomation,
-                    portalsAndDocs)));
+                    portalsAndDocs)),
+            webauthn.resolvedAppleAppIds());
     var sweeper = new ExpiredRowSweeper(dbPath);
     shutdown.register(eventTriggers).register(routineScheduler).register(server).register(sweeper);
     try {
@@ -406,6 +434,13 @@ public final class ServerStartCommand implements Runnable {
       if (webauthn.isConfigured()) {
         System.out.println(
             Ansi.AUTO.string("    @|faint Passkey login enabled for " + webauthn.rpId() + "|@"));
+        if (publicHttpsOrigin != null && trustedProxies.isEmpty()) {
+          System.out.println(
+              Ansi.AUTO.string(
+                  "  @|yellow ⚠|@ Passkey origin is https:// but trusted_proxies is empty; set"
+                      + " trusted-proxies (e.g. 127.0.0.1/8,::1/128) behind Caddy so per-client"
+                      + " rate limits use real client IPs."));
+        }
       }
       if (!BindPolicy.isLoopback(host)) {
         System.out.println(
@@ -445,6 +480,16 @@ public final class ServerStartCommand implements Runnable {
     return normalized;
   }
 
+  private TrustedProxies resolveTrustedProxies() throws IOException {
+    if (trustedProxyCidrs != null && !trustedProxyCidrs.isEmpty()) {
+      return TrustedProxies.parse(trustedProxyCidrs);
+    }
+    var hostConfigPath = SailPaths.hostConfigPath();
+    return Files.exists(hostConfigPath)
+        ? HostYaml.fromMap(YamlUtil.parseFile(hostConfigPath)).trustedProxies()
+        : TrustedProxies.none();
+  }
+
   private WebauthnConfig resolveWebauthn() throws Exception {
     var hostConfigPath = SailPaths.hostConfigPath();
     var base =
@@ -455,7 +500,8 @@ public final class ServerStartCommand implements Runnable {
         rpId != null ? rpId : base.rpId(),
         rpName != null ? rpName : base.rpName(),
         origins != null && !origins.isEmpty() ? origins : base.origins(),
-        base.sessionTtlHours());
+        base.sessionTtlHours(),
+        appleAppIds != null && !appleAppIds.isEmpty() ? appleAppIds : base.appleAppIds());
   }
 
   private static PasskeyService buildPasskeyService(Sqlite db, WebauthnConfig webauthn) {

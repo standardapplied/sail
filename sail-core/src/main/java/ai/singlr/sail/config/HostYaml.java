@@ -36,7 +36,8 @@ public record HostYaml(
     FileLimits limits,
     ListenConfig listen,
     ComputerConfig computers,
-    String portalDomain) {
+    String portalDomain,
+    TrustedProxies trustedProxies) {
 
   public HostYaml {
     webauthn = webauthn == null ? WebauthnConfig.disabled() : webauthn;
@@ -48,6 +49,42 @@ public record HostYaml(
         Strings.isBlank(portalDomain)
             ? null
             : portalDomain.strip().toLowerCase(java.util.Locale.ROOT);
+    trustedProxies = trustedProxies == null ? TrustedProxies.none() : trustedProxies;
+  }
+
+  public HostYaml(
+      String storageBackend,
+      String pool,
+      String poolSource,
+      String bridge,
+      String baseProfile,
+      String image,
+      String incusVersion,
+      String serverIp,
+      String initializedAt,
+      WebauthnConfig webauthn,
+      String handle,
+      FileLimits limits,
+      ListenConfig listen,
+      ComputerConfig computers,
+      String portalDomain) {
+    this(
+        storageBackend,
+        pool,
+        poolSource,
+        bridge,
+        baseProfile,
+        image,
+        incusVersion,
+        serverIp,
+        initializedAt,
+        webauthn,
+        handle,
+        limits,
+        listen,
+        computers,
+        portalDomain,
+        TrustedProxies.none());
   }
 
   public HostYaml(
@@ -190,7 +227,8 @@ public record HostYaml(
         FileLimits.fromMap((Map<String, Object>) map.get("limits")),
         ListenConfig.fromMap((Map<String, Object>) map.get("listen")),
         ComputerConfig.fromMap((Map<String, Object>) map.get("computers")),
-        (String) map.get("portal_domain"));
+        (String) map.get("portal_domain"),
+        TrustedProxies.fromYaml(map.get("trusted_proxies")));
   }
 
   /** This host with its operator handle replaced and everything else kept. */
@@ -210,7 +248,8 @@ public record HostYaml(
         limits,
         listen,
         computers,
-        portalDomain);
+        portalDomain,
+        trustedProxies);
   }
 
   /** This host with its server IP replaced and everything else kept. */
@@ -230,7 +269,8 @@ public record HostYaml(
         limits,
         listen,
         computers,
-        portalDomain);
+        portalDomain,
+        trustedProxies);
   }
 
   /** This host with its passkey settings replaced and everything else kept. */
@@ -250,7 +290,8 @@ public record HostYaml(
         limits,
         listen,
         computers,
-        portalDomain);
+        portalDomain,
+        trustedProxies);
   }
 
   /** This host with its computers block replaced and everything else kept. */
@@ -270,7 +311,8 @@ public record HostYaml(
         limits,
         listen,
         computers,
-        portalDomain);
+        portalDomain,
+        trustedProxies);
   }
 
   /** This host with its listen block replaced and everything else kept. */
@@ -290,7 +332,8 @@ public record HostYaml(
         limits,
         listen,
         computers,
-        portalDomain);
+        portalDomain,
+        trustedProxies);
   }
 
   /** This host with its optional wildcard portal domain replaced and everything else kept. */
@@ -310,7 +353,29 @@ public record HostYaml(
         limits,
         listen,
         computers,
-        portalDomain);
+        portalDomain,
+        trustedProxies);
+  }
+
+  /** This host with its trusted reverse-proxy CIDRs replaced and everything else kept. */
+  public HostYaml withTrustedProxies(TrustedProxies trustedProxies) {
+    return new HostYaml(
+        storageBackend,
+        pool,
+        poolSource,
+        bridge,
+        baseProfile,
+        image,
+        incusVersion,
+        serverIp,
+        initializedAt,
+        webauthn,
+        handle,
+        limits,
+        listen,
+        computers,
+        portalDomain,
+        trustedProxies);
   }
 
   public Map<String, Object> toMap() {
@@ -341,6 +406,9 @@ public record HostYaml(
     }
     if (Strings.isNotBlank(portalDomain)) {
       map.put("portal_domain", portalDomain);
+    }
+    if (!trustedProxies.isEmpty()) {
+      map.put("trusted_proxies", trustedProxies.cidrs());
     }
     return map;
   }

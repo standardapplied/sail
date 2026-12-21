@@ -70,6 +70,12 @@ final class PortalRawResponses {
 
   static void writeSimpleJson(OutputStream out, int status, String json, String setCookie)
       throws IOException {
+    writeSimpleJson(out, status, json, setCookie, null);
+  }
+
+  static void writeSimpleJson(
+      OutputStream out, int status, String json, String setCookie, Long retryAfterSeconds)
+      throws IOException {
     var bytes = json.getBytes(StandardCharsets.UTF_8);
     var headers = new Headers();
     headers.set("Content-Type", "application/json; charset=utf-8");
@@ -77,17 +83,24 @@ final class PortalRawResponses {
     if (setCookie != null) {
       headers.add("Set-Cookie", setCookie);
     }
+    if (retryAfterSeconds != null) {
+      headers.set("Retry-After", Long.toString(retryAfterSeconds));
+    }
     writeResponseHead(out, status, headers, "close", bytes.length);
     out.write(bytes);
     out.flush();
   }
 
   static void writeErrorQuietly(Socket socket, int status, String message) {
+    writeErrorQuietly(socket, status, message, null);
+  }
+
+  static void writeErrorQuietly(Socket socket, int status, String message, Long retryAfterSeconds) {
     try {
       var body =
           ai.singlr.sail.config.YamlUtil.dumpJson(
               Map.of("error", message == null ? "Portal error." : message));
-      writeSimpleJson(socket.getOutputStream(), status, body, null);
+      writeSimpleJson(socket.getOutputStream(), status, body, null, retryAfterSeconds);
     } catch (IOException ignored) {
       return;
     }

@@ -295,7 +295,11 @@ class RouteGateSweepTest {
               "POST /v1/auth/login/start unauthenticated: the caller signs in with a passkey: it holds no credential yet",
               "POST /v1/auth/login/finish unauthenticated: the caller signs in with a passkey: it holds no credential yet",
               "GET /login unauthenticated: the enrollment and sign-in pages",
-              "GET /enroll unauthenticated: the enrollment and sign-in pages"),
+              "GET /enroll unauthenticated: the enrollment and sign-in pages",
+              "GET /.well-known/apple-app-site-association unauthenticated: Apple Associated"
+                  + " Domains manifest",
+              "HEAD /.well-known/apple-app-site-association unauthenticated: Apple Associated"
+                  + " Domains manifest"),
           server.tables().stream()
               .flatMap(table -> table.routes().stream())
               .map(RouteGateSweepTest::described)

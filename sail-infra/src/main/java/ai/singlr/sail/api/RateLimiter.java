@@ -28,6 +28,7 @@ import java.util.function.LongSupplier;
 public final class RateLimiter {
 
   private static final double NANOS_PER_MINUTE = 60d * 1_000_000_000d;
+  private static final long EVICTION_COOLDOWN_NANOS = 1_000_000_000L;
 
   static final int DEFAULT_MAX_KEYS = 50_000;
 
@@ -36,6 +37,7 @@ public final class RateLimiter {
   private final LongSupplier nanoClock;
   private final int maxKeys;
   private final ConcurrentHashMap<String, Bucket> buckets = new ConcurrentHashMap<>();
+  private volatile long lastFullEvictionNanos = Long.MIN_VALUE;
 
   RateLimiter(double capacity, double refillPerNano, LongSupplier nanoClock) {
     this(capacity, refillPerNano, nanoClock, DEFAULT_MAX_KEYS);
@@ -55,24 +57,40 @@ public final class RateLimiter {
 
   /** Takes one token for {@code key}; {@code false} when the bucket is empty (caller rejects). */
   public boolean tryAcquire(String key) {
+    return tryAcquireRetryAfterSeconds(key) == 0L;
+  }
+
+  /**
+   * Takes one token for {@code key}, returning {@code 0} on success or the ceiling whole number of
+   * seconds ({@code >= 1}) until a token will be available when rate-limited.
+   */
+  public long tryAcquireRetryAfterSeconds(String key) {
     var bucket = buckets.get(key);
     if (bucket == null) {
       if (buckets.size() >= maxKeys && !evictRefilled()) {
-        return false;
+        return secondsUntil(1d);
       }
       bucket = buckets.computeIfAbsent(key, ignored -> new Bucket(capacity, nanoClock.getAsLong()));
     }
     synchronized (bucket) {
       var now = nanoClock.getAsLong();
-      bucket.tokens =
-          Math.min(capacity, bucket.tokens + (now - bucket.lastRefillNanos) * refillPerNano);
+      var elapsed = Math.max(0L, now - bucket.lastRefillNanos);
+      bucket.tokens = Math.min(capacity, bucket.tokens + elapsed * refillPerNano);
       bucket.lastRefillNanos = now;
       if (bucket.tokens >= 1d) {
         bucket.tokens -= 1d;
-        return true;
+        return 0L;
       }
-      return false;
+      return secondsUntil(1d - bucket.tokens);
     }
+  }
+
+  private long secondsUntil(double neededTokens) {
+    if (refillPerNano <= 0d) {
+      return 60L;
+    }
+    var nanos = neededTokens / refillPerNano;
+    return Math.max(1L, (long) Math.ceil(nanos / 1_000_000_000d));
   }
 
   /**
@@ -84,16 +102,23 @@ public final class RateLimiter {
    */
   private boolean evictRefilled() {
     var now = nanoClock.getAsLong();
+    if (lastFullEvictionNanos != Long.MIN_VALUE
+        && now - lastFullEvictionNanos < EVICTION_COOLDOWN_NANOS) {
+      return buckets.size() < maxKeys;
+    }
     buckets
         .entrySet()
         .removeIf(
             entry -> {
               var bucket = entry.getValue();
               synchronized (bucket) {
-                return bucket.tokens + (now - bucket.lastRefillNanos) * refillPerNano >= capacity;
+                var elapsed = Math.max(0L, now - bucket.lastRefillNanos);
+                return bucket.tokens + elapsed * refillPerNano >= capacity;
               }
             });
-    return buckets.size() < maxKeys;
+    var hasRoom = buckets.size() < maxKeys;
+    lastFullEvictionNanos = hasRoom ? Long.MIN_VALUE : now;
+    return hasRoom;
   }
 
   private static final class Bucket {

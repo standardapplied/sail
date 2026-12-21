@@ -8,7 +8,9 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.capability.IntegrationSecrets;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.config.TrustedProxies;
 import com.sun.net.httpserver.Headers;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -143,10 +145,22 @@ final class PortalTokens {
   }
 
   static boolean isSecureRequest(Headers headers) {
-    var forwarded = headers.getFirst("X-Forwarded-Proto");
-    if (forwarded != null) {
-      var comma = forwarded.indexOf(',');
-      var proto = (comma >= 0 ? forwarded.substring(0, comma) : forwarded).strip();
+    return isSecureRequest(headers, null, TrustedProxies.none());
+  }
+
+  static boolean isSecureRequest(
+      Headers headers, InetSocketAddress remote, TrustedProxies trustedProxies) {
+    var trustForwarded =
+        trustedProxies.isEmpty()
+            ? remote == null
+                || remote.getAddress() == null
+                || remote.getAddress().isLoopbackAddress()
+            : remote != null && trustedProxies.isTrusted(remote.getAddress());
+    var forwardedValues = trustForwarded ? headers.get("X-Forwarded-Proto") : null;
+    if (forwardedValues != null && !forwardedValues.isEmpty()) {
+      var joined = String.join(", ", forwardedValues);
+      var comma = joined.lastIndexOf(',');
+      var proto = (comma >= 0 ? joined.substring(comma + 1) : joined).strip();
       if ("https".equalsIgnoreCase(proto)) {
         return true;
       }

@@ -1,0 +1,28 @@
+# Cloudflare Tunnel (cloudflared) ingress configuration for Sail.
+#
+# Replace <TUNNEL_UUID> with the UUID from `cloudflared tunnel create sail-main`.
+# Route DNS in Cloudflare:
+#   cloudflared tunnel route dns sail-main sail.standardapplied.com
+#   cloudflared tunnel route dns sail-main sa.sail.standardapplied.com
+#   # Optional (requires Cloudflare Advanced Certificate Manager for multi-level wildcards):
+#   cloudflared tunnel route dns sail-main "*.portals.sa.sail.standardapplied.com"
+
+tunnel: <TUNNEL_UUID>
+credentials-file: /etc/cloudflared/<TUNNEL_UUID>.json
+
+ingress:
+  - hostname: sail.standardapplied.com
+    service: http://127.0.0.1:8080
+  - hostname: sa.sail.standardapplied.com
+    service: http://127.0.0.1:8080
+    originRequest:
+      noHappyEyeballs: true
+      keepAliveTimeout: 90s
+      tcpKeepAlive: 30s
+  - hostname: "*.portals.sa.sail.standardapplied.com"
+    service: http://127.0.0.1:8080
+    originRequest:
+      noHappyEyeballs: true
+      keepAliveTimeout: 90s
+      tcpKeepAlive: 30s
+  - service: http_status:404

@@ -39,7 +39,7 @@ final class ApiExchange {
         writeSafely(exchange, response);
       }
     } catch (ApiException e) {
-      abortStream = writeOrAbort(exchange, ApiResponse.error(e.failure()));
+      abortStream = writeOrAbort(exchange, ApiResponse.error(e));
     } catch (AccessRefused e) {
       abortStream =
           writeOrAbort(exchange, ApiResponse.error(Refusals.exception(e.refusal()).failure()));

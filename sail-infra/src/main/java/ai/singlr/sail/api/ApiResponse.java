@@ -89,17 +89,32 @@ public record ApiResponse(
   }
 
   public static ApiResponse error(Result.Failure<?> failure) {
-    return new ApiResponse(
-        failure.errorCode().httpCode(),
-        ApiJson.withSchema(new ErrorResponse(ApiError.from(failure))));
+    var response =
+        new ApiResponse(
+            failure.errorCode().httpCode(),
+            ApiJson.withSchema(new ErrorResponse(ApiError.from(failure))));
+    return failure.errorCode() == ErrorCode.RATE_LIMITED
+        ? response.withHeader("Retry-After", "60")
+        : response;
+  }
+
+  public static ApiResponse error(ApiException error) {
+    var response = error(error.failure());
+    return error.retryAfterSeconds() != null
+        ? response.withHeader("Retry-After", Long.toString(error.retryAfterSeconds()))
+        : response;
   }
 
   /** Answers {@code exchange} with {@code error} alone: its status and its error envelope. */
   static void sendError(HttpExchange exchange, ApiException error) throws IOException {
-    var response = error(error.failure());
+    var response = error(error);
     var body =
         YamlUtil.dumpJson(new LinkedHashMap<>(response.body())).getBytes(StandardCharsets.UTF_8);
-    exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+    var headers = exchange.getResponseHeaders();
+    headers.set("Content-Type", "application/json; charset=utf-8");
+    for (var entry : response.headers().entrySet()) {
+      headers.set(entry.getKey(), entry.getValue());
+    }
     exchange.sendResponseHeaders(response.status(), body.length);
     try (var output = exchange.getResponseBody()) {
       output.write(body);

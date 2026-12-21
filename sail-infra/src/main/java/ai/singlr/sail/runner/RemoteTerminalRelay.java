@@ -36,7 +36,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class RemoteTerminalRelay {
 
   /** Single-use remote terminal/files ticket payload. */
-  public record IssuedTicket(String ticket, String address, String expiresAt) {}
+  public record IssuedTicket(String ticket, String address, String expiresAt, String wsUrl) {
+    public IssuedTicket(String ticket, String address, String expiresAt) {
+      this(ticket, address, expiresAt, null);
+    }
+  }
 
   private static final int MAX_TICKETS = 1024;
   private static final int TICKET_FRAME_LIMIT = 256;
@@ -58,11 +62,18 @@ public final class RemoteTerminalRelay {
 
   private final RunnerRegistry registry;
   private final InetSocketAddress advertisedAddress;
+  private final String wsUrl;
   private final ConcurrentHashMap<String, PendingTicket> tickets = new ConcurrentHashMap<>();
 
   public RemoteTerminalRelay(RunnerRegistry registry, InetSocketAddress advertisedAddress) {
+    this(registry, advertisedAddress, null);
+  }
+
+  public RemoteTerminalRelay(
+      RunnerRegistry registry, InetSocketAddress advertisedAddress, String wsUrl) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.advertisedAddress = Objects.requireNonNull(advertisedAddress, "advertisedAddress");
+    this.wsUrl = wsUrl != null && !wsUrl.isBlank() ? wsUrl : null;
   }
 
   public InetSocketAddress advertisedAddress() {
@@ -93,7 +104,7 @@ public final class RemoteTerminalRelay {
         new PendingTicket(
             token, runnerId, ownerId, handle, action, project, workspace, session, expiresAt));
     return new IssuedTicket(
-        token, ListenConfig.hostPort(advertisedAddress), DateTimeUtils.format(expiresAt));
+        token, ListenConfig.hostPort(advertisedAddress), DateTimeUtils.format(expiresAt), wsUrl);
   }
 
   /** Lists live sessions on {@code runnerId} for {@code handle}, optionally filtered. */
@@ -141,6 +152,34 @@ public final class RemoteTerminalRelay {
     if (!(PtyWire.read(rbc, TICKET_FRAME_LIMIT) instanceof PtyMessage.Hello(var presented))) {
       return;
     }
+    bridgeTicket(
+        presented,
+        in,
+        out,
+        wbc,
+        () -> {
+          try {
+            rawSocket.setSoTimeout(0);
+          } catch (IOException ignored) {
+            var unused = ignored;
+          }
+        },
+        () -> closeQuietly(socket));
+  }
+
+  /**
+   * Redeems {@code presented} (a single-use {@code rt-*} ticket) and bridges {@code in}/{@code out}
+   * bidirectionally over {@link RunnerStreamMux} to the target runner's embedded PTY host. Shared
+   * by raw TCP demuxing and the {@code /v1/terminal/ws} WebSocket tunnel.
+   */
+  public void bridgeTicket(
+      String presented,
+      InputStream in,
+      OutputStream out,
+      WritableByteChannel wbc,
+      Runnable onAdmitted,
+      Runnable closePeer)
+      throws IOException {
     var ticket = redeem(presented);
     if (ticket == null) {
       PtyWire.write(wbc, new PtyMessage.Err("Invalid or expired remote terminal ticket."));
@@ -164,13 +203,13 @@ public final class RemoteTerminalRelay {
           new PtyMessage.Err("Could not reach remote runner terminal: " + offline.getMessage()));
       return;
     }
-    rawSocket.setSoTimeout(0);
+    onAdmitted.run();
     var clientToMux =
         Thread.ofVirtual()
             .name("sail-pty-client-to-mux")
-            .start(() -> pump(in, stream.outputStream(), stream, socket));
+            .start(() -> pump(in, stream.outputStream(), stream, closePeer));
     try {
-      pump(stream.inputStream(), out, stream, socket);
+      pump(stream.inputStream(), out, stream, closePeer);
     } finally {
       stream.closeQuietly();
       try {
@@ -201,7 +240,7 @@ public final class RemoteTerminalRelay {
       InputStream in,
       OutputStream out,
       RunnerStreamMux.MultiplexedStream stream,
-      SocketChannel socket) {
+      Runnable closePeer) {
     try {
       var buf = new byte[BUFFER_BYTES];
       int n;
@@ -213,11 +252,15 @@ public final class RemoteTerminalRelay {
       var unused = ignored;
     } finally {
       stream.closeQuietly();
-      try {
-        socket.close();
-      } catch (IOException ignored) {
-        var unused = ignored;
-      }
+      closePeer.run();
+    }
+  }
+
+  private static void closeQuietly(SocketChannel socket) {
+    try {
+      socket.close();
+    } catch (IOException ignored) {
+      var unused = ignored;
     }
   }
 

@@ -10,6 +10,7 @@ import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PushbackInputStream;
+import java.nio.channels.SocketChannel;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -23,15 +24,129 @@ final class RunnerTunnelConnection {
 
   private RunnerTunnelConnection() {}
 
-  static Authenticated authenticateHandshake(
-      RunnerStore store, InputStream in, BufferedOutputStream out) throws IOException {
-    WebSocketHandshake.Request handshake;
+  static WebSocketHandshake.Request readHandshake(
+      InputStream in,
+      BufferedOutputStream out,
+      boolean allowTerminalPath,
+      long deadlineNanos,
+      java.util.function.IntConsumer setTimeoutMs)
+      throws IOException {
+    var boundedIn =
+        new InputStream() {
+          @Override
+          public int read() throws IOException {
+            var remainingMs = (deadlineNanos - System.nanoTime()) / 1_000_000L;
+            if (remainingMs <= 0L) {
+              throw new java.net.SocketTimeoutException("WebSocket handshake exceeded deadline.");
+            }
+            setTimeoutMs.accept((int) Math.min(Integer.MAX_VALUE, Math.max(1L, remainingMs)));
+            return in.read();
+          }
+        };
     try {
-      handshake = WebSocketHandshake.read(in);
+      return WebSocketHandshake.read(boundedIn, allowTerminalPath);
     } catch (WebSocketHandshake.Rejected rejected) {
       WebSocketHandshake.writeHttpError(out, rejected.status(), rejected.reason());
       return null;
     }
+  }
+
+  static void serveRunner(
+      SocketChannel socket,
+      InputStream in,
+      BufferedOutputStream out,
+      WebSocketHandshake.Request handshake,
+      RunnerStore store,
+      RunnerRegistry registry,
+      java.time.InstantSource clock,
+      BooleanSupplier isClosed,
+      java.util.concurrent.atomic.AtomicReference<RunnerSession> activeSession,
+      Runnable releasePermit,
+      Runnable closeSocket)
+      throws IOException {
+    var authenticated = authenticateRunner(store, handshake, out);
+    if (authenticated == null) {
+      return;
+    }
+    var runner = authenticated.runner();
+    var candidate =
+        new RunnerSession(
+            runner, out, closeSocket, clock, new RunnerTunnelCallbacks(store, registry));
+    var upgraded =
+        candidate.runUpgrade(
+            () -> {
+              var ok =
+                  registry.activate(
+                      candidate,
+                      () ->
+                          !isClosed.getAsBoolean()
+                              && store
+                                  .markOnline(
+                                      runner.id(),
+                                      runner.os(),
+                                      runner.arch(),
+                                      runner.capabilitiesJson(),
+                                      runner.activeComputers())
+                                  .isPresent());
+              if (ok) {
+                activeSession.set(candidate);
+              }
+              return ok;
+            },
+            authenticated.wsKey());
+    if (!upgraded) {
+      WebSocketHandshake.writeHttpError(
+          out,
+          isClosed.getAsBoolean() ? 503 : 401,
+          isClosed.getAsBoolean() ? "Service Unavailable" : "Unauthorized");
+      return;
+    }
+    socket.socket().setSoTimeout(0);
+    releasePermit.run();
+    readLoop(in, candidate, isClosed);
+  }
+
+  static boolean isRateLimited(
+      RunnerTunnelDoor.PreAuthRateLimiter limiter,
+      BufferedOutputStream out,
+      java.net.InetSocketAddress remote,
+      WebSocketHandshake.Request handshake)
+      throws IOException {
+    if (limiter == null) {
+      return false;
+    }
+    var retryAfter =
+        limiter.tryAcquire(remote, handshake.xForwardedFor(), handshake.cfConnectingIp());
+    if (retryAfter <= 0L) {
+      return false;
+    }
+    WebSocketHandshake.writeHttpError(out, 429, "Too Many Requests", retryAfter);
+    return true;
+  }
+
+  static boolean tryHandleRaw(
+      RunnerTunnelDoor.RawProtocolHandler rawProtocol,
+      RunnerTunnelDoor.PreAuthRateLimiter limiter,
+      SocketChannel socket,
+      java.net.InetSocketAddress remote,
+      PushbackInputStream in,
+      BufferedOutputStream out,
+      Runnable releasePermit)
+      throws IOException {
+    if (rawProtocol == null || !peekMatchesSailPrefix(in)) {
+      return false;
+    }
+    if (limiter != null && limiter.tryAcquire(remote, null, null) > 0L) {
+      return true;
+    }
+    releasePermit.run();
+    rawProtocol.handle(socket, in, out);
+    return true;
+  }
+
+  static Authenticated authenticateRunner(
+      RunnerStore store, WebSocketHandshake.Request handshake, BufferedOutputStream out)
+      throws IOException {
     var runner = store.authenticate(handshake.bearerToken());
     if (runner.isEmpty()) {
       WebSocketHandshake.writeHttpError(out, 401, "Unauthorized");
@@ -85,6 +200,17 @@ final class RunnerTunnelConnection {
       }
     }
     return true;
+  }
+
+  static void closeQuietly(AutoCloseable resource) {
+    if (resource == null) {
+      return;
+    }
+    try {
+      resource.close();
+    } catch (Exception ignored) {
+      var unused = ignored;
+    }
   }
 
   private static void handleControl(RunnerSession session, WebSocketCodec.Frame control)

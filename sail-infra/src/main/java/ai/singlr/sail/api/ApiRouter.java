@@ -331,6 +331,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
   }
 
   private ApiResponse health(Call call) {
+    rateLimits.requirePublic(call.exchange());
     return ApiResponse.from(operations.health());
   }
 

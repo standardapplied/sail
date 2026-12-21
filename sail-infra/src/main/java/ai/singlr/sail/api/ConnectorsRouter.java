@@ -212,7 +212,7 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
     var served = RouteTable.serve(routes, exchange.getRequestMethod(), path);
     if (served instanceof Served.Match<Endpoint>(var matched, var params)
         && matched.gate() instanceof Gate.Unauthenticated) {
-      rateLimits.requireByAddress(exchange);
+      rateLimits.requireAuthByAddress(exchange);
       return invoke(matched.handler(), exchange, params);
     }
     auth.require(exchange);

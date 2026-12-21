@@ -54,11 +54,21 @@ public final class TerminalTickets {
 
   private final Host host;
   private final InetSocketAddress address;
+  private final String wsUrl;
 
   /** The door asking {@code host}, whose tickets are presented at {@code address}. */
   public TerminalTickets(Host host, InetSocketAddress address) {
+    this(host, address, null);
+  }
+
+  /**
+   * The door asking {@code host}, whose tickets are presented at {@code address} or via {@code
+   * wsUrl} when a public WebSocket terminal tunnel is configured.
+   */
+  public TerminalTickets(Host host, InetSocketAddress address, String wsUrl) {
     this.host = host;
     this.address = address;
+    this.wsUrl = wsUrl;
   }
 
   /**
@@ -113,7 +123,8 @@ public final class TerminalTickets {
           new TicketResponse(
               ticket,
               ListenConfig.hostPort(address),
-              DateTimeUtils.format(DateTimeUtils.now().plus(PtyMessage.TICKET_LIFE)));
+              DateTimeUtils.format(DateTimeUtils.now().plus(PtyMessage.TICKET_LIFE)),
+              wsUrl);
       case PtyMessage.TicketRefused(var kind, var reason, var remedy) ->
           throw new ApiException(code(kind), reason, remedy);
       default ->

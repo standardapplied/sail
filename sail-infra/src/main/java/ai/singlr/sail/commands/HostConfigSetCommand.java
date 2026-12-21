@@ -9,6 +9,7 @@ import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.ComputerConfig;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ListenConfig;
+import ai.singlr.sail.config.TrustedProxies;
 import ai.singlr.sail.config.WebauthnConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.BoxIdentity;
@@ -53,12 +54,19 @@ public final class HostConfigSetCommand implements Runnable {
           "webauthn-rp-name",
           "webauthn-origin",
           "webauthn-session-ttl-hours",
+          "webauthn-apple-app-id",
+          "trusted-proxies",
           ListenConfig.API,
           ListenConfig.TERMINAL,
           ComputerConfig.PER_PERSON_KEY,
           "portal-domain");
   private static final Set<String> WEBAUTHN_KEYS =
-      Set.of("webauthn-rp-id", "webauthn-rp-name", "webauthn-origin", "webauthn-session-ttl-hours");
+      Set.of(
+          "webauthn-rp-id",
+          "webauthn-rp-name",
+          "webauthn-origin",
+          "webauthn-session-ttl-hours",
+          "webauthn-apple-app-id");
   private static final Pattern RP_ID = Pattern.compile("[a-z0-9]([a-z0-9.-]*[a-z0-9])?");
   private static final Pattern ORIGIN = Pattern.compile("https?://\\S+[^/]");
 
@@ -130,6 +138,7 @@ public final class HostConfigSetCommand implements Runnable {
 
     System.out.println(Ansi.AUTO.string("  @|bold,green ✓|@ " + key + " = " + value));
     if (WEBAUTHN_KEYS.contains(key)
+        || "trusted-proxies".equals(key)
         || ListenConfig.API.equals(key)
         || ComputerConfig.PER_PERSON_KEY.equals(key)
         || "portal-domain".equals(key)) {
@@ -281,6 +290,8 @@ public final class HostConfigSetCommand implements Runnable {
         }
       }
       case "webauthn-session-ttl-hours" -> parseSessionTtlHours(value);
+      case "webauthn-apple-app-id" -> parseAppleAppIds(value);
+      case "trusted-proxies" -> TrustedProxies.parseCsv(value);
       case ListenConfig.API, ListenConfig.TERMINAL -> ListenConfig.none().with(key, value);
       case ComputerConfig.PER_PERSON_KEY -> ComputerConfig.ofPerPerson(value);
       case "portal-domain" -> {
@@ -304,22 +315,44 @@ public final class HostConfigSetCommand implements Runnable {
       case "webauthn-rp-id" ->
           current.withWebauthn(
               new WebauthnConfig(
-                  value, webauthn.rpName(), webauthn.origins(), webauthn.sessionTtlHours()));
+                  value,
+                  webauthn.rpName(),
+                  webauthn.origins(),
+                  webauthn.sessionTtlHours(),
+                  webauthn.appleAppIds()));
       case "webauthn-rp-name" ->
           current.withWebauthn(
               new WebauthnConfig(
-                  webauthn.rpId(), value, webauthn.origins(), webauthn.sessionTtlHours()));
+                  webauthn.rpId(),
+                  value,
+                  webauthn.origins(),
+                  webauthn.sessionTtlHours(),
+                  webauthn.appleAppIds()));
       case "webauthn-origin" ->
           current.withWebauthn(
               new WebauthnConfig(
-                  webauthn.rpId(), webauthn.rpName(), List.of(value), webauthn.sessionTtlHours()));
+                  webauthn.rpId(),
+                  webauthn.rpName(),
+                  List.of(value),
+                  webauthn.sessionTtlHours(),
+                  webauthn.appleAppIds()));
       case "webauthn-session-ttl-hours" ->
           current.withWebauthn(
               new WebauthnConfig(
                   webauthn.rpId(),
                   webauthn.rpName(),
                   webauthn.origins(),
-                  parseSessionTtlHours(value)));
+                  parseSessionTtlHours(value),
+                  webauthn.appleAppIds()));
+      case "webauthn-apple-app-id" ->
+          current.withWebauthn(
+              new WebauthnConfig(
+                  webauthn.rpId(),
+                  webauthn.rpName(),
+                  webauthn.origins(),
+                  webauthn.sessionTtlHours(),
+                  parseAppleAppIds(value)));
+      case "trusted-proxies" -> current.withTrustedProxies(TrustedProxies.parseCsv(value));
       case ListenConfig.API, ListenConfig.TERMINAL ->
           current.withListen(current.listen().with(key, value));
       case ComputerConfig.PER_PERSON_KEY ->
@@ -350,5 +383,26 @@ public final class HostConfigSetCommand implements Runnable {
               + " (1 hour to 90 days).");
     }
     return hours;
+  }
+
+  static List<String> parseAppleAppIds(String value) {
+    if (ListenConfig.NONE.equals(value.strip())) {
+      return List.of();
+    }
+    var ids =
+        java.util.Arrays.stream(value.split(","))
+            .map(String::strip)
+            .filter(s -> !s.isEmpty())
+            .toList();
+    if (ids.isEmpty()) {
+      throw new IllegalArgumentException(
+          "Invalid Apple App ID list: '"
+              + value
+              + "'. Expected TEAMID.bundle.id (comma-separated) or 'none'.");
+    }
+    for (var id : ids) {
+      WebauthnConfig.requireValidAppleAppId(id);
+    }
+    return ids;
   }
 }

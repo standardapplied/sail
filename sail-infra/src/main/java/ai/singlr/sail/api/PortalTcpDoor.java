@@ -99,11 +99,12 @@ public final class PortalTcpDoor implements AutoCloseable {
       var head = PortalRawHttp.readHead(in);
       if (head != null) {
         var remote = socket.getRemoteSocketAddress() instanceof InetSocketAddress isa ? isa : null;
-        rateLimits.requireByAddress(remote);
-        dispatch(socket, in, out, head);
+        rateLimits.requireByAddress(remote, head.headers());
+        dispatch(socket, remote, in, out, head);
       }
     } catch (ApiException apiErr) {
-      PortalRawResponses.writeErrorQuietly(socket, apiErr.status(), apiErr.getMessage());
+      PortalRawResponses.writeErrorQuietly(
+          socket, apiErr.status(), apiErr.getMessage(), apiErr.retryAfterSeconds());
     } catch (MessagingRefusedException refused) {
       PortalRawResponses.writeErrorQuietly(socket, 403, refused.getMessage());
     } catch (MessagingNotFoundException missing) {
@@ -118,7 +119,11 @@ public final class PortalTcpDoor implements AutoCloseable {
   }
 
   private void dispatch(
-      Socket clientSocket, InputStream clientIn, OutputStream clientOut, PortalRawHttp.RawHead head)
+      Socket clientSocket,
+      InetSocketAddress remote,
+      InputStream clientIn,
+      OutputStream clientOut,
+      PortalRawHttp.RawHead head)
       throws IOException {
     var route = resolveRoute(head);
     if (route == null) {
@@ -129,7 +134,7 @@ public final class PortalTcpDoor implements AutoCloseable {
     if (route.subdomain()
         && "POST".equalsIgnoreCase(head.method())
         && SUBDOMAIN_SESSION_PATH.equals(stripQuery(head.target()))) {
-      handleSubdomainSession(clientIn, clientOut, head, route);
+      handleSubdomainSession(remote, clientIn, clientOut, head, route);
       return;
     }
     var personId =
@@ -137,7 +142,7 @@ public final class PortalTcpDoor implements AutoCloseable {
             head.headers(), route.threadId(), route.port(), Gate.MEMBERSHIP_WRITES);
     var container = portals.requireRunningContainer(personId, route.threadId());
     if (head.isWebSocketUpgrade()) {
-      handleWebSocketUpgrade(clientSocket, clientIn, clientOut, head, route, container);
+      handleWebSocketUpgrade(clientSocket, remote, clientIn, clientOut, head, route, container);
       return;
     }
     var body =
@@ -156,6 +161,7 @@ public final class PortalTcpDoor implements AutoCloseable {
   }
 
   private void handleSubdomainSession(
+      InetSocketAddress remote,
       InputStream clientIn,
       OutputStream clientOut,
       PortalRawHttp.RawHead head,
@@ -163,7 +169,7 @@ public final class PortalTcpDoor implements AutoCloseable {
       throws IOException {
     var issued = portals.mintSubdomainSession(head.headers(), route.threadId(), route.port());
     PortalStreams.readBoundedBody(clientIn, head.headers(), MAX_SESSION_BODY_BYTES);
-    var secure = PortalTokens.isSecureRequest(head.headers());
+    var secure = PortalTokens.isSecureRequest(head.headers(), remote, rateLimits.trustedProxies());
     var body = new LinkedHashMap<String, Object>();
     body.put(WireSchema.FIELD, WireSchema.VERSION);
     body.put("ok", true);
@@ -177,6 +183,7 @@ public final class PortalTcpDoor implements AutoCloseable {
 
   private void handleWebSocketUpgrade(
       Socket clientSocket,
+      InetSocketAddress remote,
       InputStream clientIn,
       OutputStream clientOut,
       PortalRawHttp.RawHead head,
@@ -184,7 +191,7 @@ public final class PortalTcpDoor implements AutoCloseable {
       String container)
       throws IOException {
     var cookieAuth = head.headers().getFirst("Authorization") == null;
-    var secure = PortalTokens.isSecureRequest(head.headers());
+    var secure = PortalTokens.isSecureRequest(head.headers(), remote, rateLimits.trustedProxies());
     if (!PortalOrigins.isAllowedWebSocketOrigin(
         head.headers().get("Origin"),
         head.headers().getFirst("Host"),

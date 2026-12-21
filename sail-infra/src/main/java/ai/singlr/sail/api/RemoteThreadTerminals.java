@@ -188,7 +188,8 @@ final class RemoteThreadTerminals {
     try {
       var issued =
           relay.issueTicket(runnerId, ownerId, handle, action, project, workspace, session);
-      return new TicketResponse(issued.ticket(), issued.address(), issued.expiresAt());
+      return new TicketResponse(
+          issued.ticket(), issued.address(), issued.expiresAt(), issued.wsUrl());
     } catch (IOException unavailable) {
       throw new ApiException(ErrorCode.TERMINAL_UNAVAILABLE, unavailable.getMessage(), unavailable);
     }

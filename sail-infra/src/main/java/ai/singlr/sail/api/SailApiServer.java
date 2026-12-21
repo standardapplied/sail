@@ -275,6 +275,31 @@ public final class SailApiServer implements AutoCloseable {
       PrivateNetwork network,
       Optional<Messaging> messaging)
       throws IOException {
+    this(
+        host,
+        port,
+        operations,
+        auth,
+        listeningDir,
+        passkeyHandler,
+        rateLimits,
+        network,
+        messaging,
+        List.of());
+  }
+
+  public SailApiServer(
+      String host,
+      int port,
+      Operations operations,
+      ApiAuth auth,
+      Path listeningDir,
+      WebauthnAuthHandler passkeyHandler,
+      RateLimitGate rateLimits,
+      PrivateNetwork network,
+      Optional<Messaging> messaging,
+      List<String> appleAppIds)
+      throws IOException {
     server = HttpServer.create(new InetSocketAddress(host, port), 32);
     listening = Optional.ofNullable(listeningDir).map(SailApiServer::listeningOf);
     privateListener =
@@ -408,6 +433,7 @@ public final class SailApiServer implements AutoCloseable {
       serve("/login", pages, rateLimits::wrap);
       serve("/enroll", pages, rateLimits::wrap);
     }
+    serve(WellKnownHandler.AASA_PATH, new WellKnownHandler(appleAppIds), rateLimits::wrapPublic);
     server.setExecutor(executor);
   }
 

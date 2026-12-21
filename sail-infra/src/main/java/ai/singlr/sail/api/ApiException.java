@@ -13,6 +13,7 @@ import java.util.List;
 public final class ApiException extends RuntimeException implements Remedied {
 
   private final Result.Failure<?> failure;
+  private final Long retryAfterSeconds;
 
   public ApiException(ErrorCode errorCode, String message) {
     this(errorCode, message, Remedy.NONE, null);
@@ -35,12 +36,20 @@ public final class ApiException extends RuntimeException implements Remedied {
   }
 
   public ApiException(ErrorCode errorCode, String message, Remedy remedy, Throwable cause) {
-    this(new Result.Failure<>(errorCode, message, remedy, null, cause));
+    this(new Result.Failure<>(errorCode, message, remedy, null, cause), null);
   }
 
-  private ApiException(Result.Failure<?> failure) {
+  private ApiException(Result.Failure<?> failure, Long retryAfterSeconds) {
     super(failure.errorMessage(), failure.cause());
     this.failure = failure;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+
+  /** A rate-limit refusal carrying the integer {@code Retry-After} delay in seconds. */
+  public static ApiException rateLimited(String message, String action, long retryAfterSeconds) {
+    return new ApiException(
+        new Result.Failure<>(ErrorCode.RATE_LIMITED, message, Result.words(action), null, null),
+        Math.max(1L, retryAfterSeconds));
   }
 
   /**
@@ -61,7 +70,8 @@ public final class ApiException extends RuntimeException implements Remedied {
                   refused.fields().entrySet().stream()
                       .map(field -> FieldError.of(field.getKey(), field.getValue()))
                       .toList(),
-                  failure));
+                  failure),
+              null);
       default -> new ApiException(errorCode, failure.getMessage(), Remedy.NONE, failure);
     };
   }
@@ -71,7 +81,7 @@ public final class ApiException extends RuntimeException implements Remedied {
    * names, as they are.
    */
   public static ApiException of(Result.Failure<?> failure) {
-    return new ApiException(failure);
+    return new ApiException(failure, null);
   }
 
   /** A refusal carrying one field error beside its error code and message. */
@@ -79,7 +89,12 @@ public final class ApiException extends RuntimeException implements Remedied {
       ErrorCode errorCode, String message, String field, String detail, Throwable cause) {
     return new ApiException(
         new Result.Failure<>(
-            errorCode, message, Remedy.NONE, List.of(FieldError.of(field, detail)), cause));
+            errorCode, message, Remedy.NONE, List.of(FieldError.of(field, detail)), cause),
+        null);
+  }
+
+  public Long retryAfterSeconds() {
+    return retryAfterSeconds;
   }
 
   public int status() {
