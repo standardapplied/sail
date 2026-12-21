@@ -148,7 +148,7 @@ extension ShellApp {
     /// What the store says of thread `thread` of channel `id`.
     package func known(_ thread: String, in id: String) -> ThreadKnown {
         guard let store = channels.store else { return .unknown }
-        if case let .refused(refusal)? = store.failed[.thread(thread)], [.known(.notFound), .known(.forbidden)].contains(refusal.code) { return .gone }
+        if store.gone(thread: thread) { return .gone }
         if let row = store.threads[id]?.first(where: { $0.id == thread }) ?? store.thread.flatMap({ $0.id == thread ? $0 : nil }) { return .held(row) }
         return store.threads[id] == nil ? .unknown : .gone
     }

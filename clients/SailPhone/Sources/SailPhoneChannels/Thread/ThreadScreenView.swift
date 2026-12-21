@@ -75,9 +75,12 @@ public struct ThreadScreenView: View {
                 ThreadScreenView(session: session, thread: next.id, fromParent: next.child)
             }
             .sheet(isPresented: $people) { MembersSheet(session: session, thread: thread) }
-            // The thread is asked for whenever this screen is on top and the store is not on it, not once as it appears: the store lets
-            // a thread go by itself, and a screen coming back to the top of its path does not always appear again.
-            .onChange(of: model.asks(onTop: onTop), initial: true) { _, asks in if asks { model.open() } }
+            // The thread is asked for as this screen becomes the one on top (a screen coming back to the top of its path does not always
+            // appear again), and again while it is on top and the store holds none: the store lets a thread go by itself. Never
+            // because the store is on another thread, which is a screen over this one, or one alone on top of its own path.
+            .onChange(of: onTop, initial: true) { _, top in if top { model.open() } }
+            .onChange(of: model.wantsThread(onTop: onTop)) { _, wants in if wants { model.openThread() } }
+            .onChange(of: model.wantsChannel(onTop: onTop), initial: true) { _, wants in if wants { model.openChannel() } }
             .onChange(of: Reading(atEnd: atEnd, newest: live?.newest, active: scenePhase == .active)) { _, reading in
                 if reading.atEnd, reading.active, let live { model.markRead(live) }
             }
@@ -94,7 +97,8 @@ public struct ThreadScreenView: View {
         } else {
             switch model.lack {
             case .reading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Loading")
-            case let .failed(error): ThreadLack(title: "Sail can’t open this thread", words: error.description, again: error.mayTryAgain ? { session.store.retry(.thread(thread)) } : nil)
+            case let .failed(error): ThreadLack(title: "Sail can’t open this thread", words: error.description, again: error.mayTryAgain ? { model.tryAgain() } : nil)
+            case .needsUpdate: ThreadLack(title: ChannelConnection.needsUpdate.said ?? "", words: nil, again: nil)
             case .gone: ThreadLack(title: ThreadWords.gone, words: nil, again: nil)
             }
         }

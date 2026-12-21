@@ -11,17 +11,20 @@ import SailSession
 /// and says what the person does (post, retry, answer, stop, queue, older, read) as the store's own calls. It decides nothing the
 /// store decides: a post is refused by the store while the thread is not writable, and the screen shows what the store then says.
 ///
-/// One thread is open in the store at a time: opening one lets go of the one before. So the screen on top of the path asks for its
-/// thread whenever the store is not on it (``asks(onTop:)``), and a screen covered by another never does: it would take the store
-/// back from the one over it.
+/// One thread is open in the store at a time: opening one lets go of the one before. So a thread screen asks for its thread when it
+/// becomes the one on top (``open()``), and after that only while the store holds no thread at all (``wantsThread(onTop:)``), as
+/// the store lets one go by itself (a refused read again, a removal). It never asks because the store is on another thread: two
+/// screens that think they are on top would take it from each other, and a covered one would take it from the one over it.
 @MainActor
 final class ThreadModel {
     /// Why a thread has no screen to draw.
     enum Lack: Equatable {
         /// It is being read, or about to be asked for.
         case reading
-        /// Its read failed (or the person is signed out); the error says why and whether asking again may mend it.
+        /// Its read failed (or the person's did, or they are signed out); the error says why and whether asking again may mend it.
         case failed(SailError)
+        /// Only a newer Sail can read what the server sends.
+        case needsUpdate
         /// The server no longer has it for the person: removed, or no longer theirs to read.
         case gone
     }
@@ -30,9 +33,6 @@ final class ThreadModel {
     let id: String
     let drafts: SessionDrafts
     private let now: @MainActor () -> Date
-    /// This screen has asked for its thread: a thread the store let go as gone is not asked for again by the store changing, but is
-    /// each time a screen of it is shown anew.
-    private var asked = false
     private var store: SessionStore { session.store }
 
     init(session: PhoneSession, id: String, drafts: SessionDrafts? = nil, now: @escaping @MainActor () -> Date = { Date() }) {
@@ -43,22 +43,28 @@ final class ThreadModel {
     }
 
     /// This thread open in the store, and its channel beside it, which holds its members for the `@` list and the names on its
-    /// lines. Where it already is, nothing is asked again.
+    /// lines: asked as the screen becomes the one on top. Where it already is, nothing is asked again.
     func open() {
-        asked = true
-        if store.openThread != id { store.open(thread: id) }
+        openThread()
         openChannel()
     }
 
-    /// Whether this screen should ask the store for what it shows now: it is the one on top, and the store is not on its thread
-    /// (or, the thread known, its channel). The store lets a thread go by itself (a refused read again, a removal), and a screen shown
-    /// again does not always appear again; so the screen asks whenever this turns true, not once. A thread the store let go as gone
-    /// is not asked for again here: that would ask, be refused and ask again.
-    func asks(onTop: Bool) -> Bool {
-        guard onTop else { return false }
-        let thread = store.openThread != id && (!asked || !store.gone(thread: id))
-        let channel = held.map { store.openChannel != $0.channelID } ?? false
-        return thread || channel
+    /// This thread open in the store, unless it already is.
+    func openThread() {
+        if store.openThread != id { store.open(thread: id) }
+    }
+
+    /// Whether this screen should ask for its thread again: it is on top, and the store holds none (it let this one go) unless the
+    /// server has no such thread, which asking again would only be refused.
+    func wantsThread(onTop: Bool) -> Bool {
+        onTop && store.openThread == nil && !store.gone(thread: id)
+    }
+
+    /// Whether this screen should ask for its channel: it is on top and has the store's open thread, and the thread says its channel,
+    /// which the store is not on.
+    func wantsChannel(onTop: Bool) -> Bool {
+        guard onTop, store.openThread == id, let channel = held?.channelID else { return false }
+        return store.openChannel != channel
     }
 
     /// The thread's channel open in the store, once the thread says which it is.
@@ -78,17 +84,26 @@ final class ThreadModel {
         return screen
     }
 
-    /// Why there is no screen, once a screen is asked for: gone, failed (the read, or the person's sign-in), or still being read.
+    /// Why there is no screen, once a screen is asked for: gone, failed (its read, the person's, or their sign-in), in need of a
+    /// newer Sail, or still being read. A store that is stopped says nothing of its own (the Mac says none either).
     var lack: Lack {
         if store.gone(thread: id) { return .gone }
+        if store.connection == .needsUpdate { return .needsUpdate }
         if let failure { return .failed(failure) }
         return .reading
     }
 
-    /// The failure that holds the thread from being read: its read's, while it is the open one, or the person's sign-in ended.
+    /// The failure that holds the thread from being read: its read's, while it is the open one; the person's, while it is unread
+    /// (the Mac's panel says the same); or the sign-in ended.
     var failure: SailError? {
         if store.openThread == id, let failed = store.failed[.thread(id)] { return failed }
-        return store.connection == .signedOut ? .signIn(.ended) : nil
+        if store.connection == .signedOut { return .signIn(.ended) }
+        return store.me == nil ? store.failed[.me] : nil
+    }
+
+    /// Asks again what failed: the thread's read, or the person's read it waits on.
+    func tryAgain() {
+        store.retry(store.openThread == id && store.failed[.thread(id)] != nil ? .thread(id) : store.me == nil ? .me : .thread(id))
     }
 
     var channel: Channel? {

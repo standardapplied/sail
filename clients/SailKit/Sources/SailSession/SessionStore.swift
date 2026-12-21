@@ -598,7 +598,7 @@ public final class SessionStore {
 
     /// The open thread `id` let go because the server no longer has it for the person (it was removed, its channel was, or a read of
     /// it was refused), and why, as its read's failure: the screen that asked for it says so (``gone(thread:)``) and asks again by
-    /// ``retry(_:)``, and a screen opening another thread, or the thread again, lets the failure go.
+    /// ``retry(_:)``, and opening the thread again lets the failure go (it stays while another thread is open).
     func letGo(thread id: String, because error: SailError) {
         show(thread: nil)
         failed[.thread(id)] = error
