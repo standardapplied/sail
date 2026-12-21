@@ -21,14 +21,6 @@ struct TerminalHost: View {
             },
             keyboardUp: LaunchTerminals.keyboard
         )
-        .task(id: Asked(entry: hub.entries[id], listed: hub.isListed)) { if hub.entries[id] == nil { hub.open(id) } }
-    }
-
-    /// What decides whether the session is asked for again: its own state, and the list being read (a session is not judged by a list
-    /// that is not here yet).
-    private struct Asked: Equatable {
-        let entry: TerminalOpening?
-        let listed: Bool
     }
 }
 
@@ -56,10 +48,18 @@ struct TerminalPage: View {
                 if top { hub.show(id, to: viewer) } else { hub.hide(id, from: viewer) }
             }
             .onDisappear { hub.hide(id, from: viewer) }
+            .task(id: Asked(entry: hub.entries[id], listed: hub.isListed)) { hub.resume(id) }
             .onChange(of: hub.over.contains(id)) { _, over in
                 if over { shell?.pop(.terminal(id)) }
             }
             .remembered(Recent(kind: .terminal, place: id, title: named ?? "", subtitle: named == nil ? "" : "Terminal · " + (hub.computer(of: id) ?? "")))
+    }
+
+    /// What decides whether the session is asked for again: its own state, and the list being read (a session is not judged by a list
+    /// that is not here yet). Asked only for a page that shows it, so a session let go behind a tab nobody is looking at stays let go.
+    private struct Asked: Equatable {
+        let entry: TerminalOpening?
+        let listed: Bool
     }
 
     /// What the list calls the terminal, nil until the list has it.

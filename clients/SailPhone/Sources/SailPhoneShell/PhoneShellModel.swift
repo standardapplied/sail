@@ -33,6 +33,8 @@ public final class PhoneShellModel {
     private var terminalsPath: [PhoneDestination] = []
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private var scope: String?
+    /// The scope of a person whose session ended without them signing out: kept for their return, forgotten if another comes.
+    @ObservationIgnored private var leftScope: String?
     /// The tab a regular width gave way from (Home with nothing opened has no page there), so a compact width gets it back.
     @ObservationIgnored private var settledFrom: PhoneTab?
     private var kept = Recents()
@@ -123,7 +125,9 @@ public final class PhoneShellModel {
         serverAddress = address
     }
 
-    public func signOut() {
+    /// Signs out. `forgetting`, the person did it (or another signs in): what was kept for them goes off the device; else (their
+    /// session ended, or they signed in again) it waits, for them, and goes if another person comes instead.
+    public func signOut(forgetting: Bool = true) {
         terminalsNeedYou = 0
         phase = .signedOut
         for tab in PhoneTab.allCases { setPath([], of: tab) }
@@ -132,7 +136,8 @@ public final class PhoneShellModel {
         presented = nil
         isDrawerOpen = false
         serverAddress = nil
-        if let scope, let defaults { Self.forget(scope: scope, in: defaults) }
+        if let scope, let defaults, forgetting { Self.forget(scope: scope, in: defaults) }
+        leftScope = forgetting ? nil : scope
         scope = nil
         kept = Recents()
     }
@@ -154,7 +159,9 @@ public final class PhoneShellModel {
         presented = nil
         settledFrom = nil
         switch destination {
-        case .home, .inbox, .terminals: show(destination.tab, over: [])
+        case .home, .inbox, .terminals:
+            // A root chosen that is not the tab shown shows that tab as it was, as a tab chosen does; the tab shown comes back to its root.
+            if destination.tab == tab { setPath([], of: tab) } else { selectTab(destination.tab) }
         case .channel, .thread, .subthread: show(.home, over: [destination])
         case .terminal: show(.terminals, over: [destination])
         case .account, .newThread: break
@@ -279,6 +286,8 @@ public final class PhoneShellModel {
     /// shown. A scope already held changes nothing.
     public func keep(scope: String?) {
         guard scope != self.scope else { return }
+        if let scope, let left = leftScope, left != scope, let defaults { Self.forget(scope: left, in: defaults) }
+        if scope != nil { leftScope = nil }
         self.scope = scope
         guard let scope, let defaults else { return }
         kept = Recents.read(scope: scope, from: defaults)

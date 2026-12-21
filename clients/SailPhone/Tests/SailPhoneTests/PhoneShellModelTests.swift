@@ -206,6 +206,23 @@ struct PhoneShellModelTests {
         #expect(store.data(forKey: Recents.key(scope: "s1.maya")) == nil && store.string(forKey: PhoneShellModel.tabKey(scope: "s1.maya")) == nil)
     }
 
+    @Test func aSessionThatEndedKeepsWhatWasKeptForThePersonWhoComesBackAndLosesItToAnother() {
+        let store = defaults()
+        let model = PhoneShellModel(phase: .signedIn(me), defaults: store)
+        model.keep(scope: "s1.maya")
+        model.selectTab(.terminals)
+        model.remember(thread("t-1"))
+        model.signOut(forgetting: false)
+        #expect(store.data(forKey: Recents.key(scope: "s1.maya")) != nil)
+        model.signedIn(me)
+        model.keep(scope: "s1.maya")
+        #expect(model.recents.map(\.place) == ["t-1"] && model.tab == .terminals)
+        model.signOut(forgetting: false)
+        model.signedIn(me)
+        model.keep(scope: "s1.noah")
+        #expect(store.data(forKey: Recents.key(scope: "s1.maya")) == nil && store.string(forKey: PhoneShellModel.tabKey(scope: "s1.maya")) == nil)
+    }
+
     @Test func signingOutResetsEverythingButWhatIsKeptForThePerson() {
         let model = PhoneShellModel(phase: .signedIn(me), defaults: defaults())
         model.keep(scope: "s.p")
@@ -284,6 +301,19 @@ struct PhoneShellModelTests {
         #expect(!model.isOnTop(.thread("a"), in: .inbox) && model.isOnTop(.subthread("b"), in: .inbox))
         model.setPushedOverFirst([])
         #expect(model.isOnTop(.thread("a"), in: .inbox))
+    }
+
+    // MARK: Choosing a tab's root
+
+    @Test func aRootChosenThatIsNotTheTabShownShowsThatTabWithItsPageAndTheTabShownPopsToItsRoot() {
+        let model = signedIn()
+        model.selectTab(.inbox)
+        model.show(.thread("a"), on: .inbox)
+        model.selectTab(.terminals)
+        model.select(.inbox)
+        #expect(model.tab == .inbox && model.path(of: .inbox) == [.thread("a")], "a tab switch keeps what the tab had open")
+        model.select(.inbox)
+        #expect(model.path(of: .inbox).isEmpty, "the tab already shown comes back to its root")
     }
 
     // MARK: A path holds a page once

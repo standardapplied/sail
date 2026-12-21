@@ -39,6 +39,7 @@ public final class PhoneApp {
     @ObservationIgnored private var meListener: Subscription?
     @ObservationIgnored private var launched = false
     @ObservationIgnored private var landed = false
+    @ObservationIgnored private var signingOut = false
     @ObservationIgnored private var continued = false
 
     /// Who a session is held for: a person, at a server, by one sign-in; another of any of them is another session.
@@ -88,7 +89,11 @@ public final class PhoneApp {
     /// Signs out at once, asking nothing (the screen asks first). The lines to show where the session could not be forgotten, none
     /// when it was.
     public func signOut() -> [String] {
-        flow.signOut()?.lines(on: device) ?? []
+        // The flow tells a person's sign-out from a session that ended only by this call being its caller: it is the one place a
+        // person signs out, so what the shell kept for them is forgotten while it runs, and not when a session ends or is replaced.
+        signingOut = true
+        defer { signingOut = false }
+        return flow.signOut()?.lines(on: device) ?? []
     }
 
     // MARK: What the flow says
@@ -129,7 +134,7 @@ public final class PhoneApp {
         session = nil
         self.holder = nil
         landed = false
-        shell.signOut()
+        shell.signOut(forgetting: signingOut)
         guard let holder else { return }
         let session = makeSession(held())
         self.session = session

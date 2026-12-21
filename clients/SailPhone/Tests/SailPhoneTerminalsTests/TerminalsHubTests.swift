@@ -95,6 +95,20 @@ import Testing
         #expect(bench.hub.selected == nil && bench.hub.entries[Self.id("a")] == nil && bench.links.attached == ["a"], "nothing is attached for it, nothing spins")
     }
 
+    @Test func aSessionLetGoWhileItsPageIsNotOnTopStaysLetGoUntilItsPageIsOnTopAgain() async throws {
+        let (bench, _) = await Bench.make(["a"], awayFor: .milliseconds(30))
+        let viewer = UUID()
+        bench.hub.show(Self.id("a"), to: viewer)
+        #expect(await Wait.until { bench.hub.entries[Self.id("a")] == .held })
+        bench.hub.hide(Self.id("a"), from: viewer)
+        bench.hub.appLeftTheFront()
+        #expect(await Wait.until { bench.hub.entries[Self.id("a")] == nil })
+        bench.hub.resume(Self.id("a"))
+        #expect(bench.hub.entries[Self.id("a")] == nil && bench.links.attached == ["a"], "no page shows it: nothing is attached again")
+        bench.hub.show(Self.id("a"), to: viewer)
+        #expect(await Wait.until { bench.hub.entries[Self.id("a")] == .held })
+    }
+
     @Test func aTerminalShownByTwoPagesIsParkedOnlyWhenNeitherShowsIt() async throws {
         let (bench, _) = await Bench.make(["a"])
         let (first, second) = (UUID(), UUID())

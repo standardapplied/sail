@@ -202,13 +202,15 @@ public final class TerminalsHub {
         if selected == id { leave() }
     }
 
-    /// Terminal `id` is left, as Back does on a phone: its session stays attached, parked. Nothing happens where another is shown now.
-    public func leave(_ id: String) {
-        if selected == id { leave() }
+    /// A page that shows terminal `id` asks for its session again where the hub let it go (a memory warning, a long absence): only a page
+    /// that shows it is heard, so a session let go behind a tab nobody is looking at stays let go until its page is on top again.
+    public func resume(_ id: String) {
+        guard viewers[id]?.isEmpty == false, entries[id] == nil else { return }
+        open(id)
     }
 
     /// The terminal shown is left, as Back does on a phone: its session stays attached, parked.
-    public func leave() {
+    func leave() {
         guard let id = selected else { return }
         kept[id]?.link.setShown(false)
         selected = nil

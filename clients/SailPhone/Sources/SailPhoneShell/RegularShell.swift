@@ -35,7 +35,7 @@ struct RegularShell<Screens: PhoneScreens>: View {
                     .allowsHitTesting(visible && !pinned)
                     .onTapGesture { broughtOut = false }
                     .accessibilityHidden(true)
-                SideColumn(model: model, me: me) { screens.channels(model: model, me: me) }
+                SideColumn(model: model, me: me, close: pinned ? nil : { broughtOut = false }) { screens.channels(model: model, me: me) }
                     .frame(width: side)
                     .overlay(alignment: .trailing) { Rectangle().fill(Color(look.separator)).frame(width: Look.hairline).ignoresSafeArea() }
                     .offset(x: visible ? 0 : -side)
@@ -59,21 +59,21 @@ struct RegularShell<Screens: PhoneScreens>: View {
         let tab = model.tab
         switch tab {
         case .home:
-            let first = model.firstPage ?? .home
-            detail(of: tab, root: first, menu: menu)
-                .id(first)
+            detail(of: tab, root: model.firstPage, menu: menu)
+                .id(model.firstPage)
         case .inbox, .terminals:
-            if PageSplit.splits(width: width) {
-                HStack(spacing: 0) {
-                    list(of: tab, menu: menu, beside: true)
-                        .frame(width: PageSplit.listWidth(page: width))
+            // One arrangement for both widths of page, so the list is the same view (and its feed the same feed) as the page crosses the
+            // fold: beside a page it has the left half, alone it has all of it.
+            let split = PageSplit.splits(width: width)
+            HStack(spacing: 0) {
+                list(of: tab, menu: menu, beside: split)
+                    .frame(width: split ? PageSplit.listWidth(page: width) : width)
+                if split {
                     Rectangle().fill(Color(look.separator)).frame(width: Look.hairline).ignoresSafeArea()
                     detail(of: tab, root: model.firstPage, menu: nil)
                         .id(model.firstPage)
                         .frame(maxWidth: .infinity)
                 }
-            } else {
-                list(of: tab, menu: menu, beside: false)
             }
         }
     }

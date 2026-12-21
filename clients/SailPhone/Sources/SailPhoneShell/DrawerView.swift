@@ -12,20 +12,7 @@ struct DrawerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                CompanyHeader(me: me, address: model.serverAddress)
-                Button { model.closeDrawer() } label: {
-                    Image(systemName: "xmark")
-                        .sailSymbol(.xl)
-                        .foregroundStyle(Color(look.textSecondary))
-                        .frame(width: Look.Size.bar, height: Look.Size.bar)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, Look.Space.s)
-                .tip("Close menu")
-                .accessibilityIdentifier("drawer-close")
-            }
+            SideHeader(me: me, address: model.serverAddress) { model.closeDrawer() }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) { recent }
                     .padding(.horizontal, Look.Space.s)

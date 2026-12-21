@@ -8,12 +8,14 @@ import SwiftUI
 struct SideColumn<Channels: View>: View {
     let model: PhoneShellModel
     let me: Me
+    /// Puts the column away, where it is brought out over a page; nil where it is permanent beside one.
+    let close: (@MainActor () -> Void)?
     @ViewBuilder let channels: Channels
     @Environment(\.look) private var look
 
     var body: some View {
         VStack(spacing: 0) {
-            CompanyHeader(me: me, address: model.serverAddress)
+            SideHeader(me: me, address: model.serverAddress, close: close)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(PhoneDestination.listed, id: \.self) { destination in destinationRow(destination) }
@@ -28,6 +30,7 @@ struct SideColumn<Channels: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(look.panel).ignoresSafeArea())
+        .escapes(close)
     }
 
     private func destinationRow(_ destination: PhoneDestination) -> some View {

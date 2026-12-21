@@ -14,10 +14,15 @@ struct CompactShell<Screens: PhoneScreens>: View {
     @Environment(\.look) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
-    /// How far a drag has drawn the drawer from where it rests, in points toward its open side.
-    @State private var drag = 0.0
-    /// Whether the drag in hand began at the edge and went sideways, and so is the drawer's.
-    @State private var draws = false
+    /// The drag in hand, held by the gesture itself so a gesture the system cancels puts it back to nothing and the drawer to rest.
+    @GestureState private var pull = Pull()
+
+    /// What a drag has done to the drawer: whether it is the drawer's (it began at the edge, or along the drawer, and went sideways) and
+    /// how far it has drawn it from where it rests, in points toward its open side.
+    private struct Pull: Equatable {
+        var draws = false
+        var offset = 0.0
+    }
 
     /// The strip at the leading edge that a drag may start in: wide enough for a thumb, narrow enough to leave the page its edge.
     private static var edge: Double { 24 }
@@ -86,13 +91,12 @@ struct CompactShell<Screens: PhoneScreens>: View {
     /// How much of the drawer is out, from 0 (away) to 1 (open), where a drag has drawn it.
     private func fraction(width: Double) -> Double {
         let rest = model.isDrawerOpen ? 1.0 : 0.0
-        return min(1, max(0, rest + drag / width))
+        return min(1, max(0, rest + pull.offset / width))
     }
 
     /// Lets go of a drag: the drawer comes to rest open or away, from where the finger left it.
     private func settle(open: Bool) {
         withAnimation(reduceMotion ? nil : Self.motion) {
-            drag = 0
             model.setDrawer(open: open)
         }
     }
@@ -102,28 +106,30 @@ struct CompactShell<Screens: PhoneScreens>: View {
     /// A drag that starts in the edge strip and goes more across than down draws the drawer; any other is the page's.
     private func opening(width: Double) -> some Gesture {
         DragGesture(minimumDistance: 8)
-            .onChanged { value in
-                if !draws, value.startLocation.x <= Self.edge, abs(value.translation.width) > abs(value.translation.height) { draws = true }
-                if draws { drag = value.translation.width * sign }
+            .updating($pull) { value, pull, _ in
+                if !pull.draws, Self.opens(value) { pull.draws = true }
+                if pull.draws { pull.offset = value.translation.width * sign }
             }
             .onEnded { value in
-                guard draws else { return }
-                draws = false
+                guard Self.opens(value) else { return }
                 let end = value.predictedEndTranslation.width * sign
                 settle(open: (value.translation.width * sign) > width / 3 || end > width / 2)
             }
     }
 
+    private static func opens(_ value: DragGesture.Value) -> Bool {
+        value.startLocation.x <= edge && abs(value.translation.width) > abs(value.translation.height)
+    }
+
     /// A drag along the drawer that goes more across than down, toward its edge, puts it away; one along its list is the list's.
     private func closing(width: Double) -> some Gesture {
         DragGesture(minimumDistance: 8)
-            .onChanged { value in
-                if !draws, abs(value.translation.width) > abs(value.translation.height), value.translation.width * sign < 0 { draws = true }
-                if draws { drag = min(0, value.translation.width * sign) }
+            .updating($pull) { value, pull, _ in
+                if !pull.draws, abs(value.translation.width) > abs(value.translation.height), value.translation.width * sign < 0 { pull.draws = true }
+                if pull.draws { pull.offset = min(0, value.translation.width * sign) }
             }
             .onEnded { value in
-                guard draws else { return }
-                draws = false
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
                 let end = value.predictedEndTranslation.width * sign
                 settle(open: !((value.translation.width * sign) < -width / 3 || end < -width / 2))
             }

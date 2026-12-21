@@ -72,3 +72,39 @@ struct FlareCount: View {
         }
     }
 }
+
+/// The head of the drawer and of the side column brought out over a page: the company, and the way to put it away that VoiceOver
+/// reaches (the screen over it is hidden to it). Where the column is permanent there is nothing to put away.
+struct SideHeader: View {
+    let me: Me
+    let address: String?
+    let close: (@MainActor () -> Void)?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HStack(spacing: 0) {
+            CompanyHeader(me: me, address: address)
+            if let close {
+                Button { close() } label: {
+                    Image(systemName: "xmark")
+                        .sailSymbol(.xl)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .frame(width: Look.Size.bar, height: Look.Size.bar)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, Look.Space.s)
+                .tip("Close menu")
+                .accessibilityIdentifier("drawer-close")
+            }
+        }
+    }
+}
+
+extension View {
+    /// Puts away what this view is (the drawer, the side column brought out) on VoiceOver's escape, where there is a way to.
+    @ViewBuilder
+    func escapes(_ close: (@MainActor () -> Void)?) -> some View {
+        if let close { accessibilityAction(.escape) { close() } } else { self }
+    }
+}
