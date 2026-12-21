@@ -9,6 +9,7 @@ import ai.singlr.sail.engine.CompanySocketMount;
 import ai.singlr.sail.mainloop.CompanySkill;
 import ai.singlr.sail.mainloop.LiveWakeExecutor;
 import ai.singlr.sail.mainloop.MainLoopLifecycle;
+import ai.singlr.sail.mainloop.OfficeSkill;
 import ai.singlr.sail.mainloop.WakeExecutor;
 import ai.singlr.sail.store.DatabaseCatalog;
 import com.standardapplied.helios.core.common.CostCalculator;
@@ -56,7 +57,9 @@ public final class HeliosWakeExecutor implements WakeExecutor {
       the owner for approval, follow the company CLI instructions below over `SAIL_COMPANY_SOCKET`.
 
       """
-          + CompanySkill.SKILL_MD;
+          + CompanySkill.SKILL_MD
+          + "\n\n"
+          + OfficeSkill.BODY_MD;
 
   /** Seam resolving a {@link HeliosModelResolver.ResolvedModel} for a model spec. */
   @FunctionalInterface

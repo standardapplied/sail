@@ -78,7 +78,7 @@ class ProjectRuntimeCommandTest {
     var unknown = add("acme", "rust=1.80");
     assertEquals(1, unknown.exit());
     assertEquals(
-        "  ✗ 'rust' is not in the runtime catalog. Available: jdk, maven, node, bun.\n",
+        "  ✗ 'rust' is not in the runtime catalog. Available: jdk, maven, node, bun, sail-office.\n",
         unknown.err());
 
     var noVersion = add("acme", "jdk");

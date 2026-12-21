@@ -205,7 +205,7 @@ class ProjectCreateCommandTest {
     assertNull(created("", "acme").runtimes(), "no --runtime means no runtimes section");
 
     assertEquals(
-        "'rust' is not in the runtime catalog. Available: jdk, maven, node, bun.",
+        "'rust' is not in the runtime catalog. Available: jdk, maven, node, bun, sail-office.",
         assertThrows(
                 IllegalArgumentException.class, () -> created("", "acme", "--runtime", "rust=1.80"))
             .getMessage());
