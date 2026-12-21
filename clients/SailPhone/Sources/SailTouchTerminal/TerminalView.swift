@@ -33,6 +33,10 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     public private(set) var framesDrawn = 0
     /// The grid last given to the session.
     public private(set) var grid: GridSize?
+    /// How many times the grid changed and was given to the session.
+    public private(set) var gridResizes = 0
+    /// How many times the layer's drawable size was set: each costs the layer its drawables, and a keyboard moving sets none.
+    public private(set) var drawableSizeSets = 0
     /// The finger's scroll: nothing of its own to show, the system's drag and momentum to read.
     public let finger = UIScrollView()
     /// The view was tapped on no selection and no link, and took the keys.
@@ -81,6 +85,8 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
             return link
         }) { [weak view] _ in view?.refresh() }
     }
+    /// Where the keyboard's top is in this view, its input accessory row with it: the system's guide, which a test replaces.
+    var keyboardTop: @MainActor (TerminalView) -> CGFloat = { $0.keyboardEdge.layoutFrame.minY }
     /// Whether the app is in front: nothing is drawn while it is not.
     var inFront: @MainActor () -> Bool = { UIApplication.shared.applicationState != .background }
     /// The layer's next drawable, always asked off the main thread, where its wait of up to a second blocks nothing; a test
@@ -88,6 +94,10 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     var nextDrawable: @Sendable (CAMetalLayer) -> (any CAMetalDrawable)? = { $0.nextDrawable() }
 
     let input = DispatchQueue(label: "sh.standardapplied.sail.terminal.input", qos: .userInteractive)
+    /// A line at the keyboard's top, so a layout pass runs when the keyboard moves and tells where it ended.
+    private let keyboardEdge = UILayoutGuide()
+    /// How much of the view's height the keyboard covers, as the last layout pass found it.
+    private(set) var covered: CGFloat = 0
     private let fetcher = WorkThread(name: "sh.standardapplied.sail.terminal.drawable")
     var typing = TouchTyping()
     var composition = Composition()
@@ -161,6 +171,13 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         finger.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(pressedLong)))
         finger.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
         addSubview(finger)
+        addLayoutGuide(keyboardEdge)
+        NSLayoutConstraint.activate([
+            keyboardEdge.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
+            keyboardEdge.leadingAnchor.constraint(equalTo: leadingAnchor),
+            keyboardEdge.widthAnchor.constraint(equalToConstant: 0),
+            keyboardEdge.heightAnchor.constraint(equalToConstant: 0),
+        ])
         addInteraction(menu)
         for (name, selector) in [
             (UIApplication.didEnterBackgroundNotification, #selector(wentBehind)), (UIApplication.didBecomeActiveNotification, #selector(cameBack)),
@@ -317,6 +334,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         let scale = Double(traitCollection.displayScale)
         if scale != renderer.faces.scale { setFont(points: fontPoints, scale: scale) }
         configureLayer(scale: scale)
+        covered = window == nil ? 0 : max(0, min(bounds.height, bounds.height - keyboardTop(self)))
         rest()
         layoutGrid(sizeChanging: true)
     }
@@ -354,14 +372,19 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         onFontSize(size)
     }
 
-    /// The grid that fits the view as it stands.
+    /// The grid that fits the view as it stands, above the keyboard: the rows under it are the terminal's ground, drawn and never
+    /// laid out, so the layer keeps its size while the keyboard comes and goes.
     public var fits: GridSize {
-        metrics.sessionGrid(fitting: pixelSize)
+        metrics.sessionGrid(fitting: pixels(height: bounds.height - covered))
     }
 
     private var pixelSize: PixelSize {
+        pixels(height: bounds.height)
+    }
+
+    private func pixels(height: CGFloat) -> PixelSize {
         let scale = renderer.faces.scale
-        return PixelSize(width: max(1, Int((Double(bounds.width) * scale).rounded())), height: max(1, Int((Double(bounds.height) * scale).rounded())))
+        return PixelSize(width: max(1, Int((Double(bounds.width) * scale).rounded())), height: max(1, Int((Double(height) * scale).rounded())))
     }
 
     /// The layer at the view's pixel size and `scale`, changed only where it differs: a drawable size set again, even to the same
@@ -378,12 +401,14 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         guard metalLayer.contentsScale != CGFloat(scale) || metalLayer.drawableSize != size else { return }
         metalLayer.contentsScale = scale
         metalLayer.drawableSize = size
+        drawableSizeSets += 1
         needFrame()
     }
 
     /// The grid that fits the view, given to the session at once when it changed: the screen reflows now, and the session tells
-    /// the host once the size has held. While the view's size is changing (a rotation, the keyboard moving) the session is told
-    /// even when the grid is not, so its hold counts from the last change of the view: the program is told one size, at the end.
+    /// the host once the size has held, and only if it is not the size the host has. While the view's size is changing (a rotation,
+    /// the keyboard moving) the session is told even when the grid is not, so its hold counts from the last change of the view: the
+    /// program is told one size, at the end.
     private func layoutGrid(sizeChanging: Bool = false) {
         guard let link, bounds.width > 0, bounds.height > 0 else { return }
         let size = fits
@@ -392,6 +417,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
             return
         }
         grid = size
+        gridResizes += 1
         input.async { [weak self] in
             try? link.resize(size)
             Task { @MainActor in self?.needFrame() }

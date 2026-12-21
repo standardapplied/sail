@@ -38,6 +38,44 @@ import UIKit
         #expect(side.columns > upright.columns && side.rows < upright.rows && bench.view.grid == side)
     }
 
+    /// The keyboard moves under a view that keeps its size: the layer keeps its drawable size, the grid is fitted once, from the
+    /// keyboard's end frame, and the session is told that one size; the keyboard put away gives the first grid back.
+    @Test func aKeyboardTransitionResizesNoLayerAndFitsTheGridOnceAboveTheKeyboard() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        let full = bench.view.grid
+        let (sets, resizes, told) = (bench.view.drawableSizeSets, bench.view.gridResizes, bench.link.all.count)
+        bench.view.keyboardTop = { _ in 350 }
+        bench.view.setNeedsLayout()
+        bench.view.layoutIfNeeded()
+        bench.view.input.sync {}
+        let above = bench.cells(in: CGSize(width: 390, height: 350))
+        #expect(bench.view.drawableSizeSets == sets, "the keyboard resized the layer")
+        #expect(bench.view.gridResizes - resizes <= 1 && bench.view.grid == above && above.rows < full?.rows ?? 0)
+        #expect(bench.link.all.dropFirst(told).filter { if case .resize = $0 { true } else { false } } == [.resize(above)])
+        #expect(bench.view.covered == 250 && bench.view.bounds.height == 600)
+        bench.view.keyboardTop = { _ in 600 }
+        bench.view.setNeedsLayout()
+        bench.view.layoutIfNeeded()
+        #expect(bench.view.grid == full && bench.view.drawableSizeSets == sets)
+    }
+
+    /// Without a keyboard, or with a hardware keyboard that shows nothing, the guide is at the view's foot and the whole view is the
+    /// grid; with only the key row it is the row's top, and the cursor's row is above it.
+    @Test func aKeyRowAloneCoversOnlyItsOwnHeight() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        #expect(bench.view.covered == 0)
+        bench.view.keyboardTop = { _ in 556 }
+        bench.view.setNeedsLayout()
+        bench.view.layoutIfNeeded()
+        #expect(bench.view.covered == 44 && bench.view.grid == bench.cells(in: CGSize(width: 390, height: 556)))
+    }
+
     @Test func aFingerScrollsWholeLinesTheWayItMoves() throws {
         let bench = try TerminalBench()
         bench.show(CGSize(width: 390, height: 600))

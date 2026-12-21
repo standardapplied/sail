@@ -5,8 +5,8 @@ import SailTerminal
 import SailTouchLook
 import SwiftUI
 
-/// A terminal session's screen: its cells from edge to edge inside the safe area and above the keyboard, drawn as the Mac draws
-/// them, the history under a finger. The title and the keyboard's button are in the navigation bar of the stack that shows it.
+/// A terminal session's screen: its cells from edge to edge inside the safe area, drawn as the Mac draws them, the history under a
+/// finger. The view fills the screen under the keyboard and fits its grid above it itself, so the keyboard resizes no layer. The title and the keyboard's button are in the navigation bar of the stack that shows it.
 ///
 /// It says one line, over the cells' first rows and covering none of them, so the program is told no size for a line that is about
 /// to go: that it is connecting, that the connection dropped and is made again, or why the session ended or could not be
@@ -63,6 +63,7 @@ public struct TerminalScreen: View {
                     confirmPaste: { question, answer in asked = PasteAsk(question: question, answer: answer) },
                     onFontSize: { points = $0 }
                 )
+                .ignoresSafeArea(.keyboard)
                 .id(ObjectIdentifier(link))
                 .accessibilityLabel("Terminal")
                 if shown == .reconnecting { Color(look.terminal).opacity(Look.reconnectDim).allowsHitTesting(false) }
