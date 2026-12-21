@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1041;
+  public static final int CURRENT_VERSION = 1042;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1968,7 +1968,24 @@ public final class SchemaManager {
                       INSERT INTO artifacts_fts (rowid, title, filename, kind)
                       SELECT fts_rowid, NEW.title, NEW.filename, NEW.kind
                       FROM artifacts_fts_map WHERE artifact_id = OLD.id;
-                  END""")));
+                  END""")),
+          new Migration(
+              1042,
+              List.of(
+                  """
+                  CREATE TABLE IF NOT EXISTS person_devices (
+                      person_id TEXT NOT NULL REFERENCES fdes(id) ON DELETE CASCADE,
+                      device_id TEXT NOT NULL,
+                      platform TEXT NOT NULL CHECK (platform IN ('ios')),
+                      token TEXT NOT NULL,
+                      environment TEXT NOT NULL CHECK (environment IN ('development', 'production')),
+                      app TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      updated_at INTEGER NOT NULL,
+                      PRIMARY KEY (person_id, device_id)
+                  ) WITHOUT ROWID""",
+                  "CREATE UNIQUE INDEX IF NOT EXISTS idx_person_devices_token"
+                      + " ON person_devices(token)")));
 
   private final Sqlite db;
 

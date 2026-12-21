@@ -547,6 +547,12 @@ public final class InboxStore {
     }
   }
 
+  /** Returns the caller's current open {@code needs_you} inbox count (for push badges). */
+  public long needsYouCount(String personId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    return db.read(() -> InboxItems.counts(db, personId).needsYou());
+  }
+
   private Instant now() {
     return clock.instant().truncatedTo(ChronoUnit.MILLIS);
   }

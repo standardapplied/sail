@@ -66,6 +66,7 @@ public final class StreamHandler implements HttpHandler, RouteTable, AutoCloseab
   }
 
   void start() {
+    stores.hub().externalRelay.resetTo(stores.streamLog().position());
     heartbeats.start(MessagingLimits.STREAM_HEARTBEAT);
     trimmer.start(TRIM_INTERVAL);
     taskClaims.start(MessagingLimits.TASK_LAPSE_PASS);

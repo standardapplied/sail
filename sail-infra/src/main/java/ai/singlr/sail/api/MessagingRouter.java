@@ -99,6 +99,17 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
           .notifySessionsChanged(personId, threadId);
     }
 
+    /** Returns user-set terminal session titles for {@code threadId}. */
+    public Map<String, String> terminalSessionTitles(String threadId) {
+      return new ai.singlr.sail.store.TerminalSessionTitleStore(db, streamLog, clock)
+          .titlesForThread(threadId);
+    }
+
+    /** Returns the per-person APNs device registration store backed by this database. */
+    public ai.singlr.sail.store.DeviceStore devices() {
+      return new ai.singlr.sail.store.DeviceStore(db, clock);
+    }
+
     static Stores open(Sqlite db, StreamHub hub, InstantSource clock) {
       Objects.requireNonNull(db, "db");
       Objects.requireNonNull(hub, "hub");

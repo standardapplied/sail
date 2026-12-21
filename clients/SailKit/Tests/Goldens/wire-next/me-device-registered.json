@@ -1,0 +1,25 @@
+{
+  "request": {
+    "body": {
+      "app": "sh.standardapplied.sail",
+      "environment": "production",
+      "platform": "ios",
+      "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    "method": "PUT",
+    "path": "/v1/me/devices/iphone-15-pro"
+  },
+  "response": {
+    "body": {
+      "device": {
+        "app": "sh.standardapplied.sail",
+        "device_id": "iphone-15-pro",
+        "environment": "production",
+        "platform": "ios",
+        "updated_at": "2026-11-27T09:00:00.000Z"
+      },
+      "schema_version": 1
+    },
+    "status": 200
+  }
+}

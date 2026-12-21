@@ -91,6 +91,7 @@ class SchemaManagerTest {
             "messages_fts_idx",
             "messages_fts_map",
             "person_agent_auth",
+            "person_devices",
             "preferences",
             "project_files",
             "project_grants",
@@ -274,7 +275,7 @@ class SchemaManagerTest {
     assertEquals(
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
-            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L),
+            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -421,7 +422,8 @@ class SchemaManagerTest {
             Map.entry(1038, "104a7ff68a459b50c4af16a5baee78c695d2ee977e5a7448a66c898fa56a1e72"),
             Map.entry(1039, "e6110e44410fad7b98d7224563a58c4894af8989b0305cda3633accfdd58e478"),
             Map.entry(1040, "91172b3744ec55a3c201a9580b82910926c3a24d314fb29755b9a082bbc247b6"),
-            Map.entry(1041, "0f281c185267c8574b1bbdfc5ad169c0cd4759771c13340a0ced2a6229e8d9c9")),
+            Map.entry(1041, "0f281c185267c8574b1bbdfc5ad169c0cd4759771c13340a0ced2a6229e8d9c9"),
+            Map.entry(1042, "2767208ed82272b7b70effe0615c8cfeabcb80004915c40c1c47bd333004e634")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(

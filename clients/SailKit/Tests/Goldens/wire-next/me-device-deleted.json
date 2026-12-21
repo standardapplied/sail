@@ -1,0 +1,9 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/me/devices/iphone-15-pro"
+  },
+  "response": {
+    "status": 204
+  }
+}

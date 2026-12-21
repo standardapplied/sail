@@ -7,8 +7,6 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.StreamLog;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -17,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -55,12 +54,12 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
   private final ConcurrentHashMap<String, Set<StreamConnection>> byCredential =
       new ConcurrentHashMap<>();
   private final Object slotsLock = new Object();
-  private final Map<String, Integer> slotsByPerson = new HashMap<>();
+  private final Map<String, Integer> slotsByPerson = new ConcurrentHashMap<>();
   private int totalSlots;
   private boolean closed;
   private final LongAdder offered = new LongAdder();
   private final LongAdder wordsOffered = new LongAdder();
-  private final ExternalTerminalRelay externalRelay = new ExternalTerminalRelay();
+  final ExternalTerminalRelay externalRelay = new ExternalTerminalRelay();
   private final StreamFocus focus = new StreamFocus();
   private volatile Runnable onPersonEnded = () -> {};
   private volatile BiConsumer<StreamLog.Event, StreamLog.Audience> onAppended =
@@ -127,6 +126,19 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
     return focus.isWanted(threadId);
   }
 
+  /** Whether any live connection of {@code personId} currently has {@code threadId} focused. */
+  public boolean isPersonViewingThread(String personId, String threadId) {
+    return focus.isPersonFocused(byPerson.get(personId), threadId);
+  }
+
+  /**
+   * Configures whether background push subscribers require external {@code
+   * terminal.sessions.changed} polling even when zero live SSE streams are connected.
+   */
+  public void setHasExternalPushSubscribers(BooleanSupplier supplier) {
+    externalRelay.setExternalSubscribers(supplier);
+  }
+
   /**
    * Registers one subscriber inside {@link StreamLog#open}'s snapshot. Refuses with {@link
    * ErrorCode#RATE_LIMITED} once the person or total ceiling is reached.
@@ -154,7 +166,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
             "Retry once another stream closes.");
       }
       if (totalSlots == 0) {
-        externalRelay.resetTo(position);
+        externalRelay.resetIfIdle(position);
       }
       slotsByPerson.put(personId, currentPerson + 1);
       totalSlots++;
@@ -197,9 +209,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
 
   @Override
   public void appended(StreamLog.Event event, StreamLog.Audience audience) {
-    if (personIndexSize() > 0) {
-      externalRelay.recordInProcess(event);
-    }
+    externalRelay.recordInProcessIfActive(personIndexSize() > 0, event);
     var delivery = new StreamConnection.Delivery[1];
     if (audience.personId() != null) {
       forEachIn(
@@ -312,7 +322,7 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
    * when no stream connection is open.
    */
   int relayExternalTerminalSessions(StreamLog log, int limit) {
-    return personIndexSize() == 0 ? 0 : externalRelay.relay(log, limit, this::appended);
+    return externalRelay.relayIfActive(personIndexSize() > 0, log, limit, this::appended);
   }
 
   int channelIndexSize() {
@@ -329,10 +339,9 @@ public final class StreamHub implements StreamLog.Listener, AutoCloseable {
 
   @Override
   public void close() {
-    List<StreamConnection> snapshot;
+    Set<StreamConnection> snapshot = ConcurrentHashMap.newKeySet();
     synchronized (slotsLock) {
       closed = true;
-      snapshot = new ArrayList<>();
       for (var connections : byPerson.values()) {
         snapshot.addAll(connections);
       }

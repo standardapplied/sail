@@ -1,0 +1,26 @@
+{
+  "headers": {
+    "apns-collapse-id": "term:d6deb781a4da:app-claude",
+    "apns-priority": "10",
+    "apns-push-type": "alert"
+  },
+  "payload": {
+    "aps": {
+      "alert": {
+        "body": "trust this folder",
+        "title": "API server"
+      },
+      "badge": 1,
+      "interruption-level": "active",
+      "sound": "default",
+      "thread-id": "00000000-0000-7000-8000-000000000101"
+    },
+    "sail": {
+      "attention_kind": "blocked",
+      "attention_why": "permission",
+      "kind": "terminal_attention",
+      "session_id": "app-claude",
+      "thread_id": "00000000-0000-7000-8000-000000000101"
+    }
+  }
+}

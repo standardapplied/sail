@@ -162,7 +162,18 @@ public final class SailApiServer implements AutoCloseable {
       Environments environments,
       RunnerRouter.Tunnel tunnel,
       Automation automation,
-      PortalsAndDocs portalsAndDocs) {
+      PortalsAndDocs portalsAndDocs,
+      String apnsTopic) {
+
+    public Messaging(
+        MessagingRouter.Stores stores,
+        MessagingRouter.Turns turns,
+        Environments environments,
+        RunnerRouter.Tunnel tunnel,
+        Automation automation,
+        PortalsAndDocs portalsAndDocs) {
+      this(stores, turns, environments, tunnel, automation, portalsAndDocs, null);
+    }
 
     public Messaging {
       Objects.requireNonNull(stores, "stores");
@@ -171,6 +182,10 @@ public final class SailApiServer implements AutoCloseable {
       Objects.requireNonNull(tunnel, "tunnel");
       Objects.requireNonNull(automation, "automation");
       Objects.requireNonNull(portalsAndDocs, "portalsAndDocs");
+    }
+
+    public Messaging withApnsTopic(String topic) {
+      return new Messaging(stores, turns, environments, tunnel, automation, portalsAndDocs, topic);
     }
 
     public static Messaging of(MessagingRouter.Stores stores) {
@@ -408,10 +423,18 @@ public final class SailApiServer implements AutoCloseable {
               auth,
               rateLimits,
               messagingRouter);
+      var devicesRouter =
+          new DevicesRouter(
+              mounted.stores().devices(),
+              mounted.stores().fdes(),
+              auth,
+              rateLimits,
+              mounted.apnsTopic());
       serveMessaging(
           messagingRouter,
           portalsAndDocsRouter,
           artifactsRouter,
+          devicesRouter,
           new RunnerRouter(
               mounted.stores().runners(),
               mounted.stores().fdes(),
@@ -441,6 +464,7 @@ public final class SailApiServer implements AutoCloseable {
       MessagingRouter messaging,
       PortalsAndDocsRouter portalsAndDocs,
       ArtifactsRouter artifacts,
+      DevicesRouter devices,
       RunnerRouter runners,
       RoutinesRouter routines,
       TracesRouter traces,
@@ -450,6 +474,7 @@ public final class SailApiServer implements AutoCloseable {
       ApiRouter api) {
     serve("/v1/me/", api, UnaryOperator.identity());
     serve("/v1/me", messaging, UnaryOperator.identity());
+    serve("/v1/me/devices", devices, UnaryOperator.identity());
     serve("/v1/server", messaging, UnaryOperator.identity());
     serve("/v1/people", messaging, UnaryOperator.identity());
     serve("/v1/company", messaging, UnaryOperator.identity());

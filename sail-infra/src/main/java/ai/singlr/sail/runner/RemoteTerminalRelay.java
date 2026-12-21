@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -110,8 +111,18 @@ public final class RemoteTerminalRelay {
   /** Lists live sessions on {@code runnerId} for {@code handle}, optionally filtered. */
   public List<PtyMessage.SessionInfo> listSessions(
       String runnerId, String handle, String project, String workspace) {
+    return tryListSessions(runnerId, handle, project, workspace).orElse(List.of());
+  }
+
+  /**
+   * Lists live sessions on {@code runnerId} for {@code handle}, distinguishing an authoritative
+   * empty list ({@code Optional.of(List.of())}) from an offline runner or transient RPC failure
+   * ({@code Optional.empty()}).
+   */
+  public Optional<List<PtyMessage.SessionInfo>> tryListSessions(
+      String runnerId, String handle, String project, String workspace) {
     if (!registry.isOnline(runnerId)) {
-      return List.of();
+      return Optional.empty();
     }
     var params = new LinkedHashMap<String, Object>();
     params.put("handle", handle);
@@ -123,12 +134,12 @@ public final class RemoteTerminalRelay {
     }
     try {
       var res = RunnerRpc.invoke(registry, runnerId, "pty.sessions", params, LIST_RPC_TIMEOUT);
-      return PtySessionCodec.decodeList(res);
+      return Optional.of(PtySessionCodec.decodeList(res));
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      return List.of();
+      return Optional.empty();
     } catch (Exception failed) {
-      return List.of();
+      return Optional.empty();
     }
   }
 

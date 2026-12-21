@@ -150,6 +150,18 @@ public final class ServerStartCommand implements Runnable {
               + " X-Forwarded-For, CF-Connecting-IP, and X-Forwarded-Proto. Repeatable.")
   private List<String> trustedProxyCidrs;
 
+  @Option(names = "--apns-key-id", description = "10-character Apple APNs signing key ID.")
+  private String apnsKeyId;
+
+  @Option(names = "--apns-team-id", description = "10-character Apple Developer Team ID.")
+  private String apnsTeamId;
+
+  @Option(names = "--apns-key-path", description = "Path to the Apple APNs .p8 private key file.")
+  private String apnsKeyPath;
+
+  @Option(names = "--apns-topic", description = "APNs bundle identifier topic.")
+  private String apnsTopic;
+
   @Override
   public void run() {
     CliCommand.run(this::execute);
@@ -327,13 +339,17 @@ public final class ServerStartCommand implements Runnable {
     var eventTriggers =
         new EventTriggerDispatcher(
             apiAutomation.triggers(), messaging.threads(), routineRunner, messaging.clock());
-    messaging
-        .hub()
-        .setOnAppended(
-            (event, audience) -> {
-              eventTriggers.onStreamEvent(event, audience);
-              portalsAndDocs.onStreamEvent(event);
-            });
+    var apnsTopicBanner =
+        ServerPush.wire(
+            apnsKeyId,
+            apnsTeamId,
+            apnsKeyPath,
+            apnsTopic,
+            messaging,
+            serverRunners.remoteTerminal(),
+            eventTriggers,
+            portalsAndDocs,
+            shutdown);
     var terminalWsUrl = runnerPort > 0 ? PublicTunnelUrls.terminalWsUrl(publicHttpsOrigin) : null;
     var server =
         new SailApiServer(
@@ -356,7 +372,8 @@ public final class ServerStartCommand implements Runnable {
                     environments,
                     serverRunners.tunnel(),
                     apiAutomation,
-                    portalsAndDocs)),
+                    portalsAndDocs,
+                    apnsTopicBanner.orElse(null))),
             webauthn.resolvedAppleAppIds());
     var sweeper = new ExpiredRowSweeper(dbPath);
     shutdown.register(eventTriggers).register(routineScheduler).register(server).register(sweeper);
@@ -442,6 +459,11 @@ public final class ServerStartCommand implements Runnable {
                       + " rate limits use real client IPs."));
         }
       }
+      apnsTopicBanner.ifPresent(
+          topic ->
+              System.out.println(
+                  Ansi.AUTO.string(
+                      "    @|faint Push notifications (APNs) enabled for " + topic + "|@")));
       if (!BindPolicy.isLoopback(host)) {
         System.out.println(
             Ansi.AUTO.string(

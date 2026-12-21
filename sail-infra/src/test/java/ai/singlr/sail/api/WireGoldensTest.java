@@ -241,6 +241,7 @@ class WireGoldensTest {
       ScaleWireGoldens.record(turnDir.resolve("scale-k5"), recorder, ADA_ID, BOB_ID);
       ConnectorWireGoldens.record(turnDir.resolve("connectors-c1"), recorder, ADA_ID, BOB_ID);
       CompanyAndFoundationsWireGoldens.recordRemoteRunnerComputer(recorder, ADA_ID);
+      PushWireGoldens.record(recorder, ADA_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
@@ -661,6 +662,10 @@ class WireGoldensTest {
       var exchange = Map.of("request", request, "response", answer);
       goldens.put(name + ".json", YamlUtil.dumpJsonPretty(canonical(exchange)) + "\n");
       return parsed;
+    }
+
+    void recordDocument(String name, Map<String, Object> document) {
+      goldens.put(name + ".json", YamlUtil.dumpJsonPretty(canonical(document)) + "\n");
     }
 
     void recordFrame(String name, MessagingServerFixture.SseFrame frame) {
