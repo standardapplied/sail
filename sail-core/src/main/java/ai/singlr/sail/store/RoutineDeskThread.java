@@ -225,7 +225,7 @@ public final class RoutineDeskThread {
         row.isNull(19)
             ? null
             : new ThreadStore.OpenAsk(new MessageId(row.text(0), row.integer(19)), row.text(20)),
-        ThreadStore.Computer.map(row, 21),
+        TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 21), row.text(43)),
         Task.map(row, 28),
         new ThreadStore.LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
         row.integer(13),

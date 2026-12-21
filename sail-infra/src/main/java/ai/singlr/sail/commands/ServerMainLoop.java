@@ -74,6 +74,25 @@ final class ServerMainLoop implements AutoCloseable {
     return delegate.companySocketResolver();
   }
 
+  java.util.Map<String, Object> handleRemoteCompanyCall(
+      ai.singlr.sail.store.RunnerStore runners,
+      String runnerId,
+      java.util.Map<String, Object> params) {
+    var threadId = params.get("thread_id") instanceof String t ? t : "";
+    var sessionId = params.get("session_id") instanceof String s ? s : "";
+    var request = params.get("request") instanceof String r ? r : "";
+    if (threadId.isBlank()
+        || !runners.runnerOfThread(threadId).filter(runnerId::equals).isPresent()) {
+      return java.util.Map.of(
+          "response",
+          ai.singlr.sail.config.YamlUtil.dumpJson(
+              java.util.Map.of(
+                  "ok", false, "error", "Runner does not own thread " + threadId + ".")));
+    }
+    var response = delegate.companySockets().executeRemoteCall(threadId, sessionId, request);
+    return java.util.Map.of("response", response);
+  }
+
   WakeWorker createWakeWorker(ThreadTurns threadTurns, String leaseOwner) {
     Objects.requireNonNull(threadTurns, "threadTurns");
     var proactive = ProactiveTurns.of(threadTurns);

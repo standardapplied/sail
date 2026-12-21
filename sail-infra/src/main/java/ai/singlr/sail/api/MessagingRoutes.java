@@ -28,7 +28,8 @@ final class MessagingRoutes {
       MessagingRouter.Stores stores,
       MessagingRouter.Turns turns,
       Environments environments,
-      Optional<TerminalTickets> terminal) {
+      Optional<TerminalTickets> terminal,
+      Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal) {
     var server = new ServerEndpoints(stores.db(), stores.streamLog(), stores.clock());
     var company =
         new CompanyEndpoints(
@@ -38,7 +39,7 @@ final class MessagingRoutes {
             stores.runners(),
             !(turns.computers() instanceof NoComputers));
     var menu = new ChannelMenuEndpoints(stores.channels(), stores.threads(), turns);
-    var computer = new ComputerEndpoints(stores, turns, terminal);
+    var computer = new ComputerEndpoints(stores, turns, terminal, remoteTerminal);
     var task = new TaskEndpoints(stores.tasks(), stores.board());
     var inbox = new InboxEndpoints(stores.inbox());
     var environment = new EnvironmentEndpoints(environments);

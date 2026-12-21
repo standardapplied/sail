@@ -17,10 +17,36 @@ import java.util.Map;
 public interface ComputerDoors {
 
   /** Target local workspace for an interactive agent sign-in terminal session. */
-  record SignInPlace(String project, String workspace, long seq) {}
+  record SignInPlace(String project, String workspace, long seq, String runnerId) {
+    public SignInPlace(String project, String workspace, long seq) {
+      this(project, workspace, seq, null);
+    }
+  }
 
   /** {@code POST /v1/threads/{t}/computer:start}: begun, or as it is once up. */
   Positioned<ComputerStore.Begun> start(String personId, String threadId);
+
+  /**
+   * {@code POST /v1/threads/{t}/computer:start} targeting an optional explicit {@code runnerId}.
+   */
+  default Positioned<ComputerStore.Begun> start(String personId, String threadId, String runnerId) {
+    return start(personId, threadId);
+  }
+
+  /**
+   * Verifies an optional requested {@code runnerId} is usable by {@code personId}; no-op if null.
+   */
+  default void requireUsableRunner(String personId, String runnerId) {}
+
+  /**
+   * Starts a newly created thread's computer on {@code runnerId} when requested and newly created.
+   */
+  default void startRequestedIfCreated(
+      String personId, String threadId, String runnerId, boolean created) {
+    if (runnerId != null && created) {
+      start(personId, threadId, runnerId);
+    }
+  }
 
   /** {@code POST /v1/threads/{t}/computer:stop}: begun, or as it is once stopped. */
   Positioned<ComputerStore.Begun> stop(String personId, String threadId);

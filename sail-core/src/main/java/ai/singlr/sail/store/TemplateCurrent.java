@@ -48,12 +48,47 @@ final class TemplateCurrent {
       "CASE WHEN h.shared = 0 AND e.project = h.project THEN e.template_current"
           + " WHEN h.shared = 0 AND e.channel_id IS NULL THEN dt.template_current END";
 
+  /**
+   * Compact JSON summary of the runner assigned to {@code h.runner_id}, or {@code NULL} for a local
+   * box computer. Uses a primary-key subquery so no JOIN alias collides across callers.
+   */
+  static final String RUNNER_REF_SQL =
+      "CASE WHEN h.runner_id IS NOT NULL THEN COALESCE("
+          + "(SELECT json_object('id', rn.id, 'name', rn.name, 'kind', rn.kind)"
+          + " FROM runners rn WHERE rn.id = h.runner_id),"
+          + " json_object('id', h.runner_id)) END";
+
   private static final String MOVED_SQL =
       """
       UPDATE channel_environments SET template_current = ?2
       WHERE channel_id = ?1 AND template_current IS NOT ?2""";
 
   private TemplateCurrent() {}
+
+  /** Applies the JSON summary produced by {@link #RUNNER_REF_SQL} onto {@code base}. */
+  static ThreadStore.Computer withRunnerJson(ThreadStore.Computer base, String runnerJson) {
+    if (base == null || runnerJson == null || runnerJson.isBlank()) {
+      return base;
+    }
+    var parsed = ai.singlr.sail.config.YamlUtil.parseJsonLine(runnerJson, 4096);
+    var id = parsed.get("id") instanceof String value && !value.isBlank() ? value : null;
+    if (id == null) {
+      return base;
+    }
+    var name = parsed.get("name") instanceof String value && !value.isBlank() ? value : null;
+    var kind = parsed.get("kind") instanceof String value && !value.isBlank() ? value : null;
+    return new ThreadStore.Computer(
+        base.project(),
+        base.workspace(),
+        base.state(),
+        base.templateVersion(),
+        base.since(),
+        base.shared(),
+        base.templateCurrent(),
+        id,
+        name,
+        kind);
+  }
 
   /**
    * Whether {@code environment}, a channel's as rendered, says what its template's current version

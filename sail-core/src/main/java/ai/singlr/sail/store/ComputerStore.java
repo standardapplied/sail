@@ -231,31 +231,43 @@ public final class ComputerStore {
   private static final String BEGIN_SQL =
       """
       INSERT INTO thread_computers
-          (thread_id, project, workspace, state, template_version, reason, shared, since, attempt)
-      VALUES (?1, ?2, ?3, 'starting', ?4, NULL, ?5, ?6, 1)
+          (thread_id, project, workspace, state, template_version, reason, shared, since, attempt,
+           runner_id)
+      VALUES (?1, ?2, ?3, 'starting', ?4, NULL, ?5, ?6, 1, ?7)
       ON CONFLICT (thread_id) DO UPDATE SET
           project = excluded.project, workspace = excluded.workspace, state = 'starting',
           template_version = excluded.template_version, reason = NULL,
           ended_verb = NULL, ended_reason = NULL, shared = excluded.shared,
-          since = excluded.since, attempt = thread_computers.attempt + 1, kept_told = NULL
-      RETURNING attempt""";
+          since = excluded.since, attempt = thread_computers.attempt + 1, kept_told = NULL,
+          runner_id = excluded.runner_id
+      RETURNING attempt,
+                CASE WHEN runner_id IS NULL THEN NULL
+                     ELSE COALESCE(
+                         (SELECT json_object('id', rn.id, 'name', rn.name, 'kind', rn.kind)
+                          FROM runners rn WHERE rn.id = runner_id),
+                         json_object('id', runner_id))
+                END""";
 
   private static final String ROW_SQL =
       """
       SELECT h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             %s, t.owner_id, h.attempt, t.title
+             %s, t.owner_id, h.attempt, t.title, %s
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
       WHERE h.thread_id = ?1"""
-          .formatted(TemplateCurrent.COLUMN, TemplateCurrent.OF_A_COMPUTER);
+          .formatted(
+              TemplateCurrent.COLUMN,
+              TemplateCurrent.RUNNER_REF_SQL,
+              TemplateCurrent.OF_A_COMPUTER);
 
   private static final String MOVE_SQL =
       """
       UPDATE thread_computers
       SET state = ?3, since = ?4, reason = ?5, ended_verb = NULL, ended_reason = NULL,
           template_version = COALESCE(?6, template_version),
-          kept_told = CASE WHEN ?3 IN ('starting', 'running') THEN NULL ELSE kept_told END
+          kept_told = CASE WHEN ?3 IN ('starting', 'running') THEN NULL ELSE kept_told END,
+          runner_id = CASE WHEN ?3 = 'gone' THEN NULL ELSE runner_id END
       WHERE thread_id = ?1 AND state = ?2 AND (?7 IS NULL OR attempt = ?7)""";
 
   private static final String RECORD_ENDED_SQL =
@@ -289,6 +301,7 @@ public final class ComputerStore {
                      WHERE u.thread_id = h.thread_id AND u.ended_at IS NULL),
              (SELECT MAX(u.ended_at) FROM thread_turns u WHERE u.thread_id = h.thread_id),
              k.stage, k.stage_at,
+             %s,
              %s
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
@@ -297,7 +310,10 @@ public final class ComputerStore {
       WHERE h.state IN ('running', 'stopped') AND (?1 IS NULL OR h.thread_id = ?1)
       ORDER BY h.thread_id"""
           .formatted(
-              TemplateCurrent.COLUMN, MessagingAccess.OWNER_ACTS, TemplateCurrent.OF_A_COMPUTER);
+              TemplateCurrent.COLUMN,
+              MessagingAccess.OWNER_ACTS,
+              TemplateCurrent.RUNNER_REF_SQL,
+              TemplateCurrent.OF_A_COMPUTER);
 
   /**
    * Every computer of its own a thread of channel {@code ?1} has, but one gone: the columns {@link
@@ -308,7 +324,7 @@ public final class ComputerStore {
   private static final String OF_A_CHANNEL_SQL =
       """
       SELECT h.thread_id, h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             %s, t.channel_id, t.visibility, %s
+             %s, t.channel_id, t.visibility, %s, %s
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
@@ -317,6 +333,7 @@ public final class ComputerStore {
           .formatted(
               TemplateCurrent.COLUMN,
               MessagingAccess.RESTRICTED_PARTICIPANTS_SQL,
+              TemplateCurrent.RUNNER_REF_SQL,
               TemplateCurrent.OF_A_COMPUTER);
 
   private final Sqlite db;
@@ -355,6 +372,22 @@ public final class ComputerStore {
    */
   public Positioned<Begun> begin(
       String personId, String threadId, List<String> names, int cap, boolean mayMake) {
+    return begin(personId, threadId, names, cap, mayMake, null);
+  }
+
+  /**
+   * Begins making or starting thread {@code threadId}'s computer for its owner {@code personId},
+   * optionally pinning a newly created computer to {@code requestedRunnerId}. When restarting an
+   * existing stopped computer, requesting a different runner than the one already holding the
+   * workspace is refused with {@code 409 Conflict}.
+   */
+  public Positioned<Begun> begin(
+      String personId,
+      String threadId,
+      List<String> names,
+      int cap,
+      boolean mayMake,
+      String requestedRunnerId) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     if (names.isEmpty()) {
@@ -366,11 +399,20 @@ public final class ComputerStore {
               owned(personId, threadId, "Only this thread's owner starts its computer.", false);
           var held = owned.computer();
           if (held != null && held.state().up()) {
+            if (requestedRunnerId != null && !requestedRunnerId.equals(owned.runnerId())) {
+              throw new MessagingConflictException(
+                  "This thread's computer is already assigned to another runner.");
+            }
             return new Positioned<>(new Begun(held, false, 0L), position());
           }
           var again = held != null && held.present();
           if (!again && !mayMake) {
             throw new Changed();
+          }
+          if (again && requestedRunnerId != null && !requestedRunnerId.equals(owned.runnerId())) {
+            throw new MessagingConflictException(
+                "This thread's computer already lives on another runner; delete it first to move"
+                    + " it.");
           }
           var project = again ? held.project() : owned.project();
           if (project == null) {
@@ -384,23 +426,37 @@ public final class ComputerStore {
           var now = clock.instant();
           var version = again ? held.templateVersion() : null;
           var current = again ? held.templateCurrent() : owned.templateCurrent();
-          var attempt =
+          var runnerId = again ? owned.runnerId() : requestedRunnerId;
+          record BegunRow(long attempt, String runnerJson) {}
+          var begunRow =
               db.queryOne(
                       BEGIN_SQL,
-                      row -> row.integer(0),
+                      row -> new BegunRow(row.integer(0), row.text(1)),
                       threadId,
                       project,
                       name,
                       version,
                       shared ? 1 : 0,
-                      now)
+                      now,
+                      runnerId)
                   .orElseThrow();
           var computer =
-              new ThreadStore.Computer(
-                  project, name, State.STARTING, version, now, shared, current);
+              TemplateCurrent.withRunnerJson(
+                  new ThreadStore.Computer(
+                      project,
+                      name,
+                      State.STARTING,
+                      version,
+                      now,
+                      shared,
+                      current,
+                      null,
+                      null,
+                      null),
+                  begunRow.runnerJson());
           tell(threadId, computer, now);
           CountsChanged.announceForComputerChange(db, streamLog, threadId, now);
-          return new Positioned<>(new Begun(computer, true, attempt), position());
+          return new Positioned<>(new Begun(computer, true, begunRow.attempt()), position());
         });
   }
 
@@ -425,7 +481,7 @@ public final class ComputerStore {
                             threadId,
                             row.text(7),
                             row.text(9),
-                            ThreadStore.Computer.map(row, 0),
+                            mapRowComputer(row),
                             row.integer(8)),
                     threadId)
                 .filter(job -> job.computer().state() == State.STARTING));
@@ -514,7 +570,7 @@ public final class ComputerStore {
     db.transaction(
         () -> {
           db.execute(RECORD_ENDED_SQL, threadId, ended.verb().wire(), stored);
-          db.queryOne(ROW_SQL, row -> ThreadStore.Computer.map(row, 0), threadId)
+          db.queryOne(ROW_SQL, ComputerStore::mapRowComputer, threadId)
               .ifPresent(computer -> tell(threadId, computer, clock.instant()));
         });
   }
@@ -564,7 +620,7 @@ public final class ComputerStore {
             messages.note(threadId, Actor.SYSTEM_HANDLE, note);
           }
           var computer =
-              db.queryOne(ROW_SQL, row -> ThreadStore.Computer.map(row, 0), threadId).orElseThrow();
+              db.queryOne(ROW_SQL, ComputerStore::mapRowComputer, threadId).orElseThrow();
           tell(threadId, computer, now);
           if (from.up() != to.up()) {
             CountsChanged.announceForComputerChange(db, streamLog, threadId, now);
@@ -642,7 +698,10 @@ public final class ComputerStore {
     record Moved(StreamLog.Audience audience, ThreadStore.Computer computer) {}
     db.query(
             OF_A_CHANNEL_SQL,
-            row -> new Moved(audience(row, 8, row.text(0)), ThreadStore.Computer.map(row, 1)),
+            row ->
+                new Moved(
+                    audience(row, 8, row.text(0)),
+                    TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 1), row.text(11))),
             channelId)
         .forEach(
             moved ->
@@ -670,11 +729,15 @@ public final class ComputerStore {
     return streamLog.position();
   }
 
+  private static ThreadStore.Computer mapRowComputer(Sqlite.Row row) {
+    return TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 0), row.text(10));
+  }
+
   private static Tended mapTended(Sqlite.Row row) {
     return new Tended(
         row.text(0),
         row.text(1),
-        ThreadStore.Computer.map(row, 2),
+        TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 2), row.text(14)),
         row.integer(9) != 0,
         row.isNull(10) ? null : row.instant(10),
         row.isNull(11) ? null : Task.Stage.of(row.text(11)).orElseThrow(),

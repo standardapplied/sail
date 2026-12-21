@@ -133,6 +133,10 @@ public final class MainLoopOnTheBox implements AutoCloseable {
     return sockets::containerSocketPath;
   }
 
+  public CompanySocketHub companySockets() {
+    return sockets;
+  }
+
   public WakeWorker createWakeWorker(
       SessionPreparer sessionPreparer,
       LiveWakeExecutor.ProactiveDispatcher dispatcher,

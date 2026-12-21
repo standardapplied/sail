@@ -91,7 +91,20 @@ final class TurnComputers implements ComputerDoors {
 
   @Override
   public Positioned<ComputerStore.Begun> start(String personId, String threadId) {
-    return computers.start(personId, threadId);
+    return computers.start(personId, threadId, null);
+  }
+
+  @Override
+  public void requireUsableRunner(String personId, String runnerId) {
+    if (runnerId != null) {
+      stores.runners().requireUsableBy(personId, runnerId);
+    }
+  }
+
+  @Override
+  public Positioned<ComputerStore.Begun> start(String personId, String threadId, String runnerId) {
+    requireUsableRunner(personId, runnerId);
+    return computers.start(personId, threadId, runnerId);
   }
 
   @Override
@@ -122,16 +135,31 @@ final class TurnComputers implements ComputerDoors {
         stores.computers().owned(personId, threadId, ThreadComputers.Words.TERMINAL.notOwner());
     var runnerId = owned.value().runnerId();
     if (runnerId != null) {
-      var runnerKind = stores.runners().findById(runnerId).map(RunnerStore.Runner::kind);
+      var runnerOpt = stores.runners().findById(runnerId);
       var display = Harnesses.displayName(harness);
-      if (runnerKind.filter(kind -> kind == RunnerStore.Kind.PERSONAL_MAC).isPresent()) {
+      if (runnerOpt.filter(r -> r.kind() == RunnerStore.Kind.PERSONAL_MAC).isPresent()) {
         throw new MessagingConflictException(
             "This thread runs on your Mac; sign in to " + display + " locally on your Mac.");
       }
-      throw new MessagingConflictException(
-          "This thread runs on a remote runner; sign in to "
-              + display
-              + " directly on that runner.");
+      if (runnerOpt.isEmpty()) {
+        throw new MessagingConflictException(
+            "This thread's assigned runner has been revoked; delete this computer first.");
+      }
+      var held = owned.value().computer();
+      if (held != null && held.state() == ComputerStore.State.RUNNING) {
+        return new SignInPlace(held.project(), held.workspace(), owned.seq(), runnerId);
+      }
+      computers.start(personId, threadId, null);
+      computers.runNow(threadId);
+      var after =
+          stores.computers().owned(personId, threadId, ThreadComputers.Words.TERMINAL.notOwner());
+      var computer = after.value().computer();
+      if (computer == null || computer.state() != ComputerStore.State.RUNNING) {
+        var reason = after.value().reason();
+        throw new MessagingConflictException(
+            reason != null ? reason : ThreadComputers.COULD_NOT_START);
+      }
+      return new SignInPlace(computer.project(), computer.workspace(), after.seq(), runnerId);
     }
     var held = owned.value().computer();
     var offering = Set.copyOf(AgentAuthStore.projectsOffering(stores.db(), personId, harness));
@@ -149,7 +177,7 @@ final class TurnComputers implements ComputerDoors {
     if (owned.value().project() != null && !offering.contains(owned.value().project())) {
       return prepareStandaloneSignIn(personId, harness);
     }
-    computers.start(personId, threadId);
+    computers.start(personId, threadId, null);
     computers.runNow(threadId);
     var after =
         stores.computers().owned(personId, threadId, ThreadComputers.Words.TERMINAL.notOwner());

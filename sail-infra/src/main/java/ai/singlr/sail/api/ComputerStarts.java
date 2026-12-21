@@ -87,21 +87,23 @@ final class ComputerStarts {
    * {@code POST /v1/threads/{t}/computer:start} by {@code personId}, the bound actor: their
    * thread's computer begun, or as it is when it is starting or running already.
    */
-  Positioned<ComputerStore.Begun> start(String personId, String threadId) {
+  Positioned<ComputerStore.Begun> start(String personId, String threadId, String runnerId) {
     while (true) {
       var owned = store.owned(personId, threadId, NOT_OWNER);
       var held = owned.value().computer();
-      if (held != null && held.state().up()) {
+      if (held != null && held.state().up() && runnerId == null) {
         return new Positioned<>(new ComputerStore.Begun(held, false, 0L), owned.seq());
       }
-      refused(owned.value(), Actor.current())
+      refused(owned.value(), Actor.current(), runnerId)
           .ifPresent(
               refusal -> {
                 throw refusal.toOwner();
               });
       try {
-        var begun = begin(personId, owned.value());
-        schedule(threadId);
+        var begun = begin(personId, owned.value(), runnerId);
+        if (begun.value().begun()) {
+          schedule(threadId);
+        }
         return begun;
       } catch (ComputerStore.Changed changed) {
         continue;
@@ -124,9 +126,9 @@ final class ComputerStarts {
         () -> {
           try {
             var owned = store.owned(ownerId, threadId, NOT_OWNER).value();
-            var refusal = refused(owned, owner.get());
+            var refusal = refused(owned, owner.get(), null);
             if (refusal.isEmpty()) {
-              begin(ownerId, owned);
+              begin(ownerId, owned, null);
               schedule(threadId);
             }
             return refusal;
@@ -146,7 +148,8 @@ final class ComputerStarts {
    * Begins {@code owned}'s computer for its owner {@code personId}: a new one only as {@link
    * #refused} decided on one; {@link ComputerStore.Changed} when it went since it was read.
    */
-  private Positioned<ComputerStore.Begun> begin(String personId, ComputerStore.Owned owned) {
+  private Positioned<ComputerStore.Begun> begin(
+      String personId, ComputerStore.Owned owned, String runnerId) {
     var made = made(owned.computer());
     return store.begin(
         personId,
@@ -154,7 +157,8 @@ final class ComputerStarts {
         ComputerRules.namesOf(
             made ? owned.computer().project() : owned.project(), owned.threadId()),
         runningCap,
-        !made);
+        !made,
+        runnerId);
   }
 
   /** Whether {@code held} is a computer a start starts again rather than one it makes anew. */
@@ -244,7 +248,8 @@ final class ComputerStarts {
    * another project's (a workspace shared from before, rule 9); a new one also a name Incus takes,
    * a box that makes computers and a template version to clone.
    */
-  private Optional<ComputerRefusal> refused(ComputerStore.Owned owned, Actor owner) {
+  private Optional<ComputerRefusal> refused(
+      ComputerStore.Owned owned, Actor owner, String requestedRunnerId) {
     var held = owned.computer();
     var made = made(held);
     var place =
@@ -265,7 +270,9 @@ final class ComputerStarts {
       return Optional.of(new ComputerRefusal.NameTooLong());
     }
     return ComputerRefusal.forReadiness(
-        maker.readiness(place.project()),
+        maker.readiness(
+            place.project(),
+            ai.singlr.sail.runner.RunnerRpc.coalesce(requestedRunnerId, owned.runnerId())),
         place.project(),
         owned.templateCurrent(),
         defaultTemplateWarming.getAsBoolean());

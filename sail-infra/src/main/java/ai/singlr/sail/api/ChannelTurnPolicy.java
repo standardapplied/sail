@@ -9,18 +9,26 @@ import ai.singlr.sail.capability.CapabilityTypes.ToolPolicy;
 import ai.singlr.sail.capability.IntegrationStore;
 import ai.singlr.sail.engine.CapabilityMaterializer;
 import ai.singlr.sail.engine.ChatItem;
+import ai.singlr.sail.engine.PersonAuthBundle;
+import ai.singlr.sail.engine.PersonAuthStore;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.mainloop.TurnLifecycle;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.routine.RoutineSummaries;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
+import ai.singlr.sail.runner.RunnerRegistry;
+import ai.singlr.sail.runner.RunnerRpc;
 import ai.singlr.sail.store.ChatStore;
+import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.TurnStore;
 import java.io.IOException;
+import java.time.Duration;
 import java.time.InstantSource;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeoutException;
 
@@ -39,6 +47,11 @@ final class ChannelTurnPolicy implements TurnPolicy {
   private final CapabilityMaterializer materializer;
   private final ShellExec shell;
   private final TurnLifecycle lifecycle;
+  private final RunnerStore runners;
+  private final RunnerRegistry registry;
+  private final PersonAuthStore personAuth;
+  private final Map<String, String> remoteFingerprints = CapabilityMaterializer.boundedLru();
+  private final Map<String, String> remoteMcpFingerprints = CapabilityMaterializer.boundedLru();
 
   ChannelTurnPolicy(
       Sqlite db,
@@ -46,7 +59,7 @@ final class ChannelTurnPolicy implements TurnPolicy {
       IntegrationStore integrations,
       ThreadMessages messages,
       InstantSource clock) {
-    this(db, routines, integrations, messages, clock, null, null, TurnLifecycle.NOOP);
+    this(db, routines, integrations, messages, clock, null, null, TurnLifecycle.NOOP, null, null);
   }
 
   ChannelTurnPolicy(
@@ -57,7 +70,17 @@ final class ChannelTurnPolicy implements TurnPolicy {
       InstantSource clock,
       CapabilityMaterializer materializer,
       ShellExec shell) {
-    this(db, routines, integrations, messages, clock, materializer, shell, TurnLifecycle.NOOP);
+    this(
+        db,
+        routines,
+        integrations,
+        messages,
+        clock,
+        materializer,
+        shell,
+        TurnLifecycle.NOOP,
+        null,
+        null);
   }
 
   ChannelTurnPolicy(
@@ -69,6 +92,46 @@ final class ChannelTurnPolicy implements TurnPolicy {
       CapabilityMaterializer materializer,
       ShellExec shell,
       TurnLifecycle lifecycle) {
+    this(db, routines, integrations, messages, clock, materializer, shell, lifecycle, null, null);
+  }
+
+  ChannelTurnPolicy(
+      Sqlite db,
+      RoutineStore routines,
+      IntegrationStore integrations,
+      ThreadMessages messages,
+      InstantSource clock,
+      CapabilityMaterializer materializer,
+      ShellExec shell,
+      TurnLifecycle lifecycle,
+      RunnerStore runners,
+      RunnerRegistry registry) {
+    this(
+        db,
+        routines,
+        integrations,
+        messages,
+        clock,
+        materializer,
+        shell,
+        lifecycle,
+        runners,
+        registry,
+        null);
+  }
+
+  ChannelTurnPolicy(
+      Sqlite db,
+      RoutineStore routines,
+      IntegrationStore integrations,
+      ThreadMessages messages,
+      InstantSource clock,
+      CapabilityMaterializer materializer,
+      ShellExec shell,
+      TurnLifecycle lifecycle,
+      RunnerStore runners,
+      RunnerRegistry registry,
+      PersonAuthStore personAuth) {
     this.db = Objects.requireNonNull(db, "db");
     this.routines = Objects.requireNonNull(routines, "routines");
     this.integrations = Objects.requireNonNull(integrations, "integrations");
@@ -77,6 +140,9 @@ final class ChannelTurnPolicy implements TurnPolicy {
     this.materializer = materializer;
     this.shell = shell;
     this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
+    this.runners = runners;
+    this.registry = registry;
+    this.personAuth = personAuth;
   }
 
   @Override
@@ -106,6 +172,99 @@ final class ChannelTurnPolicy implements TurnPolicy {
     }
     var prompt = ThreadWorkspaces.batch(waiting.messages());
     return lifecycle.onCompanyAgentMentioned(routine, waiting, handedTo, prompt);
+  }
+
+  @Override
+  public boolean prepareTurn(
+      String threadId,
+      String channelId,
+      String project,
+      String workspace,
+      String harness,
+      boolean force) {
+    if (runners != null && registry != null && threadId != null) {
+      var runnerOpt = RunnerRpc.assignedRunner(runners, threadId);
+      if (runnerOpt.isPresent()) {
+        return prepareRemoteTurn(
+            runnerOpt.get(), threadId, channelId, project, workspace, harness, force);
+      }
+    }
+    return prepareTurn(channelId, project + "-" + workspace, harness, force);
+  }
+
+  private boolean prepareRemoteTurn(
+      RunnerStore.Runner runner,
+      String threadId,
+      String channelId,
+      String project,
+      String workspace,
+      String harness,
+      boolean force) {
+    var mcpChanged = false;
+    if (materializer != null) {
+      var bundle = materializer.renderBundle(channelId);
+      var key = runner.id() + ":" + project + "/" + workspace + ":" + harness;
+      var prevFp = remoteFingerprints.get(key);
+      var prevMcp = remoteMcpFingerprints.get(key);
+      if (force || !bundle.fingerprint().equals(prevFp)) {
+        var params = new LinkedHashMap<String, Object>();
+        params.put("project", project);
+        params.put("workspace", workspace);
+        params.put("thread_id", threadId);
+        params.put("harness", harness);
+        params.put("skills", bundle.skillsMd());
+        if (bundle.mcpJson() != null) {
+          params.put("mcp_json", bundle.mcpJson());
+        }
+        try {
+          RunnerRpc.invoke(registry, runner.id(), "turn.prepare", params, Duration.ofSeconds(30));
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new ApiException(
+              ErrorCode.CONTAINER_ERROR, "Interrupted while materializing remote capabilities.");
+        } catch (Exception e) {
+          throw new ApiException(
+              ErrorCode.CONTAINER_ERROR,
+              "Failed to materialize capabilities on runner '"
+                  + runner.name()
+                  + "': "
+                  + e.getMessage());
+        }
+        remoteFingerprints.put(key, bundle.fingerprint());
+        remoteMcpFingerprints.put(key, bundle.mcpFingerprint());
+        mcpChanged = prevMcp != null && !bundle.mcpFingerprint().equals(prevMcp);
+      }
+    }
+    if (runner.kind() == RunnerStore.Kind.CLOUD_INCUS) {
+      seedRemotePersonAuth(runner, threadId, project, workspace);
+    }
+    return mcpChanged;
+  }
+
+  void seedRemotePersonAuth(
+      RunnerStore.Runner runner, String threadId, String project, String workspace) {
+    var ownerId = runners.threadOwner(threadId).orElse(null);
+    if (ownerId == null) {
+      return;
+    }
+    try {
+      var authStore = personAuth != null ? personAuth : PersonAuthStore.onThisBox();
+      var personDir = authStore.personDir(ownerId);
+      var packed = PersonAuthBundle.pack(personDir);
+      if (packed.isEmpty()) {
+        return;
+      }
+      var params = new LinkedHashMap<String, Object>();
+      params.put("project", project);
+      params.put("workspace", workspace);
+      params.put("thread_id", threadId);
+      params.put("files", packed);
+      RunnerRpc.invoke(registry, runner.id(), "auth.seed", params, Duration.ofSeconds(15));
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } catch (Exception failed) {
+      ApiLog.unexpected("seeding remote person auth on runner " + runner.id(), failed);
+    }
   }
 
   @Override

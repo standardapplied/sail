@@ -263,8 +263,8 @@ class AgentSignInApiTest {
               "/v1/agents/claude-code:sign-in-ticket",
               sam,
               Map.of("thread_id", secondThread));
-      assertEquals(409, cloudRefused.statusCode(), cloudRefused.body());
-      assertTrue(cloudRefused.body().contains("remote runner"), cloudRefused.body());
+      assertEquals(404, cloudRefused.statusCode(), cloudRefused.body());
+      assertTrue(cloudRefused.body().contains("terminal_not_offered"), cloudRefused.body());
     }
   }
 

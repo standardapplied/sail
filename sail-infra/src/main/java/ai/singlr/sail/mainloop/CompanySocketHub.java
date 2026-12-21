@@ -130,20 +130,24 @@ public final class CompanySocketHub implements AutoCloseable {
   }
 
   /**
-   * Ensures {@code container} has its company socket directory mounted and opens a fresh scoped
-   * {@link SailCompanySocket} for the active turn on {@code threadId}/{@code sessionId}. Refuses
-   * template containers, remote runner threads, and shared multi-thread ({@code shared=1})
-   * containers to preserve strict per-thread scope isolation.
+   * Ensures {@code container} has its company socket directory mounted (for local threads) or
+   * registers a host-brokered remote scope (for remote runner threads) for the active turn on
+   * {@code threadId}/{@code sessionId}. Refuses template containers and shared multi-thread ({@code
+   * shared=1}) containers to preserve strict per-thread scope isolation.
    */
   public void openForTurn(String threadId, String sessionId, String container) {
     if (Strings.isBlank(threadId)
         || Strings.isBlank(sessionId)
         || Strings.isBlank(container)
-        || PersonAuthMount.isTemplate(container)
-        || isRemoteThread.test(threadId)) {
+        || PersonAuthMount.isTemplate(container)) {
       return;
     }
-    var threadOpt = stores.threads().findShared(threadId);
+    java.util.Optional<ai.singlr.sail.store.ThreadStore.Thread> threadOpt;
+    try {
+      threadOpt = stores.threads().findShared(threadId);
+    } catch (IllegalArgumentException invalidId) {
+      return;
+    }
     if (threadOpt.isEmpty()) {
       return;
     }
@@ -151,6 +155,7 @@ public final class CompanySocketHub implements AutoCloseable {
     if (thread.computer() != null && thread.computer().shared()) {
       return;
     }
+    var remote = isRemoteThread.test(threadId);
     synchronized (lockFor(threadId)) {
       closeActiveLocked(byThread.remove(threadId), true);
       var priorSession = bySession.remove(sessionId);
@@ -159,7 +164,6 @@ public final class CompanySocketHub implements AutoCloseable {
         closeQuietly(priorSession.socket(), true);
       }
       try {
-        var hostDir = CompanySocketMount.ensureAttached(shell, locksDir, hostRoot, container);
         var scope = CompanyScopeBuilder.build(stores, routines, thread, sessionId);
         var spawner = ThreadSpawner.overThreadStoreAtomic(stores.threads(), stores.messages());
         var granted = pendingApprovalKeys.remove(threadId);
@@ -177,8 +181,12 @@ public final class CompanySocketHub implements AutoCloseable {
                 approvedKeys,
                 editedOverrides,
                 spawned -> onChildSpawned.accept(spawned.threadId(), thread.ownerId()));
-        var hostSock = hostDir.resolve(CompanySocketMount.socketFileName(sessionId));
-        var socket = SailCompanySocket.startForContainer(hostSock, actions);
+        SailCompanySocket socket = null;
+        if (!remote) {
+          var hostDir = CompanySocketMount.ensureAttached(shell, locksDir, hostRoot, container);
+          var hostSock = hostDir.resolve(CompanySocketMount.socketFileName(sessionId));
+          socket = SailCompanySocket.startForContainer(hostSock, actions);
+        }
         var active = new ActiveSocket(threadId, sessionId, socket, actions);
         byThread.put(threadId, active);
         bySession.put(sessionId, active);
@@ -194,6 +202,28 @@ public final class CompanySocketHub implements AutoCloseable {
                 + failed.getMessage());
       }
     }
+  }
+
+  /**
+   * Executes one JSON request forwarded from a remote runner's local {@code SAIL_COMPANY_SOCKET}
+   * proxy strictly inside the active turn scope registered for {@code (threadId, sessionId)}.
+   * Callers MUST verify runner-to-thread ownership before invoking this method.
+   */
+  public String executeRemoteCall(String threadId, String sessionId, String requestJson) {
+    if (Strings.isBlank(threadId) || Strings.isBlank(sessionId) || Strings.isBlank(requestJson)) {
+      return ai.singlr.sail.config.YamlUtil.dumpJson(
+          CompanyReadActions.error("Invalid company socket request."));
+    }
+    var active = bySession.get(sessionId);
+    if (active == null || !threadId.equals(active.threadId())) {
+      return ai.singlr.sail.config.YamlUtil.dumpJson(
+          CompanyReadActions.error(
+              "No active company socket session for thread " + threadId + "."));
+    }
+    var response =
+        CompanyWire.dispatchLine(
+            requestJson, SailCompanySocket.MAX_REQUEST_BYTES, active.actions());
+    return ai.singlr.sail.config.YamlUtil.dumpJson(response);
   }
 
   /** Closes and unlinks the active company socket for {@code threadId} without blocking callers. */
@@ -276,6 +306,9 @@ public final class CompanySocketHub implements AutoCloseable {
   }
 
   private static void closeQuietly(SailCompanySocket socket, boolean nonBlocking) {
+    if (socket == null) {
+      return;
+    }
     try {
       if (nonBlocking) {
         socket.closeNonBlocking();

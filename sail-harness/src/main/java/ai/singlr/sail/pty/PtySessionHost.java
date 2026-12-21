@@ -225,7 +225,14 @@ public final class PtySessionHost implements AutoCloseable {
   private final PtyTickets tickets;
   private final Optional<PtyTcpDoor> door;
   private final Map<String, PtySession> sessions = new ConcurrentHashMap<>();
+  private final Map<String, ScopedTicket> scopedTickets = new ConcurrentHashMap<>();
   private final Set<Admitted> admitted = ConcurrentHashMap.newKeySet();
+
+  private static final String SCOPED_TICKET_PREFIX = "stkt_";
+  private static final int MAX_SCOPED_TICKETS = 1024;
+
+  private record ScopedTicket(String credential, PtyTickets.Ticket bound, long expiresAtNanos) {}
+
   private final Set<Served> served = ConcurrentHashMap.newKeySet();
 
   /**
@@ -810,6 +817,42 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   /**
+   * Mints a single-use scoped ticket redeemable on this host's Unix socket so an embedded
+   * in-process relay (such as a remote runner's {@code RunnerPtyHost}) enforces the exact same
+   * {@link PtyTickets.Ticket} bounds ({@code OPEN}, {@code ATTACH}, {@code FILES}) as {@link
+   * PtyTcpDoor} without opening any TCP listener.
+   */
+  public String issueScopedTicket(
+      String credential, PtyMessage.TicketAction action, String target, String workspace)
+      throws IOException {
+    if (Strings.isBlank(credential)) {
+      throw new IOException("Scoped ticket requires a non-blank credential.");
+    }
+    var now = network.clock().getAsLong();
+    scopedTickets.entrySet().removeIf(entry -> now > entry.getValue().expiresAtNanos());
+    if (scopedTickets.size() >= MAX_SCOPED_TICKETS) {
+      throw new IOException("Too many pending scoped PTY tickets.");
+    }
+    var token = SCOPED_TICKET_PREFIX + Secrets.hex(24);
+    var bound =
+        new PtyTickets.Ticket(
+            action,
+            target == null ? "" : target,
+            Secrets.hash(credential),
+            workspace == null ? "" : workspace);
+    scopedTickets.put(
+        token, new ScopedTicket(credential, bound, now + PtyMessage.TICKET_LIFE.toNanos()));
+    return token;
+  }
+
+  /** Revokes an unredeemed scoped ticket (e.g. if opening the local relay socket fails). */
+  public void revokeScopedTicket(String token) {
+    if (token != null) {
+      scopedTickets.remove(token);
+    }
+  }
+
+  /**
    * The unix door: a connection the resolver admits by who made it, then a {@code Hello} whose
    * token the resolver honors, a blank one being the box's own person, admitted for everything its
    * person may do.
@@ -826,6 +869,22 @@ public final class PtySessionHost implements AutoCloseable {
     if (!(PtyWire.read(channel) instanceof PtyMessage.Hello(var token))) {
       reply(channel, new PtyMessage.Err("The first frame must identify you: send Hello."));
       return null;
+    }
+    if (token.startsWith(SCOPED_TICKET_PREFIX)) {
+      var scoped = scopedTickets.remove(token);
+      if (scoped == null || network.clock().getAsLong() > scoped.expiresAtNanos()) {
+        reply(channel, new PtyMessage.Err("Invalid or expired scoped terminal ticket."));
+        return null;
+      }
+      try {
+        return new Admission(
+            new Credential.Hello(scoped.credential()),
+            identify(scoped.credential()),
+            scoped.bound());
+      } catch (IOException refused) {
+        reply(channel, PtyMessage.Err.of(refused));
+        return null;
+      }
     }
     try {
       return new Admission(new Credential.Hello(token), identify(token), Bound.NOTHING);

@@ -10,6 +10,7 @@ import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.runner.HybridChatOfThread;
 import ai.singlr.sail.runner.RunnerRegistry;
 import ai.singlr.sail.store.ChatStore;
+import ai.singlr.sail.store.LoginStore;
 import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.ThreadAgents;
 import java.util.List;
@@ -52,6 +53,9 @@ final class ChatOfThread {
   private final ChatAnswers answers;
   private final RunnerStore runners;
   private final HybridChatOfThread hybrid;
+  private final LoginStore logins;
+  private final ChatLogs logs;
+  private final boolean remoteCompanySocket;
 
   ChatOfThread(
       ChatStore store,
@@ -61,7 +65,7 @@ final class ChatOfThread {
       Predicate<String> stop,
       Consumer<String> finish,
       ChatAnswers answers) {
-    this(store, launch, timing, hand, stop, finish, answers, null, null);
+    this(store, launch, timing, hand, stop, finish, answers, null, null, null, null, false);
   }
 
   private ChatOfThread(
@@ -73,7 +77,10 @@ final class ChatOfThread {
       Consumer<String> finish,
       ChatAnswers answers,
       RunnerStore runners,
-      RunnerRegistry registry) {
+      RunnerRegistry registry,
+      LoginStore logins,
+      ChatLogs logs,
+      boolean remoteCompanySocket) {
     this.store = Objects.requireNonNull(store, "store");
     this.launch = Objects.requireNonNull(launch, "launch");
     this.timing = Objects.requireNonNull(timing, "timing");
@@ -82,6 +89,9 @@ final class ChatOfThread {
     this.finish = Objects.requireNonNull(finish, "finish");
     this.answers = Objects.requireNonNull(answers, "answers");
     this.runners = runners;
+    this.logins = logins;
+    this.logs = logs;
+    this.remoteCompanySocket = remoteCompanySocket;
     this.hybrid =
         runners != null && registry != null
             ? new HybridChatOfThread(
@@ -93,6 +103,15 @@ final class ChatOfThread {
    * Returns a view of this seam that routes runner-assigned threads via {@link HybridChatOfThread}.
    */
   ChatOfThread withRemote(RunnerStore runners, RunnerRegistry registry) {
+    return withRemote(runners, registry, null, null, false);
+  }
+
+  ChatOfThread withRemote(
+      RunnerStore runners,
+      RunnerRegistry registry,
+      LoginStore logins,
+      ChatLogs logs,
+      boolean remoteCompanySocket) {
     return new ChatOfThread(
         store,
         launch,
@@ -102,7 +121,10 @@ final class ChatOfThread {
         finish,
         answers,
         Objects.requireNonNull(runners, "runners"),
-        Objects.requireNonNull(registry, "registry"));
+        Objects.requireNonNull(registry, "registry"),
+        logins,
+        logs,
+        remoteCompanySocket);
   }
 
   /** Thread {@code thread}'s open conversation with {@code harness}, if it has one. */
@@ -142,11 +164,25 @@ final class ChatOfThread {
       String ownerAgent,
       boolean stored) {
     if (isRemote(thread)) {
+      var mode = launch.firstMode(harness);
+      var inside = !stored && launch.signsInInside(harness);
+      var loginEnv =
+          stored
+              ? RemoteTurnIngest.resolveLoginEnv(logins, owner, harness)
+              : Map.<String, String>of();
       var session =
           callRemote(
               () ->
                   hybrid.open(
-                      remoteContext(thread, owner, owner), project, workspace, harness, stored));
+                      remoteContext(thread, owner, owner),
+                      project,
+                      workspace,
+                      harness,
+                      mode,
+                      null,
+                      stored,
+                      loginEnv,
+                      remoteCompanySocket));
       store.open(
           new ChatStore.Chat(
               session,
@@ -154,8 +190,8 @@ final class ChatOfThread {
               project,
               workspace,
               harness,
-              launch.firstMode(harness),
-              false,
+              mode,
+              inside,
               null,
               false,
               false,
@@ -206,6 +242,12 @@ final class ChatOfThread {
                 clientId);
             return null;
           });
+      if (logs != null
+          && (clientId == null || store.byClientId(session, ChatLog.MESSAGE, clientId).isEmpty())) {
+        var log = logs.of(session);
+        var localSeq = log.opens(new ChatWire.Message(text, false, clientId, null));
+        log.handed(localSeq);
+      }
       return;
     }
     launch.asPerson(
@@ -269,11 +311,15 @@ final class ChatOfThread {
     var remote = remoteChat(session);
     if (remote.isPresent()) {
       var chat = remote.get();
-      callRemote(
-          () -> {
-            hybrid.end(remoteContext(chat.thread(), chat.opener(), null), session);
-            return null;
-          });
+      try {
+        callRemote(
+            () -> {
+              hybrid.end(remoteContext(chat.thread(), chat.opener(), null), session);
+              return null;
+            });
+      } finally {
+        store.ended(session, timing.clock().get());
+      }
       return;
     }
     finish.accept(session);

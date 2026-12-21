@@ -31,6 +31,7 @@ final class RunnerTunnelCallbacks implements RunnerSession.Callbacks {
     var caps = capabilitiesJson(payload.get("capabilities"), false);
     var active = intField(payload, "active_computers", 0);
     store.markOnline(runnerId, os, arch, caps, active);
+    registry.dispatchConnected(runnerId);
   }
 
   @Override
@@ -51,6 +52,12 @@ final class RunnerTunnelCallbacks implements RunnerSession.Callbacks {
   @Override
   public void onStreamFrame(String runnerId, RunnerStreamFrame frame) {
     registry.dispatchStreamFrame(runnerId, frame);
+  }
+
+  @Override
+  public Map<String, Object> onRpcRequest(
+      String runnerId, String method, Map<String, Object> params) throws Exception {
+    return registry.dispatchReverseRpc(runnerId, method, params);
   }
 
   private static String stringField(Map<String, Object> map, String key, String fallback) {

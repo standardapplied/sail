@@ -107,7 +107,16 @@ class ThreadComputerTest {
         "made once, as its owner");
     assertEquals(
         new ThreadStore.Computer(
-            "acme", name, ComputerStore.State.RUNNING, "v1", DateTimeUtils.now(), false, null),
+            "acme",
+            name,
+            ComputerStore.State.RUNNING,
+            "v1",
+            DateTimeUtils.now(),
+            false,
+            null,
+            null,
+            null,
+            null),
         bench
             .stores
             .threads()
@@ -324,14 +333,17 @@ class ThreadComputerTest {
               }
             },
             new InetSocketAddress("127.0.0.1", 7900));
+    var titles =
+        new TerminalSessionTitleStore(
+            bench.stores.db(), bench.stores.streamLog(), bench.stores.clock());
     var computers =
         new ThreadComputers(
             bench.stores.computers(),
-            new TerminalSessionTitleStore(
-                bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
+            titles,
             bench.chat.fdes,
-            bench.stores.runners(),
             Optional.of(door),
+            new RemoteThreadTerminals(
+                bench.stores.runners(), Optional.empty(), titles, bench.turns),
             bench.turns);
     var name = ThreadBench.computerOf(thread.id());
     var agent = new PtyMessage.Agent("claude-code", "default", false, false);
@@ -437,14 +449,17 @@ class ThreadComputerTest {
               }
             },
             new InetSocketAddress("127.0.0.1", 7900));
+    var titles =
+        new TerminalSessionTitleStore(
+            bench.stores.db(), bench.stores.streamLog(), bench.stores.clock());
     var computers =
         new ThreadComputers(
             bench.stores.computers(),
-            new TerminalSessionTitleStore(
-                bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
+            titles,
             bench.chat.fdes,
-            bench.stores.runners(),
             Optional.of(door),
+            new RemoteThreadTerminals(
+                bench.stores.runners(), Optional.empty(), titles, bench.turns),
             bench.turns);
     var name = ThreadBench.computerOf(thread.id());
     var claude = new PtyMessage.Agent("claude-code", "default", true, false);
@@ -691,14 +706,17 @@ class ThreadComputerTest {
               .statusCode());
 
       // Without terminal door offered -> 404 (TERMINAL_NOT_OFFERED)
+      var noDoorTitles =
+          new TerminalSessionTitleStore(
+              bench.stores.db(), bench.stores.streamLog(), bench.stores.clock());
       var noDoor =
           new ThreadComputers(
               bench.stores.computers(),
-              new TerminalSessionTitleStore(
-                  bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
+              noDoorTitles,
               bench.chat.fdes,
-              bench.stores.runners(),
               Optional.empty(),
+              new RemoteThreadTerminals(
+                  bench.stores.runners(), Optional.empty(), noDoorTitles, bench.turns),
               bench.turns);
       var notOffered =
           assertThrows(

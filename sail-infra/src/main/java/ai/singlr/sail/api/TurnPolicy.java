@@ -81,6 +81,16 @@ interface TurnPolicy {
     return false;
   }
 
+  default boolean prepareTurn(
+      String threadId,
+      String channelId,
+      String project,
+      String workspace,
+      String harness,
+      boolean force) {
+    return prepareTurn(channelId, project + "-" + workspace, harness, force);
+  }
+
   default void onTurnStarting(String threadId, String session, String container) {}
 
   default boolean hasPendingApproval(String threadId) {

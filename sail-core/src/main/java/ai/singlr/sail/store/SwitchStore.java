@@ -449,6 +449,9 @@ public final class SwitchStore {
                       null,
                       now,
                       true,
+                      null,
+                      null,
+                      null,
                       null),
                   now);
           db.execute(

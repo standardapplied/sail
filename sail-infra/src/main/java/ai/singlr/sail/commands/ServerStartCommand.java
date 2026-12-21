@@ -209,6 +209,21 @@ public final class ServerStartCommand implements Runnable {
             SailPaths.companySocketsHostDir(),
             SailPaths.tracesDir(),
             (childId, ownerId) -> wakeSpawnedChild.get().accept(childId, ownerId));
+    serverRunners
+        .registry()
+        .setReverseRpcHandler(
+            (runnerId, method, params) -> {
+              if ("company.call".equals(method)) {
+                return mainLoop.handleRemoteCompanyCall(messaging.runners(), runnerId, params);
+              }
+              if ("terminal.event".equals(method)) {
+                return ServerRunners.handleRemoteTerminalEvent(messaging, runnerId, params);
+              }
+              if ("auth.capture".equals(method)) {
+                return ServerRunners.handleRemoteAuthCapture(messaging, runnerId, params);
+              }
+              throw new UnsupportedOperationException("Unsupported reverse runner RPC: " + method);
+            });
     var apiAutomation = automation.withTraces(mainLoop.traces());
     var threadTurns =
         ThreadTurnsOnTheBox.open(
@@ -228,7 +243,8 @@ public final class ServerStartCommand implements Runnable {
         mainLoop.createWakeWorker(threadTurns, "sail-server-" + ProcessHandle.current().pid());
     shutdown.register(mainLoop).register(wakeWorker).register(threadTurns);
     var environments = Environments.onTheBox(messaging, environmentBox, threadTurns::wake);
-    var portalsAndDocs = PortalsAndDocs.onTheBox(messaging, threadTurns, shell, roles);
+    var portalsAndDocs =
+        PortalsAndDocs.onTheBox(messaging, threadTurns, shell, roles, serverRunners.registry());
     RoutineSeeder.seedForDefaultChannel(db, messaging.clock().instant());
     var routineRunner =
         new RoutineRunner(
@@ -261,7 +277,8 @@ public final class ServerStartCommand implements Runnable {
             new RateLimitGate(),
             new SailApiServer.PrivateNetwork(
                 privateApi,
-                terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address))),
+                terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address)),
+                serverRunners.remoteTerminal()),
             Optional.of(
                 new SailApiServer.Messaging(
                     messaging,

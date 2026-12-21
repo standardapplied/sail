@@ -31,7 +31,7 @@ final class MessagingRequest {
       Set.of("name", "cloak_default", "rl_opt_in", "daily_budget_cents", "agents_paused");
   private static final Set<String> ID_FIELDS = Set.of("id");
   private static final Set<String> CREATE_THREAD_FIELDS =
-      Set.of("client_id", "title", "text", "visibility", "mentions", "agent");
+      Set.of("client_id", "title", "text", "visibility", "mentions", "agent", "runner_id");
   private static final Set<String> READ_CHANNEL_FIELDS = Set.of("up_to");
   private static final Set<String> READ_THREAD_FIELDS = Set.of("seq");
   private static final Set<String> POST_MESSAGE_FIELDS =
@@ -69,7 +69,8 @@ final class MessagingRequest {
       String text,
       ThreadStore.Visibility visibility,
       List<String> mentions,
-      String agent) {}
+      String agent,
+      String runnerId) {}
 
   record ReadChannel(Long upTo) {}
 
@@ -189,7 +190,8 @@ final class MessagingRequest {
         requireString(body, "text"),
         visibility,
         optionalStringList(body, "mentions"),
-        optionalString(body, "agent"));
+        optionalString(body, "agent"),
+        optionalString(body, "runner_id"));
   }
 
   /**

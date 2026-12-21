@@ -18,17 +18,21 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 /**
- * One live connected runner WebSocket session. Multiplexes JSON RPC requests/responses, runner
- * {@code turn.event} messages, and binary {@link RunnerStreamFrame}s over a single outbound
- * connection.
+ * One live connected runner WebSocket session. Multiplexes bidirectional JSON RPC
+ * requests/responses, runner {@code turn.event} messages, and binary {@link RunnerStreamFrame}s
+ * over a single outbound connection.
  */
 public final class RunnerSession {
+
+  private static final int MAX_CONCURRENT_REVERSE_RPCS = 64;
+  private static final long CLOSE_FRAME_TIMEOUT_MS = 500L;
 
   /** Callbacks invoked when the runner reports metadata or emits events. */
   public interface Callbacks {
@@ -39,6 +43,11 @@ public final class RunnerSession {
     default void onTurnEvent(String runnerId, Map<String, Object> payload) {}
 
     default void onStreamFrame(String runnerId, RunnerStreamFrame frame) {}
+
+    default Map<String, Object> onRpcRequest(
+        String runnerId, String method, Map<String, Object> params) throws Exception {
+      throw new UnsupportedOperationException("Unsupported reverse runner RPC: " + method);
+    }
   }
 
   private final RunnerStore.Runner runner;
@@ -49,8 +58,10 @@ public final class RunnerSession {
   private final Object writeLock = new Object();
   private final ConcurrentHashMap<String, CompletableFuture<Map<String, Object>>> pending =
       new ConcurrentHashMap<>();
+  private final Semaphore reverseRpcPermits = new Semaphore(MAX_CONCURRENT_REVERSE_RPCS);
   private final AtomicReference<Instant> lastActivity;
   private final AtomicBoolean closed = new AtomicBoolean(false);
+  private final AtomicBoolean pingInFlight = new AtomicBoolean(false);
 
   public RunnerSession(
       RunnerStore.Runner runner,
@@ -145,6 +156,14 @@ public final class RunnerSession {
     }
   }
 
+  public boolean tryBeginPing() {
+    return !closed.get() && pingInFlight.compareAndSet(false, true);
+  }
+
+  public void endPing() {
+    pingInFlight.set(false);
+  }
+
   public void sendPing(byte[] payload) throws IOException {
     synchronized (writeLock) {
       if (closed.get()) {
@@ -168,7 +187,10 @@ public final class RunnerSession {
     var message = YamlUtil.parseJsonLine(json, WebSocketCodec.MAX_FRAME_BYTES);
     var type = message.get("type") instanceof String value ? value : "";
     switch (type) {
-      case "rpc.res" -> completeRpc(message);
+      case "rpc.res" -> RunnerSessionRpc.completeRpc(pending, message);
+      case "rpc.req" ->
+          RunnerSessionRpc.dispatchReverseRpc(
+              runner.id(), message, reverseRpcPermits, callbacks, this::sendText);
       case "hello" -> callbacks.onHello(runner.id(), message);
       case "heartbeat" -> callbacks.onHeartbeat(runner.id(), message);
       case "turn.event" -> callbacks.onTurnEvent(runner.id(), message);
@@ -204,12 +226,23 @@ public final class RunnerSession {
       return;
     }
     if (sendCloseFrame) {
+      var writer =
+          Thread.ofVirtual()
+              .name("sail-runner-close")
+              .start(
+                  () -> {
+                    try {
+                      synchronized (writeLock) {
+                        WebSocketCodec.writeClose(out, code, reason);
+                      }
+                    } catch (IOException ignored) {
+                      var unused = ignored;
+                    }
+                  });
       try {
-        synchronized (writeLock) {
-          WebSocketCodec.writeClose(out, code, reason);
-        }
-      } catch (IOException ignored) {
-        var unused = ignored;
+        writer.join(CLOSE_FRAME_TIMEOUT_MS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
       }
     }
     closeSocket.run();
@@ -227,30 +260,6 @@ public final class RunnerSession {
         throw new IOException("Runner session is closed: " + runner.id());
       }
       WebSocketCodec.writeText(out, json);
-    }
-  }
-
-  @SuppressWarnings("unchecked")
-  private void completeRpc(Map<String, Object> message) {
-    var reqId = message.get("id") instanceof String value ? value : null;
-    if (reqId == null) {
-      return;
-    }
-    var future = pending.remove(reqId);
-    if (future == null) {
-      return;
-    }
-    var ok = Boolean.TRUE.equals(message.get("ok"));
-    if (ok) {
-      var result =
-          message.get("result") instanceof Map<?, ?> map
-              ? (Map<String, Object>) map
-              : Map.<String, Object>of();
-      future.complete(result);
-    } else {
-      var error =
-          message.get("error") instanceof String value ? value : "Remote runner RPC failed.";
-      future.completeExceptionally(new IOException(error));
     }
   }
 }

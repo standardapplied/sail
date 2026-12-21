@@ -211,9 +211,13 @@ final class ComputerLifecycle {
       if (lookedAt(place, read)) {
         return;
       }
-      var running = seen.running().get(place);
+      if (computer.runnerId() != null && seen.unreachableRunners().contains(computer.runnerId())) {
+        return;
+      }
+      var scoped = seen.forRunner(computer.runnerId());
+      var running = scoped.running().get(place);
       if (running == null
-          || !computer.shared() && !tended.threadId().equals(seen.threads().get(place))) {
+          || !computer.shared() && !tended.threadId().equals(scoped.threads().get(place))) {
         goneOnceMore(tended);
         return;
       }
@@ -224,7 +228,7 @@ final class ComputerLifecycle {
         freedWhenStopped(tended, seenAs);
       }
       if (!computer.shared()) {
-        decide(tended, place, running, seen, now);
+        decide(tended, place, running, scoped, now);
       }
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();

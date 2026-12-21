@@ -44,9 +44,15 @@ public final class SailApiServer implements AutoCloseable {
    * of the terminal host's TCP listener. {@link #NONE} binds nothing more and offers no ticket.
    */
   public record PrivateNetwork(
-      Optional<InetSocketAddress> api, Optional<TerminalTickets> terminal) {
+      Optional<InetSocketAddress> api,
+      Optional<TerminalTickets> terminal,
+      Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal) {
     public static final PrivateNetwork NONE =
-        new PrivateNetwork(Optional.empty(), Optional.empty());
+        new PrivateNetwork(Optional.empty(), Optional.empty(), Optional.empty());
+
+    public PrivateNetwork(Optional<InetSocketAddress> api, Optional<TerminalTickets> terminal) {
+      this(api, terminal, Optional.empty());
+    }
   }
 
   /** Connector registry, box OAuth app store, OAuth token client, and pending PKCE flow store. */
@@ -339,6 +345,7 @@ public final class SailApiServer implements AutoCloseable {
               mounted.turns(),
               mounted.environments(),
               network.terminal(),
+              network.remoteTerminal(),
               auth,
               rateLimits,
               exchange -> {

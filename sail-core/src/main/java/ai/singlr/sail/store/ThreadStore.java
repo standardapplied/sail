@@ -95,7 +95,10 @@ public final class ThreadStore {
       String templateVersion,
       Instant since,
       boolean shared,
-      String templateCurrent) {
+      String templateCurrent,
+      String runnerId,
+      String runnerName,
+      String runnerKind) {
 
     /** Whether the thread has this computer still: one gone is none. */
     public boolean present() {
@@ -114,7 +117,10 @@ public final class ThreadStore {
           row.text(first + 3),
           row.instant(first + 4),
           row.integer(first + 5) != 0,
-          row.text(first + 6));
+          row.text(first + 6),
+          null,
+          null,
+          null);
     }
   }
 
@@ -711,7 +717,7 @@ public final class ThreadStore {
   }
 
   static ActiveThread mapActiveThread(Sqlite.Row row) {
-    return new ActiveThread(mapThread(row), row.integer(43) != 0);
+    return new ActiveThread(mapThread(row), row.integer(44) != 0);
   }
 
   static Thread mapThread(Sqlite.Row row) {

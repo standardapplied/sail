@@ -7,10 +7,14 @@ package ai.singlr.sail.runner;
 
 import ai.singlr.sail.api.ComputerMaker;
 import ai.singlr.sail.api.Holdings;
+import ai.singlr.sail.store.ChannelComputers;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.RunnerStore;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -55,12 +59,37 @@ public final class CompositeComputerMaker implements ComputerMaker {
 
   @Override
   public Readiness readiness(String project) {
+    return readiness(project, null);
+  }
+
+  @Override
+  public Readiness readiness(String project, String runnerId) {
+    if (runnerId != null) {
+      var target = runners.findById(runnerId);
+      if (target.isEmpty()) {
+        return new Unavailable("Assigned runner has been revoked.");
+      }
+      var runner = target.get();
+      if (!registry.isOnline(runner.id())) {
+        return new Unavailable("Runner '" + runner.name() + "' is offline.");
+      }
+      return runner.isPersonalMac() ? new Ready("local") : new Ready("remote");
+    }
+    if (runners
+        .pickCloudRunner()
+        .filter(candidate -> registry.isOnline(candidate.id()))
+        .isPresent()) {
+      return new Ready("cloud-runner");
+    }
     return local.readiness(project);
   }
 
   @Override
   public String bringUp(Place place, String threadId, String title, boolean shared)
       throws Exception {
+    if (threadId != null && threadId.startsWith(ChannelComputers.SIGN_IN_TAG_PREFIX)) {
+      return local.bringUp(place, threadId, title, shared);
+    }
     var existing = RunnerRpc.assignedRunner(runners, threadId);
     var newlyPicked = existing.isEmpty() && !shared;
     var target =
@@ -89,7 +118,71 @@ public final class CompositeComputerMaker implements ComputerMaker {
 
   @Override
   public Seen seen() throws Exception {
-    return local.seen();
+    var running = new HashMap<Place, Boolean>();
+    var attended = new HashSet<Place>();
+    var kept = new HashSet<Place>();
+    var threads = new HashMap<Place, String>();
+    Optional<String> unattended = Optional.empty();
+    var allRunners = runners.listAllActive();
+    try {
+      var localSeen = local.seen();
+      running.putAll(localSeen.running());
+      attended.addAll(localSeen.attended());
+      kept.addAll(localSeen.kept());
+      threads.putAll(localSeen.threads());
+      unattended = localSeen.unattended();
+    } catch (Exception localFailed) {
+      if (allRunners.isEmpty()) {
+        throw localFailed;
+      }
+      unattended = Optional.ofNullable(localFailed.getMessage());
+    }
+    var unreachable = new HashSet<String>();
+    var remote = new HashMap<String, Seen>();
+    var listTimeout = Duration.ofSeconds(5);
+    for (var runner : allRunners) {
+      if (!registry.isOnline(runner.id())) {
+        unreachable.add(runner.id());
+        continue;
+      }
+      try {
+        var response =
+            RunnerRpc.invoke(registry, runner.id(), "computer.list", Map.of(), listTimeout);
+        remote.put(runner.id(), parseRemoteSeen(response));
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        throw interrupted;
+      } catch (Exception remoteFailed) {
+        unreachable.add(runner.id());
+      }
+    }
+    return new Seen(running, attended, kept, threads, unattended, unreachable, remote);
+  }
+
+  private static Seen parseRemoteSeen(Map<String, Object> response) {
+    var running = new HashMap<Place, Boolean>();
+    var attended = new HashSet<Place>();
+    var threads = new HashMap<Place, String>();
+    if (response.get("computers") instanceof List<?> list) {
+      for (var item : list) {
+        if (!(item instanceof Map<?, ?> map)) {
+          continue;
+        }
+        if (!(map.get("project") instanceof String project)
+            || !(map.get("workspace") instanceof String workspace)) {
+          continue;
+        }
+        var place = new Place(project, workspace);
+        running.put(place, Boolean.TRUE.equals(map.get("running")));
+        if (Boolean.TRUE.equals(map.get("attended"))) {
+          attended.add(place);
+        }
+        if (map.get("thread_id") instanceof String tid && !tid.isBlank()) {
+          threads.put(place, tid);
+        }
+      }
+    }
+    return new Seen(running, attended, java.util.Set.of(), threads, Optional.empty());
   }
 
   @Override
@@ -186,6 +279,9 @@ public final class CompositeComputerMaker implements ComputerMaker {
 
     @Override
     public Holdings holdings(Place place, Whose whose) throws Exception {
+      if (RunnerRpc.isRevoked(runners, whose.threadId())) {
+        return Holdings.unreadFor("Assigned runner has been revoked.");
+      }
       var assigned = RunnerRpc.assignedRunner(runners, whose.threadId());
       if (assigned.isEmpty()) {
         return local.ends().holdings(place, whose);
@@ -210,6 +306,14 @@ public final class CompositeComputerMaker implements ComputerMaker {
 
     @Override
     public void delete(Place place, Whose whose, Predicate<Holdings> confirmed) throws Exception {
+      if (RunnerRpc.isRevoked(runners, whose.threadId())) {
+        var current = Holdings.unreadFor("Assigned runner has been revoked.");
+        if (!confirmed.test(current)) {
+          throw new Unconfirmed(place);
+        }
+        runners.clearRunner(whose.threadId());
+        return;
+      }
       var assigned = RunnerRpc.assignedRunner(runners, whose.threadId());
       if (assigned.isEmpty()) {
         local.ends().delete(place, whose, confirmed);

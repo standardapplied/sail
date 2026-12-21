@@ -91,6 +91,14 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       return open(db, new StreamHub(StreamHub.Limits.DEFAULT), SYSTEM_CLOCK);
     }
 
+    /**
+     * Announces a {@code terminal_sessions.changed} event for {@code personId} on {@code threadId}.
+     */
+    public void notifyTerminalSessionsChanged(String personId, String threadId) {
+      new ai.singlr.sail.store.TerminalSessionTitleStore(db, streamLog, clock)
+          .notifySessionsChanged(personId, threadId);
+    }
+
     static Stores open(Sqlite db, StreamHub hub, InstantSource clock) {
       Objects.requireNonNull(db, "db");
       Objects.requireNonNull(hub, "hub");
@@ -254,11 +262,24 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       ApiAuth auth,
       RateLimitGate rateLimits,
       Fallback fallback) {
+    this(stores, turns, environments, terminal, Optional.empty(), auth, rateLimits, fallback);
+  }
+
+  MessagingRouter(
+      Stores stores,
+      Turns turns,
+      Environments environments,
+      Optional<TerminalTickets> terminal,
+      Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal,
+      ApiAuth auth,
+      RateLimitGate rateLimits,
+      Fallback fallback) {
     this.endpoints = new MessagingEndpoints(stores, turns);
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.fallback = fallback;
-    this.routes = MessagingRoutes.table(endpoints, stores, turns, environments, terminal);
+    this.routes =
+        MessagingRoutes.table(endpoints, stores, turns, environments, terminal, remoteTerminal);
   }
 
   @Override

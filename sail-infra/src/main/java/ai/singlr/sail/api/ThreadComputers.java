@@ -5,20 +5,15 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.common.Ids;
-import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.identity.Actor;
-import ai.singlr.sail.runner.HybridChatOfThread;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.MessagingConflictException;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.Positioned;
-import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadStore;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,22 +80,22 @@ final class ThreadComputers {
   private final ComputerStore computers;
   private final TerminalSessionTitleStore sessionTitles;
   private final FdeStore fdes;
-  private final RunnerStore runners;
   private final Optional<TerminalTickets> terminal;
+  private final RemoteThreadTerminals remote;
   private final MessagingRouter.Turns turns;
 
   ThreadComputers(
       ComputerStore computers,
       TerminalSessionTitleStore sessionTitles,
       FdeStore fdes,
-      RunnerStore runners,
       Optional<TerminalTickets> terminal,
+      RemoteThreadTerminals remote,
       MessagingRouter.Turns turns) {
     this.computers = Objects.requireNonNull(computers, "computers");
     this.sessionTitles = Objects.requireNonNull(sessionTitles, "sessionTitles");
     this.fdes = Objects.requireNonNull(fdes, "fdes");
-    this.runners = Objects.requireNonNull(runners, "runners");
     this.terminal = Objects.requireNonNull(terminal, "terminal");
+    this.remote = Objects.requireNonNull(remote, "remote");
     this.turns = Objects.requireNonNull(turns, "turns");
   }
 
@@ -133,9 +128,10 @@ final class ThreadComputers {
                       && thread.computer().state() == ComputerStore.State.RUNNING;
                 })
             .sorted(
-                Comparator.comparing((ThreadStore.ActiveThread e) -> e.thread().computer().since())
-                    .reversed()
-                    .thenComparing(e -> e.thread().id()))
+                (a, b) -> {
+                  var cmp = b.thread().computer().since().compareTo(a.thread().computer().since());
+                  return cmp != 0 ? cmp : a.thread().id().compareTo(b.thread().id());
+                })
             .toList();
     if (owned.isEmpty()) {
       return new Positioned<>(List.of(), active.seq());
@@ -159,14 +155,33 @@ final class ThreadComputers {
                       MessagingObjects.threadState(
                           thread, personId, activeThread.channelAgentsPaused()));
                   entry.put("computer", Map.of("state", computer.state().wire()));
-                  entry.put(
-                      "sessions",
-                      WorkspaceSessionsResponse.Session.threadSessionsFor(
-                          allSessions,
-                          computer.project(),
-                          computer.workspace(),
-                          handle,
-                          titlesByThread.getOrDefault(thread.id(), Map.of())));
+                  var threadTitles = titlesByThread.getOrDefault(thread.id(), Map.of());
+                  List<Map<String, Object>> sessions;
+                  if (computer.runnerId() != null) {
+                    if (remote.hasRunner(computer.runnerId())) {
+                      remote.enforceRunnerAccess(computer.runnerId(), thread.ownerId(), personId);
+                      var remoteListed =
+                          remote.listSessions(
+                              computer.runnerId(),
+                              handle,
+                              computer.project(),
+                              computer.workspace());
+                      sessions =
+                          WorkspaceSessionsResponse.Session.threadSessions(
+                              remoteListed, handle, threadTitles);
+                    } else {
+                      sessions = List.of();
+                    }
+                  } else {
+                    sessions =
+                        WorkspaceSessionsResponse.Session.threadSessionsFor(
+                            allSessions,
+                            computer.project(),
+                            computer.workspace(),
+                            handle,
+                            threadTitles);
+                  }
+                  entry.put("sessions", sessions);
                   return (Map<String, Object>) entry;
                 })
             .toList();
@@ -196,12 +211,15 @@ final class ThreadComputers {
     }
     var handle = handleOf(personId);
     var listed =
-        terminal
-            .map(
-                door ->
-                    door.sessions(credential, computer.project(), computer.workspace(), null)
-                        .sessions())
-            .orElse(List.of());
+        own.value().runnerId() != null
+            ? remote.listSessions(
+                own.value().runnerId(), handle, computer.project(), computer.workspace())
+            : terminal
+                .map(
+                    door ->
+                        door.sessions(credential, computer.project(), computer.workspace(), null)
+                            .sessions())
+                .orElse(List.of());
     var titles = sessionTitles.titlesForThread(threadId);
     var sessions = WorkspaceSessionsResponse.Session.threadSessions(listed, handle, titles);
     return new Positioned<>(terminalSessionsBody(computer.state().wire(), sessions), own.seq());
@@ -217,7 +235,7 @@ final class ThreadComputers {
       String personId, String credential, String threadId, String sessionName, String title) {
     var own = computers.owned(personId, threadId, Words.TERMINAL.notOwner());
     enforceRunnerAccess(own.value(), personId);
-    NameValidator.requireValidSessionName(sessionName);
+    RemoteThreadTerminals.requireValidSessionName(sessionName);
     if (title == null) {
       var seq = sessionTitles.clearTitle(personId, threadId, sessionName);
       return new Positioned<>(Map.of("session", sessionName), seq);
@@ -234,10 +252,16 @@ final class ThreadComputers {
         personId, computer.project(), computer.workspace(), computer.shared() ? null : threadId)) {
       throw new MessagingConflictException(GONE);
     }
-    var door = terminal.orElseThrow(TerminalTickets::notOffered);
     var handle = handleOf(personId);
-    var listed =
-        door.sessions(credential, computer.project(), computer.workspace(), null).sessions();
+    List<WorkspaceSessionsResponse.Session> listed;
+    if (own.value().runnerId() != null) {
+      listed =
+          remote.requireListedSessions(
+              own.value().runnerId(), handle, computer.project(), computer.workspace());
+    } else {
+      var door = terminal.orElseThrow(TerminalTickets::notOffered);
+      listed = door.sessions(credential, computer.project(), computer.workspace(), null).sessions();
+    }
     var live =
         listed.stream().anyMatch(row -> row.attachableBy(handle) && row.name().equals(sessionName));
     if (!live) {
@@ -264,18 +288,12 @@ final class ThreadComputers {
     enforceRunnerAccess(own.value(), personId);
   }
 
-  private String handleOf(String personId) {
+  String handleOf(String personId) {
     return fdes.byId(personId).map(FdeStore.Fde::handle).orElse(personId);
   }
 
   private void enforceRunnerAccess(ComputerStore.Owned owned, String personId) {
-    if (owned.runnerId() != null) {
-      runners
-          .findById(owned.runnerId())
-          .ifPresent(
-              runner ->
-                  HybridChatOfThread.enforceTerminalAccess(runner, owned.ownerId(), personId));
-    }
+    remote.enforceRunnerAccess(owned.runnerId(), owned.ownerId(), personId);
   }
 
   /**
@@ -314,6 +332,10 @@ final class ThreadComputers {
       String personId, String credential, String threadId, String session, boolean open) {
     var own = held(personId, threadId, Words.TERMINAL);
     var computer = own.value().computer();
+    if (own.value().runnerId() != null) {
+      return remote.terminalTicket(
+          personId, handleOf(personId), threadId, own, computer, placeOf(computer), session, open);
+    }
     var door = terminal.orElseThrow(TerminalTickets::notOffered);
     switch (computer.state()) {
       case STARTING -> throw new MessagingConflictException("This thread's computer is starting.");
@@ -396,8 +418,19 @@ final class ThreadComputers {
   Ticket files(String personId, String credential, String threadId) {
     var own = held(personId, threadId, Words.FILES);
     var computer = own.value().computer();
+    if (own.value().runnerId() != null) {
+      Gate.MEMBERSHIP_WRITES.admit(Actor.current());
+      requireRunningForFiles(computer);
+      return remote.filesTicket(personId, handleOf(personId), threadId, own, placeOf(computer));
+    }
     var door = terminal.orElseThrow(TerminalTickets::notOffered);
     Gate.MEMBERSHIP_WRITES.admit(Actor.current());
+    requireRunningForFiles(computer);
+    var ticket = door.issue(credential, asked("files", placeOf(computer)));
+    return new Ticket(ticket, Optional.empty(), placeOf(computer), own.seq());
+  }
+
+  private static void requireRunningForFiles(ThreadStore.Computer computer) {
     switch (computer.state()) {
       case STARTING ->
           throw new MessagingConflictException(
@@ -409,14 +442,12 @@ final class ThreadComputers {
               "This thread's computer is stopped: start it to open its files.");
       default -> {}
     }
-    var ticket = door.issue(credential, asked("files", placeOf(computer)));
-    return new Ticket(ticket, Optional.empty(), placeOf(computer), own.seq());
   }
 
   private static Ticket opened(
       TerminalTickets door, String credential, ComputerMaker.Place place, long seq) {
     var ticket = door.issue(credential, asked("open", place));
-    var session = "app-" + Ids.newId().toString().replace("-", "").substring(24);
+    var session = RemoteThreadTerminals.newSessionName();
     return new Ticket(ticket, Optional.of(new Ticket.Session(session, true)), place, seq);
   }
 

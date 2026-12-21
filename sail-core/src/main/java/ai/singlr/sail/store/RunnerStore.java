@@ -136,6 +136,14 @@ public final class RunnerStore {
 
   public record Enrolled(Runner runner, String token) {}
 
+  /** Non-gone remote thread computer resolved by container name ({@code project-workspace}). */
+  public record AssignedContainer(
+      Runner runner, String threadId, String project, String workspace) {
+    public boolean revoked() {
+      return runner.revokedAt() != null;
+    }
+  }
+
   private static final String COLUMNS =
       "id, name, kind, owner_id, os, arch, capabilities_json, status, last_seen,"
           + " active_computers, max_computers, created_by, created_at, revoked_at";
@@ -149,6 +157,8 @@ public final class RunnerStore {
 
   private static final String BY_ID_SQL =
       "SELECT " + COLUMNS + " FROM runners WHERE id = ?1 AND revoked_at IS NULL";
+
+  private static final String BY_ANY_ID_SQL = "SELECT " + COLUMNS + " FROM runners WHERE id = ?1";
 
   private static final String AUTH_SQL =
       "SELECT " + COLUMNS + " FROM runners WHERE token_hash = ?1 AND revoked_at IS NULL";
@@ -399,10 +409,71 @@ public final class RunnerStore {
                 .filter(id -> !id.isBlank()));
   }
 
+  /**
+   * Lists every unrevoked runner across the box (both {@code cloud_incus} and {@code
+   * personal_mac}).
+   */
+  public List<Runner> listAllActive() {
+    return db.read(
+        () ->
+            db.query(
+                "SELECT " + COLUMNS + " FROM runners WHERE revoked_at IS NULL ORDER BY id ASC",
+                RunnerStore::map));
+  }
+
+  /**
+   * Resolves {@code runnerId} when unrevoked and usable by {@code personId} ({@code cloud_incus} is
+   * company-wide; {@code personal_mac} is visible and usable strictly by its owner, returning
+   * not-found to everyone else including admins).
+   */
+  public Runner requireUsableBy(String personId, String runnerId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(runnerId, "runner_id");
+    var found = findById(runnerId).orElseThrow(MessagingNotFoundException::runner);
+    if (found.isPersonalMac() && !personId.equals(found.ownerId())) {
+      throw MessagingNotFoundException.runner();
+    }
+    return found;
+  }
+
   public void assignRunner(String threadId, String runnerId) {
     MessagingLimits.requireThreadId(threadId);
     db.execute(
         "UPDATE thread_computers SET runner_id = ?2 WHERE thread_id = ?1", threadId, runnerId);
+  }
+
+  /**
+   * Resolves the active remote runner holding {@code containerName} ({@code project} for {@code
+   * main}, else {@code project-workspace}) among non-gone remote thread computers.
+   */
+  public Optional<AssignedContainer> findAssignedByContainer(String containerName) {
+    if (Strings.isBlank(containerName)) {
+      return Optional.empty();
+    }
+    return db.read(
+        () -> {
+          var rows =
+              db.query(
+                  "SELECT h.thread_id, h.project, h.workspace, h.runner_id"
+                      + " FROM thread_computers h"
+                      + " WHERE h.state <> 'gone' AND h.runner_id IS NOT NULL",
+                  row -> new String[] {row.text(0), row.text(1), row.text(2), row.text(3)});
+          for (var r : rows) {
+            var expected = "main".equals(r[2]) ? r[1] : r[1] + "-" + r[2];
+            if (containerName.equals(expected)) {
+              var runner = db.queryOne(BY_ANY_ID_SQL, RunnerStore::map, r[3]);
+              if (runner.isPresent()) {
+                return Optional.of(new AssignedContainer(runner.get(), r[0], r[1], r[2]));
+              }
+            }
+          }
+          return Optional.empty();
+        });
+  }
+
+  public void clearRunner(String threadId) {
+    MessagingLimits.requireThreadId(threadId);
+    db.execute("UPDATE thread_computers SET runner_id = NULL WHERE thread_id = ?1", threadId);
   }
 
   public Optional<String> threadOwner(String threadId) {

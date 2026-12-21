@@ -14,35 +14,76 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
  * In-memory registry of live connected {@link RunnerSession} instances. Serializes session
- * registration/unregistration per {@code runnerId} so reconnect superseding and revocation races
- * never invert DB online/offline status, fails in-flight futures on disconnect, and dispatches JSON
- * RPCs and binary stream frames by runner id.
+ * registration/unregistration per {@code runnerId} over fixed lock stripes so reconnect superseding
+ * and revocation races never invert DB online/offline status or leak lock entries, fails in-flight
+ * futures on disconnect, dispatches bidirectional JSON RPCs, and manages per-session {@link
+ * RunnerStreamMux} multiplexers.
  */
 public final class RunnerRegistry {
 
+  /** Reverse RPC handler invoked when a connected runner calls the control plane. */
+  @FunctionalInterface
+  public interface ReverseRpcHandler {
+    Map<String, Object> handle(String runnerId, String method, Map<String, Object> params)
+        throws Exception;
+  }
+
+  private static final int LOCK_STRIPES = 256;
+
+  private final Object[] lockStripes = createStripes();
   private final ConcurrentHashMap<String, RunnerSession> sessions = new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<String, Object> runnerLocks = new ConcurrentHashMap<>();
-  private final BiConsumer<String, Map<String, Object>> turnEventSink;
-  private final BiConsumer<String, RunnerStreamFrame> streamFrameSink;
+  private final ConcurrentHashMap<String, RunnerStreamMux> muxes = new ConcurrentHashMap<>();
+  private final AtomicReference<BiConsumer<String, Map<String, Object>>> turnEventSink;
+  private final AtomicReference<BiConsumer<String, RunnerStreamFrame>> streamFrameSink;
+  private final AtomicReference<ReverseRpcHandler> reverseRpcHandler =
+      new AtomicReference<>(
+          (runnerId, method, params) -> {
+            throw new UnsupportedOperationException("Unsupported reverse runner RPC: " + method);
+          });
+  private final AtomicReference<Consumer<String>> onConnect = new AtomicReference<>(id -> {});
+  private final AtomicReference<Consumer<String>> onDisconnect = new AtomicReference<>(id -> {});
   private final Consumer<String> onOffline;
 
   public RunnerRegistry(
       BiConsumer<String, Map<String, Object>> turnEventSink,
       BiConsumer<String, RunnerStreamFrame> streamFrameSink,
       Consumer<String> onOffline) {
-    this.turnEventSink = Objects.requireNonNull(turnEventSink, "turnEventSink");
-    this.streamFrameSink = Objects.requireNonNull(streamFrameSink, "streamFrameSink");
+    this.turnEventSink =
+        new AtomicReference<>(Objects.requireNonNull(turnEventSink, "turnEventSink"));
+    this.streamFrameSink =
+        new AtomicReference<>(Objects.requireNonNull(streamFrameSink, "streamFrameSink"));
     this.onOffline = Objects.requireNonNull(onOffline, "onOffline");
   }
 
   public static RunnerRegistry defaultSinks(Consumer<String> onOffline) {
     return new RunnerRegistry((id, payload) -> {}, (id, frame) -> {}, onOffline);
+  }
+
+  public void setTurnEventSink(BiConsumer<String, Map<String, Object>> sink) {
+    turnEventSink.set(Objects.requireNonNull(sink, "sink"));
+  }
+
+  public void setStreamFrameSink(BiConsumer<String, RunnerStreamFrame> sink) {
+    streamFrameSink.set(Objects.requireNonNull(sink, "sink"));
+  }
+
+  public void setReverseRpcHandler(ReverseRpcHandler handler) {
+    reverseRpcHandler.set(Objects.requireNonNull(handler, "handler"));
+  }
+
+  public void setOnConnect(Consumer<String> listener) {
+    onConnect.set(Objects.requireNonNull(listener, "listener"));
+  }
+
+  public void setOnDisconnect(Consumer<String> listener) {
+    onDisconnect.set(Objects.requireNonNull(listener, "listener"));
   }
 
   /**
@@ -54,11 +95,17 @@ public final class RunnerRegistry {
     Objects.requireNonNull(session, "session");
     Objects.requireNonNull(activate, "activate");
     RunnerSession superseded;
+    RunnerStreamMux supersededMux;
+    var freshMux = new RunnerStreamMux(true, session::sendBinary, null);
     synchronized (lockFor(session.runnerId())) {
       if (!activate.getAsBoolean()) {
         return false;
       }
       superseded = sessions.put(session.runnerId(), session);
+      supersededMux = muxes.put(session.runnerId(), freshMux);
+    }
+    if (supersededMux != null) {
+      supersededMux.closeAll("superseded");
     }
     if (superseded != null && superseded != session) {
       superseded.close("superseded");
@@ -72,10 +119,20 @@ public final class RunnerRegistry {
    */
   public void deactivate(RunnerSession session) {
     Objects.requireNonNull(session, "session");
+    RunnerStreamMux closedMux = null;
+    var wentOffline = false;
     synchronized (lockFor(session.runnerId())) {
       if (sessions.remove(session.runnerId(), session)) {
+        closedMux = muxes.remove(session.runnerId());
         onOffline.accept(session.runnerId());
+        wentOffline = true;
       }
+    }
+    if (closedMux != null) {
+      closedMux.closeAll("disconnected");
+    }
+    if (wentOffline) {
+      onDisconnect.get().accept(session.runnerId());
     }
   }
 
@@ -103,14 +160,20 @@ public final class RunnerRegistry {
       return;
     }
     RunnerSession removed;
+    RunnerStreamMux removedMux = null;
     synchronized (lockFor(runnerId)) {
       removed = sessions.remove(runnerId);
       if (removed != null) {
+        removedMux = muxes.remove(runnerId);
         onOffline.accept(runnerId);
       }
     }
+    if (removedMux != null) {
+      removedMux.closeAll(reason);
+    }
     if (removed != null) {
       removed.close(reason);
+      onDisconnect.get().accept(runnerId);
     }
   }
 
@@ -129,12 +192,45 @@ public final class RunnerRegistry {
     session.sendBinary(frame);
   }
 
+  /** Opens a flow-controlled binary stream to the connected runner {@code runnerId}. */
+  public RunnerStreamMux.MultiplexedStream openStream(
+      String runnerId, Map<String, Object> header, Duration timeout) throws IOException {
+    var mux = muxes.get(runnerId);
+    if (mux == null || !isOnline(runnerId)) {
+      throw new IOException("Runner is offline: " + runnerId);
+    }
+    return mux.open(header, timeout);
+  }
+
+  void dispatchConnected(String runnerId) {
+    var listener = onConnect.get();
+    Thread.ofVirtual()
+        .name("sail-runner-on-connect-" + runnerId)
+        .start(
+            () -> {
+              try {
+                listener.accept(runnerId);
+              } catch (RuntimeException ignored) {
+                var unused = ignored;
+              }
+            });
+  }
+
   void dispatchTurnEvent(String runnerId, Map<String, Object> payload) {
-    turnEventSink.accept(runnerId, payload);
+    turnEventSink.get().accept(runnerId, payload);
   }
 
   void dispatchStreamFrame(String runnerId, RunnerStreamFrame frame) {
-    streamFrameSink.accept(runnerId, frame);
+    var mux = muxes.get(runnerId);
+    if (mux != null) {
+      mux.onFrame(frame);
+    }
+    streamFrameSink.get().accept(runnerId, frame);
+  }
+
+  Map<String, Object> dispatchReverseRpc(String runnerId, String method, Map<String, Object> params)
+      throws Exception {
+    return reverseRpcHandler.get().handle(runnerId, method, params);
   }
 
   public void closeAll() {
@@ -144,6 +240,14 @@ public final class RunnerRegistry {
   }
 
   private Object lockFor(String runnerId) {
-    return runnerLocks.computeIfAbsent(runnerId, ignored -> new Object());
+    return lockStripes[Math.floorMod(runnerId.hashCode(), LOCK_STRIPES)];
+  }
+
+  private static Object[] createStripes() {
+    var stripes = new Object[LOCK_STRIPES];
+    for (int i = 0; i < LOCK_STRIPES; i++) {
+      stripes[i] = new Object();
+    }
+    return stripes;
   }
 }

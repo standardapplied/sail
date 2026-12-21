@@ -312,7 +312,7 @@ public final class MessagingAccess {
                s.task_stage, s.task_stage_at, s.task_accountable, s.task_needs, s.task_claimant,
                s.task_claimed_at, s.task_limit_cents, s.task_limit_seconds, s.task_waits_for,
                s.agents, s.done, s.parent_thread_id, s.spawn_depth, s.cloak_override,
-               s.routine_ref%s
+               s.routine_ref, s.runner_ref%s
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
@@ -351,7 +351,8 @@ public final class MessagingAccess {
                       FROM routines rt
                       WHERE rt.thread_id = t.id
                       ORDER BY rt.created_at ASC, rt.id ASC
-                      LIMIT 1) AS routine_ref%s
+                      LIMIT 1) AS routine_ref,
+                     %s AS runner_ref%s
               %s
               %s
               WHERE %s AND %s
@@ -360,6 +361,7 @@ public final class MessagingAccess {
             extraOuter,
             OPEN_ASK_COLUMNS,
             TemplateCurrent.COLUMN,
+            TemplateCurrent.RUNNER_REF_SQL,
             extraInner,
             fromClause,
             OPEN_ASK,
@@ -489,7 +491,8 @@ public final class MessagingAccess {
               FROM routines rt
               WHERE rt.thread_id = t.id
               ORDER BY rt.created_at ASC, rt.id ASC
-              LIMIT 1)
+              LIMIT 1),
+             %s
       FROM threads t
       LEFT JOIN thread_turns u
         ON u.thread_id = t.id AND u.ended_at IS NULL
@@ -501,7 +504,11 @@ public final class MessagingAccess {
       %s
       WHERE t.id = ?1"""
           .formatted(
-              OPEN_ASK_COLUMNS, TemplateCurrent.COLUMN, TemplateCurrent.OF_A_COMPUTER, OPEN_ASK);
+              OPEN_ASK_COLUMNS,
+              TemplateCurrent.COLUMN,
+              TemplateCurrent.RUNNER_REF_SQL,
+              TemplateCurrent.OF_A_COMPUTER,
+              OPEN_ASK);
 
   /** Direct child threads of {@code ?1} visible to {@code ?2}, ordered deterministically. */
   static final String THREAD_CHILDREN_SQL =

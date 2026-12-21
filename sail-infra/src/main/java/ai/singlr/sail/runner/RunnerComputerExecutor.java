@@ -6,6 +6,7 @@
 package ai.singlr.sail.runner;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -38,6 +39,40 @@ public interface RunnerComputerExecutor extends AutoCloseable {
   Map<String, Object> rest(String project, String workspace, String threadId) throws Exception;
 
   Map<String, Object> retire(String project, String workspace, String threadId) throws Exception;
+
+  /** Materializes channel skills and optional {@code mcp.json} for a remote turn. */
+  default Map<String, Object> prepareTurn(
+      String project,
+      String workspace,
+      String threadId,
+      String harness,
+      Map<String, String> skills,
+      String mcpJson)
+      throws Exception {
+    return Map.of("ok", true);
+  }
+
+  /** Seeds bounded per-person subscription auth files into a remote container (AUTH-2). */
+  default Map<String, Object> seedAuth(
+      String project, String workspace, String threadId, Map<?, ?> files) throws Exception {
+    return Map.of("seeded", 0);
+  }
+
+  /** Captures fresher per-person subscription auth files from a remote container (AUTH-2). */
+  default Map<String, Object> captureAuth(String project, String workspace, String threadId)
+      throws Exception {
+    return Map.of("files", Map.of());
+  }
+
+  /** Returns the materialized MCP config path inside the workspace/container, if any. */
+  default String mcpConfigPath(String project, String workspace) {
+    return null;
+  }
+
+  /** Lists all managed computers currently present on this worker (for control-plane lifecycle). */
+  default Map<String, Object> list() throws Exception {
+    return Map.of("computers", List.of());
+  }
 
   /** Live count of running computers tracked by this worker, reported on hello and heartbeats. */
   int activeComputers();

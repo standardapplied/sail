@@ -376,14 +376,17 @@ class ThreadFilesTest {
         new TerminalTickets(
             (credential, action, target, workspace) -> new PtyMessage.Ticket("tkt-files"),
             new InetSocketAddress("127.0.0.1", 7900));
+    var titles =
+        new TerminalSessionTitleStore(
+            bench.stores.db(), bench.stores.streamLog(), bench.stores.clock());
     var computers =
         new ThreadComputers(
             bench.stores.computers(),
-            new TerminalSessionTitleStore(
-                bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
+            titles,
             bench.chat.fdes,
-            bench.stores.runners(),
             Optional.of(door),
+            new RemoteThreadTerminals(
+                bench.stores.runners(), Optional.empty(), titles, bench.turns),
             bench.turns);
     var sam = new Actor("sam", Role.MEMBER, Actor.Lane.API);
     var events = bench.stores.streamLog().position();

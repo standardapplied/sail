@@ -576,7 +576,8 @@ final class MainLoopLiveWiringTest {
         null,
         null,
         null,
-        new ThreadStore.Computer(project, workspace, state, "v1", now, false, "v1"),
+        new ThreadStore.Computer(
+            project, workspace, state, "v1", now, false, "v1", null, null, null),
         null,
         new ThreadStore.LastMessage(0L, "fde_1", "", now),
         0L,

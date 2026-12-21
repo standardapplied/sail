@@ -171,6 +171,20 @@ public final class HybridChatOfThread {
   public String open(
       Context context, String project, String workspace, String harness, boolean stored)
       throws Exception {
+    return open(context, project, workspace, harness, null, null, stored, Map.of(), false);
+  }
+
+  public String open(
+      Context context,
+      String project,
+      String workspace,
+      String harness,
+      String mode,
+      String model,
+      boolean stored,
+      Map<String, String> loginEnv,
+      boolean companySocket)
+      throws Exception {
     var remote = remoteRunner(context, true);
     if (remote.isEmpty()) {
       return local.open(
@@ -182,7 +196,19 @@ public final class HybridChatOfThread {
     params.put("project", project);
     params.put("workspace", workspace);
     params.put("harness", harness);
+    if (mode != null && !mode.isBlank()) {
+      params.put("mode", mode);
+    }
+    if (model != null && !model.isBlank()) {
+      params.put("model", model);
+    }
     params.put("stored", stored);
+    if (stored && loginEnv != null && !loginEnv.isEmpty()) {
+      params.put("login_env", loginEnv);
+    }
+    if (companySocket) {
+      params.put("company_socket", true);
+    }
     var result = RunnerRpc.invoke(registry, remote.get().id(), "turn.open", params, rpcTimeout);
     if (!(result.get("session") instanceof String session) || session.isBlank()) {
       throw new IOException("Remote runner returned no session id for turn.open.");

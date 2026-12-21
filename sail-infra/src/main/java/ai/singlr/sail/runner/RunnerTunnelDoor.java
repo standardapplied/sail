@@ -9,6 +9,9 @@ import ai.singlr.sail.store.RunnerStore;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.net.InetSocketAddress;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.ServerSocketChannel;
@@ -25,10 +28,17 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * Pure-JDK {@link ServerSocketChannel} + virtual-thread WebSocket door accepting outbound runner
  * reverse tunnels on {@code GET /v1/runner/connect} with {@code Authorization: Bearer} credentials,
- * bounded pre-auth handshakes and timeouts, 15s Ping / 45s dead-peer reaping, JSON RPC dispatch and
- * binary stream multiplexing.
+ * optional {@code SAILPT10} raw terminal/files ticket demuxing on the same listener, bounded
+ * pre-auth handshakes and timeouts, 15s Ping / 45s dead-peer reaping, bidirectional JSON RPC
+ * dispatch, and binary stream multiplexing.
  */
 public final class RunnerTunnelDoor implements AutoCloseable {
+
+  /** Optional handler invoked when an incoming TCP connection starts with {@code SAIL} magic. */
+  @FunctionalInterface
+  public interface RawProtocolHandler {
+    void handle(SocketChannel socket, InputStream in, OutputStream out) throws IOException;
+  }
 
   public static final Duration DEFAULT_PING_INTERVAL = Duration.ofSeconds(15);
   public static final Duration DEFAULT_DEAD_PEER_TIMEOUT = Duration.ofSeconds(45);
@@ -46,6 +56,7 @@ public final class RunnerTunnelDoor implements AutoCloseable {
   private final int handshakeTimeoutMs;
   private final Semaphore handshakePermits;
   private final InstantSource clock;
+  private final AtomicReference<RawProtocolHandler> rawHandler = new AtomicReference<>();
   private final Set<SocketChannel> openSockets = ConcurrentHashMap.newKeySet();
   private final AtomicBoolean closed = new AtomicBoolean(false);
   private volatile ServerSocketChannel serverChannel;
@@ -83,6 +94,10 @@ public final class RunnerTunnelDoor implements AutoCloseable {
         Math.max(1, (int) Math.min(Integer.MAX_VALUE, handshakeTimeout.toMillis()));
     this.handshakePermits = new Semaphore(Math.max(1, maxPreAuth));
     this.clock = Objects.requireNonNull(clock, "clock");
+  }
+
+  public void setRawProtocolHandler(RawProtocolHandler handler) {
+    rawHandler.set(handler);
   }
 
   public void start() throws IOException {
@@ -187,6 +202,9 @@ public final class RunnerTunnelDoor implements AutoCloseable {
         session.abort("dead-peer");
         continue;
       }
+      if (!session.tryBeginPing()) {
+        continue;
+      }
       Thread.ofVirtual()
           .name("sail-runner-ping-send")
           .start(
@@ -195,6 +213,8 @@ public final class RunnerTunnelDoor implements AutoCloseable {
                   session.sendPing(PING_PAYLOAD);
                 } catch (IOException e) {
                   session.abort("ping-failed");
+                } finally {
+                  session.endPing();
                 }
               });
     }
@@ -206,9 +226,16 @@ public final class RunnerTunnelDoor implements AutoCloseable {
     try (socket) {
       var rawSocket = socket.socket();
       rawSocket.setSoTimeout(handshakeTimeoutMs);
-      var in = new BufferedInputStream(rawSocket.getInputStream());
+      var in = new PushbackInputStream(new BufferedInputStream(rawSocket.getInputStream()), 4);
       var out = new BufferedOutputStream(rawSocket.getOutputStream());
-      var handshake = authenticateHandshake(in, out);
+      var rawProtocol = rawHandler.get();
+      if (rawProtocol != null && RunnerTunnelConnection.peekMatchesSailPrefix(in)) {
+        handshakePermits.release();
+        permitHeld = false;
+        rawProtocol.handle(socket, in, out);
+        return;
+      }
+      var handshake = RunnerTunnelConnection.authenticateHandshake(store, in, out);
       if (handshake == null) {
         return;
       }
@@ -250,7 +277,7 @@ public final class RunnerTunnelDoor implements AutoCloseable {
       rawSocket.setSoTimeout(0);
       handshakePermits.release();
       permitHeld = false;
-      readLoop(in, candidate);
+      RunnerTunnelConnection.readLoop(in, candidate, closed::get);
     } catch (IOException ignored) {
       var unused = ignored;
     } finally {
@@ -263,58 +290,6 @@ public final class RunnerTunnelDoor implements AutoCloseable {
         session.close("disconnected");
         registry.deactivate(session);
       }
-    }
-  }
-
-  private record Authenticated(RunnerStore.Runner runner, String wsKey) {}
-
-  private Authenticated authenticateHandshake(BufferedInputStream in, BufferedOutputStream out)
-      throws IOException {
-    WebSocketHandshake.Request handshake;
-    try {
-      handshake = WebSocketHandshake.read(in);
-    } catch (WebSocketHandshake.Rejected rejected) {
-      WebSocketHandshake.writeHttpError(out, rejected.status(), rejected.reason());
-      return null;
-    }
-    var runner = store.authenticate(handshake.bearerToken());
-    if (runner.isEmpty()) {
-      WebSocketHandshake.writeHttpError(out, 401, "Unauthorized");
-      return null;
-    }
-    return new Authenticated(runner.get(), handshake.wsKey());
-  }
-
-  private void readLoop(BufferedInputStream in, RunnerSession session) {
-    while (session.isOpen() && !closed.get()) {
-      WebSocketCodec.Frame frame;
-      try {
-        frame = WebSocketCodec.readFrame(in, true, control -> handleControl(session, control));
-      } catch (IOException e) {
-        session.closeWithCode(1002, "protocol-error");
-        return;
-      }
-      if (frame == null || frame.opcode() == WebSocketCodec.OP_CLOSE) {
-        return;
-      }
-      try {
-        if (frame.opcode() == WebSocketCodec.OP_TEXT) {
-          session.handleText(frame.text());
-        } else if (frame.opcode() == WebSocketCodec.OP_BINARY) {
-          session.handleBinary(frame.payload());
-        }
-      } catch (RuntimeException malformed) {
-        session.closeWithCode(1003, "invalid-payload");
-        return;
-      }
-    }
-  }
-
-  private void handleControl(RunnerSession session, WebSocketCodec.Frame control)
-      throws IOException {
-    session.touch();
-    if (control.opcode() == WebSocketCodec.OP_PING) {
-      session.sendPong(control.payload());
     }
   }
 

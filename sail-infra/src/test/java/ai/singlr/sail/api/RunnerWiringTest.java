@@ -157,14 +157,16 @@ class RunnerWiringTest {
           () ->
               remoteSeam.open(remoteThread.id(), bench.samId, "acme", "ws-r", "claude-code", true));
 
+      var titles =
+          new TerminalSessionTitleStore(
+              bench.stores.db(), bench.stores.streamLog(), bench.stores.clock());
       var threadComputers =
           new ThreadComputers(
               bench.stores.computers(),
-              new TerminalSessionTitleStore(
-                  bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
+              titles,
               bench.chat.fdes,
-              runners,
               Optional.empty(),
+              new RemoteThreadTerminals(runners, Optional.empty(), titles, bench.turns),
               bench.turns);
       assertThrows(
           MessagingRefusedException.class,

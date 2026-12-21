@@ -6,6 +6,8 @@
 package ai.singlr.sail.runner;
 
 import ai.singlr.sail.api.Holdings;
+import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.RunnerStore;
 import java.io.IOException;
 import java.time.Duration;
@@ -16,14 +18,39 @@ import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 
 /**
- * Shared runner lookup, RPC invocation, and remote holdings parsing used by {@link
- * CompositeComputerMaker} and {@link HybridChatOfThread}.
+ * Shared runner lookup, owner-gate enforcement, RPC invocation, and remote holdings parsing used
+ * across {@link CompositeComputerMaker}, {@link HybridChatOfThread}, and control-plane thread
+ * surfaces.
  */
-final class RunnerRpc {
+public final class RunnerRpc {
+
+  /** Thrown when a thread's assigned runner has been revoked. */
+  public static final class RevokedRunnerException extends MessagingConflictException {
+    public RevokedRunnerException(String runnerId) {
+      super(
+          "Assigned runner ("
+              + runnerId
+              + ") has been revoked; delete this computer to recreate it elsewhere.");
+    }
+  }
 
   private RunnerRpc() {}
 
-  static Optional<RunnerStore.Runner> assignedRunner(RunnerStore runners, String threadId) {
+  /** Returns {@code first} when non-null, otherwise {@code second} (both may be null). */
+  public static String coalesce(String first, String second) {
+    return first != null ? first : second;
+  }
+
+  /** Returns whether {@code threadId} points to a runner that has since been revoked. */
+  public static boolean isRevoked(RunnerStore runners, String threadId) {
+    if (threadId == null) {
+      return false;
+    }
+    var runnerId = runners.runnerOfThread(threadId);
+    return runnerId.isPresent() && runners.findById(runnerId.get()).isEmpty();
+  }
+
+  public static Optional<RunnerStore.Runner> assignedRunner(RunnerStore runners, String threadId) {
     if (threadId == null) {
       return Optional.empty();
     }
@@ -34,13 +61,21 @@ final class RunnerRpc {
     return Optional.of(
         runners
             .findById(runnerId.get())
-            .orElseThrow(
-                () ->
-                    new IllegalStateException(
-                        "Assigned runner is no longer available: " + runnerId.get())));
+            .orElseThrow(() -> new RevokedRunnerException(runnerId.get())));
   }
 
-  static Map<String, Object> invoke(
+  /** Enforces the strict owner-only gate on {@code personal_mac} runners. */
+  public static void enforceOwnerGate(RunnerStore.Runner runner, String ownerId) {
+    if (!runner.isPersonalMac()) {
+      return;
+    }
+    if (ownerId == null || !runner.ownerId().equals(ownerId)) {
+      throw new MessagingRefusedException(
+          "Personal Mac runners are strictly private to their owner.");
+    }
+  }
+
+  public static Map<String, Object> invoke(
       RunnerRegistry registry,
       String runnerId,
       String method,

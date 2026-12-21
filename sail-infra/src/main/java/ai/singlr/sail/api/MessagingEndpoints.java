@@ -203,6 +203,7 @@ final class MessagingEndpoints {
   ApiResponse createThread(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     var body = MessagingRequest.createThread(JsonBody.readMap(exchange));
+    turns.computers().requireUsableRunner(personId, body.runnerId());
     var started =
         channels.flagged(
             personId,
@@ -218,6 +219,9 @@ final class MessagingEndpoints {
                     body.agent()),
             made -> made.value().id());
     var result = started.answer();
+    turns
+        .computers()
+        .startRequestedIfCreated(personId, result.value().id(), body.runnerId(), result.created());
     if (!result.value().agents().isEmpty()) {
       turns.posted(result.value().id(), personId, false);
     }

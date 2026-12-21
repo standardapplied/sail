@@ -26,7 +26,7 @@ import java.util.concurrent.TimeoutException;
  * large workspaces, so mutating operations default to a 10-minute timeout — well above the 120s
  * default of {@link ShellExecutor}. Pass an explicit {@link Duration} to override.
  */
-public final class SnapshotManager {
+public final class SnapshotManager implements SnapshotBackend {
 
   private static final DateTimeFormatter LABEL_FORMAT =
       DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);

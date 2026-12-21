@@ -70,6 +70,10 @@ public final class MessagingNotFoundException extends RuntimeException {
     return new MessagingNotFoundException("Integration not found.");
   }
 
+  public static MessagingNotFoundException runner() {
+    return new MessagingNotFoundException("Runner not found.");
+  }
+
   public static MessagingNotFoundException threadAgent() {
     return new MessagingNotFoundException("That agent is not in this thread.");
   }

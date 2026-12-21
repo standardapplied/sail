@@ -71,9 +71,15 @@ final class TurnSessions {
             && existing.workspace().equals(computer.workspace());
     boolean mcpChanged;
     try {
-      var container = computer.project() + "-" + computer.workspace();
       mcpChanged =
-          tap.policy().prepareTurn(waiting.channelId(), container, sessionHarness, !sameBox);
+          tap.policy()
+              .prepareTurn(
+                  waiting.threadId(),
+                  waiting.channelId(),
+                  computer.project(),
+                  computer.workspace(),
+                  sessionHarness,
+                  !sameBox);
     } catch (ApiException | IllegalArgumentException refused) {
       return refused(waiting, refused.getMessage(), recordFailure);
     }

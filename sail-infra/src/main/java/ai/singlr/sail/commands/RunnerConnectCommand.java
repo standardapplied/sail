@@ -146,17 +146,72 @@ public final class RunnerConnectCommand implements Runnable {
         validatedPool != null
             ? validatedPool
             : (capabilities.get("zfs_pool") instanceof String value ? value : null);
-    RunnerComputerExecutor computers =
-        resolvedKind == RunnerStore.Kind.CLOUD_INCUS
-            ? new CloudIncusComputerExecutor(shell, detectedPool)
-            : new PersonalMacComputerExecutor(resolvedWorkRoot);
+    CloudIncusComputerExecutor cloudIncus = null;
+    RunnerComputerExecutor computers;
+    if (resolvedKind == RunnerStore.Kind.CLOUD_INCUS) {
+      cloudIncus = new CloudIncusComputerExecutor(shell, detectedPool);
+      cloudIncus.syncActiveFromIncus();
+      computers = cloudIncus;
+    } else {
+      computers = new PersonalMacComputerExecutor(resolvedWorkRoot);
+    }
     var chats = new LocalRunnerChatExecutor(resolvedKind, computers::workspaceDirectory);
+    chats.setMcpConfigProvider(computers::mcpConfigPath);
     try (var worker = new RunnerWorker(computers, chats, capabilities);
         var client =
             new RunnerClient(
                 config, worker::handle, worker::onStreamFrame, worker::activeComputers)) {
       worker.setTurnEventSink(client::sendTurnEvent);
       worker.setActiveComputersListener(client::sendHeartbeat);
+      var companyRoot =
+          resolvedKind == RunnerStore.Kind.CLOUD_INCUS
+              ? Path.of(System.getProperty("user.home", "."), ".sail", "runner-co")
+              : resolvedWorkRoot.resolve(".sail-co");
+      var locksDir = Path.of(System.getProperty("user.home", "."), ".sail", "runner-locks");
+      var companyProxy =
+          new ai.singlr.sail.runner.RemoteCompanySocketProxy(
+              resolvedKind, shell, locksDir, companyRoot, client::call);
+      worker.setCompanySocketProxy(companyProxy);
+      chats.setCompanySocketPathProvider(companyProxy::socketPathFor);
+      worker.setDocsAndCheckpoints(
+          new ai.singlr.sail.runner.RemoteDocsAndCheckpoints(
+              resolvedKind, computers, shell, locksDir));
+      var ptyDir =
+          resolvedKind == RunnerStore.Kind.CLOUD_INCUS
+              ? Path.of(System.getProperty("user.home", "."), ".sail", "runner-pty")
+              : resolvedWorkRoot.resolve(".sail-pty");
+      var ptyHost =
+          new ai.singlr.sail.runner.RunnerPtyHost(resolvedKind, computers, ptyDir, client::call);
+      worker.setPtyHost(ptyHost);
+      var portalBridge = new ai.singlr.sail.runner.RemotePortalBridge(resolvedKind);
+      var resetMux =
+          (Runnable)
+              () ->
+                  worker.setStreamMux(
+                      new ai.singlr.sail.runner.RunnerStreamMux(
+                          false,
+                          client::sendBinary,
+                          (header, stream) -> {
+                            var streamKind = header.get("kind") instanceof String s ? s : "";
+                            if ("portal".equals(streamKind)) {
+                              portalBridge.openPortal(header, stream);
+                            } else if ("pty".equals(streamKind)) {
+                              ptyHost.openStream(header, stream);
+                            } else {
+                              throw new IllegalArgumentException(
+                                  "Unsupported runner stream kind: " + streamKind);
+                            }
+                          }));
+      resetMux.run();
+      client.setOnDisconnect(resetMux);
+      if (cloudIncus != null) {
+        var syncTarget = cloudIncus;
+        client.setOnConnect(
+            () -> {
+              syncTarget.syncActiveFromIncus();
+              client.sendHeartbeat();
+            });
+      }
       var shutdownHook =
           new Thread(
               () -> {

@@ -7,8 +7,9 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.engine.DocumentBackend;
-import ai.singlr.sail.engine.SnapshotManager;
+import ai.singlr.sail.engine.SnapshotBackend;
 import ai.singlr.sail.store.CheckpointStore;
+import ai.singlr.sail.store.MessagingConflictException;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.InstantSource;
@@ -35,13 +36,13 @@ final class CheckpointSnapshots {
   }
 
   private final CheckpointStore checkpoints;
-  private final SnapshotManager snapshots;
+  private final SnapshotBackend snapshots;
   private final DocumentBackend backend;
   private final InstantSource clock;
 
   CheckpointSnapshots(
       CheckpointStore checkpoints,
-      SnapshotManager snapshots,
+      SnapshotBackend snapshots,
       DocumentBackend backend,
       InstantSource clock) {
     this.checkpoints = Objects.requireNonNull(checkpoints, "checkpoints");
@@ -96,7 +97,7 @@ final class CheckpointSnapshots {
 
   static TurnComputers.PreTurnHook autoHook(
       CheckpointStore checkpoints,
-      SnapshotManager snapshots,
+      SnapshotBackend snapshots,
       DocumentBackend backend,
       InstantSource clock) {
     Objects.requireNonNull(checkpoints, "checkpoints");
@@ -110,7 +111,7 @@ final class CheckpointSnapshots {
 
   static void captureAutoPreTurn(
       CheckpointStore checkpoints,
-      SnapshotManager snapshots,
+      SnapshotBackend snapshots,
       DocumentBackend backend,
       InstantSource clock,
       String threadId,
@@ -136,6 +137,9 @@ final class CheckpointSnapshots {
           CheckpointStore.Kind.AUTO_PRE_TURN,
           CheckpointStore.MAX_AUTO_PRE_TURN,
           AUTO_TIMEOUT);
+    } catch (MessagingConflictException unsupported) {
+      // Personal Mac runners intentionally have no ZFS checkpoints; skip quietly.
+      var unused = unsupported;
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       ApiLog.unexpected("auto-checkpoint before turn " + turnId, interrupted);
@@ -153,7 +157,7 @@ final class CheckpointSnapshots {
 
   private static void pruneExcess(
       CheckpointStore checkpoints,
-      SnapshotManager snapshots,
+      SnapshotBackend snapshots,
       String container,
       String threadId,
       CheckpointStore.Kind kind,
@@ -167,7 +171,7 @@ final class CheckpointSnapshots {
   }
 
   static boolean deleteIfPresent(
-      SnapshotManager snapshots, String container, String snapshotName, Duration timeout) {
+      SnapshotBackend snapshots, String container, String snapshotName, Duration timeout) {
     try {
       snapshots.delete(container, snapshotName, timeout);
       return true;

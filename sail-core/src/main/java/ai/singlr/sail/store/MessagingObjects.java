@@ -359,6 +359,15 @@ public final class MessagingObjects {
     if (computer.templateCurrent() != null) {
       map.put("template_current", computer.templateCurrent());
     }
+    if (computer.runnerId() != null) {
+      map.put("runner_id", computer.runnerId());
+      if (computer.runnerName() != null) {
+        map.put("runner_name", computer.runnerName());
+      }
+      if (computer.runnerKind() != null) {
+        map.put("runner_kind", computer.runnerKind());
+      }
+    }
     map.put("since", DateTimeUtils.format(computer.since()));
     return map;
   }

@@ -105,9 +105,17 @@ final class RunnerFrameListener implements WebSocket.Listener {
 
   @SuppressWarnings("unchecked")
   static void dispatchInboundText(
-      String text, RunnerClient.RpcHandler handler, Consumer<String> sendResponse) {
+      String text,
+      RunnerClient.RpcHandler handler,
+      Consumer<Map<String, Object>> onRpcResponse,
+      Consumer<String> sendResponse) {
     var message = YamlUtil.parseJsonLine(text, WebSocketCodec.MAX_FRAME_BYTES);
-    if (!"rpc.req".equals(message.get("type"))) {
+    var type = message.get("type");
+    if ("rpc.res".equals(type)) {
+      onRpcResponse.accept(message);
+      return;
+    }
+    if (!"rpc.req".equals(type)) {
       return;
     }
     var reqId = message.get("id") instanceof String value ? value : "";

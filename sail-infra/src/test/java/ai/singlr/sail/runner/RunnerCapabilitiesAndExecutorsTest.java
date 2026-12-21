@@ -216,10 +216,21 @@ class RunnerCapabilitiesAndExecutorsTest {
     var userFile = wsPath.resolve("notes.txt");
     Files.writeString(userFile, "keep me");
 
+    // Initialize a git repo with untracked work so retire fails closed with UNSAVED
+    var init = new ProcessBuilder("git", "-C", wsPath.toString(), "init").start();
+    assertEquals(0, init.waitFor());
+
     var retired = executor.retire("acme", "ws-1", "thr-1");
-    assertEquals("UNREAD", retired.get("kept_why"));
+    assertEquals("UNSAVED", retired.get("kept_why"));
     assertEquals(0, executor.activeComputers());
     assertTrue(Files.exists(userFile), "retire fails closed and preserves user files");
+
+    // A clean workspace with no unsaved git work retires and deletes cleanly
+    var cleanBrought =
+        executor.bringUp("acme", "ws-clean", "thr-clean", "Clean WS", false, Map.of());
+    var cleanPath = Path.of((String) cleanBrought.get("path"));
+    assertEquals(Map.of(), executor.retire("acme", "ws-clean", "thr-clean"));
+    assertFalse(Files.exists(cleanPath), "clean workspace is deleted on retire");
 
     var outsideDir = tempDir.resolve("outside-secret");
     Files.createDirectories(outsideDir);

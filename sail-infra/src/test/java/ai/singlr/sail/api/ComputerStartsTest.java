@@ -379,14 +379,17 @@ class ComputerStartsTest {
     var computers = bench.stores.computers();
     computers.moved(thread, ComputerStore.State.RUNNING, ComputerStore.State.STOPPED);
 
+    var noDoorTitles =
+        new TerminalSessionTitleStore(
+            bench.stores.db(), bench.stores.streamLog(), bench.stores.clock());
     var noDoor =
         new ThreadComputers(
             computers,
-            new TerminalSessionTitleStore(
-                bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
+            noDoorTitles,
             bench.chat.fdes,
-            bench.stores.runners(),
             Optional.empty(),
+            new RemoteThreadTerminals(
+                bench.stores.runners(), Optional.empty(), noDoorTitles, bench.turns),
             bench.turns);
     assertThrows(
         ApiException.class,
@@ -486,13 +489,15 @@ class ComputerStartsTest {
               }
             },
             new InetSocketAddress("127.0.0.1", 7900));
+    var titles =
+        new TerminalSessionTitleStore(
+            bench.stores.db(), bench.stores.streamLog(), bench.stores.clock());
     return new ThreadComputers(
         bench.stores.computers(),
-        new TerminalSessionTitleStore(
-            bench.stores.db(), bench.stores.streamLog(), bench.stores.clock()),
+        titles,
         bench.chat.fdes,
-        bench.stores.runners(),
         Optional.of(door),
+        new RemoteThreadTerminals(bench.stores.runners(), Optional.empty(), titles, bench.turns),
         bench.turns);
   }
 

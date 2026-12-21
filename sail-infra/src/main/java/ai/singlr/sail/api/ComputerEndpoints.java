@@ -32,21 +32,25 @@ final class ComputerEndpoints {
   private final ThreadStore threads;
   private final ThreadComputers computers;
   private final Optional<TerminalTickets> terminal;
+  private final Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal;
 
   ComputerEndpoints(
       MessagingRouter.Stores stores,
       MessagingRouter.Turns turns,
-      Optional<TerminalTickets> terminal) {
+      Optional<TerminalTickets> terminal,
+      Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal) {
     this.turns = Objects.requireNonNull(turns, "turns");
     this.threads = stores.threads();
     this.terminal = Objects.requireNonNull(terminal, "terminal");
+    this.remoteTerminal = Objects.requireNonNull(remoteTerminal, "remoteTerminal");
+    var titles = new TerminalSessionTitleStore(stores.db(), stores.streamLog(), stores.clock());
     this.computers =
         new ThreadComputers(
             stores.computers(),
-            new TerminalSessionTitleStore(stores.db(), stores.streamLog(), stores.clock()),
+            titles,
             stores.fdes(),
-            stores.runners(),
             terminal,
+            new RemoteThreadTerminals(stores.runners(), remoteTerminal, titles, turns),
             turns);
   }
 
@@ -92,9 +96,12 @@ final class ComputerEndpoints {
   ApiResponse startComputer(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    MessagingRequest.requireEmpty(JsonBody.readMap(exchange));
+    var body = JsonBody.readMap(exchange);
+    MessagingRequest.rejectUnknown(body, Set.of("runner_id"));
+    var runnerId = MessagingRequest.optionalString(body, "runner_id");
     var threadId = params.get("thread");
-    return MessagingViews.computerBegun(threadId, turns.computers().start(personId, threadId));
+    return MessagingViews.computerBegun(
+        threadId, turns.computers().start(personId, threadId, runnerId));
   }
 
   /**
@@ -196,12 +203,28 @@ final class ComputerEndpoints {
     if (threadId != null) {
       computers.checkLocalThreadOwner(personId, threadId);
     }
-    var door = terminal.orElseThrow(TerminalTickets::notOffered);
     var target = turns.computers().prepareSignIn(personId, harness, threadId);
-    var ticket =
-        door.issue(
-            ApiAuth.credentialOf(exchange),
-            Map.of("action", "open", "project", target.project(), "workspace", target.workspace()));
+    TicketResponse ticket;
+    if (target.runnerId() != null) {
+      var relay = remoteTerminal.orElseThrow(TerminalTickets::notOffered);
+      ticket =
+          RemoteThreadTerminals.issueTicket(
+              relay,
+              target.runnerId(),
+              personId,
+              computers.handleOf(personId),
+              "open",
+              target.project(),
+              target.workspace(),
+              null);
+    } else {
+      var door = terminal.orElseThrow(TerminalTickets::notOffered);
+      ticket =
+          door.issue(
+              ApiAuth.credentialOf(exchange),
+              Map.of(
+                  "action", "open", "project", target.project(), "workspace", target.workspace()));
+    }
     var id = Ids.newId().toString();
     var sessionName = "signin-" + id.substring(id.length() - 8);
     var responseBody =

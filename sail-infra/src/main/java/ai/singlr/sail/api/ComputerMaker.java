@@ -72,13 +72,36 @@ public interface ComputerMaker {
       Set<Place> attended,
       Set<Place> kept,
       Map<Place, String> threads,
-      Optional<String> unattended) {
+      Optional<String> unattended,
+      Set<String> unreachableRunners,
+      Map<String, Seen> remote) {
+
+    /** Empty snapshot used when a remote runner reports no computers. */
+    public static final Seen EMPTY =
+        new Seen(Map.of(), Set.of(), Set.of(), Map.of(), Optional.empty());
+
     public Seen {
       running = Map.copyOf(running);
       attended = Set.copyOf(attended);
       kept = Set.copyOf(kept);
       threads = Map.copyOf(threads);
       Objects.requireNonNull(unattended, "unattended");
+      unreachableRunners = unreachableRunners == null ? Set.of() : Set.copyOf(unreachableRunners);
+      remote = remote == null ? Map.of() : Map.copyOf(remote);
+    }
+
+    public Seen(
+        Map<Place, Boolean> running,
+        Set<Place> attended,
+        Set<Place> kept,
+        Map<Place, String> threads,
+        Optional<String> unattended) {
+      this(running, attended, kept, threads, unattended, Set.of(), Map.of());
+    }
+
+    /** Returns the snapshot scoped to {@code runnerId} (null for the local box). */
+    public Seen forRunner(String runnerId) {
+      return runnerId == null ? this : remote.getOrDefault(runnerId, EMPTY);
     }
   }
 
@@ -101,6 +124,14 @@ public interface ComputerMaker {
 
   /** What {@code project}'s computers are made from now, read without waiting on a build. */
   Readiness readiness(String project);
+
+  /**
+   * What {@code project}'s computers are made from when targeting optional {@code runnerId} (null
+   * for automatic scheduling or local box).
+   */
+  default Readiness readiness(String project, String runnerId) {
+    return readiness(project);
+  }
 
   /**
    * Makes thread {@code threadId}'s computer {@code place}, titled {@code title} in its owner's

@@ -88,7 +88,16 @@ class ComputerStoreTest {
     var computer = begun.value().computer();
     assertEquals(
         new ThreadStore.Computer(
-            "app", "t-00000001", ComputerStore.State.STARTING, null, AT, false, null),
+            "app",
+            "t-00000001",
+            ComputerStore.State.STARTING,
+            null,
+            AT,
+            false,
+            null,
+            null,
+            null,
+            null),
         computer);
     assertEquals(events + 2, ChannelStoreTest.eventCount(db));
     assertEquals(log.position(), begun.seq());
@@ -285,7 +294,8 @@ class ComputerStoreTest {
 
     var begun = computers.begin(ada, first, List.of("ignored"), 0, true).value().computer();
     assertEquals(
-        new ThreadStore.Computer("app", "ada", ComputerStore.State.STARTING, null, AT, true, null),
+        new ThreadStore.Computer(
+            "app", "ada", ComputerStore.State.STARTING, null, AT, true, null, null, null, null),
         begun);
     assertTrue(computers.begin(ada, second, List.of("ignored"), 0, true).value().begun());
     var job = computers.job(first).orElseThrow();
@@ -505,7 +515,16 @@ class ComputerStoreTest {
     assertEquals(BEGIN_STATEMENTS, db.statements() - before);
     assertEquals(
         new ThreadStore.Computer(
-            "app", "t-00000001", ComputerStore.State.STARTING, null, AT, false, "v5"),
+            "app",
+            "t-00000001",
+            ComputerStore.State.STARTING,
+            null,
+            AT,
+            false,
+            "v5",
+            null,
+            null,
+            null),
         begun);
     assertEquals(
         Map.of(
@@ -523,7 +542,16 @@ class ComputerStoreTest {
     assertTrue(computers.ran(thread, 1L, "v4"));
     var running =
         new ThreadStore.Computer(
-            "app", "t-00000001", ComputerStore.State.RUNNING, "v4", AT, false, "v5");
+            "app",
+            "t-00000001",
+            ComputerStore.State.RUNNING,
+            "v4",
+            AT,
+            false,
+            "v5",
+            null,
+            null,
+            null);
     assertEquals(
         Map.of(
             "kind",
@@ -563,7 +591,16 @@ class ComputerStoreTest {
     assertEquals(
         MessagingObjects.computerObject(
             new ThreadStore.Computer(
-                "app", "t-00000001", ComputerStore.State.RUNNING, "v4", AT, false, "v6")),
+                "app",
+                "t-00000001",
+                ComputerStore.State.RUNNING,
+                "v4",
+                AT,
+                false,
+                "v6",
+                null,
+                null,
+                null)),
         lastChanged());
     assertEquals("v6", threads.thread(bob, thread).value().computer().templateCurrent());
     events = ChannelStoreTest.eventCount(db);
@@ -605,7 +642,8 @@ class ComputerStoreTest {
 
     assertEquals("v5", threads.thread(ada, own).value().computer().templateCurrent());
     var sharing =
-        new ThreadStore.Computer("app", "ada", ComputerStore.State.STOPPED, null, AT, true, null);
+        new ThreadStore.Computer(
+            "app", "ada", ComputerStore.State.STOPPED, null, AT, true, null, null, null, null);
     assertEquals(sharing, threads.thread(ada, shared).value().computer());
     assertEquals(
         Map.of("kind", "workspace", "state", "stopped", "since", DateTimeUtils.format(AT)),

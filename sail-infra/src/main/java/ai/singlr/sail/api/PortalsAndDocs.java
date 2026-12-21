@@ -12,9 +12,14 @@ import ai.singlr.sail.engine.IncusPortalDialer;
 import ai.singlr.sail.engine.PortalDialer;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.ShellExecutor;
+import ai.singlr.sail.engine.SnapshotBackend;
 import ai.singlr.sail.engine.SnapshotManager;
 import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.identity.RoleRule;
+import ai.singlr.sail.runner.CompositeDocumentBackend;
+import ai.singlr.sail.runner.CompositePortalDialer;
+import ai.singlr.sail.runner.CompositeSnapshotBackend;
+import ai.singlr.sail.runner.RunnerRegistry;
 import ai.singlr.sail.store.CheckpointStore;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.MessagingConflictException;
@@ -42,14 +47,24 @@ public final class PortalsAndDocs {
 
   public static PortalsAndDocs onTheBox(
       MessagingRouter.Stores stores, MessagingRouter.Turns turns, ShellExec shell, RoleRule roles) {
-    return of(
-        stores,
-        turns,
-        new IncusDocumentBackend(shell),
-        new IncusPortalDialer(),
-        new SnapshotManager(shell),
-        roles,
-        PortalTokens.random(stores.clock()));
+    return onTheBox(stores, turns, shell, roles, null);
+  }
+
+  public static PortalsAndDocs onTheBox(
+      MessagingRouter.Stores stores,
+      MessagingRouter.Turns turns,
+      ShellExec shell,
+      RoleRule roles,
+      RunnerRegistry runnerRegistry) {
+    DocumentBackend docs = new IncusDocumentBackend(shell);
+    PortalDialer dialer = new IncusPortalDialer();
+    SnapshotBackend snapshots = new SnapshotManager(shell);
+    if (runnerRegistry != null) {
+      docs = new CompositeDocumentBackend(docs, stores.runners(), runnerRegistry);
+      dialer = new CompositePortalDialer(dialer, stores.runners(), runnerRegistry);
+      snapshots = new CompositeSnapshotBackend(snapshots, stores.runners(), runnerRegistry);
+    }
+    return of(stores, turns, docs, dialer, snapshots, roles, PortalTokens.random(stores.clock()));
   }
 
   static PortalsAndDocs of(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
@@ -62,7 +77,7 @@ public final class PortalsAndDocs {
       MessagingRouter.Turns turns,
       DocumentBackend backend,
       PortalDialer dialer,
-      SnapshotManager snapshots,
+      SnapshotBackend snapshots,
       RoleRule roles,
       PortalTokens tokens) {
     var checkpointStore = new CheckpointStore(stores.db(), stores.clock());

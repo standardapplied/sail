@@ -6,7 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.DocumentBackend;
-import ai.singlr.sail.engine.SnapshotManager;
+import ai.singlr.sail.engine.SnapshotBackend;
 import ai.singlr.sail.store.CheckpointStore;
 import ai.singlr.sail.store.EnvironmentObjects;
 import ai.singlr.sail.store.MessagingConflictException;
@@ -45,7 +45,7 @@ final class CheckpointService {
   CheckpointService(
       MessagingRouter.Stores stores,
       CheckpointStore checkpoints,
-      SnapshotManager snapshots,
+      SnapshotBackend snapshots,
       DocumentBackend backend,
       MessagingRouter.Turns turns) {
     this(
@@ -61,7 +61,7 @@ final class CheckpointService {
   CheckpointService(
       MessagingRouter.Stores stores,
       CheckpointStore checkpoints,
-      SnapshotManager snapshots,
+      SnapshotBackend snapshots,
       DocumentBackend backend,
       MessagingRouter.Turns turns,
       Duration interruptWait,
@@ -169,7 +169,7 @@ final class CheckpointService {
 
   static TurnComputers.PreTurnHook autoHook(
       CheckpointStore checkpoints,
-      SnapshotManager snapshots,
+      SnapshotBackend snapshots,
       DocumentBackend backend,
       InstantSource clock) {
     return CheckpointSnapshots.autoHook(checkpoints, snapshots, backend, clock);

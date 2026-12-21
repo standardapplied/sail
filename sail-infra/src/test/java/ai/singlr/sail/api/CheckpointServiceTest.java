@@ -443,7 +443,16 @@ class CheckpointServiceTest {
             bench.clock);
     var computer =
         new ThreadStore.Computer(
-            "acme", "main", ComputerStore.State.RUNNING, "v1", bench.clock.instant(), false, null);
+            "acme",
+            "main",
+            ComputerStore.State.RUNNING,
+            "v1",
+            bench.clock.instant(),
+            false,
+            null,
+            null,
+            null,
+            null);
 
     for (var i = 1; i <= 22; i++) {
       bench.clock.advance(Duration.ofSeconds(1));

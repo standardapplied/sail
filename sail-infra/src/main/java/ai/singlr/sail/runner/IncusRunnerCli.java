@@ -8,6 +8,7 @@ package ai.singlr.sail.runner;
 import ai.singlr.sail.common.PrivateDirectory;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.engine.BoxInstances;
 import ai.singlr.sail.engine.ContainerConfig;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.ShellExec;
@@ -16,7 +17,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -101,20 +101,28 @@ final class IncusRunnerCli {
   }
 
   Optional<InstanceSummary> queryInstance(String instance) throws Exception {
-    var result =
-        shell.exec(
-            List.of("incus", "list", "^" + instance + "$", "--format", "json"),
-            null,
-            QUERY_TIMEOUT);
-    if (!result.ok()) {
-      throw new IOException("incus list failed: " + result.reason());
-    }
-    for (var entry : YamlUtil.parseList(result.stdout())) {
-      if (instance.equals(entry.get("name"))) {
-        return Optional.of(parseInstance(instance, entry));
-      }
-    }
-    return Optional.empty();
+    return new BoxInstances(shell).lookup(instance, QUERY_TIMEOUT).map(IncusRunnerCli::fromBox);
+  }
+
+  List<InstanceSummary> listAllInstances() throws Exception {
+    return new BoxInstances(shell).all().stream().map(IncusRunnerCli::fromBox).toList();
+  }
+
+  private static InstanceSummary fromBox(BoxInstances.Instance inst) {
+    var state =
+        switch (inst.state()) {
+          case ai.singlr.sail.engine.ContainerState.Running ignored -> "running";
+          case ai.singlr.sail.engine.ContainerState.Stopped ignored -> "stopped";
+          case ai.singlr.sail.engine.ContainerState.Frozen ignored -> "frozen";
+          case ai.singlr.sail.engine.ContainerState.NotCreated ignored -> "absent";
+          case ai.singlr.sail.engine.ContainerState.Error e ->
+              e.message() == null ? "error" : e.message().toLowerCase(Locale.ROOT);
+        };
+    return new InstanceSummary(inst.name(), state, inst.pool(), inst.config());
+  }
+
+  ShellExec shell() {
+    return shell;
   }
 
   boolean isAttended(String instance) throws Exception {
@@ -178,26 +186,6 @@ final class IncusRunnerCli {
       }
     }
     return fallback;
-  }
-
-  private static InstanceSummary parseInstance(String instance, Map<String, Object> entry) {
-    var status = Objects.toString(entry.get("status"), "stopped").toLowerCase(Locale.ROOT);
-    var config = new LinkedHashMap<String, String>();
-    if (entry.get("config") instanceof Map<?, ?> rawConfig) {
-      rawConfig.forEach(
-          (k, v) -> {
-            if (k != null && v != null) {
-              config.put(String.valueOf(k), String.valueOf(v));
-            }
-          });
-    }
-    var pool =
-        entry.get("expanded_devices") instanceof Map<?, ?> devices
-                && devices.get("root") instanceof Map<?, ?> root
-                && root.get("pool") instanceof String p
-            ? p
-            : null;
-    return new InstanceSummary(instance, status, pool, Map.copyOf(config));
   }
 
   private static boolean referencesInstance(Map<String, Object> op, String instance) {

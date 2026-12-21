@@ -430,4 +430,74 @@ final class CompanyAndFoundationsWireGoldens {
       }
     }
   }
+
+  /**
+   * Records a standalone {@code wire-next/} golden for a thread whose computer is assigned to a
+   * remote runner (exposing additive {@code runner_id}, {@code runner_name}, {@code runner_kind}).
+   * Invoked at the end of {@link WireGoldensTest} so earlier synthetic IDs remain untouched.
+   */
+  static void recordRemoteRunnerComputer(WireGoldensTest.Recorder recorder, String adaPin)
+      throws Exception {
+    var clock = new ManualClock(START, Duration.ofDays(7));
+    try (var fixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
+      var chId =
+          YamlUtil.parseMap(
+                  fixture
+                      .send(
+                          "POST",
+                          "/v1/channels",
+                          ada.token(),
+                          Map.of("client_id", "ch-remote-runner", "name", "eng"))
+                      .body())
+              .get("id")
+              .toString();
+      var cloudResp =
+          fixture.send(
+              "POST",
+              "/v1/runners/enroll",
+              ada.token(),
+              Map.of("name", "cloud-eu-1", "kind", "cloud_incus", "max_computers", 16));
+      assertEquals(201, cloudResp.statusCode(), cloudResp.body());
+      @SuppressWarnings("unchecked")
+      var cloudId =
+          ((Map<String, Object>) YamlUtil.parseMap(cloudResp.body()).get("runner"))
+              .get("id")
+              .toString();
+      recorder.pinId(cloudId, "run_00000000000070008000000000000001");
+      var threadResp =
+          fixture.send(
+              "POST",
+              "/v1/channels/" + chId + "/threads",
+              ada.token(),
+              Map.of(
+                  "client_id",
+                  "thr-remote-runner-1",
+                  "title",
+                  "Remote runner build",
+                  "text",
+                  "Run on cloud-eu-1"));
+      assertEquals(201, threadResp.statusCode(), threadResp.body());
+      var remoteThreadId = YamlUtil.parseMap(threadResp.body()).get("id").toString();
+      fixture
+          .db()
+          .execute(
+              "INSERT INTO thread_computers"
+                  + " (thread_id, project, workspace, state, template_version, shared, since,"
+                  + " attempt, runner_id)"
+                  + " VALUES (?1, 'app', 't-remote-1', 'running', 'v1', 0, ?2, 1, ?3)",
+              remoteThreadId,
+              clock.instant(),
+              cloudId);
+      recorder.record(
+          fixture::send,
+          "thread-computer-remote-runner",
+          "GET",
+          "/v1/threads/" + remoteThreadId,
+          ada.token(),
+          null);
+    }
+  }
 }

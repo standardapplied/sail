@@ -665,7 +665,9 @@ class AccessDoorsBaselineTest {
               actor,
               () ->
                   messaging(
-                      () -> "ok begun " + starts.start(person, seated.bare()).value().begun())));
+                      () ->
+                          "ok begun "
+                              + starts.start(person, seated.bare(), null).value().begun())));
       corpus.put(
           "fde " + fde + " stops the computer of the thread of channel lab",
           world.rehearse(
@@ -724,14 +726,16 @@ class AccessDoorsBaselineTest {
     var log = new StreamLog(world.db, StreamLog.Listener.NONE);
     var stores = MessagingRouter.Stores.open(world.db);
     var turns = MessagingRouter.Turns.none(stores);
+    var titles = new TerminalSessionTitleStore(world.db, log, InstantSource.system());
+    var holdingTurns = new HoldingTurns(turns);
     var threads =
         new ThreadComputers(
             new ComputerStore(world.db, log, InstantSource.system()),
-            new TerminalSessionTitleStore(world.db, log, InstantSource.system()),
+            titles,
             new FdeStore(world.db),
-            stores.runners(),
             Optional.of(door),
-            new HoldingTurns(turns));
+            new RemoteThreadTerminals(stores.runners(), Optional.empty(), titles, holdingTurns),
+            holdingTurns);
     for (var fde :
         List.of(Cast.OWNER, Cast.OTHER, Cast.ADMIN, World.VIEWER_FDE, World.SCOPED_FDE)) {
       var person = new FdeStore(world.db).byHandle(fde).orElseThrow().id();

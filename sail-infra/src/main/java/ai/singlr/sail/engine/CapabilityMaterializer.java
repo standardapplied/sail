@@ -42,6 +42,10 @@ public final class CapabilityMaterializer {
   /** Outcome of container materialization: whether any capability changed, and whether MCP did. */
   public record Outcome(boolean changed, boolean mcpChanged) {}
 
+  /** Pure-data capability bundle for remote runner materialization ({@code turn.prepare}). */
+  public record Bundle(
+      String fingerprint, String mcpFingerprint, Map<String, String> skillsMd, String mcpJson) {}
+
   private final SkillRegistryStore skills;
   private final IntegrationStore integrations;
   private final Map<String, String> builtInSkills;
@@ -64,6 +68,27 @@ public final class CapabilityMaterializer {
     this.builtInSkills = Map.copyOf(Objects.requireNonNull(builtInSkills, "builtInSkills"));
     this.lastFingerprints = boundedLru();
     this.lastMcpFingerprints = boundedLru();
+  }
+
+  /**
+   * Renders a pure-data {@link Bundle} of effective skills and optional {@code mcp.json} for remote
+   * runner materialization without running any local container commands.
+   */
+  public Bundle renderBundle(String channelId) {
+    var effectiveSkills = skills.effectiveForChannel(channelId);
+    var effectiveIntegrations = integrations.effectiveForChannel(channelId);
+    var fp = computeFingerprint(effectiveSkills, effectiveIntegrations);
+    var mcpFp = computeMcpFingerprint(effectiveIntegrations);
+    var renderedSkills = new LinkedHashMap<String, String>();
+    for (var skill : effectiveSkills) {
+      renderedSkills.put(skill.slug(), renderSkillMd(skill));
+    }
+    for (var builtIn : new TreeMap<>(builtInSkills).entrySet()) {
+      renderedSkills.putIfAbsent(
+          builtIn.getKey(), renderBuiltInSkillMd(builtIn.getKey(), builtIn.getValue()));
+    }
+    var mcpJson = effectiveIntegrations.isEmpty() ? null : renderMcpJson(effectiveIntegrations);
+    return new Bundle(fp, mcpFp, Map.copyOf(renderedSkills), mcpJson);
   }
 
   /**
@@ -287,7 +312,7 @@ public final class CapabilityMaterializer {
     return merged;
   }
 
-  private static Map<String, String> boundedLru() {
+  public static Map<String, String> boundedLru() {
     return Collections.synchronizedMap(
         new LinkedHashMap<String, String>(64, 0.75f, true) {
           @Override
