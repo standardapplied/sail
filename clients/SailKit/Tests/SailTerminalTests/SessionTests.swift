@@ -508,7 +508,8 @@ import Testing
         _ = host
     }
 
-    /// Scenario 16: the screen resizes at once; the host hears one size, once it held for 60 ms.
+    /// Scenario 16: the screen resizes at once; the host hears one size, once it held for 60 ms. A view that left the pty's size
+    /// and came back inside the hold still tells the host: the screen was reflowed away and back, and the program redraws it.
     @Test func aSizeIsSentOnceItHasHeldForSixtyMilliseconds() async throws {
         let timeline = Timeline()
         let (host, session, peer, watch) = try await attachedLocally(sleep: timeline.sleep)
@@ -516,6 +517,68 @@ import Testing
         #expect(try session.screen.frame().size == GridSize(columns: 132, rows: 40))
         try session.resize(GridSize(columns: 80, rows: 24))
         #expect(try session.screen.frame().size == GridSize(columns: 80, rows: 24))
+        try await timeline.until(held: [TerminalSession.resizeHold])
+        timeline.passAll()
+        #expect(try await peer.read() == .resize(TerminalSize(columns: 80, rows: 24)))
+        session.send(KeyInput(key: .q, text: "q"))
+        #expect(try await peer.read() == .input(sequence: 1, bytes: Array("q".utf8)))
+        session.close()
+        _ = host
+    }
+
+    /// A view that never left the pty's size, however often it says so, tells the host nothing: it would raise `SIGWINCH` and the
+    /// program would redraw its whole screen for nothing.
+    @Test func aViewThatNeverLeftThePtysSizeSendsNothing() async throws {
+        let timeline = Timeline()
+        let (host, session, peer, _) = try await attachedLocally(sleep: timeline.sleep)
+        for _ in 0 ..< 3 {
+            try session.resize(GridSize(columns: 80, rows: 24))
+            try await timeline.until(held: [TerminalSession.resizeHold])
+            timeline.passAll()
+        }
+        session.send(KeyInput(key: .q, text: "q"))
+        #expect(try await peer.read() == .input(sequence: 1, bytes: Array("q".utf8)))
+        session.close()
+        _ = host
+    }
+
+    /// A changed size is sent once, however many times the view then says it again.
+    @Test func aChangedSizeIsSentOnceAfterTheHold() async throws {
+        let timeline = Timeline()
+        let (host, session, peer, _) = try await attachedLocally(sleep: timeline.sleep)
+        for _ in 0 ..< 3 {
+            try session.resize(GridSize(columns: 100, rows: 30))
+        }
+        try await timeline.until(held: [TerminalSession.resizeHold])
+        timeline.passAll()
+        #expect(try await peer.read() == .resize(TerminalSize(columns: 100, rows: 30)))
+        try session.resize(GridSize(columns: 100, rows: 30))
+        try await timeline.until(held: [TerminalSession.resizeHold])
+        timeline.passAll()
+        session.send(KeyInput(key: .q, text: "q"))
+        #expect(try await peer.read() == .input(sequence: 1, bytes: Array("q".utf8)))
+        session.close()
+        _ = host
+    }
+
+    /// WIRE.md 4n, I27: made the writer before its view has a size, the first size the view gives, the pty's own, still goes to the
+    /// host, so the program redraws over a replay laid out at no size of this client's.
+    @Test func aWriterWhoseViewComesAfterBecomingWriterSendsThePtysSizeOnce() async throws {
+        let timeline = Timeline()
+        let host = try FakeHost()
+        let session = TerminalSession(
+            attach: "work", write: true, door: .local(host.address), screen: try screen(columns: 80, rows: 24), timeout: Patience.answer,
+            stableAfter: .zero, sleep: timeline.sleep
+        )
+        let watch = Watch(session)
+        session.start()
+        let peer = try await host.accept()
+        try await peer.welcome()
+        _ = try await peer.read()
+        try peer.send([.accepted, .resized(TerminalSize(columns: 80, rows: 24)), .replayBegin(safe: true), output("kept"), .replayEnd, .writerChanged(fde: "ada", yours: true)])
+        try await watch.text("kept")
+        try await watch.until("writes") { watch.seen.contains(.writerChanged("ada", yours: true)) }
+        try session.resize(GridSize(columns: 80, rows: 24))
         try await timeline.until(held: [TerminalSession.resizeHold])
         timeline.passAll()
         #expect(try await peer.read() == .resize(TerminalSize(columns: 80, rows: 24)))

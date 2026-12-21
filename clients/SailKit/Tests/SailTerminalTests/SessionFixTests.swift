@@ -174,7 +174,7 @@ import Testing
         #expect(session.state.phase == .attached && !watch.seen.contains(.resized(size)))
         #expect(try session.screen.frame().size == GridSize(columns: 90, rows: 20))
         session.reconnectNow()
-        #expect(try await peer.read() == .resize(TerminalSize(columns: 90, rows: 20)), "the size the session kept")
+        #expect(try await peer.read() == .presence(shown: true), "the probe tells the host no size")
         session.close()
         _ = host
     }
@@ -189,11 +189,16 @@ import Testing
         _ = host
     }
 
-    /// Ruling 3: on wake the attached connection is made to prove itself with the size it has.
-    @Test func reconnectNowWhileAttachedSendsTheCurrentSizeAsAProbe() async throws {
+    /// Ruling 3: on wake the attached connection is made to prove itself with its presence, as it last told the host: never a size,
+    /// which the host answers with `SIGWINCH` even at the pty's own (WIRE.md 4n, I27), so a program kept would redraw on every wake.
+    @Test func reconnectNowWhileAttachedSendsItsPresenceAsAProbe() async throws {
         let (host, session, peer, _) = try await attachedLocally(columns: 90, rows: 20)
         session.reconnectNow()
-        #expect(try await peer.read() == .resize(TerminalSize(columns: 90, rows: 20)))
+        #expect(try await peer.read() == .presence(shown: true))
+        session.setShown(false)
+        #expect(try await peer.read() == .presence(shown: false))
+        session.reconnectNow()
+        #expect(try await peer.read() == .presence(shown: false))
         session.close()
         _ = host
     }
@@ -494,9 +499,8 @@ import Testing
         _ = host
     }
 
-    /// Fix 2 MAJOR (the reviewer's n5): after this client resized the pty, the wake probe sends that
-    /// size, never the size the session attached at.
-    @Test func theWakeProbeSendsThePtySizeThisClientLastSent() async throws {
+    /// Fix 2 MAJOR (the reviewer's n5): the wake probe sends no size, whatever this client sent or the host announced since.
+    @Test func theWakeProbeSendsNoSizeWhateverWasSentOrAnnounced() async throws {
         let timeline = Timeline()
         let (host, session, peer, watch) = try await attachedLocally(columns: 80, rows: 24, sleep: timeline.sleep)
         try session.resize(GridSize(columns: 100, rows: 30))
@@ -504,18 +508,17 @@ import Testing
         timeline.passAll()
         #expect(try await peer.read() == .resize(TerminalSize(columns: 100, rows: 30)))
         session.reconnectNow()
-        #expect(try await peer.read() == .resize(TerminalSize(columns: 100, rows: 30)))
+        #expect(try await peer.read() == .presence(shown: true))
         try peer.send(.resized(TerminalSize(columns: 120, rows: 40)))
         try await watch.until("took the host's size") { try session.screen.frame().size == GridSize(columns: 120, rows: 40) }
         session.reconnectNow()
-        #expect(try await peer.read() == .resize(TerminalSize(columns: 120, rows: 40)))
+        #expect(try await peer.read() == .presence(shown: true))
         session.close()
         _ = host
     }
 
-    /// Fix 3 (the reviewer's n6): a reader's resize is the view's alone, since the host ignores it,
-    /// so the wake probe sends the size the pty has and resizes nothing.
-    @Test func aReadersWakeProbeSendsThePtysSizeNotItsView() async throws {
+    /// Fix 3 (the reviewer's n6): a reader's resize is the view's alone, since the host ignores it, so its wake probe sends no size.
+    @Test func aReadersWakeProbeSendsNoSize() async throws {
         let timeline = Timeline()
         let (host, session, peer) = try await attachedToRead(sleep: timeline.sleep)
         try session.resize(GridSize(columns: 100, rows: 30))
@@ -523,7 +526,7 @@ import Testing
         timeline.passAll()
         #expect(try await peer.read() == .resize(TerminalSize(columns: 100, rows: 30)))
         session.reconnectNow()
-        #expect(try await peer.read() == .resize(TerminalSize(columns: 80, rows: 24)))
+        #expect(try await peer.read() == .presence(shown: true))
         session.close()
         _ = host
     }
@@ -545,7 +548,7 @@ import Testing
         session.send(KeyInput(key: .q, text: "q"))
         guard case .input = try await peer.read() else { throw HostError("a second size went to the host") }
         session.reconnectNow()
-        #expect(try await peer.read() == .resize(TerminalSize(columns: 100, rows: 30)))
+        #expect(try await peer.read() == .presence(shown: true))
         session.close()
         _ = host
     }

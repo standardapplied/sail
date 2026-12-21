@@ -90,6 +90,10 @@ public final class TerminalSession: Sendable {
         var ptySize: TerminalSize?
         /// The view's size changed, or was given the pty, since the host last announced one: a writer's screen takes its view's.
         var sizedByView = false
+        /// The host is owed the view's size though it may equal the pty's: this client became its writer before its view had a size,
+        /// or its local screen was resized to another grid than the pty's since the host last heard a size (the program has been
+        /// told nothing, so it has not redrawn over what that left). Cleared once a size is sent.
+        var owed = false
         var holdTimer: (any Scheduled)?
         var focused = true
         var detaching = false
@@ -272,18 +276,18 @@ public final class TerminalSession: Sendable {
     }
 
     /// Skips a reconnect's wait, or leaves the park and tries at once. While attached it asks the
-    /// connection to prove itself: the pty's size as this client knows it (the size the host last
-    /// announced, or this client sent while writing) goes to the host, which changes nothing there
-    /// (a writer's pty has that size, `TIOCSWINSZ` to it raises no `SIGWINCH`, and a reader's
-    /// `Resize` is ignored), but leaves data the peer must acknowledge, so a connection that died while the machine slept is
-    /// found dead within ``Socket/deadAfter`` seconds. The protocol has no frame that does nothing
-    /// at all: an empty `Input` would count as typing in a room-bound session. The app calls it on
-    /// wake and on a network change.
+    /// connection to prove itself: this client's presence, as it last told the host, goes again, which changes nothing there (a
+    /// `Presence` to the state a client is in is no transition), but leaves data the peer must acknowledge, so a connection that
+    /// died while the machine slept is found dead within ``Socket/deadAfter`` seconds. It is not a `Resize`: the host raises
+    /// `SIGWINCH` for one even at the pty's own size (WIRE.md 4n, I27), and every program kept would redraw on every return to the
+    /// app. The protocol has no frame that does nothing at all: an empty `Input` would count as typing in a room-bound session.
+    /// The app calls it on wake and on a network change.
     public func reconnectNow() {
         alarm.ring()
-        let (connection, size) = core.withLock { ($0.connection, $0.ptySize) }
-        guard let connection, let size else { return }
-        send(.resize(size), on: connection)
+        presenceOrder.withLock { _ in
+            let (connection, shown) = core.withLock { ($0.connection, $0.shown) }
+            if let connection { send(.presence(shown: shown), on: connection) }
+        }
     }
 
     /// Whether the person sees this session now, told the host at once while attached and with every attach: parked, it keeps
@@ -830,6 +834,7 @@ public final class TerminalSession: Sendable {
                 (core.writing, core.writerConfirmed) = (yours, yours)
                 guard yours else { return (false, nil) }
                 if granted, case let .attach(session, _) = core.intent { core.intent = .attach(session: session, write: true) }
+                if becoming, core.viewSize == nil { core.owed = true }
                 guard let view = core.viewSize, becoming || view != core.ptySize else { return (granted, nil) }
                 core.ptySize = view
                 return (granted, view)
@@ -928,6 +933,7 @@ public final class TerminalSession: Sendable {
     /// left at a size the host announced before would take the program's redraw at the new size and wrap it.
     private func give(_ size: TerminalSize, on connection: Connection) {
         try? settleScreen()
+        core.withLock { $0.owed = false }
         send(.resize(size), on: connection)
     }
 
@@ -946,14 +952,24 @@ public final class TerminalSession: Sendable {
             let byView = core.writing && core.writerConfirmed && core.sizedByView
             guard let target = byView ? core.viewSize ?? core.ptySize : core.ptySize ?? core.viewSize else { return [] }
             let grid = GridSize(columns: Int(target.columns), rows: Int(target.rows))
-            return grid == screen.size ? [] : try screen.resize(grid).reply
+            guard grid != screen.size else { return [] }
+            if target != core.ptySize { core.owed = true }
+            return try screen.resize(grid).reply
         }
         sendInput(reply, handedIn: nil)
     }
 
+    /// The view's size, once it held, to the host, unless this client writes, the pty already has that size and the host is not owed
+    /// it (`Core.owed`): the host raises `SIGWINCH` even for a size it has, so the program would redraw its whole screen for nothing
+    /// (a layout pass that never changed the grid). A view that left the pty's size and came back within the hold did change the
+    /// local screen, and the program is told so it redraws it. Becoming the writer sends the same size on purpose (I27). A reader's
+    /// `Resize` the host ignores, and its `ptySize` is the host's, not what it sent, so it is not compared.
     private func sendViewSize() {
-        let (connection, size) = core.withLock { core in
-            if core.connection != nil, core.writing, core.writerConfirmed { core.ptySize = core.viewSize }
+        let (connection, size) = core.withLock { core -> (Connection?, TerminalSize?) in
+            let writes = core.writing && core.writerConfirmed
+            guard !writes || core.viewSize != core.ptySize || core.owed else { return (nil, nil) }
+            core.owed = false
+            if core.connection != nil, writes { core.ptySize = core.viewSize }
             return (core.connection, core.viewSize)
         }
         guard let connection, let size else { return }

@@ -87,7 +87,7 @@ import Testing
         try await first.welcome()
         _ = try await first.acceptAttach(columns: 20, rows: 3)
         async let report = runner.run(script)
-        #expect(try await first.read() == .resize(TerminalSize(columns: 20, rows: 3)), "reconnect now")
+        #expect(try await first.read() == .presence(shown: true), "reconnect now")
         let ending = try await host.accept()
         #expect(try await ending.welcome() == "ticket-2")
         #expect(try await ending.read().unnamed == .attach(session: "work", write: true))
