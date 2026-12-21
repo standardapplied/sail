@@ -212,7 +212,7 @@ extension ControlsTests {
             let tile = try #require(mark.tile.path), lineY = still ? 33 * 44.0 / 150 : 8 * 44.0 / 100
             #expect(mark.tile.fillColor == NSColor(Tint(look.inverse)).cgColor && near(tile.boundingBox, CGRect(x: 0, y: 0, width: 44, height: 44)))
             #expect(mark.sigma.strokeColor == (still ? NSColor(Tint(look.onInverse)).cgColor : NSColor(look.textSecondary).cgColor), "\(name) \(presentation): the sigma's ink")
-            #expect(mark.line.strokeColor == (still ? NSColor(Tint(look.onInverse)).cgColor : NSColor(look.text).cgColor), "\(name) \(presentation): the line's ink")
+            #expect(mark.line.strokeColor == (still ? NSColor(Tint(look.accent)).cgColor : NSColor(look.text).cgColor), "\(name) \(presentation): the line's ink")
             for shape in [mark.sigma, mark.line] {
                 #expect(shape.lineCap == .round && shape.lineJoin == .round && shape.fillColor == nil)
             }

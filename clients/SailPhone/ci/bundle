@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the iPhone app and lays out its .app by hand, as the Mac app's ci/bundle does from swift build: the executable, Info.plist,
-# and the Mac app's own fonts and their licences (read where they are, clients/SailApp/Fonts). No Xcode project: xcodebuild builds
+# the app's icon (ci/Assets.xcassets, compiled by Xcode's actool), and the Mac app's own fonts and their licences (read where they
+# are, clients/SailApp/Fonts). No Xcode project: xcodebuild builds
 # the package's SailPhone product. For the simulator (the default) no signing identity is needed and a simulator runs the bundle as
 # it is; for a device, a provisioning profile and its identity sign it.
 #
@@ -29,10 +30,10 @@ readonly profile=${BUNDLE_PROFILE:-}
 if [[ -n $profile ]]; then
   [[ -f $profile ]] || { echo "ci/bundle: no provisioning profile at $profile" >&2; exit 1; }
   [[ -n ${BUNDLE_SIGN_IDENTITY:-} ]] || { echo "ci/bundle: BUNDLE_PROFILE needs BUNDLE_SIGN_IDENTITY" >&2; exit 1; }
-  readonly platform=iPhoneOS destination='generic/platform=iOS' products=$derived/Build/Products/Debug-iphoneos
+  readonly platform=iPhoneOS sdk=iphoneos destination='generic/platform=iOS' products=$derived/Build/Products/Debug-iphoneos
   readonly goldens=${BUNDLE_GOLDENS:-0}
 else
-  readonly platform=iPhoneSimulator destination='generic/platform=iOS Simulator' products=$derived/Build/Products/Debug-iphonesimulator
+  readonly platform=iPhoneSimulator sdk=iphonesimulator destination='generic/platform=iOS Simulator' products=$derived/Build/Products/Debug-iphonesimulator
   readonly goldens=${BUNDLE_GOLDENS:-1}
 fi
 
@@ -58,6 +59,15 @@ fi
 chmod 755 "$app/$product"
 sed -e "s/@EXECUTABLE@/$product/" -e "s/@IDENTIFIER@/$identifier/" -e "s/@VERSION@/$version/" \
   -e "s/@BUILD@/${GITHUB_RUN_NUMBER:-0}/" -e "s/@PLATFORM@/$platform/" ci/Info.plist > "$app/Info.plist"
+# The icon: actool compiles the catalog into Assets.car and says, as a partial Info.plist, which keys name it.
+icons=$(mktemp -d -t sail-icons)
+xcrun actool ci/Assets.xcassets --compile "$app" --platform "$sdk" --minimum-deployment-target 26.0 --target-device iphone --target-device ipad \
+  --app-icon AppIcon --output-partial-info-plist "$icons/icons.plist" > /dev/null
+[[ -s $app/Assets.car ]] || { echo "ci/bundle: actool made no Assets.car" >&2; exit 1; }
+/usr/libexec/PlistBuddy -c "Merge $icons/icons.plist" "$app/Info.plist" > /dev/null
+rm -rf "$icons"
+/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$app/Info.plist" > /dev/null \
+  || { echo "ci/bundle: Info.plist names no icon after the merge" >&2; exit 1; }
 plutil -lint "$app/Info.plist" > /dev/null
 if [[ -n $profile ]]; then
   # A device runs only what its profile allows, so the claims are the profile's own: its team and app identifier, and
