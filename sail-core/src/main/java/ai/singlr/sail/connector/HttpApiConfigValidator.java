@@ -83,7 +83,7 @@ final class HttpApiConfigValidator {
     return name;
   }
 
-  private static String validateAuthScheme(Map<String, Object> config) {
+  static String validateAuthScheme(Map<String, Object> config) {
     if (!config.containsKey("auth_scheme")) {
       return "Bearer";
     }
@@ -98,7 +98,7 @@ final class HttpApiConfigValidator {
     return scheme.trim();
   }
 
-  private static Map<String, String> validateDefaultHeaders(Object raw, String authHeader) {
+  static Map<String, String> validateDefaultHeaders(Object raw, String authHeader) {
     if (!(raw instanceof Map<?, ?> map)) {
       throw new IllegalArgumentException("config.default_headers must be a map of header strings.");
     }

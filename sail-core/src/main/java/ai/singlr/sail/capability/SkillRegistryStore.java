@@ -8,6 +8,8 @@ package ai.singlr.sail.capability;
 import ai.singlr.sail.capability.CapabilityTypes.ChannelSkill;
 import ai.singlr.sail.capability.CapabilityTypes.CreateSkill;
 import ai.singlr.sail.capability.CapabilityTypes.Skill;
+import ai.singlr.sail.capability.CapabilityTypes.SkillScope;
+import ai.singlr.sail.capability.CapabilityTypes.SkillVersion;
 import ai.singlr.sail.capability.CapabilityTypes.UpdateSkill;
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Secrets;
@@ -21,7 +23,6 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
-import java.nio.charset.StandardCharsets;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,18 +31,10 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Persistent registry for company skills ({@code skills}) and channel attachments ({@code
- * channel_skills}).
+ * Persistent registry for company and personal skills ({@code skills}), skill version history
+ * ({@code skill_versions}), and channel attachments ({@code channel_skills}).
  */
 public final class SkillRegistryStore {
-
-  private static final int MAX_NAME_CHARS = 128;
-  private static final int MAX_DESCRIPTION_CHARS = 1024;
-
-  private static final String SKILL_COLS =
-      """
-      s.id, s.slug, s.name, s.description, s.version, s.content_md, s.content_sha256,
-      s.auto_attach, s.created_by, s.updated_by, s.created_at, s.updated_at""";
 
   private final Sqlite db;
   private final MessagingAccess access;
@@ -65,8 +58,28 @@ public final class SkillRegistryStore {
           var position = StreamLog.position(db);
           var list =
               db.query(
-                  "SELECT " + SKILL_COLS + " FROM skills s ORDER BY s.slug ASC",
-                  SkillRegistryStore::mapSkill);
+                  "SELECT "
+                      + SkillCodec.SKILL_COLS
+                      + " FROM skills s WHERE s.scope = 'company' ORDER BY s.slug ASC",
+                  SkillCodec::mapSkill);
+          return new Positioned<>(list, position);
+        });
+  }
+
+  /** Lists all personal skills owned by {@code personId}, ordered by slug. */
+  public Positioned<List<Skill>> listPersonalPositioned(String personId) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    return db.read(
+        () -> {
+          var position = StreamLog.position(db);
+          var list =
+              db.query(
+                  "SELECT "
+                      + SkillCodec.SKILL_COLS
+                      + " FROM skills s WHERE s.scope = 'person' AND s.person_id = ?1"
+                      + " ORDER BY s.slug ASC",
+                  SkillCodec::mapSkill,
+                  personId);
           return new Positioned<>(list, position);
         });
   }
@@ -82,7 +95,20 @@ public final class SkillRegistryStore {
     return db.read(
         () -> {
           var position = StreamLog.position(db);
-          return findInTx(idOrSlug).map(skill -> new Positioned<>(skill, position));
+          return SkillCodec.findScoped(db, SkillScope.COMPANY, null, idOrSlug)
+              .map(skill -> new Positioned<>(skill, position));
+        });
+  }
+
+  /** Finds a personal skill owned by {@code personId} by id or slug. */
+  public Optional<Positioned<Skill>> findPersonalPositioned(String personId, String idOrSlug) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Skill id");
+    return db.read(
+        () -> {
+          var position = StreamLog.position(db);
+          return SkillCodec.findScoped(db, SkillScope.PERSON, personId, idOrSlug)
+              .map(skill -> new Positioned<>(skill, position));
         });
   }
 
@@ -94,39 +120,70 @@ public final class SkillRegistryStore {
   /** Creates a new company skill alongside the stream cursor of the same write transaction. */
   public Positioned<Skill> createPositioned(String actorId, CreateSkill spec) {
     Strings.requireNonBlank(actorId, "Actor id");
+    return createScoped(actorId, SkillScope.COMPANY, null, spec);
+  }
+
+  /** Creates a new personal skill owned strictly by {@code personId} at version 1. */
+  public Positioned<Skill> createPersonalPositioned(String personId, CreateSkill spec) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    return createScoped(
+        personId,
+        SkillScope.PERSON,
+        personId,
+        new CreateSkill(spec.slug(), spec.name(), spec.description(), spec.contentMd(), false));
+  }
+
+  private Positioned<Skill> createScoped(
+      String actorId, SkillScope scope, String personId, CreateSkill spec) {
     Objects.requireNonNull(spec, "spec");
     StageSkill.requireName(spec.slug());
-    var name = requireBounded(spec.name(), "name", MAX_NAME_CHARS);
-    var description = boundedOptional(spec.description(), "description", MAX_DESCRIPTION_CHARS);
-    var contentMd = requireContent(spec.contentMd());
-    validateRenderedSkill(spec.slug(), name, description, contentMd);
+    var name = SkillCodec.requireBounded(spec.name(), "name", SkillCodec.MAX_NAME_CHARS);
+    var description =
+        SkillCodec.boundedOptional(
+            spec.description(), "description", SkillCodec.MAX_DESCRIPTION_CHARS);
+    var contentMd = SkillCodec.requireContent(spec.contentMd());
+    SkillCodec.validateRenderedSkill(spec.slug(), name, description, contentMd);
     var sha256 = Secrets.hash(contentMd);
     var now = clock.instant();
     var id = Ids.newId().toString();
+    var autoAttach = scope == SkillScope.COMPANY && spec.autoAttach();
     return db.transaction(
         () -> {
-          if (db.queryOne("SELECT 1 FROM skills WHERE slug = ?1", row -> 1, spec.slug())
-              .isPresent()) {
+          var duplicate =
+              scope == SkillScope.COMPANY
+                  ? db.queryOne(
+                      "SELECT 1 FROM skills WHERE scope = 'company' AND slug = ?1",
+                      row -> 1,
+                      spec.slug())
+                  : db.queryOne(
+                      "SELECT 1 FROM skills WHERE scope = 'person' AND person_id = ?1 AND slug = ?2",
+                      row -> 1,
+                      personId,
+                      spec.slug());
+          if (duplicate.isPresent()) {
             throw new MessagingConflictException(
                 "Skill slug '" + spec.slug() + "' already exists.");
           }
           db.execute(
               """
               INSERT INTO skills (
-                  id, slug, name, description, version, content_md, content_sha256, auto_attach,
-                  created_by, updated_by, created_at, updated_at)
-              VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8, ?8, ?9, ?9)""",
+                  id, slug, name, description, scope, person_id, version, content_md,
+                  content_sha256, auto_attach, created_by, updated_by, created_at, updated_at)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?10, ?11, ?11)""",
               id,
               spec.slug(),
               name,
               description,
+              scope.wire(),
+              personId,
               contentMd,
               sha256,
-              spec.autoAttach() ? 1 : 0,
+              autoAttach ? 1 : 0,
               actorId,
               now);
-          var created = findInTx(id).orElseThrow();
-          StreamLog.foundationChanged(db, StreamLog.Audience.company(), "skill", created.id(), now);
+          SkillCodec.recordVersion(db, id, 1, name, description, contentMd, sha256, actorId, now);
+          var created = SkillCodec.findById(db, id).orElseThrow();
+          SkillCodec.emitChanged(db, created, now);
           return new Positioned<>(created, StreamLog.position(db));
         });
   }
@@ -141,25 +198,47 @@ public final class SkillRegistryStore {
     Strings.requireNonBlank(actorId, "Actor id");
     Strings.requireNonBlank(idOrSlug, "Skill id");
     Objects.requireNonNull(spec, "spec");
+    return updateScoped(actorId, SkillScope.COMPANY, null, idOrSlug, spec);
+  }
+
+  /** Updates a personal skill owned by {@code personId}. */
+  public Positioned<Skill> updatePersonalPositioned(
+      String personId, String idOrSlug, UpdateSkill spec) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Skill id");
+    Objects.requireNonNull(spec, "spec");
+    return updateScoped(personId, SkillScope.PERSON, personId, idOrSlug, spec);
+  }
+
+  private Positioned<Skill> updateScoped(
+      String actorId, SkillScope scope, String personId, String idOrSlug, UpdateSkill spec) {
     var now = clock.instant();
     return db.transaction(
         () -> {
-          var current = findInTx(idOrSlug).orElseThrow(MessagingNotFoundException::skill);
+          var current =
+              SkillCodec.findScoped(db, scope, personId, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::skill);
           var name =
               spec.name() != null
-                  ? requireBounded(spec.name(), "name", MAX_NAME_CHARS)
+                  ? SkillCodec.requireBounded(spec.name(), "name", SkillCodec.MAX_NAME_CHARS)
                   : current.name();
           var description =
               spec.description() != null
-                  ? boundedOptional(spec.description(), "description", MAX_DESCRIPTION_CHARS)
+                  ? SkillCodec.boundedOptional(
+                      spec.description(), "description", SkillCodec.MAX_DESCRIPTION_CHARS)
                   : current.description();
           var contentMd =
-              spec.contentMd() != null ? requireContent(spec.contentMd()) : current.contentMd();
-          validateRenderedSkill(current.slug(), name, description, contentMd);
+              spec.contentMd() != null
+                  ? SkillCodec.requireContent(spec.contentMd())
+                  : current.contentMd();
+          SkillCodec.validateRenderedSkill(current.slug(), name, description, contentMd);
           var sha256 = Secrets.hash(contentMd);
-          var version =
-              sha256.equals(current.contentSha256()) ? current.version() : current.version() + 1;
-          var autoAttach = spec.autoAttach() != null ? spec.autoAttach() : current.autoAttach();
+          var contentChanged = !sha256.equals(current.contentSha256());
+          var version = contentChanged ? current.version() + 1 : current.version();
+          var autoAttach =
+              scope == SkillScope.COMPANY && spec.autoAttach() != null
+                  ? spec.autoAttach()
+                  : current.autoAttach();
           if (Objects.equals(name, current.name())
               && Objects.equals(description, current.description())
               && Objects.equals(contentMd, current.contentMd())
@@ -181,8 +260,12 @@ public final class SkillRegistryStore {
               autoAttach ? 1 : 0,
               actorId,
               now);
-          var updated = findInTx(current.id()).orElseThrow();
-          StreamLog.foundationChanged(db, StreamLog.Audience.company(), "skill", updated.id(), now);
+          if (contentChanged) {
+            SkillCodec.recordVersion(
+                db, current.id(), version, name, description, contentMd, sha256, actorId, now);
+          }
+          var updated = SkillCodec.findById(db, current.id()).orElseThrow();
+          SkillCodec.emitChanged(db, updated, now);
           return new Positioned<>(updated, StreamLog.position(db));
         });
   }
@@ -197,11 +280,96 @@ public final class SkillRegistryStore {
     Strings.requireNonBlank(idOrSlug, "Skill id");
     return db.transaction(
         () -> {
-          var current = findInTx(idOrSlug).orElseThrow(MessagingNotFoundException::skill);
+          var current =
+              SkillCodec.findScoped(db, SkillScope.COMPANY, null, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::skill);
           db.execute("DELETE FROM skills WHERE id = ?1", current.id());
-          StreamLog.foundationChanged(
-              db, StreamLog.Audience.company(), "skill", current.id(), clock.instant());
+          SkillCodec.emitChanged(db, current, clock.instant());
           return StreamLog.position(db);
+        });
+  }
+
+  /** Deletes a personal skill owned by {@code personId}. */
+  public long deletePersonalPositioned(String personId, String idOrSlug) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    Strings.requireNonBlank(idOrSlug, "Skill id");
+    return db.transaction(
+        () -> {
+          var current =
+              SkillCodec.findScoped(db, SkillScope.PERSON, personId, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::skill);
+          db.execute("DELETE FROM skills WHERE id = ?1", current.id());
+          SkillCodec.emitChanged(db, current, clock.instant());
+          return StreamLog.position(db);
+        });
+  }
+
+  /** Lists recorded versions of a company or personal skill, newest first. */
+  public Positioned<List<SkillVersion>> listVersionsPositioned(
+      SkillScope scope, String personId, String idOrSlug) {
+    Objects.requireNonNull(scope, "scope");
+    if (scope == SkillScope.PERSON) {
+      MessagingLimits.requirePersonId(personId, "Person id");
+    }
+    Strings.requireNonBlank(idOrSlug, "Skill id");
+    return db.read(
+        () -> {
+          var skill =
+              SkillCodec.findScoped(db, scope, personId, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::skill);
+          return new Positioned<>(SkillCodec.listVersions(db, skill.id()), StreamLog.position(db));
+        });
+  }
+
+  /** Rolls a company or personal skill back to {@code targetVersion} by appending a new version. */
+  public Positioned<Skill> rollbackPositioned(
+      String actorId, SkillScope scope, String personId, String idOrSlug, int targetVersion) {
+    Strings.requireNonBlank(actorId, "Actor id");
+    Objects.requireNonNull(scope, "scope");
+    if (scope == SkillScope.PERSON) {
+      MessagingLimits.requirePersonId(personId, "Person id");
+    }
+    Strings.requireNonBlank(idOrSlug, "Skill id");
+    if (targetVersion < 1) {
+      throw new IllegalArgumentException("Skill version must be at least 1.");
+    }
+    var now = clock.instant();
+    return db.transaction(
+        () -> {
+          var current =
+              SkillCodec.findScoped(db, scope, personId, idOrSlug)
+                  .orElseThrow(MessagingNotFoundException::skill);
+          var target =
+              SkillCodec.findVersion(db, current.id(), targetVersion)
+                  .orElseThrow(MessagingNotFoundException::skill);
+          var nextVersion = current.version() + 1;
+          db.execute(
+              """
+              UPDATE skills
+              SET name = ?2, description = ?3, version = ?4, content_md = ?5,
+                  content_sha256 = ?6, updated_by = ?7, updated_at = ?8
+              WHERE id = ?1""",
+              current.id(),
+              target.name(),
+              target.description(),
+              nextVersion,
+              target.contentMd(),
+              target.contentSha256(),
+              actorId,
+              now);
+          SkillCodec.recordVersion(
+              db,
+              current.id(),
+              nextVersion,
+              target.name(),
+              target.description(),
+              target.contentMd(),
+              target.contentSha256(),
+              actorId,
+              now);
+          var updated = SkillCodec.findById(db, current.id()).orElseThrow();
+          SkillCodec.emitChanged(db, updated, now);
+          return new Positioned<>(updated, StreamLog.position(db));
         });
   }
 
@@ -214,13 +382,13 @@ public final class SkillRegistryStore {
           access.checkChannelMember(personId, channelId);
           return db.query(
               "SELECT "
-                  + SKILL_COLS
+                  + SkillCodec.SKILL_COLS
                   + ", cs.attached_by, cs.attached_at"
                   + " FROM channel_skills cs"
                   + " JOIN skills s ON s.id = cs.skill_id"
-                  + " WHERE cs.channel_id = ?1"
+                  + " WHERE cs.channel_id = ?1 AND s.scope = 'company'"
                   + " ORDER BY s.slug ASC",
-              row -> new ChannelSkill(mapSkill(row), row.text(12), row.instant(13)),
+              row -> new ChannelSkill(SkillCodec.mapSkill(row), row.text(14), row.instant(15)),
               channelId);
         });
   }
@@ -234,7 +402,9 @@ public final class SkillRegistryStore {
     return db.transaction(
         () -> {
           access.checkChannelMember(personId, channelId);
-          var skill = findInTx(skillIdOrSlug).orElseThrow(MessagingNotFoundException::skill);
+          var skill =
+              SkillCodec.findScoped(db, SkillScope.COMPANY, null, skillIdOrSlug)
+                  .orElseThrow(MessagingNotFoundException::skill);
           db.execute(
               """
               INSERT INTO channel_skills (channel_id, skill_id, attached_by, attached_at)
@@ -245,6 +415,8 @@ public final class SkillRegistryStore {
               skill.id(),
               personId,
               now);
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.channel(channelId), "skill", skill.id(), now);
           return new ChannelSkill(skill, personId, now);
         });
   }
@@ -254,37 +426,70 @@ public final class SkillRegistryStore {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     Strings.requireNonBlank(skillIdOrSlug, "Skill id");
+    var now = clock.instant();
     db.transaction(
         () -> {
           access.checkChannelMember(personId, channelId);
-          var skill = findInTx(skillIdOrSlug).orElseThrow(MessagingNotFoundException::skill);
+          var skill =
+              SkillCodec.findScoped(db, SkillScope.COMPANY, null, skillIdOrSlug)
+                  .orElseThrow(MessagingNotFoundException::skill);
           db.execute(
               "DELETE FROM channel_skills WHERE channel_id = ?1 AND skill_id = ?2",
               channelId,
               skill.id());
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.channel(channelId), "skill", skill.id(), now);
         });
   }
 
-  /** Effective skills for {@code channelId}: union of {@code auto_attach} and attached skills. */
+  /** Effective company skills for {@code channelId}: union of {@code auto_attach} and attached. */
   public List<Skill> effectiveForChannel(String channelId) {
+    return effectiveForTurn(channelId, null, false);
+  }
+
+  /**
+   * Effective skills for a turn: company {@code auto_attach} + channel-attached skills, plus the
+   * acting person's personal skills when {@code personalAllowed} is true (company/channel slugs win
+   * on collision).
+   */
+  public List<Skill> effectiveForTurn(String channelId, String personId, boolean personalAllowed) {
     MessagingLimits.requireChannelId(channelId);
-    var found =
-        new ArrayList<>(
-            db.read(
-                () ->
-                    db.query(
-                        "SELECT "
-                            + SKILL_COLS
-                            + " FROM skills s"
-                            + " WHERE s.auto_attach = 1"
-                            + " UNION ALL"
-                            + " SELECT "
-                            + SKILL_COLS
-                            + " FROM channel_skills cs"
-                            + " JOIN skills s ON s.id = cs.skill_id"
-                            + " WHERE cs.channel_id = ?1 AND s.auto_attach = 0",
-                        SkillRegistryStore::mapSkill,
-                        channelId)));
+    var merged = new java.util.LinkedHashMap<String, Skill>();
+    db.read(
+        () -> {
+          var company =
+              db.query(
+                  "SELECT "
+                      + SkillCodec.SKILL_COLS
+                      + " FROM skills s"
+                      + " WHERE s.scope = 'company' AND s.auto_attach = 1"
+                      + " UNION ALL"
+                      + " SELECT "
+                      + SkillCodec.SKILL_COLS
+                      + " FROM channel_skills cs"
+                      + " JOIN skills s ON s.id = cs.skill_id"
+                      + " WHERE cs.channel_id = ?1 AND s.scope = 'company' AND s.auto_attach = 0",
+                  SkillCodec::mapSkill,
+                  channelId);
+          for (var skill : company) {
+            merged.putIfAbsent(skill.slug(), skill);
+          }
+          if (personalAllowed && Strings.isNotBlank(personId)) {
+            var personal =
+                db.query(
+                    "SELECT "
+                        + SkillCodec.SKILL_COLS
+                        + " FROM skills s WHERE s.scope = 'person' AND s.person_id = ?1"
+                        + " ORDER BY s.slug ASC",
+                    SkillCodec::mapSkill,
+                    personId);
+            for (var skill : personal) {
+              merged.putIfAbsent(skill.slug(), skill);
+            }
+          }
+          return null;
+        });
+    var found = new ArrayList<>(merged.values());
     found.sort(Comparator.comparing(Skill::slug));
     return List.copyOf(found);
   }
@@ -304,69 +509,5 @@ public final class SkillRegistryStore {
         + YamlUtil.dumpJsonValue(summary)
         + "\n---\n\n"
         + raw;
-  }
-
-  private static void validateRenderedSkill(
-      String slug, String name, String description, String contentMd) {
-    var rendered = renderSkillMd(slug, name, description, contentMd);
-    var bytes = rendered.getBytes(StandardCharsets.UTF_8);
-    StageSkill.of(
-        slug,
-        rendered,
-        List.of(
-            new StageSkill.File(StageSkill.MANIFEST, Secrets.hash(rendered), bytes.length, 0644)));
-  }
-
-  private Optional<Skill> findInTx(String idOrSlug) {
-    return db.queryOne(
-        "SELECT " + SKILL_COLS + " FROM skills s WHERE s.id = ?1 OR s.slug = ?1",
-        SkillRegistryStore::mapSkill,
-        idOrSlug);
-  }
-
-  private static String requireContent(String contentMd) {
-    var trimmed = Strings.requireNonBlank(contentMd, "content_md");
-    if (trimmed.codePointCount(0, trimmed.length()) > StageSkill.MAX_BODY_CODE_POINTS) {
-      throw new IllegalArgumentException(
-          "content_md exceeds maximum length of "
-              + StageSkill.MAX_BODY_CODE_POINTS
-              + " code points.");
-    }
-    return trimmed;
-  }
-
-  private static String requireBounded(String raw, String field, int max) {
-    var trimmed = Strings.requireNonBlank(raw, field).trim();
-    if (trimmed.length() > max) {
-      throw new IllegalArgumentException(field + " must be at most " + max + " characters.");
-    }
-    return trimmed;
-  }
-
-  private static String boundedOptional(String raw, String field, int max) {
-    if (raw == null) {
-      return "";
-    }
-    var trimmed = raw.trim();
-    if (trimmed.length() > max) {
-      throw new IllegalArgumentException(field + " must be at most " + max + " characters.");
-    }
-    return trimmed;
-  }
-
-  private static Skill mapSkill(Sqlite.Row row) {
-    return new Skill(
-        row.text(0),
-        row.text(1),
-        row.text(2),
-        row.text(3),
-        (int) row.integer(4),
-        row.text(5),
-        row.text(6),
-        row.integer(7) != 0,
-        row.text(8),
-        row.text(9),
-        row.instant(10),
-        row.instant(11));
   }
 }

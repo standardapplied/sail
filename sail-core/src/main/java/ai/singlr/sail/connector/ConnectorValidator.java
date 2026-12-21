@@ -77,26 +77,11 @@ public final class ConnectorValidator {
   /** Validates and normalizes provider-specific non-secret configuration. */
   public static Map<String, Object> validateConfig(
       ConnectorProviderKind provider, Map<String, Object> config) {
-    if (provider == ConnectorProviderKind.HTTP_API) {
-      return HttpApiConfigValidator.validateConfig(config);
-    }
-    if (config == null || config.isEmpty()) {
-      return Map.of();
-    }
-    if (config.size() > 16) {
-      throw new IllegalArgumentException("config may contain at most 16 entries.");
-    }
-    var normalized = new LinkedHashMap<String, Object>();
-    for (var entry : config.entrySet()) {
-      var key = Strings.requireNonBlank(entry.getKey(), "config key");
-      requireNoControlChars(key, "config key");
-      if (!(entry.getValue() instanceof String text)) {
-        throw new IllegalArgumentException("config['" + key + "'] must be a string.");
-      }
-      requireNoControlChars(text, "config['" + key + "']");
-      normalized.put(key, text);
-    }
-    return Map.copyOf(normalized);
+    return switch (provider) {
+      case HTTP_API -> HttpApiConfigValidator.validateConfig(config);
+      case CUSTOM_MCP -> CustomMcpConfigValidator.validateConfig(config);
+      case GOOGLE_WORKSPACE, MICROSOFT_365 -> ConnectorCodec.validateStringConfig(config);
+    };
   }
 
   /** Validates credential key/value map before AES-256-GCM encryption. */
@@ -120,6 +105,13 @@ public final class ConnectorValidator {
             "credentials['" + key + "'] must be a string within the maximum allowed length.");
       }
       requireNoControlChars(value, "credentials['" + key + "']");
+      if ((provider == ConnectorProviderKind.HTTP_API
+              || provider == ConnectorProviderKind.CUSTOM_MCP)
+          && !Strings.isBlank(value)
+          && value.trim().length() < 6) {
+        throw new IllegalArgumentException(
+            "credentials['" + key + "'] must be at least 6 characters.");
+      }
       out.put(key, value);
     }
     if (needsToken) {

@@ -40,16 +40,20 @@ public final class ConnectorRouter {
   private final Map<ConnectorProviderKind, ConnectorProvider> providers;
 
   public ConnectorRouter(ConnectorStore store) {
-    this(store, List.of(new HttpApiConnectorProvider()));
+    this(store, List.of(new HttpApiConnectorProvider(), new CustomMcpConnectorProvider()));
   }
 
-  /** Creates a router wired with all built-in host providers ({@code http_api}, Google, MS365). */
+  /**
+   * Creates a router wired with all built-in host providers ({@code http_api}, {@code custom_mcp},
+   * Google Workspace, Microsoft 365).
+   */
   public ConnectorRouter(
       ConnectorStore store, OAuthAppStore oauthApps, OAuthTokenClient oauthClient) {
     this(
         store,
         List.of(
             new HttpApiConnectorProvider(),
+            new CustomMcpConnectorProvider(),
             new GoogleWorkspaceProvider(store, oauthApps, oauthClient),
             new Microsoft365Provider(store, oauthApps, oauthClient)));
   }
@@ -147,10 +151,18 @@ public final class ConnectorRouter {
       var scrubbed =
           (Map<String, Object>)
               SecretScrubber.scrubObject(new LinkedHashMap<>(rawOutput), secretValues);
+      store.recordUsed(record.summary().id(), java.time.Instant.now(), null);
       return new CallResult(record.summary(), toolName, effect, scrubbed);
     } catch (RuntimeException e) {
       collectCurrentSecrets(record.summary().id(), secretValues);
       var safeMessage = SecretScrubber.scrub(e.getMessage(), secretValues);
+      var recordedError =
+          Strings.isBlank(safeMessage) ? "Connector tool call failed." : safeMessage;
+      try {
+        store.recordUsed(record.summary().id(), java.time.Instant.now(), recordedError);
+      } catch (RuntimeException ignored) {
+        e.addSuppressed(ignored);
+      }
       if (e instanceof IllegalArgumentException) {
         throw new IllegalArgumentException(safeMessage);
       }

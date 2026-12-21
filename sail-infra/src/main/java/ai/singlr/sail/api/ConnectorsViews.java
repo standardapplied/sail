@@ -212,6 +212,71 @@ final class ConnectorsViews {
     return new ApiResponse(status, body);
   }
 
+  static ApiResponse healthCheckResponse(
+      ai.singlr.sail.connector.ConnectorHealthChecker.CheckOutcome outcome,
+      ConnectorSummary connector) {
+    var body = new LinkedHashMap<String, Object>();
+    body.put(WireSchema.FIELD, WireSchema.VERSION);
+    body.put("ok", outcome.ok());
+    if (outcome.error() != null) {
+      body.put("error", outcome.error());
+    }
+    body.put("tools_discovered", outcome.toolsDiscovered());
+    body.put("checked_at", DateTimeUtils.format(outcome.checkedAt()));
+    body.put("connector", connectorMap(connector));
+    return ApiResponse.ok(body);
+  }
+
+  static ApiResponse pluginCatalogResponse(
+      List<ConnectorSummary> orgAndChannel,
+      List<ConnectorSummary> personal,
+      List<OAuthAppSummary> configuredOAuth) {
+    var allInstalled =
+        new java.util.ArrayList<ConnectorSummary>(orgAndChannel.size() + personal.size());
+    allInstalled.addAll(orgAndChannel);
+    allInstalled.addAll(personal);
+    var oauthProviders =
+        configuredOAuth.stream()
+            .map(a -> a.provider().wire())
+            .collect(java.util.stream.Collectors.toSet());
+    var plugins =
+        ai.singlr.sail.connector.PluginCatalog.all().stream()
+            .map(
+                preset -> {
+                  var m = preset.toMap();
+                  if (preset.oauth()) {
+                    m.put("oauth_configured", oauthProviders.contains(preset.provider().wire()));
+                  }
+                  var matches =
+                      allInstalled.stream()
+                          .filter(c -> matchesPreset(c, preset))
+                          .map(ConnectorsViews::connectorMap)
+                          .toList();
+                  m.put("installed_connectors", matches);
+                  return (Map<String, Object>) m;
+                })
+            .toList();
+    var body = new LinkedHashMap<String, Object>();
+    body.put(WireSchema.FIELD, WireSchema.VERSION);
+    body.put("oauth_apps_configured", List.copyOf(oauthProviders));
+    body.put("plugins", plugins);
+    return ApiResponse.ok(body);
+  }
+
+  private static boolean matchesPreset(
+      ConnectorSummary connector, ai.singlr.sail.connector.PluginCatalog.Preset preset) {
+    if (connector.provider() != preset.provider()) {
+      return false;
+    }
+    if (preset.oauth()) {
+      return true;
+    }
+    if (preset.id().startsWith("custom-")) {
+      return false;
+    }
+    return connector.slug().equals(preset.id()) || connector.slug().startsWith(preset.id() + "-");
+  }
+
   static ApiResponse oauthStartResponse(String authorizeUrl, String state, Instant expiresAt) {
     var body = new LinkedHashMap<String, Object>();
     body.put(WireSchema.FIELD, WireSchema.VERSION);
@@ -302,6 +367,15 @@ final class ConnectorsViews {
     m.put("updated_by", c.updatedBy());
     m.put("created_at", DateTimeUtils.format(c.createdAt()));
     m.put("updated_at", DateTimeUtils.format(c.updatedAt()));
+    if (c.lastUsedAt() != null) {
+      m.put("last_used_at", DateTimeUtils.format(c.lastUsedAt()));
+    }
+    if (c.lastCheckedAt() != null) {
+      m.put("last_checked_at", DateTimeUtils.format(c.lastCheckedAt()));
+    }
+    if (c.lastError() != null) {
+      m.put("last_error", c.lastError());
+    }
     return m;
   }
 

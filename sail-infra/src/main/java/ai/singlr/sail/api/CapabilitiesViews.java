@@ -156,6 +156,10 @@ final class CapabilitiesViews {
     map.put("slug", s.slug());
     map.put("name", s.name());
     map.put("description", s.description());
+    if (s.scope() == ai.singlr.sail.capability.CapabilityTypes.SkillScope.PERSON) {
+      map.put("scope", s.scope().wire());
+      map.put("person_id", s.personId());
+    }
     map.put("version", s.version());
     map.put("content_md", s.contentMd());
     map.put("content_sha256", s.contentSha256());

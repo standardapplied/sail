@@ -66,12 +66,34 @@ public final class CapabilityTypes {
     }
   }
 
-  /** Stored company skill definition. */
+  /** Ownership scope of a stored skill. */
+  public enum SkillScope {
+    COMPANY("company"),
+    PERSON("person");
+
+    private final String wire;
+
+    SkillScope(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public static Optional<SkillScope> of(String wire) {
+      return Arrays.stream(values()).filter(v -> v.wire.equals(wire)).findFirst();
+    }
+  }
+
+  /** Stored company or personal skill definition. */
   public record Skill(
       String id,
       String slug,
       String name,
       String description,
+      SkillScope scope,
+      String personId,
       int version,
       String contentMd,
       String contentSha256,
@@ -79,7 +101,54 @@ public final class CapabilityTypes {
       String createdBy,
       String updatedBy,
       Instant createdAt,
-      Instant updatedAt) {}
+      Instant updatedAt) {
+
+    public Skill {
+      scope = scope == null ? SkillScope.COMPANY : scope;
+    }
+
+    /** Backwards-compatible constructor for company-scoped skills. */
+    public Skill(
+        String id,
+        String slug,
+        String name,
+        String description,
+        int version,
+        String contentMd,
+        String contentSha256,
+        boolean autoAttach,
+        String createdBy,
+        String updatedBy,
+        Instant createdAt,
+        Instant updatedAt) {
+      this(
+          id,
+          slug,
+          name,
+          description,
+          SkillScope.COMPANY,
+          null,
+          version,
+          contentMd,
+          contentSha256,
+          autoAttach,
+          createdBy,
+          updatedBy,
+          createdAt,
+          updatedAt);
+    }
+  }
+
+  /** Immutable historical revision of a skill stored in {@code skill_versions}. */
+  public record SkillVersion(
+      String skillId,
+      int version,
+      String name,
+      String description,
+      String contentMd,
+      String contentSha256,
+      String createdBy,
+      Instant createdAt) {}
 
   /** Stored MCP integration metadata. Never carries plaintext secret values; only key names. */
   public record Integration(
