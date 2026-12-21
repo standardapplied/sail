@@ -93,6 +93,18 @@ final class StreamFocus {
     return current != null && current.contains(threadId);
   }
 
+  boolean isPersonFocused(Set<StreamConnection> connections, String threadId) {
+    if (connections == null) {
+      return false;
+    }
+    for (var connection : connections) {
+      if (isFocused(connection, threadId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   boolean isWanted(String threadId) {
     return unfocusedCount.get() > 0 || focusedByThread.containsKey(threadId);
   }

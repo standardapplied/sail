@@ -1,0 +1,25 @@
+{
+  "headers": {
+    "apns-collapse-id": "inbox:00000000-0000-7000-8000-000000000100",
+    "apns-priority": "10",
+    "apns-push-type": "alert"
+  },
+  "payload": {
+    "aps": {
+      "alert": {
+        "body": "Routine 'Daily Standup' paused after 3 consecutive failures.",
+        "title": "Daily Standup"
+      },
+      "badge": 1,
+      "interruption-level": "active",
+      "sound": "default",
+      "thread-id": "00000000-0000-7000-8000-000000000101"
+    },
+    "sail": {
+      "channel_id": "00000000-0000-7000-8000-000000000102",
+      "inbox_id": "00000000-0000-7000-8000-000000000100",
+      "kind": "agent_paused",
+      "thread_id": "00000000-0000-7000-8000-000000000101"
+    }
+  }
+}

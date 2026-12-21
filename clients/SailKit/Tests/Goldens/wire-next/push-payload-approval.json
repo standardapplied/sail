@@ -1,0 +1,32 @@
+{
+  "headers": {
+    "apns-collapse-id": "inbox:00000000-0000-7000-8000-000000000100",
+    "apns-priority": "10",
+    "apns-push-type": "alert"
+  },
+  "payload": {
+    "aps": {
+      "alert": {
+        "body": "Approve outbound post to 'Northwind renewal': Heads up: legal redlines are ready.",
+        "title": "Chief of Staff"
+      },
+      "badge": 2,
+      "category": "SAIL_APPROVAL",
+      "interruption-level": "active",
+      "sound": "default",
+      "thread-id": "00000000-0000-7000-8000-000000000101"
+    },
+    "sail": {
+      "channel_id": "00000000-0000-7000-8000-000000000102",
+      "inbox_id": "00000000-0000-7000-8000-000000000100",
+      "kind": "approval",
+      "message": "00000000-0000-7000-8000-000000000101.2",
+      "options": [
+        "allow",
+        "allow_always",
+        "deny"
+      ],
+      "thread_id": "00000000-0000-7000-8000-000000000101"
+    }
+  }
+}

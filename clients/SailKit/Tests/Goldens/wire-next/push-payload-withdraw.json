@@ -1,0 +1,19 @@
+{
+  "headers": {
+    "apns-collapse-id": "inbox:00000000-0000-7000-8000-000000000100",
+    "apns-priority": "5",
+    "apns-push-type": "background"
+  },
+  "payload": {
+    "aps": {
+      "badge": 0,
+      "content-available": 1
+    },
+    "sail": {
+      "collapse_id": "inbox:00000000-0000-7000-8000-000000000100",
+      "inbox_id": "00000000-0000-7000-8000-000000000100",
+      "kind": "withdraw",
+      "thread_id": "00000000-0000-7000-8000-000000000101"
+    }
+  }
+}

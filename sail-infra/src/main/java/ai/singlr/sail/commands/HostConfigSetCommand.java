@@ -6,6 +6,7 @@
 package ai.singlr.sail.commands;
 
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.config.ApnsConfig;
 import ai.singlr.sail.config.ComputerConfig;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ListenConfig;
@@ -56,17 +57,29 @@ public final class HostConfigSetCommand implements Runnable {
           "webauthn-session-ttl-hours",
           "webauthn-apple-app-id",
           "trusted-proxies",
+          "apns-key-id",
+          "apns-team-id",
+          "apns-key-path",
+          "apns-topic",
           ListenConfig.API,
           ListenConfig.TERMINAL,
           ComputerConfig.PER_PERSON_KEY,
           "portal-domain");
-  private static final Set<String> WEBAUTHN_KEYS =
+  private static final Set<String> RESTART_API_KEYS =
       Set.of(
           "webauthn-rp-id",
           "webauthn-rp-name",
           "webauthn-origin",
           "webauthn-session-ttl-hours",
-          "webauthn-apple-app-id");
+          "webauthn-apple-app-id",
+          "trusted-proxies",
+          "apns-key-id",
+          "apns-team-id",
+          "apns-key-path",
+          "apns-topic",
+          ListenConfig.API,
+          ComputerConfig.PER_PERSON_KEY,
+          "portal-domain");
   private static final Pattern RP_ID = Pattern.compile("[a-z0-9]([a-z0-9.-]*[a-z0-9])?");
   private static final Pattern ORIGIN = Pattern.compile("https?://\\S+[^/]");
 
@@ -137,11 +150,7 @@ public final class HostConfigSetCommand implements Runnable {
     }
 
     System.out.println(Ansi.AUTO.string("  @|bold,green ✓|@ " + key + " = " + value));
-    if (WEBAUTHN_KEYS.contains(key)
-        || "trusted-proxies".equals(key)
-        || ListenConfig.API.equals(key)
-        || ComputerConfig.PER_PERSON_KEY.equals(key)
-        || "portal-domain".equals(key)) {
+    if (RESTART_API_KEYS.contains(key)) {
       System.out.println(
           Ansi.AUTO.string("  @|faint Restart to apply: sudo systemctl restart sail-api|@"));
     }
@@ -292,6 +301,31 @@ public final class HostConfigSetCommand implements Runnable {
       case "webauthn-session-ttl-hours" -> parseSessionTtlHours(value);
       case "webauthn-apple-app-id" -> parseAppleAppIds(value);
       case "trusted-proxies" -> TrustedProxies.parseCsv(value);
+      case "apns-key-id" -> {
+        if (!ListenConfig.NONE.equals(value)) {
+          ApnsConfig.requireValidAppleId(value, "APNs key ID");
+        }
+      }
+      case "apns-team-id" -> {
+        if (!ListenConfig.NONE.equals(value)) {
+          ApnsConfig.requireValidAppleId(value, "APNs team ID");
+        }
+      }
+      case "apns-key-path" -> {
+        if (!ListenConfig.NONE.equals(value)) {
+          var keyPath = java.nio.file.Path.of(value);
+          if (!java.nio.file.Files.isRegularFile(keyPath)
+              || !java.nio.file.Files.isReadable(keyPath)) {
+            throw new IllegalArgumentException(
+                "APNs key path must point to a readable .p8 file (or 'none'): " + value);
+          }
+        }
+      }
+      case "apns-topic" -> {
+        if (!ListenConfig.NONE.equals(value)) {
+          ApnsConfig.requireValidTopic(value);
+        }
+      }
       case ListenConfig.API, ListenConfig.TERMINAL -> ListenConfig.none().with(key, value);
       case ComputerConfig.PER_PERSON_KEY -> ComputerConfig.ofPerPerson(value);
       case "portal-domain" -> {
@@ -353,6 +387,8 @@ public final class HostConfigSetCommand implements Runnable {
                   webauthn.sessionTtlHours(),
                   parseAppleAppIds(value)));
       case "trusted-proxies" -> current.withTrustedProxies(TrustedProxies.parseCsv(value));
+      case "apns-key-id", "apns-team-id", "apns-key-path", "apns-topic" ->
+          applyApnsChange(current, key, value);
       case ListenConfig.API, ListenConfig.TERMINAL ->
           current.withListen(current.listen().with(key, value));
       case ComputerConfig.PER_PERSON_KEY ->
@@ -404,5 +440,18 @@ public final class HostConfigSetCommand implements Runnable {
       WebauthnConfig.requireValidAppleAppId(id);
     }
     return ids;
+  }
+
+  private static HostYaml applyApnsChange(HostYaml current, String key, String value) {
+    var apns = current.apns();
+    var next = ListenConfig.NONE.equals(value) ? null : value.strip();
+    return current.withApns(
+        switch (key) {
+          case "apns-key-id" -> new ApnsConfig(next, apns.teamId(), apns.keyPath(), apns.topic());
+          case "apns-team-id" -> new ApnsConfig(apns.keyId(), next, apns.keyPath(), apns.topic());
+          case "apns-key-path" -> new ApnsConfig(apns.keyId(), apns.teamId(), next, apns.topic());
+          case "apns-topic" -> new ApnsConfig(apns.keyId(), apns.teamId(), apns.keyPath(), next);
+          default -> apns;
+        });
   }
 }

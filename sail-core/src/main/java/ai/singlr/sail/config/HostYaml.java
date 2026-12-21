@@ -37,7 +37,8 @@ public record HostYaml(
     ListenConfig listen,
     ComputerConfig computers,
     String portalDomain,
-    TrustedProxies trustedProxies) {
+    TrustedProxies trustedProxies,
+    ApnsConfig apns) {
 
   public HostYaml {
     webauthn = webauthn == null ? WebauthnConfig.disabled() : webauthn;
@@ -50,6 +51,44 @@ public record HostYaml(
             ? null
             : portalDomain.strip().toLowerCase(java.util.Locale.ROOT);
     trustedProxies = trustedProxies == null ? TrustedProxies.none() : trustedProxies;
+    apns = apns == null ? ApnsConfig.disabled() : apns;
+  }
+
+  public HostYaml(
+      String storageBackend,
+      String pool,
+      String poolSource,
+      String bridge,
+      String baseProfile,
+      String image,
+      String incusVersion,
+      String serverIp,
+      String initializedAt,
+      WebauthnConfig webauthn,
+      String handle,
+      FileLimits limits,
+      ListenConfig listen,
+      ComputerConfig computers,
+      String portalDomain,
+      TrustedProxies trustedProxies) {
+    this(
+        storageBackend,
+        pool,
+        poolSource,
+        bridge,
+        baseProfile,
+        image,
+        incusVersion,
+        serverIp,
+        initializedAt,
+        webauthn,
+        handle,
+        limits,
+        listen,
+        computers,
+        portalDomain,
+        trustedProxies,
+        ApnsConfig.disabled());
   }
 
   public HostYaml(
@@ -228,7 +267,8 @@ public record HostYaml(
         ListenConfig.fromMap((Map<String, Object>) map.get("listen")),
         ComputerConfig.fromMap((Map<String, Object>) map.get("computers")),
         (String) map.get("portal_domain"),
-        TrustedProxies.fromYaml(map.get("trusted_proxies")));
+        TrustedProxies.fromYaml(map.get("trusted_proxies")),
+        ApnsConfig.fromMap((Map<String, Object>) map.get("apns")));
   }
 
   /** This host with its operator handle replaced and everything else kept. */
@@ -249,7 +289,8 @@ public record HostYaml(
         listen,
         computers,
         portalDomain,
-        trustedProxies);
+        trustedProxies,
+        apns);
   }
 
   /** This host with its server IP replaced and everything else kept. */
@@ -270,7 +311,8 @@ public record HostYaml(
         listen,
         computers,
         portalDomain,
-        trustedProxies);
+        trustedProxies,
+        apns);
   }
 
   /** This host with its passkey settings replaced and everything else kept. */
@@ -291,7 +333,8 @@ public record HostYaml(
         listen,
         computers,
         portalDomain,
-        trustedProxies);
+        trustedProxies,
+        apns);
   }
 
   /** This host with its computers block replaced and everything else kept. */
@@ -312,7 +355,8 @@ public record HostYaml(
         listen,
         computers,
         portalDomain,
-        trustedProxies);
+        trustedProxies,
+        apns);
   }
 
   /** This host with its listen block replaced and everything else kept. */
@@ -333,7 +377,8 @@ public record HostYaml(
         listen,
         computers,
         portalDomain,
-        trustedProxies);
+        trustedProxies,
+        apns);
   }
 
   /** This host with its optional wildcard portal domain replaced and everything else kept. */
@@ -354,7 +399,8 @@ public record HostYaml(
         listen,
         computers,
         portalDomain,
-        trustedProxies);
+        trustedProxies,
+        apns);
   }
 
   /** This host with its trusted reverse-proxy CIDRs replaced and everything else kept. */
@@ -375,7 +421,30 @@ public record HostYaml(
         listen,
         computers,
         portalDomain,
-        trustedProxies);
+        trustedProxies,
+        apns);
+  }
+
+  /** This host with its APNs push configuration replaced and everything else kept. */
+  public HostYaml withApns(ApnsConfig apns) {
+    return new HostYaml(
+        storageBackend,
+        pool,
+        poolSource,
+        bridge,
+        baseProfile,
+        image,
+        incusVersion,
+        serverIp,
+        initializedAt,
+        webauthn,
+        handle,
+        limits,
+        listen,
+        computers,
+        portalDomain,
+        trustedProxies,
+        apns);
   }
 
   public Map<String, Object> toMap() {
@@ -409,6 +478,9 @@ public record HostYaml(
     }
     if (!trustedProxies.isEmpty()) {
       map.put("trusted_proxies", trustedProxies.cidrs());
+    }
+    if (!apns.equals(ApnsConfig.disabled())) {
+      map.put("apns", apns.toMap());
     }
     return map;
   }
