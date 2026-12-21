@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1039;
+  public static final int CURRENT_VERSION = 1040;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1820,7 +1820,70 @@ public final class SchemaManager {
                   "CREATE INDEX idx_connectors_channel"
                       + " ON connectors(channel_id) WHERE channel_id IS NOT NULL",
                   "CREATE INDEX idx_connectors_person"
-                      + " ON connectors(person_id) WHERE person_id IS NOT NULL")));
+                      + " ON connectors(person_id) WHERE person_id IS NOT NULL")),
+          new Migration(
+              1040,
+              List.of(
+                  """
+                  CREATE TABLE skills_v1040 (
+                      id TEXT PRIMARY KEY,
+                      slug TEXT NOT NULL,
+                      name TEXT NOT NULL,
+                      description TEXT NOT NULL DEFAULT '',
+                      scope TEXT NOT NULL DEFAULT 'company' CHECK (scope IN ('company', 'person')),
+                      person_id TEXT REFERENCES fdes(id) ON DELETE CASCADE,
+                      version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+                      content_md TEXT NOT NULL,
+                      content_sha256 TEXT NOT NULL,
+                      auto_attach INTEGER NOT NULL DEFAULT 0 CHECK (auto_attach IN (0, 1)),
+                      created_by TEXT NOT NULL,
+                      updated_by TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      updated_at INTEGER NOT NULL,
+                      CHECK (
+                          (scope = 'company' AND person_id IS NULL)
+                          OR (scope = 'person' AND person_id IS NOT NULL AND auto_attach = 0)
+                      )
+                  )""",
+                  """
+                  INSERT INTO skills_v1040 (
+                      id, slug, name, description, scope, person_id, version, content_md,
+                      content_sha256, auto_attach, created_by, updated_by, created_at, updated_at)
+                  SELECT id, slug, name, description, 'company', NULL, version, content_md,
+                         content_sha256, auto_attach, created_by, updated_by, created_at, updated_at
+                  FROM skills""",
+                  "DROP TABLE skills",
+                  "ALTER TABLE skills_v1040 RENAME TO skills",
+                  "CREATE UNIQUE INDEX idx_skills_company_slug"
+                      + " ON skills(slug) WHERE scope = 'company'",
+                  "CREATE UNIQUE INDEX idx_skills_person_slug"
+                      + " ON skills(person_id, slug) WHERE scope = 'person'",
+                  "CREATE INDEX idx_skills_auto_attach"
+                      + " ON skills(slug) WHERE scope = 'company' AND auto_attach = 1",
+                  "CREATE INDEX idx_skills_person"
+                      + " ON skills(person_id) WHERE person_id IS NOT NULL",
+                  """
+                  CREATE TABLE skill_versions (
+                      skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+                      version INTEGER NOT NULL CHECK (version >= 1),
+                      name TEXT NOT NULL,
+                      description TEXT NOT NULL DEFAULT '',
+                      content_md TEXT NOT NULL,
+                      content_sha256 TEXT NOT NULL,
+                      created_by TEXT NOT NULL,
+                      created_at INTEGER NOT NULL,
+                      PRIMARY KEY (skill_id, version)
+                  ) WITHOUT ROWID""",
+                  """
+                  INSERT INTO skill_versions (
+                      skill_id, version, name, description, content_md, content_sha256,
+                      created_by, created_at)
+                  SELECT id, version, name, description, content_md, content_sha256,
+                         updated_by, updated_at
+                  FROM skills""",
+                  "ALTER TABLE connectors ADD COLUMN last_used_at INTEGER",
+                  "ALTER TABLE connectors ADD COLUMN last_checked_at INTEGER",
+                  "ALTER TABLE connectors ADD COLUMN last_error TEXT")));
 
   private final Sqlite db;
 

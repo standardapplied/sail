@@ -182,27 +182,29 @@ final class ChannelTurnPolicy implements TurnPolicy {
       String workspace,
       String harness,
       boolean force) {
+    var ownerId = threadId == null ? null : personalSkillOwner(threadId);
     if (runners != null && registry != null && threadId != null) {
       var runnerOpt = RunnerRpc.assignedRunner(runners, threadId);
       if (runnerOpt.isPresent()) {
         return prepareRemoteTurn(
-            runnerOpt.get(), threadId, channelId, project, workspace, harness, force);
+            runnerOpt.get(), threadId, channelId, ownerId, project, workspace, harness, force);
       }
     }
-    return prepareTurn(channelId, project + "-" + workspace, harness, force);
+    return prepareLocalTurn(channelId, ownerId, project + "-" + workspace, harness, force);
   }
 
   private boolean prepareRemoteTurn(
       RunnerStore.Runner runner,
       String threadId,
       String channelId,
+      String ownerId,
       String project,
       String workspace,
       String harness,
       boolean force) {
     var mcpChanged = false;
     if (materializer != null) {
-      var bundle = materializer.renderBundle(channelId);
+      var bundle = materializer.renderBundle(channelId, ownerId, ownerId != null);
       var key = runner.id() + ":" + project + "/" + workspace + ":" + harness;
       var prevFp = remoteFingerprints.get(key);
       var prevMcp = remoteMcpFingerprints.get(key);
@@ -269,12 +271,18 @@ final class ChannelTurnPolicy implements TurnPolicy {
 
   @Override
   public boolean prepareTurn(String channelId, String container, String harness, boolean force) {
+    return prepareLocalTurn(channelId, null, container, harness, force);
+  }
+
+  private boolean prepareLocalTurn(
+      String channelId, String ownerId, String container, String harness, boolean force) {
     if (materializer == null || shell == null) {
       return false;
     }
     try {
       return materializer
-          .materializeContainer(shell, container, Harnesses.of(harness), channelId, force)
+          .materializeContainer(
+              shell, container, Harnesses.of(harness), channelId, ownerId, ownerId != null, force)
           .mcpChanged();
     } catch (IOException | TimeoutException e) {
       throw new ApiException(
@@ -285,6 +293,28 @@ final class ChannelTurnPolicy implements TurnPolicy {
       throw new ApiException(
           ErrorCode.CONTAINER_ERROR, "Interrupted while materializing channel capabilities.");
     }
+  }
+
+  private String personalSkillOwner(String threadId) {
+    var found =
+        db.read(
+            () ->
+                db.queryOne(
+                    "SELECT owner_id, direct FROM threads WHERE id = ?1",
+                    row -> new String[] {row.text(0), row.text(1)},
+                    threadId));
+    return found
+        .filter(row -> "owner".equals(row[1]))
+        .map(
+            row -> {
+              var ownerId = row[0];
+              var activeRun = routines.activeRunForThread(threadId);
+              if (activeRun.isPresent()) {
+                return activeRun.get().isOwnerTriggered(ownerId) ? ownerId : null;
+              }
+              return ownerId;
+            })
+        .orElse(null);
   }
 
   @Override

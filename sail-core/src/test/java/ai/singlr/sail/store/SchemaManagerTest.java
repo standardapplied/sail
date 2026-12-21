@@ -95,6 +95,7 @@ class SchemaManagerTest {
             "runners",
             "schema_version",
             "sessions",
+            "skill_versions",
             "skills",
             "sqlite_sequence",
             "stream_events",
@@ -266,7 +267,7 @@ class SchemaManagerTest {
     assertEquals(
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
-            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L),
+            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -411,7 +412,8 @@ class SchemaManagerTest {
             Map.entry(1036, "582a8c7149d10ee38ca74be87fa78b30bfe9690b699ad7bdeea9d0a4c865e579"),
             Map.entry(1037, "529bbe2816c14cc725c50b8d7746197b44d53473acda3d00198f4ff11e49a90e"),
             Map.entry(1038, "104a7ff68a459b50c4af16a5baee78c695d2ee977e5a7448a66c898fa56a1e72"),
-            Map.entry(1039, "e6110e44410fad7b98d7224563a58c4894af8989b0305cda3633accfdd58e478")),
+            Map.entry(1039, "e6110e44410fad7b98d7224563a58c4894af8989b0305cda3633accfdd58e478"),
+            Map.entry(1040, "91172b3744ec55a3c201a9580b82910926c3a24d314fb29755b9a082bbc247b6")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1530,7 +1532,7 @@ class SchemaManagerTest {
             + " VALUES ('ch1', 'ops', 'c-ops', 'fde_ada', 1)");
 
     new SchemaManager(db).migrate();
-    assertEquals(1039, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     assertEquals(
         List.of(),
         db.query("PRAGMA foreign_key_check", row -> row.text(0)),
@@ -1590,6 +1592,99 @@ class SchemaManagerTest {
               .anyMatch(p -> p.contains("USING INDEX") || p.contains("USING COVERING INDEX")),
           "Connector query must hit an index: " + plan);
     }
+  }
+
+  @Test
+  void aV1039DatabaseMigratesToV1040AndBackfillsSkillVersionsAndUsesIndexes() {
+    stageReleaseThrough(1039);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, client_id, created_by, created_at)"
+            + " VALUES ('ch_1', 'ops', 'c-ops', 'fde_ada', 1)");
+    db.execute(
+        "INSERT INTO skills (id, slug, name, description, version, content_md, content_sha256,"
+            + " auto_attach, created_by, updated_by, created_at, updated_at)"
+            + " VALUES ('sk_1', 'deploy', 'Deploy', 'Ship it', 2, '# Deploy', 'sha256-test', 1,"
+            + " 'fde_ada', 'fde_ada', 100, 200)");
+    db.execute(
+        "INSERT INTO channel_skills (channel_id, skill_id, attached_by, attached_at)"
+            + " VALUES ('ch_1', 'sk_1', 'fde_ada', 150)");
+    db.execute(
+        "INSERT INTO connectors (id, slug, name, scope, provider, status, config_json,"
+            + " created_by, updated_by, created_at, updated_at)"
+            + " VALUES ('cn_1', 'stripe', 'Stripe', 'company', 'http_api', 'connected', '{}',"
+            + " 'fde_ada', 'fde_ada', 100, 200)");
+
+    new SchemaManager(db).migrate();
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of(),
+        db.query("PRAGMA foreign_key_check", row -> row.text(0)),
+        "no foreign key violations after 1039 -> 1040 migration");
+
+    assertEquals(
+        List.of("company"),
+        db.query("SELECT scope FROM skills WHERE id = 'sk_1'", row -> row.text(0)));
+    assertEquals(
+        List.of("2:Deploy:# Deploy"),
+        db.query(
+            "SELECT version || ':' || name || ':' || content_md FROM skill_versions"
+                + " WHERE skill_id = 'sk_1'",
+            row -> row.text(0)));
+    assertEquals(
+        List.of(1L),
+        db.query(
+            "SELECT COUNT(*) FROM channel_skills WHERE channel_id = 'ch_1' AND skill_id = 'sk_1'",
+            row -> row.integer(0)));
+    assertEquals(
+        List.of(1L),
+        db.query(
+            "SELECT COUNT(*) FROM connectors WHERE id = 'cn_1'"
+                + " AND last_used_at IS NULL AND last_checked_at IS NULL AND last_error IS NULL",
+            row -> row.integer(0)));
+
+    for (var plan :
+        List.of(
+            db.query(
+                "EXPLAIN QUERY PLAN SELECT id FROM skills WHERE scope = 'company' AND slug = ?1",
+                row -> row.text(3),
+                "deploy"),
+            db.query(
+                "EXPLAIN QUERY PLAN SELECT id FROM skills"
+                    + " WHERE scope = 'person' AND person_id = ?1 AND slug = ?2",
+                row -> row.text(3),
+                "fde_ada",
+                "deploy"),
+            db.query(
+                "EXPLAIN QUERY PLAN SELECT id FROM skills WHERE scope = 'person' AND person_id = ?1",
+                row -> row.text(3),
+                "fde_ada"),
+            db.query(
+                "EXPLAIN QUERY PLAN SELECT version FROM skill_versions WHERE skill_id = ?1",
+                row -> row.text(3),
+                "sk_1"))) {
+      assertTrue(
+          plan.stream()
+              .noneMatch(
+                  p ->
+                      (p.contains("SCAN")
+                              && !p.contains("USING INDEX")
+                              && !p.contains("USING COVERING INDEX"))
+                          || p.contains("TEMP B-TREE")),
+          "v1040 skill query must use index without full table scan: " + plan);
+    }
+
+    db.execute("DELETE FROM skills WHERE id = 'sk_1'");
+    assertEquals(
+        List.of(0L),
+        db.query(
+            "SELECT COUNT(*) FROM channel_skills WHERE skill_id = 'sk_1'", row -> row.integer(0)));
+    assertEquals(
+        List.of(0L),
+        db.query(
+            "SELECT COUNT(*) FROM skill_versions WHERE skill_id = 'sk_1'", row -> row.integer(0)));
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

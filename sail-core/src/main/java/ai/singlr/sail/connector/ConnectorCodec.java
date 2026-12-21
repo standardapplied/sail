@@ -46,7 +46,10 @@ final class ConnectorCodec {
             row.text(13),
             row.text(14),
             row.instant(15),
-            row.instant(16));
+            row.instant(16),
+            row.isNull(17) ? null : row.instant(17),
+            row.isNull(18) ? null : row.instant(18),
+            row.text(19));
     return new ConnectorRecord(summary, enc);
   }
 
@@ -63,6 +66,26 @@ final class ConnectorCodec {
     var raw = new LinkedHashMap<String, Object>();
     policies.forEach((k, v) -> raw.put(k, v.wire()));
     return YamlUtil.dumpJson(raw);
+  }
+
+  static Map<String, Object> validateStringConfig(Map<String, Object> config) {
+    if (config == null || config.isEmpty()) {
+      return Map.of();
+    }
+    if (config.size() > 16) {
+      throw new IllegalArgumentException("config may contain at most 16 entries.");
+    }
+    var normalized = new LinkedHashMap<String, Object>();
+    for (var entry : config.entrySet()) {
+      var key = Strings.requireNonBlank(entry.getKey(), "config key");
+      ConnectorValidator.requireNoControlChars(key, "config key");
+      if (!(entry.getValue() instanceof String text)) {
+        throw new IllegalArgumentException("config['" + key + "'] must be a string.");
+      }
+      ConnectorValidator.requireNoControlChars(text, "config['" + key + "']");
+      normalized.put(key, text);
+    }
+    return Map.copyOf(normalized);
   }
 
   private static Map<String, Object> parseMap(String json) {

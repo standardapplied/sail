@@ -116,6 +116,40 @@ final class HeliosOutcomeMapper {
   }
 
   static String buildSystemPrompt(String basePrompt, WakeExecutor.WakeContext context) {
+    return buildSystemPrompt(basePrompt, context, java.util.List.of());
+  }
+
+  static String buildSystemPrompt(
+      String basePrompt,
+      WakeExecutor.WakeContext context,
+      java.util.List<ai.singlr.sail.capability.CapabilityTypes.Skill> skills) {
+    var sb = new StringBuilder(basePrompt);
+    if (skills != null && !skills.isEmpty()) {
+      var appended = 0;
+      var totalChars = 0;
+      for (var skill : skills) {
+        if (appended >= 16 || totalChars >= 65_536) {
+          break;
+        }
+        var body = skill.contentMd();
+        if (Strings.isBlank(body)) {
+          continue;
+        }
+        if (appended == 0) {
+          sb.append("\n\n## Workspace Skills");
+        }
+        var remaining = 65_536 - totalChars;
+        var chunk = body.length() > remaining ? body.substring(0, remaining) : body;
+        sb.append("\n\n### ")
+            .append(skill.name())
+            .append(" (")
+            .append(skill.slug())
+            .append(")\n\n");
+        sb.append(chunk);
+        totalChars += chunk.length();
+        appended++;
+      }
+    }
     var instructions = stringField(context.payload(), "instructions_md", null);
     if (instructions == null && context.routine() != null) {
       instructions =
@@ -123,10 +157,10 @@ final class HeliosOutcomeMapper {
               ? null
               : context.routine().instructionsMd().trim();
     }
-    if (instructions == null) {
-      return basePrompt;
+    if (instructions != null) {
+      sb.append("\n\n## Agent Instructions\n\n").append(instructions);
     }
-    return basePrompt + "\n\n## Agent Instructions\n\n" + instructions;
+    return sb.toString();
   }
 
   static String buildDynamicPrompt(WakeExecutor.WakeContext context, Instant now) {

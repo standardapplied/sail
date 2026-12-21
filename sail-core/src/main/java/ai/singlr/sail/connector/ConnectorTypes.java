@@ -161,13 +161,58 @@ public final class ConnectorTypes {
       String createdBy,
       String updatedBy,
       Instant createdAt,
-      Instant updatedAt) {
+      Instant updatedAt,
+      Instant lastUsedAt,
+      Instant lastCheckedAt,
+      String lastError) {
 
     public ConnectorSummary {
       config = config == null ? Map.of() : Map.copyOf(config);
       credentialKeys = credentialKeys == null ? List.of() : List.copyOf(credentialKeys);
       scopes = scopes == null ? List.of() : List.copyOf(scopes);
       toolPolicies = toolPolicies == null ? Map.of() : Map.copyOf(toolPolicies);
+    }
+
+    /** Backwards-compatible constructor without health/telemetry fields. */
+    public ConnectorSummary(
+        String id,
+        String slug,
+        String name,
+        ConnectorScope scope,
+        String channelId,
+        String personId,
+        ConnectorProviderKind provider,
+        String accountEmail,
+        ConnectorStatus status,
+        Map<String, Object> config,
+        List<String> credentialKeys,
+        List<String> scopes,
+        Map<String, ToolPolicy> toolPolicies,
+        String createdBy,
+        String updatedBy,
+        Instant createdAt,
+        Instant updatedAt) {
+      this(
+          id,
+          slug,
+          name,
+          scope,
+          channelId,
+          personId,
+          provider,
+          accountEmail,
+          status,
+          config,
+          credentialKeys,
+          scopes,
+          toolPolicies,
+          createdBy,
+          updatedBy,
+          createdAt,
+          updatedAt,
+          null,
+          null,
+          null);
     }
 
     /** Returns the unambiguous scope-qualified reference {@code <scope>:<slug>}. */

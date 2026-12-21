@@ -159,7 +159,13 @@ public final class MainLoopOnTheBox implements AutoCloseable {
     var harnessExecutor = new LiveWakeExecutor(dispatcher, lifecycle, isClosing);
     var sessionStore = ColdTraceSessionStore.of(traces);
     var heliosExecutor =
-        new HeliosWakeExecutor(catalog, sessionStore, lifecycle, inputs.clock(), isClosing);
+        new HeliosWakeExecutor(
+            catalog,
+            sessionStore,
+            lifecycle,
+            inputs.clock(),
+            isClosing,
+            new ai.singlr.sail.capability.SkillRegistryStore(inputs.db(), inputs.clock()));
     var executor = new DualRuntimeWakeExecutor(harnessExecutor, heliosExecutor);
     return new WakeWorker(
         wakeStores,

@@ -80,6 +80,7 @@ public final class HeliosWakeExecutor implements WakeExecutor {
   private final CostCalculator costCalculator;
   private final Path spilloverDir;
   private final Duration turnTimeout;
+  private final ai.singlr.sail.capability.SkillRegistryStore skills;
 
   public HeliosWakeExecutor(
       DatabaseCatalog catalog,
@@ -87,6 +88,16 @@ public final class HeliosWakeExecutor implements WakeExecutor {
       MainLoopLifecycle lifecycle,
       InstantSource clock,
       BooleanSupplier isClosing) {
+    this(catalog, sessionStore, lifecycle, clock, isClosing, null);
+  }
+
+  public HeliosWakeExecutor(
+      DatabaseCatalog catalog,
+      ColdTraceSessionStore sessionStore,
+      MainLoopLifecycle lifecycle,
+      InstantSource clock,
+      BooleanSupplier isClosing,
+      ai.singlr.sail.capability.SkillRegistryStore skills) {
     this(
         catalog,
         sessionStore,
@@ -97,7 +108,8 @@ public final class HeliosWakeExecutor implements WakeExecutor {
         IncusExecutionProvider::new,
         HeliosPricing.DEFAULT,
         null,
-        DEFAULT_TURN_TIMEOUT);
+        DEFAULT_TURN_TIMEOUT,
+        skills);
   }
 
   public HeliosWakeExecutor(
@@ -120,7 +132,8 @@ public final class HeliosWakeExecutor implements WakeExecutor {
         executionFactory,
         HeliosPricing.DEFAULT,
         spilloverDir,
-        turnTimeout);
+        turnTimeout,
+        null);
   }
 
   public HeliosWakeExecutor(
@@ -134,6 +147,32 @@ public final class HeliosWakeExecutor implements WakeExecutor {
       CostCalculator costCalculator,
       Path spilloverDir,
       Duration turnTimeout) {
+    this(
+        catalog,
+        sessionStore,
+        lifecycle,
+        clock,
+        isClosing,
+        modelFactory,
+        executionFactory,
+        costCalculator,
+        spilloverDir,
+        turnTimeout,
+        null);
+  }
+
+  public HeliosWakeExecutor(
+      DatabaseCatalog catalog,
+      ColdTraceSessionStore sessionStore,
+      MainLoopLifecycle lifecycle,
+      InstantSource clock,
+      BooleanSupplier isClosing,
+      ModelFactory modelFactory,
+      ExecutionProviderFactory executionFactory,
+      CostCalculator costCalculator,
+      Path spilloverDir,
+      Duration turnTimeout,
+      ai.singlr.sail.capability.SkillRegistryStore skills) {
     this.catalog = Objects.requireNonNull(catalog, "catalog");
     this.sessionStore = Objects.requireNonNull(sessionStore, "sessionStore");
     this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
@@ -144,6 +183,7 @@ public final class HeliosWakeExecutor implements WakeExecutor {
     this.costCalculator = Objects.requireNonNull(costCalculator, "costCalculator");
     this.spilloverDir = spilloverDir;
     this.turnTimeout = Objects.requireNonNull(turnTimeout, "turnTimeout");
+    this.skills = skills;
     if (turnTimeout.toMillis() < 1L) {
       throw new IllegalArgumentException("turnTimeout must be at least 1ms: " + turnTimeout);
     }
@@ -244,7 +284,13 @@ public final class HeliosWakeExecutor implements WakeExecutor {
             .withCostCalculator(costCalculator)
             .withSecretRegistry(resolved.secretRegistry())
             .withPermission(Permission.empty(PermissionMode.BYPASS_PERMISSIONS))
-            .withSystemPrompt(HeliosOutcomeMapper.buildSystemPrompt(STATIC_SYSTEM_PROMPT, context))
+            .withSystemPrompt(
+                HeliosOutcomeMapper.buildSystemPrompt(
+                    STATIC_SYSTEM_PROMPT,
+                    context,
+                    skills == null
+                        ? java.util.List.of()
+                        : skills.effectiveForChannel(thread.channelId())))
             .withDynamicSystemPrompt(
                 HeliosOutcomeMapper.buildDynamicPrompt(context, clock.instant()))
             .withLimits(buildLimits(context))

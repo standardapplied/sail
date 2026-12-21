@@ -56,13 +56,70 @@ public final class CapabilitiesRouter implements HttpHandler, RouteTable {
     this.integrations = Objects.requireNonNull(integrations, "integrations");
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
+    var skillEndpoints = new SkillsEndpoints(this.fdes, this.skills);
     this.routes =
         List.of(
-            new Route<>("GET", "/v1/skills", Gate.MEMBERSHIP, this::listSkills),
-            new Route<>("GET", "/v1/skills/{id}", Gate.MEMBERSHIP, this::getSkill),
-            new Route<>("POST", "/v1/skills", Gate.PEOPLE, this::createSkill),
-            new Route<>("PUT", "/v1/skills/{id}", Gate.PEOPLE, this::updateSkill),
-            new Route<>("DELETE", "/v1/skills/{id}", Gate.PEOPLE, this::deleteSkill),
+            new Route<>(
+                "GET", "/v1/skills", Gate.MEMBERSHIP, (ex, p) -> skillEndpoints.list(ex, false)),
+            new Route<>(
+                "GET",
+                "/v1/skills/{id}",
+                Gate.MEMBERSHIP,
+                (ex, p) -> skillEndpoints.get(ex, p, false)),
+            new Route<>(
+                "POST", "/v1/skills", Gate.PEOPLE, (ex, p) -> skillEndpoints.create(ex, false)),
+            new Route<>(
+                "PUT",
+                "/v1/skills/{id}",
+                Gate.PEOPLE,
+                (ex, p) -> skillEndpoints.update(ex, p, false)),
+            new Route<>(
+                "DELETE",
+                "/v1/skills/{id}",
+                Gate.PEOPLE,
+                (ex, p) -> skillEndpoints.delete(ex, p, false)),
+            new Route<>(
+                "GET",
+                "/v1/skills/{id}/versions",
+                Gate.MEMBERSHIP,
+                (ex, p) -> skillEndpoints.versions(ex, p, false)),
+            new Route<>(
+                "POST",
+                "/v1/skills/{id}/versions/{version}:rollback",
+                Gate.PEOPLE,
+                (ex, p) -> skillEndpoints.rollback(ex, p, false)),
+            new Route<>(
+                "GET", "/v1/me/skills", Gate.MEMBERSHIP, (ex, p) -> skillEndpoints.list(ex, true)),
+            new Route<>(
+                "GET",
+                "/v1/me/skills/{id}",
+                Gate.MEMBERSHIP,
+                (ex, p) -> skillEndpoints.get(ex, p, true)),
+            new Route<>(
+                "POST",
+                "/v1/me/skills",
+                Gate.MEMBERSHIP_WRITES,
+                (ex, p) -> skillEndpoints.create(ex, true)),
+            new Route<>(
+                "PUT",
+                "/v1/me/skills/{id}",
+                Gate.MEMBERSHIP_WRITES,
+                (ex, p) -> skillEndpoints.update(ex, p, true)),
+            new Route<>(
+                "DELETE",
+                "/v1/me/skills/{id}",
+                Gate.MEMBERSHIP_WRITES,
+                (ex, p) -> skillEndpoints.delete(ex, p, true)),
+            new Route<>(
+                "GET",
+                "/v1/me/skills/{id}/versions",
+                Gate.MEMBERSHIP,
+                (ex, p) -> skillEndpoints.versions(ex, p, true)),
+            new Route<>(
+                "POST",
+                "/v1/me/skills/{id}/versions/{version}:rollback",
+                Gate.MEMBERSHIP_WRITES,
+                (ex, p) -> skillEndpoints.rollback(ex, p, true)),
             new Route<>("GET", "/v1/integrations", Gate.MEMBERSHIP, this::listIntegrations),
             new Route<>("POST", "/v1/integrations", Gate.PEOPLE, this::createIntegration),
             new Route<>("PUT", "/v1/integrations/{id}", Gate.PEOPLE, this::updateIntegration),
@@ -144,45 +201,6 @@ public final class CapabilitiesRouter implements HttpHandler, RouteTable {
     } catch (MessagingConflictException e) {
       throw new ApiException(ErrorCode.CONFLICT, e.getMessage());
     }
-  }
-
-  private ApiResponse listSkills(HttpExchange exchange, Map<String, String> params) {
-    MessagingEndpoints.personId(fdes);
-    var positioned = skills.listPositioned();
-    return MessagingViews.at(
-        CapabilitiesViews.skillsResponse(positioned.value()), positioned.seq());
-  }
-
-  private ApiResponse getSkill(HttpExchange exchange, Map<String, String> params) {
-    MessagingEndpoints.personId(fdes);
-    var found =
-        skills.findPositioned(params.get("id")).orElseThrow(MessagingNotFoundException::skill);
-    return MessagingViews.at(CapabilitiesViews.skillResponse(200, found.value()), found.seq());
-  }
-
-  private ApiResponse createSkill(HttpExchange exchange, Map<String, String> params)
-      throws IOException {
-    var actorId = Actor.current().handle();
-    var created =
-        skills.createPositioned(
-            actorId, CapabilitiesViews.parseCreateSkill(JsonBody.readMap(exchange)));
-    return MessagingViews.at(CapabilitiesViews.skillResponse(201, created.value()), created.seq());
-  }
-
-  private ApiResponse updateSkill(HttpExchange exchange, Map<String, String> params)
-      throws IOException {
-    var actorId = Actor.current().handle();
-    var updated =
-        skills.updatePositioned(
-            actorId,
-            params.get("id"),
-            CapabilitiesViews.parseUpdateSkill(JsonBody.readMap(exchange)));
-    return MessagingViews.at(CapabilitiesViews.skillResponse(200, updated.value()), updated.seq());
-  }
-
-  private ApiResponse deleteSkill(HttpExchange exchange, Map<String, String> params) {
-    var seq = skills.deletePositioned(params.get("id"));
-    return MessagingViews.at(ApiResponse.noContent(), seq);
   }
 
   private ApiResponse listIntegrations(HttpExchange exchange, Map<String, String> params) {

@@ -6,9 +6,11 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.api.RouteTable.Served;
+import ai.singlr.sail.connector.ConnectorHealthChecker;
 import ai.singlr.sail.connector.ConnectorStore;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorRecord;
 import ai.singlr.sail.connector.ConnectorValidator;
+import ai.singlr.sail.connector.CustomMcpConnectorProvider;
 import ai.singlr.sail.connector.OAuthAppStore;
 import ai.singlr.sail.connector.OAuthTokenClient;
 import ai.singlr.sail.identity.Actor;
@@ -18,6 +20,7 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -41,6 +44,7 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
   private final ConnectorStore connectors;
   private final OAuthTokenClient oauthClient;
   private final ConnectorOAuthFlow oauthFlow;
+  private final ConnectorHealthChecker healthChecker;
   private final ApiAuth auth;
   private final RateLimitGate rateLimits;
   private final List<Route<Endpoint>> routes;
@@ -52,6 +56,33 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
       OAuthTokenClient oauthClient,
       PendingOAuthStore pendingAuths,
       String defaultOrigin,
+      ApiAuth auth,
+      RateLimitGate rateLimits) {
+    this(
+        fdes,
+        oauthApps,
+        connectors,
+        oauthClient,
+        pendingAuths,
+        defaultOrigin,
+        new ConnectorHealthChecker(
+            connectors,
+            oauthApps,
+            oauthClient,
+            new CustomMcpConnectorProvider(),
+            InstantSource.system()),
+        auth,
+        rateLimits);
+  }
+
+  public ConnectorsRouter(
+      FdeStore fdes,
+      OAuthAppStore oauthApps,
+      ConnectorStore connectors,
+      OAuthTokenClient oauthClient,
+      PendingOAuthStore pendingAuths,
+      String defaultOrigin,
+      ConnectorHealthChecker healthChecker,
       ApiAuth auth,
       RateLimitGate rateLimits) {
     this.fdes = Objects.requireNonNull(fdes, "fdes");
@@ -66,10 +97,12 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
             oauthClient,
             Objects.requireNonNull(pendingAuths, "pendingAuths"),
             ConnectorValidator.validateRedirectBaseUrl(defaultOrigin));
+    this.healthChecker = Objects.requireNonNull(healthChecker, "healthChecker");
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.routes =
         List.of(
+            new Route<>("GET", "/v1/plugins/catalog", Gate.MEMBERSHIP, this::pluginCatalog),
             new Route<>("GET", "/v1/connectors/oauth-apps", Gate.PEOPLE, this::listOAuthApps),
             new Route<>(
                 "PUT", "/v1/connectors/oauth-apps/{provider}", Gate.PEOPLE, this::upsertOAuthApp),
@@ -80,13 +113,31 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
                 this::deleteOAuthApp),
             new Route<>(
                 "GET", ConnectorOAuthFlow.CALLBACK_PATH, OAUTH_CALLBACK, this::oauthCallback),
-            new Route<>("POST", "/v1/connectors/oauth:start", Gate.PEOPLE, this::startOrgOAuth),
             new Route<>(
-                "POST", "/v1/connectors/oauth:complete", Gate.PEOPLE, this::completeOrgOAuth),
+                "POST",
+                "/v1/connectors/oauth:start",
+                Gate.PEOPLE,
+                (ex, p) -> startOAuth(ex, false)),
+            new Route<>(
+                "POST",
+                "/v1/connectors/oauth:complete",
+                Gate.PEOPLE,
+                (ex, p) -> completeOAuth(ex, false)),
             new Route<>("GET", "/v1/connectors", Gate.MEMBERSHIP, this::listOrgAndChannel),
-            new Route<>("POST", "/v1/connectors", Gate.PEOPLE, this::createOrgOrChannel),
-            new Route<>("PUT", "/v1/connectors/{id}", Gate.PEOPLE, this::updateOrgOrChannel),
-            new Route<>("DELETE", "/v1/connectors/{id}", Gate.PEOPLE, this::deleteOrgOrChannel),
+            new Route<>(
+                "POST", "/v1/connectors", Gate.PEOPLE, (ex, p) -> createConnector(ex, false)),
+            new Route<>(
+                "POST",
+                "/v1/connectors/{id}:test",
+                Gate.PEOPLE,
+                (ex, p) -> testConnector(p, false)),
+            new Route<>(
+                "PUT",
+                "/v1/connectors/{id}",
+                Gate.PEOPLE,
+                (ex, p) -> updateConnector(ex, p, false)),
+            new Route<>(
+                "DELETE", "/v1/connectors/{id}", Gate.PEOPLE, (ex, p) -> deleteConnector(p, false)),
             new Route<>(
                 "GET",
                 "/v1/channels/{channel}/connectors",
@@ -96,18 +147,33 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
                 "POST",
                 "/v1/me/connectors/oauth:start",
                 Gate.MEMBERSHIP_WRITES,
-                this::startPersonalOAuth),
+                (ex, p) -> startOAuth(ex, true)),
             new Route<>(
                 "POST",
                 "/v1/me/connectors/oauth:complete",
                 Gate.MEMBERSHIP_WRITES,
-                this::completePersonalOAuth),
+                (ex, p) -> completeOAuth(ex, true)),
             new Route<>("GET", "/v1/me/connectors", Gate.MEMBERSHIP, this::listPersonal),
-            new Route<>("POST", "/v1/me/connectors", Gate.MEMBERSHIP_WRITES, this::createPersonal),
             new Route<>(
-                "PUT", "/v1/me/connectors/{id}", Gate.MEMBERSHIP_WRITES, this::updatePersonal),
+                "POST",
+                "/v1/me/connectors",
+                Gate.MEMBERSHIP_WRITES,
+                (ex, p) -> createConnector(ex, true)),
             new Route<>(
-                "DELETE", "/v1/me/connectors/{id}", Gate.MEMBERSHIP_WRITES, this::deletePersonal));
+                "POST",
+                "/v1/me/connectors/{id}:test",
+                Gate.MEMBERSHIP_WRITES,
+                (ex, p) -> testConnector(p, true)),
+            new Route<>(
+                "PUT",
+                "/v1/me/connectors/{id}",
+                Gate.MEMBERSHIP_WRITES,
+                (ex, p) -> updateConnector(ex, p, true)),
+            new Route<>(
+                "DELETE",
+                "/v1/me/connectors/{id}",
+                Gate.MEMBERSHIP_WRITES,
+                (ex, p) -> deleteConnector(p, true)));
   }
 
   @Override
@@ -221,87 +287,66 @@ public final class ConnectorsRouter implements HttpHandler, RouteTable {
         ConnectorsViews.connectorsResponse(positioned.value()), positioned.seq());
   }
 
-  private ApiResponse createOrgOrChannel(HttpExchange exchange, Map<String, String> params)
-      throws IOException {
-    var spec = ConnectorsViews.parseCreate(JsonBody.readMap(exchange), false, null);
+  private ApiResponse createConnector(HttpExchange exchange, boolean personal) throws IOException {
+    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
+    var spec = ConnectorsViews.parseCreate(JsonBody.readMap(exchange), personal, personId);
     var created = connectors.createPositioned(Actor.current().handle(), spec);
     return MessagingViews.at(
         ConnectorsViews.connectorResponse(201, created.value()), created.seq());
   }
 
-  private ApiResponse createPersonal(HttpExchange exchange, Map<String, String> params)
-      throws IOException {
-    var personId = MessagingEndpoints.personId(fdes);
-    var spec = ConnectorsViews.parseCreate(JsonBody.readMap(exchange), true, personId);
-    var created = connectors.createPositioned(Actor.current().handle(), spec);
-    return MessagingViews.at(
-        ConnectorsViews.connectorResponse(201, created.value()), created.seq());
-  }
-
-  private ApiResponse updateOrgOrChannel(HttpExchange exchange, Map<String, String> params)
-      throws IOException {
+  private ApiResponse updateConnector(
+      HttpExchange exchange, Map<String, String> params, boolean personal) throws IOException {
+    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
     var updated =
         connectors.updatePositioned(
             Actor.current().handle(),
             params.get("id"),
-            false,
-            null,
-            ConnectorsViews.parseUpdate(JsonBody.readMap(exchange)));
-    return MessagingViews.at(
-        ConnectorsViews.connectorResponse(200, updated.value()), updated.seq());
-  }
-
-  private ApiResponse updatePersonal(HttpExchange exchange, Map<String, String> params)
-      throws IOException {
-    var personId = MessagingEndpoints.personId(fdes);
-    var updated =
-        connectors.updatePositioned(
-            Actor.current().handle(),
-            params.get("id"),
-            true,
+            personal,
             personId,
             ConnectorsViews.parseUpdate(JsonBody.readMap(exchange)));
     return MessagingViews.at(
         ConnectorsViews.connectorResponse(200, updated.value()), updated.seq());
   }
 
-  private ApiResponse deleteOrgOrChannel(HttpExchange exchange, Map<String, String> params) {
-    var deleted = connectors.deletePositioned(params.get("id"), false, null);
+  private ApiResponse deleteConnector(Map<String, String> params, boolean personal) {
+    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
+    var deleted = connectors.deletePositioned(params.get("id"), personal, personId);
     revokeDeletedAsync(deleted.value());
     return MessagingViews.at(ApiResponse.noContent(), deleted.seq());
   }
 
-  private ApiResponse deletePersonal(HttpExchange exchange, Map<String, String> params) {
-    var personId = MessagingEndpoints.personId(fdes);
-    var deleted = connectors.deletePositioned(params.get("id"), true, personId);
-    revokeDeletedAsync(deleted.value());
-    return MessagingViews.at(ApiResponse.noContent(), deleted.seq());
+  private ApiResponse testConnector(Map<String, String> params, boolean personal) {
+    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
+    var record = connectors.findForEndpoint(params.get("id"), personal, personId);
+    var outcome = healthChecker.check(record);
+    return MessagingViews.at(
+        ConnectorsViews.healthCheckResponse(outcome, outcome.updated().value()),
+        outcome.updated().seq());
   }
 
-  private ApiResponse startOrgOAuth(HttpExchange exchange, Map<String, String> params)
-      throws IOException {
+  private ApiResponse pluginCatalog(HttpExchange exchange, Map<String, String> params) {
+    var personId = MessagingEndpoints.personId(fdes);
+    var orgAndChannel = connectors.listOrgAndVisibleChannelsPositioned(personId);
+    var personal = connectors.listPersonalPositioned(personId);
+    var configuredOAuth = oauthApps.listPositioned();
+    var seq = Math.max(Math.max(orgAndChannel.seq(), personal.seq()), configuredOAuth.seq());
+    return MessagingViews.at(
+        ConnectorsViews.pluginCatalogResponse(
+            orgAndChannel.value(), personal.value(), configuredOAuth.value()),
+        seq);
+  }
+
+  private ApiResponse startOAuth(HttpExchange exchange, boolean personal) throws IOException {
+    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
     return oauthFlow.start(
-        ConnectorsViews.parseOAuthStart(JsonBody.readMap(exchange), false, null));
+        ConnectorsViews.parseOAuthStart(JsonBody.readMap(exchange), personal, personId));
   }
 
-  private ApiResponse startPersonalOAuth(HttpExchange exchange, Map<String, String> params)
-      throws IOException {
-    var personId = MessagingEndpoints.personId(fdes);
-    return oauthFlow.start(
-        ConnectorsViews.parseOAuthStart(JsonBody.readMap(exchange), true, personId));
-  }
-
-  private ApiResponse completeOrgOAuth(HttpExchange exchange, Map<String, String> params)
-      throws IOException {
+  private ApiResponse completeOAuth(HttpExchange exchange, boolean personal) throws IOException {
+    var personId = personal ? MessagingEndpoints.personId(fdes) : null;
     return oauthFlow.completeNative(
-        ConnectorsViews.parseOAuthComplete(JsonBody.readMap(exchange)), false, null);
-  }
-
-  private ApiResponse completePersonalOAuth(HttpExchange exchange, Map<String, String> params)
-      throws IOException {
-    var personId = MessagingEndpoints.personId(fdes);
-    return oauthFlow.completeNative(
-        ConnectorsViews.parseOAuthComplete(JsonBody.readMap(exchange)), true, personId);
+        ConnectorsViews.parseOAuthComplete(JsonBody.readMap(exchange)), personal, personId);
   }
 
   private ApiResponse oauthCallback(HttpExchange exchange, Map<String, String> params) {

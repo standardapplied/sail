@@ -301,6 +301,8 @@ public final class IntegrationStore {
               overrideJson,
               personId,
               now);
+          StreamLog.foundationChanged(
+              db, StreamLog.Audience.channel(channelId), "integration", integration.id(), now);
           return new ChannelIntegration(integration, normalizedOverride, personId, now);
         });
   }
@@ -336,6 +338,12 @@ public final class IntegrationStore {
               "DELETE FROM channel_integrations WHERE channel_id = ?1 AND integration_id = ?2",
               channelId,
               integration.id());
+          StreamLog.foundationChanged(
+              db,
+              StreamLog.Audience.channel(channelId),
+              "integration",
+              integration.id(),
+              clock.instant());
         });
   }
 

@@ -7,7 +7,6 @@ package ai.singlr.sail.runner;
 
 import ai.singlr.sail.common.Strings;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -225,57 +224,13 @@ public final class PersonalMacComputerExecutor implements RunnerComputerExecutor
     var wsDir = PersonalMacWorkspaceStore.validatedPath(root, project, workspace);
     var realWs = PersonalMacWorkspaceStore.verifyContained(wsDir, root);
     PersonalMacWorkspaceStore.verifyThreadMarker(realWs, threadId);
-    var sailDir = realWs.resolve(".sail");
-    PersonalMacWorkspaceStore.ensurePrivateDirectory(sailDir, root);
-    var skillsDir = sailDir.resolve("skills");
-    PersonalMacWorkspaceStore.ensurePrivateDirectory(skillsDir, root);
-    for (var entry : skills.entrySet()) {
-      var slug = entry.getKey();
-      if (slug == null
-          || slug.isBlank()
-          || ".".equals(slug)
-          || "..".equals(slug)
-          || !slug.matches("[A-Za-z0-9._-]+")) {
-        continue;
-      }
-      var dir = skillsDir.resolve(slug);
-      PersonalMacWorkspaceStore.ensurePrivateDirectory(dir, root);
-      writePrivateAtomic(dir.resolve("SKILL.md"), entry.getValue());
-    }
-    var mcpFile = sailDir.resolve("mcp.json");
-    if (Strings.isBlank(mcpJson)) {
-      if (!Files.isSymbolicLink(mcpFile)) {
-        Files.deleteIfExists(mcpFile);
-      }
+    var mcpPath = PersonalMacSkillSync.sync(realWs, root, harness, skills, mcpJson);
+    if (mcpPath == null) {
       mcpPaths.remove(key(project, workspace));
     } else {
-      writePrivateAtomic(mcpFile, mcpJson);
-      mcpPaths.put(key(project, workspace), mcpFile.toString());
+      mcpPaths.put(key(project, workspace), mcpPath);
     }
     return Map.of("ok", true);
-  }
-
-  private static void writePrivateAtomic(Path target, String content) throws IOException {
-    if (Files.isSymbolicLink(target)) {
-      throw new SecurityException("Refusing to write through symlink: " + target);
-    }
-    var tmp = Files.createTempFile(target.getParent(), ".sail-tmp-", ".tmp");
-    try {
-      try {
-        Files.setPosixFilePermissions(
-            tmp, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-      } catch (UnsupportedOperationException ignored) {
-        var unused = ignored;
-      }
-      Files.writeString(tmp, content, StandardCharsets.UTF_8);
-      Files.move(
-          tmp,
-          target,
-          java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-          java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-    } finally {
-      Files.deleteIfExists(tmp);
-    }
   }
 
   @Override

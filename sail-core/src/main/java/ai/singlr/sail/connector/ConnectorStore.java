@@ -42,7 +42,8 @@ public final class ConnectorStore {
       """
       c.id, c.slug, c.name, c.scope, c.channel_id, c.person_id, c.provider, c.account_email,
       c.status, c.config_json, c.credentials_enc, c.scopes_json, c.tool_policies_json,
-      c.created_by, c.updated_by, c.created_at, c.updated_at""";
+      c.created_by, c.updated_by, c.created_at, c.updated_at, c.last_used_at, c.last_checked_at,
+      c.last_error""";
 
   private final Sqlite db;
   private final IntegrationSecrets secrets;
@@ -572,6 +573,89 @@ public final class ConnectorStore {
                   slug)
               .isPresent();
     };
+  }
+
+  /**
+   * Finds a connector by id after enforcing strict endpoint ownership rules ({@code /v1/me} vs
+   * {@code /v1/connectors}).
+   */
+  public ConnectorRecord findForEndpoint(
+      String id, boolean personalEndpoint, String callerPersonId) {
+    Strings.requireNonBlank(id, "Connector id");
+    return db.read(
+        () -> {
+          var existing = findRecordInTx(id).orElseThrow(MessagingNotFoundException::connector);
+          requireEndpointOwnership(existing.summary(), personalEndpoint, callerPersonId);
+          return existing;
+        });
+  }
+
+  /** Records the timestamp of a tool invocation and clears or updates {@code last_error}. */
+  public void recordUsed(String id, Instant at, String error) {
+    if (Strings.isBlank(id)) {
+      return;
+    }
+    var safeErr = truncateError(error);
+    db.transaction(
+        () -> {
+          db.execute(
+              "UPDATE connectors SET last_used_at = ?2, last_error = ?3 WHERE id = ?1",
+              id,
+              at,
+              safeErr);
+          return null;
+        });
+  }
+
+  /**
+   * Persists health-check metadata ({@code last_checked_at}, {@code last_error}) and optionally
+   * updates {@code config.cached_tools} for {@code custom_mcp} connectors only when the connector's
+   * {@code config.url} still matches {@code expectedConfigUrl} (preventing stale tools from
+   * attaching across a concurrent URL update).
+   */
+  public Positioned<ConnectorSummary> recordCheckResult(
+      String id,
+      boolean ok,
+      String error,
+      Instant checkedAt,
+      String expectedConfigUrl,
+      List<Map<String, Object>> discoveredTools) {
+    Strings.requireNonBlank(id, "Connector id");
+    var safeErr = ok ? null : truncateError(error);
+    return db.transaction(
+        () -> {
+          var existing = findRecordInTx(id).orElseThrow(MessagingNotFoundException::connector);
+          if (discoveredTools != null
+              && existing.summary().provider() == ConnectorProviderKind.CUSTOM_MCP
+              && Objects.equals(expectedConfigUrl, existing.summary().config().get("url"))) {
+            var nextConfig = new LinkedHashMap<>(existing.summary().config());
+            nextConfig.put("cached_tools", discoveredTools);
+            db.execute(
+                "UPDATE connectors SET config_json = ?2, last_checked_at = ?3, last_error = ?4"
+                    + " WHERE id = ?1",
+                id,
+                YamlUtil.dumpJson(nextConfig),
+                checkedAt,
+                safeErr);
+          } else {
+            db.execute(
+                "UPDATE connectors SET last_checked_at = ?2, last_error = ?3 WHERE id = ?1",
+                id,
+                checkedAt,
+                safeErr);
+          }
+          var updated = findRecordInTx(id).orElseThrow().summary();
+          emitChangedInTx(updated, checkedAt);
+          return new Positioned<>(updated, StreamLog.position(db));
+        });
+  }
+
+  private static String truncateError(String error) {
+    if (Strings.isBlank(error)) {
+      return null;
+    }
+    var trimmed = error.strip();
+    return trimmed.length() > 500 ? trimmed.substring(0, 500) : trimmed;
   }
 
   private static void requireEndpointOwnership(

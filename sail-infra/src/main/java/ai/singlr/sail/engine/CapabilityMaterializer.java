@@ -75,7 +75,16 @@ public final class CapabilityMaterializer {
    * runner materialization without running any local container commands.
    */
   public Bundle renderBundle(String channelId) {
-    var effectiveSkills = skills.effectiveForChannel(channelId);
+    return renderBundle(channelId, null, false);
+  }
+
+  /**
+   * Renders a pure-data {@link Bundle} of effective skills (including the acting person's personal
+   * skills when {@code personalAllowed}) and optional {@code mcp.json} for remote runner
+   * materialization.
+   */
+  public Bundle renderBundle(String channelId, String personId, boolean personalAllowed) {
+    var effectiveSkills = skills.effectiveForTurn(channelId, personId, personalAllowed);
     var effectiveIntegrations = integrations.effectiveForChannel(channelId);
     var fp = computeFingerprint(effectiveSkills, effectiveIntegrations);
     var mcpFp = computeMcpFingerprint(effectiveIntegrations);
@@ -137,7 +146,19 @@ public final class CapabilityMaterializer {
   public Outcome materializeContainer(
       ShellExec shell, String container, Harness harness, String channelId, boolean force)
       throws IOException, InterruptedException, TimeoutException {
-    var effectiveSkills = skills.effectiveForChannel(channelId);
+    return materializeContainer(shell, container, harness, channelId, null, false, force);
+  }
+
+  public Outcome materializeContainer(
+      ShellExec shell,
+      String container,
+      Harness harness,
+      String channelId,
+      String personId,
+      boolean personalAllowed,
+      boolean force)
+      throws IOException, InterruptedException, TimeoutException {
+    var effectiveSkills = skills.effectiveForTurn(channelId, personId, personalAllowed);
     var effectiveIntegrations = integrations.effectiveForChannel(channelId);
     var fp = computeFingerprint(effectiveSkills, effectiveIntegrations);
     var mcpFp = computeMcpFingerprint(effectiveIntegrations);

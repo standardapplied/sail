@@ -413,9 +413,11 @@ public final class SailApiServer implements AutoCloseable {
     serve("/v1/webhooks/triggers", routines, UnaryOperator.identity());
     serve("/v1/traces", traces, UnaryOperator.identity());
     serve("/v1/skills", capabilities, UnaryOperator.identity());
+    serve("/v1/me/skills", capabilities, UnaryOperator.identity());
     serve("/v1/integrations", capabilities, UnaryOperator.identity());
     serve("/v1/connectors", connectors, UnaryOperator.identity());
     serve("/v1/me/connectors", connectors, UnaryOperator.identity());
+    serve("/v1/plugins", connectors, UnaryOperator.identity());
     serve("/v1/stream", stream, UnaryOperator.identity());
   }
 
