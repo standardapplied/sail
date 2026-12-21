@@ -42,6 +42,7 @@ public struct ThreadScreenView: View {
     @State private var people = CommandLine.arguments.contains("-members")
     @Environment(\.look) private var look
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.threadIsOnTop) private var shown
 
     public init(session: PhoneSession, thread: String) {
         self.init(session: session, thread: thread, fromParent: false)
@@ -64,7 +65,8 @@ public struct ThreadScreenView: View {
         let live = model.screen()
         // The store holds one thread open: while a sub-thread is on top, this one is drawn as it was (so its place is not lost) and,
         // having no live screen, is not marked read.
-        let screen = kept.show(live, covered: pushed != nil)
+        let onTop = shown && pushed == nil
+        let screen = kept.show(live, covered: !onTop)
         content(screen)
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(screen?.head?.title ?? "")
@@ -73,8 +75,9 @@ public struct ThreadScreenView: View {
                 ThreadScreenView(session: session, thread: next.id, fromParent: next.child)
             }
             .sheet(isPresented: $people) { MembersSheet(session: session, thread: thread) }
-            .onAppear { model.open() }
-            .onChange(of: model.held?.channelID, initial: true) { _, channel in if channel != nil { model.openChannel() } }
+            // The thread is asked for whenever this screen is on top and the store is not on it, not once as it appears: the store lets
+            // a thread go by itself, and a screen coming back to the top of its path does not always appear again.
+            .onChange(of: model.asks(onTop: onTop), initial: true) { _, asks in if asks { model.open() } }
             .onChange(of: Reading(atEnd: atEnd, newest: live?.newest, active: scenePhase == .active)) { _, reading in
                 if reading.atEnd, reading.active, let live { model.markRead(live) }
             }
@@ -88,10 +91,12 @@ public struct ThreadScreenView: View {
                 if !fromParent, let parent = model.parent { ParentStrip(title: parent.title) { pushed = Pushed(id: parent.id, child: false) } }
                 ThreadChatView(chat: model.chat(for: screen, atEnd: { atEnd = $0 }) { pushed = Pushed(id: $0, child: true) })
             }
-        } else if let failure = model.failure {
-            ThreadFailure(error: failure) { session.store.retry(.thread(thread)) }
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Loading")
+            switch model.lack {
+            case .reading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Loading")
+            case let .failed(error): ThreadLack(title: "Sail can’t open this thread", words: error.description, again: error.mayTryAgain ? { session.store.retry(.thread(thread)) } : nil)
+            case .gone: ThreadLack(title: ThreadWords.gone, words: nil, again: nil)
+            }
         }
     }
 
@@ -149,22 +154,26 @@ private struct ParentStrip: View {
     }
 }
 
-/// A thread that could not be read: why, and the way to ask again where asking again may mend it.
-private struct ThreadFailure: View {
-    let error: SailError
-    let again: () -> Void
+/// A thread with nothing to draw but what is said of it: it could not be read, why, and the way to ask again where asking again may
+/// mend it; or it is gone, which only the bar's back answers.
+private struct ThreadLack: View {
+    let title: String
+    let words: String?
+    let again: (() -> Void)?
     @Environment(\.look) private var look
 
     var body: some View {
         VStack(spacing: Look.Space.m) {
-            Text("Sail can’t open this thread")
+            Text(title)
                 .sailTitle(.heading)
                 .foregroundStyle(Color(look.text))
-            Text(error.description)
-                .sailText(.small)
-                .foregroundStyle(Color(look.textSecondary))
-                .multilineTextAlignment(.center)
-            if error.mayTryAgain {
+            if let words {
+                Text(words)
+                    .sailText(.small)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .multilineTextAlignment(.center)
+            }
+            if let again {
                 Button(Said.tryAgain, action: again)
                     .sailText(.labelStrong)
                     .frame(minHeight: Look.Size.bar)
@@ -172,6 +181,21 @@ private struct ThreadFailure: View {
         }
         .padding(Look.Space.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("thread-lack")
+    }
+}
+
+private struct ThreadIsOnTopKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+public extension EnvironmentValues {
+    /// Whether this thread screen is the one on top of its path and in sight: the one that owns the store's open thread. A shell sets
+    /// it false on a screen another covers (a screen pushed over it, or a tab not selected); a screen alone is on top.
+    var threadIsOnTop: Bool {
+        get { self[ThreadIsOnTopKey.self] }
+        set { self[ThreadIsOnTopKey.self] = newValue }
     }
 }
 

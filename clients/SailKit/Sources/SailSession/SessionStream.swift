@@ -74,7 +74,7 @@ extension SessionStore {
             let opening = opens[.thread(id)]
             switch await again(asked, { [self] () async throws(SailError) in try await readThread(id) }) {
             case let .success((read, at))? where unchanged(.thread(id), since: opening): hold(read.0, read.1, at: at)
-            case .failure(.refused)? where unchanged(.thread(id), since: opening): show(thread: nil)
+            case let .failure(.refused(refusal))? where unchanged(.thread(id), since: opening): letGo(thread: id, because: .refused(refusal))
             case let .failure(error)? where fails(.thread(id), since: opening): (failed[.thread(id)], threadAt) = (error, nil)
             case nil: return
             default: break
@@ -330,7 +330,7 @@ extension SessionStore {
         if openChannel == id { openChannel = nil }
         listed.remove(id)
         channelWrites[id] = nil
-        if thread?.channelID == id { show(thread: nil) }
+        if let open = thread, open.channelID == id { letGo(thread: open.id, because: .threadGone) }
         if board?.scope == .channel(id) { letGoBoard() }
         if environment?.channel == id { letGoEnvironment() }
     }
@@ -390,7 +390,7 @@ extension SessionStore {
         if fresh(&listsAt[thread.channelID], cursor) { threads[thread.channelID]?.removeAll { $0.id == thread.id } }
         remove(child: thread, at: cursor)
         recent[thread.id] = nil
-        if openThread == thread.id, fresh(&threadAt, cursor) { show(thread: nil) }
+        if openThread == thread.id, fresh(&threadAt, cursor) { letGo(thread: thread.id, because: .threadGone) }
         removeCard(thread.id, in: thread.channelID, at: cursor)
         if let channel = thread.channel {
             if fresh(&meAt, cursor, .me(channel.id)), let held = me?.channels.first(where: { $0.id == channel.id }) { place(held.marked(channel.unread)) }

@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailDesign
 
 /// What the app holds of channels, threads and messages while it runs, from the server and nothing else: the person and their
 /// channels, read at launch; a channel's threads and a thread's messages, read when a screen opens them; and the one stream, which
@@ -418,9 +419,11 @@ public final class SessionStore {
 
     /// A screen shows the thread: what was held of it shows at once, it and its newest messages are read, and what is held of the one
     /// open before is remembered, with the 20 opened last before it. Read again after a break meanwhile, the read that answers first
-    /// holds it, and the other's failure after that says nothing.
+    /// holds it, and the other's failure after that says nothing. Before the store is started it is only remembered as the thread
+    /// asked for (``openThread``, read with the person once the store starts, as after a break); once it has ended, nothing is asked
+    /// or changed.
     public func open(thread id: String) {
-        guard asks else { return }
+        guard asks || !started else { return }
         if unmarked[id]?.again == true { unmarked[id] = nil }
         remember()
         show(thread: id)
@@ -451,7 +454,7 @@ public final class SessionStore {
     /// Asks again the read of `scope` that failed: the person's (the wait before the next connection is cut, or they are read
     /// again), a channel's (its first page, or the next when it holds one at a cursor), the board's or the inbox's first page or its
     /// next, the open Environment's, or the open thread's (the page before the oldest held when it is held at a cursor and has one, or
-    /// else the thread).
+    /// else the thread, opened again where it was let go).
     public func retry(_ scope: Scope) {
         guard failed[scope] != nil else { return }
         switch scope {
@@ -463,13 +466,13 @@ public final class SessionStore {
         case let .children(id) where childrenAt[id] != nil: moreChildren(of: id)
         case let .children(id): readChildren(of: id)
         case let .thread(id) where openThread == id && threadAt != nil && (messages.first?.seq ?? 1) > 1: older(id)
-        case let .thread(id) where openThread == id: open(thread: id)
+        case let .thread(id): open(thread: id)
         case let .board(scope): open(board: scope)
         case let .cards(scope) where board?.scope == scope: moreCards()
         case let .inbox(list): openInbox(list)
         case let .inboxPage(list) where inbox?.list == list: moreInbox()
         case let .environment(id): open(environment: id)
-        case .channel, .thread, .mark, .row, .cards, .card, .inboxPage, .computer: break
+        case .channel, .mark, .row, .cards, .card, .inboxPage, .computer: break
         }
     }
 
@@ -593,6 +596,21 @@ public final class SessionStore {
         failed[.channel(id)] = nil
     }
 
+    /// The open thread `id` let go because the server no longer has it for the person (it was removed, its channel was, or a read of
+    /// it was refused), and why, as its read's failure: the screen that asked for it says so (``gone(thread:)``) and asks again by
+    /// ``retry(_:)``, and a screen opening another thread, or the thread again, lets the failure go.
+    func letGo(thread id: String, because error: SailError) {
+        show(thread: nil)
+        failed[.thread(id)] = error
+    }
+
+    /// Whether the server has no thread `id` for the person: a read of it, or the person's hold of it, ended refused as not found or
+    /// forbidden, which stays until the thread is opened again or the store reads everything again.
+    public func gone(thread id: String) -> Bool {
+        guard case let .refused(refusal)? = failed[.thread(id)] else { return false }
+        return [.known(.notFound), .known(.forbidden)].contains(refusal.code)
+    }
+
     /// The thread `id` is the open one, and nothing of another is held: a look at another thread's computer is let go with it, and
     /// what failed of another's queue, which no screen says.
     func show(thread id: String?) {
@@ -699,4 +717,9 @@ public final class SessionStore {
     static func newest(_ first: ChannelThread, _ second: ChannelThread) -> Bool {
         (first.activity ?? 0) > (second.activity ?? 0)
     }
+}
+
+extension SailError {
+    /// What a thread taken away says in place of a server's refusal, in the words one says: the thread is not found.
+    static let threadGone = SailError.refused(Refusal(code: .known(.notFound), message: ThreadWords.gone))
 }
