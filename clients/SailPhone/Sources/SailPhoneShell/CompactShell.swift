@@ -3,9 +3,10 @@ import SailTouchLook
 import SwiftUI
 
 /// A compact width: the three tabs of the system's tab bar, each a stack of pages over its root, and the drawer laid over them from
-/// the leading edge (over the tab bar too), with the page dimmed and shut to touch beneath. On a tab's root a swipe from the leading
-/// edge draws the drawer out, following the finger; a swipe back, a tap on the dim page or choosing a place puts it away. Over a pushed
-/// page there is no such swipe, so the edge keeps its one meaning, Back. Reduce Motion makes the drawer appear without sliding.
+/// the leading edge (over the tab bar too), with the page dimmed and shut to touch beneath. On a tab's root a drag that starts at the
+/// leading edge and goes mostly sideways draws the drawer out, following the finger; a swipe back, a tap on the dim page or choosing a
+/// place puts it away. The drag is a gesture beside the page's own (not a strip over it), so taps and scrolls along the edge reach the
+/// page; over a pushed page it is off, so the edge keeps its one meaning, Back. Reduce Motion makes the drawer appear without sliding.
 struct CompactShell<Screens: PhoneScreens>: View {
     let model: PhoneShellModel
     let me: Me
@@ -15,8 +16,10 @@ struct CompactShell<Screens: PhoneScreens>: View {
     @Environment(\.layoutDirection) private var direction
     /// How far a drag has drawn the drawer from where it rests, in points toward its open side.
     @State private var drag = 0.0
+    /// Whether the drag in hand began at the edge and went sideways, and so is the drawer's.
+    @State private var draws = false
 
-    /// The strip at the leading edge that a swipe may start in: wide enough for a thumb, narrow enough to leave the page its edge.
+    /// The strip at the leading edge that a drag may start in: wide enough for a thumb, narrow enough to leave the page its edge.
     private static var edge: Double { 24 }
     private static var mostWidth: Double { 340 }
     private static var share: Double { 0.84 }
@@ -27,15 +30,9 @@ struct CompactShell<Screens: PhoneScreens>: View {
             let shown = fraction(width: width)
             ZStack(alignment: .leading) {
                 tabs
+                    .modifier(EdgeDrag(model: model, gesture: opening(width: width)))
                     .disabled(model.isDrawerOpen)
                     .accessibilityHidden(model.isDrawerOpen)
-                if model.canOpenDrawer, !model.isDrawerOpen {
-                    Color.clear
-                        .frame(width: Self.edge)
-                        .contentShape(Rectangle())
-                        .gesture(opening(width: width))
-                        .accessibilityHidden(true)
-                }
                 Color(look.scrim)
                     .opacity(shown)
                     .ignoresSafeArea()
@@ -46,13 +43,15 @@ struct CompactShell<Screens: PhoneScreens>: View {
                     .frame(width: width)
                     .overlay(alignment: .trailing) { Rectangle().fill(Color(look.separator)).frame(width: Look.hairline).ignoresSafeArea() }
                     .offset(x: (shown - 1) * width * sign)
-                    .gesture(closing(width: width))
+                    .simultaneousGesture(closing(width: width))
                     .allowsHitTesting(model.isDrawerOpen)
                     .accessibilityHidden(!model.isDrawerOpen)
                     .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape) { model.closeDrawer() }
             }
             .animation(reduceMotion ? nil : Self.motion, value: model.isDrawerOpen)
         }
+        .onAppear { model.settleForCompact() }
     }
 
     private var tabs: some View {
@@ -100,21 +99,43 @@ struct CompactShell<Screens: PhoneScreens>: View {
 
     private static var motion: Animation { .smooth(duration: 0.28) }
 
+    /// A drag that starts in the edge strip and goes more across than down draws the drawer; any other is the page's.
     private func opening(width: Double) -> some Gesture {
         DragGesture(minimumDistance: 8)
-            .onChanged { drag = $0.translation.width * sign }
+            .onChanged { value in
+                if !draws, value.startLocation.x <= Self.edge, abs(value.translation.width) > abs(value.translation.height) { draws = true }
+                if draws { drag = value.translation.width * sign }
+            }
             .onEnded { value in
+                guard draws else { return }
+                draws = false
                 let end = value.predictedEndTranslation.width * sign
                 settle(open: (value.translation.width * sign) > width / 3 || end > width / 2)
             }
     }
 
+    /// A drag along the drawer that goes more across than down, toward its edge, puts it away; one along its list is the list's.
     private func closing(width: Double) -> some Gesture {
         DragGesture(minimumDistance: 8)
-            .onChanged { drag = min(0, $0.translation.width * sign) }
+            .onChanged { value in
+                if !draws, abs(value.translation.width) > abs(value.translation.height), value.translation.width * sign < 0 { draws = true }
+                if draws { drag = min(0, value.translation.width * sign) }
+            }
             .onEnded { value in
+                guard draws else { return }
+                draws = false
                 let end = value.predictedEndTranslation.width * sign
                 settle(open: !((value.translation.width * sign) < -width / 3 || end < -width / 2))
             }
+    }
+}
+
+/// The drawer's opening drag on the tabs, on only while a tab is at its root: read here, so the tabs are not drawn again by a push.
+private struct EdgeDrag<Drag: Gesture>: ViewModifier {
+    let model: PhoneShellModel
+    let gesture: Drag
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(gesture, including: model.canOpenDrawer ? .all : .subviews)
     }
 }

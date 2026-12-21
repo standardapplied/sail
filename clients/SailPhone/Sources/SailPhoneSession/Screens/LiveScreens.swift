@@ -29,6 +29,8 @@ public struct LiveScreens: PhoneScreens {
         public var newThread: @MainActor (String?, Context) -> AnyView
         /// What stands under the side column's Channels head, the head included; nil, the shell's own bare channels.
         public var channels: @MainActor (PhoneShellModel, Context) -> AnyView?
+        /// What a regular width shows beside a tab's list while none of its pages is open; nil, the shell's own line.
+        public var empty: @MainActor (PhoneTab) -> AnyView?
 
         public init(
             home: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.home, $0) },
@@ -39,7 +41,8 @@ public struct LiveScreens: PhoneScreens {
             subthread: @escaping @MainActor (String, Context) -> AnyView = { Self.placeholder(.subthread($0), $1) },
             terminal: @escaping @MainActor (String, Context) -> AnyView = { Self.placeholder(.terminal($0), $1) },
             newThread: @escaping @MainActor (String?, Context) -> AnyView = { Self.placeholder(.newThread(channel: $0), $1) },
-            channels: @escaping @MainActor (PhoneShellModel, Context) -> AnyView? = { _, _ in nil }
+            channels: @escaping @MainActor (PhoneShellModel, Context) -> AnyView? = { _, _ in nil },
+            empty: @escaping @MainActor (PhoneTab) -> AnyView? = { _ in nil }
         ) {
             self.home = home
             self.inbox = inbox
@@ -50,6 +53,7 @@ public struct LiveScreens: PhoneScreens {
             self.terminal = terminal
             self.newThread = newThread
             self.channels = channels
+            self.empty = empty
         }
 
         /// What shows until a feature builder's screen does: the shell's own placeholder for the place.
@@ -98,6 +102,11 @@ public struct LiveScreens: PhoneScreens {
         } else {
             BareChannels(model: model, me: me)
         }
+    }
+
+    @ViewBuilder
+    public func empty(for tab: PhoneTab) -> some View {
+        if let detail = destinations.empty(tab) { detail } else { NothingOpen() }
     }
 
     @ViewBuilder

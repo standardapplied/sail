@@ -27,9 +27,14 @@ public final class PhoneShellModel {
     /// The places last opened, newest first.
     public var recents: [Recent] { kept.items }
 
-    private var paths: [PhoneTab: [PhoneDestination]] = [:]
+    // One stored path for each tab, so a page pushed in one tab is seen only by what reads that tab's path.
+    private var homePath: [PhoneDestination] = []
+    private var inboxPath: [PhoneDestination] = []
+    private var terminalsPath: [PhoneDestination] = []
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private var scope: String?
+    /// The tab a regular width gave way from (Home with nothing opened has no page there), so a compact width gets it back.
+    @ObservationIgnored private var settledFrom: PhoneTab?
     private var kept = Recents()
 
     /// A shell signed out or, given `phase`, signed in and at `selection`. What is kept for a person (the places last opened, the tab
@@ -49,12 +54,20 @@ public final class PhoneShellModel {
 
     /// The pages pushed over `tab`'s root, bottom first.
     public func path(of tab: PhoneTab) -> [PhoneDestination] {
-        paths[tab] ?? []
+        switch tab {
+        case .home: homePath
+        case .inbox: inboxPath
+        case .terminals: terminalsPath
+        }
     }
 
     /// The path of `tab` as the stack that shows it reports it (a Back, an edge swipe, a push the stack made).
     public func setPath(_ path: [PhoneDestination], of tab: PhoneTab) {
-        paths[tab] = path
+        switch tab {
+        case .home: homePath = path
+        case .inbox: inboxPath = path
+        case .terminals: terminalsPath = path
+        }
     }
 
     /// The page on screen in the tab shown: the last one pushed, else the tab's root.
@@ -82,9 +95,12 @@ public final class PhoneShellModel {
     }
 
     /// Whether `destination`, a page of `tab`'s path, is the one on top: the last page of the tab shown. The store holds one open thread,
-    /// so the shell is the one place that says which screen owns it; a drawer or a sheet over the app does not change it.
+    /// so the shell is the one place that says which screen owns it. A drawer or Settings over the app does not change it; a new thread
+    /// being written owns the store's one open channel for its `@` list, so while it is up no page is on top, and the one beneath asks
+    /// for its thread and channel again as it goes.
     public func isOnTop(_ destination: PhoneDestination, in tab: PhoneTab) -> Bool {
-        tab == self.tab && path(of: tab).last == destination
+        if case .newThread? = presented { return false }
+        return tab == self.tab && path(of: tab).last == destination
     }
 
     /// Whether the drawer may be drawn out: on a tab's root only, where there is no Back for the same swipe to mean.
@@ -96,7 +112,7 @@ public final class PhoneShellModel {
     /// shown over its tab.
     public func signedIn(_ me: Me) {
         phase = .signedIn(me)
-        for (tab, path) in paths where !path.allSatisfy(exists) { paths[tab] = [] }
+        for tab in PhoneTab.allCases where !path(of: tab).allSatisfy(exists) { setPath([], of: tab) }
     }
 
     public func setTerminalsNeedYou(_ count: Int) {
@@ -110,11 +126,13 @@ public final class PhoneShellModel {
     public func signOut() {
         terminalsNeedYou = 0
         phase = .signedOut
-        paths = [:]
+        for tab in PhoneTab.allCases { setPath([], of: tab) }
+        settledFrom = nil
         tab = .home
         presented = nil
         isDrawerOpen = false
         serverAddress = nil
+        if let scope, let defaults { Self.forget(scope: scope, in: defaults) }
         scope = nil
         kept = Recents()
     }
@@ -132,6 +150,9 @@ public final class PhoneShellModel {
             presented = destination
             return
         }
+        // A page chosen is a page to look at: whatever was presented over the app (a new thread just started) goes.
+        presented = nil
+        settledFrom = nil
         switch destination {
         case .home, .inbox, .terminals: show(destination.tab, over: [])
         case .channel, .thread, .subthread: show(.home, over: [destination])
@@ -142,27 +163,43 @@ public final class PhoneShellModel {
 
     /// The person chose a tab: it is shown; the tab already shown comes back to its root, as the system does for a tap on its icon.
     public func selectTab(_ tab: PhoneTab) {
+        settledFrom = nil
         if tab == self.tab {
-            paths[tab] = []
+            setPath([], of: tab)
         } else {
             self.tab = tab
             keepTab()
         }
     }
 
-    /// Pushes `destination` over the page on top of `tab` (the tab shown, where none is named). One already on top is not pushed again.
+    /// Pushes `destination` over the page on top of `tab` (the tab shown, where none is named). A page is in a path once: pushing one
+    /// that is already there goes back to it, as Back would, so a page's place in the path is its value.
     public func push(_ destination: PhoneDestination, on tab: PhoneTab? = nil) {
         guard exists(destination) else { return }
         if destination.isPresented { return select(destination) }
         let tab = tab ?? self.tab
-        guard path(of: tab).last != destination else { return }
-        paths[tab, default: []].append(destination)
+        var path = path(of: tab)
+        if let at = path.firstIndex(of: destination) {
+            path.removeSubrange((at + 1)...)
+        } else {
+            path.append(destination)
+        }
+        setPath(path, of: tab)
+    }
+
+    /// Shows `destination` as the only page of `tab`'s path: beside the Inbox's or Terminals' list in a regular width, over it in a
+    /// compact one; the same path either way.
+    public func show(_ destination: PhoneDestination, on tab: PhoneTab) {
+        guard exists(destination) else { return }
+        setPath([destination], of: tab)
     }
 
     /// Takes `destination` off the tab shown if it is the page on top: a page whose subject is gone goes back by itself.
     public func pop(_ destination: PhoneDestination) {
-        guard path(of: tab).last == destination else { return }
-        paths[tab]?.removeLast()
+        var path = path(of: tab)
+        guard path.last == destination else { return }
+        path.removeLast()
+        setPath(path, of: tab)
     }
 
     public func dismissPresented() {
@@ -187,30 +224,53 @@ public final class PhoneShellModel {
             self.tab = tab
             keepTab()
         }
-        paths[tab] = path
+        setPath(path, of: tab)
     }
 
     // MARK: A regular width
 
-    /// What a regular width's detail shows: the page chosen in the side column or the tab's root, and what is pushed over it. The
-    /// Home tab has no root of its own there (its channels are the side column), so its first page is the detail's.
-    public var detail: (root: PhoneDestination, pushed: [PhoneDestination]) {
-        let path = path(of: tab)
-        guard tab == .home, let first = path.first else { return (tab.root, path) }
-        return (first, Array(path.dropFirst()))
+    /// The first page of the tab shown. A regular width draws it as the detail (beside the Inbox's or Terminals' list, or beside the
+    /// side column for Home); a compact width draws it pushed over the tab's root. It is the same page of the same path either way,
+    /// so a change of width carries what is open across with nothing to reconcile.
+    public var firstPage: PhoneDestination? {
+        path(of: tab).first
     }
 
-    /// The pages pushed over a regular width's detail, as its stack reports them.
-    public func setPushed(_ pushed: [PhoneDestination]) {
-        guard tab == .home, let first = path(of: tab).first else { return setPath(pushed, of: tab) }
+    /// The pages over the first, as a regular width's detail stack reports them: a sub-thread opened from the thread beside the list
+    /// is drawn in the detail with Back to the first page, the list staying where it is.
+    public var pushedOverFirst: [PhoneDestination] {
+        Array(path(of: tab).dropFirst())
+    }
+
+    public func setPushedOverFirst(_ pushed: [PhoneDestination]) {
+        guard let first = firstPage else { return }
         setPath([first] + pushed, of: tab)
     }
 
-    /// A regular width has no Home page (the channels are beside the work), so Home with nothing opened gives way to the Inbox.
+    /// What decides whether a regular width keeps the side column beside the page: Home's first page, else the tab's list.
+    public var pinning: PhoneDestination {
+        tab == .home ? firstPage ?? .home : tab.root
+    }
+
+    /// The page the channels section stands chosen at: the one on top of Home while Home is the tab shown, else Home's root. Read
+    /// from Home's path and the tab alone, so a page pushed in another tab does not redraw the channels.
+    public var homeSelection: PhoneDestination {
+        tab == .home ? path(of: .home).last ?? .home : .home
+    }
+
+    /// A regular width has no Home page (the channels are beside the work), so Home with nothing opened shows the Inbox: the tab is the
+    /// Inbox while the width stays, but is not kept as the person's last, and ``settleForCompact()`` gives Home back.
     public func settleForRegular() {
-        guard tab == .home, path(of: tab).isEmpty else { return }
+        guard tab == .home, path(of: .home).isEmpty else { return }
+        settledFrom = .home
         tab = .inbox
-        keepTab()
+    }
+
+    /// A compact width again: the tab a regular width gave way from is the tab shown, if the person chose no other meanwhile.
+    public func settleForCompact() {
+        guard let from = settledFrom else { return }
+        settledFrom = nil
+        if tab == .inbox, path(of: .inbox).isEmpty { tab = from }
     }
 
     // MARK: What is kept for the person
@@ -231,12 +291,18 @@ public final class PhoneShellModel {
         if let scope, let defaults { kept.write(scope: scope, to: defaults) }
     }
 
+    /// Takes what was kept for `scope` off the device: its Recent and its tab.
+    private static func forget(scope: String, in defaults: UserDefaults) {
+        defaults.removeObject(forKey: Recents.key(scope: scope))
+        defaults.removeObject(forKey: tabKey(scope: scope))
+    }
+
     private func keepTab() {
         guard let scope, let defaults else { return }
         defaults.set(tab.rawValue, forKey: Self.tabKey(scope: scope))
     }
 
-    private static func tabKey(scope: String) -> String {
+    static func tabKey(scope: String) -> String {
         "phone.shell.tab\u{1F}" + scope
     }
 

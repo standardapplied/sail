@@ -23,8 +23,13 @@ struct SailPhoneApp: App {
         let terminal = TerminalDemo(arguments: CommandLine.arguments)
         _app = State(initialValue: app)
         var destinations = ChannelsPhone.destinations(shell: app.shell)
-        destinations.inbox = { place in
-            AnyView(InboxScreen(session: place.session) { ThreadScreenView(session: place.session, thread: $0.thread) })
+        destinations.inbox = { place in AnyView(InboxScreen(session: place.session)) }
+        destinations.empty = { tab in
+            switch tab {
+            case .home: nil
+            case .inbox: AnyView(InboxEmptyDetail())
+            case .terminals: AnyView(TerminalsEmptyDetail())
+            }
         }
         destinations.terminals = { _ in terminals.destination() }
         destinations.terminal = { id, _ in terminals.session(id) }

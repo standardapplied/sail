@@ -26,7 +26,7 @@ public struct ChannelsSection: View {
     }
 
     public var body: some View {
-        let destination = shell.selection
+        let destination = shell.homeSelection
         LazyVStack(alignment: .leading, spacing: 2) {
             if headed { head }
             if let feed {
@@ -41,7 +41,7 @@ public struct ChannelsSection: View {
 
     private func begin() {
         feed?.stop()
-        let made = ChannelsFeed(session: session, destination: shell.selection) { [shell] in shell.select($0) }
+        let made = ChannelsFeed(session: session, destination: shell.homeSelection) { [shell] in shell.select($0) }
         feed = made
         made.start()
     }

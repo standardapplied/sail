@@ -28,8 +28,11 @@ public final class TerminalsHub {
     public let list = CloudTerminalsModel()
     /// By row id, where a session the person opened stands; none for one not opened (or let go).
     public private(set) var entries: [String: TerminalOpening] = [:]
-    /// The row whose terminal is shown, if any.
+    /// The row whose terminal is shown, if any: the one session the hub holds shown, by what its page asked (``show(_:to:)``), not
+    /// where the person is, which the shell's path says.
     public private(set) var selected: String?
+    /// The terminals the hub found over (closed, or gone from the host when asked to try again): their page goes back by itself.
+    public private(set) var over: Set<String> = []
     /// The thread a new session is being started in.
     public private(set) var creating: String?
     /// Why a new session could not be started, said until taken in.
@@ -43,6 +46,7 @@ public final class TerminalsHub {
     @ObservationIgnored private let reach: @MainActor () -> Reach?
     @ObservationIgnored private let onWanting: @MainActor (Int) -> Void
     @ObservationIgnored private let awayFor: Duration
+    @ObservationIgnored private var viewers: [String: Set<UUID>] = [:]
     @ObservationIgnored private var bound: PhoneSession?
     @ObservationIgnored private var subscription: Subscription?
     /// By row id, the one attach under way: each open has its own token, and only the current one may write what it found, so a
@@ -90,6 +94,11 @@ public final class TerminalsHub {
         list.refresh()
     }
 
+    /// Whether the list has been read: before it, a terminal asked for by its id is not judged ended.
+    public var isListed: Bool {
+        if case .listed = list.state { true } else { false }
+    }
+
     // MARK: Opening
 
     /// Row `id` chosen: its terminal shown, the session attached where this app does not hold it, and what it asked of the person
@@ -105,8 +114,9 @@ public final class TerminalsHub {
             return
         }
         guard openings[id] == nil, let signed = reach() else { return }
+        // Until the list is read there is no knowing a session is over: it is asked for again once the list is here.
         guard let row = list.row(id) else {
-            entries[id] = .failed(Self.ended)
+            if isListed { entries[id] = .failed(Self.ended) }
             return
         }
         entries[id] = .connecting
@@ -143,7 +153,8 @@ public final class TerminalsHub {
         }
     }
 
-    /// A new shell started in thread `thread`'s computer and shown; `shown` is told its row's id once it is started.
+    /// A new shell started in thread `thread`'s computer; `shown` is told its row's id once it is started and held, parked: the page
+    /// that shows it asks for it shown, so a session started while the person is on another tab is not shown on a tab they cannot see.
     public func startSession(in thread: String, shown: (@MainActor (String) -> Void)? = nil) {
         guard creating == nil, let signed = reach() else { return }
         creating = thread
@@ -165,11 +176,8 @@ public final class TerminalsHub {
         case let .success(made):
             guard wanted else { return made.link.detach() }
             let id = CloudTerminalsModel.id(thread: thread, session: made.session)
-            if let before = selected { kept[before]?.link.setShown(false) }
-            selected = id
             kept.use(id, KeptTerminal(id: id, thread: thread, session: made.session, link: observe(made.link, id: id)))
             entries[id] = .held
-            made.link.setShown(true)
             made.link.start()
             list.heldChanged()
             list.refresh()
@@ -177,6 +185,21 @@ public final class TerminalsHub {
         case let .failure(error):
             creationFailure = Self.words(error)
         }
+    }
+
+    /// A page shows terminal `id`: it is opened, shown. A session is shown while any page shows it, so a page made to replace another
+    /// (a width changed) is not undone by the old one going.
+    public func show(_ id: String, to viewer: UUID) {
+        viewers[id, default: []].insert(viewer)
+        open(id)
+    }
+
+    /// The page `viewer` no longer shows terminal `id`: parked once no page does.
+    public func hide(_ id: String, from viewer: UUID) {
+        viewers[id]?.remove(viewer)
+        if let rest = viewers[id], !rest.isEmpty { return }
+        viewers[id] = nil
+        if selected == id { leave() }
     }
 
     /// Terminal `id` is left, as Back does on a phone: its session stays attached, parked. Nothing happens where another is shown now.
@@ -206,6 +229,7 @@ public final class TerminalsHub {
         // A session the list no longer has is over: there is nothing to try again, so the person is taken back to the list.
         guard list.row(id) != nil else {
             if selected == id { selected = nil }
+            over.insert(id)
             list.refresh()
             return
         }
@@ -295,6 +319,7 @@ public final class TerminalsHub {
         phases[id] = nil
         entries[id] = nil
         if selected == id { selected = nil }
+        over.insert(id)
         list.ended(id)
         return .closed
     }
@@ -345,6 +370,8 @@ public final class TerminalsHub {
         selected = nil
         creating = nil
         entries = [:]
+        over = []
+        viewers = [:]
     }
 
     private func letGo(_ id: String, _ held: KeptTerminal) {

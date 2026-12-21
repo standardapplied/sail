@@ -6,19 +6,18 @@ import SailTouchLook
 import SwiftUI
 
 /// The Inbox destination: what needs the person, in one place. Its rows are the shared ``InboxPanelModel``'s, fed from the phone's
-/// session; the thread of a row is a page the shell pushes over the list in a compact width (the thread's own screen) and
-/// `threadScreen`'s, shown to the list's side, in a regular one (an iPad, a phone unfolded). The screen is the root of its place:
-/// the shell gives it the navigation bar and the menu button.
-public struct InboxScreen<Thread: View>: View {
+/// session. It is the list alone: the thread of a row is a page of the Inbox tab's path on the shell, which draws it beside the list
+/// where the page is wide and over it where it is narrow, so the list only says which row is open and chooses another. The screen
+/// is the root of its place: the shell gives it the navigation bar and the menu button.
+public struct InboxScreen: View {
     @State private var held = HeldFeed()
     private let session: PhoneSession
-    private let threadScreen: (InboxThread) -> Thread
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
+    @Environment(\.listHasPageBeside) private var beside
 
-    public init(session: PhoneSession, @ViewBuilder threadScreen: @escaping (InboxThread) -> Thread) {
+    public init(session: PhoneSession) {
         self.session = session
-        self.threadScreen = threadScreen
     }
 
     /// The one feed this screen has: made the first time the body asks, never again.
@@ -27,63 +26,41 @@ public struct InboxScreen<Thread: View>: View {
     }
 
     private func wire(_ feed: InboxFeed) {
-        feed.pushes = { [shell] in shell?.push(.thread($0.thread), on: .inbox) }
+        feed.shows = { [shell] thread in
+            if let thread { shell?.show(.thread(thread.thread), on: .inbox) } else { shell?.setPath([], of: .inbox) }
+        }
     }
 
     public var body: some View {
-        Group {
-            if feed.selection.placement == .split {
-                HStack(spacing: 0) {
-                    InboxList(feed: feed).containerRelativeFrame(.horizontal) { width, _ in CGFloat(PageSplit.listWidth(page: Double(width))) }
-                    Rectangle().fill(Color(look.separator)).frame(width: Look.hairline).ignoresSafeArea()
-                    detail
+        InboxList(feed: feed)
+            .background(Color(look.surface).ignoresSafeArea())
+            .onChange(of: beside, initial: true) { _, beside in feed.place(beside ? .split : .push) }
+            .onChange(of: shell?.path(of: .inbox).first?.thread, initial: true) { _, open in feed.opened(thread: open) }
+            .task {
+                wire(feed)
+                feed.start()
+            }
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(Look.Timing.ages))
+                    feed.tick()
                 }
-            } else {
-                InboxList(feed: feed)
             }
-        }
-        .background(Color(look.surface).ignoresSafeArea())
-        .onGeometryChange(for: InboxPlacement.self) { InboxPlacement(width: $0.size.width) } action: { feed.place($0) }
-        .task {
-            wire(feed)
-            feed.start()
-        }
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Look.Timing.ages))
-                feed.tick()
-            }
-        }
-    }
-
-    @ViewBuilder private var detail: some View {
-        if let thread = feed.selection.detail {
-            threadScreen(thread).id(thread)
-        } else {
-            VStack(spacing: Look.Space.s) {
-                Text(InboxWords.chooseAnItem).sailTitle(.title).foregroundStyle(Color(look.text))
-                Text(InboxWords.chooseBody).sailText(.body).foregroundStyle(Color(look.textSecondary)).multilineTextAlignment(.center)
-            }
-            .padding(Look.Space.xxl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
     }
 }
 
-/// What a thread's screen is until its builder's: its words as the Inbox opened it.
-public struct InboxThreadPlaceholder: View {
-    let thread: InboxThread
+/// What stands beside the Inbox's list while no thread is open.
+public struct InboxEmptyDetail: View {
     @Environment(\.look) private var look
 
-    public init(_ thread: InboxThread) {
-        self.thread = thread
-    }
+    public init() {}
 
     public var body: some View {
         VStack(spacing: Look.Space.s) {
-            Text("Thread").sailTitle(.title).foregroundStyle(Color(look.text))
-            Text(thread.thread).sailText(.small).foregroundStyle(Color(look.textSecondary))
+            Text(InboxWords.chooseAnItem).sailTitle(.title).foregroundStyle(Color(look.text))
+            Text(InboxWords.chooseBody).sailText(.body).foregroundStyle(Color(look.textSecondary)).multilineTextAlignment(.center)
         }
+        .padding(Look.Space.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(look.surface).ignoresSafeArea())
     }

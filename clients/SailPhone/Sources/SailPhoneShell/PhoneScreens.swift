@@ -14,12 +14,21 @@ public protocol PhoneScreens {
     associatedtype Screen: View
     associatedtype SignIn: View
     associatedtype Channels: View = BareChannels
+    associatedtype Empty: View = NothingOpen
 
     @ViewBuilder func screen(for destination: PhoneDestination, me: Me) -> Screen
     @ViewBuilder func signIn(model: PhoneShellModel) -> SignIn
     /// The channels section of the side column: its head and its rows. It is drawn in a lazy stack, so its rows are laid out as
     /// they come into view.
     @ViewBuilder func channels(model: PhoneShellModel, me: Me) -> Channels
+    /// What a regular width's detail shows beside the Inbox's or Terminals' list while no page is open: a line that says to choose one.
+    @ViewBuilder func empty(for tab: PhoneTab) -> Empty
+}
+
+public extension PhoneScreens where Empty == NothingOpen {
+    func empty(for _: PhoneTab) -> NothingOpen {
+        NothingOpen()
+    }
 }
 
 public extension PhoneScreens where Channels == BareChannels {

@@ -12,7 +12,20 @@ struct DrawerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            CompanyHeader(me: me, address: model.serverAddress)
+            HStack(spacing: 0) {
+                CompanyHeader(me: me, address: model.serverAddress)
+                Button { model.closeDrawer() } label: {
+                    Image(systemName: "xmark")
+                        .sailSymbol(.xl)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .frame(width: Look.Size.bar, height: Look.Size.bar)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, Look.Space.s)
+                .tip("Close menu")
+                .accessibilityIdentifier("drawer-close")
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) { recent }
                     .padding(.horizontal, Look.Space.s)
@@ -53,7 +66,7 @@ struct DrawerView: View {
         }
         ForEach(model.recents) { recent in
             SideRow(
-                recent.title, subtitle: recent.subtitle, isSelected: false, identifier: "drawer-recent-" + recent.title,
+                recent.title, subtitle: recent.subtitle, isSelected: false, identifier: "drawer-recent-" + recent.place,
                 action: { model.select(recent.destination) },
                 leading: { RowSymbol(name: (recent.kind == .thread ? Symbol.hash : Symbol.terminals).rawValue) }
             )

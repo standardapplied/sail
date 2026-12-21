@@ -21,7 +21,14 @@ struct TerminalHost: View {
             },
             keyboardUp: LaunchTerminals.keyboard
         )
-        .task(id: hub.entries[id]) { if hub.entries[id] == nil { hub.open(id) } }
+        .task(id: Asked(entry: hub.entries[id], listed: hub.isListed)) { if hub.entries[id] == nil { hub.open(id) } }
+    }
+
+    /// What decides whether the session is asked for again: its own state, and the list being read (a session is not judged by a list
+    /// that is not here yet).
+    private struct Asked: Equatable {
+        let entry: TerminalOpening?
+        let listed: Bool
     }
 }
 
@@ -33,20 +40,48 @@ enum Haptics {
     }
 }
 
-/// A terminal as a page of the shell's path: shown for as long as it is on the path, parked when it is not, and taken off the path
-/// when the hub says it is gone (closed, or ended at its host and no longer listed).
+/// A terminal as a page of the shell's path: shown for as long as it is the page on top of the tab shown, parked when it is not (it
+/// is covered, its tab is not shown, or it is gone), and taken off the path when the hub says it is over (closed, or gone from the host
+/// when asked to try again). It tells the drawer's Recent what it is called once the list names it, never a fallback.
 struct TerminalPage: View {
     let hub: TerminalsHub
     let id: String
+    @State private var viewer = UUID()
     @Environment(\.phoneShell) private var shell
+    @Environment(\.threadIsOnTop) private var onTop
 
     var body: some View {
         TerminalHost(hub: hub, id: id)
-            .onAppear { hub.open(id) }
-            .onDisappear { hub.leave(id) }
-            .onChange(of: hub.selected) { _, selected in
-                if selected == nil { shell?.pop(.terminal(id)) }
+            .onChange(of: onTop, initial: true) { _, top in
+                if top { hub.show(id, to: viewer) } else { hub.hide(id, from: viewer) }
             }
-            .remembered(Recent(kind: .terminal, place: id, title: hub.title(of: id), subtitle: "Terminal · " + (hub.computer(of: id) ?? "")))
+            .onDisappear { hub.hide(id, from: viewer) }
+            .onChange(of: hub.over.contains(id)) { _, over in
+                if over { shell?.pop(.terminal(id)) }
+            }
+            .remembered(Recent(kind: .terminal, place: id, title: named ?? "", subtitle: named == nil ? "" : "Terminal · " + (hub.computer(of: id) ?? "")))
+    }
+
+    /// What the list calls the terminal, nil until the list has it.
+    private var named: String? {
+        hub.list.row(id)?.title
+    }
+}
+
+/// What stands beside the Terminals' list while no terminal is open.
+public struct TerminalsEmptyDetail: View {
+    @Environment(\.look) private var look
+
+    public init() {}
+
+    public var body: some View {
+        VStack(spacing: Look.Space.m) {
+            LineIconView(icon: .terminal, size: 32).foregroundStyle(Color(look.textTertiary))
+            Text("Choose a terminal")
+                .sailText(.body)
+                .foregroundStyle(Color(look.textSecondary))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(look.terminal).ignoresSafeArea())
     }
 }

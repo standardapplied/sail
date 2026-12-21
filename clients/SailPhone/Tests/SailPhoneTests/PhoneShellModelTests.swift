@@ -195,6 +195,17 @@ struct PhoneShellModelTests {
         #expect(model.title == "# sail")
     }
 
+    @Test func signingOutTakesWhatWasKeptForThePersonOffTheDevice() {
+        let store = defaults()
+        let model = PhoneShellModel(phase: .signedIn(me), defaults: store)
+        model.keep(scope: "s1.maya")
+        model.selectTab(.terminals)
+        model.remember(thread("t-1"))
+        #expect(store.data(forKey: Recents.key(scope: "s1.maya")) != nil && store.string(forKey: PhoneShellModel.tabKey(scope: "s1.maya")) != nil)
+        model.signOut()
+        #expect(store.data(forKey: Recents.key(scope: "s1.maya")) == nil && store.string(forKey: PhoneShellModel.tabKey(scope: "s1.maya")) == nil)
+    }
+
     @Test func signingOutResetsEverythingButWhatIsKeptForThePerson() {
         let model = PhoneShellModel(phase: .signedIn(me), defaults: defaults())
         model.keep(scope: "s.p")
@@ -217,25 +228,100 @@ struct PhoneShellModelTests {
 
     // MARK: A regular width
 
-    @Test func aRegularWidthShowsTheFirstPageOfHomeAsItsDetailAndTheRestPushedOverIt() {
+    @Test func aRegularWidthShowsTheFirstPageOfTheTabAsItsDetailAndTheRestPushedOverIt() {
         let model = signedIn()
         model.select(.thread("t-1"))
         model.push(.subthread("t-2"))
-        #expect(model.detail.root == .thread("t-1") && model.detail.pushed == [.subthread("t-2")])
-        model.setPushed([])
+        #expect(model.firstPage == .thread("t-1") && model.pushedOverFirst == [.subthread("t-2")])
+        model.setPushedOverFirst([])
         #expect(model.path(of: .home) == [.thread("t-1")])
         model.select(.inbox)
-        model.push(.thread("t-3"))
-        #expect(model.detail.root == .inbox && model.detail.pushed == [.thread("t-3")])
+        model.show(.thread("t-3"), on: .inbox)
+        model.push(.subthread("t-4"))
+        #expect(model.firstPage == .thread("t-3") && model.pushedOverFirst == [.subthread("t-4")])
+        #expect(model.pinning == .inbox)
     }
 
-    @Test func aRegularWidthGivesHomeWithNothingOpenWayToTheInbox() {
-        let model = signedIn()
+    @Test func aRegularWidthGivesHomeWithNothingOpenWayToTheInboxWithoutKeepingItAndCompactGetsHomeBack() {
+        let store = defaults()
+        let model = PhoneShellModel(phase: .signedIn(me), defaults: store)
+        model.keep(scope: "s1.maya")
         model.settleForRegular()
         #expect(model.tab == .inbox)
+        #expect(store.string(forKey: PhoneShellModel.tabKey(scope: "s1.maya")) == nil, "the width's choice is not the person's")
+        model.settleForCompact()
+        #expect(model.tab == .home)
+        model.settleForRegular()
+        model.selectTab(.terminals)
+        model.settleForCompact()
+        #expect(model.tab == .terminals, "a tab the person chose stays")
         model.select(.thread("t-1"))
         model.settleForRegular()
         #expect(model.tab == .home, "a thread open is a page of Home")
+    }
+
+    @Test func aWidthChangeCarriesAnOpenThreadOrTerminalAcrossWithExactlyOnePageOnTop() {
+        let model = signedIn()
+        for (tab, page) in [(PhoneTab.inbox, PhoneDestination.thread("t-1")), (.terminals, .terminal("x"))] {
+            model.selectTab(tab)
+            model.show(page, on: tab)
+            for _ in 0 ..< 2 {
+                // The same path is the compact stack's pushed page and the regular detail's first page.
+                #expect(model.path(of: tab) == [page] && model.firstPage == page)
+                let onTop = PhoneTab.allCases.flatMap { tab in model.path(of: tab).map { model.isOnTop($0, in: tab) } }.filter { $0 }
+                #expect(onTop.count == 1)
+                model.settleForRegular()
+                model.settleForCompact()
+            }
+        }
+    }
+
+    @Test func backFromASubthreadPushedOverAThreadBesideTheListLeavesTheParentOnTop() {
+        let model = signedIn()
+        model.selectTab(.inbox)
+        model.show(.thread("a"), on: .inbox)
+        model.push(.subthread("b"))
+        #expect(!model.isOnTop(.thread("a"), in: .inbox) && model.isOnTop(.subthread("b"), in: .inbox))
+        model.setPushedOverFirst([])
+        #expect(model.isOnTop(.thread("a"), in: .inbox))
+    }
+
+    // MARK: A path holds a page once
+
+    @Test func aPagePushedThatIsAlreadyInThePathGoesBackToIt() {
+        let model = signedIn()
+        model.select(.thread("a"))
+        model.push(.subthread("b"))
+        model.push(.thread("a"))
+        #expect(model.path(of: .home) == [.thread("a")])
+        model.push(.subthread("b"))
+        model.push(.subthread("c"))
+        model.push(.subthread("b"))
+        #expect(model.path(of: .home) == [.thread("a"), .subthread("b")])
+    }
+
+    // MARK: Presented pages
+
+    @Test func choosingAPageDismissesWhatIsPresented() {
+        let model = signedIn()
+        model.select(.newThread(channel: nil))
+        #expect(model.presented != nil)
+        model.select(.thread("t-new"))
+        #expect(model.presented == nil && model.path(of: .home) == [.thread("t-new")])
+        model.select(.account)
+        model.select(.inbox)
+        #expect(model.presented == nil)
+    }
+
+    @Test func whileANewThreadIsBeingWrittenNoPageIsOnTopSoItOwnsTheStoresChannel() {
+        let model = signedIn()
+        model.select(.thread("a"))
+        model.select(.newThread(channel: nil))
+        #expect(!model.isOnTop(.thread("a"), in: .home))
+        model.dismissPresented()
+        #expect(model.isOnTop(.thread("a"), in: .home))
+        model.select(.account)
+        #expect(model.isOnTop(.thread("a"), in: .home), "Settings does not use the store")
     }
 
     // MARK: What is kept
@@ -264,8 +350,6 @@ struct PhoneShellModelTests {
         let model = PhoneShellModel(phase: .signedIn(me), defaults: store)
         model.keep(scope: "s1.maya")
         model.remember(thread("t-1"))
-        model.signOut()
-        model.signedIn(me)
         model.keep(scope: "s1.noah")
         #expect(model.recents.isEmpty)
         model.remember(thread("t-2"))
@@ -297,11 +381,14 @@ struct PhoneShellModelTests {
         #expect(model.tab == .inbox)
     }
 
-    @Test func nothingIsKeptWithoutDefaults() {
+    @Test func nothingIsWrittenWithoutDefaults() {
         let model = signedIn()
-        model.keep(scope: "s1.maya")
+        model.keep(scope: "s1.nodefaults")
         model.remember(thread("t-1"))
-        #expect(model.recents.count == 1)
+        model.selectTab(.inbox)
+        #expect(model.recents.count == 1, "it is held while the app runs")
+        #expect(UserDefaults.standard.data(forKey: Recents.key(scope: "s1.nodefaults")) == nil)
+        #expect(UserDefaults.standard.string(forKey: PhoneShellModel.tabKey(scope: "s1.nodefaults")) == nil)
     }
 }
 

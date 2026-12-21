@@ -12,9 +12,15 @@ import SailSession
 /// The store holds the inbox open only while the screen shows (``start()`` to ``stop()``), as the Mac does.
 @MainActor @Observable
 final class InboxFeed {
+    /// How the thread of an item is drawn: over the list, or beside it.
+    enum Placement: Equatable {
+        case push, split
+    }
+
     /// What the shared model shows and does.
     let panel = InboxPanelModel()
-    private(set) var selection = InboxSelection()
+    /// Whether the list has the thread of its item beside it (a wide page) or over it, as the shell draws the list.
+    private(set) var placement = Placement.push
     /// How many acts the person made, which a view reads to give a haptic.
     private(set) var acted = 0
     /// How many times the panel was drawn again from the store, which a test reads.
@@ -25,8 +31,8 @@ final class InboxFeed {
     /// The pull to refresh waiting for its read, resumed once the read lands or fails, or the pull is cancelled.
     @ObservationIgnored private var refresh: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var launch: InboxLaunch?
-    /// Pushes a thread over the list: what a thread opened does where the width is compact. The screen gives it, the shell's.
-    @ObservationIgnored var pushes: (@MainActor (InboxThread) -> Void)?
+    /// Shows a thread chosen as the Inbox's page on the shell's path, or none; the screen gives it.
+    @ObservationIgnored var shows: (@MainActor (InboxThread?) -> Void)?
 
     /// The kinds of change the inbox is drawn from.
     static let kinds: SessionStore.Changed = [.inbox, .me, .connection]
@@ -125,23 +131,19 @@ final class InboxFeed {
         panel.answer(answer.id, on: row)
     }
 
-    /// The placement the size class calls for. Beside the list the thread open stays; over it, the page is the shell's, and none is held.
-    func place(_ placement: InboxPlacement) {
-        selection.placement = placement
-        if placement == .push, selection.open != nil {
-            selection.open = nil
-            panel.opened(nil)
-        }
+    func place(_ placement: Placement) {
+        self.placement = placement
     }
 
-    /// A thread chosen: pushed over the list where the width is compact, where one the person did not choose (the item open left the
-    /// list) takes no page from under them; shown beside the list where it is regular.
+    /// The thread open as the shell's path has it (none, or one the Inbox did not open): the row of its item stands chosen.
+    func opened(thread id: String?) {
+        panel.opened(id.flatMap { id in panel.rows.first { $0.opens.thread == id }?.opens })
+    }
+
+    /// A thread chosen: it is the first page of the Inbox's path, which a wide page draws beside the list and a narrow one over it. An
+    /// item that took the place of the one open as it left (`byItself`) takes none from under a person reading it over the list.
     private func choose(_ thread: InboxThread?, byItself: Bool) {
-        if selection.placement == .push {
-            if let thread, !byItself { pushes?(thread) }
-            return
-        }
-        selection.open = thread
-        panel.opened(thread)
+        if placement == .push, byItself || thread == nil { return }
+        shows?(thread)
     }
 }

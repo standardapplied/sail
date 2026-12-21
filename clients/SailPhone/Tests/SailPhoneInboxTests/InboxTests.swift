@@ -175,41 +175,27 @@ struct InboxTests {
         #expect(panel.sections.map { InboxSectionLook($0, more: false).head } == ["Needs you · 1", "For review · 1"])
     }
 
-    // MARK: Selection by size class
+    // MARK: Where a thread shows
 
-    @Test func theSizeClassChoosesWhereAThreadShows() {
-        #expect(InboxPlacement(width: 390) == .push)
-        #expect(InboxPlacement(width: 454) == .push)
-        #expect(InboxPlacement(width: 640) == .split)
-    }
-
-    @Test func aThreadIsShownBesideTheListOnlyInARegularWidth() {
-        var selection = InboxSelection(open: thread)
-        #expect(selection.detail == nil)
-        selection.placement = .split
-        #expect(selection.detail == thread)
-    }
-
-    @Test func aThreadChosenInACompactWidthIsPushedAndNeverOneThatTookTheOpenItemsPlace() {
+    @Test func aThreadChosenOverTheListIsTheShellsPageAndNeverOneThatTookTheOpenItemsPlace() {
         let feed = InboxFeed(session: session())
-        var pushed: [InboxThread] = []
-        feed.pushes = { pushed.append($0) }
+        var shown: [InboxThread?] = []
+        feed.shows = { shown.append($0) }
         feed.panel.onChoose(thread, false)
         feed.panel.onChoose(other, true)
-        #expect(pushed == [thread])
-        #expect(feed.selection.detail == nil)
+        feed.panel.onChoose(nil, true)
+        #expect(shown == [thread])
     }
 
-    @Test func aThreadChosenInARegularWidthShowsBesideTheListAndALaterCompactWidthLetsItGo() {
+    @Test func aThreadChosenBesideTheListReplacesTheOneOpenAndNoneClearsIt() {
         let feed = InboxFeed(session: session())
-        var pushed: [InboxThread] = []
-        feed.pushes = { pushed.append($0) }
+        var shown: [InboxThread?] = []
+        feed.shows = { shown.append($0) }
         feed.place(.split)
         feed.panel.onChoose(thread, false)
         feed.panel.onChoose(other, true)
-        #expect(feed.selection.detail == other && pushed.isEmpty)
-        feed.place(.push)
-        #expect(feed.selection.open == nil)
+        feed.panel.onChoose(nil, true)
+        #expect(shown == [thread, other, nil])
     }
 
     @Test func theLaunchNamesTheTabAndWhetherToOpen() {

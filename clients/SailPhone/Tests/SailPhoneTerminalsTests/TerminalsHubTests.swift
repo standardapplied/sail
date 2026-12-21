@@ -95,6 +95,24 @@ import Testing
         #expect(bench.hub.selected == nil && bench.hub.entries[Self.id("a")] == nil && bench.links.attached == ["a"], "nothing is attached for it, nothing spins")
     }
 
+    @Test func aTerminalShownByTwoPagesIsParkedOnlyWhenNeitherShowsIt() async throws {
+        let (bench, _) = await Bench.make(["a"])
+        let (first, second) = (UUID(), UUID())
+        bench.hub.show(Self.id("a"), to: first)
+        bench.hub.show(Self.id("a"), to: second)
+        bench.hub.hide(Self.id("a"), from: first)
+        #expect(bench.hub.selected == Self.id("a"), "the page that replaced it still shows it")
+        bench.hub.hide(Self.id("a"), from: second)
+        #expect(bench.hub.selected == nil)
+    }
+
+    @Test func aTerminalClosedOrGoneAtTryAgainIsOverAndOneMerelyListedLateIsNot() async throws {
+        let (bench, _) = await Bench.make(["a"])
+        await bench.open("a")
+        #expect(await bench.hub.close(Self.id("a")) == .closed)
+        #expect(bench.hub.over.contains(Self.id("a")) && !bench.hub.over.contains(Self.id("b")))
+    }
+
     @Test func aRowTheListNoLongerHasSaysItEndedWhenOpened() async throws {
         let (bench, _) = await Bench.make(["a"])
         bench.hub.open(Self.id("gone"))
@@ -212,14 +230,17 @@ import Testing
         #expect(bench.hub.list.rows.isEmpty)
     }
 
-    @Test func aNewSessionIsOpenedShownAndListedAgain() async throws {
+    @Test func aNewSessionIsStartedHeldParkedAndListedAgain() async throws {
         let (bench, server) = await Bench.make(["a"])
-        bench.hub.startSession(in: Bench.thread)
+        var told: [String] = []
+        bench.hub.startSession(in: Bench.thread) { told.append($0) }
         #expect(bench.hub.creating == Bench.thread)
-        #expect(await Wait.until { bench.hub.selected != nil })
         let id = Self.id("app-new")
-        #expect(bench.hub.selected == id && bench.hub.entries[id] == .held && bench.hub.creating == nil)
-        #expect(bench.links.link("app-new")?.calls == ["shown:true", "start"])
+        #expect(await Wait.until { bench.hub.entries[id] == .held })
+        #expect(bench.hub.selected == nil && bench.hub.creating == nil && told == [id], "its page asks for it shown, so one started on a tab not in sight is not")
+        #expect(bench.links.link("app-new")?.calls == ["start"])
+        bench.hub.open(id)
+        #expect(bench.hub.selected == id && bench.links.link("app-new")?.calls == ["start", "shown:true"])
         var reads = 0
         for _ in 0 ..< 200 where reads < 2 {
             reads = await server.reads

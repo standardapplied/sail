@@ -20,7 +20,7 @@ public extension TerminalsHub {
         follow(app)
     }
 
-    /// The Terminals destination for `LiveScreens.Destinations`: the list, and in a regular width the terminal a row opens beside it.
+    /// The Terminals destination for `LiveScreens.Destinations`: the list alone; the terminal a row opens is a page of the shell's path.
     func destination() -> AnyView {
         AnyView(TerminalsScreen(hub: self))
     }

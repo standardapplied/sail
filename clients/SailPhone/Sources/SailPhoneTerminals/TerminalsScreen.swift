@@ -6,58 +6,20 @@ import SailTouchLook
 import SailTouchTerminal
 import SwiftUI
 
-/// The Terminals destination: the person's Cloud terminals by the computer they run on, and the terminal a row opens. A compact width
-/// pushes the terminal over the list, a page on the shell's path; a regular width (an iPad, a folded-open phone) keeps the list on
-/// the left and the terminal on the right.
+/// The Terminals destination: the person's Cloud terminals by the computer they run on. A row opens its terminal as a page of the
+/// Terminals tab's path on the shell, which draws it beside the list where the page is wide and over it where it is narrow; the
+/// list says which row is open and chooses another.
 struct TerminalsScreen: View {
     let hub: TerminalsHub
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @State private var picking = false
     @State private var launched = false
-    /// Whether the terminal shows beside the list (a wide page), as the page's width last said: what a row or a new session does.
-    @State private var sideBySide = false
 
     var body: some View {
-        GeometryReader { proxy in
-            let beside = sizeClass == .regular && PageSplit.splits(width: proxy.size.width)
-            Group {
-                if beside {
-                    // Each column has its own bar: the list's says "Terminals" at its leading edge with the +, the terminal's (its
-                    // own navigation stack) its title and its keyboard button, so nothing straddles the fold.
-                    HStack(spacing: 0) {
-                        VStack(spacing: 0) {
-                            HStack {
-                                Text("Terminals")
-                                    .sailText(.panelTitle)
-                                    .foregroundStyle(Color(look.text))
-                                    .accessibilityAddTraits(.isHeader)
-                                Spacer(minLength: Look.Space.s)
-                                newButton
-                            }
-                            .padding(.horizontal, Look.Space.l)
-                            .frame(minHeight: Look.Size.bar)
-                            TerminalList(hub: hub, picking: $picking, shownBeside: true, open: show)
-                        }
-                        .frame(width: PageSplit.listWidth(page: proxy.size.width))
-                        Rectangle().fill(Color(look.separator)).frame(width: Look.hairline).ignoresSafeArea()
-                        NavigationStack {
-                            if let id = hub.selected {
-                                TerminalHost(hub: hub, id: id)
-                            } else {
-                                BesideEmpty()
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .toolbar(.hidden, for: .navigationBar)
-                } else {
-                    TerminalList(hub: hub, picking: $picking, shownBeside: false, open: show)
-                        .toolbar { ToolbarItem(placement: .topBarTrailing) { newButton } }
-                }
-            }
-            .onChange(of: beside, initial: true) { _, now in sideBySide = now }
+        TerminalList(hub: hub, picking: $picking, open: show)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { newButton } }
+            .background(Color(look.surface).ignoresSafeArea())
             .task(id: hub.list.rows.count + 100 * hub.list.computers.count) {
                 guard !launched, !hub.list.computers.isEmpty else { return }
                 launched = true
@@ -66,29 +28,27 @@ struct TerminalsScreen: View {
                     show(row.id)
                 }
             }
-        }
-        .background(Color(look.surface).ignoresSafeArea())
-        .sheet(isPresented: $picking) {
-            NewSessionSheet(computers: hub.list.computers) { thread in
-                picking = false
-                startSession(in: thread)
+            .sheet(isPresented: $picking) {
+                NewSessionSheet(computers: hub.list.computers) { thread in
+                    picking = false
+                    startSession(in: thread)
+                }
             }
-        }
-        .alert("Can’t start a terminal", isPresented: Binding(get: { hub.creationFailure != nil }, set: { if !$0 { hub.creationFailure = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(hub.creationFailure ?? "")
-        }
+            .alert("Can’t start a terminal", isPresented: Binding(get: { hub.creationFailure != nil }, set: { if !$0 { hub.creationFailure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(hub.creationFailure ?? "")
+            }
     }
 
-    /// What a row does: shows its terminal beside the list, or pushes it over the list as a page of the shell's path.
+    /// What a row does: its terminal is the first page of the tab's path.
     private func show(_ id: String) {
-        if sideBySide { hub.open(id) } else { shell?.push(.terminal(id), on: .terminals) }
+        shell?.show(.terminal(id), on: .terminals)
     }
 
-    /// A new session, shown once it is started: beside the list as soon as the hub holds it, else as a page over it.
+    /// A new session, shown once it is started.
     private func startSession(in thread: String) {
-        hub.startSession(in: thread) { id in if !sideBySide { shell?.push(.terminal(id), on: .terminals) } }
+        hub.startSession(in: thread) { id in shell?.show(.terminal(id), on: .terminals) }
     }
 
     private var newButton: some View {
@@ -124,29 +84,14 @@ enum LaunchTerminals {
     }()
 }
 
-/// The right-hand side while no terminal is chosen.
-private struct BesideEmpty: View {
-    @Environment(\.look) private var look
-
-    var body: some View {
-        VStack(spacing: Look.Space.m) {
-            LineIconView(icon: .terminal, size: 32).foregroundStyle(Color(look.textTertiary))
-            Text("Choose a terminal")
-                .sailText(.body)
-                .foregroundStyle(Color(look.textSecondary))
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(look.terminal).ignoresSafeArea())
-    }
-}
-
 /// The list: its states, the rows by computer, a row's swipe, menu and rename.
 struct TerminalList: View {
     let hub: TerminalsHub
     @Binding var picking: Bool
-    let shownBeside: Bool
     let open: (String) -> Void
     @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
+    @Environment(\.listHasPageBeside) private var beside
     @State private var renaming: CloudTerminalsModel.Row?
     @State private var draft = ""
     @State private var closing: CloudTerminalsModel.Row?
@@ -228,7 +173,7 @@ struct TerminalList: View {
     }
 
     private func rowBackground(_ row: CloudTerminalsModel.Row) -> Color {
-        shownBeside && hub.selected == row.id ? Color(look.fillChosen) : Color(look.surface)
+        beside && shell?.path(of: .terminals).first == .terminal(row.id) ? Color(look.fillChosen) : Color(look.surface)
     }
 
     /// A terminal running a program asks first, as the Mac does; a bare shell closes at once.

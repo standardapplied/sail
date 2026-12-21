@@ -25,4 +25,22 @@ struct RecentTests {
         let many = (1...12).map { Recent(kind: .thread, place: "\($0)", title: "", subtitle: "") }
         #expect(Recents(many).items.map(\.place) == (1...8).map(String.init))
     }
+
+    private func read(_ json: String) -> [Recent] {
+        let name = "phone.recents.lenient." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(Data(json.utf8), forKey: Recents.key(scope: "s.p"))
+        return Recents.read(scope: "s.p", from: defaults).items
+    }
+
+    @Test func anOlderShapeWithoutASubtitleStillReads() {
+        let items = read(##"[{"kind":"thread","place":"a","title":"A"}]"##)
+        #expect(items == [Recent(kind: .thread, place: "a", title: "A", subtitle: "")])
+    }
+
+    @Test func aNewerShapeWithMoreFieldsAndAKindThisVersionDoesNotKnowLeavesTheRest() {
+        let items = read(##"[{"kind":"thread","place":"a","title":"A","subtitle":"# x","pinned":true},{"kind":"board","place":"b","title":"B"},{"place":"c"},{"kind":"terminal","place":"d","title":"D","subtitle":"T"}]"##)
+        #expect(items.map(\.place) == ["a", "d"])
+    }
 }
