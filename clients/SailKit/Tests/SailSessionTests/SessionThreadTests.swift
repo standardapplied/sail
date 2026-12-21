@@ -74,6 +74,8 @@ import Testing
         #expect(bench.store.unreadFrom == first)
         let lines = try #require(bench.store.threadScreen(now: .now)?.lines)
         #expect(lines.firstIndex { $0.key == .new } == first.map { $0 - 1 })
+        let messages = lines.filter { $0.key != .new }
+        #expect(messages.first?.day != nil && messages.dropFirst().allSatisfy { $0.day == nil } && lines.first { $0.key == .new }?.day == nil)
     }
 
     /// The divider says what was new when the thread was opened: a read, a new message and a read again after a break leave it.
@@ -179,8 +181,10 @@ import Testing
         await bench.until { bench.store.thread?.turn == nil }
         let speaking = ThreadLine(key: .speaking, facts: .message(.speaking(by: SessionStore.someone, text: "done and more", grouped: false)))
         let said = { (lines: [ThreadLine]) in lines.contains { if case .message(.said(_, _, "done and more", _)) = $0.facts { true } else { false } } }
-        #expect(screens.contains { $0.contains(speaking) } && screens.last.map(said) == true)
-        #expect(!screens.contains { $0.contains(speaking) && said($0) })
+        // Where it stands on a new day, the line also carries that day's start.
+        let speaks = { (lines: [ThreadLine]) in lines.contains { $0.key == speaking.key && $0.facts == speaking.facts } }
+        #expect(screens.contains(where: speaks) && screens.last.map(said) == true)
+        #expect(!screens.contains { speaks($0) && said($0) })
         #expect(bench.desk.requests.withLock { $0.count } == requests)
     }
 
@@ -197,7 +201,7 @@ import Testing
         #expect(screen.head == ThreadHeaderFacts(title: "Launch checklist", restricted: false, parts: [.conversation]) && screen.state == .quiet && screen.newest == 2)
         let ada = MessageFacts.Author("Ada Lovelace")
         #expect(screen.lines == [
-            ThreadLine(key: .message("\(threadID).1"), facts: .message(.said(by: ada, at: ago, text: "Ready to ship.", grouped: false))), ThreadLine(key: .new, facts: .message(.new)),
+            ThreadLine(key: .message("\(threadID).1"), facts: .message(.said(by: ada, at: ago, text: "Ready to ship.", grouped: false)), day: Calendar.current.startOfDay(for: try #require(bench.store.messages.first?.at))), ThreadLine(key: .new, facts: .message(.new)),
             ThreadLine(key: .message("\(threadID).2"), facts: .message(.said(by: ada, at: ago, text: "Tests are green.", grouped: false))),
             ThreadLine(key: .mine(try #require(bench.store.pending.first?.clientID)), facts: .message(.mine(by: "Bob", at: "just now", text: "Ready.", sending: .pending, grouped: false))),
         ])
@@ -397,4 +401,65 @@ private func answer(_ bench: Bench, _ id: String) async throws {
     try await bench.asked("GET /v1/threads/\(id)").answer(try Wire.answer("thread", seq: 0) { $0["id"] = id })
     try await bench.asked("GET /v1/threads/\(id)/messages?limit=50").answer(try Wire.answer("thread-messages", seq: 0))
     await bench.until { bench.store.thread?.id == id && bench.store.running == 1 }
+}
+
+@Suite("Days in a thread")
+struct ThreadDaysTests {
+    private static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }
+
+    private static func line(_ id: String) -> ThreadLine {
+        ThreadLine(key: .message(id), facts: .message(.line(id)))
+    }
+
+    private static let noon = Date(timeIntervalSince1970: 1_766_232_000) // 2025-12-20 12:00 UTC
+
+    @Test func theFirstLineOfEachDayCarriesItsStart() {
+        let lines = [Self.line("a"), Self.line("b"), ThreadLine(key: .new, facts: .message(.new)), Self.line("c"), Self.line("d")]
+        let days: [Date?] = [Self.noon - 90_000, Self.noon - 89_000, nil, Self.noon, Self.noon + 60]
+        let marked = ThreadLine.marked(lines, days: days, calendar: Self.calendar)
+        #expect(marked.map { $0.day != nil } == [true, false, false, true, false])
+        #expect(marked[3].day == Self.calendar.startOfDay(for: Self.noon))
+        #expect(marked.map(\.key) == lines.map(\.key))
+    }
+
+    /// The Mac diffs a thread's lines: a screen with the unread divider and one without must agree on every other line.
+    @Test func theDividerIsNeverMarkedAndChangesNoOtherLinesMark() {
+        let notes = [Self.line("a"), Self.line("b"), Self.line("c")]
+        let days: [Date?] = [Self.noon - 90_000, Self.noon - 89_000, Self.noon]
+        let divider = ThreadLine(key: .new, facts: .message(.new))
+        let without = ThreadLine.marked(notes, days: days, calendar: Self.calendar)
+        let with = ThreadLine.marked([notes[0], divider, notes[1], notes[2]], days: [days[0], nil, days[1], days[2]], calendar: Self.calendar)
+        #expect(with.filter { $0.key != .new } == without)
+        #expect(with[1].day == nil)
+        let first = ThreadLine.marked([divider] + notes, days: [nil] + days, calendar: Self.calendar)
+        #expect(first.filter { $0.key != .new } == without)
+    }
+
+    /// The agent's open turn is `speakingLine()` alone and equal to it, whatever stands after it.
+    @Test func theSpeakingLineIsNeverMarkedEvenBeforeALaterDay() {
+        let speaking = ThreadLine(key: .speaking, facts: .message(.speaking(by: "A", text: "x", grouped: false)))
+        let post = ThreadLine(key: .mine(ClientID(rawValue: "c1")), facts: .message(.line("p")))
+        let marked = ThreadLine.marked([Self.line("a"), speaking, post], days: [Self.noon - 90_000, nil, Self.noon], calendar: Self.calendar)
+        #expect(marked[1] == speaking && marked[1].day == nil)
+        #expect(marked[2].day != nil)
+    }
+
+    @Test func aRunOfLinesInOneDayIsMarkedAtItsFirstLineOnly() {
+        let lines = (0 ..< 50).map { Self.line("\($0)") }
+        let marked = ThreadLine.marked(lines, days: (0 ..< 50).map { Self.noon + Double($0) }, calendar: Self.calendar)
+        #expect(marked.filter { $0.day != nil }.count == 1 && marked[0].day != nil)
+    }
+
+    @Test func aDayIsNamed() {
+        let calendar = Self.calendar, today = calendar.startOfDay(for: Self.noon)
+        #expect(ThreadWords.day(today, now: Self.noon, calendar: calendar) == "Today")
+        #expect(ThreadWords.day(today - 86_400, now: Self.noon, calendar: calendar) == "Yesterday")
+        let earlier = ThreadWords.day(today - 3 * 86_400, now: Self.noon, calendar: calendar)
+        #expect(!earlier.isEmpty && earlier != "Today" && !earlier.contains("2025"))
+        #expect(ThreadWords.day(today - 400 * 86_400, now: Self.noon, calendar: calendar).contains("2024"))
+    }
 }

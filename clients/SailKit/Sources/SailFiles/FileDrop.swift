@@ -160,7 +160,9 @@ public final class FileDrop: Sendable {
             return .failed(Self.unreadable(error, on: device))
         }
         guard totals.items > 0 else { return .failed("Nothing here can be dropped: links, and what is neither a file nor a folder, are skipped.") }
+        #if LOCAL_HOST
         if case .local = door { return await Self.onThread { [self] in copyHere(totals) } }
+        #endif
         let begin = DropBegin(
             folder: { if case let .folder(folder) = target { folder } else { FileName("") } }(),
             session: { if case let .session(session) = target { session } else { "" } }(),
@@ -455,6 +457,7 @@ public final class FileDrop: Sendable {
         }
     }
 
+    #if LOCAL_HOST
     /// A drop into a folder of this device's own, copied here with no connection: each top-level file or folder copied beside its
     /// place under a temporary name a listing hides (``LocalDisk/isTemporary(_:)``), then moved into place under its own, or, where
     /// the folder holds that name, the next free one numbered as Finder numbers it (Keep Both); an item copied is in place whole or
@@ -489,6 +492,7 @@ public final class FileDrop: Sendable {
         }
         return .landed(names: landed, skipped: totals.skipped)
     }
+    #endif
 
     private static let changed = "The files changed while they were dropped, so nothing was added; drop them again."
     private static let outOfTurn = "The runner answered the drop out of turn, so nothing was added."

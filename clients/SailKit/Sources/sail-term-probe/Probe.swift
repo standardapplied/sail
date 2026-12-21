@@ -60,6 +60,7 @@ struct Probe {
         let door: Door
         let echoBudget: Double
         switch run.host {
+        #if LOCAL_HOST
         case let .local(socket, binary, folder):
             if let binary {
                 host = LocalHostProcess(binary: binary)
@@ -68,6 +69,7 @@ struct Probe {
             create.workingDirectory = folder
             door = .local(try socket.map { HostAddress.unix(path: $0) } ?? HostAddress.local())
             echoBudget = echoBudgets.local
+        #endif
         case let .runner(api, variable, project, workspace):
             guard let token = ProcessInfo.processInfo.environment[variable], !token.isEmpty else {
                 throw ProbeError("the environment variable \(variable) holds no token")

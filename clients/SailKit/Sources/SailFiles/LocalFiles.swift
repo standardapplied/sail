@@ -1,3 +1,4 @@
+#if LOCAL_HOST
 import Foundation
 import SailAPI
 import SailTerminal
@@ -778,3 +779,4 @@ public final class LocalFiles: FilesSource {
         LocalPlaces.shown(path.shown, home: home)
     }
 }
+#endif

@@ -167,7 +167,13 @@ public final class TerminalRenderer {
             ledger.complete(number)
             completed(number, buffer.status == .completed)
         }
+        #if targetEnvironment(simulator)
+        // The iOS simulator's Metal has no presented handler (its SDK lacks `addPresentedHandler`), so a frame's
+        // presentation time is not known there: it is told as zero, which is how a dropped frame is told.
+        presented(number, 0)
+        #else
         drawable.addPresentedHandler { drawable in presented(number, drawable.presentedTime) }
+        #endif
         commandBuffer.present(drawable)
         commandBuffer.commit()
         return .drawn(number)

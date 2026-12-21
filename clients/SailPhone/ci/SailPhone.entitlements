@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Passkeys: the relying party is Account.relyingParty. The domain must serve /.well-known/apple-app-site-association naming this app's
+	     ID (@TEAM@.@IDENTIFIER@) under "webcredentials". -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>webcredentials:sail.standardapplied.com</string>
+	</array>
+	<!-- The sign-in lives in the data-protection keychain (KeychainVault), which needs an access group of the app's own. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>@TEAM@.@IDENTIFIER@</string>
+	</array>
+</dict>
+</plist>

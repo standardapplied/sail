@@ -66,12 +66,41 @@ public struct ThreadLine: Equatable, Sendable {
     public let facts: Facts
     public let comment: Bool
     public let names: [String: String]
+    /// The start of the calendar day this line opens, where it is the first of its day in the thread: a screen draws that day's
+    /// name (``ThreadWords/day(_:now:calendar:)``) over it. Nil for every other line.
+    public let day: Date?
 
-    public init(key: Key, facts: Facts, comment: Bool = false, names: [String: String] = [:]) {
+    public init(key: Key, facts: Facts, comment: Bool = false, names: [String: String] = [:], day: Date? = nil) {
         self.key = key
         self.facts = facts
         self.comment = comment
         self.names = names
+        self.day = day
+    }
+
+    /// The days `days` (each line's own, nil for a line that has none: the unread divider and the agent's open turn, which stay as
+    /// they are) say the lines begin: the first line of each run of one day, in `calendar`, carries that day's start. A line's mark
+    /// is a function of its own day and the dated line before it alone, so a screen with the divider and one without agree on every
+    /// other line.
+    public static func marked(_ lines: [ThreadLine], days: [Date?], calendar: Calendar) -> [ThreadLine] {
+        precondition(lines.count == days.count, "a day for each line")
+        var last: Date?
+        var interval: (start: Date, end: Date)?
+        return zip(lines, days).map { line, date in
+            guard let date else { return line }
+            // Lines run in time, so the day just found holds most of the next: its bounds are asked of the calendar once.
+            let start: Date
+            if let interval, date >= interval.start, date < interval.end {
+                start = interval.start
+            } else if let found = calendar.dateInterval(of: .day, for: date) {
+                (start, interval) = (found.start, (found.start, found.end))
+            } else {
+                start = calendar.startOfDay(for: date)
+            }
+            defer { last = start }
+            guard start != last else { return line }
+            return ThreadLine(key: line.key, facts: line.facts, comment: line.comment, names: line.names, day: start)
+        }
     }
 }
 
@@ -93,7 +122,7 @@ extension SessionStore {
     }
 
     /// The open thread's screen, its times said as of `now`; nil while no thread is open.
-    public func threadScreen(now: Date) -> ThreadScreen? {
+    public func threadScreen(now: Date, calendar: Calendar = .current) -> ThreadScreen? {
         guard let id = openThread else { return nil }
         let me = me?.person.id
         let named = { [self] (member: String) in
@@ -104,7 +133,7 @@ extension SessionStore {
         let working = directs && thread?.turn != nil && writable
         let commentsOnly = thread?.agent != nil && !directs
         return ThreadScreen(
-            id: id, head: head, members: thread.map { members(of: $0, me: me, named: named) }, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: lines(me: me, named: named, now: now),
+            id: id, head: head, members: thread.map { members(of: $0, me: me, named: named) }, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: days(of: lines(me: me, named: named, now: now), now: now, calendar: calendar),
             older: (messages.first?.seq ?? 1) > 1, newest: messages.last?.seq,
             composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id], commentsOnly: commentsOnly),
             queue: thread.map { queue(of: $0, me: me, named: named) } ?? [], failed: failed[.thread(id)],
@@ -226,6 +255,24 @@ extension SessionStore {
         return MentionTokens.ids(in: text).reduce(into: [:]) { names, id in
             names[id] = members.first { $0.id == id }?.name
         }
+    }
+
+    /// `lines` with the first of each day marked: a message's line is of the day it was said, a line of the person's own post of
+    /// `now`'s; the unread divider and the agent's open turn (``SessionStore/speakingLine()`` alone, which the line must equal) none.
+    /// Lines and messages run in one order, so each line's message is found by walking on, not by a table.
+    private func days(of lines: [ThreadLine], now: Date, calendar: Calendar) -> [ThreadLine] {
+        var next = messages.startIndex
+        let days: [Date?] = lines.map { line in
+            switch line.key {
+            case let .message(id), let .spawned(id):
+                guard let found = messages[next...].firstIndex(where: { $0.id == id }) else { return nil }
+                next = found
+                return messages[found].at
+            case .mine: return now
+            case .speaking, .new: return nil
+            }
+        }
+        return ThreadLine.marked(lines, days: days, calendar: calendar)
     }
 
     private func lines(me: String?, named: (String) -> String, now: Date) -> [ThreadLine] {

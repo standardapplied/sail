@@ -10,6 +10,15 @@ public struct TitleFont {
 
     private let descriptor: CTFontDescriptor
 
+    /// A serif of the platform's for every style: where the bundled file is not read (a test, a preview).
+    public static var unbundled: TitleFont {
+        TitleFont(descriptor: CTFontDescriptorCreateWithNameAndSize("Georgia" as CFString, TextStyle.title.size))
+    }
+
+    private init(descriptor: CTFontDescriptor) {
+        self.descriptor = descriptor
+    }
+
     public init(directory: URL) throws(LookError) {
         let url = directory.appending(path: Self.file)
         guard let found = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor], let descriptor = found.first
@@ -23,7 +32,12 @@ public struct TitleFont {
 
     /// The serif at one of its own styles' size: the face has the one weight.
     public func font(_ style: TextStyle<TextFace.Serif>) -> CTFont {
-        CTFontCreateWithFontDescriptor(descriptor, style.size, nil)
+        font(style, size: style.size)
+    }
+
+    /// The serif at a size asked for: a screen that scales the design's sizes asks here, and never resizes a font it was given.
+    public func font(_ style: TextStyle<TextFace.Serif>, size: Double) -> CTFont {
+        CTFontCreateWithFontDescriptor(descriptor, size, nil)
     }
 }
 #endif

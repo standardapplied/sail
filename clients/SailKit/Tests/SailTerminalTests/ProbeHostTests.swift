@@ -1,3 +1,4 @@
+#if LOCAL_HOST
 import Foundation
 @testable import sail_term_probe
 import Testing
@@ -39,3 +40,4 @@ import Synchronization
         await #expect(throws: CancellationError.self) { try await start.value }
     }
 }
+#endif

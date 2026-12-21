@@ -87,6 +87,80 @@ import Testing
         #expect(bench.store.inboxItems()?.map(\.id) == [approvalItem] && items(bench) == [approvalItem] && inboxOpen(bench) == 1)
     }
 
+    private func approval() async throws -> (bench: Bench, stream: StreamDesk.Opened) {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.openInbox()
+        try await bench.asked("GET /v1/inbox?limit=50").answer(try Wire.answer("inbox-approval", seq: 11))
+        await bench.until { bench.store.inbox?.isRead == true }
+        return (bench, stream)
+    }
+
+    /// An ask is answered from its row with no thread open: the item leaves at once, the answer is the ask's own, and the answer takes it out.
+    @Test func anAskAnsweredFromItsRowLeavesAtOnceAndItsAnswerTakesItOut() async throws {
+        let (bench, _) = try await approval()
+        bench.store.answer(item: approvalItem, with: .allow)
+        let answer = try await bench.asked("POST /v1/threads/00000000-0000-7000-8000-000000000014/messages/00000000-0000-7000-8000-000000000014%2E2:answer")
+        #expect(try object(answer.request.body)["decision"] as? String == "allow")
+        #expect(bench.store.outcome(ofItem: approvalItem) == .underWay && bench.store.inboxItems()?.isEmpty == true)
+        bench.store.answer(item: approvalItem, with: .deny(nil))
+        let id = try #require(try object(answer.request.body)["client_id"] as? String)
+        answer.answer(try Wire.answer("ask-answered", in: "wire-next", seq: 25) { $0["client_id"] = id })
+        await bench.until { bench.store.inboxWrites.isEmpty }
+        #expect(items(bench).isEmpty && bench.desk.asked.count == 0)
+    }
+
+    /// A refused answer is said in the server's words and the item is back as it was, to be discarded or asked again under its client id.
+    @Test func aRefusedAnswerFromARowIsSaidAndTheItemStays() async throws {
+        let (bench, _) = try await approval()
+        bench.store.answer(item: approvalItem, with: .allow)
+        try await bench.asked("POST /v1/threads/00000000-0000-7000-8000-000000000014/messages/00000000-0000-7000-8000-000000000014%2E2:answer")
+            .answer(try Wire.answer("refusal-answer-already", in: "wire-next", seq: 25))
+        await bench.until { bench.store.outcome(ofItem: approvalItem) != .underWay }
+        guard case .refused? = bench.store.outcome(ofItem: approvalItem) else { Issue.record("not refused"); return }
+        #expect(bench.store.inboxItems()?.map(\.id) == [approvalItem])
+        bench.store.discard(item: approvalItem)
+        #expect(bench.store.outcome(ofItem: approvalItem) == nil)
+    }
+
+    /// An event older than the answer, heard after it, does not put the answered item back: the answer's cursor is its floor.
+    @Test func anOlderEventHeardAfterAnAnswerFromARowDoesNotPutTheItemBack() async throws {
+        let (bench, stream) = try await approval()
+        bench.store.answer(item: approvalItem, with: .allow)
+        let answer = try await bench.asked("POST /v1/threads/00000000-0000-7000-8000-000000000014/messages/00000000-0000-7000-8000-000000000014%2E2:answer")
+        let id = try #require(try object(answer.request.body)["client_id"] as? String)
+        answer.answer(try Wire.answer("ask-answered", in: "wire-next", seq: 25) { $0["client_id"] = id })
+        await bench.until { bench.store.inboxWrites.isEmpty }
+        stream.write(try Wire.frame("inbox-added-approval", id: 20))
+        await bench.until { bench.store.cursor == Cursor(20) }
+        #expect(items(bench).isEmpty && bench.store.inboxItems()?.isEmpty == true)
+    }
+
+    /// The same answer pressed again on a row whose answer failed is the same request: sent under the client id it had.
+    @Test func theSameAnswerPressedAgainAfterAFailureKeepsItsClientID() async throws {
+        let (bench, _) = try await approval()
+        let path = "POST /v1/threads/00000000-0000-7000-8000-000000000014/messages/00000000-0000-7000-8000-000000000014%2E2:answer"
+        bench.store.answer(item: approvalItem, with: .allow)
+        let first = try await bench.asked(path)
+        let id = try #require(try object(first.request.body)["client_id"] as? String)
+        first.answer(try Wire.answer("refusal-answer-already", in: "wire-next", seq: 25))
+        await bench.until { bench.store.inboxWrites[approvalItem]?.failed != nil }
+        bench.store.answer(item: approvalItem, with: .allow)
+        let again = try await bench.asked(path)
+        #expect(try object(again.request.body)["client_id"] as? String == id)
+        again.answer(try Wire.answer("refusal-answer-already", in: "wire-next", seq: 25))
+        await bench.until { bench.store.inboxWrites[approvalItem]?.failed != nil }
+        bench.store.answer(item: approvalItem, with: .deny(nil))
+        let other = try await bench.asked(path)
+        #expect(try object(other.request.body)["client_id"] as? String != id)
+    }
+
+    @Test func aMentionHasNoAskToAnswer() async throws {
+        let (bench, _) = try await held()
+        bench.store.answer(item: mentionItem, with: .allow)
+        #expect(bench.store.inboxWrites.isEmpty && bench.desk.asked.count == 0)
+    }
+
     @Test func aRefusedWriteIsSaidInTheServersWordsShowsTheItemAsItWasAndIsLetGoByThePerson() async throws {
         let (bench, _) = try await held()
         bench.store.snooze(item: mentionItem, until: .nextReply)

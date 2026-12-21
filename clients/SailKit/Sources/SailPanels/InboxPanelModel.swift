@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SailAPI
+import SailChat
 import SailDesign
 import SailSession
 
@@ -32,6 +33,44 @@ public enum InboxTab: String, CaseIterable, Sendable {
     }
 }
 
+/// One way an agent's ask can be answered from its row: the words the ask's card gives its button (``ChatWords``) and the answer it
+/// sends. Offered only for few, short choices that need no words of the person's own (a permission's Allow, Always allow and Don’t
+/// allow); an ask with more, longer or open ones is answered in its thread.
+public struct InboxAnswer: Equatable, Sendable, Identifiable {
+    public let decision: ChatDecision
+    public let title: String
+    public let answer: ChatAnswer
+
+    public var id: String {
+        decision.rawValue
+    }
+
+    /// The most choices a row offers, and the longest a choice's words may be.
+    public static let most = 3, longest = 12
+
+    init?(_ decision: ChatDecision) {
+        switch decision {
+        case .allow: (title, answer) = (ChatWords.allow, .allow)
+        case .allowAlways: (title, answer) = (ChatWords.alwaysAllow, .allowAlways)
+        case .deny: (title, answer) = (ChatWords.dontAllow, .deny(nil))
+        case .answer: return nil
+        }
+        self.decision = decision
+    }
+
+    /// What a row of an item of `kind` with `options` offers: each choice in order, none unless it is an ask or an approval whose
+    /// choices are two or three, each a button's words, and each one that is known and needs no words of the person's.
+    public static func offered(kind: InboxKind?, options: [Open<ChatDecision>]?) -> [InboxAnswer] {
+        guard kind == .ask || kind == .approval, let options else { return [] }
+        let offered = options.compactMap { option -> InboxAnswer? in
+            guard case let .known(decision) = option else { return nil }
+            return InboxAnswer(decision)
+        }
+        guard offered.count == options.count, (2 ... most).contains(offered.count), offered.allSatisfy({ $0.title.count <= longest }) else { return [] }
+        return offered
+    }
+}
+
 /// An item of the inbox as its row says it: its thread and channel, its kind (nil for one this app does not know), what its line
 /// says, whether it is snoozed or done, whether its thread holds something the person has not read, the ways it may be snoozed now,
 /// whether a write of it is under way, and what became of one that failed.
@@ -47,11 +86,18 @@ public struct InboxRowFacts: Equatable, Sendable {
     public let snoozes: [Snooze]
     public let pending: Bool
     public let outcome: WriteOutcome?
+    /// The answers of the ask it is for that its row may give itself (``InboxAnswer/offered(kind:options:)``), while no write of it is under way.
+    public var answers: [InboxAnswer] {
+        pending ? [] : choices
+    }
+
+    private let choices: [InboxAnswer]
 
     public init(
         id: String, channel: String, thread: String, kind: InboxKind?, line: InboxLine, snoozed: Bool = false, done: Bool = false, unread: Bool = false,
-        snoozes: [Snooze], pending: Bool = false, outcome: WriteOutcome? = nil
+        snoozes: [Snooze], pending: Bool = false, outcome: WriteOutcome? = nil, answers: [InboxAnswer] = []
     ) {
+        choices = answers
         self.id = id
         self.channel = channel
         self.thread = thread
@@ -312,6 +358,14 @@ public final class InboxPanelModel {
         }
     }
 
+    /// Answer `id` (``InboxAnswer/id``) of item `item`'s ask, from its row: sent as the ask's card sends it, the item leaving the list
+    /// while it is on its way, and back with what became of it where it failed (Ask again or Discard).
+    public func answer(_ id: String, on item: String) {
+        guard let given = rows.first(where: { $0.id == item })?.answers.first(where: { $0.id == id }) else { return }
+        takenOut.insert(item)
+        store?.answer(item: item, with: given.answer)
+    }
+
     public func reopen(_ id: String) {
         takenOut.insert(id)
         store?.reopen(item: id)
@@ -402,7 +456,8 @@ public final class InboxPanelModel {
         return InboxRowFacts(
             id: item.id, channel: item.channelID, thread: item.threadID, kind: kind, line: line, snoozed: item.state == .known(.snoozed), done: done,
             unread: item.unread == true, snoozes: done ? [] : Snooze.allCases.filter { $0 != .nextReply || item.snoozedUntil != .nextReply },
-            pending: outcome == .underWay, outcome: outcome.flatMap(WriteOutcome.init)
+            pending: outcome == .underWay, outcome: outcome.flatMap(WriteOutcome.init),
+            answers: InboxAnswer.offered(kind: kind, options: item.options)
         )
     }
 }

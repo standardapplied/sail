@@ -1,0 +1,104 @@
+import SailAPI
+import SailPhoneShell
+import SwiftUI
+
+/// The screens the app target hands the shell: the sign-in and Account are this target's; Inbox, Terminals and a channel are what
+/// the feature builders fill, by the ``Destinations`` they are handed, each given the live ``PhoneSession`` and the person.
+public struct LiveScreens: PhoneScreens {
+    /// What is shown where the person is, other than Account: one closure for each, called when the shell asks for the screen (so
+    /// a closure is where a feature's screen is made, and it reads what it shows from the session's feed).
+    public struct Destinations {
+        public struct Context {
+            public let session: PhoneSession
+            public let me: Me
+        }
+
+        public var inbox: @MainActor (Context) -> AnyView
+        public var terminals: @MainActor (Context) -> AnyView
+        /// A channel's destination: its threads. Given the channel as the person's row has it.
+        public var channel: @MainActor (Channel, Context) -> AnyView
+        /// A thread's destination, by its id.
+        public var thread: @MainActor (String, Context) -> AnyView
+        /// A new thread, written in the channel named by its id, or in one the person picks first.
+        public var newThread: @MainActor (String?, Context) -> AnyView
+        /// What stands under the side column's Channels head, the head included; nil, the shell's own bare channels.
+        public var channels: @MainActor (PhoneShellModel, Context) -> AnyView?
+
+        public init(
+            inbox: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.inbox, $0) },
+            terminals: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.terminals, $0) },
+            channel: @escaping @MainActor (Channel, Context) -> AnyView = { Self.placeholder(.channel($0.id), $1) },
+            thread: @escaping @MainActor (String, Context) -> AnyView = { Self.placeholder(.thread($0), $1) },
+            newThread: @escaping @MainActor (String?, Context) -> AnyView = { Self.placeholder(.newThread(channel: $0), $1) },
+            channels: @escaping @MainActor (PhoneShellModel, Context) -> AnyView? = { _, _ in nil }
+        ) {
+            self.inbox = inbox
+            self.terminals = terminals
+            self.channel = channel
+            self.thread = thread
+            self.newThread = newThread
+            self.channels = channels
+        }
+
+        /// What shows until a feature builder's screen does: the shell's own placeholder for the place.
+        @MainActor
+        public static func placeholder(_ destination: PhoneDestination, _ context: Context) -> AnyView {
+            AnyView(PlaceholderScreens().screen(for: destination, me: context.me))
+        }
+    }
+
+    private let app: PhoneApp
+    private let destinations: Destinations
+
+    public init(app: PhoneApp, destinations: Destinations = Destinations()) {
+        self.app = app
+        self.destinations = destinations
+    }
+
+    @ViewBuilder
+    public func screen(for destination: PhoneDestination, me: Me) -> some View {
+        switch destination {
+        case .account:
+            AccountScreen(app: app)
+        case .inbox, .terminals, .channel, .thread, .newThread:
+            if let session = app.session {
+                let context = Destinations.Context(session: session, me: me)
+                switch destination {
+                case .inbox: destinations.inbox(context)
+                case .terminals: destinations.terminals(context)
+                case let .channel(id):
+                    if let channel = me.channels.first(where: { $0.id == id }) { destinations.channel(channel, context) }
+                case let .thread(id): destinations.thread(id, context)
+                case let .newThread(channel): destinations.newThread(channel, context)
+                case .account: EmptyView()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    public func channels(model: PhoneShellModel, me: Me) -> some View {
+        if let session = app.session, let section = destinations.channels(model, Destinations.Context(session: session, me: me)) {
+            section
+        } else {
+            BareChannels(model: model, me: me)
+        }
+    }
+
+    @ViewBuilder
+    public func signIn(model _: PhoneShellModel) -> some View {
+        Entry(app: app)
+    }
+}
+
+/// What the shell shows while nobody is read: the welcome, or the launch's wait.
+private struct Entry: View {
+    let app: PhoneApp
+
+    var body: some View {
+        switch app.phase {
+        case .welcome: WelcomeScreen(model: app.welcome)
+        case .launching, .signedIn: LaunchScreen(app: app)
+        }
+    }
+}

@@ -123,6 +123,14 @@ extension SessionStore {
         inbox?.remove(id)
     }
 
+    /// The item `id` taken out of the open inbox as a command's answer at `at` takes it (the class's rule): kept as the item's floor, so
+    /// an event older than the answer, heard after it, does not put it back.
+    func takeOut(_ id: String, at: Cursor) {
+        guard var inbox else { return }
+        if fresh(&inbox.at, at, .item(id), answer: true) { inbox.remove(id) }
+        self.inbox = inbox
+    }
+
     /// The person's count of open items as an answer or an event at `at` tells it, unless one told later is held: each count is true at
     /// its own cursor, and a read of the person taken before it does not take it back.
     func count(_ open: Int, needsYou: Int? = nil, at: Cursor) {
