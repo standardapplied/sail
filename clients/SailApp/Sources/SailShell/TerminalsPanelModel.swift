@@ -411,20 +411,21 @@ package final class TerminalsPanelModel {
 
     /// Row `id`'s rename ended: `typed` kept by Return or the keys going elsewhere, nil for Escape, which keeps the title. Kept,
     /// the spaces round it are left out and nothing clears the name given. One of this Mac's is named at once; a Cloud session's
-    /// title shows at once and is sent, the read's taken back and the refusal said where the server refuses it. A title unchanged
-    /// sends nothing.
+    /// title shows at once and is sent, the read's taken back and the refusal said where the server refuses it. The title its row
+    /// shows, kept as it stands (the keys went elsewhere with nothing typed), names nothing and sends nothing: the words a row is
+    /// said by where it has no name (its folder and number, what it runs) never become its name.
     @discardableResult
     package func endRename(_ id: String, typed: String?) -> Task<Void, Never>? {
         guard renaming == id else { return nil }
         renaming = nil
         guard let typed else { return nil }
-        if rows.contains(where: { $0.session == id }) {
-            onRename(id, typed)
+        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let own = rows.first(where: { $0.session == id }) {
+            if trimmed != own.title { onRename(id, typed) }
             return nil
         }
-        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         let title: String? = trimmed.isEmpty ? nil : trimmed
-        guard let row = cloudRow(id), title != row.given, let client = reach() else { return nil }
+        guard let row = cloudRow(id), title != row.given, trimmed != row.title, let client = reach() else { return nil }
         sent[id] = .some(title)
         draw()
         asked += 1

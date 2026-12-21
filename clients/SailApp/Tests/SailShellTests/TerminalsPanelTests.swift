@@ -195,6 +195,32 @@ import Testing
         #expect(named == ["mac-a:  sail "] && panel.renaming == nil && asked.isEmpty)
     }
 
+    /// A rename ended with the title its row shows, as the keys going elsewhere with nothing typed ends it, names nothing: a
+    /// terminal said by its folder and its number ("Home", "Home 2") keeps no such name, which would stand over its folder and
+    /// its program from then on and leave the next "Home" unnumbered; a Cloud session said by what it runs is sent no title.
+    @Test func aTitleKeptAsItStandsNamesNothing() async throws {
+        let server = try Self.recorded("terminals")
+        let panel = Self.panel(server)
+        await panel.refresh()?.value
+        var named: [String] = []
+        panel.onRename = { named.append("\($0): \($1)") }
+        panel.show(mac: "Ada's Mac", [LocalTerminals.Row(session: "mac-a", title: "Home", detail: ""), LocalTerminals.Row(session: "mac-b", title: "Home 2", detail: "")], chosen: "mac-a")
+        panel.beginRename("mac-a")
+        #expect(panel.endRename("mac-a", typed: "Home") == nil && panel.renaming == nil)
+        panel.beginRename("mac-b")
+        #expect(panel.endRename("mac-b", typed: " Home 2 ") == nil && panel.renaming == nil)
+        #expect(named == [], "a title kept as it stands became its terminal's name")
+        panel.beginRename("mac-b")
+        _ = panel.endRename("mac-b", typed: "Home")
+        #expect(named == ["mac-b: Home"], "a title typed is its name")
+        let shell = Self.id("app-shell")
+        try #require(panel.cloudRow(shell)?.given == nil && panel.cloudRow(shell)?.title == "Shell")
+        panel.beginRename(shell)
+        #expect(panel.endRename(shell, typed: "Shell") == nil && panel.renaming == nil)
+        let asked = await server.requests
+        #expect(asked.map(\.method) == [.get], "what a session runs was sent as its title")
+    }
+
     /// A click acts on its first click at once: one of this Mac's chosen, a Cloud session opened; a double-click then renames only
     /// the row its first click was on, a Cloud row's too.
     @Test func theFirstClickActsAtOnceAndADoubleClickRenamesTheRowItChose() async throws {
