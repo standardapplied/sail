@@ -38,7 +38,7 @@ class ContainerSailSetupTest {
   void aVerifiedContainerIsAlreadyPresentAndRunsNoInstaller() throws Exception {
     var shell = new ScriptedShellExecutor(OK).onOk(PROBE);
 
-    var result = ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks);
+    var result = ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks, null);
 
     assertEquals(ContainerSailSetup.Result.ALREADY_PRESENT, result);
     assertEquals(
@@ -51,7 +51,7 @@ class ContainerSailSetupTest {
   void theProbeVerifiesObservedContentsNotJustTheStamp() throws Exception {
     var shell = new ScriptedShellExecutor(OK).onOk(PROBE);
 
-    ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks);
+    ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks, null);
 
     var probe =
         shell.invocations().stream().filter(c -> c.contains(PROBE)).findFirst().orElseThrow();
@@ -74,7 +74,7 @@ class ContainerSailSetupTest {
     var probe = new ScriptedShellExecutor(OK).onFail(PROBE, "stale");
     var mutator = new ScriptedShellExecutor(OK);
 
-    var result = ContainerSailSetup.ensureInstalled(probe, mutator, CONTAINER, locks);
+    var result = ContainerSailSetup.ensureInstalled(probe, mutator, CONTAINER, locks, null);
 
     assertEquals(ContainerSailSetup.Result.UPDATED, result);
     assertTrue(
@@ -96,7 +96,7 @@ class ContainerSailSetupTest {
         "the drop-in is a fingerprinted payload: a stale container heals it on the next probe");
     var shell = new ScriptedShellExecutor(OK).onFail(PROBE, "stale");
 
-    ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks);
+    ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks, null);
 
     var install =
         shell.invocations().stream()
@@ -111,7 +111,7 @@ class ContainerSailSetupTest {
   void aFailedVerificationInstallsEverythingAndStamps() throws Exception {
     var shell = new ScriptedShellExecutor(OK).onFail(PROBE, "No such file or directory");
 
-    var result = ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks);
+    var result = ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks, null);
 
     assertEquals(ContainerSailSetup.Result.UPDATED, result);
     var commands = shell.invocations();
@@ -132,7 +132,7 @@ class ContainerSailSetupTest {
   void aTamperedPayloadReinstallsAndRestampsEvenWithACurrentStamp() throws Exception {
     var shell = new ScriptedShellExecutor(OK).onFail(PROBE, "");
 
-    var result = ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks);
+    var result = ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks, null);
 
     assertEquals(ContainerSailSetup.Result.UPDATED, result);
     assertTrue(
@@ -196,7 +196,7 @@ class ContainerSailSetupTest {
 
     assertThrows(
         IOException.class,
-        () -> ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks));
+        () -> ContainerSailSetup.ensureInstalled(shell, shell, CONTAINER, locks, null));
   }
 
   @Test
@@ -204,7 +204,8 @@ class ContainerSailSetupTest {
     var shell = new ScriptedShellExecutor();
 
     assertThrows(
-        Exception.class, () -> ContainerSailSetup.ensureInstalled(shell, shell, "../bad", locks));
+        Exception.class,
+        () -> ContainerSailSetup.ensureInstalled(shell, shell, "../bad", locks, null));
   }
 
   @Test
@@ -212,7 +213,7 @@ class ContainerSailSetupTest {
     var probe = new ScriptedShellExecutor(OK).onFail(PROBE, "stale");
 
     var result =
-        ContainerSailSetup.ensureInstalled(probe, new ShellExecutor(true), CONTAINER, locks);
+        ContainerSailSetup.ensureInstalled(probe, new ShellExecutor(true), CONTAINER, locks, null);
 
     assertEquals(ContainerSailSetup.Result.UPDATED, result);
     try (var held = Files.list(locks)) {
@@ -231,9 +232,11 @@ class ContainerSailSetupTest {
                     () -> otherThan(threads).allMatch(SharedIncus.parkedOrDone())),
             CONTAINER);
     var first =
-        new FutureTask<>(() -> ContainerSailSetup.ensureInstalled(incus, incus, CONTAINER, locks));
+        new FutureTask<>(
+            () -> ContainerSailSetup.ensureInstalled(incus, incus, CONTAINER, locks, null));
     var second =
-        new FutureTask<>(() -> ContainerSailSetup.ensureInstalled(incus, incus, CONTAINER, locks));
+        new FutureTask<>(
+            () -> ContainerSailSetup.ensureInstalled(incus, incus, CONTAINER, locks, null));
     threads.addAll(List.of(new Thread(first), new Thread(second)));
 
     threads.forEach(Thread::start);
@@ -261,7 +264,8 @@ class ContainerSailSetupTest {
             CONTAINER);
     var sweep = new FutureTask<>(() -> ContainerSetupSweep.reconcile(incus, CONTAINER, locks));
     var apply =
-        new FutureTask<>(() -> ContainerSailSetup.ensureInstalled(incus, incus, CONTAINER, locks));
+        new FutureTask<>(
+            () -> ContainerSailSetup.ensureInstalled(incus, incus, CONTAINER, locks, null));
 
     new Thread(sweep).start();
     assertTrue(sweepInside.await(10, TimeUnit.SECONDS), "the sweep never reached the container");
@@ -286,9 +290,11 @@ class ContainerSailSetupTest {
             "acme",
             "beta");
     var acme =
-        new FutureTask<>(() -> ContainerSailSetup.ensureInstalled(incus, incus, "acme", locks));
+        new FutureTask<>(
+            () -> ContainerSailSetup.ensureInstalled(incus, incus, "acme", locks, null));
     var beta =
-        new FutureTask<>(() -> ContainerSailSetup.ensureInstalled(incus, incus, "beta", locks));
+        new FutureTask<>(
+            () -> ContainerSailSetup.ensureInstalled(incus, incus, "beta", locks, null));
     threads.addAll(List.of(new Thread(acme), new Thread(beta)));
 
     threads.forEach(Thread::start);

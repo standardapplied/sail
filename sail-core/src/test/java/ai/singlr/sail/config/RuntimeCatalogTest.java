@@ -19,13 +19,24 @@ import org.junit.jupiter.api.Test;
 class RuntimeCatalogTest {
 
   @Test
-  void catalogListsExactlyTheFourStarterRuntimes() {
-    assertEquals(List.of("jdk", "maven", "node", "bun"), RuntimeCatalog.names());
+  void catalogListsExactlyTheFiveStarterRuntimes() {
+    assertEquals(List.of("jdk", "maven", "node", "bun", "sail-office"), RuntimeCatalog.names());
   }
 
   @Test
   void everyCatalogRecipePassesDefinitionValidationAndRoundTrips() {
-    var samples = Map.of("jdk", "26", "maven", "3.9.14", "node", "24.14.1", "bun", "1.3.3");
+    var samples =
+        Map.of(
+            "jdk",
+            "26",
+            "maven",
+            "3.9.14",
+            "node",
+            "24.14.1",
+            "bun",
+            "1.3.3",
+            "sail-office",
+            "0.84.17");
     for (var name : RuntimeCatalog.names()) {
       var version = samples.get(name);
       var recipe = RuntimeCatalog.recipe(name, version);
@@ -58,7 +69,7 @@ class RuntimeCatalogTest {
   @Test
   void recipeRefusesUnknownNameMissingVersionAndInvalidVersion() {
     assertEquals(
-        "'rust' is not in the runtime catalog. Available: jdk, maven, node, bun.",
+        "'rust' is not in the runtime catalog. Available: jdk, maven, node, bun, sail-office.",
         assertThrows(IllegalArgumentException.class, () -> RuntimeCatalog.recipe("rust", "1.80"))
             .getMessage());
     assertEquals(
@@ -90,11 +101,11 @@ class RuntimeCatalogTest {
         assertThrows(IllegalArgumentException.class, () -> RuntimeCatalog.parse("jdk="))
             .getMessage());
     assertEquals(
-        "'go' is not in the runtime catalog. Available: jdk, maven, node, bun.",
+        "'go' is not in the runtime catalog. Available: jdk, maven, node, bun, sail-office.",
         assertThrows(IllegalArgumentException.class, () -> RuntimeCatalog.parse("go=1.24"))
             .getMessage());
     assertEquals(
-        "Runtime must be <name>=<version>. Available: jdk, maven, node, bun.",
+        "Runtime must be <name>=<version>. Available: jdk, maven, node, bun, sail-office.",
         assertThrows(IllegalArgumentException.class, () -> RuntimeCatalog.parse("  "))
             .getMessage());
   }
@@ -128,5 +139,12 @@ class RuntimeCatalogTest {
     assertTrue(bun.install().contains("sha256sum -c -"));
     assertTrue(bun.install().contains("install -m 0755"));
     assertFalse(bun.install().contains("| bash"), "bun recipe never pipes curl to bash");
+
+    var office = RuntimeCatalog.recipe("sail-office", "0.84.17");
+    assertEquals("sail-office --version", office.check());
+    assertTrue(office.install().contains("sail-office-linux-"));
+    assertTrue(office.install().contains("sha256sum -c -"));
+    assertTrue(office.install().contains("install -m 0755"));
+    assertFalse(office.install().contains("| bash"), "sail-office recipe never pipes curl to bash");
   }
 }

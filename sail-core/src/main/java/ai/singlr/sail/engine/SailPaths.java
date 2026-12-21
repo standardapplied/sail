@@ -431,6 +431,14 @@ public final class SailPaths {
   /** Where {@code install.sh} puts sail and {@code sail upgrade} replaces it. */
   public static final Path INSTALLED_BINARY = Path.of("/usr/local/bin/sail");
 
+  /** Where the static {@code sail-office} CLI binary lives on hosts and inside containers. */
+  public static final Path INSTALLED_OFFICE_BINARY = Path.of("/usr/local/bin/sail-office");
+
+  /** The installed {@code sail-office} binary, or empty when not present on this host. */
+  public static Optional<Path> findInstalledOfficeBinary() {
+    return findInstalledBinary(INSTALLED_OFFICE_BINARY);
+  }
+
   /**
    * The installed sail binary, resolved as {@link #binaryPath()} is: the one path host state — the
    * {@code sail} user's forced commands, the systemd units — may name, whichever binary writes it.

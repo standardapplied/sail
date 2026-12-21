@@ -13,6 +13,7 @@ import ai.singlr.sail.engine.PersonAuthStore;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.engine.SnapshotManager;
 import ai.singlr.sail.mainloop.CompanySkill;
+import ai.singlr.sail.mainloop.OfficeSkill;
 import ai.singlr.sail.mainloop.TurnLifecycle;
 import ai.singlr.sail.runner.CompositeComputerMaker;
 import ai.singlr.sail.runner.CompositeDocumentBackend;
@@ -155,7 +156,7 @@ public final class ThreadTurnsOnTheBox {
             ? new CapabilityMaterializer(
                 automation.skills(),
                 automation.integrations(),
-                Map.of("sail-company", CompanySkill.SKILL_MD))
+                Map.of("sail-company", CompanySkill.SKILL_MD, "sail-office", OfficeSkill.SKILL_MD))
             : null;
     if (materializer != null) {
       chats.getLaunch().useMcpConfig(materializer::mcpConfigPath);

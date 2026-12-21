@@ -1,0 +1,30 @@
+[package]
+name = "sail-office"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Fast static Rust CLI for reading, building, recalculating, and inspecting Office & PDF artifacts in Sail."
+
+[[bin]]
+name = "sail-office"
+path = "src/main.rs"
+
+[dependencies]
+calamine = { version = "0.40", features = ["dates"] }
+clap = { version = "4.6", features = ["derive"] }
+csv = "1.4"
+ironcalc = "0.9"
+lopdf = { version = "0.48", default-features = false }
+pdf-writer = "0.16"
+quick-xml = "0.43"
+rust_xlsxwriter = "0.106"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

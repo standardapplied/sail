@@ -65,12 +65,16 @@ jobs:
         include:
           - os: ubuntu-24.04
             binary-name: sail-linux-amd64
+            office-target: x86_64-unknown-linux-musl
+            office-binary-name: sail-office-linux-amd64
             checksum-cmd: sha256sum
           # macOS 15, never macos-latest: a binary takes the build image's macOS as its minimum,
           # and macos-latest (macOS 26) made every darwin sail from v0.13.164 to v0.71.1 declare
           # macOS 26. 15 is the oldest the app supports and the image its lanes test on.
           - os: macos-15
             binary-name: sail-darwin-arm64
+            office-target: aarch64-apple-darwin
+            office-binary-name: sail-office-darwin-arm64
             checksum-cmd: shasum -a 256
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -120,14 +124,32 @@ jobs:
       - name: Generate checksum
         run: ${{ matrix.checksum-cmd }} sail-infra/target/${{ matrix.binary-name }} | awk '{print $1}' > sail-infra/target/${{ matrix.binary-name }}.sha256
 
+      - name: Build and verify sail-office binary
+        working-directory: tools/sail-office
+        env:
+          SAIL_OFFICE_VERSION: ${{ github.ref_type == 'tag' && format('{0}', github.ref_name) || '' }}
+        run: |
+          ver="${SAIL_OFFICE_VERSION#v}"
+          rustup target add ${{ matrix.office-target }}
+          SAIL_OFFICE_VERSION="$ver" cargo build --locked --release --target ${{ matrix.office-target }}
+          bin="target/${{ matrix.office-target }}/release/sail-office"
+          "$bin" version
+          "$bin" --version
+          if [[ $RUNNER_OS == macOS ]]; then ../../ci/check min-macos "$bin"; fi
+          mv "$bin" "target/${{ matrix.office-binary-name }}"
+          ${{ matrix.checksum-cmd }} "target/${{ matrix.office-binary-name }}" | awk '{print $1}' > "target/${{ matrix.office-binary-name }}.sha256"
+
       - name: Install cosign
         uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
 
-      - name: Sign binary (keyless)
-        run: >
-          cosign sign-blob --yes
-          --bundle sail-infra/target/${{ matrix.binary-name }}.cosign.bundle
-          sail-infra/target/${{ matrix.binary-name }}
+      - name: Sign binaries (keyless)
+        run: |
+          cosign sign-blob --yes \
+            --bundle sail-infra/target/${{ matrix.binary-name }}.cosign.bundle \
+            sail-infra/target/${{ matrix.binary-name }}
+          cosign sign-blob --yes \
+            --bundle tools/sail-office/target/${{ matrix.office-binary-name }}.cosign.bundle \
+            tools/sail-office/target/${{ matrix.office-binary-name }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -137,6 +159,15 @@ jobs:
             sail-infra/target/${{ matrix.binary-name }}
             sail-infra/target/${{ matrix.binary-name }}.sha256
             sail-infra/target/${{ matrix.binary-name }}.cosign.bundle
+
+      - name: Upload sail-office artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.office-binary-name }}
+          path: |
+            tools/sail-office/target/${{ matrix.office-binary-name }}
+            tools/sail-office/target/${{ matrix.office-binary-name }}.sha256
+            tools/sail-office/target/${{ matrix.office-binary-name }}.cosign.bundle
 
   # The app of this release, its zip this run's artifact: clients.yml's app job, bundling the
   # sail-darwin-arm64 the build above made and signed, checked against its published sha256 and its
@@ -211,6 +242,12 @@ jobs:
             sail-darwin-arm64/sail-darwin-arm64
             sail-darwin-arm64/sail-darwin-arm64.sha256
             sail-darwin-arm64/sail-darwin-arm64.cosign.bundle
+            sail-office-linux-amd64/sail-office-linux-amd64
+            sail-office-linux-amd64/sail-office-linux-amd64.sha256
+            sail-office-linux-amd64/sail-office-linux-amd64.cosign.bundle
+            sail-office-darwin-arm64/sail-office-darwin-arm64
+            sail-office-darwin-arm64/sail-office-darwin-arm64.sha256
+            sail-office-darwin-arm64/sail-office-darwin-arm64.cosign.bundle
             app/Sail-*.zip
             app/Sail-*.zip.sha256
           generate_release_notes: true
