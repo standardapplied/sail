@@ -1,0 +1,258 @@
+import SailDesign
+import SailSession
+import SailTouchLook
+import SwiftUI
+
+/// A thread's conversation: its lines, oldest first, in a lazily laid out scroll view that opens at the newest, follows new lines
+/// and the agent's words as they arrive while the person is at the bottom, and lets go once they scroll up (a button then jumps
+/// to the latest, saying how many lines came). Reaching the top asks for older lines, and the place the person was reading stays.
+///
+/// A `List` and not a `LazyVStack`: both draw only the rows on screen, but a `LazyVStack` that opens at its end had realised every
+/// row to find it. Measured in the simulator with 5,000 lines of every kind, the first row drew after about 0.9 s and the app held
+/// 780 MB; the `List` (a collection view, which keeps the rows' heights apart from their views) drew after 0.1 s at 200 MB.
+public struct ConversationView: View {
+    private let lines: [ThreadLine]
+    private let speaking: ThreadLine?
+    private let working: String?
+    private let older: Bool
+    private let olderFailed: String?
+    private let loadOlder: () -> Void
+    private let actions: ChatActions
+    private let opening: Opening
+    private let atEnd: (Bool) -> Void
+
+    @State private var pin: ScrollPin
+    @State private var phase = ScrollPhase.idle
+    @State private var load = OlderLoad()
+    @State private var opened = false
+    @Environment(\.look) private var look
+
+    /// Where a conversation opens.
+    public enum Opening: Sendable {
+        /// At its newest line, as a thread opens.
+        case latest
+        /// At its first, for a screenshot or a test.
+        case first
+    }
+
+    /// `atEnd` is told whether the newest line is in sight: true once the conversation is open and at its end, false once the person scrolls up.
+    /// `speaking` is the agent's open turn so far, apart from `lines` because its words change every frame; `working` is the name of an
+    /// agent whose turn is open with nothing said yet; `older` says there are lines before the first, which `loadOlder` reads, and
+    /// `olderFailed` why the last of those reads did not come, said at the top with Try again.
+    public init(
+        lines: [ThreadLine], speaking: ThreadLine? = nil, working: String? = nil, older: Bool = false, olderFailed: String? = nil, loadOlder: @escaping () -> Void = {},
+        actions: ChatActions = ChatActions(), opening: Opening = .latest, atEnd: @escaping (Bool) -> Void = { _ in }
+    ) {
+        self.atEnd = atEnd
+        self.lines = lines
+        self.speaking = speaking
+        self.working = working
+        self.older = older
+        self.olderFailed = olderFailed
+        self.loadOlder = loadOlder
+        self.actions = actions
+        self.opening = opening
+        _pin = State(initialValue: ScrollPin(following: opening == .latest))
+    }
+
+    public var body: some View {
+        ScrollViewReader { proxy in
+            list(proxy)
+        }
+    }
+
+    private func list(_ proxy: ScrollViewProxy) -> some View {
+        List {
+            if older {
+                OlderRow(failed: olderFailed, retry: retryOlder)
+                    .onAppear(perform: askForOlder)
+                    .id(opened)
+                    .rowStyle(top: 0)
+            }
+            ForEach(lines, id: \.key) { line in
+                row(line)
+            }
+            if let speaking { row(speaking) }
+            if let working, speaking == nil {
+                WorkingRow(name: working)
+                    .rowStyle(top: ConversationMeasure.gap)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 1)
+        .contentMargins(.bottom, Look.Space.m, for: .scrollContent)
+        .opacity(opened ? 1 : 0)
+        .task {
+            // A list does not open at its end by itself: it is taken there once its rows are laid out, and shown after.
+            if opening == .latest {
+                try? await Task.sleep(for: .milliseconds(30))
+                scrollToEnd(proxy)
+                try? await Task.sleep(for: .milliseconds(30))
+            } else {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            opened = true
+        }
+                .scrollDismissesKeyboard(.interactively)
+        .onScrollPhaseChange { _, new in phase = new }
+        .onScrollGeometryChange(for: Double.self) { geometry in
+            geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height
+        } action: { _, distance in
+            // Before it has been taken to where it opens, what it measures is a guess.
+            guard opened else { return }
+            pin.moved(distance: distance, byPerson: phase == .interacting || phase == .decelerating || phase == .tracking)
+        }
+        .onScrollGeometryChange(for: Double.self) { $0.containerSize.height } action: { _, _ in
+            if pin.following { scrollToEnd(proxy) }
+        }
+        // Whether the newest line is in sight (the conversation follows it): what marking the thread read waits on.
+        .onChange(of: pin.following && opened, initial: true) { _, inSight in atEnd(inSight) }
+        .onChange(of: lines.last?.key) { old, _ in follow(arrivedAfter: old, proxy) }
+        .onChange(of: speaking) { _, _ in follow(proxy) }
+        .onChange(of: lines.first?.key) { old, new in keepPlace(from: old, to: new, proxy) }
+        .overlay(alignment: .bottomTrailing) {
+            if !pin.following {
+                JumpButton(behind: pin.behind) {
+                    pin.jumped()
+                    withAnimation(.snappy) { scrollToEnd(proxy) }
+                }
+                .padding(Look.Space.l)
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: Look.Timing.fade), value: pin.following)
+        .background(Color(look.surface))
+    }
+
+    private func row(_ line: ThreadLine) -> some View {
+        let view = ThreadLineView(line, actions: actions)
+        return VStack(alignment: .leading, spacing: 0) {
+            if let day = line.day {
+                DateSeparator(ThreadWords.day(day, now: .now, calendar: .current))
+                    .padding(.bottom, Look.Space.l)
+            }
+            view.equatable()
+        }
+        .rowStyle(top: line.day == nil ? view.above : ConversationMeasure.gap)
+        .id(line.key)
+    }
+
+    /// Lines arrived after the line `old`, which was the last: follows them, or counts them for the jump button.
+    private func follow(arrivedAfter old: ThreadLine.Key?, _ proxy: ScrollViewProxy) {
+        pin.arrived(Arrival.count(afterLast: old, in: lines.map(\.key)))
+        guard pin.following else { return }
+        withAnimation(.snappy) { scrollToEnd(proxy) }
+    }
+
+    /// The agent's words grew: they stay in view while the person is at the bottom.
+    private func follow(_ proxy: ScrollViewProxy) {
+        guard pin.following else { return }
+        scrollToEnd(proxy)
+    }
+
+    /// To the newest line's foot: by its id, which a list finds however many rows are above it (an edge it only estimates).
+    private func scrollToEnd(_ proxy: ScrollViewProxy) {
+        if let key = (speaking?.key ?? lines.last?.key) { proxy.scrollTo(key, anchor: .bottom) }
+    }
+
+    private func askForOlder() {
+        // Not before the conversation has been taken to its end: its first rows are laid out first, and the top is in view then.
+        guard load.ask(opened: opened) else { return }
+        loadOlder()
+    }
+
+    private func retryOlder() {
+        load.retry()
+        askForOlder()
+    }
+
+    /// Lines came in before the first one that was there: keeps the first one where it stood, so the words being read do not move.
+    private func keepPlace(from old: ThreadLine.Key?, to new: ThreadLine.Key?, _ proxy: ScrollViewProxy) {
+        load.answered()
+        guard let old = OlderAnchor.keep(first: old, in: lines.map(\.key)) else { return }
+        proxy.scrollTo(old, anchor: .top)
+    }
+}
+
+/// The button that jumps to the newest line, with how many came while the person was reading above.
+private struct JumpButton: View {
+    let behind: Int
+    let action: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Look.Space.xs) {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 14, weight: .semibold))
+                if behind > 0 {
+                    Text("\(behind)")
+                        .sailText(.small.weighted(.semibold))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(Color(look.text))
+            .padding(.horizontal, Look.Space.m)
+            .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
+            .background(Color(look.surfacePop), in: Capsule())
+            .overlay(Capsule().stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(behind > 0 ? "Jump to latest, \(behind) new" : "Jump to latest")
+        .accessibilityIdentifier("jump-to-latest")
+    }
+}
+
+/// An agent's turn is open and it has said nothing yet: its mark and a breathing cursor.
+struct WorkingRow: View {
+    let name: String
+
+    var body: some View {
+        HStack(spacing: MessageRowMeasure.avatarGap) {
+            AgentMark(name: name)
+            WorkingCursor()
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name) is working")
+    }
+}
+
+private extension View {
+    /// A conversation's row in a list: no separator, no ground, the conversation's own margins and the gap `top` over it.
+    func rowStyle(top: Double) -> some View {
+        listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: top, leading: Look.Space.l, bottom: 0, trailing: Look.Space.l))
+    }
+}
+
+/// The top of a conversation with older lines to read: a spinner while they are asked for, and where the read failed its reason and
+/// Try again, which asks once more.
+private struct OlderRow: View {
+    let failed: String?
+    let retry: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        if let failed {
+            VStack(spacing: Look.Space.xs) {
+                Text(failed)
+                    .sailText(.small)
+                    .foregroundStyle(Color(look.error))
+                    .multilineTextAlignment(.center)
+                Button("Try again", action: retry)
+                    .sailText(.label.weighted(.semibold))
+                    .foregroundStyle(Color(look.text))
+                    .frame(minHeight: Look.Size.bar)
+                    .accessibilityIdentifier("older-try-again")
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
+        }
+    }
+}

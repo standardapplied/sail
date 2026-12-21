@@ -46,6 +46,17 @@ public enum ThreadWords {
         "Worked for \(Ago.span(seconds)), \(steps) \(steps == 1 ? "step" : "steps")"
     }
 
+    /// A day's name where a conversation turns to it: "Today", "Yesterday", the weekday and date within this year, the year too
+    /// before it. `start` is the day's first moment in `calendar`.
+    public static func day(_ start: Date, now: Date, calendar: Calendar) -> String {
+        let today = calendar.startOfDay(for: now)
+        if start == today { return "Today" }
+        if calendar.date(byAdding: .day, value: -1, to: today) == start { return "Yesterday" }
+        var style = Date.FormatStyle(calendar: calendar).weekday(.abbreviated).day().month(.abbreviated)
+        if !calendar.isDate(start, equalTo: today, toGranularity: .year) { style = style.year() }
+        return start.formatted(style)
+    }
+
     /// What a thread's composer says before the person writes.
     public static let reply = "Reply", firstMessage = "Write the first message"
 

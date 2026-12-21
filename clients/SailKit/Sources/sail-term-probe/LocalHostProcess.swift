@@ -1,3 +1,4 @@
+#if LOCAL_HOST
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)
@@ -120,3 +121,4 @@ final class LocalHostProcess: OwnedHost {
         Descriptors.close(descriptor, as: "LocalHostProcess.drain")
     }
 }
+#endif

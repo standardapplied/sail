@@ -1,0 +1,219 @@
+import SailDesign
+import SailRenderer
+import SailSurface
+import SailTerminal
+@testable import SailTouchTerminal
+import SailVT
+import Testing
+import UIKit
+
+/// The phone's terminal view without a display: what it asks of its session as its size changes and a finger moves, and when it
+/// draws at all. What it draws is the goldens' and the drive's.
+@MainActor
+@Suite(.serialized) struct TerminalViewTests {
+    @Test func theSessionIsToldTheCellAndTheGridThatFits() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        let grid = bench.cells(in: CGSize(width: 390, height: 600))
+        #expect(bench.link.all.first == .cell(bench.view.metrics.width, bench.view.metrics.height))
+        #expect(bench.link.all.contains(.resize(grid)))
+        #expect(bench.view.grid == grid && bench.view.fits == grid)
+        #expect((44 ... 50).contains(grid.columns) && (28 ... 40).contains(grid.rows), "13 pt cells in 390 by 600 points: \(grid)")
+        #expect(bench.link.listened)
+    }
+
+    @Test func aSizeThatChangesIsToldEachTimeSoTheSessionsHoldCountsFromTheLast() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        let before = bench.link.all.count
+        bench.view.setNeedsLayout()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.show(CGSize(width: 600, height: 390))
+        let upright = bench.cells(in: CGSize(width: 390, height: 600)), side = bench.cells(in: CGSize(width: 600, height: 390))
+        #expect(bench.link.all.dropFirst(before) == [.resize(upright), .resize(side)])
+        #expect(side.columns > upright.columns && side.rows < upright.rows && bench.view.grid == side)
+    }
+
+    @Test func aFingerScrollsWholeLinesTheWayItMoves() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        let line = Double(bench.view.metrics.height) / bench.view.metrics.scale, before = bench.link.all.count
+        bench.view.finger.contentOffset.y -= 0.6 * line
+        bench.view.input.sync {}
+        #expect(bench.link.all.count == before)
+        bench.view.finger.contentOffset.y -= 2.6 * line
+        bench.view.input.sync {}
+        #expect(bench.link.all.dropFirst(before) == [.scroll(-3)])
+        bench.view.finger.contentOffset.y += 4.3 * line
+        bench.view.input.sync {}
+        #expect(bench.link.all.dropFirst(before) == [.scroll(-3), .scroll(4)])
+    }
+
+    @Test func theFingersScrollRestsInTheMiddleOfItsReachAndTellsNothingByResting() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        let before = bench.link.all.count
+        bench.view.finger.contentOffset.y -= 500
+        bench.view.scrollViewDidEndDecelerating(bench.view.finger)
+        bench.view.input.sync {}
+        #expect(bench.view.finger.contentOffset.y == TerminalView.reach && bench.view.finger.frame == bench.view.bounds)
+        #expect(bench.link.all.dropFirst(before).count == 1)
+        #expect(!bench.view.finger.bounces && !bench.view.finger.scrollsToTop && !bench.view.finger.showsVerticalScrollIndicator)
+        #expect(bench.view.finger.keyboardDismissMode == .none, "a finger on the history never drags the keyboard: the program would hear a size for every pause on the way")
+    }
+
+    @Test func whatCameWhileTheAppWasBehindIsDrawnOnceTheAppIsActiveAndNotBefore() async throws {
+        let bench = try TerminalBench()
+        let app = Standing()
+        bench.view.inFront = { app.inFront }
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        bench.link.output("in front\r\n")
+        await bench.tick()
+        try #require(bench.view.framesDrawn == 1 && bench.view.visibleText.contains("in front"), "the view was given nothing to draw on")
+        app.inFront = false
+        bench.post(UIApplication.didEnterBackgroundNotification)
+        #expect(bench.clock.isPaused)
+        bench.link.output("behind\r\n")
+        await bench.tick()
+        #expect(bench.clock.isPaused && bench.view.framesDrawn == 1 && !bench.view.visibleText.contains("behind"))
+        bench.post(UIApplication.willEnterForegroundNotification)
+        #expect(bench.clock.isPaused, "about to come forward the app is still behind")
+        app.inFront = true
+        bench.post(UIApplication.didBecomeActiveNotification)
+        #expect(!bench.clock.isPaused)
+        await bench.tick()
+        #expect(bench.view.framesDrawn == 2 && bench.view.visibleText.contains("behind"))
+    }
+
+    @Test func outputThatComesWhileTheHistoryIsUnderAFingerDoesNotMoveWhatIsShown() async throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        bench.link.output((1 ... 100).map { "line \($0)" }.joined(separator: "\r\n"))
+        let line = Double(bench.view.metrics.height) / bench.view.metrics.scale
+        bench.view.finger.contentOffset.y -= 10.5 * line
+        await bench.tick()
+        let held = bench.view.visibleText
+        try #require(held.contains("line 80") && !held.contains("line 100"), "the view was given nothing to draw on, or the history did not scroll")
+        bench.link.output("\r\nwritten meanwhile")
+        await bench.tick()
+        #expect(bench.view.visibleText == held)
+        bench.view.finger.contentOffset.y += 12 * line
+        await bench.tick()
+        #expect(bench.view.visibleText.contains("written meanwhile"))
+    }
+
+    @Test func outOfAWindowItsClockIsEnded() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        #expect(!bench.clock.ended)
+        bench.view.removeFromSuperview()
+        #expect(bench.clock.ended && bench.view.pacer.records.map(\.change) == [.start, .stop] && bench.view.pacer.records.allSatisfy(\.onMainThread))
+    }
+
+    @Test func aLookChangeRecoloursTheScreenAndALinkLetGoIsNoLongerHeard() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.recolour(Look.light.palette)
+        bench.view.input.sync {}
+        #expect(bench.link.all.last == .palette(false))
+        bench.view.detach()
+        #expect(!bench.link.listened)
+    }
+
+    @Test func anOldViewLettingGoDoesNotSilenceTheViewThatCameToTheSameLink() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        let newer = try TerminalView(fonts: TerminalFonts(directory: Fixtures.fonts))
+        newer.makeClock = { [clock = bench.clock] _ in clock }
+        newer.inFront = { true }
+        newer.attach(bench.link)
+        bench.view.detach()
+        #expect(bench.link.listened, "the newer view still hears the screen")
+        newer.detach()
+        #expect(!bench.link.listened, "and lets go of it when it is the one to")
+    }
+
+    @Test func attachingPutsTheScreenInTheLooksColoursFirst() throws {
+        let bench = try TerminalBench()
+        bench.window.overrideUserInterfaceStyle = .light
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        #expect(bench.link.all.contains(.palette(false)))
+    }
+
+    /// A pinch steps the ladder one size at a time, never past its ends, and tells its owner so the size is kept.
+    @Test func theFontStepsThroughTheLadderAndTheSessionIsToldTheNewCell() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        var told: [Double] = []
+        bench.view.onFontSize = { told.append($0) }
+        let before = bench.view.grid, cell = bench.view.metrics.width
+        bench.view.setFontSize(FontLadder.larger(than: bench.view.fontPoints))
+        bench.view.layoutIfNeeded()
+        bench.view.input.sync {}
+        #expect(bench.view.fontPoints == 14 && bench.view.metrics.width > cell)
+        #expect(bench.link.all.contains(.cell(bench.view.metrics.width, bench.view.metrics.height)))
+        #expect(try #require(bench.view.grid).columns < #require(before).columns)
+        bench.view.setFontSize(1000)
+        #expect(bench.view.fontPoints == FontLadder.sizes.last)
+        bench.view.setFontSize(1)
+        #expect(bench.view.fontPoints == FontLadder.sizes.first && told.isEmpty, "only a pinch tells its owner")
+    }
+
+    @Test func aTapOnAWebAddressOpensItAndAnyOtherTapTakesTheKeys() async throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        bench.link.output("docs: https://sail.example/guide.\r\nplain words")
+        await bench.tick()
+        var opened: [URL] = [], taps = 0
+        bench.view.openURL = { opened.append($0) }
+        bench.view.onTap = { taps += 1 }
+        let link = try #require(bench.view.cellOrigin(of: CellPoint(x: 12, y: 0)))
+        bench.view.tap(at: link)
+        #expect(opened == [URL(string: "https://sail.example/guide")!] && taps == 0)
+        bench.view.tap(at: try #require(bench.view.cellOrigin(of: CellPoint(x: 2, y: 1))))
+        #expect(opened.count == 1 && taps == 1)
+    }
+
+    @Test func aProgramsBellAndClipboardWriteReachThePhone() async throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.pasteboard = UIPasteboard.withUniqueName()
+        let (seen, tell) = AsyncStream.makeStream(of: SessionEvent.self)
+        bench.view.onEvent = { tell.yield($0) }
+        bench.view.attach(bench.link)
+        bench.link.tell.yield(.screen(.clipboardWrite("copied by the program")))
+        bench.link.tell.yield(.phase(.attached))
+        var events = seen.makeAsyncIterator()
+        let told = [await events.next(), await events.next()]
+        #expect(bench.view.pasteboard.string == "copied by the program")
+        #expect(told == [.screen(.clipboardWrite("copied by the program")), .phase(.attached)])
+    }
+}
+
+extension TerminalView {
+    /// The middle of a cell, in the view's points.
+    func cellOrigin(of cell: CellPoint) -> CGPoint? {
+        let origin = metrics.origin(of: cell)
+        return CGPoint(x: (Double(origin.x) + Double(metrics.width) / 2) / metrics.scale, y: (Double(origin.y) + Double(metrics.height) / 2) / metrics.scale)
+    }
+}

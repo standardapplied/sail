@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Boots a simulator, installs the app, launches it and saves a screenshot: how a screen of the iPhone app is seen with no server.
+#
+#   ci/sim APP SCREENSHOT [LAUNCH ARGUMENTS...]
+#
+#   SIM_DEVICE=NAME        the simulator: "iPhone 17" (default) or "iPad mini (A17 Pro)" (a regular width; stands in for the
+#                          iPhone Duo opened out, whose simulator is not always installed)
+#   SIM_APPEARANCE=MODE    dark or light (default: the simulator's own)
+#   SIM_WAIT=SECONDS       how long the app is left to draw before the shot (default 3)
+#   SIM_KEEP=1             leave the simulator booted (default: shut it down if this script booted it)
+#
+# The launch arguments go to the app: `-fake` fills it from memory (no server), `-drawer` opens the drawer, `-place NAME`
+# chooses a place. Only the named simulator is touched.
+set -euo pipefail
+
+usage() {
+  echo "usage: ci/sim APP SCREENSHOT [LAUNCH ARGUMENTS...]" >&2
+  exit 2
+}
+[[ $# -ge 2 ]] || usage
+readonly app=$1 shot=$2
+shift 2
+readonly device=${SIM_DEVICE:-iPhone 17}
+case $device in
+  "iPhone 17" | "iPhone 17 Pro" | "iPhone Air" | "iPad mini (A17 Pro)" | "iPad Pro 11-inch (M5)") ;;
+  *) echo "ci/sim: SIM_DEVICE '$device' is not one this script knows (iPhone 17, iPhone 17 Pro, iPhone Air, iPad mini (A17 Pro), iPad Pro 11-inch (M5))" >&2; exit 2 ;;
+esac
+[[ -d $app && -f $app/Info.plist ]] || { echo "ci/sim: $app is no app bundle: run ci/bundle first" >&2; exit 1; }
+
+# The one place that knows which runtime to use: the newest iOS 26 or later that holds the device (ci/hosted-simulator).
+udid=$("$(dirname "$0")/hosted-simulator" "$device") || { echo "ci/sim: no available simulator named '$device' on an iOS 26 runtime" >&2; exit 1; }
+[[ -n $udid ]] || { echo "ci/sim: no available simulator named '$device'" >&2; exit 1; }
+
+booted_here=0
+if [[ $(xcrun simctl list devices -j | python3 -c 'import json,sys; print(next(d["state"] for v in json.load(sys.stdin)["devices"].values() for d in v if d["udid"]==sys.argv[1]))' "$udid") != Booted ]]; then
+  xcrun simctl boot "$udid"
+  booted_here=1
+fi
+cleanup() {
+  [[ $booted_here == 1 && ${SIM_KEEP:-} != 1 ]] && xcrun simctl shutdown "$udid" 2> /dev/null || true
+}
+trap cleanup EXIT
+xcrun simctl bootstatus "$udid" -b > /dev/null
+[[ -z ${SIM_APPEARANCE:-} ]] || xcrun simctl ui "$udid" appearance "$SIM_APPEARANCE"
+
+identifier=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+xcrun simctl terminate "$udid" "$identifier" 2> /dev/null || true
+xcrun simctl install "$udid" "$app"
+launched=$(xcrun simctl launch "$udid" "$identifier" "$@")
+pid=${launched##*: }
+[[ $pid =~ ^[0-9]+$ ]] || { echo "ci/sim: the launch did not name the app's process: $launched" >&2; exit 1; }
+sleep "${SIM_WAIT:-3}"
+# A frame of an app that crashed is a frame of the home screen: the app must still be running when the shot is taken.
+kill -0 "$pid" 2> /dev/null || { echo "ci/sim: $identifier is not running ($pid ended before the shot): it crashed or quit on launch" >&2; exit 1; }
+mkdir -p "$(dirname "$shot")"
+xcrun simctl io "$udid" screenshot --type=png "$shot" 2> /dev/null
+xcrun simctl terminate "$udid" "$identifier" 2> /dev/null || true
+echo "ci/sim: $shot ($device${SIM_APPEARANCE:+, $SIM_APPEARANCE})"

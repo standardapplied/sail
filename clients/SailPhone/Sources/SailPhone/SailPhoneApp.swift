@@ -1,0 +1,48 @@
+import SailPhoneChannels
+import SailPhoneInbox
+import SailPhoneSession
+import SailPhoneShell
+import SailPhoneTerminals
+import SailPhoneTerminalsDemo
+import SailTouchTerminalDemo
+import SwiftUI
+
+@main
+struct SailPhoneApp: App {
+    @State private var app: PhoneApp
+    private let screens: LiveScreens
+    /// `-fake-terminal*`: the terminal surface alone, on a scripted shell, with no session.
+    private let terminal: TerminalDemo?
+    @State private var terminalModel: PhoneShellModel
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let launch = PhoneLaunch()
+        let app = PhoneApp(environment: .make(for: launch, scripts: launch.fake ? TerminalsDemo.scripts() : []), launch: launch)
+        let terminals = launch.fake ? TerminalsHub(app: app) { _ in DemoTerminalLinks() } : TerminalsHub(app: app)
+        let terminal = TerminalDemo(arguments: CommandLine.arguments)
+        _app = State(initialValue: app)
+        var destinations = ChannelsPhone.destinations(shell: app.shell)
+        destinations.inbox = { place in
+            AnyView(InboxScreen(session: place.session) { ThreadScreenView(session: place.session, thread: $0.thread) })
+        }
+        destinations.terminals = { _ in terminals.destination() }
+        screens = LiveScreens(app: app, destinations: destinations)
+        self.terminal = terminal
+        _terminalModel = State(initialValue: terminal?.model() ?? PhoneShellModel())
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            if let terminal {
+                PhoneShell(model: terminalModel, screens: terminal.screens)
+            } else {
+                PhoneShell(model: app.shell, screens: screens)
+                    .task { await app.launchApp() }
+                    .onChange(of: scenePhase) { _, phase in
+                        if phase == .active { app.becameActive() }
+                    }
+            }
+        }
+    }
+}
