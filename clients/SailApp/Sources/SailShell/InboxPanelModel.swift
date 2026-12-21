@@ -387,18 +387,19 @@ package final class InboxPanelModel {
         if listed.isEmpty, !held.more { return .empty }
         let channels = Dictionary(me.channels.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let rows = listed.map { item in
-            row(item, channel: channels[item.channelID] ?? InboxWords.someChannel, now: now, calendar: calendar, outcome: store.outcome(ofItem: item.id))
+            row(item, words: store.preview(item.text, in: item.channelID), channel: channels[item.channelID] ?? InboxWords.someChannel, now: now, calendar: calendar, outcome: store.outcome(ofItem: item.id))
         }
         return .items(tab == .open ? rows.filter { !$0.forReview } + rows.filter(\.forReview) : rows, more: held.more, failed: failed)
     }
 
-    /// `item`'s row in `channel`, its times said as of `now` (one done, since it was done), its write as `outcome` says.
-    private static func row(_ item: InboxItem, channel: String, now: Date, calendar: Calendar, outcome: CommandOutcome?) -> InboxRowFacts {
+    /// `item`'s row in `channel`, saying `words` (its own, a mention in them by name: ``SessionStore/preview(_:in:)``), its times
+    /// said as of `now` (one done, since it was done), its write as `outcome` says.
+    private static func row(_ item: InboxItem, words: String, channel: String, now: Date, calendar: Calendar, outcome: CommandOutcome?) -> InboxRowFacts {
         let snoozed = item.snoozedUntil.map { InboxLine.Snoozed($0, now: now, calendar: calendar) }
         let kind: InboxKind? = if case let .known(kind) = item.kind { kind } else { nil }
         let done = item.state == .known(.done)
         let since = done ? item.doneAt ?? item.at : item.at
-        let line = InboxLine(kind: kind, thread: item.threadTitle, text: item.text, channel: channel, snoozed: snoozed, time: Ago.short(now.timeIntervalSince(since)))
+        let line = InboxLine(kind: kind, thread: item.threadTitle, text: words, channel: channel, snoozed: snoozed, time: Ago.short(now.timeIntervalSince(since)))
         return InboxRowFacts(
             id: item.id, channel: item.channelID, thread: item.threadID, kind: kind, line: line, snoozed: item.state == .known(.snoozed), done: done,
             unread: item.unread == true, snoozes: done ? [] : Snooze.allCases.filter { $0 != .nextReply || item.snoozedUntil != .nextReply },

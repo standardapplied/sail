@@ -12,6 +12,27 @@ public enum ThreadWords {
     public static let untitled = "Untitled thread"
     /// The members button's tooltip, and what its menu says after a person's name and an agent's.
     public static let members = "People and agents", directs = "Directs the agents", comments = "Comments", working = "Working"
+    /// After an agent's name in that menu while it waits behind the open turn: the one that runs next, and each after it.
+    public static let next = "Next", queued = "Queued"
+    /// The tag after a person's name on a message the thread's agents were not given.
+    public static let comment = "Comment · agents don’t see this"
+    /// What a queued agent's row offers, and each said, off, while it is under way.
+    public static let runNow = "Run now", remove = "Remove", startingNow = "Starting", removing = "Removing"
+
+    /// A queued agent's row above the composer: the agent that runs next and the start of the message it will answer, "Codex is
+    /// next: “review the change”"; each agent after it, "Then Antigravity: “…”"; the agent alone where the message has no words.
+    public static func queued(_ agent: String, first: Bool, answering words: String) -> String {
+        let lead = first ? "\(agent) is next" : "Then \(agent)"
+        return words.isEmpty ? lead : "\(lead): “\(words)”"
+    }
+
+    /// A run now, or a removal, whose answer never came: the server may have done it, and the same button asks again.
+    public static func notKnown(_ offer: QueueOffer, _ agent: String) -> String {
+        switch offer {
+        case .runNow: "Not known whether \(agent) was started. \(runNow) asks again."
+        case .remove: "Not known whether \(agent) was removed. \(remove) asks again."
+        }
+    }
 
     /// A thread's `title` as every place that names the thread shows it: its row, its header, its card, the jump field, its
     /// computer's head in Terminals; ``untitled`` where it has none.
@@ -35,6 +56,12 @@ public enum ThreadWords {
 
     /// The composer's placeholder in a thread whose agent, named `agent`, hears what the person writes: "Message Claude Code, or
     /// @ someone else".
+    /// The composer's placeholder in a thread no agent takes part in, of a channel named `channel` with no default agent, for
+    /// a person whose mention brings one in: "Message # sail, or @ an agent to bring one in".
+    public static func message(_ channel: String, bringsAgent: Bool) -> String {
+        bringsAgent ? "\(message(channel)), or @ an agent to bring one in" : message(channel)
+    }
+
     public static func message(agent: String) -> String {
         "Message \(agent), or @ someone else"
     }
@@ -303,7 +330,7 @@ public enum ThreadDrawers {
 /// Who is in a thread, as its header's members button counts them and its menu lists them: the people who take part, the person
 /// reading first, each said to direct the thread's agents or to comment while it has one (MODEL.md, threads rule 7: a reply by
 /// someone who may not direct an agent is a comment the agent never hears); then its agents, the one whose turn is open said to be
-/// working.
+/// working, the one that runs after it next, and each that waits behind that one queued.
 public struct ThreadMembers: Equatable, Sendable {
     public struct Person: Equatable, Sendable {
         public let name: String
@@ -324,17 +351,28 @@ public struct ThreadMembers: Equatable, Sendable {
     }
 
     public struct Agent: Equatable, Sendable {
-        public let name: String
-        public let working: Bool
+        /// What an agent that is not idle is doing: its turn is open, it runs next, or it waits behind the one that does.
+        public enum State: Equatable, Sendable {
+            case working, next, queued
+        }
 
-        public init(name: String, working: Bool = false) {
+        public let name: String
+        /// Nil, idle: nothing is said.
+        public let state: State?
+
+        public init(name: String, state: State? = nil) {
             self.name = name
-            self.working = working
+            self.state = state
         }
 
         /// What the menu says after its name.
         public var said: String? {
-            working ? ThreadWords.working : nil
+            switch state {
+            case .working: ThreadWords.working
+            case .next: ThreadWords.next
+            case .queued: ThreadWords.queued
+            case nil: nil
+            }
         }
     }
 
@@ -350,6 +388,71 @@ public struct ThreadMembers: Equatable, Sendable {
     public var count: Int {
         people.count + agents.count
     }
+}
+
+/// What a person may do with an agent that waits behind a thread's open turn.
+public enum QueueOffer: String, CaseIterable, Equatable, Sendable {
+    /// Stop the open turn and run the agent now.
+    case runNow
+    /// Take the agent out of the queue: it is not handed what waits for it.
+    case remove
+
+    public var title: String {
+        switch self {
+        case .runNow: ThreadWords.runNow
+        case .remove: ThreadWords.remove
+        }
+    }
+
+    /// Its button's words while it is under way.
+    public var underWay: String {
+        switch self {
+        case .runNow: ThreadWords.startingNow
+        case .remove: ThreadWords.removing
+        }
+    }
+}
+
+/// An agent that waits behind a thread's open turn, as its row above the composer says it: the agent, by its id; the row's words
+/// (``ThreadWords/queued(_:first:answering:)``); what the person may do with it, nothing for someone who may not direct it; the
+/// one of those under way, when both are off; whether they can be pressed now (the thread takes writes); and what became of the
+/// last one that failed, in the server's words or that it is not known.
+public struct ThreadQueueRow: Equatable, Sendable, Identifiable {
+    public let agent: String
+    public let words: String
+    public let offers: [QueueOffer]
+    public let underWay: QueueOffer?
+    public let free: Bool
+    public let failed: String?
+
+    public init(agent: String, words: String, offers: [QueueOffer] = [], underWay: QueueOffer? = nil, free: Bool = true, failed: String? = nil) {
+        self.agent = agent
+        self.words = words
+        self.offers = offers
+        self.underWay = underWay
+        self.free = free
+        self.failed = failed
+    }
+
+    public var id: String {
+        agent
+    }
+
+    /// Its words for VoiceOver: what it says, and what became of the last thing asked of it.
+    public var said: String {
+        [words, underWay?.underWay, failed].compactMap(\.self).joined(separator: ", ")
+    }
+}
+
+/// A queued agent's row (DESIGN-SYSTEM.md section 5, Composer, "Queue row"): 36 tall in a dashed hairline at a panel's corner,
+/// its glyph a group's gap inside it and a row's gap before its words in the label style, its quiet small buttons a cluster's
+/// gap apart, ending a cluster's gap inside the box as a button stands in a card's corner; rows a cluster's gap apart, the last a
+/// row's gap over the composer; what failed under its words in the small style, a row's gap over the box's foot.
+public enum ThreadQueueMeasure {
+    public static let row = 36.0, padding = Look.Space.m, glyph = StatusGlyph.side, glyphGap = RowStyle.gap
+    public static let words = TextStyle<TextFace.Sans>.label, failed = TextStyle<TextFace.Sans>.small, failedFoot = Look.Space.s
+    public static let buttonGap = Look.Space.xs, buttonsEnd = Look.Space.xs, between = Look.Space.xs, foot = Look.Space.s
+    public static let radius = Look.Corner.panel, dash = EmptyTilePaint.dash
 }
 
 /// What a thread's header says: its title, that only its participants read it, and the parts the
@@ -389,10 +492,10 @@ public enum ThreadHeaderMeasure {
 
 /// One row of a thread's conversation as its row draws it.
 public enum MessageFacts: Equatable, Sendable {
-    /// Someone else's message, `at` the time it came: a person's words as typed, an agent's in
-    /// Markdown; under its author's name unless it follows one of theirs (`grouped`).
+    /// Someone else's message, `at` the time it came, a person's or an agent's: its words are Markdown; under its author's
+    /// name unless it follows one of theirs (`grouped`).
     case said(by: Author, at: String, text: String, grouped: Bool)
-    /// The person's own message, as its sending stands, `at` the time it came (or was sent): its words as typed, plain text as
+    /// The person's own message, as its sending stands, `at` the time it came (or was sent): its words Markdown, as
     /// everyone's are, under the person's own name unless it follows one of theirs (`grouped`).
     case mine(by: String, at: String, text: String, sending: Sending, grouped: Bool)
     /// An agent's words as it says them, its working mark in the time's place.
@@ -481,7 +584,7 @@ public enum MessageFacts: Equatable, Sendable {
     }
 }
 
-/// A conversation row's measures: its author's name strong, the time in the micro style a row's
+/// A conversation row's measures: its author's name strong, a comment's tag and the time in the micro style each a row's
 /// gap after it; its words a cluster's gap under that line; a quiet line in the small style; under
 /// the person's refused message, a cluster's gap down, its reason in the small style and Try Again
 /// small, a group's gap apart; the unread boundary's word in the eyebrow style a group's gap after
@@ -496,6 +599,9 @@ public enum MessageRowMeasure {
     public static let avatar = Look.Size.avatar, avatarGap = Look.Space.m
     /// An agent's words stand in a well (DESIGN-SYSTEM.md section 1, principle 4): a box's corner, a card's padding.
     public static let well = (padding: Look.Space.m, radius: Look.Corner.box)
+    /// A comment's tag after its author's name (DESIGN-SYSTEM.md section 5, Message row): its words in the small style, 6 pt
+    /// inside a hairline box 18 tall at a mark's corner, a row's gap after the name and before the time.
+    public static let tag = TextStyle<TextFace.Sans>.small, tagPadding = 6.0, tagHeight = 18.0, tagRadius = Look.Corner.mark
 
     /// How far a row stands under the one before it: a block's gap within one author's run, a
     /// row's gap otherwise.

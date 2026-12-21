@@ -372,16 +372,109 @@ import Testing
     static let grace = MessageFacts.Author("Grace"), claude = MessageFacts.Author("Claude, for Ada", agent: true)
 
     /// Someone's message stands under its author's line, a cluster's gap down; one that follows its
-    /// author's has no line, its words at its top; a person's words are as typed and an agent's
-    /// Markdown.
+    /// author's has no line, its words at its top; a person's words and an agent's are read as
+    /// Markdown alike.
     @Test func aGroupedMessageHasNoAuthorsLine() throws {
         let first = try Self.row(.said(by: Self.grace, at: "10:42", text: "The **test** failed.", grouped: false))
         let next = try Self.row(.said(by: Self.grace, at: "10:42", text: "Again.", grouped: true))
-        let words = try #require(first.words as? MessageText), more = try #require(next.words)
-        #expect(words.string == "The **test** failed." && near(words.frame.minY, MessageRowMeasure.author.lineHeight + MessageRowMeasure.under) && near(more.frame.minY, 0))
+        let words = try #require(first.words as? BlockStack), more = try #require(next.words)
+        #expect(words.said == "The test failed." && near(words.frame.minY, MessageRowMeasure.author.lineHeight + MessageRowMeasure.under) && near(more.frame.minY, 0))
         #expect(near(first.frame.height - next.frame.height, MessageRowMeasure.author.lineHeight + MessageRowMeasure.under))
         let agent = try Self.row(.said(by: Self.claude, at: "10:44", text: "The **test** failed.", grouped: false))
         #expect(agent.words is BlockStack)
+    }
+
+    /// A comment says so on its author's line, which VoiceOver reads as one, the name then the tag then the time; the tag takes
+    /// no height, and a comment under another of its author's has no line and no tag. A message that is no comment says nothing.
+    @Test func aCommentSaysSoAfterItsAuthorsName() throws {
+        let facts = MessageFacts.said(by: Self.grace, at: "10:42", text: "Could Close sit apart?", grouped: false), mono = try ControlsTests.mono()
+        let plain = try Self.row(facts), comment = MessageRow(facts, comment: true, look: .light, mono: mono)
+        comment.frame = NSRect(x: 0, y: 0, width: 520, height: comment.fit(520))
+        #expect(plain.authorSaid == "Grace, 10:42" && comment.authorSaid == "Grace, \(ThreadWords.comment), 10:42")
+        #expect(near(comment.frame.height, plain.frame.height))
+        let spoken = try #require(comment.accessibilityChildren()?.first as? NSAccessibilityElement)
+        #expect(spoken.accessibilityValue() as? String == "Grace, Comment · agents don’t see this, 10:42" && spoken.accessibilityRole() == .staticText)
+        let mine = MessageRow(.mine(by: "Ada", at: "10:45", text: "Mine too.", sending: .sent, grouped: false), comment: true, look: .light, mono: mono)
+        #expect(mine.authorSaid == "Ada, \(ThreadWords.comment), 10:45")
+        let grouped = MessageRow(.said(by: Self.grace, at: "10:42", text: "Again.", grouped: true), comment: true, look: .light, mono: mono)
+        #expect(grouped.authorSaid == nil)
+        let narrow = MessageRow(facts, comment: true, look: .dark, mono: mono)
+        narrow.frame = NSRect(x: 0, y: 0, width: 200, height: narrow.fit(200))
+        let image = try #require(narrow.bitmapImageRepForCachingDisplay(in: narrow.bounds))
+        narrow.cacheDisplay(in: narrow.bounds, to: image)
+        #expect(near(narrow.frame.height, plain.frame.height), "a comment's row cut to 200 wide is no taller")
+    }
+
+    /// A mention in a message's words is `@` and its member's name as it is now, in the medium weight: in a person's words, the
+    /// person's own and an agent's Markdown alike; an id that names no member, and a row told no names, show it as typed.
+    @Test func aMentionIsItsMembersNameInTheMediumWeight() throws {
+        let mono = try ControlsTests.mono(), names = ["codex": "Codex", "fde_02": "Bob Stone"], text = "<@codex> ask <@fde_02>, not <@nobody>"
+        let medium = NSFont.interface(.body).mentioning
+        try #require(medium != NSFont.interface(.body) && NSFont.interface(.body.weighted(.semibold)).mentioning == NSFont.interface(.body.weighted(.semibold)))
+        func fonts(_ words: NSTextStorage?) throws -> [String: NSFont] {
+            let storage = try #require(words)
+            var fonts: [String: NSFont] = [:]
+            storage.enumerateAttribute(.font, in: NSRange(location: 0, length: storage.length)) { font, range, _ in
+                fonts[storage.mutableString.substring(with: range)] = font as? NSFont
+            }
+            return fonts
+        }
+        let said = MessageRow(.said(by: Self.grace, at: "10:42", text: text, grouped: false), names: names, look: .light, mono: mono)
+        let words = try #require(((said.words as? BlockStack)?.views.first as? Paragraph)?.text)
+        #expect(words.string == "@Codex ask @Bob Stone, not <@nobody>" && said.drawn == words.string)
+        let theirs = try fonts(words.textStorage)
+        #expect(theirs == ["@Codex": medium, " ask ": .interface(.body), "@Bob Stone": medium, ", not <@nobody>": .interface(.body)])
+        let mine = MessageRow(.mine(by: "Ada", at: "10:45", text: text, sending: .sent, grouped: false), names: names, look: .light, mono: mono)
+        let own = try fonts((mine.mine?.words.views.first as? Paragraph)?.text.textStorage)
+        #expect(mine.drawn == "@Codex ask @Bob Stone, not <@nobody>" && own["@Codex"] == medium)
+        let agent = MessageRow(.said(by: Self.claude, at: "10:44", text: "Over to <@codex>, **<@fde_02>**.", grouped: false), names: names, look: .light, mono: mono)
+        let block = try #require(((agent.words as? BlockStack)?.views.first as? Paragraph)?.text)
+        let agents = try fonts(block.textStorage)
+        #expect(block.string == "Over to @Codex, @Bob Stone." && agents["@Codex"] == medium)
+        #expect(agents["@Bob Stone"] == NSFont.interface(.body).stressed(strong: true, emphasis: false))
+        let untold = try Self.row(.said(by: Self.grace, at: "10:42", text: text, grouped: false))
+        #expect(untold.drawn == text)
+    }
+
+    /// A person's message is read as Markdown, as an agent's is, theirs and the person's own alike, with no well: its styles,
+    /// a list, code and a link are drawn, never their marks; a link opens only where the conversation opens one.
+    @Test func aPersonsMessageIsReadAsMarkdown() throws {
+        let mono = try ControlsTests.mono(), text = "ship **it** *now* with `make`\n\n- build\n- [docs](https://sail.dev) and [not this](file:///etc/passwd)"
+        for facts: MessageFacts in [.said(by: Self.grace, at: "10:42", text: text, grouped: false), .mine(by: "Ada", at: "10:45", text: text, sending: .pending, grouped: false)] {
+            let row = MessageRow(facts, look: .light, mono: mono)
+            row.frame = NSRect(x: 0, y: 0, width: 520, height: row.fit(520))
+            #expect(row.drawn == "ship it now with make\nbuild\ndocs and not this", "\(row.drawn ?? "nothing drawn")")
+            let stack = try #require(row.words as? BlockStack ?? row.mine?.words)
+            try #require(stack.views.count == 2 && stack.views[0] is Paragraph && stack.views[1] is ListBlock)
+            let first = try #require((stack.views[0] as? Paragraph)?.text.textStorage)
+            #expect(first.attribute(.font, at: 5, effectiveRange: nil) as? NSFont == NSFont.interface(.body).stressed(strong: true, emphasis: false))
+            #expect(first.attribute(.font, at: 8, effectiveRange: nil) as? NSFont == NSFont.interface(.body).stressed(strong: false, emphasis: true))
+            let item = try #require(((stack.views[1] as? ListBlock)?.items.last?.views.first as? Paragraph)?.text.textStorage)
+            #expect(item.attribute(.link, at: 0, effectiveRange: nil) as? URL == URL(string: "https://sail.dev") && item.attribute(.link, at: 10, effectiveRange: nil) == nil)
+        }
+        let agent = try Self.row(.said(by: Self.claude, at: "10:44", text: text, grouped: false)), person = try Self.row(.said(by: Self.grace, at: "10:42", text: text, grouped: false))
+        #expect(near(agent.frame.height - person.frame.height, 2 * MessageRowMeasure.well.padding), "a person's words stand in no well")
+    }
+
+    /// A message with no Markdown in it reads as it did as plain words: its lines kept as lines, and what the composer escapes
+    /// for a person's own marks (a `#` starting a line, `*` and `_` in words, a typed `<`) drawn as they typed them; a bare
+    /// address stays words. It is as tall as its lines.
+    @Test func aMessageOfPlainWordsReadsAsItWasTyped() throws {
+        let typed = "# not a heading\nuse *args and file_name, 2 * 3 < 7\nsee https://sail.dev/docs for more"
+        let sent = ComposedText(typed.split(separator: "\n").map { ComposedText.Line(.paragraph, String($0)) }).markdown
+        try #require(sent == "\\# not a heading\nuse \\*args and file_name, 2 * 3 < 7\nsee https://sail.dev/docs for more", "\(sent)")
+        for facts: MessageFacts in [.said(by: Self.grace, at: "10:42", text: sent, grouped: true), .mine(by: "Ada", at: "10:45", text: sent, sending: .sent, grouped: true)] {
+            let row = try Self.row(facts)
+            #expect(row.drawn == typed, "\(row.drawn ?? "nothing drawn")")
+            #expect(near(row.frame.height, 3 * MessageRowMeasure.words.lineHeight), "\(row.frame.height)")
+            let stack = try #require(row.words as? BlockStack ?? row.mine?.words)
+            let words = try #require((stack.views.first as? Paragraph)?.text.textStorage)
+            var fonts = Set<NSFont>()
+            words.enumerateAttribute(.font, in: NSRange(location: 0, length: words.length)) { font, _, _ in _ = (font as? NSFont).map { fonts.insert($0) } }
+            #expect(stack.views.count == 1 && fonts == [NSFont.interface(.body)], "plain words are drawn in a style: \(fonts)")
+        }
+        let plain = try Self.row(.said(by: Self.grace, at: "10:42", text: "Ready to ship.\nTests are green.", grouped: true))
+        #expect(plain.drawn == "Ready to ship.\nTests are green." && near(plain.frame.height, 2 * MessageRowMeasure.words.lineHeight))
     }
 
     /// The person's own message stands under their name and its time as anyone's does, a cluster's gap down; one that follows

@@ -364,6 +364,7 @@ extension SessionStore {
         if openThread == thread.id, fresh(&threadAt, cursor, .thread(thread.id), answer: answer) {
             self.thread = keepingStart(thread.keeping(self.thread, met: me?.person.id), below: cursor)
             refusals[thread.id] = nil
+            settleQueueWrites(of: thread)
             if let turn = thread.turn {
                 if spoken?.turnID != turn.turnID { spoken = Spoken(turnID: turn.turnID, text: "", next: 0) }
             } else {

@@ -6,7 +6,8 @@ import SailSession
 
 /// A thread's conversation (``ThreadLine``): its lines, oldest first, as their components draw them, each a ``MessageRow`` or an
 /// ``AskCard``, in the chat's column (``ChatColumn``) of the quiet scroll view, at its foot while they are fewer than fill it, as the
-/// chat's own conversation stands them. A line keeps its view while its facts stay the same; an ask's card whose standing alone
+/// chat's own conversation stands them. A line keeps its view while it stays the same (its facts, that it is a comment, the names
+/// its words mention); an ask's card whose standing alone
 /// changed is told so, and keeps what the person chose on it. Each line is measured once at the column's width, by its component.
 /// At the bottom it stays pinned to the newest line; scrolled up it stays where the person is, the first line in sight held in place
 /// while older lines come in above it. What the agent says as it speaks changes only its own line (``speak(_:)``).
@@ -67,10 +68,10 @@ package final class ThreadConversation: NSView {
         true
     }
 
-    /// `lines` drawn: a line whose facts did not change keeps its view and its height; it follows the bottom when pinned.
+    /// `lines` drawn: a line that did not change keeps its view and its height; it follows the bottom when pinned.
     func show(_ lines: [ThreadLine]) {
         draws.lines += 1
-        let before = Dictionary(self.lines.map { ($0.key, $0.facts) }, uniquingKeysWith: { first, _ in first })
+        let before = Dictionary(self.lines.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let anchor = pinned ? nil : firstInSight()
         let wanted = Set(lines.map(\.key))
         for (key, view) in views where !wanted.contains(key) {
@@ -78,8 +79,8 @@ package final class ThreadConversation: NSView {
             views[key] = nil
             heights[key] = nil
         }
-        for line in lines where before[line.key] != line.facts {
-            place(line, was: before[line.key])
+        for line in lines where before[line.key] != line {
+            place(line, was: before[line.key]?.facts)
         }
         self.lines = lines
         relayout(keeping: anchor)
@@ -118,7 +119,7 @@ package final class ThreadConversation: NSView {
         let view: NSView
         switch line.facts {
         case let .message(facts):
-            let row = MessageRow(facts, look: look, mono: mono)
+            let row = MessageRow(facts, comment: line.comment, names: line.names, look: look, mono: mono)
             if case let .message(id) = line.key { row.onSteps = { [weak self] in self?.onSteps(id) } }
             if case let .mine(clientID) = line.key { row.onTryAgain = { [weak self] in self?.onTryAgain(clientID) } }
             view = row

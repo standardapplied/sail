@@ -9,8 +9,9 @@ import SailLook
 /// is the mark), its words and its rows 12 pt inside it. Its field (``ComposerField``) shows the words as they will read once
 /// sent: strong, stressed, struck, code and links, lists, quotes and code blocks, a mention standing in the medium weight; it grows
 /// to 40% of its pane and then scrolls, ⏎ sending and ⇧⏎ a new line, but in a list, a quote or a code block, where ⏎ makes the next
-/// line and on an empty one leaves the block (never while an input method is composing). What is sent, and what a draft keeps, is
-/// its Markdown (``text``), at most ``ComposerBox/longest`` long: a longer one stays and the line above the card says by how much.
+/// line and on an empty one leaves the block (never while an input method is composing). What a draft keeps is its Markdown
+/// (``text``); what is sent is that with each mention as its member's id (``sent``), at most ``ComposerBox/longest`` long: a
+/// longer one stays and the line above the card says by how much.
 ///
 /// Over the words, while `Aa` shows it, the formatting row (``ComposerFormatBar``), a choice kept on this Mac. Its toolbar, 28
 /// tall at its foot: at the start `@`, which types one and so opens the list of whom to mention, a person or an agent, and `Aa`;
@@ -160,8 +161,8 @@ package final class ComposerView: NSView {
         true
     }
 
-    /// Its words as Markdown: what is sent, and what a draft keeps and is shown from again, styled, the spaces it ends with kept,
-    /// so a draft's last word still waits for its next.
+    /// Its words as Markdown: what a draft keeps and is shown from again, styled, the spaces it ends with kept, so a draft's
+    /// last word still waits for its next. A mention is its words here, `@` and a name (``Mentions/Draft``).
     var text: String {
         get { field.composed.markdown }
         set {
@@ -308,13 +309,19 @@ package final class ComposerView: NSView {
         if KeyHolder.isFirst(field) { window?.makeFirstResponder(nil) }
     }
 
-    /// Send: the words go as their Markdown, an empty line at their end left behind; words longer than a message may be stay,
-    /// and the line above says by how much.
+    /// Its words as they are sent: their Markdown, an empty line at their end left behind, each mention standing in them
+    /// written as its member's id (WIRE.md section 4s, K1h). The one place the composer's words become a message's text.
+    var sent: String {
+        var composed = field.sent
+        while let last = composed.lines.last, last.text.isEmpty { composed.lines.removeLast() }
+        return composed.markdown
+    }
+
+    /// Send: the words go as they are sent (``sent``); words longer than a message may be stay, and the line above says by
+    /// how much.
     @objc func sendPressed() {
         guard send.isEnabled else { return }
-        var composed = field.composed
-        while let last = composed.lines.last, last.text.isEmpty { composed.lines.removeLast() }
-        let said = composed.markdown
+        let said = sent
         tooLong = ComposerBox.tooLong(said.utf16.count)
         showNotice()
         guard tooLong == nil else { return }

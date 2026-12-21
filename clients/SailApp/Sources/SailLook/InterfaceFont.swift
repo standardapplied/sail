@@ -19,6 +19,14 @@ public extension NSFont {
         return NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.italic)), size: pointSize) ?? font
     }
 
+    /// This font of the interface's as a mention's words are set in a line: the medium weight, and as it is where it is
+    /// already that heavy or heavier (strong words, a heading).
+    var mentioning: NSFont {
+        let traits = fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any]
+        let weight = (traits?[.weight] as? NSNumber).map { NSFont.Weight(CGFloat($0.doubleValue)) } ?? .regular
+        return weight.rawValue >= NSFont.Weight.medium.rawValue ? self : .systemFont(ofSize: pointSize, weight: .medium)
+    }
+
     /// The interface's face with digits of one width, for a number that changes in place.
     static func digits(_ style: InterfaceStyle) -> NSFont {
         .monospacedDigitSystemFont(ofSize: style.size, weight: weight(style))

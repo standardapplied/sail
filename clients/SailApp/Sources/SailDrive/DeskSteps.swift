@@ -140,7 +140,7 @@ actor GoldenDesk: Transport {
                 status: 201, headers: [:], body: Self.encoded(ThreadFilesTicket(ticket: ticket.ticket, address: ticket.address, expiresAt: ticket.expiresAt, place: Self.threadPlace))
             )
         }
-        guard let found = answers[request.route] ?? request.route.removingPercentEncoding.flatMap({ answers[$0] }) else {
+        guard let found = answers[request.route] ?? request.route.removingPercentEncoding.flatMap({ answers[$0] }) ?? answers[Self.unnamed(request.route)] else {
             throw .unreachable("no golden answers \(request.route)")
         }
         return request.method == .post ? Self.named(found, as: request) : found
@@ -243,9 +243,16 @@ actor GoldenDesk: Transport {
         return post?.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["text"] as? String
     }
 
-    /// How many times each of `routes` was asked.
+    /// How many times each of `routes` was asked, one that names what it does in its query counted under the route without it.
     func counts(of routes: [String]) -> [String: Int] {
-        Dictionary(uniqueKeysWithValues: routes.map { route in (route, asked.count { $0.route == route }) })
+        Dictionary(uniqueKeysWithValues: routes.map { route in (route, asked.count { $0.route == route || Self.unnamed($0.route) == route }) })
+    }
+
+    /// `route` without the `client_id` its query names, where that is all its query: a command with no body names what it does
+    /// there (a queued agent's removal), under an id of its own each time, and a step answers and counts it by its route alone.
+    static func unnamed(_ route: String) -> String {
+        guard let query = route.range(of: "?client_id="), !route[query.upperBound...].contains("&") else { return route }
+        return String(route[..<query.lowerBound])
     }
 }
 

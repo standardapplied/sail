@@ -316,6 +316,18 @@ extension Driver {
             let holds = await waitUntil(step.seconds ?? 5) { (self.shell.sessions?.inbox != nil) == held }
             return (holds, "the store \(shell.sessions?.inbox == nil ? "holds no" : "holds the") inbox")
         }
+        if let wanted = step.threadQueueSays {
+            let says = await waitUntil(step.seconds ?? 10) { view.pane.queueSaid == wanted }
+            return (says, "the queued agents' rows say \(view.pane.queueSaid); \(wanted) wanted")
+        }
+        if let wanted = step.threadCommentsAre {
+            let are = await waitUntil(step.seconds ?? 10) { view.pane.comments == wanted }
+            return (are, "the thread's comments are \(view.pane.comments); \(wanted) wanted")
+        }
+        if let wanted = step.threadDraws {
+            let draws = await waitUntil(step.seconds ?? 10) { view.pane.drawn.contains(wanted) }
+            return (draws, "the thread draws \(view.pane.drawn); \(wanted.debugDescription) wanted among them")
+        }
         if let wanted = step.threadMembersSay {
             let said: @MainActor () -> [String] = {
                 guard let members = view.pane.header?.members else { return [] }

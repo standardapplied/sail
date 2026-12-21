@@ -23,7 +23,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     public let direct: Open<Agent.Direct>?
     /// The active agent that takes part, present only while one does.
     public let agent: Agent?
-    /// All agents taking part when more than one has joined.
+    /// Every agent taking part, the active one among them; absent while none does (an older server left it out for one).
     public let agents: [Agent]?
     /// The thread's channel as the caller's own reading leaves it: carried by the answer to a thread read and by a personal
     /// `thread.read` and `thread.removed`, where the channel's `unread` may go false with no channel read.
@@ -38,12 +38,15 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     public let task: BoardTask?
     /// Whether the caller marked this thread done (person-level); omitted on the wire when false.
     public let done: Bool?
+    /// The agents that wait behind the open turn, in the order they will run; absent when none waits.
+    public let queue: [Queued]?
 
     public init(
         id: String, clientID: ClientID? = nil, channelID: String, title: String, visibility: Open<Visibility>, owner: String,
         participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int?, computer: Computer, createdAt: Date,
         direct: Open<Agent.Direct>? = nil, agent: Agent? = nil, agents: [Agent]? = nil, channel: ChannelUnread? = nil,
-        turn: Turn? = nil, ask: Ask? = nil, task: BoardTask? = nil, done: Bool? = nil
+        turn: Turn? = nil, ask: Ask? = nil, task: BoardTask? = nil, done: Bool? = nil,
+        queue: [Queued]? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -65,6 +68,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         self.ask = ask
         self.task = task
         self.done = done
+        self.queue = queue
     }
 
     /// Whether the caller has not read the newest message. A thread with no mark of theirs counts
@@ -95,6 +99,29 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
             case agent, since, words
             case turnID = "turn_id"
             case nextIndex = "next_index"
+        }
+    }
+
+    /// An agent that waits behind the thread's open turn: the message it will answer (`message` its id, `author` who wrote it,
+    /// `at` when, `textPreview` its first 280 characters).
+    public struct Queued: Codable, Equatable, Sendable {
+        public let agent: String
+        public let message: String
+        public let author: String
+        public let textPreview: String
+        public let at: Date
+
+        public init(agent: String, message: String, author: String, textPreview: String, at: Date) {
+            self.agent = agent
+            self.message = message
+            self.author = author
+            self.textPreview = textPreview
+            self.at = at
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case agent, message, author, at
+            case textPreview = "text_preview"
         }
     }
 
@@ -258,6 +285,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, visibility, owner, participants, last, activity, computer, direct, agent, agents, channel, turn, ask, task, done
+        case queue
         case clientID = "client_id"
         case channelID = "channel_id"
         case lastReadSeq = "last_read_seq"

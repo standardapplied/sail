@@ -189,14 +189,14 @@ extension SessionStore {
         guard let me, let channel = me.channels.first(where: { $0.id == id }) else { return nil }
         let named = { [self] (member: String) in name(of: member, in: id) ?? Self.someone }
         let starting = starting(in: id).map { post in
-            let title = if case let .channel(_, title?) = post.into { title } else { post.text }
+            let title = if case let .channel(_, title?) = post.into { title } else { preview(post.text, in: id) }
             let detail = post.failed == nil ? ThreadWords.starting : post.mayBeTaken ? ChannelWords.notConfirmed : ThreadWords.notStarted
             let offer: ThreadRowFacts.Offer? = post.failed == nil ? nil : post.mayBeTaken ? .askAgain : .discard
             return ThreadRowFacts(key: .starting(post.clientID), row: TwoLineRow(title: title, time: "", detail: detail, keepsGlyphSlot: true), offer: offer)
         }
         let rows = threads[id].map { threads in
             starting + threads.map { thread in
-                let row = TwoLineRow.thread(thread, author: named(thread.last.author), state: state(of: thread, named: named), now: now)
+                let row = TwoLineRow.thread(thread, author: named(thread.last.author), words: preview(thread.last.text, in: id), state: state(of: thread, named: named), now: now)
                 let write = threadDoneWrites[thread.id]
                 let done = write.map { $0.failed == nil ? $0.done : thread.done == true } ?? (thread.done == true)
                 return ThreadRowFacts(key: .thread(thread.id), row: row, done: done, marking: outcome(ofDone: thread.id))

@@ -748,6 +748,15 @@ struct Step: Decodable {
     var inboxHeld: Bool?
     /// The thread open in the Channels section is the one of this title, read, within `seconds`.
     var threadOpen: String?
+    /// The rows of the agents queued behind the open thread's turn say these, over its composer, within `seconds`: a row's words,
+    /// then after `: ` what it offers (a button under way by its word for that), then after ` — ` what failed of it; none while
+    /// no row shows.
+    var threadQueueSays: [String]?
+    /// The open thread's messages that say they are comments after their author's name are these, by their words, within
+    /// `seconds`.
+    var threadCommentsAre: [String]?
+    /// One of the open thread's messages is drawn as these words (a mention as its member's name), within `seconds`.
+    var threadDraws: String?
     /// The open thread's members button says the first of these, its count, and pressed, its menu lists the rest in order within
     /// `seconds`: a head as `head <words>`, a row as its words and, after `: `, what is said after them.
     var threadMembersSay: [String]?

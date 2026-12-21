@@ -150,6 +150,12 @@ final class ComposerField: ArrowTextView {
         textStorage.map { ComposerStyle.composed($0, last: lastKind) } ?? ComposedText()
     }
 
+    /// What the person composed as it is sent: each mention standing in the words (``Mentions/written(_:in:)``) a run that
+    /// names its member, written as their id.
+    var sent: ComposedText {
+        textStorage.map { ComposerStyle.composed($0, last: lastKind, mentions: Mentions.written(picks, in: words)) } ?? ComposedText()
+    }
+
     /// `composed` in place of what it held, the caret at its end, nothing to undo, and the next words in no style: none typed
     /// for what it held before is carried into it.
     func load(_ composed: ComposedText) {

@@ -11,11 +11,22 @@ package struct ChatInk {
     package let look: Look
     package let mono: LabelFont
     package let titles: TitleFont?
+    /// The members the words it sets may name by id (``MentionTokens``), each id's name; none, no token is read.
+    package let names: [String: String]
+    /// The edge its paragraphs' words are set from: the reading direction's start for a person's message, natural otherwise.
+    package let alignment: NSTextAlignment
 
-    package init(look: Look, mono: LabelFont, titles: TitleFont? = nil) {
+    package init(look: Look, mono: LabelFont, titles: TitleFont? = nil, names: [String: String] = [:], alignment: NSTextAlignment = .natural) {
         self.look = look
         self.mono = mono
         self.titles = titles
+        self.names = names
+        self.alignment = alignment
+    }
+
+    /// It setting its words from `alignment`'s edge.
+    package func aligned(_ alignment: NSTextAlignment) -> ChatInk {
+        ChatInk(look: look, mono: mono, titles: titles, names: names, alignment: alignment)
     }
 
     package var bodyFont: NSFont {
@@ -54,11 +65,11 @@ package struct ChatInk {
     /// `markdown`'s inline Markdown in `text`'s font and lines: strong, emphasis, strikethrough,
     /// code, and a link only to `http`, `https` or `mailto`, its address in its tooltip; an image is
     /// its link, never fetched; nothing is read as HTML. Code is on its wash, or plain mono in
-    /// `code` where given.
+    /// `code` where given. A mention of one of ``names`` is `@` and their name in the medium weight.
     package func inline(_ markdown: String, _ text: TextSetting, ink: Tint, code plain: Tint? = nil) -> NSAttributedString {
-        let font = text.font, base = text.attributes(ink)
+        let font = text.font, base = text.attributes(ink, alignment: alignment)
         let out = NSMutableAttributedString()
-        for run in InlineText.runs(markdown) {
+        for run in InlineText.runs(markdown, name: names.isEmpty ? nil : { names[$0] }) {
             var attributes = base
             if run.code, let plain {
                 attributes[.font] = codeFont
@@ -67,7 +78,7 @@ package struct ChatInk {
                 attributes.merge(InlineCode.attributes(font, mono: mono, look: look)) { $1 }
                 InlineCode.pad(out, at: out.length - 1)
             } else {
-                attributes[.font] = font.stressed(strong: run.strong, emphasis: run.emphasis)
+                attributes[.font] = (run.mention ? font.mentioning : font).stressed(strong: run.strong, emphasis: run.emphasis)
             }
             if run.struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let url = run.link {
@@ -80,7 +91,7 @@ package struct ChatInk {
             if run.code, plain == nil { InlineCode.pad(out, at: out.length - 1) }
         }
         if out.length > 0, out.attribute(InlineCode.wash, at: 0, effectiveRange: nil) != nil {
-            let indented = text.lines()
+            let indented = text.lines(alignment)
             indented.firstLineHeadIndent = InlineCode.padding
             out.addAttribute(.paragraphStyle, value: indented, range: NSRange(location: 0, length: out.length))
         }
@@ -320,6 +331,14 @@ package final class BlockStack: Fitted {
             y += height + (index == views.count - 1 ? 0 : view.after)
         }
         return y
+    }
+
+    /// Its words as they are drawn, block by block, a line each: what its text views hold, in their order.
+    package var said: String {
+        func words(in view: NSView) -> [String] {
+            (view as? NSTextView).map { [$0.string] } ?? view.subviews.flatMap(words)
+        }
+        return words(in: self).joined(separator: "\n")
     }
 
     package static func view(_ block: MessageBlocks.Block, ink: ChatInk) -> Fitted {

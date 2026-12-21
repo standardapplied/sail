@@ -36,14 +36,22 @@ extension GalleryEntry {
     ])
 
     static func messageRows(look: Look, mono: LabelFont) -> [Specimen] {
-        func rows(_ label: String, _ facts: [MessageFacts], pose: Pose = Pose(), put: @escaping @MainActor ([MessageRow]) -> Void = { _ in }) -> Specimen {
-            conversation(label, facts, look: look, mono: mono, pose: pose, put: put)
+        func rows(
+            _ label: String, _ facts: [MessageFacts], comment: Bool = false, names: [String: String] = [:], pose: Pose = Pose(),
+            put: @escaping @MainActor ([MessageRow]) -> Void = { _ in }
+        ) -> Specimen {
+            conversation(label, facts, comment: comment, names: names, look: look, mono: mono, pose: pose, put: put)
         }
         let failed = MessageFacts.mine(by: "Ada", at: "10:45", text: "Can you rerun it on the staging box?", sending: .failed("Not sent: the connection dropped."), grouped: false)
         let narrow = Pose(width: columnNarrow), mirrored = Pose(rightToLeft: true)
         return [
             rows("a person's message", [.said(by: grace, at: "10:42", text: "The upload test failed again on main. Can someone look?", grouped: false)]),
             rows("an agent's message", [.said(by: claude, at: "10:44", text: answer, grouped: false)]),
+            rows("a comment: the agents were not given it", [.said(by: grace, at: "10:42", text: "Could Close sit apart from Files?", grouped: false)], comment: true),
+            rows("a comment, narrow", [.said(by: MessageFacts.Author(names["maxi"] ?? ""), at: "10:42", text: "Could Close sit apart from Files?", grouped: false)], comment: true, pose: narrow),
+            rows("a person's Markdown and a mention by name", [
+                .said(by: grace, at: "10:42", text: "<@codex> **ship** it:\n\n- run `make`\n- tag the release", grouped: false),
+            ], names: ["codex": "Codex"]),
             rows("one author's messages, grouped", [
                 .said(by: grace, at: "10:42", text: "The upload test failed again on main.", grouped: false),
                 .said(by: grace, at: "10:42", text: "Third time this week.", grouped: true),
@@ -87,10 +95,11 @@ extension GalleryEntry {
     /// `facts` as rows one under the other, `width` wide where the pose gives none, each its own
     /// distance under the one before; laid out again once they stand in their reading direction.
     static func conversation(
-        _ label: String, _ facts: [MessageFacts], look: Look, mono: LabelFont, pose: Pose, put: @escaping @MainActor ([MessageRow]) -> Void
+        _ label: String, _ facts: [MessageFacts], comment: Bool = false, names: [String: String] = [:], look: Look, mono: LabelFont, pose: Pose,
+        put: @escaping @MainActor ([MessageRow]) -> Void
     ) -> Specimen {
         let width = pose.width ?? columnWide, column = Flipped()
-        let rows = facts.map { MessageRow($0, look: look, mono: mono) }
+        let rows = facts.map { MessageRow($0, comment: comment, names: names, look: look, mono: mono) }
         rows.forEach(column.addSubview)
         let height = stack(rows, width: width)
         column.frame = NSRect(x: 0, y: 0, width: width, height: height)

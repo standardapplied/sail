@@ -79,22 +79,42 @@ enum ComposerStyle {
     }
 
     /// `text` as what a person composed: each paragraph a line of its kind, its words in runs of one style, a code line's words
-    /// plain; the empty paragraph a text ends in is a line of `last`, the kind the field holds for it.
-    static func composed(_ text: NSAttributedString, last: ComposedText.Kind) -> ComposedText {
+    /// plain; the empty paragraph a text ends in is a line of `last`, the kind the field holds for it. Each of `mentions` (where
+    /// one stands in the text and whose it is, in order, none overlapping) is a run of its own that mentions its member, in the
+    /// style its first character has; one in code is code's words.
+    static func composed(_ text: NSAttributedString, last: ComposedText.Kind, mentions: [(range: NSRange, id: String)] = []) -> ComposedText {
         let string = text.string as NSString
-        var lines: [ComposedText.Line] = [], at = 0
+        var lines: [ComposedText.Line] = [], at = 0, mentions = mentions[...]
         while at < string.length {
             let paragraph = paragraph(of: string, at: at), kind = kind(text.attributes(at: at, effectiveRange: nil))
-            var spans: [ComposedText.Span] = [], styles: [Inline] = []
-            text.enumerateAttributes(in: paragraph.words) { attributes, range, _ in
-                let style = kind == .code ? Inline() : Inline(attributes), words = string.substring(with: range)
-                if style == styles.last {
-                    spans[spans.count - 1].text += words
-                } else {
-                    spans.append(ComposedText.Span(words, strong: style.strong, emphasis: style.emphasis, struck: style.struck, code: style.code, link: style.link))
-                    styles.append(style)
+            var spans: [ComposedText.Span] = [], joins: Inline?
+            func span(_ words: String, _ style: Inline, mention: String? = nil) -> ComposedText.Span {
+                ComposedText.Span(words, strong: style.strong, emphasis: style.emphasis, struck: style.struck, code: style.code, link: style.link, mention: mention)
+            }
+            func take(_ stretch: NSRange) {
+                guard stretch.length > 0 else { return }
+                text.enumerateAttributes(in: stretch) { attributes, range, _ in
+                    let style = kind == .code ? Inline() : Inline(attributes), words = string.substring(with: range)
+                    if style == joins {
+                        spans[spans.count - 1].text += words
+                    } else {
+                        spans.append(span(words, style))
+                        joins = style
+                    }
                 }
             }
+            var from = paragraph.words.location
+            while let mention = mentions.first, NSMaxRange(mention.range) <= NSMaxRange(paragraph.words) {
+                mentions = mentions.dropFirst()
+                guard mention.range.location >= from, mention.range.length > 0 else { continue }
+                let style = Inline(text.attributes(at: mention.range.location, effectiveRange: nil))
+                guard kind != .code, !style.code else { continue }
+                take(NSRange(location: from, length: mention.range.location - from))
+                spans.append(span(string.substring(with: mention.range), style, mention: mention.id))
+                joins = nil
+                from = NSMaxRange(mention.range)
+            }
+            take(NSRange(location: from, length: NSMaxRange(paragraph.words) - from))
             lines.append(ComposedText.Line(kind, spans))
             at = NSMaxRange(paragraph.whole)
         }

@@ -57,6 +57,51 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         #expect(Mentions.standing(picks, in: "hi @Bob").map(\.range) == [NSRange(location: 3, length: 4)])
     }
 
+    /// What a send writes as an id: each standing mention the send names, where it stands; a name two picked members share is
+    /// left as words, and so is one past the most a message names.
+    @Test func aSendWritesEachStandingMentionItNamesAsItsMembersId() {
+        let ada = Mentions.Pick(id: "ada", name: "Ada Lovelace"), codex = Mentions.Pick(id: "codex", name: "Codex", agent: true)
+        let written = Mentions.written([ada, codex, bob], in: "@Codex ask @Ada Lovelace, then @Codex again; Bob is not named")
+        #expect(written.map(\.id) == ["codex", "ada", "codex"] && written.map(\.range) == [NSRange(location: 0, length: 6), NSRange(location: 11, length: 13), NSRange(location: 31, length: 6)])
+        let twin = Mentions.Pick(id: "ada-2", name: "Ada Lovelace")
+        #expect(Mentions.written([ada, twin, codex], in: "@Ada Lovelace and @Codex").map(\.id) == ["codex"], "a name two members share was written as one of them")
+        #expect(Mentions.sent([ada, twin, codex], in: "@Ada Lovelace and @Codex") == ["ada", "ada-2", "codex"])
+        let many = (0 ... Mentions.most).map { Mentions.Pick(id: "p\($0)", name: "P\($0)x") }
+        let text = many.map(\.token).joined(separator: " ")
+        #expect(Mentions.written(many, in: text).map(\.id) == Mentions.sent(many, in: text) && Mentions.sent(many, in: text).count == Mentions.most)
+    }
+
+    /// The composer's words as they are sent: a mention is a run of its own that names its member, in the style it stands in;
+    /// one in code, in a line of it or a block, is code's words.
+    @Test func theWordsSentCarryEachMentionAsARunOfItsOwn() {
+        let text = NSMutableAttributedString(string: "ask @Codex and @Codex\n@Codex")
+        text.addAttribute(ComposerStyle.strong, value: true, range: NSRange(location: 0, length: 10))
+        text.addAttribute(ComposerStyle.code, value: true, range: NSRange(location: 15, length: 6))
+        text.addAttribute(ComposerStyle.kind, value: ComposedText.Kind.code.boxed, range: NSRange(location: 22, length: 6))
+        let mentions = [15, 4, 22].sorted().map { (range: NSRange(location: $0, length: 6), id: "codex") }
+        let composed = ComposerStyle.composed(text, last: .paragraph, mentions: mentions)
+        #expect(composed.lines == [
+            ComposedText.Line(.paragraph, [ComposedText.Span("ask ", strong: true), ComposedText.Span("@Codex", strong: true, mention: "codex"), ComposedText.Span(" and "), ComposedText.Span("@Codex", code: true)]),
+            ComposedText.Line(.code, "@Codex"),
+        ])
+        #expect(composed.markdown == "**ask <@codex>** and `@Codex`\n\n```\n@Codex\n```")
+        #expect(ComposerStyle.composed(text, last: .paragraph) == ComposerStyle.composed(text, last: .paragraph, mentions: []))
+    }
+
+    /// The one shape a draft is kept in: its Markdown, a mention as its name, and its picks. A message as it was sent comes back
+    /// in that shape, each id it carries as its pick's name, written as the composer writes those words; an id no pick names,
+    /// and a token the person typed, stay as they were.
+    @Test func aDraftHoldsItsWordsWithNamesAndItsPicksAndASentMessageComesBackAsOne() {
+        let ada = Mentions.Pick(id: "ada", name: "Ada Lovelace"), star = Mentions.Pick(id: "s", name: "*Star*")
+        #expect(Mentions.Draft() == Mentions.Draft(markdown: "", picks: []))
+        let again = Mentions.Draft(sent: "**<@ada>** see <@s>, <@gone> and \\<@ada>", picks: [ada, star])
+        #expect(again == Mentions.Draft(markdown: "**@Ada Lovelace** see @\\*Star\\*, <@gone> and \\<@ada>", picks: [ada, star]))
+        let read = ComposedText(markdown: again.markdown)
+        #expect(read.lines.map(\.text) == ["@Ada Lovelace see @*Star*, <@gone> and <@ada>"])
+        #expect(Mentions.named(again.picks, in: read.lines[0].text).map(\.id) == ["ada", "s"], "the picks do not stand in the words shown again")
+        #expect(Mentions.Draft(sent: "no one named", picks: []).markdown == "no one named")
+    }
+
     @Test func picksAreNamedOnceInTheOrderTheyFirstStand() {
         let text = "@Claude Code and @Bob, then @Ada and @Bob again"
         #expect(Mentions.named([ada, bob, claude], in: text).map(\.id) == [claude.id, bob.id, ada.id])
@@ -333,6 +378,43 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         #expect(placeholder.stringValue == "Write the first message")
     }
 
+    /// A thread no agent takes part in, of a channel with no default agent, tells no one who answers: its owner, whose `@`
+    /// brings an agent in, is told so by the placeholder; not where the channel offers no agent, has a default agent or has its
+    /// agents paused, and not someone whose mention would add none.
+    @Test(arguments: [true, false]) func aThreadNobodyAnswersSaysAnAtBringsAnAgentIn(owner: Bool) async throws {
+        let bench = try Bench()
+        let stream = try await ThreadPaneTests.launch(bench, as: owner ? ThreadPaneTests.ada : ThreadPaneTests.bob, members: ("channel-members-agents", "wire-next"))
+        try await ThreadPaneTests.open(bench)
+        let placeholder = bench.view.pane.composer.placeholder
+        try #require(bench.store.thread?.agent == nil && bench.store.thread?.owner == ThreadPaneTests.ada)
+        #expect(placeholder.stringValue == (owner ? "Message # app, or @ an agent to bring one in" : "Message # app"))
+        func changed(_ id: Int, defaultAgent: String?, paused: Bool = false) throws -> [UInt8] {
+            try Wire.frame("channel-changed", id: id) { data in
+                var object = data["object"] as? [String: Any] ?? [:]
+                for personal in ["unread", "read_up_to", "needs_you", "notifications", "pinned"] { object[personal] = nil }
+                (object["default_agent"], object["agents_paused"]) = (defaultAgent, paused)
+                data["object"] = object
+            }
+        }
+        stream.write(try changed(21, defaultAgent: "codex"))
+        await bench.until { bench.store.me?.channels.first?.defaultAgent == "codex" }
+        #expect(placeholder.stringValue == "Message # app")
+        stream.write(try changed(22, defaultAgent: nil, paused: true))
+        await bench.until { bench.store.me?.channels.first?.agentsPaused == true }
+        #expect(placeholder.stringValue == "Message # app")
+        stream.write(try changed(23, defaultAgent: nil))
+        await bench.until { bench.store.me?.channels.first?.agentsPaused == false }
+        #expect(placeholder.stringValue == (owner ? "Message # app, or @ an agent to bring one in" : "Message # app"))
+    }
+
+    /// A channel that offers no agent says nothing of bringing one in.
+    @Test func aThreadOfAChannelWithNoAgentSaysOnlyItsChannel() async throws {
+        let bench = try Bench()
+        try await ThreadPaneTests.launch(bench, as: ThreadPaneTests.ada)
+        try await ThreadPaneTests.open(bench)
+        #expect(bench.view.pane.composer.placeholder.stringValue == "Message # app")
+    }
+
     /// Bob in Ada's thread with no agent: his pick of Ada is named, and nothing brings an agent in.
     @Test func someoneElsesThreadNamesThePeoplePickedAndNoAgent() async throws {
         let bench = try Bench()
@@ -347,6 +429,7 @@ private let arabic = Mentions.Pick(id: "fde_5", name: "أحمد")
         composer.sendPressed()
         let post = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
         #expect(try object(post.request.body)["mentions"] as? [String] == [ThreadPaneTests.ada])
+        #expect(try object(post.request.body)["text"] as? String == "Look, <@\(ThreadPaneTests.ada)> and <@\(ThreadPaneTests.ada)> again", "each standing mention is sent as its member's id")
         #expect(bench.store.pending.first?.mentions == [ThreadPaneTests.ada] && pane.mentioned[Wire.thread] == nil && pane.agents.picks.isEmpty)
     }
 
@@ -477,8 +560,9 @@ extension ComposerAgentsTests {
     }
 
     /// What is composed is kept as its Markdown and comes back styled: styles and a list made in a thread, another thread chosen
-    /// and this one again, the composer shows them as they were, a mention under a style still in the medium weight; Send posts
-    /// the Markdown and names whom the words mention.
+    /// and this one again, the composer shows them as they were, a mention under a style still in the medium weight; the draft
+    /// holds the mention as its name and its pick, and Send posts the Markdown with the mention as its member's id (WIRE.md
+    /// section 4s, K1h) and names whom the words mention.
     @Test func aStyledDraftComesBackStyledAndIsSentAsMarkdown() async throws {
         let bench = try Bench()
         try await ThreadPaneTests.launch(bench, members: ("channel-members-agents", "wire-next")) {
@@ -510,8 +594,8 @@ extension ComposerAgentsTests {
         await bench.until { bench.store.writable }
         composer.sendPressed()
         let post = try await bench.asked("POST /v1/threads/\(Wire.thread)/messages")
-        #expect(try object(post.request.body)["text"] as? String == markdown && object(post.request.body)["mentions"] as? [String] == [ThreadPaneTests.ada])
-        #expect(composer.text.isEmpty && field.composed.lines == [ComposedText.Line(.paragraph)])
+        #expect(try object(post.request.body)["text"] as? String == "- *<@\(ThreadPaneTests.ada)>* see **this**" && object(post.request.body)["mentions"] as? [String] == [ThreadPaneTests.ada])
+        #expect(composer.text.isEmpty && field.composed.lines == [ComposedText.Line(.paragraph)] && pane.mentioned[Wire.thread] == nil)
     }
 
     /// A draft's picks come back with it: picked in a thread, another thread chosen and this one again, the composer holds the

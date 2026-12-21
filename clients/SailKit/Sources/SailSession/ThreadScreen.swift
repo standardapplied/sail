@@ -5,8 +5,8 @@ import SailDesign
 
 /// What the open thread's pane draws: its header and the state it says, nil until the thread is read; who is in it; its lines, oldest first, each
 /// as its component's facts; whether older messages are left to read; the newest message held, which reading to the end marks read;
-/// what its composer offers; the failure of the last read of it; the connection; and the computer its owner's Terminal and Files are
-/// in, for its owner alone.
+/// what its composer offers, and over it the agents that wait behind the open turn, in the order they will run; the failure of the
+/// last read of it; the connection; and the computer its owner's Terminal and Files are in, for its owner alone.
 public struct ThreadScreen: Equatable, Sendable {
     public let id: String
     public let head: ThreadHeaderFacts?
@@ -16,6 +16,7 @@ public struct ThreadScreen: Equatable, Sendable {
     public let older: Bool
     public let newest: Int?
     public let composer: ThreadComposer
+    public let queue: [ThreadQueueRow]
     public let failed: SailError?
     public let connection: SessionStore.Connection
     public let computer: ThreadComputerFacts?
@@ -38,7 +39,9 @@ public struct ThreadComputerFacts: Equatable, Sendable {
     }
 }
 
-/// A line of the conversation: what it is of, by which the pane keeps its view and acts on it, and what its component draws.
+/// A line of the conversation: what it is of, by which the pane keeps its view and acts on it, and what its component draws; that
+/// it is a comment, a person's message the thread's agents were not given (`message.directed` false), which its row says after
+/// its author's name; and the members its words name by their ids (``MentionTokens``), each id's name as the channel has it now.
 public struct ThreadLine: Equatable, Sendable {
     public enum Key: Hashable, Sendable {
         /// A message of the thread's, by its id.
@@ -58,10 +61,14 @@ public struct ThreadLine: Equatable, Sendable {
 
     public let key: Key
     public let facts: Facts
+    public let comment: Bool
+    public let names: [String: String]
 
-    public init(key: Key, facts: Facts) {
+    public init(key: Key, facts: Facts, comment: Bool = false, names: [String: String] = [:]) {
         self.key = key
         self.facts = facts
+        self.comment = comment
+        self.names = names
     }
 }
 
@@ -90,20 +97,43 @@ extension SessionStore {
             thread.flatMap { name(of: member, in: $0.channelID) } ?? (member == me ? self.me?.person.name : nil) ?? Self.someone
         }
         let head = thread.map { ThreadHeaderFacts(title: ThreadWords.title($0.title), restricted: $0.visibility == .known(.restricted), parts: ThreadPart.offered(owner: $0.owner == me)) }
-        let directs = thread.map { $0.owner == me || $0.agent?.directEffective == .known(.participants) } ?? false
+        let directs = thread.map { $0.directed(by: me, agent: $0.agent) } ?? false
         let working = directs && thread?.turn != nil && writable
         let commentsOnly = thread?.agent != nil && !directs
         return ThreadScreen(
             id: id, head: head, members: thread.map { members(of: $0, me: me, named: named) }, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: lines(me: me, named: named, now: now),
             older: (messages.first?.seq ?? 1) > 1, newest: messages.last?.seq,
-            composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id], commentsOnly: commentsOnly), failed: failed[.thread(id)],
+            composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id], commentsOnly: commentsOnly),
+            queue: thread.map { queue(of: $0, me: me, named: named) } ?? [], failed: failed[.thread(id)],
             connection: connection, computer: thread.flatMap { computer(of: $0, me: me) }
         )
     }
 
+    /// The agents that wait behind `thread`'s open turn, each as its row says it: its name and the start of the message it will
+    /// answer, that message's mentions named. A person who may direct it is offered its removal, and its run now where they may
+    /// also direct the agent whose turn is open, which a run now stops (WIRE.md section 4s, K1c); anyone else nothing. While a
+    /// write of it is under way, or the thread takes no writes, nothing can be pressed; one that failed is said under it.
+    private func queue(of thread: ChannelThread, me: String?, named: (String) -> String) -> [ThreadQueueRow] {
+        let agents = thread.agents ?? thread.agent.map { [$0] } ?? []
+        let directs = { (id: String) in thread.directed(by: me, agent: agents.first { $0.id == id }) }
+        let stops = thread.turn.map { directs($0.agent) } ?? true
+        return (thread.queue ?? []).enumerated().map { index, queued in
+            let name = named(queued.agent), write = queueWrites[QueueWrite.Key(thread: thread.id, agent: queued.agent)]
+            let words = TwoLineRow.oneLine(preview(queued.textPreview, in: thread.channelID))
+            let offers: [QueueOffer] = directs(queued.agent) ? (stops ? [.runNow, .remove] : [.remove]) : []
+            let failed = write.flatMap { write in write.failed.map { write.mayBeTaken ? ThreadWords.notKnown(write.offer, name) : Self.refused($0) } }
+            return ThreadQueueRow(
+                agent: queued.agent, words: ThreadWords.queued(name, first: index == 0, answering: words), offers: offers,
+                underWay: write.flatMap { $0.failed == nil ? $0.offer : nil }, free: writable, failed: failed
+            )
+        }
+    }
+
     /// Who is in `thread`: its participants, the person reading first and the rest by name, each said to direct or to comment while
     /// an agent takes part (its owner directs, and everyone where the agent's direction in force is its participants'); then its
-    /// agents as the channel's members name them, the one whose turn is open working.
+    /// agents as the channel's members name them, the one whose turn is open working, the first of its queue next and the rest
+    /// of it queued. Its agents are `thread.agents`, which the server sends whenever one takes part; an older server's thread
+    /// with one agent names it in `thread.agent` alone.
     private func members(of thread: ChannelThread, me: String?, named: (String) -> String) -> ThreadMembers {
         let agents = thread.agents ?? thread.agent.map { [$0] } ?? []
         let everyone = thread.agent?.directEffective == .known(.participants)
@@ -111,7 +141,17 @@ extension SessionStore {
         let others = thread.participants.filter { $0 != me }.map { (id: $0, name: named($0)) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let people = thread.participants.filter { $0 == me }.map { ThreadMembers.Person(name: named($0), you: true, directs: directs($0)) }
             + others.map { ThreadMembers.Person(name: $0.name, directs: directs($0.id)) }
-        return ThreadMembers(people: people, agents: agents.map { ThreadMembers.Agent(name: named($0.id), working: thread.turn?.agent == $0.id) })
+        let waiting = (thread.queue ?? []).map(\.agent)
+        return ThreadMembers(people: people, agents: agents.map { agent in
+            let state: ThreadMembers.Agent.State? = if thread.turn?.agent == agent.id {
+                .working
+            } else if let place = waiting.firstIndex(of: agent.id) {
+                place == 0 ? .next : .queued
+            } else {
+                nil
+            }
+            return ThreadMembers.Agent(name: named(agent.id), state: state)
+        })
     }
 
     /// The open thread's computer as its owner's Terminal and Files say it; nil for anyone else, or for a computer this app does not
@@ -145,7 +185,7 @@ extension SessionStore {
         let named = thread.flatMap { name(of: agent, in: $0.channelID) } ?? Self.someone
         let asked = askIDs
         let last = messages.reduce(nil as String?) { said, message in self.said(after: message, said, asked: asked) }
-        return ThreadLine(key: .speaking, facts: .message(.speaking(by: named, text: spoken.text, grouped: last == agent)))
+        return ThreadLine(key: .speaking, facts: .message(.speaking(by: named, text: spoken.text, grouped: last == agent)), names: names(in: spoken.text, of: thread?.channelID))
     }
 
     /// The ids of the open thread's asks: an answer to one of them is said on its card, not on a line of its own.
@@ -160,25 +200,43 @@ extension SessionStore {
 
     /// Whose words stand last once `message` is drawn, `said` those before it, which the next message of the same author groups
     /// under: a message is its author's, the person's own too; an ask, folded work, a note or an answer is no one's; an answer
-    /// said on its ask's card, or none, draws nothing and leaves what stood before it.
+    /// said on its ask's card, or none, draws nothing and leaves what stood before it. A comment is its author's apart
+    /// (``voice(of:)``): it groups under a comment of theirs and never under a message the agents were given, nor one under it,
+    /// so the line that says it is a comment always stands over it.
     private func said(after message: ChannelMessage, _ said: String?, asked: Set<String>) -> String? {
         switch message.kind {
         case .known(.ask) where message.ask != nil, .known(.steps), .known(.note): nil
         case .known(.answer): message.answer.map { asked.contains($0.ask) } == false ? nil : self.said(before: message, said)
-        default: message.author
+        default: Self.voice(of: message)
+        }
+    }
+
+    /// Who speaks in `message`, as messages group by: its author, a comment of theirs apart from what the agents were given.
+    private static func voice(of message: ChannelMessage) -> String {
+        message.isComment ? message.author + "\u{0}comment" : message.author
+    }
+
+    /// The members `text` names by their ids, each id's name as `channel`'s members have it now: what a line's row shows for
+    /// each token; an id that is no member's has no name, and its token is shown as typed.
+    private func names(in text: String, of channel: String?) -> [String: String] {
+        guard text.contains("<@"), let channel, let members = members[channel] else { return [:] }
+        return MentionTokens.ids(in: text).reduce(into: [:]) { names, id in
+            names[id] = members.first { $0.id == id }?.name
         }
     }
 
     private func lines(me: String?, named: (String) -> String, now: Date) -> [ThreadLine] {
         let agents = Set((thread.flatMap { members[$0.channelID] } ?? []).filter { $0.kind == .known(.agent) }.map(\.id) + [thread?.agent?.id].compactMap(\.self))
         let asked = askIDs
+        let channel = thread?.channelID
         var lines: [ThreadLine] = [], said: String?
-        func add(_ key: ThreadLine.Key, _ facts: MessageFacts) {
-            lines.append(ThreadLine(key: key, facts: .message(facts)))
+        func add(_ key: ThreadLine.Key, _ facts: MessageFacts, comment: Bool = false, names text: String? = nil) {
+            lines.append(ThreadLine(key: key, facts: .message(facts), comment: comment, names: text.map { names(in: $0, of: channel) } ?? [:]))
         }
         for message in messages {
             if message.seq == unreadFrom { add(.new, .new) }
-            let key = ThreadLine.Key.message(message.id), author = message.author, before = self.said(before: message, said)
+            let key = ThreadLine.Key.message(message.id), author = message.author, text = message.text ?? ""
+            let grouped = self.said(before: message, said) == Self.voice(of: message)
             said = self.said(after: message, said, asked: asked)
             if message.kind == .known(.ask), let ask = message.ask {
                 lines.append(ThreadLine(key: key, facts: .ask(self.ask(message, ask, me: me, named: named))))
@@ -191,10 +249,10 @@ extension SessionStore {
                 guard let given = message.answer, !asked.contains(given.ask) else { continue }
                 add(key, .line(ThreadWords.answered(by: named(author), given.decision, plan: false, message: given.message, answers: given.answers)))
             case _ where author == me:
-                add(key, .mine(by: named(author), at: Ago.said(now.timeIntervalSince(message.at)), text: message.text ?? "", sending: .sent, grouped: before == author))
+                add(key, .mine(by: named(author), at: Ago.said(now.timeIntervalSince(message.at)), text: text, sending: .sent, grouped: grouped), comment: message.isComment, names: text)
             default:
                 let by = MessageFacts.Author(named(author), agent: agents.contains(author))
-                add(key, .said(by: by, at: Ago.said(now.timeIntervalSince(message.at)), text: message.text ?? "", grouped: before == author))
+                add(key, .said(by: by, at: Ago.said(now.timeIntervalSince(message.at)), text: text, grouped: grouped), comment: message.isComment, names: text)
             }
         }
         if let speaking = speakingLine() {
@@ -203,7 +261,7 @@ extension SessionStore {
         }
         for post in outgoing {
             let sending: MessageFacts.Sending = post.failed.map { post.mayBeTaken ? .unconfirmed : .failed(Self.refused($0)) } ?? .pending
-            add(.mine(post.clientID), .mine(by: me.map(named) ?? Self.someone, at: Ago.said((uptime() - post.sent) / .seconds(1)), text: post.text, sending: sending, grouped: me != nil && said == me))
+            add(.mine(post.clientID), .mine(by: me.map(named) ?? Self.someone, at: Ago.said((uptime() - post.sent) / .seconds(1)), text: post.text, sending: sending, grouped: me != nil && said == me), names: post.text)
             said = me
         }
         return lines
@@ -270,5 +328,13 @@ extension SessionStore {
 
     private struct Asking: Decodable {
         let questions: [ChatItem.Asked]
+    }
+}
+
+extension ChannelThread {
+    /// Whether `person` directs `agent` in this thread (WIRE.md section 4, "Agents"): they own the thread, or the agent's
+    /// direction in force is its participants'. Anyone else's reply is a comment, and they are offered nothing that acts on it.
+    func directed(by person: String?, agent: Agent?) -> Bool {
+        owner == person || agent?.directEffective == .known(.participants)
     }
 }

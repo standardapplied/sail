@@ -131,11 +131,12 @@ public struct TwoLineRow: Equatable, Sendable {
     }
 
     /// A channel's thread: its title, how long ago its newest message came, that message's author and words on one line, new while
-    /// unread, and the one state it leads with (``Status/init(_:stage:)``), its slot kept while it has none.
-    public static func thread(_ thread: ChannelThread, author: String, state: ThreadState, now: Date) -> Self {
+    /// unread, and the one state it leads with (``Status/init(_:stage:)``), its slot kept while it has none. `words` are that
+    /// message's as a preview shows them, its mentions named; nil, as the server sent them.
+    public static func thread(_ thread: ChannelThread, author: String, words: String? = nil, state: ThreadState, now: Date) -> Self {
         let stage: TaskStage? = if case let .known(stage)? = thread.task?.stage { stage } else { nil }
         return Self(
-            title: ThreadWords.title(thread.title), time: Ago.short(now.timeIntervalSince(thread.last.at)), detail: "\(author): \(oneLine(thread.last.text))", new: thread.isUnread,
+            title: ThreadWords.title(thread.title), time: Ago.short(now.timeIntervalSince(thread.last.at)), detail: "\(author): \(oneLine(words ?? thread.last.text))", new: thread.isUnread,
             status: Status(state, stage: stage), keepsGlyphSlot: true
         )
     }
@@ -145,7 +146,8 @@ public struct TwoLineRow: Equatable, Sendable {
         status.map { "\(title), \($0.said)" } ?? title
     }
 
-    static func oneLine(_ text: String) -> String {
+    /// `text` on one line, a space where each line of it broke.
+    public static func oneLine(_ text: String) -> String {
         text.split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 }

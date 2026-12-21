@@ -27,6 +27,9 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     public let ask: Ask?
     /// What an `answer` message answers.
     public let answer: Answer?
+    /// False on a person's message the thread's agents were not given: its author could not direct them when it was posted, and
+    /// it stays so whatever the thread's direction becomes. Absent on every other message, an older one and an agent's too.
+    public let directed: Bool?
     /// The cursor of the message's own `message.added`, wherever the message is written: a page, an event, an answer.
     public let event: Int
 
@@ -34,7 +37,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         id: String, clientID: ClientID? = nil, threadID: String, seq: Int, author: String, at: Date, kind: Open<Kind>,
         text: String? = nil, mentions: [String]? = nil, turnID: String? = nil, steps: Steps? = nil,
         billingSource: Open<BillingSource>? = nil, costCents: Int? = nil, clipped: Bool? = nil, ask: Ask? = nil,
-        answer: Answer? = nil, event: Int = 0
+        answer: Answer? = nil, directed: Bool? = nil, event: Int = 0
     ) {
         self.id = id
         self.clientID = clientID
@@ -52,12 +55,18 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         self.clipped = clipped
         self.ask = ask
         self.answer = answer
+        self.directed = directed
         self.event = event
     }
 
     public enum BillingSource: String, Sendable {
         case subscription
         case apiKey = "api_key"
+    }
+
+    /// Whether it is a comment: a person's words the thread's agents never saw.
+    public var isComment: Bool {
+        directed == false
     }
 
     public struct Steps: Codable, Equatable, Sendable {
@@ -139,7 +148,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, event
+        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, directed, event
         case billingSource = "billing_source"
         case costCents = "cost_cents"
         case turnID = "turn_id"
@@ -241,10 +250,37 @@ private struct AskAnswer: Encodable {
     }
 }
 
+/// What a queue control names: the caller's `client_id` alone.
+private struct QueueControl: Encodable {
+    let clientID: ClientID
+
+    private enum CodingKeys: String, CodingKey {
+        case clientID = "client_id"
+    }
+}
+
+extension Route {
+    package static func queue(thread id: String, agent: String) -> [String] {
+        thread(id) + ["queue", agent]
+    }
+}
+
 extension Endpoint where Response == ChannelThread {
     /// Stops the agent's open turn in `thread`; answers the thread, its turn still open until the harness has stopped.
     public static func interrupt(thread id: String) -> Self {
         Self(.post, Route.thread(id), action: "interrupt")
+    }
+
+    /// Runs `agent`, queued in `thread`, now: the open turn is stopped and `agent` answers next. Answers the thread. Sent again
+    /// with the same `clientID` it stops nothing twice.
+    public static func runNow(agent: String, thread id: String, clientID: ClientID) throws(SailError) -> Self {
+        Self(.post, Route.queue(thread: id, agent: agent), action: "run-now", body: try SailJSON.encode(QueueControl(clientID: clientID)))
+    }
+
+    /// Takes `agent` out of `thread`'s queue: it is not handed the messages that wait for it, and stays in the thread. Answers
+    /// the thread. Sent again with the same `clientID` it is the same removal.
+    public static func removeQueued(agent: String, thread id: String, clientID: ClientID) -> Self {
+        Self(.delete, Route.queue(thread: id, agent: agent), query: [("client_id", clientID.rawValue)])
     }
 }
 

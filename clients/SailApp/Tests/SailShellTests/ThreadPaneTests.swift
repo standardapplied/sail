@@ -233,6 +233,63 @@ import Testing
         _ = try await bench.asked("POST /v1/threads/\(Self.turn):interrupt")
     }
 
+    /// The recorded thread with its turn open and Codex queued behind it, answering Ada's message.
+    static func queued(_ thread: inout [String: Any]) {
+        let agent = thread["agent"] as? [String: Any] ?? [:]
+        thread["agents"] = [agent, agent.merging(["id": "codex"]) { $1 }]
+        thread["queue"] = [["agent": "codex", "message": "\(turn).1", "author": ada, "text_preview": "<@codex> review when ready", "at": "2026-11-27T09:00:00.000Z"]]
+    }
+
+    /// The turn's thread chosen and read with Codex queued in it.
+    static func openQueued(_ bench: Bench) async throws {
+        bench.view.channelsPanel.choose(turn)
+        try await bench.asked("GET /v1/threads/\(turn)").answer(try Wire.answer("thread-turn-open", seq: 9, queued))
+        try await bench.asked("GET /v1/threads/\(turn)/messages?limit=50").answer(try Wire.answer("thread-messages-turn", seq: 9, turnOpen))
+        await bench.until { bench.view.pane.header != nil && bench.store.thread?.id == turn && !bench.store.messages.isEmpty }
+        bench.view.layoutSubtreeIfNeeded()
+    }
+
+    /// An agent queued behind the open turn has its row between the conversation and the composer, in the composer's column; its
+    /// owner's Run now is sent, said under way, and the row goes with the answer, the conversation taking its room; the header's
+    /// members say who works and who is next.
+    @Test func aQueuedAgentsRowStandsOverTheComposerAndRunNowIsSentFromIt() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.ada, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.openQueued(bench)
+        let pane = bench.view.pane, row = ThreadQueueRow(agent: "codex", words: "Codex CLI is next: “@Codex CLI review when ready”", offers: [.runNow, .remove])
+        #expect(pane.queue.rows == [row] && !pane.queue.isHidden)
+        #expect(pane.header?.members?.agents == [.init(name: "Claude Code", state: .working), .init(name: "Codex CLI", state: .next)])
+        let box = pane.composer.box.convert(pane.composer.box.bounds, to: pane)
+        #expect(pane.queue.frame.minX == box.minX && pane.queue.frame.width == box.width, "the rows are not in the composer's column: \(pane.queue.frame) over \(box)")
+        #expect(abs(Double(pane.queue.frame.height) - ThreadQueueMeasure.row - ThreadQueueMeasure.foot) < 0.01)
+        #expect(pane.queue.frame.maxY == pane.composer.frame.minY && pane.conversation.frame.maxY == pane.queue.frame.minY)
+        pane.queue.onAsk(.runNow, "codex")
+        let run = try await bench.asked("POST /v1/threads/\(Self.turn)/queue/codex:run-now")
+        #expect(pane.queue.rows.map(\.underWay) == [.runNow])
+        run.answer(try Wire.answer("thread-turn-open", seq: 12) { thread in
+            Self.queued(&thread)
+            thread["queue"] = nil
+            thread["turn"] = ["turn_id": "\(Self.turn).2", "agent": "codex", "since": "2026-11-27T09:00:00.000Z"]
+        })
+        await bench.until { pane.queue.rows.isEmpty }
+        bench.view.layoutSubtreeIfNeeded()
+        #expect(pane.queue.isHidden && pane.conversation.frame.maxY == pane.composer.frame.minY)
+        #expect(pane.header?.members?.agents.map(\.state) == [nil, .working])
+    }
+
+    /// Someone who may not direct the queued agent sees its row and is offered nothing; a refusal is said under a row's words,
+    /// which makes it taller by the lines it takes.
+    @Test func aQueuedAgentsRowOffersNothingToSomeoneWhoMayNotDirectIt() async throws {
+        let bench = try Bench()
+        try await Self.launch(bench, as: Self.bob, channel: Self.agents, page: "channel-threads-ask", members: ("channel-members-agents", "wire-next"))
+        try await Self.openQueued(bench)
+        #expect(bench.view.pane.queue.rows == [ThreadQueueRow(agent: "codex", words: "Codex CLI is next: “@Codex CLI review when ready”")])
+        let refused = ThreadQueueRow(agent: "codex", words: "Codex is next", offers: [.runNow, .remove], failed: "Only this thread’s owner directs its agent. Ask them to stop it, or start a thread of your own.")
+        let wide = ThreadQueueBar.height(of: refused, width: 760), narrow = ThreadQueueBar.height(of: refused, width: 300)
+        #expect(wide == ThreadQueueMeasure.row + ThreadQueueMeasure.failed.lineHeight + ThreadQueueMeasure.failedFoot && narrow > wide)
+        #expect(ThreadQueueBar.height(of: ThreadQueueRow(agent: "codex", words: "Codex is next"), width: 300) == ThreadQueueMeasure.row)
+    }
+
     /// Someone who may not direct the thread's agent is offered no Queue and no Stop while its turn is open: Return posts their
     /// reply, and the composer says theirs is a comment.
     @Test func whoMayNotDirectTheAgentRepliesAsACommentAndIsToldSo() async throws {
@@ -960,7 +1017,7 @@ import Testing
                 #expect(header.userInterfaceLayoutDirection == .rightToLeft && pane.conversation.views.values.allSatisfy { $0.userInterfaceLayoutDirection == .rightToLeft })
                 let row = try Self.view(bench, .mine(mine), as: MessageRow.self), card = try #require(row.mine)
                 #expect(row.userInterfaceLayoutDirection == .rightToLeft && card.userInterfaceLayoutDirection == .rightToLeft, "a line made after is mirrored, its card too")
-                let aligned = (card.text.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.alignment
+                let aligned = ((card.words.views.first as? Paragraph)?.text.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.alignment
                 #expect(aligned == .right, "the person's own words are set from the leading edge, as everyone's are")
             }
         }

@@ -103,7 +103,8 @@ extension ChannelThread {
         ChannelThread(
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants,
             last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent,
-            agents: agents, channel: channel, turn: turn, ask: ask, task: task, done: done ?? self.done
+            agents: agents, channel: channel, turn: turn, ask: ask, task: task, done: done ?? self.done,
+            queue: queue
         )
     }
 }

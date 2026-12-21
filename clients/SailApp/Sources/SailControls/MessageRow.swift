@@ -8,15 +8,15 @@ import SailLook
 /// and an agent's folded work stand after the author's column, their 28 avatar (initials on the
 /// strong well) beside the name's line where the row has one:
 /// - someone else's message: their name strong, cut at its end and said whole on hover while it
-///   is, and the time after it in the micro style; under that line, a person's words as typed
-///   (``MessageText``) or an agent's Markdown (``BlockStack``) in a well; grouped under the message before
+///   is, and the time after it in the micro style; under that line, its words read as Markdown
+///   (``BlockStack``), a person's set from the reading direction's start and an agent's in a well; grouped under the message before
 ///   it, of the same author, it has no line of its own;
 /// - an agent speaking: the same, the working state (``ThreadStateLabel``) in the time's place;
 ///   grouped, its mark alone at the trailing end of its first line, its word on hover; an agent's
 ///   grouped words keep that room whether it speaks or its message has landed, so the row is as
 ///   tall either way;
 /// - the person's own message: their name and the time as anyone's, grouped the same way; under
-///   them its words as plain body text (``SaidCard``), in the pending strength until the server has
+///   them its words read as Markdown as anyone's are (``SaidCard``), in the pending strength until the server has
 ///   it; refused, or not known to be sent, its reason in the error's ink under the words and Try
 ///   Again after it, which gives `onTryAgain`;
 /// - an agent's folded work: one line that opens in place (``FoldLine``) saying how long it worked
@@ -24,6 +24,9 @@ import SailLook
 ///   (``StepLine``) under it, indented as a list's items are; a click on the line gives `onSteps`;
 /// - a quiet line in words in the small style;
 /// - where the unread begins: a hairline, then New in the eyebrow style in ink.
+/// A comment, a person's message the thread's agents were not given, says so in a quiet tag after its author's name
+/// (``MessageRowMeasure/tag``); a mention in a message's words is `@` and its member's name in the medium weight. VoiceOver reads
+/// the author's line as one: the name, the tag, the time.
 /// Its words are aligned to the reading direction's start; mirrored right to left.
 @MainActor
 package final class MessageRow: Fitted {
@@ -40,11 +43,15 @@ package final class MessageRow: Fitted {
     package private(set) var avatar: Initial?
     package var onTryAgain: @MainActor () -> Void = {}
     package var onSteps: @MainActor () -> Void = {}
+    /// Whether it is a comment, said after its author's name.
+    package let comment: Bool
     private let ink: ChatInk
 
-    package init(_ facts: MessageFacts, look: Look, mono: LabelFont) {
+    /// `comment`: a person's message the thread's agents were not given. `names`: the members its words name by id.
+    package init(_ facts: MessageFacts, comment: Bool = false, names: [String: String] = [:], look: Look, mono: LabelFont) {
         self.facts = facts
-        ink = ChatInk(look: look, mono: mono)
+        self.comment = comment
+        ink = ChatInk(look: look, mono: mono, names: names)
         super.init(frame: .zero)
         make()
         if let authored {
@@ -66,7 +73,7 @@ package final class MessageRow: Fitted {
 
     private func make() {
         switch facts {
-        case let .said(author, _, text, _): words = author.agent ? BlockStack(MessageBlocks(text).blocks, ink: ink) : MessageText(NSAttributedString(), look: ink.look)
+        case let .said(author, _, text, _): words = author.agent ? BlockStack(MessageBlocks(text).blocks, ink: ink) : nil
         case let .speaking(_, text, _):
             words = BlockStack(MessageBlocks(text).blocks, ink: ink)
             working = ThreadStateLabel(.working, style: MessageRowMeasure.time, look: ink.look)
@@ -114,7 +121,11 @@ package final class MessageRow: Fitted {
     private func say() {
         let alignment: NSTextAlignment = rightToLeft ? .right : .left
         switch facts {
-        case let .said(author, _, text, _) where !author.agent: (words as? MessageText)?.show(TextSetting.interface(.body).said(text, ink.look.text, alignment: alignment))
+        case let .said(author, _, text, _) where !author.agent:
+            words?.removeFromSuperview()
+            let blocks = BlockStack(MessageBlocks(text).blocks, ink: ink.aligned(alignment))
+            words = blocks
+            addSubview(blocks)
         case let .line(text): (words as? MessageText)?.show(TextSetting.interface(MessageRowMeasure.line).said(text, ink.look.textSecondary, alignment: alignment))
         case let .mine(_, _, text, sending, _):
             mine?.say(text, alignment: alignment)
@@ -138,14 +149,29 @@ package final class MessageRow: Fitted {
     }
 
     /// The author's line as drawn `width` wide, from the leading edge: the name, cut at its end to
-    /// what the time or the working state leaves it, and where those start.
-    private func line(_ width: Double) -> (name: NSAttributedString, whole: Bool, after: Double, time: NSAttributedString?)? {
+    /// what the comment's tag, the time or the working state leaves it, where the tag's box stands after it, and where the time
+    /// and the state start.
+    private func line(_ width: Double) -> (name: NSAttributedString, whole: Bool, tag: (words: NSAttributedString, box: NSRect)?, after: Double, time: NSAttributedString?)? {
         guard let authored else { return nil }
         let time = authored.time.map { Draw.text($0, .digits(MessageRowMeasure.time), ink.look.textTertiary) }
-        let end = Double(time?.size().width ?? 0).rounded(.up) + (working?.fittingWidth ?? 0).rounded(.up)
+        let said = tagged ? Draw.text(ThreadWords.comment, .interface(MessageRowMeasure.tag), ink.look.textSecondary) : nil
+        let tagWidth = said.map { Double($0.size().width).rounded(.up) + 2 * MessageRowMeasure.tagPadding } ?? 0
+        let end = Double(time?.size().width ?? 0).rounded(.up) + (working?.fittingWidth ?? 0).rounded(.up) + (said == nil ? 0 : tagWidth + MessageRowMeasure.timeGap)
         let whole = Draw.text(authored.name, .interface(MessageRowMeasure.author), ink.look.text)
         let name = whole.cut(to: width - end - MessageRowMeasure.timeGap, .byTruncatingTail)
-        return (name, name.length == whole.length, Double(name.size().width).rounded(.up) + MessageRowMeasure.timeGap, time)
+        var after = Double(name.size().width).rounded(.up) + MessageRowMeasure.timeGap
+        let tag = said.map { said in
+            let top = ((MessageRowMeasure.author.lineHeight - MessageRowMeasure.tagHeight) / 2).rounded()
+            let box = NSRect(x: after, y: top, width: tagWidth, height: MessageRowMeasure.tagHeight)
+            after += tagWidth + MessageRowMeasure.timeGap
+            return (words: said, box: box)
+        }
+        return (name, name.length == whole.length, tag, after, time)
+    }
+
+    /// Whether its author's line says it is a comment: a comment with a line of its own.
+    private var tagged: Bool {
+        comment && authored != nil
     }
 
     /// The top of its words: under its author's line, or its top where it has none.
@@ -269,6 +295,35 @@ package final class MessageRow: Fitted {
         if let time = line.time {
             Draw.line(time, x: Double(reading(NSRect(x: lead + line.after, y: 0, width: Double(time.size().width), height: 0)).minX), baseline: baseline)
         }
+        if let tag = line.tag {
+            let box = reading(tag.box.offsetBy(dx: lead, dy: 0))
+            Draw.box(box, radius: MessageRowMeasure.tagRadius, fill: nil, edge: ink.look.separatorStrong)
+            Draw.line(tag.words, x: Double(box.minX) + MessageRowMeasure.tagPadding, baseline: TwoLineRowCell.baseline(top: Double(box.minY) + (MessageRowMeasure.tagHeight - MessageRowMeasure.tag.lineHeight) / 2, MessageRowMeasure.tag))
+        }
+    }
+
+    /// Its words as it draws them, a message's block by block, a mention as its member's name; nil where it has none.
+    package var drawn: String? {
+        (words as? MessageText)?.string ?? (words as? BlockStack)?.said ?? mine?.words.said
+    }
+
+    /// The author's line as VoiceOver reads it, before the message's words: the name, that it is a comment, the time.
+    package var authorSaid: String? {
+        authored.map { [$0.name, tagged ? ThreadWords.comment : nil, $0.time].compactMap(\.self).joined(separator: ", ") }
+    }
+
+    private lazy var authorElement: NSAccessibilityElement = {
+        let element = NSAccessibilityElement()
+        element.setAccessibilityRole(.staticText)
+        element.setAccessibilityParent(self)
+        return element
+    }()
+
+    override package func accessibilityChildren() -> [Any]? {
+        guard let said = authorSaid else { return super.accessibilityChildren() }
+        authorElement.setAccessibilityValue(said)
+        authorElement.setAccessibilityFrameInParentSpace(NSRect(x: 0, y: bounds.height - MessageRowMeasure.author.lineHeight, width: bounds.width, height: MessageRowMeasure.author.lineHeight))
+        return [authorElement] + (super.accessibilityChildren() ?? [])
     }
 
 

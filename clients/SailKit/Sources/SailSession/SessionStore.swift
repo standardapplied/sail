@@ -216,6 +216,9 @@ public final class SessionStore {
     public internal(set) var channelWrites: [String: ChannelWrite] = [:]
     /// The person's marks of threads done or open again not answered yet, or not taken, by thread.
     public internal(set) var threadDoneWrites: [String: ThreadDoneWrite] = [:]
+    /// What the person asked of agents that wait behind a thread's open turn, not answered yet, or not taken: one an agent of a
+    /// thread at a time.
+    public internal(set) var queueWrites: [QueueWrite.Key: QueueWrite] = [:]
     /// The channel's Environment a screen shows (``open(environment:)``).
     public internal(set) var environment: HeldEnvironment?
     /// The person's change of an Environment, until its screen lets it go: one at a time.
@@ -364,6 +367,7 @@ public final class SessionStore {
         for task in tasks.values { task.cancel() }
         (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite, templateWrite) = (nil, [:], nil, [:], [:], nil, nil, nil)
         (channelWrites, threadDoneWrites) = ([:], [:])
+        queueWrites = [:]
         (computerEnds, computerLook) = ([:], nil)
         set(.stopped)
     }
@@ -571,10 +575,12 @@ public final class SessionStore {
         failed[.channel(id)] = nil
     }
 
-    /// The thread `id` is the open one, and nothing of another is held: a look at another thread's computer is let go with it.
+    /// The thread `id` is the open one, and nothing of another is held: a look at another thread's computer is let go with it, and
+    /// what failed of another's queue, which no screen says.
     func show(thread id: String?) {
         if computerLook?.thread != id { computerLook = nil }
         openThread = id
+        queueWrites = queueWrites.filter { $0.key.thread == id || $0.value.failed == nil }
         thread = nil
         messages = []
         unreadFrom = nil
@@ -627,6 +633,7 @@ public final class SessionStore {
         if threadAt == nil { unreadFrom = page.messages.map(\.seq).filter { $0 > page.lastReadSeq }.min() }
         let read = (threadAt != nil && answered(.thread(thread.id), after: at) ? self.thread ?? thread : thread).read(upTo: readTo[thread.channelID])
         self.thread = keepingStart(read, below: at)
+        settleQueueWrites(of: read)
         reread([thread], of: thread.channelID, at: at)
         messages = page.messages.sorted { $0.seq < $1.seq }
         threadAt = at

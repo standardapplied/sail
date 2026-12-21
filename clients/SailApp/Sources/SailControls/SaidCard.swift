@@ -2,16 +2,16 @@ import AppKit
 import SailChat
 import SailLook
 
-/// The person's message: its words as typed, plain body text across the column from its leading
-/// edge as every message's are, no bubble. It knows no chat's model: a thread's row
-/// (``MessageRow``) gives it words.
+/// The person's message: its Markdown as everyone's is read (``BlockStack``), across the column from its leading edge as every
+/// message's is, no bubble and no well. It knows no chat's model: a thread's row (``MessageRow``) gives it words.
 @MainActor
 package final class SaidCard: Fitted {
-    private static let setting = TextSetting.interface(.body)
-    package let text: MessageText
+    /// Its words' blocks, made again for other words or another edge.
+    package private(set) var words: BlockStack
     /// What holds the words, dimmed while pending.
     package let box = FlippedView()
     private let ink: ChatInk
+    private var shown: (markdown: String, alignment: NSTextAlignment)?
     /// Sent from this Mac and not yet the server's.
     package var pending = false {
         didSet { box.alphaValue = pending ? Look.dim : 1 }
@@ -19,10 +19,10 @@ package final class SaidCard: Fitted {
 
     package init(ink: ChatInk) {
         self.ink = ink
-        text = MessageText(NSAttributedString(), look: ink.look)
+        words = BlockStack(ink: ink)
         super.init(frame: .zero)
         addSubview(box)
-        box.addSubview(text)
+        box.addSubview(words)
     }
 
     @available(*, unavailable)
@@ -30,17 +30,19 @@ package final class SaidCard: Fitted {
         nil
     }
 
-    /// `words`, set from `alignment`'s edge: the reading direction's start, as everyone's words are set.
-    package func say(_ words: String, alignment: NSTextAlignment) {
-        text.isHidden = words.isEmpty
-        text.show(Self.setting.said(words, ink.look.text, alignment: alignment))
+    /// `markdown`, its paragraphs set from `alignment`'s edge: the reading direction's start, as everyone's words are set.
+    package func say(_ markdown: String, alignment: NSTextAlignment) {
+        guard shown?.markdown != markdown || shown?.alignment != alignment else { return }
+        shown = (markdown, alignment)
+        words.removeFromSuperview()
+        words = BlockStack(MessageBlocks(markdown).blocks, ink: ink.aligned(alignment))
+        box.addSubview(words)
     }
 
     /// Its words across the column `width` wide.
     override package func fit(_ width: Double) -> Double {
-        let inner = max(1, width)
-        let height = text.isHidden ? 0 : text.fit(inner)
-        text.frame.origin = .zero
+        let inner = max(1, width), height = words.fit(inner)
+        words.frame = NSRect(x: 0, y: 0, width: inner, height: height)
         box.frame = NSRect(x: 0, y: 0, width: inner, height: height)
         return height
     }

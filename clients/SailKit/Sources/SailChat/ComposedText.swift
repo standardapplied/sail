@@ -7,26 +7,49 @@ import Foundation
 ///
 /// Written so that what is read back is what was composed: a mark a person typed as a word (`*`, `_`, a `#` starting a line) is
 /// escaped, and only where Markdown would otherwise read it, so plain words reach an agent as they were typed (`file_name`, `2 * 3`
-/// and `a < b` are sent as they stand).
+/// and `a < b` are sent as they stand). A mention standing in the words is written as its member's id (``MentionTokens``), never
+/// escaped, where the composer says which words are one (``Span/mention``).
 public struct ComposedText: Equatable, Sendable {
     /// What a line is.
     public enum Kind: Equatable, Sendable {
         case paragraph, bullet, numbered, quote, code
     }
 
-    /// Words in one style. In a code line only `text` counts.
+    /// Words in one style. In a code line only `text` counts. A mention is a span of its own: `text` what the composer shows
+    /// for it, `@` and the member's name, and `mention` the member's id, which is what is written.
     public struct Span: Equatable, Sendable {
         public var text: String
         public var strong: Bool, emphasis: Bool, struck: Bool, code: Bool
         public var link: URL?
+        public var mention: String?
 
-        public init(_ text: String, strong: Bool = false, emphasis: Bool = false, struck: Bool = false, code: Bool = false, link: URL? = nil) {
+        public init(
+            _ text: String, strong: Bool = false, emphasis: Bool = false, struck: Bool = false, code: Bool = false, link: URL? = nil, mention: String? = nil
+        ) {
             self.text = text
             self.strong = strong
             self.emphasis = emphasis
             self.struck = struck
             self.code = code
             self.link = link
+            self.mention = mention
+        }
+
+        /// It with the styles `keeps` leaves it, its words and what it mentions kept.
+        func restyled(_ keeps: (inout Span) -> Void) -> Span {
+            var span = self
+            keeps(&span)
+            return span
+        }
+
+        /// What is written for it where no mark stands: its words, or its mention's token.
+        var written: String {
+            mention.map(MentionTokens.token) ?? text
+        }
+
+        /// It as words alone, a mention as its token: what its Markdown reads back as.
+        var literal: Span {
+            mention == nil ? self : restyled { ($0.text, $0.mention) = (written, nil) }
         }
 
         /// The same style as `other`'s, whatever the words.
@@ -132,10 +155,10 @@ public struct ComposedText: Equatable, Sendable {
         #if canImport(Darwin)
         let fewer: [(Span) -> Span] = [
             { $0 },
-            { Span($0.text, strong: $0.strong, struck: $0.struck, code: $0.code, link: $0.link) },
-            { Span($0.text, emphasis: $0.emphasis, struck: $0.struck, code: $0.code, link: $0.link) },
-            { Span($0.text, code: $0.code, link: $0.link) },
-            { Span($0.text) },
+            { $0.restyled { $0.emphasis = false } },
+            { $0.restyled { $0.strong = false } },
+            { $0.restyled { ($0.strong, $0.emphasis, $0.struck) = (false, false, false) } },
+            { $0.restyled { ($0.strong, $0.emphasis, $0.struck, $0.code, $0.link) = (false, false, false, false, nil) } },
         ]
         for drop in fewer {
             let attempt = flanked(spaced(joined(runs.map(drop)))), text = written(attempt)
@@ -146,7 +169,7 @@ public struct ComposedText: Equatable, Sendable {
     }
 
     #if canImport(Darwin)
-    /// Whether `markdown` is read as `runs`: their words in their styles, the line's outer spaces aside.
+    /// Whether `markdown` is read as `runs`: their words in their styles, a mention as its token, the line's outer spaces aside.
     static func reads(_ markdown: String, as runs: [Span]) -> Bool {
         func edges(_ spans: [Span]) -> [Span] {
             var spans = joined(spans)
@@ -154,11 +177,11 @@ public struct ComposedText: Equatable, Sendable {
             if let last = spans.last { spans[spans.count - 1].text = String(last.text.reversed().drop { $0.isWhitespace }.reversed()) }
             return joined(spans)
         }
-        return edges(Self.spans(markdown)) == edges(runs)
+        return edges(Self.spans(markdown)) == edges(runs.map(\.literal))
     }
     #endif
 
-    /// `runs` written in their marks.
+    /// `runs` written in their marks, a mention as its token, which nothing escapes.
     private static func written(_ runs: [Span]) -> String {
         var out = "", open: [Mark] = []
         for (index, run) in runs.enumerated() {
@@ -173,7 +196,13 @@ public struct ComposedText: Equatable, Sendable {
             }
             let next = runs[(index + 1)...].first
             let changes = next.map { Mark.of($0) != wanted || $0.code } ?? !wanted.isEmpty
-            out += run.code ? coded(run.text) : escaped(run.text, before: out.last, after: changes ? "*" : next?.text.first)
+            if run.code {
+                out += coded(run.text)
+            } else if run.mention != nil {
+                out += run.written
+            } else {
+                out += escaped(run.text, before: out.last, after: changes ? "*" : next?.written.first)
+            }
         }
         for mark in open.reversed() {
             out += mark.closes
@@ -189,23 +218,23 @@ public struct ComposedText: Equatable, Sendable {
     /// `runs` with every mark opening before a word and closing after one, as Markdown asks of a mark that stands against a word:
     /// where a styled run starts with a mark of punctuation right after a letter outside it (`un**(done)**`), that mark is left to
     /// the run before, and one it ends with before a letter to the run after. The words never change; a bracket at a styled
-    /// word's edge loses its style, and only there.
+    /// word's edge loses its style, and only there. A mention is whole: nothing of it moves, and nothing moves into it.
     static func flanked(_ runs: [Span]) -> [Span] {
         var runs = runs
         for _ in 0 ..< 4 {
             var moved = false
-            for index in runs.indices.dropFirst() where !runs[index].code {
+            for index in runs.indices.dropFirst() where !runs[index].code && runs[index].mention == nil {
                 let before = runs[index - 1], wanted = Mark.of(runs[index]), was = Mark.of(before)
-                guard !before.code, shared(was, wanted) == was.count, wanted.count > was.count, let edge = before.text.last, !bounds(edge) else { continue }
+                guard !before.code, before.mention == nil, shared(was, wanted) == was.count, wanted.count > was.count, let edge = before.text.last, !bounds(edge) else { continue }
                 let lead = runs[index].text.prefix { marks($0) }
                 guard !lead.isEmpty else { continue }
                 runs[index - 1].text += lead
                 runs[index].text.removeFirst(lead.count)
                 moved = true
             }
-            for index in runs.indices.dropLast() where !runs[index].code {
+            for index in runs.indices.dropLast() where !runs[index].code && runs[index].mention == nil {
                 let after = runs[index + 1], wanted = Mark.of(runs[index]), next = Mark.of(after)
-                guard !after.code, shared(next, wanted) == next.count, wanted.count > next.count, let edge = after.text.first, !bounds(edge) else { continue }
+                guard !after.code, after.mention == nil, shared(next, wanted) == next.count, wanted.count > next.count, let edge = after.text.first, !bounds(edge) else { continue }
                 let tail = runs[index].text.reversed().prefix { marks($0) }
                 guard !tail.isEmpty else { continue }
                 runs[index + 1].text = String(tail.reversed()) + runs[index + 1].text
@@ -266,11 +295,11 @@ public struct ComposedText: Equatable, Sendable {
         }
     }
 
-    /// `spans` with neighbours of one style joined and empty ones dropped.
+    /// `spans` with neighbours of one style joined and empty ones dropped; a mention joins nothing.
     static func joined(_ spans: [Span]) -> [Span] {
         spans.reduce(into: [Span]()) { kept, span in
             guard !span.text.isEmpty else { return }
-            if let last = kept.last, last.styled(as: span) {
+            if let last = kept.last, last.mention == nil, span.mention == nil, last.styled(as: span) {
                 kept[kept.count - 1].text += span.text
             } else {
                 kept.append(span)

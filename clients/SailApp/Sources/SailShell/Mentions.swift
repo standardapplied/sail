@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailChat
 
 /// The `@` mentions of a composer's text (WIRE.md section 4, "Mentions"): who was picked from the list, and which of them still stand
 /// in the text. A mention is its member's name after `@` (the members list names no handle), standing where it starts a word and
@@ -25,6 +26,25 @@ enum Mentions {
 
         var token: String {
             "@" + name
+        }
+    }
+
+    /// What a composer holds that was not sent, as it is kept and shown again (the one place its shape is decided): its words as
+    /// Markdown, a mention as the composer shows it, `@` and the name it was picked under; and the picks, each a member's id and
+    /// that name. Shown again, a pick stands wherever its name does, as while it was written, and is sent as its member's id; the
+    /// Markdown never holds an id, so nothing read back from it is taken for a mention that the person did not pick.
+    struct Draft: Equatable {
+        var markdown = ""
+        var picks: [Pick] = []
+
+        init(markdown: String = "", picks: [Pick] = []) {
+            self.markdown = markdown
+            self.picks = picks
+        }
+
+        /// A message as it was sent, `sent`, naming `picks`, to be written again: each id it carries as its pick's name.
+        init(sent: String, picks: [Pick]) {
+            self.init(markdown: MentionTokens.composed(sent) { id in picks.first { $0.id == id }?.name }, picks: picks)
         }
     }
 
@@ -100,6 +120,14 @@ enum Mentions {
     /// The ids a send names: those standing in `text` and no other, at most ``most``.
     static func sent(_ picks: [Pick], in text: String) -> [String] {
         Array(named(picks, in: text).map(\.id).prefix(most))
+    }
+
+    /// What a send writes as a member's id in place of their name (WIRE.md section 4s, K1h): each mention standing in `text`
+    /// that the send names, where it stands and whose it is, in the order they stand. A name two picked members share stays
+    /// words, as nothing in the text says which of them it is: both are named by the send, as before.
+    static func written(_ picks: [Pick], in text: String) -> [(range: NSRange, id: String)] {
+        let standing = standing(picks, in: text), sent = Set(sent(picks, in: text))
+        return standing.filter { stand in sent.contains(stand.pick.id) && standing.filter { $0.range == stand.range }.count == 1 }.map { ($0.range, $0.pick.id) }
     }
 
     /// What the list offers for `typed`: the `candidates` whose name (an agent's id too) holds it, as their order has them, no agent
