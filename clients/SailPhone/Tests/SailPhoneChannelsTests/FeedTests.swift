@@ -79,6 +79,20 @@ struct FeedTests {
         session.stop()
     }
 
+    @Test func theDecisionIsKeptUnderTheServerAndThePersonAndAnotherPersonStartsAgain() async throws {
+        let (session, _) = await Support.session()
+        let defaults = Support.defaults()
+        let feed = feed(session, defaults: defaults)
+        feed.start()
+        #expect(await Support.eventually { !feed.panel.opened.isEmpty })
+        let scope = try #require(session.scope)
+        #expect(defaults.stringArray(forKey: ChannelsFeed.seededKey(scope: scope))?.isEmpty == false)
+        #expect(defaults.stringArray(forKey: "phone.channels.seeded") == nil)
+        #expect(defaults.stringArray(forKey: ChannelsFeed.seededKey(scope: "other.person")) == nil)
+        #expect(ChannelsFeed.seededKey(scope: "a.b") != ChannelsFeed.seededKey(scope: "a.c"))
+        session.stop()
+    }
+
     @Test func aPlaceStandsForItsChannelAndItsThread() {
         let store = SessionStore(client: SailClient(transport: DemoServer(goldens: Support.goldens), token: "demo"))
         #expect(ChannelsFeed.chosen(for: .channel("c"), in: store) == (channel: "c", open: nil))
@@ -111,7 +125,7 @@ struct FeedTests {
         feed.start()
         #expect(await Support.eventually { !feed.panel.opened.isEmpty })
         // Changed under it behind its back: a draw does not read it again.
-        defaults.set([String](), forKey: ChannelsFeed.seededKey)
+        defaults.set([String](), forKey: ChannelsFeed.seededKey(scope: session.scope!))
         let opened = feed.panel.opened
         session.store.onChange(.threads)
         await Task.yield()

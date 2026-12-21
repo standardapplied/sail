@@ -122,10 +122,15 @@ final class ThreadModel {
             thread: id, lines: screen.lines.filter { $0.key != .speaking }, speaking: { [session] in
                 session.watch(.spoken)
                 return session.store.speakingLine()
-            }, working: working, older: screen.older, queue: queue, composer: ComposerFacts(composerSpec(for: screen)), mentions: mentions(),
-            drafts: ComposerDrafts(drafts), actions: actions, loadOlder: { store.older() }, send: { [weak self] text in self?.send(text, queueing: queueing) },
+            }, working: working, older: screen.older, olderFailed: Self.olderFailure(screen.failed), queue: queue, composer: ComposerFacts(composerSpec(for: screen)), mentions: mentions(),
+            drafts: ComposerDrafts(drafts), actions: actions, loadOlder: { [id] in if store.failed[.thread(id)] != nil { store.retry(.thread(id)) } else { store.older() } }, send: { [weak self] text in self?.send(text, queueing: queueing) },
             stop: { store.interrupt() }, atEnd: atEnd
         )
+    }
+
+    /// What the conversation says at its top when the read of older messages failed: the Mac's words (a title, then why).
+    static func olderFailure(_ error: SailError?) -> String? {
+        error.map { ThreadWords.unread + "\n" + $0.description }
     }
 
     /// Posts `text` in the thread, queued behind the agent's step while its turn is open, naming whom its words mention. Its

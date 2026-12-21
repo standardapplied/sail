@@ -69,8 +69,18 @@ public final class PhoneSession {
     /// A feed over `store`, which it does not start: ``start()`` does.
     public init(store: SessionStore, drafts: SessionDrafts? = nil) {
         self.store = store
-        self.drafts = drafts ?? SessionDrafts { [unowned store] in store.me.map { $0.server.id + "." + $0.person.id } }
+        self.drafts = drafts ?? SessionDrafts { [unowned store] in Self.scope(of: store) }
         store.onChange = { [weak self] changed in self?.told(changed) }
+    }
+
+    /// Whose this session is, the server and the person: what everything kept on the device for them (drafts, which channels were
+    /// decided about) is keyed by. Nil until the person is read.
+    public var scope: String? {
+        Self.scope(of: store)
+    }
+
+    private static func scope(of store: SessionStore) -> String? {
+        store.me.map { $0.server.id + "." + $0.person.id }
     }
 
     /// A feed over a new store that asks the server as `client`.

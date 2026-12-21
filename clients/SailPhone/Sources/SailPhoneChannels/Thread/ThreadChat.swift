@@ -19,6 +19,8 @@ struct ThreadChat {
     /// The name of an agent whose turn is open with nothing said yet.
     let working: String?
     let older: Bool
+    /// Why the last read of older messages failed, said at the top with Try again.
+    let olderFailed: String?
     let queue: [ThreadQueueRow]
     let composer: ComposerFacts
     let mentions: MentionSource
@@ -46,7 +48,7 @@ private struct Speaking: View {
 
     var body: some View {
         ChatThreadView(
-            thread: chat.thread, lines: chat.lines, speaking: chat.speaking(), working: chat.working, older: chat.older, queue: chat.queue,
+            thread: chat.thread, lines: chat.lines, speaking: chat.speaking(), working: chat.working, older: chat.older, olderFailed: chat.olderFailed, queue: chat.queue,
             composer: chat.composer, mentions: chat.mentions, drafts: chat.drafts, actions: chat.actions, autofocus: CommandLine.arguments.contains("-draft"), loadOlder: chat.loadOlder, atEnd: chat.atEnd,
             send: chat.send, stop: chat.stop
         )

@@ -21,7 +21,10 @@ public final class ChannelsFeed {
     /// How many channels are shown open the first time they are seen: those with something for the person, then the first of the
     /// rest, so the drawer shows threads at first and not a bare list; the person's own folding is kept after.
     static let openAtFirst = 6
-    static let seededKey = "phone.channels.seeded"
+    /// The defaults key the channels already decided about are kept under, for the person `scope` names at their server.
+    static func seededKey(scope: String) -> String {
+        "phone.channels.seeded\u{1F}" + scope
+    }
 
     /// Everything the panel is shown.
     struct Fed: Equatable {
@@ -168,8 +171,10 @@ public final class ChannelsFeed {
 
     /// The channels shown open the first time they are seen, as ``openAtFirst`` says; seen once, never decided again.
     private func seed(_ entries: [SidebarEntry]) {
-        guard let defaults else { return }
-        var seen = seeded ?? Set(defaults.stringArray(forKey: Self.seededKey) ?? [])
+        // Before the person is read there is no knowing whose decisions these are.
+        guard let defaults, let scope = session.scope else { return }
+        let key = Self.seededKey(scope: scope)
+        var seen = seeded ?? Set(defaults.stringArray(forKey: key) ?? [])
         seeded = seen
         let fresh = entries.compactMap { entry -> SidebarChannel? in
             guard case let .channel(channel) = entry, !seen.contains(channel.id) else { return nil }
@@ -181,7 +186,7 @@ public final class ChannelsFeed {
         for channel in (urgent + calm).prefix(Self.openAtFirst) { panel.setOpen(channel.id, true) }
         seen.formUnion(fresh.map(\.id))
         seeded = seen
-        defaults.set(seen.sorted(), forKey: Self.seededKey)
+        defaults.set(seen.sorted(), forKey: key)
     }
 
     /// The channels shown open listed in the store beside the one open, which reads their threads.

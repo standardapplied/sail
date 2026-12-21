@@ -9,6 +9,15 @@ import Testing
 @testable import SailPhoneChannels
 @testable import SailPhoneSession
 
+@MainActor
+struct OlderFailureTests {
+    @Test func aFailedReadOfOlderMessagesIsSaidInTheMacsWords() {
+        #expect(ThreadModel.olderFailure(nil) == nil)
+        let error = SailError.unreachable("the network is down")
+        #expect(ThreadModel.olderFailure(error) == ThreadWords.unread + "\n" + error.description)
+    }
+}
+
 struct ComposerSpecTests {
     private func channel(paused: Bool = false, agent: String? = nil) -> Channel {
         Channel(id: "c", name: "sail", agentsPaused: paused, defaultAgent: agent, unread: false)
