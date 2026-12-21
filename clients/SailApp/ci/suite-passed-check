@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Proves ci/suite-passed on hand-made logs, written as the test library writes them through a pty:
+# a suite whose one test passed passes, and so does one whose passed lines are far more than a
+# pipe holds (read as failed, most times, by a grep that left at its first match); a suite whose
+# test failed, one whose every test is disabled, one that ran no test, one whose run never said its
+# end and a log that is no file do not; a call with no log is refused.
+set -euo pipefail
+
+passed="$(dirname "$0")/suite-passed"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+mark() { printf '\033[92m\xe2\x9c\x94\033[0m %s\r\n' "$1"; }
+cross() { printf '\033[91m\xe2\x9c\x98\033[0m %s\r\n' "$1"; }
+
+expect() {
+  local want=$1 name=$2 log=$3 got
+  if "$passed" "$log"; then got=pass; else got=fail; fi
+  [[ $got == "$want" ]] || { echo "ci/suite-passed-check: $name: $got, not $want" >&2; exit 1; }
+}
+
+{ mark "Test oneThing() passed after 0.001 seconds."; mark "Suite A passed after 0.002 seconds."; mark "Test run with 1 test in 1 suite passed after 0.002 seconds."; } > "$work/one"
+expect pass "a suite whose one test passed" "$work/one"
+
+{
+  for test in $(seq 1 4000); do mark "Test aTestWhoseNameIsAsLongAsTheAppsOwnNamesAre$test() passed after 0.001 seconds."; done
+  mark "Suite A passed after 4.000 seconds."
+  mark "Test run with 4000 tests in 1 suite passed after 4.000 seconds."
+} > "$work/many"
+for _ in $(seq 1 20); do expect pass "a suite whose passed lines are more than a pipe holds" "$work/many"; done
+
+{ mark "Test oneThing() passed after 0.001 seconds."; cross "Test another() failed after 0.001 seconds with 1 issue."; cross "Test run with 2 tests in 1 suite failed after 0.002 seconds with 1 issue."; } > "$work/failed"
+expect fail "a suite whose test failed" "$work/failed"
+
+{ printf '\033[90m\xe2\x9e\x9c\033[0m Test oneThing() skipped.\r\n'; mark "Suite A passed after 0.001 seconds."; mark "Test run with 1 test in 1 suite passed after 0.001 seconds."; } > "$work/disabled"
+expect fail "a suite whose every test is disabled" "$work/disabled"
+
+mark "Test run with 0 tests in 0 suites passed after 0.001 seconds." > "$work/none"
+expect fail "a run of no test" "$work/none"
+
+mark "Test oneThing() passed after 0.001 seconds." > "$work/cut"
+expect fail "a run that never said its end" "$work/cut"
+
+expect fail "a log that is no file" "$work/absent"
+if "$passed" > /dev/null 2>&1; then echo "ci/suite-passed-check: a call with no log was not refused" >&2; exit 1; fi
+echo "ci/suite-passed-check: ci/suite-passed passed and failed the 7 hand-made logs as it must"

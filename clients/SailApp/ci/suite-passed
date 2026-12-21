@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Says whether a suite's log (ci/test-suites keeps one a suite) holds a passed run of at least one
+# test: a line of a test that passed and the run's own line saying its tests passed. Exits 0 when
+# it does and 1 when it does not, a log that is no file among them. The tests' lines are counted to
+# the last one, never looked up with a grep that leaves at its first match: under pipefail the grep
+# feeding that one is ended by SIGPIPE once a suite's passed lines outgrow a pipe (16 KB on macOS),
+# and a suite that passed was read as one that had not. ci/suite-passed-check proves it.
+set -uo pipefail
+
+[[ $# -eq 1 ]] || { echo "usage: ci/suite-passed LOG" >&2; exit 2; }
+grep -aE 'Test [A-Za-z_][^ ]*\(' "$1" 2> /dev/null | grep -ac 'passed after' > /dev/null || exit 1
+grep -aEq 'Test run with [1-9][0-9]* tests? in .* passed' "$1" || exit 1
