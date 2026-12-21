@@ -66,7 +66,7 @@ struct CompactShell<Screens: PhoneScreens>: View {
 
     private func stack(of tab: PhoneTab) -> some View {
         ShellStack(
-            me: me, screens: screens, path: Binding(get: { model.path(of: tab) }, set: { model.setPath($0, of: tab) }), title: tab.title,
+            model: model, tab: tab, me: me, screens: screens, path: Binding(get: { model.path(of: tab) }, set: { model.setPath($0, of: tab) }), title: tab.title,
             titleMode: .large, menu: { model.openDrawer() }
         ) {
             screens.screen(for: tab.root, me: me)

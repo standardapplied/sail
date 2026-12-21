@@ -81,6 +81,12 @@ public final class PhoneShellModel {
         channel(of: destination).map { "# " + $0.name } ?? destination.title
     }
 
+    /// Whether `destination`, a page of `tab`'s path, is the one on top: the last page of the tab shown. The store holds one open thread,
+    /// so the shell is the one place that says which screen owns it; a drawer or a sheet over the app does not change it.
+    public func isOnTop(_ destination: PhoneDestination, in tab: PhoneTab) -> Bool {
+        tab == self.tab && path(of: tab).last == destination
+    }
+
     /// Whether the drawer may be drawn out: on a tab's root only, where there is no Back for the same swipe to mean.
     public var canOpenDrawer: Bool {
         me != nil && path(of: tab).isEmpty

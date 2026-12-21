@@ -14,6 +14,7 @@ import SailPhoneShell
 ///     -fake-inbox full|empty|failed   what the demo's inbox holds: every kind of item, none, or a server that cannot read it
 ///     -chat-lines N               the demo holds a thread of N lines (-place thread:00000000-0000-7000-8000-000000000999)
 ///     -fake-stream                an agent says words in the first thread's open turn, as it streams
+///     -fake-recents               the demo's drawer lists places the person last opened (with -fake)
 ///     -drawer                     opens with the drawer out (a compact width)
 public struct PhoneLaunch: Equatable, Sendable {
     public var fake = false
@@ -23,6 +24,8 @@ public struct PhoneLaunch: Equatable, Sendable {
     public var pressContinue = false
     public var place: Place?
     public var drawer = false
+    /// `-fake-recents`: the demo lists places last opened in the drawer's Recent.
+    public var recents = false
     public var inbox = DemoInbox.Mode.full
     /// `-chat-lines N`: the demo holds a long thread of N lines in the first channel (`thread:` names it).
     public var chatLines = 0
@@ -49,6 +52,7 @@ public struct PhoneLaunch: Equatable, Sendable {
             case "-address": address = arguments.next()
             case "-continue": pressContinue = true
             case "-drawer": drawer = true
+            case "-fake-recents": recents = true
             case "-fake-inbox": inbox = arguments.next().flatMap(DemoInbox.Mode.init(rawValue:)) ?? .full
             case "-chat-lines": chatLines = arguments.next().flatMap(Int.init) ?? 0
             case "-fake-stream": streamsWords = true

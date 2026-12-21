@@ -156,6 +156,7 @@ public final class PhoneApp {
         guard let me = session?.drawer else { return }
         if me != shell.me { shell.signedIn(me) }
         shell.keep(scope: session?.scope)
+        if launch.fake, launch.recents, !landed { DemoRecents.seed(shell) }
         shell.setServerAddress(flow.standing?.controlPlane.named)
         guard !landed else { return }
         landed = true

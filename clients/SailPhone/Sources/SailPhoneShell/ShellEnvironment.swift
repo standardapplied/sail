@@ -4,6 +4,10 @@ public extension EnvironmentValues {
     /// The shell a screen is shown in, for a screen that opens another page or says what it is: nil where a screen is shown alone (a
     /// preview, a test), where it opens nothing and is remembered by no one.
     @Entry var phoneShell: PhoneShellModel?
+
+    /// Whether this thread screen is the one on top of its path and in sight: the one that owns the store's open thread. The shell sets
+    /// it (``PhoneShellModel/isOnTop(_:in:)``): false on a screen another covers or in a tab not selected; a screen alone is on top.
+    @Entry var threadIsOnTop = true
 }
 
 public extension View {

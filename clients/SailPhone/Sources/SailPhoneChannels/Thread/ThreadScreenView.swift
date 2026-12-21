@@ -97,6 +97,22 @@ public struct ThreadScreenView: View {
 
     @ToolbarContentBuilder
     private func bar(_ screen: ThreadScreen?) -> some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            VStack(spacing: 0) {
+                Text(screen?.head?.title ?? "")
+                    .sailText(.labelStrong)
+                    .foregroundStyle(Color(look.text))
+                    .lineLimit(1)
+                if let channel = model.channel {
+                    Text("# " + channel.name)
+                        .sailText(.small)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { people = true } label: { Image(systemName: "person.2") }
                 .tip("People and agents")
@@ -178,19 +194,6 @@ private struct ThreadLack: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("thread-lack")
-    }
-}
-
-private struct ThreadIsOnTopKey: EnvironmentKey {
-    static let defaultValue = true
-}
-
-public extension EnvironmentValues {
-    /// Whether this thread screen is the one on top of its path and in sight: the one that owns the store's open thread. A shell sets
-    /// it false on a screen another covers (a screen pushed over it, or a tab not selected); a screen alone is on top.
-    var threadIsOnTop: Bool {
-        get { self[ThreadIsOnTopKey.self] }
-        set { self[ThreadIsOnTopKey.self] = newValue }
     }
 }
 

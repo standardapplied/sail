@@ -306,6 +306,53 @@ struct PhoneShellModelTests {
 }
 
 @MainActor
+struct PhoneShellOnTopTests {
+    private func model() -> PhoneShellModel {
+        PhoneShellModel(phase: .signedIn(FakeShell.me))
+    }
+
+    @Test func aThreadUnderHomeAndAnotherUnderTheInboxAreNeverBothOnTop() {
+        let model = model()
+        model.push(.thread("home"), on: .home)
+        model.push(.thread("inbox"), on: .inbox)
+        #expect(model.tab == .home)
+        #expect(model.isOnTop(.thread("home"), in: .home))
+        #expect(!model.isOnTop(.thread("inbox"), in: .inbox))
+        model.selectTab(.inbox)
+        #expect(!model.isOnTop(.thread("home"), in: .home))
+        #expect(model.isOnTop(.thread("inbox"), in: .inbox))
+    }
+
+    @Test func aSubthreadPushedCoversItsParentAndPoppingGivesItBack() {
+        let model = model()
+        model.select(.thread("a"))
+        model.push(.subthread("b"))
+        #expect(!model.isOnTop(.thread("a"), in: .home))
+        #expect(model.isOnTop(.subthread("b"), in: .home))
+        model.pop(.subthread("b"))
+        #expect(model.isOnTop(.thread("a"), in: .home))
+    }
+
+    @Test func aThreadChosenFromRecentThatIsTheRootPopsAndIsOnTop() {
+        let model = model()
+        model.select(.thread("a"))
+        model.push(.subthread("b"))
+        model.select(.thread("a"))
+        #expect(model.isOnTop(.thread("a"), in: .home))
+        #expect(!model.isOnTop(.subthread("b"), in: .home))
+    }
+
+    @Test func aDrawerOrASheetOverTheAppDoesNotChangeWhatIsOnTop() {
+        let model = model()
+        model.select(.thread("a"))
+        model.openDrawer()
+        #expect(model.isOnTop(.thread("a"), in: .home))
+        model.select(.account)
+        #expect(model.isOnTop(.thread("a"), in: .home))
+    }
+}
+
+@MainActor
 struct PhoneShellObservationTests {
     @Test func aPagePushedIsSeenByWhatReadsThePath() async {
         let model = PhoneShellModel(phase: .signedIn(FakeShell.me))

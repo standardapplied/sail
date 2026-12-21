@@ -17,6 +17,8 @@ struct HomeScreen: View {
                 .padding(.bottom, Look.Space.m)
         }
         .scrollBounceBehavior(.basedOnSize)
+        // `-home-scrolled` on the launch arguments starts at the end of the list, for a frame of the last row over the tab bar.
+        .defaultScrollAnchor(CommandLine.arguments.contains("-home-scrolled") ? .bottom : .top)
         .background(Color(look.surface).ignoresSafeArea())
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

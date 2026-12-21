@@ -50,11 +50,27 @@ struct RegularShell<Screens: PhoneScreens>: View {
     /// The page chosen as the root of its own stack, restarted whenever another is chosen.
     private func page(_ detail: (root: PhoneDestination, pushed: [PhoneDestination]), menu: (@MainActor () -> Void)?) -> some View {
         ShellStack(
-            me: me, screens: screens, path: Binding(get: { model.detail.pushed }, set: { model.setPushed($0) }), title: model.title(of: detail.root),
+            model: model, tab: model.tab, me: me, screens: screens, path: Binding(get: { model.detail.pushed }, set: { model.setPushed($0) }), title: model.title(of: detail.root),
             titleMode: .inline, menu: menu
         ) {
-            screens.screen(for: detail.root, me: me)
+            RootOnTop(model: model, root: detail.root) { screens.screen(for: detail.root, me: me) }
         }
         .id(detail.root)
+    }
+}
+
+/// The first page of a regular width's detail, where it is a thread, told whether it is on top; a list page (Inbox, Terminals) holds
+/// its own threads beside it and is not told.
+private struct RootOnTop<Page: View>: View {
+    let model: PhoneShellModel
+    let root: PhoneDestination
+    @ViewBuilder let page: Page
+
+    var body: some View {
+        if root.thread != nil {
+            page.environment(\.threadIsOnTop, model.isOnTop(root, in: model.tab))
+        } else {
+            page
+        }
     }
 }
