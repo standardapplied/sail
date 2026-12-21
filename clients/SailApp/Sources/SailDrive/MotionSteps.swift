@@ -11,17 +11,7 @@ import SailTerminalView
 extension Driver {
     func performMotion(_ step: Step) async -> (Bool, String)? {
         if step.motionMark == true {
-            // What an earlier motion owes the pty may still be on its way: marked once every motion rests and nothing more came for
-            // half a second.
-            _ = await waitUntil(step.seconds ?? 5) { Motion.resting }
-            var before = counted()
-            for _ in 0 ..< 10 {
-                try? await Task.sleep(for: .milliseconds(500))
-                let now = counted()
-                if now == before { break }
-                before = now
-            }
-            motionMark = before
+            motionMark = await heardAtRest(within: step.seconds ?? 5)
             return (true, "marked: \(said(motionMark))")
         }
         if let wanted = step.motionResized {
@@ -35,6 +25,21 @@ extension Driver {
             return await frames(asked[0], of: asked[1])
         }
         return nil
+    }
+
+    /// What the terminal the steps act on has heard once every motion rests and nothing more came for half a second: what an
+    /// earlier motion owes the pty (its size, once it has held, and the `SIGWINCH` its program says when its own wait ends) may
+    /// still be on its way when the step that moved the pane ends, and a count read then takes it for the next step's.
+    func heardAtRest(within seconds: Double) async -> (grids: Int, winches: Int, door: Int?) {
+        _ = await waitUntil(seconds) { Motion.resting }
+        var before = counted()
+        for _ in 0 ..< 10 {
+            try? await Task.sleep(for: .milliseconds(500))
+            let now = counted()
+            if now == before { break }
+            before = now
+        }
+        return before
     }
 
     /// What the terminal the steps act on has heard so far: its grid's changes, the `WINCHED` lines on its screen, and for a Cloud

@@ -443,11 +443,12 @@ extension Driver {
 
     /// ``Step/winchOnTake``: a second client of this Mac's host attaches to the chosen terminal's session taking its keyboard, with
     /// no view of its own, so it gives the pty no size; the terminal then takes the keyboard back, its view the pty's size. The
-    /// `WINCHED` lines the program prints are counted from before the take: one more, and only one, once the terminal writes again.
+    /// `WINCHED` lines the program prints are counted from before the take, once what the motions before it owe the pty has come
+    /// (``heardAtRest(within:)``): one more, and only one, once the terminal writes again.
     private func winchOnTake(within seconds: Double) async -> (Bool, String) {
         guard let pane, let mine = pane.session, let size = (try? mine.screen.frame())?.size else { return (false, "no terminal") }
         let winched = { self.drawnLines.count { $0 == "WINCHED" } }
-        let before = winched()
+        let before = await heardAtRest(within: seconds).winches
         guard let screen = try? Screen(size: size, scrollbackBytes: 0, palette: .dark) else { return (false, "no screen at \(size)") }
         let other = TerminalSession(attach: mine.state.session, write: true, door: .local(shell.terminals.host.address), screen: screen)
         let took = Mutex(false)
