@@ -1118,27 +1118,30 @@ class ArtifactsAndOfficeStreamingApiTest {
             });
     serverMuxRef.set(serverMux);
 
-    // Open kind="file" streams directly across the mux (present, missing, too_large).
-    var remoteStream =
-        serverMux.open(
-            Map.of(
-                "kind",
-                "file",
-                "project",
-                "proj",
-                "workspace",
-                "main",
-                "path",
-                "out/summary.md",
-                "max_bytes",
-                1024 * 1024),
-            Duration.ofSeconds(5));
-    var opened =
-        BoundedFileStream.parseHeader(remoteStream.inputStream(), 1024 * 1024, remoteStream);
-    assertTrue(opened instanceof DocumentBackend.FileStream.Present);
-    try (var present = (DocumentBackend.FileStream.Present) opened) {
-      assertEquals(fileBytes.length, present.sizeBytes());
-      assertArrayEquals(fileBytes, present.stream().readAllBytes());
+    // Rapidly open 50 small streams to verify OPENED strictly precedes DATA and CLOSE on the
+    // wire even when the worker finishes streaming before acceptInboundStream resumes.
+    for (int i = 0; i < 50; i++) {
+      var remoteStream =
+          serverMux.open(
+              Map.of(
+                  "kind",
+                  "file",
+                  "project",
+                  "proj",
+                  "workspace",
+                  "main",
+                  "path",
+                  "out/summary.md",
+                  "max_bytes",
+                  1024 * 1024),
+              Duration.ofSeconds(5));
+      var opened =
+          BoundedFileStream.parseHeader(remoteStream.inputStream(), 1024 * 1024, remoteStream);
+      assertTrue(opened instanceof DocumentBackend.FileStream.Present);
+      try (var present = (DocumentBackend.FileStream.Present) opened) {
+        assertEquals(fileBytes.length, present.sizeBytes());
+        assertArrayEquals(fileBytes, present.stream().readAllBytes());
+      }
     }
     var missingStream =
         serverMux.open(

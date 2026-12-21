@@ -88,7 +88,7 @@ public final class RunnerStreamMux {
           "Runner stream OPEN header exceeds " + MAX_OPEN_HEADER_BYTES + " bytes.");
     }
     var streamId = allocateStreamId();
-    var stream = new MultiplexedStream(this, streamId, true);
+    var stream = new MultiplexedStream(this, streamId, true, false);
     if (streams.putIfAbsent(streamId, stream) != null) {
       throw new IOException("Duplicate stream ID allocated: " + streamId);
     }
@@ -178,7 +178,7 @@ public final class RunnerStreamMux {
       sendOpenedError(streamId, "Invalid stream OPEN header.");
       return;
     }
-    var stream = new MultiplexedStream(this, streamId, false);
+    var stream = new MultiplexedStream(this, streamId, false, true);
     if (streams.putIfAbsent(streamId, stream) != null) {
       sendOpenedError(streamId, "Stream ID already in use.");
       return;
@@ -190,19 +190,20 @@ public final class RunnerStreamMux {
 
   private void acceptInboundStream(
       int streamId, Map<String, Object> header, MultiplexedStream stream) {
+    stream.beginInboundAccept();
     try {
       openHandler.onOpen(header, stream);
-      if (!stream.isClosed()) {
-        sendOpenedOk(streamId);
-      }
-    } catch (Exception e) {
+      stream.markInboundOpenAccepted();
+    } catch (Throwable t) {
       streams.remove(streamId, stream);
       var msg =
-          e.getMessage() == null || e.getMessage().isBlank()
-              ? e.getClass().getSimpleName()
-              : e.getMessage();
-      stream.terminateLocal(msg);
-      sendOpenedError(streamId, msg);
+          t.getMessage() == null || t.getMessage().isBlank()
+              ? t.getClass().getSimpleName()
+              : t.getMessage();
+      stream.markInboundOpenRejected(msg);
+      if (t instanceof Error err) {
+        throw err;
+      }
     }
   }
 
@@ -280,11 +281,17 @@ public final class RunnerStreamMux {
   }
 
   private void sendOpenedOk(int streamId) {
+    if (closed.get()) {
+      return;
+    }
     var body = YamlUtil.dumpJson(Map.of("ok", true)).getBytes(StandardCharsets.UTF_8);
     sendFrameQuietly(new RunnerStreamFrame(RunnerStreamFrame.Op.OPENED, streamId, body));
   }
 
   private void sendOpenedError(int streamId, String error) {
+    if (closed.get()) {
+      return;
+    }
     var payload = new LinkedHashMap<String, Object>();
     payload.put("ok", false);
     payload.put("error", error == null ? "stream-rejected" : error);
@@ -346,17 +353,106 @@ public final class RunnerStreamMux {
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private int sendWindow = INITIAL_WINDOW;
     private volatile String closeReason;
+
+    private enum OpenSendState {
+      PENDING,
+      SENDING,
+      READY
+    }
+
+    private final Object openOrderLock = new Object();
+    private volatile OpenSendState openSendState;
+    private String deferredCloseReason;
+    private volatile Thread inboundAcceptThread;
     private final InputStream input;
     private final OutputStream output;
 
-    MultiplexedStream(RunnerStreamMux mux, int streamId, boolean waitForOpened) {
+    MultiplexedStream(
+        RunnerStreamMux mux, int streamId, boolean waitForOpened, boolean waitForOutboundOpen) {
       this.mux = mux;
       this.streamId = streamId;
+      this.openSendState = waitForOutboundOpen ? OpenSendState.PENDING : OpenSendState.READY;
       if (!waitForOpened) {
         this.openedFuture.complete(null);
       }
       this.input = new MuxInputStream();
       this.output = new MuxOutputStream();
+    }
+
+    void beginInboundAccept() {
+      this.inboundAcceptThread = Thread.currentThread();
+    }
+
+    void markInboundOpenAccepted() {
+      synchronized (openOrderLock) {
+        inboundAcceptThread = null;
+        if (openSendState != OpenSendState.PENDING) {
+          return;
+        }
+        openSendState = OpenSendState.SENDING;
+      }
+      String deferred = null;
+      try {
+        mux.sendOpenedOk(streamId);
+      } finally {
+        synchronized (openOrderLock) {
+          openSendState = OpenSendState.READY;
+          deferred = deferredCloseReason;
+          deferredCloseReason = null;
+          openOrderLock.notifyAll();
+        }
+      }
+      if (deferred != null) {
+        mux.closeStream(streamId, this, deferred);
+      }
+    }
+
+    void markInboundOpenRejected(String msg) {
+      boolean shouldSendError;
+      synchronized (openOrderLock) {
+        inboundAcceptThread = null;
+        if (openSendState == OpenSendState.PENDING) {
+          openSendState = OpenSendState.SENDING;
+          deferredCloseReason = null;
+          shouldSendError = true;
+        } else {
+          shouldSendError = false;
+        }
+      }
+      if (shouldSendError) {
+        terminateLocal(msg);
+        try {
+          mux.sendOpenedError(streamId, msg);
+        } finally {
+          synchronized (openOrderLock) {
+            openSendState = OpenSendState.READY;
+            deferredCloseReason = null;
+            openOrderLock.notifyAll();
+          }
+        }
+      } else {
+        terminate(msg, true);
+      }
+    }
+
+    private void awaitOutboundOpenReady() throws IOException {
+      if (openSendState == OpenSendState.READY) {
+        return;
+      }
+      if (Thread.currentThread() == inboundAcceptThread) {
+        markInboundOpenAccepted();
+        return;
+      }
+      synchronized (openOrderLock) {
+        while (openSendState != OpenSendState.READY && !closed.get()) {
+          try {
+            openOrderLock.wait();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted waiting for inbound stream open handshake.", e);
+          }
+        }
+      }
     }
 
     public int streamId() {
@@ -447,7 +543,22 @@ public final class RunnerStreamMux {
         sendLock.unlock();
       }
       if (notifyPeer) {
-        mux.closeStream(streamId, this, reason);
+        var sendNow = false;
+        synchronized (openOrderLock) {
+          if (openSendState == OpenSendState.READY) {
+            sendNow = true;
+          } else {
+            deferredCloseReason = reason;
+            openOrderLock.notifyAll();
+          }
+        }
+        if (sendNow) {
+          mux.closeStream(streamId, this, reason);
+        }
+      } else {
+        synchronized (openOrderLock) {
+          openOrderLock.notifyAll();
+        }
       }
     }
 
@@ -531,6 +642,10 @@ public final class RunnerStreamMux {
       @Override
       public void write(byte[] b, int off, int len) throws IOException {
         Objects.checkFromIndexSize(off, len, b.length);
+        if (len == 0) {
+          return;
+        }
+        awaitOutboundOpenReady();
         var pos = off;
         var remaining = len;
         while (remaining > 0) {
