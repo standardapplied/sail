@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# Builds the iPhone app for the iOS simulator and lays out its .app by hand, as the Mac app's ci/bundle does from swift build: the
-# executable, Info.plist, and the Mac app's own fonts and their licences (read where they are, clients/SailApp/Fonts). No Xcode
-# project and no signing identity: xcodebuild builds the package's SailPhone product, and a simulator runs the bundle as it is.
+# Builds the iPhone app and lays out its .app by hand, as the Mac app's ci/bundle does from swift build: the executable, Info.plist,
+# and the Mac app's own fonts and their licences (read where they are, clients/SailApp/Fonts). No Xcode project: xcodebuild builds
+# the package's SailPhone product. For the simulator (the default) no signing identity is needed and a simulator runs the bundle as
+# it is; for a device, a provisioning profile and its identity sign it.
 #
 #   ci/bundle [APP]            APP defaults to .build/SailPhone.app
 #   BUNDLE_DERIVED=DIR         xcodebuild's derived data (default .build/xcode)
 #   BUNDLE_IDENTIFIER=ID       the bundle identifier (default sh.standardapplied.sail)
 #
-#   BUNDLE_GOLDENS=0           leave the server's recorded goldens out (default: copied into Goldens/, which -fake plays)
+#   BUNDLE_GOLDENS=0|1         the server's recorded goldens, which -fake plays, copied into Goldens/ (default: in for the
+#                              simulator, out for a device)
+#   BUNDLE_PROFILE=FILE        build for a device: embed this provisioning profile and sign for it. Needs BUNDLE_SIGN_IDENTITY;
+#                              the team, the app's identifier and get-task-allow are read from the profile, which must name
+#                              BUNDLE_IDENTIFIER and allow webcredentials:sail.standardapplied.com
 #   BUNDLE_SIGN_IDENTITY=NAME  sign with this identity and ci/SailPhone.entitlements (passkeys' associated domain and the keychain
 #   BUNDLE_TEAM_ID=ID          group), both needed together; else the bundle is signed ad hoc with no entitlements, which a
 #                              simulator runs and a passkey or the Keychain on a device does not accept
@@ -20,9 +25,18 @@ readonly app=${1:-.build/SailPhone.app}
 readonly derived=${BUNDLE_DERIVED:-.build/xcode}
 readonly identifier=${BUNDLE_IDENTIFIER:-sh.standardapplied.sail}
 readonly product=SailPhone
-readonly products=$derived/Build/Products/Debug-iphonesimulator
+readonly profile=${BUNDLE_PROFILE:-}
+if [[ -n $profile ]]; then
+  [[ -f $profile ]] || { echo "ci/bundle: no provisioning profile at $profile" >&2; exit 1; }
+  [[ -n ${BUNDLE_SIGN_IDENTITY:-} ]] || { echo "ci/bundle: BUNDLE_PROFILE needs BUNDLE_SIGN_IDENTITY" >&2; exit 1; }
+  readonly platform=iPhoneOS destination='generic/platform=iOS' products=$derived/Build/Products/Debug-iphoneos
+  readonly goldens=${BUNDLE_GOLDENS:-0}
+else
+  readonly platform=iPhoneSimulator destination='generic/platform=iOS Simulator' products=$derived/Build/Products/Debug-iphonesimulator
+  readonly goldens=${BUNDLE_GOLDENS:-1}
+fi
 
-xcodebuild build -scheme "$product" -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" \
+xcodebuild build -scheme "$product" -destination "$destination" -derivedDataPath "$derived" \
   -jobs 6 ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet
 [[ -x $products/$product ]] || { echo "ci/bundle: $products/$product is missing after the build" >&2; exit 1; }
 [[ $(lipo -archs "$products/$product") == arm64 ]] || { echo "ci/bundle: $product is not arm64 only" >&2; exit 1; }
@@ -37,15 +51,36 @@ rm -rf "$app"
 mkdir -p "$app/Fonts"
 cp "$products/$product" "$app/$product"
 cp ../SailApp/Fonts/*.ttf ../SailApp/Fonts/*.txt "$app/Fonts/"
-if [[ ${BUNDLE_GOLDENS:-1} != 0 ]]; then
+if [[ $goldens != 0 ]]; then
   mkdir -p "$app/Goldens"
   cp -R ../SailKit/Tests/Goldens/wire ../SailKit/Tests/Goldens/wire-next ../SailKit/Tests/Goldens/http "$app/Goldens/"
 fi
 chmod 755 "$app/$product"
 sed -e "s/@EXECUTABLE@/$product/" -e "s/@IDENTIFIER@/$identifier/" -e "s/@VERSION@/$version/" \
-  -e "s/@BUILD@/${GITHUB_RUN_NUMBER:-0}/" -e "s/@PLATFORM@/iPhoneSimulator/" ci/Info.plist > "$app/Info.plist"
+  -e "s/@BUILD@/${GITHUB_RUN_NUMBER:-0}/" -e "s/@PLATFORM@/$platform/" ci/Info.plist > "$app/Info.plist"
 plutil -lint "$app/Info.plist" > /dev/null
-if [[ -n ${BUNDLE_SIGN_IDENTITY:-} && -n ${BUNDLE_TEAM_ID:-} ]]; then
+if [[ -n $profile ]]; then
+  # A device runs only what its profile allows, so the claims are the profile's own: its team and app identifier, and
+  # get-task-allow when it is a development profile.
+  claims=$(mktemp -d -t sail-profile)
+  security cms -D -i "$profile" -o "$claims/profile.plist" 2> /dev/null
+  team=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.team-identifier' "$claims/profile.plist")
+  allowed=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$claims/profile.plist")
+  [[ $allowed == "$team.$identifier" || $allowed == "$team.*" ]] \
+    || { echo "ci/bundle: the profile is for $allowed, not $team.$identifier" >&2; exit 1; }
+  domains=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.associated-domains' "$claims/profile.plist" 2> /dev/null || true)
+  [[ $domains == '*' ]] || grep -q 'webcredentials:sail.standardapplied.com' <<< "$domains" \
+    || { echo "ci/bundle: the profile does not allow webcredentials:sail.standardapplied.com" >&2; exit 1; }
+  sed -e "s/@TEAM@/$team/" -e "s/@IDENTIFIER@/$identifier/" ci/SailPhone.entitlements > "$claims/entitlements.plist"
+  /usr/libexec/PlistBuddy -c "Add :application-identifier string $team.$identifier" \
+    -c "Add :com.apple.developer.team-identifier string $team" "$claims/entitlements.plist"
+  if [[ $(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$claims/profile.plist" 2> /dev/null) == true ]]; then
+    /usr/libexec/PlistBuddy -c 'Add :get-task-allow bool true' "$claims/entitlements.plist"
+  fi
+  cp "$profile" "$app/embedded.mobileprovision"
+  codesign --force --sign "$BUNDLE_SIGN_IDENTITY" --entitlements "$claims/entitlements.plist" --generate-entitlement-der "$app" > /dev/null
+  rm -rf "$claims"
+elif [[ -n ${BUNDLE_SIGN_IDENTITY:-} && -n ${BUNDLE_TEAM_ID:-} ]]; then
   entitlements=$(mktemp -t sail-entitlements).plist
   sed -e "s/@TEAM@/$BUNDLE_TEAM_ID/" -e "s/@IDENTIFIER@/$identifier/" ci/SailPhone.entitlements > "$entitlements"
   plutil -lint "$entitlements" > /dev/null
@@ -54,4 +89,4 @@ if [[ -n ${BUNDLE_SIGN_IDENTITY:-} && -n ${BUNDLE_TEAM_ID:-} ]]; then
 else
   codesign --force --sign - "$app" > /dev/null
 fi
-echo "ci/bundle: $app ($product, $identifier, iPhoneSimulator, version $version)"
+echo "ci/bundle: $app ($product, $identifier, $platform, version $version)"
