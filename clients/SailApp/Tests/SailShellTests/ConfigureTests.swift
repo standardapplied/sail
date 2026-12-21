@@ -2,6 +2,7 @@ import Foundation
 import SailAPI
 import SailControls
 import SailKitTestSupport
+import SailPanels
 import SailSession
 @testable import SailShell
 import Testing

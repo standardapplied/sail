@@ -1,4 +1,4 @@
-import SailLook
+import SailDesign
 
 /// The words of the person's inbox, each once: its destination's name and icon, its side panel's heads and what it says in place
 /// of rows, what the main surface says while no item is open, and what became of a write of an item.
@@ -19,9 +19,9 @@ public enum InboxWords {
     /// The inbox's first read failed; a later read failed while its items are held.
     public static let failed = "Sail can’t read the inbox", readFailed = "The inbox could not be read."
     /// The row at the items' end that reads the next page, as a board's column says it.
-    public static let showMore = BoardWords.showMore
+    public static let showMore = PanelWords.showMore
     /// A write to an item whose answer never came, as a card's says it.
-    public static let notConfirmed = BoardWords.notConfirmed, notKnown = "Not known whether the item changed."
+    public static let notConfirmed = "Not confirmed", notKnown = "Not known whether the item changed."
     /// What a row offers.
     public static let markDone = "Mark done", reopen = "Reopen", snooze = "Snooze"
 }

@@ -2,6 +2,7 @@ import AppKit
 import SailChat
 import SailControls
 import SailLook
+import SailPanels
 
 /// The composer's field: the person's words as they will read once sent. Its text storage holds the words and their styles
 /// (``ComposerStyle``) and never a mark for one, so the text's offsets are the words' own; once an edit is whole the paragraphs it

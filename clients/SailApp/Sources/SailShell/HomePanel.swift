@@ -1,6 +1,7 @@
 import SailAPI
 import SailControls
 import SailLook
+import SailPanels
 import SailSession
 import SwiftUI
 

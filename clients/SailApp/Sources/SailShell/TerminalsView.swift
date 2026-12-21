@@ -1,4 +1,5 @@
 import AppKit
+import SailPanels
 import SystemConfiguration
 import SailAPI
 import SailControls

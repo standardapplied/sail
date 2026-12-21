@@ -5,6 +5,7 @@ import SailControls
 import SailDesign
 import SailKitTestSupport
 import SailLook
+import SailPanels
 import SailShell
 
 extension Driver {

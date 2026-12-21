@@ -1,6 +1,7 @@
 import AppKit
 import SailControls
 import SailLook
+import SailPanels
 import SwiftUI
 
 /// A thread's conversation while the thread is read (DESIGN-SYSTEM.md section 3.6, Loading): the kit's loader of two message

@@ -1,7 +1,7 @@
 import Foundation
 import SailAPI
 import SailDesign
-@testable import SailShell
+@testable import SailPanels
 import Testing
 
 /// What an inbox item's row offers, with no window and no store: Mark done where it may be, Reopen where it was, its snoozes in a

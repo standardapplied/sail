@@ -1,6 +1,7 @@
 import SailAPI
 import SailControls
 import SailLook
+import SailPanels
 import SwiftUI
 
 /// What the SwiftUI shell asks of the app: each a person's choice, which the app carries out through the same paths as its menus.

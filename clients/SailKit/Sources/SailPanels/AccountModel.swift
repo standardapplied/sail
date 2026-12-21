@@ -12,76 +12,76 @@ import SailAPI
 /// (``storesKey``). Signed out it says nothing: the welcome is a page of its own.
 @Observable
 @MainActor
-package final class AccountModel {
+public final class AccountModel {
     /// The harnesses the server lists and the person's logins: what the Keys group is drawn from.
-    package struct KeyLists: Equatable, Sendable {
-        package let agents: [KnownAgent]
-        package let logins: [StoredLogin]
+    public struct KeyLists: Equatable, Sendable {
+        public let agents: [KnownAgent]
+        public let logins: [StoredLogin]
     }
 
     /// A row of the Passkeys or the Keys: what it names, its detail (that its removal is under way, while it is), why its last
     /// removal was refused, and what it offers: Add key or Replace, and Remove, off while its removal is under way.
-    package struct Row: Equatable, Identifiable, Sendable {
-        package let id: String
-        package let title: String
-        package let detail: String
-        package let refused: [String]?
-        package let store: String?
-        package let removes: Bool
-        package let removing: Bool
+    public struct Row: Equatable, Identifiable, Sendable {
+        public let id: String
+        public let title: String
+        public let detail: String
+        public let refused: [String]?
+        public let store: String?
+        public let removes: Bool
+        public let removing: Bool
     }
 
     /// The question up before a removal: what it asks, and of which row.
-    package struct Asked: Equatable, Sendable {
-        package let question: AccountPage.Question
-        package let row: String
+    public struct Asked: Equatable, Sendable {
+        public let question: AccountPage.Question
+        public let row: String
     }
 
-    @ObservationIgnored package let flow: AccountFlow
+    @ObservationIgnored public let flow: AccountFlow
 
     /// What the flow says now, taken at each of its changes (``update()``): who is signed in, the account's menu's words, and
     /// whether a check or a person's action is under way.
-    package private(set) var standing: SignedIn?
-    package private(set) var content = UserMenuContent.signedOut
-    package private(set) var busy = false
-    package private(set) var flowActing = false
+    public private(set) var standing: SignedIn?
+    public private(set) var content = UserMenuContent.signedOut
+    public private(set) var busy = false
+    public private(set) var flowActing = false
     /// The page shows: only then are the groups asked.
-    package private(set) var showing = false
+    public private(set) var showing = false
 
     /// What a group drew from its call.
-    package private(set) var passkeys = AccountPage.Answered<[OwnPasskey]>()
-    package private(set) var keys = AccountPage.Answered<KeyLists>()
+    public private(set) var passkeys = AccountPage.Answered<[OwnPasskey]>()
+    public private(set) var keys = AccountPage.Answered<KeyLists>()
     /// Why a removal of a row was refused, by the row's id, said under it.
-    package private(set) var refusals: [String: [String]] = [:]
+    public private(set) var refusals: [String: [String]] = [:]
     /// The rows whose removal is under way, by id: each takes no second Remove meanwhile.
-    package private(set) var removing: Set<String> = []
+    public private(set) var removing: Set<String> = []
     /// The question asked now, and the key the Store a Key sheet up stores.
-    package private(set) var asked: Asked?
-    package private(set) var storing: StoreLogin?
+    public private(set) var asked: Asked?
+    public private(set) var storing: StoreLogin?
     /// Why Sign in again was refused, said in the control plane's group; why Sign out was refused, under the person.
-    package private(set) var signInLines: [String] = []
-    package private(set) var signOutLines: [String] = []
+    public private(set) var signInLines: [String] = []
+    public private(set) var signOutLines: [String] = []
     /// What storing a key said, under the keys.
-    package private(set) var storedLine: String?
+    public private(set) var storedLine: String?
 
     /// The groups' last load and a person's last action: what a test awaits.
-    @ObservationIgnored package private(set) var loading: Task<Void, Never>?
-    @ObservationIgnored package private(set) var acting: Task<Void, Never>?
+    @ObservationIgnored public private(set) var loading: Task<Void, Never>?
+    @ObservationIgnored public private(set) var acting: Task<Void, Never>?
     /// Told each time a group takes an answer: what a test awaits of one group alone.
-    @ObservationIgnored var onDrawn: @MainActor () -> Void = {}
+    @ObservationIgnored public var onDrawn: @MainActor () -> Void = {}
     /// What runs before Sign out signs out, given the sign-out to go on with: the app's asks about unsaved text.
-    @ObservationIgnored var beforeSignOut: @MainActor (_ signOut: @escaping @MainActor () -> Void) -> Void = { $0() }
+    @ObservationIgnored public var beforeSignOut: @MainActor (_ signOut: @escaping @MainActor () -> Void) -> Void = { $0() }
     /// Puts the question up, Cancel its default, telling `answer` whether it was confirmed; false where it cannot be asked now.
-    @ObservationIgnored package var asks: @MainActor (_ question: AccountPage.Question, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
+    @ObservationIgnored public var asks: @MainActor (_ question: AccountPage.Question, _ answer: @escaping @MainActor (Bool) -> Void) -> Bool = { _, _ in false }
     /// Puts the Store a Key sheet up for `store`, sending by `client`; false where it cannot be shown now. The sheet tells
     /// ``stored(_:by:)`` what it stored and ``storeEnded()`` when it goes.
-    @ObservationIgnored package var storesKey: @MainActor (_ store: StoreLogin, _ client: SailClient) -> Bool = { _, _ in false }
+    @ObservationIgnored public var storesKey: @MainActor (_ store: StoreLogin, _ client: SailClient) -> Bool = { _, _ in false }
     /// Clears the clipboard, where it still held the key stored.
-    @ObservationIgnored package var clearClipboard: @MainActor () -> Void = {}
+    @ObservationIgnored public var clearClipboard: @MainActor () -> Void = {}
     /// A theme chosen on the page.
-    @ObservationIgnored package var onTheme: @MainActor (Appearance) -> Void = { _ in }
-    @ObservationIgnored package var now: @MainActor () -> Date = { Date() }
-    @ObservationIgnored package var clock = AccountPage.Clock()
+    @ObservationIgnored public var onTheme: @MainActor (Appearance) -> Void = { _ in }
+    @ObservationIgnored public var now: @MainActor () -> Date = { Date() }
+    @ObservationIgnored public var clock = AccountPage.Clock()
 
     /// Whose groups these are, the control plane and the handle: another's are cleared.
     @ObservationIgnored private var whose: String?
@@ -91,64 +91,64 @@ package final class AccountModel {
     /// How many loads were started: only the latest one's answers are taken.
     @ObservationIgnored private var loads = 0
 
-    package init(flow: AccountFlow) {
+    public init(flow: AccountFlow) {
         self.flow = flow
     }
 
     // MARK: What it says
 
     /// The control plane's address as the page names it, and as a key's sheet is told it.
-    package var place: String {
+    public var place: String {
         standing?.controlPlane.named ?? ""
     }
 
-    package var email: String {
+    public var email: String {
         (try? standing?.whoami.get())?.email ?? ""
     }
 
-    package var ending: AccountPage.Ending? {
+    public var ending: AccountPage.Ending? {
         standing.map { AccountPage.ending($0.until, now: now(), clock: clock) }
     }
 
     /// Sign in again shows: under three days left.
-    package var offersSignInAgain: Bool {
+    public var offersSignInAgain: Bool {
         ending?.soon == true
     }
 
     /// What is said in the control plane's group: why the check could not confirm the session (out of reach in the page's own
     /// words), else why Sign in again was refused.
-    package var planeLines: [String] {
+    public var planeLines: [String] {
         guard case let .failure(refusal)? = standing?.whoami else { return signInLines }
         return refusal.reason == .unreachable ? AccountPage.unreachable(at: place, on: .mac) : refusal.lines(on: .mac)
     }
 
     /// Try again's words where the control plane is out of reach: Trying while a check is under way.
-    package var tryAgain: String? {
+    public var tryAgain: String? {
         guard !planeLines.isEmpty, planeLines == AccountPage.unreachable(at: place, on: .mac) else { return nil }
         return trying ? AccountPage.trying : Said.tryAgain
     }
 
-    package var trying: Bool {
+    public var trying: Bool {
         content.plane == .reconnecting
     }
 
-    package var passkeyRows: [AccountPage.PasskeyRow] {
+    public var passkeyRows: [AccountPage.PasskeyRow] {
         AccountPage.passkeyRows(passkeys.value ?? [], now: now(), clock: clock, on: .mac)
     }
 
-    package var keyRows: [AccountPage.KeyRow] {
+    public var keyRows: [AccountPage.KeyRow] {
         keys.value.map { AccountPage.keyRows($0.agents, logins: $0.logins) } ?? []
     }
 
     /// The Passkeys' rows: each offers Remove.
-    package var passkeyList: [Row] {
+    public var passkeyList: [Row] {
         passkeyRows.map { row in
             Row(id: row.id, title: row.label, detail: detail(row.id, row.said), refused: refusals[row.id], store: nil, removes: true, removing: removing.contains(row.id))
         }
     }
 
     /// The Keys' rows: Add key on a harness with no key, Replace on the key in use, Remove on each key.
-    package var keyList: [Row] {
+    public var keyList: [Row] {
         keyRows.map { row in
             let store = row.stores ? row.login == nil ? AccountWords.addKey : AccountWords.replace : nil
             return Row(
@@ -159,16 +159,16 @@ package final class AccountModel {
     }
 
     /// How many rows a group's head counts, once it has an answer.
-    package var passkeyCount: Int? {
+    public var passkeyCount: Int? {
         passkeys.value.map { _ in passkeyRows.count }
     }
 
-    package var keyCount: Int? {
+    public var keyCount: Int? {
         keys.value.map { _ in keyRows.count }
     }
 
     /// Everything the page says now, a line each, as the drive reads it.
-    package var text: String {
+    public var text: String {
         guard standing != nil else { return "" }
         var lines = [content.name, email, place, ending?.said ?? ""] + planeLines + [tryAgain].compactMap(\.self)
         lines += passkeyList.flatMap { row in ["\(row.title) · \(row.detail)"] + (row.refused ?? []) }
@@ -187,7 +187,7 @@ package final class AccountModel {
 
     /// The page shown, or gone from view: gone, the load under way is stopped, and the refusals and what storing a key said are
     /// done with; shown again, the groups are asked again (``shown()``), and what came while it was gone is said.
-    package func shows(_ shown: Bool) {
+    public func shows(_ shown: Bool) {
         guard shown != showing else { return }
         showing = shown
         guard !shown else { return }
@@ -197,7 +197,7 @@ package final class AccountModel {
     }
 
     /// Shown (the rail's Account, the menu's Account): the groups asked again.
-    package func shown() {
+    public func shown() {
         load(keepingSaid: true)
     }
 
@@ -205,7 +205,7 @@ package final class AccountModel {
     /// its own answer lands. The load before is stopped, and only the latest one's answers are taken, for this sign-in. A refusal
     /// under a row, and what storing a key said, are said until the next load but the one the page's showing asks: what they speak
     /// of may have changed since (a key removed, another sign-in).
-    package func load(keepingSaid: Bool = false) {
+    public func load(keepingSaid: Bool = false) {
         guard showing, let client = flow.client() else { return }
         loading?.cancel()
         loads += 1
@@ -257,7 +257,7 @@ package final class AccountModel {
     }
 
     /// What the flow says now taken. Another sign-in clears the groups and asks again.
-    package func update() {
+    public func update() {
         let standing = flow.standing, who = standing.map(Self.whose)
         self.standing = standing
         content = flow.menuContent
@@ -285,13 +285,13 @@ package final class AccountModel {
 
     /// Sign out, once ``beforeSignOut`` lets it (an unsaved file asks first), asking nothing else: what the sign-in opened on the
     /// runner lives on there, for the same person's next sign-in.
-    package func signOut() {
+    public func signOut() {
         beforeSignOut { [weak self] in _ = self?.signOutRefusal() }
     }
 
     /// Signs out as ``signOut()`` does; the lines the refusal says when the vault would not forget the session, none otherwise.
     @discardableResult
-    package func signOutRefusal() -> [String] {
+    public func signOutRefusal() -> [String] {
         let refused = flow.signOut()
         update()
         signOutLines = refused?.lines(on: .mac) ?? []
@@ -299,7 +299,7 @@ package final class AccountModel {
     }
 
     /// Try again: who is signed in asked again, then the groups.
-    package func askAgain() {
+    public func askAgain() {
         acting = Task { [weak self] in
             await self?.flow.refresh()
             self?.load()
@@ -309,7 +309,7 @@ package final class AccountModel {
     /// Sign in again: the sign-in ceremony at this control plane, the page kept, a refusal said in the control plane's group; then
     /// the groups asked again, as the passkey signed in with is now This Mac's, and as an ask that ended during the ceremony was
     /// not handed over.
-    package func signInAgainNow() {
+    public func signInAgainNow() {
         signInLines = []
         guard flow.signInAgain(refused: { [weak self] refusal in
             self?.signInLines = refusal.lines(on: .mac)
@@ -327,7 +327,7 @@ package final class AccountModel {
     /// being removed and taking no second Remove until it answers, and its refusal said under the row, the row kept. Either way the
     /// groups are asked again. Whether it asked.
     @discardableResult
-    package func remove(_ id: String) -> Bool {
+    public func remove(_ id: String) -> Bool {
         if let row = passkeyRows.first(where: { $0.id == id }) {
             return ask(row.removing, row: id) { (client) async throws(SailError) in _ = try await client.send(.removePasskey(id)) }
         }
@@ -365,7 +365,7 @@ package final class AccountModel {
     }
 
     /// Add key and Replace on row `id`: the Store a Key sheet for the row's harness, storing under the key it replaces.
-    package func store(_ id: String) {
+    public func store(_ id: String) {
         guard asked == nil, storing == nil, let client = flow.client(), let lists = keys.value, let row = keyRows.first(where: { $0.id == id }), row.stores,
               let asked = StoreLogin(row.agent, logins: lists.logins, address: place, naming: row.login)
         else { return }
@@ -375,7 +375,7 @@ package final class AccountModel {
     }
 
     /// The Store a Key sheet went.
-    package func storeEnded() {
+    public func storeEnded() {
         storing = nil
     }
 
@@ -383,7 +383,7 @@ package final class AccountModel {
     /// take where the server did not make it so, as the New Session panel makes it, and the keys asked again; said under the keys
     /// until the page is left or the groups are asked again after the ask it starts.
     /// A sheet asked before another person signed in here says nothing of the new person's keys and asks nothing more.
-    package func stored(_ stored: StoreLogin, by client: SailClient) {
+    public func stored(_ stored: StoreLogin, by client: SailClient) {
         if case .stored(_, clearsClipboard: true) = stored.stage { clearClipboard() }
         guard storingEra.map({ $0 == self.era }) ?? true else { return }
         storedLine = stored.stored
@@ -397,7 +397,7 @@ package final class AccountModel {
     }
 
     /// A theme chosen on the page: the app's from now.
-    package func chooseTheme(_ appearance: Appearance) {
+    public func chooseTheme(_ appearance: Appearance) {
         onTheme(appearance)
     }
 
@@ -410,10 +410,10 @@ package final class AccountModel {
 }
 
 /// What the Account page says beyond the words of ``AccountPage``, each once.
-package enum AccountWords {
-    package static let account = "Account", addKey = "Add key", replace = "Replace", remove = "Remove"
-    package static let thisMac = "This Mac", theme = "Theme"
+public enum AccountWords {
+    public static let account = "Account", addKey = "Add key", replace = "Replace", remove = "Remove"
+    public static let thisMac = "This Mac", theme = "Theme"
     /// What a terminal that wants the person does on this Mac, each a setting, and its two values.
-    package static let terminalSound = "Play a sound when a terminal wants you", terminalNotices = "Notify when a terminal wants you"
-    package static let onOrOff = [(value: true, title: "On"), (value: false, title: "Off")]
+    public static let terminalSound = "Play a sound when a terminal wants you", terminalNotices = "Notify when a terminal wants you"
+    public static let onOrOff = [(value: true, title: "On"), (value: false, title: "Off")]
 }

@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailPanels
 
 /// A drive script: steps run in order once the preview's session attached. Each step is one
 /// object naming one action; `name` labels it in the report and its saved image.

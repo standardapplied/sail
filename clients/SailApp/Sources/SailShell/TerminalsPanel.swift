@@ -1,6 +1,7 @@
 import SailAPI
 import SailControls
 import SailLook
+import SailPanels
 import SwiftUI
 
 /// Terminals' side panel (DESIGN-SYSTEM.md section 6, Terminals), built from the kit on the panel's ground: its title row, with no

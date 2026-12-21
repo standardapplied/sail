@@ -23,6 +23,7 @@ let package = Package(
         .library(name: "SailChat", targets: ["SailChat"]),
         .library(name: "SailAccount", targets: ["SailAccount"]),
         .library(name: "SailSession", targets: ["SailSession"]),
+        .library(name: "SailPanels", targets: ["SailPanels"]),
         .library(name: "SailKitTestSupport", targets: ["SailKitTestSupport"]),
         .executable(name: "sail-term-probe", targets: ["sail-term-probe"]),
     ],
@@ -57,6 +58,11 @@ let package = Package(
         .target(name: "SailChat", dependencies: ["SailAPI", "SailDesign", "SailFiles"], swiftSettings: strict),
         .target(name: "SailAccount", dependencies: ["SailAPI"], swiftSettings: strict),
         .target(name: "SailSession", dependencies: ["SailAPI", "SailChat", "SailDesign", "SailEvents", "SailTerminal"], swiftSettings: strict),
+        .target(
+            name: "SailPanels",
+            dependencies: ["SailAPI", "SailAccount", "SailChat", "SailDesign", "SailSession", "SailTerminal"],
+            swiftSettings: strict
+        ),
         .executableTarget(
             name: "sail-term-probe",
             dependencies: ["SailAPI", "SailMeasures", "SailSurface", "SailTerminal", "SailVT"],
@@ -76,6 +82,11 @@ let package = Package(
         .testTarget(
             name: "SailSessionTests",
             dependencies: ["SailSession", "SailAPI", "SailChat", "SailDesign", "SailKitTestSupport"],
+            swiftSettings: strict
+        ),
+        .testTarget(
+            name: "SailPanelsTests",
+            dependencies: ["SailPanels", "SailAPI", "SailChat", "SailDesign", "SailSession", "SailKitTestSupport"],
             swiftSettings: strict
         ),
         .testTarget(

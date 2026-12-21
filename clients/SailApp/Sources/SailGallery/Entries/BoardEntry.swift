@@ -2,6 +2,7 @@ import AppKit
 import SailAPI
 import SailControls
 import SailLook
+import SailPanels
 
 /// A channel's board: whole, with Needs you and every column, cards under way, refused and not known; while first read, empty,
 /// failed, narrow enough to scroll sideways, and right to left; and what a card's menu offers each person in each stage.

@@ -2,6 +2,7 @@ import AppKit
 import SailAPI
 import SailControls
 import SailLook
+import SailPanels
 import SailSession
 
 /// A channel's Environment in the Channels section (``EnvironmentView``), live from the app's ``SessionStore``: the Environment the

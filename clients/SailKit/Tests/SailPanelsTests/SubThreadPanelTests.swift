@@ -2,7 +2,7 @@ import Foundation
 import SailAPI
 import SailDesign
 import SailSession
-@testable import SailShell
+@testable import SailPanels
 import Testing
 
 /// Home's side panel's model alone: a thread that has sub-threads lists them under it once the person shows them, theirs under

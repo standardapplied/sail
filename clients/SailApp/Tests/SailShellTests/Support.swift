@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SailControls
 import SailLook
+import SailPanels
 import SailSession
 @testable import SailShell
 import SailTestPasskey

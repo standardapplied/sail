@@ -1,6 +1,7 @@
 import SailAPI
 import SailControls
 import SailLook
+import SailPanels
 import SwiftUI
 
 /// The Account page as the card's main surface hosts it, in the look the window is drawn in.

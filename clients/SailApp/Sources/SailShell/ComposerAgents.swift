@@ -1,8 +1,10 @@
 import AppKit
 import SailAPI
+import SailChat
 import SailControls
 import SailDesign
 import SailLook
+import SailPanels
 import SailSession
 
 /// Whom a thread's composer names: the list `@` opens as it is typed (``Mentions``), in the kit's picker. Typing `@` at a word's

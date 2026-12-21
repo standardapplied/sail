@@ -4,6 +4,7 @@ import SailAPI
 @testable import SailControls
 import SailKitTestSupport
 import SailLook
+import SailPanels
 @testable import SailShell
 import Synchronization
 import Testing

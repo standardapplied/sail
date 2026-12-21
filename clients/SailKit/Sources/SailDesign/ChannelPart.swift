@@ -1,6 +1,3 @@
-import AppKit
-import SailLook
-
 /// A view of a channel its header switches between: its threads, its board, or its Environment.
 public enum ChannelPart: CaseIterable, Equatable, Sendable {
     case threads, board, environment

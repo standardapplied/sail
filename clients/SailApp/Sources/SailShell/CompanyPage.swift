@@ -3,6 +3,7 @@ import Observation
 import SailAPI
 import SailControls
 import SailLook
+import SailPanels
 import SwiftUI
 
 /// Configure ▸ Company (DESIGN-SYSTEM.md section 4): the company's name and its logo, an admin's to change. The name is renamed in

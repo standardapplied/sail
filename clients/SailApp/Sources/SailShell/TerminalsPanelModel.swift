@@ -3,6 +3,7 @@ import Observation
 import SailAPI
 import SailChat
 import SailDesign
+import SailPanels
 import SailSession
 import SailTerminal
 

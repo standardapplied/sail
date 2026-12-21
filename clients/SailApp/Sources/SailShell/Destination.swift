@@ -1,5 +1,6 @@
 import SailControls
 import SailLook
+import SailPanels
 
 /// What kind of work the window shows (DESIGN-SYSTEM.md section 4), the rail's choice: Home (the channels and their threads), the
 /// Inbox, Tasks (the board across channels), Terminals and, at the rail's foot, Configure (the company and its foundations), each

@@ -1,6 +1,7 @@
 import SailAPI
 import SailControls
 import SailDesign
+import SailPanels
 import SailSession
 
 /// What a board shows of the store, the one source both of its views read: a channel's (``BoardPane``) and every channel's, the

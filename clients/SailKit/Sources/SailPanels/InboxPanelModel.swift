@@ -1,16 +1,15 @@
 import Foundation
 import Observation
 import SailAPI
-import SailControls
 import SailDesign
 import SailSession
 
 /// Which of the person's items the Inbox's side panel lists (DESIGN-SYSTEM.md section 4, `Open | Snoozed | Done`): the open ones and
 /// the snoozed ones, both of the inbox's active list, or those marked done, a list of their own (WIRE.md 4h).
-package enum InboxTab: String, CaseIterable, Sendable {
+public enum InboxTab: String, CaseIterable, Sendable {
     case open, snoozed, done
 
-    package var title: String {
+    public var title: String {
         switch self {
         case .open: InboxWords.open
         case .snoozed: InboxWords.snoozed
@@ -19,12 +18,12 @@ package enum InboxTab: String, CaseIterable, Sendable {
     }
 
     /// The list of the store's its items are read from.
-    package var list: InboxList {
+    public var list: InboxList {
         self == .done ? .done : .active
     }
 
     /// What the panel and the main surface say while it lists nothing.
-    package var empty: (title: String, body: String) {
+    public var empty: (title: String, body: String) {
         switch self {
         case .open: (InboxWords.empty, InboxWords.emptyBody)
         case .snoozed: (InboxWords.noneSnoozed, InboxWords.noneSnoozedBody)
@@ -36,20 +35,20 @@ package enum InboxTab: String, CaseIterable, Sendable {
 /// An item of the inbox as its row says it: its thread and channel, its kind (nil for one this app does not know), what its line
 /// says, whether it is snoozed or done, whether its thread holds something the person has not read, the ways it may be snoozed now,
 /// whether a write of it is under way, and what became of one that failed.
-package struct InboxRowFacts: Equatable, Sendable {
-    package let id: String
-    package let channel: String
-    package let thread: String
-    package let kind: InboxKind?
-    package let line: InboxLine
-    package let snoozed: Bool
-    package let done: Bool
-    package let unread: Bool
-    package let snoozes: [Snooze]
-    package let pending: Bool
-    package let outcome: WriteOutcome?
+public struct InboxRowFacts: Equatable, Sendable {
+    public let id: String
+    public let channel: String
+    public let thread: String
+    public let kind: InboxKind?
+    public let line: InboxLine
+    public let snoozed: Bool
+    public let done: Bool
+    public let unread: Bool
+    public let snoozes: [Snooze]
+    public let pending: Bool
+    public let outcome: WriteOutcome?
 
-    package init(
+    public init(
         id: String, channel: String, thread: String, kind: InboxKind?, line: InboxLine, snoozed: Bool = false, done: Bool = false, unread: Bool = false,
         snoozes: [Snooze], pending: Bool = false, outcome: WriteOutcome? = nil
     ) {
@@ -68,23 +67,23 @@ package struct InboxRowFacts: Equatable, Sendable {
 
     /// Whether it may be marked done: not done already, and not an agent's question or approval, which is answered in its thread
     /// (``InboxKind/canBeMarkedDone``).
-    package var marksDone: Bool {
+    public var marksDone: Bool {
         !done && (kind?.canBeMarkedDone ?? true)
     }
 
     /// Whether it may be put back in the inbox: it was marked done.
-    package var reopens: Bool {
+    public var reopens: Bool {
         done
     }
 
     /// Under For review on the Open list: a task ready for the person's review; every other open item needs them.
-    package var forReview: Bool {
+    public var forReview: Bool {
         kind == .review
     }
 
     /// What the row says (``InboxLine/said``: its title, its words, its channel, its kind's word, until when it is snoozed), then
     /// ", pending" while a write of it is under way, ", says" and the server's words after one was refused, or ", not confirmed".
-    package var said: String {
+    public var said: String {
         let after = switch outcome {
         case let .refused(words)?: ", says " + words
         case .unconfirmed?: ", not confirmed"
@@ -94,36 +93,36 @@ package struct InboxRowFacts: Equatable, Sendable {
     }
 
     /// What VoiceOver hears of its row: what it says, new where its thread holds something unread, and how long ago it came.
-    package var voice: String {
+    public var voice: String {
         said + (unread ? ", \(PanelWords.new)" : "") + ", " + line.time
     }
 
     /// What may be done with it now (DESIGN-SYSTEM.md section 6, Inbox): Mark done where it may be, Reopen where it was, then each
     /// way it may be snoozed; nothing while a write of it is under way.
-    package var acts: [InboxAct] {
+    public var acts: [InboxAct] {
         guard !pending else { return [] }
         return (marksDone ? [.done] : []) + (reopens ? [.reopen] : []) + snoozes.map(InboxAct.snooze)
     }
 
     /// Its acts as a menu's rows: Mark done or Reopen, then the snoozes apart.
-    package var menu: [MenuItem] {
+    public var menu: [MenuItem] {
         let rows = { (acts: [InboxAct]) in acts.map { MenuItem.row(MenuChoice($0.id, $0.title, icon: $0.icon)) } }
         let firm = acts.filter { $0.snooze == nil }, later = acts.filter { $0.snooze != nil }
         return rows(firm) + (firm.isEmpty || later.isEmpty ? [] : [.separator]) + rows(later)
     }
 
     /// The thread it opens in the main surface.
-    package var opens: InboxThread {
+    public var opens: InboxThread {
         InboxThread(item: id, channel: channel, thread: thread)
     }
 }
 
 /// What may be done with an inbox item from its row: marked done, reopened, or snoozed one of the ways.
-package enum InboxAct: Equatable, Sendable {
+public enum InboxAct: Equatable, Sendable {
     case done, reopen, snooze(Snooze)
 
     /// The id its row in a menu goes by.
-    package var id: String {
+    public var id: String {
         switch self {
         case .done: "done"
         case .reopen: "reopen"
@@ -131,7 +130,7 @@ package enum InboxAct: Equatable, Sendable {
         }
     }
 
-    package var title: String {
+    public var title: String {
         switch self {
         case .done: InboxWords.markDone
         case .reopen: InboxWords.reopen
@@ -139,7 +138,7 @@ package enum InboxAct: Equatable, Sendable {
         }
     }
 
-    package var icon: KitIcon {
+    public var icon: KitIcon {
         switch self {
         case .done: .symbol(.check)
         case .reopen: .symbol(.chevronBack)
@@ -147,7 +146,7 @@ package enum InboxAct: Equatable, Sendable {
         }
     }
 
-    package var snooze: Snooze? {
+    public var snooze: Snooze? {
         if case let .snooze(way) = self { way } else { nil }
     }
 }
@@ -162,10 +161,10 @@ package enum InboxAct: Equatable, Sendable {
 /// Discard of a write that failed; Show more and Try again read the list further or again.
 @Observable
 @MainActor
-package final class InboxPanelModel {
+public final class InboxPanelModel {
     /// What the panel shows: the list being read; its rows, whether a page is left after them, and why a later read failed while
     /// they are held; that nothing is in it; or why its read failed.
-    package enum Shows: Equatable, Sendable {
+    public enum Shows: Equatable, Sendable {
         case reading
         case items([InboxRowFacts], more: Bool, failed: SailError?)
         case empty
@@ -173,49 +172,49 @@ package final class InboxPanelModel {
     }
 
     /// A run of the rows listed under one head (none on the Snoozed and Done lists).
-    package struct Section: Equatable, Sendable {
-        package let head: String?
-        package let rows: [InboxRowFacts]
+    public struct Section: Equatable, Sendable {
+        public let head: String?
+        public let rows: [InboxRowFacts]
     }
 
-    package private(set) var shows = Shows.reading
+    public private(set) var shows = Shows.reading
     /// Which of the person's items are listed.
-    package private(set) var tab = InboxTab.open
+    public private(set) var tab = InboxTab.open
     /// The person's count of open items, the rail's badge's.
-    package private(set) var count = 0
+    public private(set) var count = 0
     /// The item whose thread the main surface shows; it stays after its item leaves the list where reading it took it out.
-    package private(set) var open: InboxThread?
+    public private(set) var open: InboxThread?
     /// The row the keys stand on: the one open until ↑ or ↓ moves them.
-    package private(set) var keyed: String?
+    public private(set) var keyed: String?
     /// How many times the list was given the keys (``takeKeys()``): each time its list takes them.
-    package private(set) var keysAsked = 0
+    public private(set) var keysAsked = 0
 
     /// The store of the person signed in, whose inbox it shows and acts on.
-    @ObservationIgnored var store: SessionStore?
+    @ObservationIgnored public var store: SessionStore?
     /// An item chosen, or the item that takes the place of the one open as it leaves (`byItself`, no choice of the person's): its
     /// thread to be opened, none to show.
-    @ObservationIgnored var onChoose: @MainActor (InboxThread?, _ byItself: Bool) -> Void = { _, _ in }
+    @ObservationIgnored public var onChoose: @MainActor (InboxThread?, _ byItself: Bool) -> Void = { _, _ in }
     /// Whether the thread open holds what the person has not saved: the item open leaving then moves nothing, as no question about
     /// it is asked that the person did not start.
-    @ObservationIgnored var holdsUnsaved: @MainActor () -> Bool = { false }
+    @ObservationIgnored public var holdsUnsaved: @MainActor () -> Bool = { false }
     /// Another list chosen: what the main surface says while no item is open is said again.
-    @ObservationIgnored var onList: @MainActor () -> Void = {}
+    @ObservationIgnored public var onList: @MainActor () -> Void = {}
     /// The time the rows' times are said as of, and a snooze measured from.
-    @ObservationIgnored var now: @MainActor () -> Date = { Date() }
+    @ObservationIgnored public var now: @MainActor () -> Date = { Date() }
     /// Where the person is: the calendar a snooze until tomorrow and a snooze's time are told in.
-    @ObservationIgnored package var calendar = Calendar.autoupdatingCurrent
+    @ObservationIgnored public var calendar = Calendar.autoupdatingCurrent
     /// The items the person marked done or reopened here, until their rows leave.
     @ObservationIgnored private var takenOut: Set<String> = []
 
-    package init() {}
+    public init() {}
 
     /// The rows listed, in the order they show.
-    package var rows: [InboxRowFacts] {
+    public var rows: [InboxRowFacts] {
         if case let .items(rows, _, _) = shows { rows } else { [] }
     }
 
     /// The rows as they show, each run under its head: on the Open list Needs you, then For review; the other lists' under none.
-    package var sections: [Section] {
+    public var sections: [Section] {
         guard case let .items(rows, _, _) = shows else { return [] }
         guard tab == .open else { return [Section(head: nil, rows: rows)] }
         let needs = rows.filter { !$0.forReview }, review = rows.filter(\.forReview)
@@ -223,30 +222,30 @@ package final class InboxPanelModel {
     }
 
     /// The row of the item open, while it is listed.
-    package var chosen: String? {
+    public var chosen: String? {
         open.flatMap { open in rows.contains { $0.id == open.item } ? open.item : nil }
     }
 
     /// Each row the keys walk by its words, which typing chooses by.
-    package var titles: [String: String] {
+    public var titles: [String: String] {
         Dictionary(rows.map { ($0.id, $0.line.title) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Escape in the list: the keys given back to the main surface.
-    @ObservationIgnored var onLeave: @MainActor () -> Void = {}
+    @ObservationIgnored public var onLeave: @MainActor () -> Void = {}
 
     /// The rows the keys walk: every item but one whose write is under way.
-    package var walked: [String] {
+    public var walked: [String] {
         rows.filter { !$0.pending }.map(\.id)
     }
 
     /// The inbox drawn again as the store holds it now.
-    func draw() {
+    public func draw() {
         show(Self.shows(of: store, tab: tab, now: now(), calendar: calendar), count: store?.me?.inboxOpen ?? 0)
     }
 
     /// The panel as `shows` and `count` say; the item open, where it left the list, followed.
-    package func show(_ shows: Shows, count: Int) {
+    public func show(_ shows: Shows, count: Int) {
         let before = rows
         self.count = count
         if shows != self.shows { self.shows = shows }
@@ -255,7 +254,7 @@ package final class InboxPanelModel {
     }
 
     /// A list chosen on the switch: its items shown, read where the store holds the other list; the item open stays open.
-    package func choose(_ tab: InboxTab) {
+    public func choose(_ tab: InboxTab) {
         guard tab != self.tab else { return }
         self.tab = tab
         keyed = open?.item
@@ -266,45 +265,45 @@ package final class InboxPanelModel {
     }
 
     /// The thread the main surface shows now, opened from the Inbox, or none.
-    package func opened(_ thread: InboxThread?) {
+    public func opened(_ thread: InboxThread?) {
         open = thread
         keyed = thread?.item
     }
 
     /// A row clicked, or Return on the row the keys stand on: its thread opened.
-    package func choose(_ id: String) {
+    public func choose(_ id: String) {
         guard let row = rows.first(where: { $0.id == id }), !row.pending else { return }
         onChoose(row.opens, false)
     }
 
     /// The Inbox entered by the person (the rail, View ▸ Show Inbox, the jump field, Back and Forward): its list takes the keys.
-    package func takeKeys() {
+    public func takeKeys() {
         keysAsked += 1
     }
 
     /// ↑ or ↓: the keys stand on row `id`.
-    package func key(_ id: String) {
+    public func key(_ id: String) {
         keyed = id
     }
 
     /// Return: the row the keys stand on opened.
-    package func openKeyed() {
+    public func openKeyed() {
         guard let keyed else { return }
         choose(keyed)
     }
 
-    package func done(_ id: String) {
+    public func done(_ id: String) {
         takenOut.insert(id)
         store?.done(item: id)
     }
 
-    package func snooze(_ id: String, _ way: Snooze) {
+    public func snooze(_ id: String, _ way: Snooze) {
         store?.snooze(item: id, until: way.until(now: now(), calendar: calendar))
     }
 
     /// Reopen, on a row of the Done list: the item put back in the inbox, open.
     /// Act `id` (``InboxAct/id``) of item `item`'s chosen, from its row's actions or its menu.
-    package func act(_ id: String, on item: String) {
+    public func act(_ id: String, on item: String) {
         guard let act = rows.first(where: { $0.id == item })?.acts.first(where: { $0.id == id }) else { return }
         switch act {
         case .done: done(item)
@@ -313,30 +312,30 @@ package final class InboxPanelModel {
         }
     }
 
-    package func reopen(_ id: String) {
+    public func reopen(_ id: String) {
         takenOut.insert(id)
         store?.reopen(item: id)
     }
 
     /// Ask again, under a row whose write is not known to have been taken.
-    package func again(_ id: String) {
+    public func again(_ id: String) {
         store?.retry(item: id)
     }
 
     /// Discard, under a row whose write was refused.
-    package func discard(_ id: String) {
+    public func discard(_ id: String) {
         store?.discard(item: id)
     }
 
     /// Show more pressed, or scrolled into sight: the next page asked, unless the last read of one failed, which Try again asks. The
     /// store reads each page once (``SessionStore/moreInbox()``): asked again while it is under way, nothing more is read.
-    package func more() {
+    public func more() {
         guard let store, store.failed[.inboxPage(tab.list)] == nil else { return }
         store.moreInbox()
     }
 
     /// Try again: the read of the list that failed, or of its next page, asked again.
-    package func tryAgain() {
+    public func tryAgain() {
         guard let store else { return }
         let list = tab.list
         store.retry(store.failed[.inbox(list)] == nil ? .inboxPage(list) : .inbox(list))
@@ -360,7 +359,7 @@ package final class InboxPanelModel {
 
     /// What the panel says of the list chosen, line by line, as the drive reads it: its title and count, each head (its count once
     /// every page is read) and each row (``InboxRowFacts/said``) under it, and Show more; or the one line it says in place of rows.
-    package var said: [String] {
+    public var said: [String] {
         let title = count > 0 ? "\(InboxWords.inbox) \(count)" : InboxWords.inbox
         switch shows {
         case .reading: return [title, PanelWords.loading]

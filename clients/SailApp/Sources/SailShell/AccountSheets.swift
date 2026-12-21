@@ -2,6 +2,7 @@ import AppKit
 import SailAPI
 import SailControls
 import SailLook
+import SailPanels
 
 /// The Account page's sheets, over the window: the question a removal asks (DESIGN-SYSTEM.md section 5, Button: Remove the
 /// destructive primary of a sheet whose purpose is to remove, Cancel the default), and the Store a Key sheet of Add key and Replace,

@@ -6,6 +6,7 @@ import SailControls
 import SailDesign
 import SailKitTestSupport
 import SailLook
+import SailPanels
 import SailSession
 @testable import SailShell
 import Testing

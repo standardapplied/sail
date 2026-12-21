@@ -1,5 +1,6 @@
 import AppKit
 import SailAPI
+import SailDesign
 import SailLook
 
 /// What a channel's board shows: its columns' heads, each its glyph and name, over skeleton cards while it is first read; its
@@ -80,13 +81,6 @@ extension BoardTileFacts {
     package var voice: String {
         card.status.map { said + ", " + $0.said } ?? said
     }
-}
-
-/// What became of a write that failed, of a task or an inbox item: refused, in the server's words, and nothing made; or not known,
-/// the server may have made it.
-public enum WriteOutcome: Equatable, Sendable {
-    case refused(String)
-    case unconfirmed
 }
 
 /// The board's own measures: a column never narrower than a card reads well in nor wider than one reads at a glance; the board's

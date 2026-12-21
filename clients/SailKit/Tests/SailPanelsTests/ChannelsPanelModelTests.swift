@@ -2,7 +2,7 @@ import Foundation
 import SailAPI
 import SailDesign
 import SailSession
-@testable import SailShell
+@testable import SailPanels
 import Testing
 
 /// Home's side panel's model alone, with no window and no store: each channel's row and its threads nested under it while it shows

@@ -1,5 +1,7 @@
 import Foundation
 import SailControls
+import SailDesign
+import SailPanels
 
 /// Where the window is: a section and what is chosen in it. It carries no words, so a place said
 /// again says the names as they are now (``ShellApp/words(of:)``).
@@ -46,20 +48,6 @@ package struct CloudSession: Hashable, Sendable {
     /// The id of session `session` of thread `thread`, whose channel need not be known.
     package static func id(thread: String, session: String) -> String {
         "\(thread)/\(session)"
-    }
-}
-
-/// The thread an item of the Inbox opened: the item, by its id, and its thread and the thread's channel, by theirs. It stays the
-/// place while its thread shows, after the item left the inbox.
-package struct InboxThread: Hashable, Sendable {
-    package let item: String
-    package let channel: String
-    package let thread: String
-
-    package init(item: String, channel: String, thread: String) {
-        self.item = item
-        self.channel = channel
-        self.thread = thread
     }
 }
 

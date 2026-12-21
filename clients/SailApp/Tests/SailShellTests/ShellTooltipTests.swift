@@ -1,6 +1,7 @@
 import AppKit
 import SailControls
 import SailDesign
+import SailPanels
 @testable import SailShell
 import SwiftUI
 import Testing

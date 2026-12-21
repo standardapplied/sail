@@ -3,6 +3,7 @@ import SailChat
 import SailControls
 import SailDesign
 import SailLook
+import SailPanels
 
 /// A thread's composer at the conversation's foot (DESIGN-SYSTEM.md section 5, Composer): a card on the `field` ground in the
 /// `line-2` hairline (`FieldPaint.quiet`), the composer's corner and the raised shadow, its edge the same focused or not (the caret

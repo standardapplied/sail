@@ -3,6 +3,7 @@ import SailAPI
 import SailControls
 import SailKitTestSupport
 import SailLook
+import SailPanels
 @testable import SailShell
 import SwiftUI
 import Testing

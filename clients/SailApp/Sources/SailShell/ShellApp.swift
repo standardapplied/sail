@@ -4,6 +4,7 @@ import SailAPI
 import SailControls
 import SailFiles
 import SailLook
+import SailPanels
 import SailRenderer
 import SailSession
 import SailTerminal

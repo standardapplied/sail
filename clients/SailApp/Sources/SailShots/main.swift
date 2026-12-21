@@ -4,6 +4,7 @@ import SailAPI
 import SailControls
 import SailKitSheet
 import SailLook
+import SailPanels
 import SailSession
 import SailShell
 import SwiftUI

@@ -2,6 +2,7 @@ import SailAPI
 import SailControls
 import SailDesign
 import SailLook
+import SailPanels
 import SwiftUI
 
 /// The Inbox's side panel (DESIGN-SYSTEM.md section 6, Inbox; ``InboxPanelModel``), built from the kit on the panel's ground: its

@@ -3,6 +3,7 @@ import Observation
 import SailAPI
 import SailControls
 import SailLook
+import SailPanels
 import SwiftUI
 
 /// The open thread's controls at the trailing end of its header (DESIGN-SYSTEM.md section 4, item 6): its owner's Files and Terminal,

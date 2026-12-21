@@ -2,6 +2,7 @@ import AppKit
 import SailAPI
 import SailControls
 import SailLook
+import SailPanels
 
 /// The search line as the jump field: a click on it or ⌘K turns it into a field that lists the places
 /// the app holds (``targets``) matching what is typed (``Jump/rank(_:_:age:)``), grouped by kind under
