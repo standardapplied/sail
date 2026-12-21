@@ -89,14 +89,17 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     var keyboardTop: @MainActor (TerminalView) -> CGFloat = { $0.keyboardEdge.layoutFrame.minY }
     /// Whether the app is in front: nothing is drawn while it is not.
     var inFront: @MainActor () -> Bool = { UIApplication.shared.applicationState != .background }
-    /// The layer's next drawable, always asked off the main thread, where its wait of up to a second blocks nothing; a test
-    /// withholds. Sendable, so it is not bound to the main actor.
+    /// The layer's next drawable, asked off the main thread, where its wait of up to a second blocks nothing; on it only for the
+    /// frame drawn in a size change's transaction, when no frame or ask is in flight (``drawInTransaction()``). A test withholds.
+    /// Sendable, so it is not bound to the main actor.
     var nextDrawable: @Sendable (CAMetalLayer) -> (any CAMetalDrawable)? = { $0.nextDrawable() }
 
     let input = DispatchQueue(label: "sh.standardapplied.sail.terminal.input", qos: .userInteractive)
     /// A line at the keyboard's top, so a layout pass runs when the keyboard moves and tells where it ended.
     private let keyboardEdge = UILayoutGuide()
     /// How much of the view's height the keyboard covers, as the last layout pass found it.
+    /// Only a keyboard docked at the screen's foot is avoided: a floating or undocked one on an iPad covers cells, since the
+    /// guide's `followsUndockedKeyboard` is false. Accepted for now.
     private(set) var covered: CGFloat = 0
     private let fetcher = WorkThread(name: "sh.standardapplied.sail.terminal.drawable")
     var typing = TouchTyping()
@@ -150,6 +153,12 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     var blinkPeriod = TerminalView.blinkPeriod
     /// How many drawables came back at a size the layer no longer had, and were asked for again.
     private(set) var drawablesThrownForSize = 0
+    /// How many frames were drawn in the transaction of a change of the layer's size, and how long the last one waited for its
+    /// buffer to be scheduled, in seconds: the main thread's cost of showing a new size at the moment it changes.
+    private(set) var transactionFrames = 0
+    private(set) var transactionWait = 0.0
+    /// A frame was drawn in a transaction since the last refresh.
+    private var drewInTransaction = false
     /// Whether a drawable is being asked for.
     var isAwaitingDrawable: Bool {
         fetching
@@ -160,6 +169,8 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         renderer = try TerminalRenderer(fonts: fonts, points: points, scale: Double(UITraitCollection.current.displayScale))
         super.init(frame: .zero)
         isOpaque = true
+        // Whatever the layer holds is never scaled to a new size: it stays at the top left, and the part not drawn yet is the ground.
+        layer.contentsGravity = .topLeft
         backgroundColor = .look { Tint($0.terminal) }
         finger.delegate = self
         finger.showsVerticalScrollIndicator = false
@@ -200,6 +211,16 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
 
     override public class var layerClass: AnyClass {
         CAMetalLayer.self
+    }
+
+    /// The keys of a layer's change that show it at a size other than the one drawn for: `bounds` and `position`, which a view
+    /// animation (a rotation, the keyboard, a split view) eases from the old values, and `contents`, a new frame faded in from the
+    /// last. Opacity, transform and the rest of what is applied to this view's layer animate as they are asked to.
+    private static let neverEased: Set<String> = ["bounds", "position", "contents"]
+
+    /// The layer shows a new size when it changes, not eased from the old one, even inside a view animation.
+    override public func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
+        layer === self.layer && Self.neverEased.contains(event) ? NSNull() : super.action(for: layer, forKey: event)
     }
 
     private var metalLayer: CAMetalLayer? {
@@ -333,10 +354,11 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         super.layoutSubviews()
         let scale = Double(traitCollection.displayScale)
         if scale != renderer.faces.scale { setFont(points: fontPoints, scale: scale) }
-        configureLayer(scale: scale)
+        let resized = configureLayer(scale: scale)
         covered = window == nil ? 0 : max(0, min(bounds.height, bounds.height - keyboardTop(self)))
         rest()
         layoutGrid(sizeChanging: true)
+        if resized { drawInTransaction() }
     }
 
     /// The font at `points`, stepped to the ladder's range: the cell, the grid and every glyph again.
@@ -389,8 +411,9 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
 
     /// The layer at the view's pixel size and `scale`, changed only where it differs: a drawable size set again, even to the same
     /// value, costs the layer its drawables.
-    private func configureLayer(scale: Double) {
-        guard let metalLayer else { return }
+    @discardableResult
+    private func configureLayer(scale: Double) -> Bool {
+        guard let metalLayer else { return false }
         if metalLayer.device == nil {
             metalLayer.device = renderer.device
             metalLayer.pixelFormat = .bgra8Unorm
@@ -398,11 +421,51 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
             metalLayer.framebufferOnly = true
         }
         let size = drawingLetGo ? CGSize(width: 1, height: 1) : CGSize(width: pixelSize.width, height: pixelSize.height)
-        guard metalLayer.contentsScale != CGFloat(scale) || metalLayer.drawableSize != size else { return }
+        guard metalLayer.contentsScale != CGFloat(scale) || metalLayer.drawableSize != size else { return false }
         metalLayer.contentsScale = scale
         metalLayer.drawableSize = size
         drawableSizeSets += 1
         needFrame()
+        return true
+    }
+
+    /// The screen as it is, drawn at the layer's new size and presented in the transaction that changes its bounds, so the display
+    /// never shows the layer at a size with a picture made for another: no pixel is ever scaled. The picture is usually of the old
+    /// grid, laid at the top left of the new size: the session reflows the screen on the input queue, and the frame or two that
+    /// follow show the new grid. It waits on the main thread for its buffer to be scheduled, so it is drawn only when it cannot also
+    /// wait for a drawable: no ask for one is under way and no frame is in flight, which leaves the one on the screen the only
+    /// drawable out, and the layer hands another at once; otherwise the frame is owed to the next refresh. At most one is drawn
+    /// between two refreshes: a live resize (a divider dragged) changes the size on every pass, and a wait on each would hold the
+    /// main thread for the whole drag. A drawable of any other size than the layer's is not presented.
+    private func drawInTransaction() {
+        guard isShown, !fetching, !drewInTransaction, renderer.isIdle, lastFrame != nil, let link, let metalLayer,
+              let frame = try? link.screen.frame()
+        else { return }
+        let size = metalLayer.drawableSize
+        let started = CACurrentMediaTime()
+        metalLayer.presentsWithTransaction = true
+        let outcome = draw(frame, inTransaction: true) { [nextDrawable] in
+            guard let drawable = nextDrawable(metalLayer), CGFloat(drawable.texture.width) == size.width, CGFloat(drawable.texture.height) == size.height
+            else { return nil }
+            return drawable
+        }
+        metalLayer.presentsWithTransaction = false
+        guard case .drawn = outcome else { return needFrame() }
+        drewInTransaction = true
+        transactionFrames += 1
+        transactionWait = CACurrentMediaTime() - started
+    }
+
+    /// `frame` drawn with `next`'s drawable, what the view keeps of a frame drawn noted.
+    private func draw(_ frame: ScreenFrame, inTransaction: Bool = false, from next: () -> (any CAMetalDrawable)?) -> DrawOutcome {
+        let outcome = renderer.draw(frame, overlay: overlay, from: next, presented: { _, _ in }, completed: { _, _ in }, inTransaction: inTransaction)
+        if case .drawn = outcome {
+            framesDrawn += 1
+            lastFrame = frame
+            needsDraw = renderer.lastFrameWantsAnother
+            updateBlink()
+        }
+        return outcome
     }
 
     /// The grid that fits the view, given to the session at once when it changed: the screen reflows now, and the session tells
@@ -597,6 +660,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     /// drawn that wants another, or every buffer was still in flight, or the frame could not be encoded (tried again then).
     @discardableResult
     func refresh() -> Bool {
+        drewInTransaction = false
         guard let link, isShown, metalLayer != nil else {
             needsDraw = true
             pacer.pause()
@@ -617,12 +681,8 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
             pacer.pause()
             return false
         }
-        switch renderer.draw(frame, overlay: overlay, from: { defer { self.fetched = nil }; return self.fetched }, presented: { _, _ in }, completed: { _, _ in }) {
+        switch draw(frame, from: { defer { self.fetched = nil }; return self.fetched }) {
         case .drawn:
-            framesDrawn += 1
-            lastFrame = frame
-            needsDraw = renderer.lastFrameWantsAnother
-            updateBlink()
             return screenChanged || needsDraw
         case .busy, .unavailable:
             renderer.invalidate()

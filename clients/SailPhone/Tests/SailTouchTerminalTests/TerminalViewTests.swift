@@ -76,6 +76,55 @@ import UIKit
         #expect(bench.view.covered == 44 && bench.view.grid == bench.cells(in: CGSize(width: 390, height: 556)))
     }
 
+    /// A size the layer really changes to (a rotation) is drawn for in the layout pass that changes it, in its transaction, on a
+    /// drawable of the new size: no pixel the layer holds is scaled, and it never eases its bounds, position or contents.
+    @Test func aRotationDrawsOneFrameInTheTransactionThatChangesTheLayer() async throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.link.output("hello")
+        await bench.tick()
+        while !bench.view.renderer.isIdle { try await Task.sleep(for: .milliseconds(5)) }
+        let layer = bench.view.layer
+        #expect(layer.contentsGravity == .topLeft)
+        for key in ["bounds", "position", "contents"] { #expect(bench.view.action(for: layer, forKey: key) is NSNull, "\(key) eases") }
+        let (frames, sets, thrown) = (bench.view.framesDrawn, bench.view.drawableSizeSets, bench.view.drawablesThrownForSize)
+        bench.show(CGSize(width: 600, height: 390))
+        let metalLayer = try #require(layer as? CAMetalLayer)
+        #expect(bench.view.drawableSizeSets == sets + 1 && bench.view.transactionFrames == 1)
+        #expect(bench.view.framesDrawn == frames + 1 && bench.view.drawablesThrownForSize == thrown)
+        #expect(!metalLayer.presentsWithTransaction && bench.view.transactionWait < 1)
+        bench.show(CGSize(width: 390, height: 600))
+        #expect(bench.view.transactionFrames == 1, "a second size change before a refresh drew in a transaction too")
+    }
+
+    /// Main never waits for a drawable: with an ask for one under way (its thread held here), a new size draws nothing in its
+    /// transaction and the frame is owed to the next refresh.
+    @Test func aSizeChangeWhileADrawableIsAskedForDrawsNothingAndWaitsForNothing() async throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.link.output("hello")
+        await bench.tick()
+        while !bench.view.renderer.isIdle { try await Task.sleep(for: .milliseconds(5)) }
+        let gate = DispatchSemaphore(value: 0)
+        bench.view.nextDrawable = { layer in
+            gate.wait()
+            return layer.nextDrawable()
+        }
+        bench.view.needFrame()
+        bench.view.refresh()
+        #expect(bench.view.isAwaitingDrawable)
+        let frames = bench.view.framesDrawn
+        bench.show(CGSize(width: 600, height: 390))
+        #expect(bench.view.transactionFrames == 0 && bench.view.framesDrawn == frames)
+        await withCheckedContinuation { continuation in
+            bench.view.onArrival = { continuation.resume() }
+            gate.signal()
+        }
+        bench.view.onArrival = nil
+    }
+
     @Test func aFingerScrollsWholeLinesTheWayItMoves() throws {
         let bench = try TerminalBench()
         bench.show(CGSize(width: 390, height: 600))

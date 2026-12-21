@@ -149,10 +149,13 @@ public final class TerminalRenderer {
     /// Draws `frame` into the drawable `next` gives (a layer's next one) and presents it, asking
     /// for it only once a buffer is free; `presented` is told the frame's number and when it
     /// reached the display (zero when it was dropped), `completed` the number and whether its commands
-    /// completed without error.
+    /// completed without error. With `inTransaction` the frame goes to the display in the Core Animation transaction that is open
+    /// (a layer whose `presentsWithTransaction` is on): its buffer is committed and waited for until it is scheduled, then the
+    /// drawable is presented, so it changes on the screen together with the layer's bounds; the call blocks that long.
     public func draw(
         _ frame: ScreenFrame, overlay: Overlay, from next: () -> (any CAMetalDrawable)?,
-        presented: @escaping @Sendable (UInt64, Double) -> Void, completed: @escaping @Sendable (UInt64, Bool) -> Void
+        presented: @escaping @Sendable (UInt64, Double) -> Void, completed: @escaping @Sendable (UInt64, Bool) -> Void,
+        inTransaction: Bool = false
     ) -> DrawOutcome {
         guard let slot = ledger.begin() else { return .busy }
         guard let drawable = next(), let commandBuffer = queue.makeCommandBuffer(),
@@ -174,8 +177,14 @@ public final class TerminalRenderer {
         #else
         drawable.addPresentedHandler { drawable in presented(number, drawable.presentedTime) }
         #endif
-        commandBuffer.present(drawable)
-        commandBuffer.commit()
+        if inTransaction {
+            commandBuffer.commit()
+            commandBuffer.waitUntilScheduled()
+            drawable.present()
+        } else {
+            commandBuffer.present(drawable)
+            commandBuffer.commit()
+        }
         return .drawn(number)
     }
 
@@ -183,6 +192,11 @@ public final class TerminalRenderer {
     /// thread, about half a millisecond each on the CI runner): the rest are drawn by the next
     /// refreshes, so a screen of new text never stalls one frame.
     public static let newItemsPerFrame = 32
+
+    /// Whether no frame is in flight: every one begun is complete, so the layer's drawables are free but the one on the screen.
+    public var isIdle: Bool {
+        ledger.begun == ledger.completed
+    }
 
     /// Whether the last frame drew every glyph; false while new glyphs wait for the next refresh.
     public var lastFrameComplete: Bool {
