@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.runner;
 
+import ai.singlr.sail.engine.BoundedFileStream;
 import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.store.RunnerStore;
 import java.io.IOException;
@@ -110,6 +111,35 @@ public final class CompositeDocumentBackend implements DocumentBackend {
       return local.readCurrentFile(containerName, relativePath, maxBytes);
     }
     return readRemote(assigned.get(), "docs.read_current", null, relativePath, maxBytes);
+  }
+
+  @Override
+  public FileStream openCurrentFile(String containerName, String relativePath, long maxBytes)
+      throws IOException, InterruptedException, TimeoutException {
+    var assigned = runners.findAssignedByContainer(containerName);
+    if (assigned.isEmpty()) {
+      return local.openCurrentFile(containerName, relativePath, maxBytes);
+    }
+    var target = assigned.get();
+    if (target.revoked()) {
+      throw new IOException("Assigned runner has been revoked.");
+    }
+    var stream =
+        registry.openStream(
+            target.runner().id(),
+            Map.of(
+                "kind",
+                "file",
+                "project",
+                target.project(),
+                "workspace",
+                target.workspace(),
+                "path",
+                relativePath,
+                "max_bytes",
+                maxBytes),
+            RPC_TIMEOUT);
+    return BoundedFileStream.parseHeader(stream.inputStream(), maxBytes, stream);
   }
 
   @Override

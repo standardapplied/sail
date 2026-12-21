@@ -158,6 +158,8 @@ public final class RunnerConnectCommand implements Runnable {
     var chats = new LocalRunnerChatExecutor(resolvedKind, computers::workspaceDirectory);
     chats.setMcpConfigProvider(computers::mcpConfigPath);
     var portalBridge = new ai.singlr.sail.runner.RemotePortalBridge(resolvedKind);
+    var fileBridge =
+        new ai.singlr.sail.runner.RemoteFileStreamBridge(resolvedKind, computers, shell);
     try (var worker = new RunnerWorker(computers, chats, capabilities);
         var client =
             new RunnerClient(
@@ -210,6 +212,8 @@ public final class RunnerConnectCommand implements Runnable {
                               portalBridge.openPortal(header, stream);
                             } else if ("pty".equals(streamKind)) {
                               ptyHost.openStream(header, stream);
+                            } else if ("file".equals(streamKind)) {
+                              fileBridge.openFile(header, stream);
                             } else {
                               throw new IllegalArgumentException(
                                   "Unsupported runner stream kind: " + streamKind);

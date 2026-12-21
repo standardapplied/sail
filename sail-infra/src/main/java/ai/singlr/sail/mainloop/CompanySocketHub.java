@@ -175,12 +175,13 @@ public final class CompanySocketHub implements AutoCloseable {
                 : List.copyOf(overrides.values());
         var actions =
             new SailCompanyActions(
-                stores,
-                scope,
-                spawner,
-                approvedKeys,
-                editedOverrides,
-                spawned -> onChildSpawned.accept(spawned.threadId(), thread.ownerId()));
+                    stores,
+                    scope,
+                    spawner,
+                    approvedKeys,
+                    editedOverrides,
+                    spawned -> onChildSpawned.accept(spawned.threadId(), thread.ownerId()))
+                .withWorkspaceContainer(container);
         SailCompanySocket socket = null;
         if (!remote) {
           var hostDir = CompanySocketMount.ensureAttached(shell, locksDir, hostRoot, container);

@@ -157,6 +157,11 @@ final class DocumentDiffService {
     return MessagingViews.positioned(body, running.seq());
   }
 
+  ApiResponse streamDocumentContent(
+      String personId, HttpExchange exchange, Map<String, String> params) {
+    return ArtifactsContent.streamDocument(stores, turns, backend, personId, exchange, params);
+  }
+
   static String validateRelativePath(String raw) {
     if (Strings.isBlank(raw)) {
       throw new IllegalArgumentException("path query parameter is required.");

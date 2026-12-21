@@ -95,6 +95,21 @@ final class ConnectorContentArgs {
     return val;
   }
 
+  static boolean hasInlineUploadPayload(Map<String, Object> args) {
+    return args != null && (args.get("content") != null || args.get("content_base64") != null);
+  }
+
+  static void validateUploadPayloadOrStream(Map<String, Object> args) {
+    if (OAuthCallContext.hasActiveUploadSource()) {
+      if (hasInlineUploadPayload(args)) {
+        throw new IllegalArgumentException(
+            "Do not combine inline 'content'/'content_base64' with a streamed file/artifact upload.");
+      }
+      return;
+    }
+    requireUploadBytes(args);
+  }
+
   static byte[] requireUploadBytes(Map<String, Object> args) {
     var hasText = args != null && args.get("content") != null;
     var hasB64 = args != null && args.get("content_base64") != null;

@@ -81,6 +81,63 @@ public final class IncusDocumentBackend implements DocumentBackend {
           os.close(fd)
       """;
 
+  static final String STREAM_CURRENT_SCRIPT =
+      """
+      import json, os, stat, sys
+      root = os.path.realpath(sys.argv[1])
+      rel = sys.argv[2]
+      limit = int(sys.argv[3])
+      out = sys.stdout.buffer
+      def emit(obj):
+          out.write((json.dumps(obj) + "\\n").encode("utf-8"))
+          out.flush()
+      cur = root
+      for part in rel.split("/"):
+          if not part or part in (".", "..") or part.lower() in (".git", ".sail", ".sail-thread"):
+              emit({"status": "refused"})
+              sys.exit(0)
+          nxt = os.path.join(cur, part)
+          try:
+              st = os.lstat(nxt)
+          except (FileNotFoundError, NotADirectoryError):
+              emit({"status": "missing"})
+              sys.exit(0)
+          if stat.S_ISLNK(st.st_mode):
+              emit({"status": "refused"})
+              sys.exit(0)
+          cur = nxt
+      if os.path.realpath(cur) != cur or not cur.startswith(root + os.sep):
+          emit({"status": "refused"})
+          sys.exit(0)
+      try:
+          fd = os.open(cur, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+      except FileNotFoundError:
+          emit({"status": "missing"})
+          sys.exit(0)
+      except OSError:
+          emit({"status": "refused"})
+          sys.exit(0)
+      try:
+          st = os.fstat(fd)
+          if not stat.S_ISREG(st.st_mode):
+              emit({"status": "refused"})
+              sys.exit(0)
+          if st.st_size > limit:
+              emit({"status": "too_large", "size": st.st_size})
+              sys.exit(0)
+          emit({"status": "present", "size": st.st_size})
+          remaining = st.st_size
+          while remaining > 0:
+              chunk = os.read(fd, min(65536, remaining))
+              if not chunk:
+                  break
+              out.write(chunk)
+              remaining -= len(chunk)
+          out.flush()
+      finally:
+          os.close(fd)
+      """;
+
   private final ShellExec shell;
   private final SnapshotFileReader snapshotReader;
 
@@ -203,6 +260,28 @@ public final class IncusDocumentBackend implements DocumentBackend {
       return new FileRead.TooLarge(payloadLen);
     }
     return new FileRead.Present(Arrays.copyOfRange(raw, 1, raw.length));
+  }
+
+  @Override
+  public FileStream openCurrentFile(String containerName, String relativePath, long maxBytes)
+      throws IOException {
+    BoundedFileStream.requireSafeWorkspacePath(relativePath);
+    if (maxBytes <= 0L) {
+      throw new IllegalArgumentException("maxBytes must be positive.");
+    }
+    var cmd =
+        ContainerExec.asDevUser(
+            containerName,
+            List.of(
+                "python3",
+                "-I",
+                "-c",
+                STREAM_CURRENT_SCRIPT,
+                ContainerExec.DEV_WORKSPACE,
+                relativePath,
+                Long.toString(maxBytes)));
+    var raw = shell.stream(cmd);
+    return BoundedFileStream.parseHeader(raw, maxBytes, null);
   }
 
   @Override

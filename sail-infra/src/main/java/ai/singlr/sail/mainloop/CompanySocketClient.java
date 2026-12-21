@@ -36,6 +36,9 @@ public final class CompanySocketClient {
   /** Default end-to-end call timeout. */
   public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
 
+  /** Extended timeout for 50 MiB workspace artifact publish and resumable cloud uploads. */
+  public static final Duration UPLOAD_TIMEOUT = Duration.ofSeconds(135);
+
   /** Maximum accepted response line size (4 MiB). */
   public static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
@@ -52,6 +55,29 @@ public final class CompanySocketClient {
   public record CallResult(String rawJson, boolean ok, String status, int exitCode) {}
 
   private CompanySocketClient() {}
+
+  /**
+   * Returns {@code true} when a company socket JSON request line invokes a potentially long-running
+   * host-streamed file publish or streamed connector upload (requiring the 135 s upload timeout).
+   */
+  public static boolean isLongRunningRequest(String rawLine) {
+    if (rawLine == null || rawLine.isBlank()) {
+      return false;
+    }
+    try {
+      var parsed = YamlUtil.parseJsonLine(rawLine, SailCompanySocket.MAX_REQUEST_BYTES);
+      var action = parsed.get("action") instanceof String s ? s : "";
+      if ("artifact_publish".equals(action)) {
+        return true;
+      }
+      if ("connector_call".equals(action) && parsed.get("args") instanceof Map<?, ?> args) {
+        return args.get("file_path") != null || args.get("artifact_id") != null;
+      }
+      return false;
+    } catch (RuntimeException ignored) {
+      return false;
+    }
+  }
 
   /**
    * Resolves the socket path: explicit {@code --socket} wins, then {@code SAIL_COMPANY_SOCKET},

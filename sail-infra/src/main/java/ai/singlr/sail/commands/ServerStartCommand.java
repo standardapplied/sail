@@ -215,11 +215,17 @@ public final class ServerStartCommand implements Runnable {
         DefaultTemplateWarmer.onTheBox(
             db, messaging, projectStore, environmentBox, id -> wakeThread.get().accept(id));
     var machines = operations.threadMachines(defaultWarmer::isWarming);
+    var companyDocuments =
+        new ai.singlr.sail.runner.CompositeDocumentBackend(
+            new ai.singlr.sail.engine.IncusDocumentBackend(shell),
+            messaging.runners(),
+            serverRunners.registry());
     var mainLoop =
         ServerMainLoop.open(
             messaging,
             automation,
             shell,
+            companyDocuments,
             SailPaths.locksDir(),
             SailPaths.companySocketsHostDir(),
             SailPaths.tracesDir(),

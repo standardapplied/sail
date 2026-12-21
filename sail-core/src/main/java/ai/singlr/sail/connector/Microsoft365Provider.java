@@ -40,12 +40,37 @@ public final class Microsoft365Provider implements ConnectorProvider {
                   "site_id", "Optional SharePoint site id")),
           new ToolSpec(
               "drive.upload",
-              "Upload a file (up to 40 KiB inline) to OneDrive or SharePoint.",
+              "Upload a file (up to 50 MiB via --file/--artifact or 40 KiB inline) to OneDrive or SharePoint.",
               ToolEffect.WRITE,
               Map.of(
                   "path", "Relative path (e.g. Reports/summary.md)",
-                  "content", "UTF-8 text content (provide either content or content_base64)",
-                  "content_base64", "Base64-encoded binary content",
+                  "content", "UTF-8 text content (if not using --file/--artifact)",
+                  "content_base64",
+                      "Base64-encoded binary content (if not using --file/--artifact)",
+                  "site_id", "Optional SharePoint site id")),
+          new ToolSpec(
+              "drive.list_folder",
+              "List items inside a OneDrive or SharePoint folder.",
+              ToolEffect.READ,
+              Map.of(
+                  "item_id", "Optional folder item id (mutually exclusive with path)",
+                  "path", "Optional relative folder path (defaults to root when omitted)",
+                  "site_id", "Optional SharePoint site id",
+                  "limit", "Optional max items (1-50, default 20)")),
+          new ToolSpec(
+              "drive.create_folder",
+              "Create a new folder in OneDrive or SharePoint.",
+              ToolEffect.WRITE,
+              Map.of(
+                  "name", "Folder name",
+                  "parent_id", "Optional parent folder item id (defaults to root)",
+                  "site_id", "Optional SharePoint site id")),
+          new ToolSpec(
+              "drive.export_pdf",
+              "Convert and download a OneDrive/SharePoint Office document as PDF.",
+              ToolEffect.READ,
+              Map.of(
+                  "item_id", "Microsoft Graph drive item id",
                   "site_id", "Optional SharePoint site id")),
           new ToolSpec(
               "excel.read_range",
@@ -66,6 +91,20 @@ public final class Microsoft365Provider implements ConnectorProvider {
                   "address", "A1 notation range matching values dimensions",
                   "values", "2D array of cell values",
                   "site_id", "Optional SharePoint site id")),
+          new ToolSpec(
+              "excel.list_worksheets",
+              "List worksheets in an Excel workbook.",
+              ToolEffect.READ,
+              Map.of(
+                  "item_id", "Drive item id of the .xlsx workbook",
+                  "site_id", "Optional SharePoint site id")),
+          new ToolSpec(
+              "sites.search",
+              "Search SharePoint sites to discover site_id values.",
+              ToolEffect.READ,
+              Map.of(
+                  "query", "Search text",
+                  "limit", "Optional max sites (1-50, default 20)")),
           new ToolSpec(
               "mail.search",
               "Search or list Outlook mail messages.",
@@ -157,13 +196,33 @@ public final class Microsoft365Provider implements ConnectorProvider {
         Ms365DriveExcelOps.validateDriveUpload(safeArgs);
         yield ToolEffect.WRITE;
       }
+      case "drive.list_folder" -> {
+        Ms365DriveExcelOps.validateDriveListFolder(safeArgs);
+        yield ToolEffect.READ;
+      }
+      case "drive.create_folder" -> {
+        Ms365DriveExcelOps.validateDriveCreateFolder(safeArgs);
+        yield ToolEffect.WRITE;
+      }
+      case "drive.export_pdf" -> {
+        Ms365DriveExcelOps.validateDriveExportPdf(safeArgs);
+        yield ToolEffect.READ;
+      }
       case "excel.read_range" -> {
-        Ms365DriveExcelOps.validateExcelRead(safeArgs);
+        Ms365WorkbookSitesOps.validateExcelRead(safeArgs);
         yield ToolEffect.READ;
       }
       case "excel.write_range" -> {
-        Ms365DriveExcelOps.validateExcelWrite(safeArgs);
+        Ms365WorkbookSitesOps.validateExcelWrite(safeArgs);
         yield ToolEffect.WRITE;
+      }
+      case "excel.list_worksheets" -> {
+        Ms365WorkbookSitesOps.validateExcelListWorksheets(safeArgs);
+        yield ToolEffect.READ;
+      }
+      case "sites.search" -> {
+        Ms365WorkbookSitesOps.validateSitesSearch(safeArgs);
+        yield ToolEffect.READ;
       }
       case "mail.search" -> {
         Ms365MailOps.validateSearch(safeArgs);
@@ -201,8 +260,14 @@ public final class Microsoft365Provider implements ConnectorProvider {
       case "drive.search" -> Ms365DriveExcelOps.driveSearch(api, connector, safeArgs);
       case "drive.download" -> Ms365DriveExcelOps.driveDownload(api, connector, safeArgs);
       case "drive.upload" -> Ms365DriveExcelOps.driveUpload(api, connector, safeArgs);
-      case "excel.read_range" -> Ms365DriveExcelOps.excelReadRange(api, connector, safeArgs);
-      case "excel.write_range" -> Ms365DriveExcelOps.excelWriteRange(api, connector, safeArgs);
+      case "drive.list_folder" -> Ms365DriveExcelOps.driveListFolder(api, connector, safeArgs);
+      case "drive.create_folder" -> Ms365DriveExcelOps.driveCreateFolder(api, connector, safeArgs);
+      case "drive.export_pdf" -> Ms365DriveExcelOps.driveExportPdf(api, connector, safeArgs);
+      case "excel.read_range" -> Ms365WorkbookSitesOps.excelReadRange(api, connector, safeArgs);
+      case "excel.write_range" -> Ms365WorkbookSitesOps.excelWriteRange(api, connector, safeArgs);
+      case "excel.list_worksheets" ->
+          Ms365WorkbookSitesOps.excelListWorksheets(api, connector, safeArgs);
+      case "sites.search" -> Ms365WorkbookSitesOps.sitesSearch(api, connector, safeArgs);
       case "mail.search" -> Ms365MailOps.search(api, connector, safeArgs);
       case "mail.read" -> Ms365MailOps.read(api, connector, safeArgs);
       case "mail.draft" -> Ms365MailOps.draft(api, connector, safeArgs);

@@ -41,6 +41,33 @@ public final class GoogleWorkspaceProvider implements ConnectorProvider {
                   "file_id", "Google Drive file id",
                   "format", "Optional export format: text, markdown, csv, docx, xlsx, pptx, pdf")),
           new ToolSpec(
+              "drive.upload",
+              "Upload a file (up to 50 MiB streamed or 40 KiB inline) to Google Drive.",
+              ToolEffect.WRITE,
+              Map.of(
+                  "name", "Target filename in Drive",
+                  "folder_id", "Optional parent folder id",
+                  "mime_type", "Optional MIME type override",
+                  "convert",
+                      "Optional boolean: convert docx/xlsx/pptx to native Google Doc/Sheet/Slides",
+                  "content", "Optional inline UTF-8 text (if not streaming a file or artifact)",
+                  "content_base64",
+                      "Optional inline base64 bytes (if not streaming a file or artifact)")),
+          new ToolSpec(
+              "drive.list_folder",
+              "List files and subfolders inside a Google Drive folder.",
+              ToolEffect.READ,
+              Map.of(
+                  "folder_id", "Optional folder id (defaults to 'root')",
+                  "limit", "Optional max items (1-50, default 20)")),
+          new ToolSpec(
+              "drive.create_folder",
+              "Create a new folder in Google Drive.",
+              ToolEffect.WRITE,
+              Map.of(
+                  "name", "Folder name",
+                  "parent_id", "Optional parent folder id")),
+          new ToolSpec(
               "docs.read",
               "Read plain text content and metadata of a Google Doc.",
               ToolEffect.READ,
@@ -76,6 +103,30 @@ public final class GoogleWorkspaceProvider implements ConnectorProvider {
                   "values", "2D array of cell values",
                   "mode", "Optional: overwrite (default) or append",
                   "value_input_option", "Optional: RAW (default, safe) or USER_ENTERED")),
+          new ToolSpec(
+              "sheets.list_tabs",
+              "List worksheet tabs and grid dimensions in a Google Sheet.",
+              ToolEffect.READ,
+              Map.of("spreadsheet_id", "Google Sheets spreadsheet id")),
+          new ToolSpec(
+              "sheets.create",
+              "Create a new Google Sheet with optional worksheet tab names.",
+              ToolEffect.WRITE,
+              Map.of(
+                  "title", "Spreadsheet title",
+                  "tabs", "Optional array of worksheet tab names (up to 20)")),
+          new ToolSpec(
+              "slides.read",
+              "Read slide text and speaker notes from a Google Slides presentation.",
+              ToolEffect.READ,
+              Map.of("presentation_id", "Google Slides presentation id")),
+          new ToolSpec(
+              "slides.create",
+              "Create a new Google Slides presentation with optional slides.",
+              ToolEffect.WRITE,
+              Map.of(
+                  "title", "Presentation title",
+                  "slides", "Optional array of {title, body} slide definitions (up to 50)")),
           new ToolSpec(
               "gmail.search",
               "Search Gmail messages and return metadata summaries.",
@@ -168,6 +219,18 @@ public final class GoogleWorkspaceProvider implements ConnectorProvider {
         GoogleDriveOps.validateExport(safeArgs);
         yield ToolEffect.READ;
       }
+      case "drive.upload" -> {
+        GoogleDriveOps.validateUpload(safeArgs);
+        yield ToolEffect.WRITE;
+      }
+      case "drive.list_folder" -> {
+        GoogleDriveOps.validateListFolder(safeArgs);
+        yield ToolEffect.READ;
+      }
+      case "drive.create_folder" -> {
+        GoogleDriveOps.validateCreateFolder(safeArgs);
+        yield ToolEffect.WRITE;
+      }
       case "docs.read" -> {
         GoogleDocsSheetsOps.validateDocsRead(safeArgs);
         yield ToolEffect.READ;
@@ -186,6 +249,22 @@ public final class GoogleWorkspaceProvider implements ConnectorProvider {
       }
       case "sheets.write" -> {
         GoogleDocsSheetsOps.validateSheetsWrite(safeArgs);
+        yield ToolEffect.WRITE;
+      }
+      case "sheets.list_tabs" -> {
+        GoogleDocsSheetsOps.validateSheetsListTabs(safeArgs);
+        yield ToolEffect.READ;
+      }
+      case "sheets.create" -> {
+        GoogleDocsSheetsOps.validateSheetsCreate(safeArgs);
+        yield ToolEffect.WRITE;
+      }
+      case "slides.read" -> {
+        GoogleSlidesOps.validateSlidesRead(safeArgs);
+        yield ToolEffect.READ;
+      }
+      case "slides.create" -> {
+        GoogleSlidesOps.validateSlidesCreate(safeArgs);
         yield ToolEffect.WRITE;
       }
       case "gmail.search" -> {
@@ -223,11 +302,18 @@ public final class GoogleWorkspaceProvider implements ConnectorProvider {
     return switch (toolName) {
       case "drive.search" -> GoogleDriveOps.search(api, connector, safeArgs);
       case "drive.export" -> GoogleDriveOps.export(api, connector, safeArgs);
+      case "drive.upload" -> GoogleDriveOps.upload(api, connector, safeArgs);
+      case "drive.list_folder" -> GoogleDriveOps.listFolder(api, connector, safeArgs);
+      case "drive.create_folder" -> GoogleDriveOps.createFolder(api, connector, safeArgs);
       case "docs.read" -> GoogleDocsSheetsOps.docsRead(api, connector, safeArgs);
       case "docs.create" -> GoogleDocsSheetsOps.docsCreate(api, connector, safeArgs);
       case "docs.append" -> GoogleDocsSheetsOps.docsAppend(api, connector, safeArgs);
       case "sheets.read" -> GoogleDocsSheetsOps.sheetsRead(api, connector, safeArgs);
       case "sheets.write" -> GoogleDocsSheetsOps.sheetsWrite(api, connector, safeArgs);
+      case "sheets.list_tabs" -> GoogleDocsSheetsOps.sheetsListTabs(api, connector, safeArgs);
+      case "sheets.create" -> GoogleDocsSheetsOps.sheetsCreate(api, connector, safeArgs);
+      case "slides.read" -> GoogleSlidesOps.slidesRead(api, connector, safeArgs);
+      case "slides.create" -> GoogleSlidesOps.slidesCreate(api, connector, safeArgs);
       case "gmail.search" -> GoogleGmailCalendarOps.gmailSearch(api, connector, safeArgs);
       case "gmail.read" -> GoogleGmailCalendarOps.gmailRead(api, connector, safeArgs);
       case "gmail.draft" -> GoogleGmailCalendarOps.gmailDraft(api, connector, safeArgs);

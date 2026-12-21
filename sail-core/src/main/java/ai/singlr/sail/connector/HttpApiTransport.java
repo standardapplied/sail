@@ -45,6 +45,7 @@ final class HttpApiTransport {
           "content-type",
           "etag",
           "location",
+          "range",
           "retry-after",
           "x-request-id",
           "x-ratelimit-remaining");

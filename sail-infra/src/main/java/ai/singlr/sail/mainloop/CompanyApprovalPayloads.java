@@ -99,7 +99,9 @@ final class CompanyApprovalPayloads {
       CompanyActionScope scope,
       ConnectorSummary connector,
       String tool,
-      Map<String, Object> toolArgs) {
+      Map<String, Object> toolArgs,
+      String filePath,
+      String artifactId) {
     var approval = base("connector_call", scope);
     approval.put("connector_id", connector.id());
     approval.put("connector_slug", connector.slug());
@@ -110,9 +112,29 @@ final class CompanyApprovalPayloads {
       approval.put("target_channel_id", connector.channelId());
     }
     approval.put("tool", tool);
+    if (filePath != null) {
+      approval.put("file_path", filePath);
+    }
+    if (artifactId != null) {
+      approval.put("artifact_id", artifactId);
+    }
     if (toolArgs != null && !toolArgs.isEmpty()) {
       approval.put("args", truncatePreview(toolArgs));
     }
+    return approval;
+  }
+
+  static Map<String, Object> artifactPublish(
+      CompanyActionScope scope, String filePath, String title, String kind, String artifactScope) {
+    var approval = base("artifact_publish", scope);
+    approval.put("file_path", filePath);
+    if (title != null) {
+      approval.put("title", title);
+    }
+    if (kind != null) {
+      approval.put("kind", kind);
+    }
+    approval.put("artifact_scope", artifactScope);
     return approval;
   }
 

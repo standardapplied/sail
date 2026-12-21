@@ -16,6 +16,7 @@ import ai.singlr.sail.connector.ConnectorTypes.ConnectorStatus;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorSummary;
 import ai.singlr.sail.connector.ConnectorTypes.ToolEffect;
 import ai.singlr.sail.connector.ConnectorTypes.ToolSpec;
+import java.io.InputStream;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +30,24 @@ import java.util.stream.Collectors;
  * scrubs provider responses before returning to any sandbox.
  */
 public final class ConnectorRouter {
+
+  /** Maximum binary upload size supported by host-side resumable connector uploads (50 MiB). */
+  public static final long MAX_UPLOAD_BYTES = 50L * 1024 * 1024;
+
+  /** Host-side binary stream attached to a {@code drive.upload} connector invocation. */
+  public record UploadSource(InputStream stream, long sizeBytes, String mimeType) {
+    public UploadSource {
+      Objects.requireNonNull(stream, "stream");
+      if (sizeBytes < 0 || sizeBytes > MAX_UPLOAD_BYTES) {
+        throw new IllegalArgumentException(
+            "Upload size must be between 0 and " + MAX_UPLOAD_BYTES + " bytes.");
+      }
+      mimeType =
+          Strings.isBlank(mimeType)
+              ? "application/octet-stream"
+              : ai.singlr.sail.store.ArtifactKinds.sanitizeMimeType(mimeType, "");
+    }
+  }
 
   /** Connector view paired with the callable tools its provider exposes. */
   public record VisibleConnector(ConnectorSummary summary, List<ToolSpec> tools) {}
@@ -112,8 +131,32 @@ public final class ConnectorRouter {
    */
   public CallDecision evaluateCall(
       ConnectorRecord record, String toolName, Map<String, Object> args, boolean askAll) {
+    return evaluateCall(record, toolName, args, askAll, false);
+  }
+
+  /**
+   * Evaluates the effective {@link ToolPolicy}, optionally indicating that a host-side binary
+   * {@link UploadSource} will be supplied at execution time.
+   */
+  public CallDecision evaluateCall(
+      ConnectorRecord record,
+      String toolName,
+      Map<String, Object> args,
+      boolean askAll,
+      boolean hasUploadSource) {
     var provider = requireProvider(record.summary().provider());
-    var effect = provider.classifyEffect(record.summary(), toolName, args);
+    if (hasUploadSource) {
+      requireUploadSupported(record.summary().provider(), toolName);
+      OAuthCallContext.beginUploadValidation();
+    }
+    ToolEffect effect;
+    try {
+      effect = provider.classifyEffect(record.summary(), toolName, args);
+    } finally {
+      if (hasUploadSource) {
+        OAuthCallContext.endUploadValidation();
+      }
+    }
     var policy = evaluatePolicy(record.summary().toolPolicies(), toolName, effect);
     if (isAlwaysGated(provider, record.summary(), toolName) && policy != ToolPolicy.DENY) {
       policy = ToolPolicy.ASK_INBOX;
@@ -135,18 +178,33 @@ public final class ConnectorRouter {
   }
 
   /** Executes {@code toolName} strictly on the host and scrubs any secret from the result. */
-  @SuppressWarnings("unchecked")
   public CallResult call(ConnectorRecord record, String toolName, Map<String, Object> args) {
+    return call(record, toolName, args, null);
+  }
+
+  /**
+   * Executes {@code toolName} strictly on the host with an optional bounded binary {@link
+   * UploadSource} (up to 50 MiB) and scrubs any secret from the result.
+   */
+  @SuppressWarnings("unchecked")
+  public CallResult call(
+      ConnectorRecord record,
+      String toolName,
+      Map<String, Object> args,
+      UploadSource uploadSource) {
     var provider = requireProvider(record.summary().provider());
-    var effect = provider.classifyEffect(record.summary(), toolName, args);
+    if (uploadSource != null) {
+      requireUploadSupported(record.summary().provider(), toolName);
+    }
     var latestBefore = store.findRecordById(record.summary().id()).orElse(record);
     var credentials = store.decryptCredentials(latestBefore);
     var secretValues = java.util.concurrent.ConcurrentHashMap.<String>newKeySet();
     secretValues.addAll(credentials.values());
-    OAuthApiSupport.beginCallContext(secretValues);
+    OAuthApiSupport.beginCallContext(secretValues, uploadSource);
     try {
-      var rawOutput =
-          provider.execute(latestBefore, credentials, toolName, args == null ? Map.of() : args);
+      var safeArgs = args == null ? Map.<String, Object>of() : args;
+      var effect = provider.classifyEffect(record.summary(), toolName, safeArgs);
+      var rawOutput = provider.execute(latestBefore, credentials, toolName, safeArgs);
       collectCurrentSecrets(record.summary().id(), secretValues);
       var scrubbed =
           (Map<String, Object>)
@@ -172,6 +230,17 @@ public final class ConnectorRouter {
       throw new IllegalStateException(safeMessage);
     } finally {
       OAuthApiSupport.endCallContext();
+    }
+  }
+
+  private static void requireUploadSupported(ConnectorProviderKind provider, String toolName) {
+    var supported =
+        "drive.upload".equals(toolName)
+            && (provider == ConnectorProviderKind.GOOGLE_WORKSPACE
+                || provider == ConnectorProviderKind.MICROSOFT_365);
+    if (!supported) {
+      throw new IllegalArgumentException(
+          "Tool '" + toolName + "' on '" + provider.wire() + "' does not accept a file upload.");
     }
   }
 

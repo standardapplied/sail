@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Trusted-origin validation, deadline-enforced IP-pinned TLS transport, and sanitized provider
@@ -21,58 +20,43 @@ import java.util.concurrent.TimeUnit;
  */
 final class OAuthApiSupport {
 
-  static final long TOOL_DEADLINE_MS = HttpApiTransport.TOTAL_DEADLINE_MS;
-  private static final ThreadLocal<Long> CALL_DEADLINE_NANOS = new ThreadLocal<>();
-  private static final ThreadLocal<Set<String>> ACTIVE_TOKENS = new ThreadLocal<>();
-
   private static final Set<String> TRUSTED_API_HOSTS =
       Set.of(
           "www.googleapis.com",
           "docs.googleapis.com",
           "sheets.googleapis.com",
+          "slides.googleapis.com",
           "gmail.googleapis.com",
           "graph.microsoft.com");
 
   private OAuthApiSupport() {}
 
-  /** Installs per-tool-call deadline and rotated-token collector for the current thread. */
   static void beginCallContext(Set<String> tokenSink) {
-    CALL_DEADLINE_NANOS.set(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TOOL_DEADLINE_MS));
-    ACTIVE_TOKENS.set(tokenSink);
+    OAuthCallContext.begin(tokenSink, null);
   }
 
-  /** Clears per-tool-call thread context after execution finishes. */
+  static void beginCallContext(Set<String> tokenSink, ConnectorRouter.UploadSource uploadSource) {
+    OAuthCallContext.begin(tokenSink, uploadSource);
+  }
+
   static void endCallContext() {
-    CALL_DEADLINE_NANOS.remove();
-    ACTIVE_TOKENS.remove();
+    OAuthCallContext.end();
   }
 
   static long currentDeadlineNanos() {
-    var existing = CALL_DEADLINE_NANOS.get();
-    return existing != null
-        ? existing
-        : System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TOOL_DEADLINE_MS);
+    return OAuthCallContext.currentDeadlineNanos();
   }
 
   static Set<String> currentTokenSink() {
-    return ACTIVE_TOKENS.get();
+    return OAuthCallContext.currentTokenSink();
   }
 
   static void recordActiveToken(String token) {
-    var sink = ACTIVE_TOKENS.get();
-    if (sink != null && !Strings.isBlank(token)) {
-      sink.add(token);
-    }
+    OAuthCallContext.recordActiveToken(token);
   }
 
-  /**
-   * Propagates caller deadline and token sink to a short-lived worker thread (e.g. Gmail batch).
-   */
   static void attachInheritedContext(long deadlineNanos, Set<String> tokenSink) {
-    CALL_DEADLINE_NANOS.set(deadlineNanos);
-    if (tokenSink != null) {
-      ACTIVE_TOKENS.set(tokenSink);
-    }
+    OAuthCallContext.attachInherited(deadlineNanos, tokenSink);
   }
 
   static void requireTrustedApiUri(URI uri) {

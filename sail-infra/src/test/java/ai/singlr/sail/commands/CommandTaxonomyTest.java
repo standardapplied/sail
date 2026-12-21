@@ -101,6 +101,7 @@ class CommandTaxonomyTest {
             "inbox",
             "connectors",
             "connector",
+            "artifact",
             "spawn",
             "post",
             "task",

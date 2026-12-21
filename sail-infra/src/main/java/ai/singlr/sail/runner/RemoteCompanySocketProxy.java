@@ -51,6 +51,7 @@ public final class RemoteCompanySocketProxy implements AutoCloseable {
   private static final int MAX_REQUEST_BYTES = 64 * 1024;
   private static final int MAX_CONCURRENT_CONNS = 32;
   private static final Duration CALL_TIMEOUT = Duration.ofSeconds(35);
+  private static final Duration EXTENDED_CALL_TIMEOUT = Duration.ofSeconds(135);
 
   private record ActiveProxy(
       String sessionId,
@@ -223,6 +224,10 @@ public final class RemoteCompanySocketProxy implements AutoCloseable {
         if (line == null || line.isBlank()) {
           return;
         }
+        var timeout =
+            ai.singlr.sail.mainloop.CompanySocketClient.isLongRunningRequest(line)
+                ? EXTENDED_CALL_TIMEOUT
+                : CALL_TIMEOUT;
         var res =
             caller
                 .call(
@@ -234,7 +239,7 @@ public final class RemoteCompanySocketProxy implements AutoCloseable {
                         proxy.sessionId(),
                         "request",
                         line),
-                    CALL_TIMEOUT)
+                    timeout)
                 .get();
         var responseJson =
             res.get("response") instanceof String text && !text.isBlank()

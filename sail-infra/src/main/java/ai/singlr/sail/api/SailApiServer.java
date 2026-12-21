@@ -11,6 +11,7 @@ import ai.singlr.sail.capability.SkillRegistryStore;
 import ai.singlr.sail.capability.TransportValidator;
 import ai.singlr.sail.common.Rebinding;
 import ai.singlr.sail.config.ListenConfig;
+import ai.singlr.sail.connector.ConnectorRouter;
 import ai.singlr.sail.connector.ConnectorStore;
 import ai.singlr.sail.connector.OAuthAppStore;
 import ai.singlr.sail.connector.OAuthTokenClient;
@@ -18,6 +19,8 @@ import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.routine.RoutineRunner;
 import ai.singlr.sail.routine.RoutineStore;
 import ai.singlr.sail.routine.RoutineTriggerStore;
+import ai.singlr.sail.store.ArtifactStore;
+import ai.singlr.sail.store.BlobStore;
 import ai.singlr.sail.store.WakeStore;
 import ai.singlr.sail.traces.ColdTraceStore;
 import com.sun.net.httpserver.HttpHandler;
@@ -354,12 +357,36 @@ public final class SailApiServer implements AutoCloseable {
                     ? delegated
                     : connectorsRouter.tryDispatchAuthenticated(exchange);
               });
+      var artifactStore =
+          new ArtifactStore(
+              mounted.stores().db(),
+              new BlobStore(mounted.stores().db()),
+              mounted.stores().streamLog(),
+              mounted.stores().clock());
+      var connectorRouter =
+          new ConnectorRouter(
+              connectorDeps.store(), connectorDeps.oauthApps(), connectorDeps.oauthClient());
+      var artifactsService =
+          new ArtifactsService(
+              mounted.stores(),
+              mounted.turns(),
+              mounted.portalsAndDocs().backend(),
+              artifactStore,
+              connectorRouter);
+      var artifactsRouter =
+          new ArtifactsRouter(artifactsService, mounted.stores().fdes(), auth, rateLimits);
       var portalsAndDocsRouter =
           new PortalsAndDocsRouter(
-              mounted.portalsAndDocs(), mounted.stores().fdes(), auth, rateLimits, messagingRouter);
+              mounted.portalsAndDocs(),
+              artifactsService,
+              mounted.stores().fdes(),
+              auth,
+              rateLimits,
+              messagingRouter);
       serveMessaging(
           messagingRouter,
           portalsAndDocsRouter,
+          artifactsRouter,
           new RunnerRouter(
               mounted.stores().runners(),
               mounted.stores().fdes(),
@@ -387,6 +414,7 @@ public final class SailApiServer implements AutoCloseable {
   private void serveMessaging(
       MessagingRouter messaging,
       PortalsAndDocsRouter portalsAndDocs,
+      ArtifactsRouter artifacts,
       RunnerRouter runners,
       RoutinesRouter routines,
       TracesRouter traces,
@@ -406,6 +434,7 @@ public final class SailApiServer implements AutoCloseable {
     serve("/v1/terminals", messaging, UnaryOperator.identity());
     serve("/v1/channels", messaging, UnaryOperator.identity());
     serve("/v1/threads", portalsAndDocs, UnaryOperator.identity());
+    serve("/v1/artifacts", artifacts, UnaryOperator.identity());
     serve("/v1/inbox", messaging, UnaryOperator.identity());
     serve("/v1/runners", runners, UnaryOperator.identity());
     serve("/v1/routines", routines, UnaryOperator.identity());

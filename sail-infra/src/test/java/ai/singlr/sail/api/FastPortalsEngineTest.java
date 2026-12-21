@@ -1286,8 +1286,19 @@ class FastPortalsEngineTest {
               new ai.singlr.sail.store.AuthSessionStore(db),
               roles,
               new TokenAuth(new TokenStore(db), roles));
+      var connectors = SailApiServer.Connectors.open(stores);
+      var artifactsService =
+          new ArtifactsService(
+              stores,
+              MessagingRouter.Turns.none(stores),
+              docs,
+              new ai.singlr.sail.store.ArtifactStore(
+                  db, new ai.singlr.sail.store.BlobStore(db), stores.streamLog(), stores.clock()),
+              new ai.singlr.sail.connector.ConnectorRouter(
+                  connectors.store(), connectors.oauthApps(), connectors.oauthClient()));
       var router =
-          new PortalsAndDocsRouter(bundle, stores.fdes(), auth, new RateLimitGate(), ex -> {});
+          new PortalsAndDocsRouter(
+              bundle, artifactsService, stores.fdes(), auth, new RateLimitGate(), ex -> {});
       var server =
           com.sun.net.httpserver.HttpServer.create(
               new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);

@@ -39,6 +39,7 @@ public final class PortalsAndDocsRouter implements HttpHandler, RouteTable {
   }
 
   private final PortalsAndDocs services;
+  private final ArtifactsService artifacts;
   private final FdeStore fdes;
   private final ApiAuth auth;
   private final RateLimitGate rateLimits;
@@ -47,11 +48,13 @@ public final class PortalsAndDocsRouter implements HttpHandler, RouteTable {
 
   public PortalsAndDocsRouter(
       PortalsAndDocs services,
+      ArtifactsService artifacts,
       FdeStore fdes,
       ApiAuth auth,
       RateLimitGate rateLimits,
       HttpHandler fallback) {
     this.services = Objects.requireNonNull(services, "services");
+    this.artifacts = Objects.requireNonNull(artifacts, "artifacts");
     this.fdes = Objects.requireNonNull(fdes, "fdes");
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
@@ -145,7 +148,10 @@ public final class PortalsAndDocsRouter implements HttpHandler, RouteTable {
         json(POST, THREAD + "/computer/checkpoints/{id}:restore", writes, checkpoints::restore),
         json(DELETE, THREAD + "/computer/checkpoints/{id}", writes, checkpoints::delete),
         json(GET, THREAD + "/documents", membership, documents::listDocuments),
-        json(GET, THREAD + "/documents/diff", membership, documents::diffDocument));
+        json(GET, THREAD + "/documents/diff", membership, documents::diffDocument),
+        json(GET, THREAD + "/documents/content", membership, documents::streamDocumentContent),
+        json(GET, THREAD + "/artifacts", membership, artifacts::listThreadArtifacts),
+        json(POST, THREAD + "/artifacts", writes, artifacts::publishThreadArtifact));
   }
 
   private static Route<Action> json(
