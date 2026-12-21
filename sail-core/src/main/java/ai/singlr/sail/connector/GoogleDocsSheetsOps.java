@@ -54,6 +54,15 @@ final class GoogleDocsSheetsOps {
     parseValueInputOption(args);
   }
 
+  static void validateSheetsListTabs(Map<String, Object> args) {
+    ConnectorArgs.requireId(args, "spreadsheet_id");
+  }
+
+  static void validateSheetsCreate(Map<String, Object> args) {
+    ConnectorArgs.requireSingleLine(args, "title", 256);
+    parseTabNames(args);
+  }
+
   static Map<String, Object> docsRead(
       OAuthApiClient api, ConnectorRecord connector, Map<String, Object> args) {
     var docId = ConnectorArgs.requireId(args, "document_id");
@@ -199,6 +208,108 @@ final class GoogleDocsSheetsOps {
       out.put("updated_cells", stats.get("updatedCells"));
     }
     return out;
+  }
+
+  static Map<String, Object> sheetsListTabs(
+      OAuthApiClient api, ConnectorRecord connector, Map<String, Object> args) {
+    var spreadsheetId = ConnectorArgs.requireId(args, "spreadsheet_id");
+    var fields =
+        "spreadsheetId,properties.title,sheets.properties(sheetId,title,index,gridProperties)";
+    var url =
+        SHEETS_API
+            + "/"
+            + ConnectorArgs.encodePathSegment(spreadsheetId)
+            + "?fields="
+            + ConnectorArgs.encodeQuery(fields);
+    var res = api.jsonCall(connector, "GET", URI.create(url), Map.of(), null);
+    var tabs = extractTabs(res);
+    var out = new LinkedHashMap<String, Object>();
+    out.put("spreadsheet_id", res.getOrDefault("spreadsheetId", spreadsheetId));
+    if (res.get("properties") instanceof Map<?, ?> props && props.get("title") != null) {
+      out.put("title", props.get("title"));
+    }
+    out.put("tabs", tabs);
+    return out;
+  }
+
+  static Map<String, Object> sheetsCreate(
+      OAuthApiClient api, ConnectorRecord connector, Map<String, Object> args) {
+    var title = ConnectorArgs.requireSingleLine(args, "title", 256);
+    var tabNames = parseTabNames(args);
+    var body = new LinkedHashMap<String, Object>();
+    body.put("properties", Map.of("title", title));
+    if (!tabNames.isEmpty()) {
+      var sheetDefs = new java.util.ArrayList<Map<String, Object>>(tabNames.size());
+      for (var tabName : tabNames) {
+        sheetDefs.add(Map.of("properties", Map.of("title", tabName)));
+      }
+      body.put("sheets", sheetDefs);
+    }
+    var res = api.jsonCall(connector, "POST", URI.create(SHEETS_API), Map.of(), body);
+    var spreadsheetId =
+        res.get("spreadsheetId") instanceof String id && !id.isBlank()
+            ? ConnectorArgs.validateId("spreadsheetId", id)
+            : null;
+    if (spreadsheetId == null) {
+      throw new IllegalStateException("Google Sheets API did not return a valid spreadsheetId.");
+    }
+    var out = new LinkedHashMap<String, Object>();
+    out.put("spreadsheet_id", spreadsheetId);
+    out.put("title", title);
+    out.put("tabs", extractTabs(res));
+    out.put(
+        "web_url",
+        res.get("spreadsheetUrl") instanceof String u && !u.isBlank()
+            ? u
+            : "https://docs.google.com/spreadsheets/d/"
+                + ConnectorArgs.encodePathSegment(spreadsheetId)
+                + "/edit");
+    return out;
+  }
+
+  private static List<String> parseTabNames(Map<String, Object> args) {
+    if (args == null || args.get("tabs") == null) {
+      return List.of();
+    }
+    if (!(args.get("tabs") instanceof List<?> rawList)) {
+      throw new IllegalArgumentException("Argument 'tabs' must be an array of tab name strings.");
+    }
+    if (rawList.size() > 20) {
+      throw new IllegalArgumentException("Argument 'tabs' exceeds maximum of 20 tabs.");
+    }
+    var out = new java.util.ArrayList<String>(rawList.size());
+    for (var item : rawList) {
+      if (!(item instanceof String s) || s.trim().isEmpty()) {
+        throw new IllegalArgumentException("Every tab name in 'tabs' must be a non-empty string.");
+      }
+      var trimmed = s.trim();
+      ConnectorArgs.rejectLineBreaks("tabs", trimmed);
+      if (trimmed.length() > 100) {
+        throw new IllegalArgumentException("Tab name exceeds 100 characters.");
+      }
+      out.add(trimmed);
+    }
+    return out;
+  }
+
+  private static List<Map<String, Object>> extractTabs(Map<String, Object> res) {
+    var tabs = new java.util.ArrayList<Map<String, Object>>();
+    if (res.get("sheets") instanceof List<?> rawSheets) {
+      for (var item : rawSheets) {
+        if (item instanceof Map<?, ?> s && s.get("properties") instanceof Map<?, ?> p) {
+          var tab = new LinkedHashMap<String, Object>();
+          if (p.get("sheetId") != null) tab.put("sheet_id", p.get("sheetId"));
+          if (p.get("title") != null) tab.put("title", p.get("title"));
+          if (p.get("index") != null) tab.put("index", p.get("index"));
+          if (p.get("gridProperties") instanceof Map<?, ?> grid) {
+            if (grid.get("rowCount") != null) tab.put("row_count", grid.get("rowCount"));
+            if (grid.get("columnCount") != null) tab.put("column_count", grid.get("columnCount"));
+          }
+          tabs.add(tab);
+        }
+      }
+    }
+    return tabs;
   }
 
   private static String parseValueInputOption(Map<String, Object> args) {

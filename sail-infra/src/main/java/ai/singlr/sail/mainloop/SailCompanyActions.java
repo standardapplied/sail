@@ -56,6 +56,7 @@ public final class SailCompanyActions {
   private final AtomicInteger spawnCount = new AtomicInteger();
   private final AtomicBoolean performedSideEffect = new AtomicBoolean();
   private final Consumer<ThreadSpawner.SpawnedThread> onChildSpawned;
+  private volatile String workspaceContainer;
 
   /** Human-approved {@code edited_text} override paired with its original and edited keys (K3c). */
   public record EditedOverride(String originalKey, String editedKey, String editedText) {}
@@ -112,6 +113,12 @@ public final class SailCompanyActions {
     return scope;
   }
 
+  /** Associates the active turn's workspace container so host-side file streaming can read it. */
+  public SailCompanyActions withWorkspaceContainer(String container) {
+    this.workspaceContainer = container;
+    return this;
+  }
+
   /** Most recent pending approval/ask recorded in this run, or {@code null} if none. */
   public PendingApproval pendingApproval() {
     return pendingApprovals.isEmpty() ? null : pendingApprovals.getLast();
@@ -144,7 +151,10 @@ public final class SailCompanyActions {
         case "connectors", "list_connectors" ->
             CompanyConnectorActions.listConnectors(stores, scope);
         case "connector_call" ->
-            CompanyConnectorActions.callConnector(stores, scope, this, safeArgs);
+            CompanyConnectorActions.callConnector(
+                stores, scope, this, workspaceContainer, safeArgs);
+        case "artifact_publish" ->
+            CompanyArtifactActions.publish(stores, scope, this, workspaceContainer, safeArgs);
         case "spawn_thread" -> spawnThread(safeArgs);
         case "spawn_plan" -> CompanySpawnPlan.execute(stores, scope, this, safeArgs);
         case "post_message" -> postMessage(safeArgs);

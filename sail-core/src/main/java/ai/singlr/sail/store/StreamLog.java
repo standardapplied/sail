@@ -53,7 +53,8 @@ public final class StreamLog {
     AGENT_AUTH_CHANGED("agent_auth.changed"),
     COUNTS_CHANGED("counts.changed"),
     PERSON_CHANGED("person.changed"),
-    FOUNDATIONS_CHANGED("foundations.changed");
+    FOUNDATIONS_CHANGED("foundations.changed"),
+    ARTIFACT_PUBLISHED("artifact.published");
 
     private final String wire;
 

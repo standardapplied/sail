@@ -9,6 +9,7 @@ import ai.singlr.sail.api.MessagingRouter;
 import ai.singlr.sail.api.ProactiveTurns;
 import ai.singlr.sail.api.SailApiServer;
 import ai.singlr.sail.api.ThreadTurns;
+import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.mainloop.MainLoopLifecycle;
 import ai.singlr.sail.mainloop.MainLoopOnTheBox;
@@ -36,6 +37,7 @@ final class ServerMainLoop implements AutoCloseable {
       MessagingRouter.Stores messaging,
       SailApiServer.Automation automation,
       ShellExec shell,
+      DocumentBackend documents,
       Path locksDir,
       Path companySocketsDir,
       Path tracesDir,
@@ -58,7 +60,8 @@ final class ServerMainLoop implements AutoCloseable {
             tracesDir,
             wakeSpawnedChild,
             threadId -> messaging.runners().runnerOfThread(threadId).isPresent(),
-            oauthClient);
+            oauthClient,
+            documents);
     return new ServerMainLoop(MainLoopOnTheBox.open(inputs));
   }
 

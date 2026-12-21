@@ -10,8 +10,11 @@ import ai.singlr.sail.connector.ConnectorRouter;
 import ai.singlr.sail.connector.ConnectorStore;
 import ai.singlr.sail.connector.OAuthAppStore;
 import ai.singlr.sail.connector.OAuthTokenClient;
+import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.routine.RoutineGrantStore;
+import ai.singlr.sail.store.ArtifactStore;
 import ai.singlr.sail.store.AskStore;
+import ai.singlr.sail.store.BlobStore;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.InboxStore;
 import ai.singlr.sail.store.Sqlite;
@@ -34,7 +37,9 @@ public record CompanyStores(
     AskStore asks,
     InstantSource clock,
     RoutineGrantStore grants,
-    ConnectorRouter connectors) {
+    ConnectorRouter connectors,
+    ArtifactStore artifacts,
+    DocumentBackend documents) {
 
   public CompanyStores(
       ChannelStore channels,
@@ -45,7 +50,7 @@ public record CompanyStores(
       InboxStore inbox,
       AskStore asks,
       InstantSource clock) {
-    this(channels, threads, messages, tasks, taskBoard, inbox, asks, clock, null, null);
+    this(channels, threads, messages, tasks, taskBoard, inbox, asks, clock, null, null, null, null);
   }
 
   public CompanyStores(
@@ -58,7 +63,35 @@ public record CompanyStores(
       AskStore asks,
       InstantSource clock,
       RoutineGrantStore grants) {
-    this(channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, null);
+    this(
+        channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, null, null,
+        null);
+  }
+
+  public CompanyStores(
+      ChannelStore channels,
+      ThreadStore threads,
+      ThreadMessages messages,
+      TaskStore tasks,
+      TaskBoard taskBoard,
+      InboxStore inbox,
+      AskStore asks,
+      InstantSource clock,
+      RoutineGrantStore grants,
+      ConnectorRouter connectors) {
+    this(
+        channels,
+        threads,
+        messages,
+        tasks,
+        taskBoard,
+        inbox,
+        asks,
+        clock,
+        grants,
+        connectors,
+        null,
+        null);
   }
 
   public CompanyStores {
@@ -75,7 +108,42 @@ public record CompanyStores(
   /** Returns a copy of this bundle wired with {@code router} for host-side connector execution. */
   public CompanyStores withConnectors(ConnectorRouter router) {
     return new CompanyStores(
-        channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, router);
+        channels, threads, messages, tasks, taskBoard, inbox, asks, clock, grants, router,
+        artifacts, documents);
+  }
+
+  /** Returns a copy of this bundle wired with {@code store} for artifact publishing/uploads. */
+  public CompanyStores withArtifacts(ArtifactStore store) {
+    return new CompanyStores(
+        channels,
+        threads,
+        messages,
+        tasks,
+        taskBoard,
+        inbox,
+        asks,
+        clock,
+        grants,
+        connectors,
+        store,
+        documents);
+  }
+
+  /** Returns a copy of this bundle wired with {@code backend} for workspace file streaming. */
+  public CompanyStores withDocuments(DocumentBackend backend) {
+    return new CompanyStores(
+        channels,
+        threads,
+        messages,
+        tasks,
+        taskBoard,
+        inbox,
+        asks,
+        clock,
+        grants,
+        connectors,
+        artifacts,
+        backend);
   }
 
   /** Opens a {@link CompanyStores} bundle over {@code db}, {@code streamLog}, and {@code clock}. */
@@ -106,6 +174,8 @@ public record CompanyStores(
         new AskStore(db, streamLog),
         clock,
         new RoutineGrantStore(db, clock),
-        new ConnectorRouter(connectorStore, oauthAppStore, oauthClient));
+        new ConnectorRouter(connectorStore, oauthAppStore, oauthClient),
+        new ArtifactStore(db, new BlobStore(db), streamLog, clock),
+        null);
   }
 }

@@ -287,7 +287,7 @@ class GoogleWorkspaceProviderTest {
                 "gmail.draft", ToolPolicy.AUTO)));
     var rec = router.resolveVisible("fde_ada", channelId, true, "google-workspace");
 
-    assertEquals(13, router.listVisible("fde_ada", channelId, true).getFirst().tools().size());
+    assertEquals(20, router.listVisible("fde_ada", channelId, true).getFirst().tools().size());
     assertEquals(
         ToolPolicy.ASK_INBOX,
         router
@@ -543,6 +543,281 @@ class GoogleWorkspaceProviderTest {
     assertEquals(
         ConnectorStatus.NEEDS_REAUTH,
         store.findRecordById(saved.id()).orElseThrow().summary().status());
+  }
+
+  @Test
+  void executesDriveResumableUploadFoldersSheetsTabsAndSlides() throws Exception {
+    var channelId = channels.createChannel("fde_ada", "c-office", "office").value().id();
+    var receivedChunks = new ArrayList<byte[]>();
+    var receivedRanges = new ArrayList<String>();
+    var seenInitBody = new AtomicReference<String>();
+    var locationToReturn =
+        new AtomicReference<>("https://www.googleapis.com/upload/drive/v3/files?upload_id=sess1");
+
+    var oauthClient =
+        new OAuthTokenClient(
+            (m, u, h, b) ->
+                new OAuthTokenClient.HttpTransport.Response(
+                    200, "{\"access_token\":\"ya29.tok\",\"expires_in\":3600}"),
+            now::get);
+
+    OAuthApiClient.BinaryHttpTransport apiTransport =
+        (method, uri, headers, body, maxBytes) -> {
+          var s = uri.toString();
+          if (s.startsWith("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable")
+              && "POST".equals(method)) {
+            seenInitBody.set(new String(body, StandardCharsets.UTF_8));
+            return new OAuthApiClient.BinaryHttpTransport.BinaryResponse(
+                200, Map.of("Location", locationToReturn.get()), new byte[0], false);
+          }
+          if (s.contains("upload_id=sess1") && "PUT".equals(method)) {
+            receivedChunks.add(body);
+            receivedRanges.add(headers.get("Content-Range"));
+            var totalDone = receivedChunks.stream().mapToInt(c -> c.length).sum();
+            if (totalDone < 25) {
+              return new OAuthApiClient.BinaryHttpTransport.BinaryResponse(
+                  308, Map.of("Range", "bytes=0-" + (totalDone - 1)), new byte[0], false);
+            }
+            return bin(
+                200,
+                "{\"id\":\"up_g1\",\"name\":\"model.xlsx\",\"mimeType\":\"application/vnd.google-apps.spreadsheet\",\"size\":\"25\",\"webViewLink\":\"https://docs.google.com/spreadsheets/d/up_g1/edit\"}");
+          }
+          if (s.contains("/drive/v3/files?") && "GET".equals(method)) {
+            return bin(
+                200,
+                "{\"files\":[{\"id\":\"sub1\",\"name\":\"Sub\",\"mimeType\":\"application/vnd.google-apps.folder\"}]}");
+          }
+          if (s.startsWith("https://www.googleapis.com/drive/v3/files?supportsAllDrives=true")
+              && "POST".equals(method)) {
+            return bin(
+                200,
+                "{\"id\":\"fld_new\",\"name\":\"Q4 Deck\",\"mimeType\":\"application/vnd.google-apps.folder\",\"webViewLink\":\"https://drive.google.com/drive/folders/fld_new\"}");
+          }
+          if (s.contains("sheets.googleapis.com/v4/spreadsheets/sh1?fields=")) {
+            return bin(
+                200,
+                "{\"spreadsheetId\":\"sh1\",\"properties\":{\"title\":\"Model\"},\"sheets\":[{\"properties\":{\"sheetId\":0,\"title\":\"Summary\",\"index\":0,\"gridProperties\":{\"rowCount\":100,\"columnCount\":26}}}]}");
+          }
+          if (s.equals("https://sheets.googleapis.com/v4/spreadsheets") && "POST".equals(method)) {
+            return bin(
+                200,
+                "{\"spreadsheetId\":\"sh_new\",\"spreadsheetUrl\":\"https://docs.google.com/spreadsheets/d/sh_new/edit\",\"sheets\":[{\"properties\":{\"sheetId\":0,\"title\":\"Model\",\"index\":0}}]}");
+          }
+          if (s.equals("https://slides.googleapis.com/v1/presentations/pr1")
+              && "GET".equals(method)) {
+            return bin(
+                200,
+                """
+                {"presentationId":"pr1","title":"Pitch","slides":[{"objectId":"s1","pageElements":[{"shape":{"text":{"textElements":[{"textRun":{"content":"Hello Slides\\n"}}]}}}],"slideProperties":{"notesPage":{"pageElements":[{"shape":{"text":{"textElements":[{"textRun":{"content":"Speak slowly"}}]}}}]}}}]}""");
+          }
+          if (s.equals("https://slides.googleapis.com/v1/presentations") && "POST".equals(method)) {
+            return bin(
+                200,
+                "{\"presentationId\":\"pr_new\",\"title\":\"Board Deck\",\"slides\":[{\"objectId\":\"default_p\"}]}");
+          }
+          if (s.equals("https://slides.googleapis.com/v1/presentations/pr_new:batchUpdate")) {
+            return bin(200, "{\"presentationId\":\"pr_new\",\"replies\":[]}");
+          }
+          return bin(404, "{\"error\":{\"message\":\"Unexpected " + method + " " + s + "\"}}");
+        };
+
+    var validator =
+        TransportValidator.strict(
+            host -> new InetAddress[] {InetAddress.getByName("93.184.216.34")});
+    var api =
+        new OAuthApiClient(
+            store,
+            oauthApps,
+            oauthClient,
+            validator,
+            apiTransport,
+            (m, u, ips, h, b) -> {
+              throw new AssertionError("No unauth call expected");
+            });
+    var router = new ConnectorRouter(store, List.of(new GoogleWorkspaceProvider(api)));
+    var saved =
+        store
+            .saveOAuthConnectionPositioned(
+                "ada",
+                null,
+                "google-office",
+                "Ada Office",
+                ConnectorScope.PERSON,
+                null,
+                "fde_ada",
+                ConnectorProviderKind.GOOGLE_WORKSPACE,
+                "ada@example.com",
+                Map.of(
+                    "access_token",
+                    "ya29.tok",
+                    "refresh_token",
+                    "1//ref",
+                    "expires_at",
+                    Long.toString(now.get().plusSeconds(3600).getEpochSecond())),
+                OAuthTokenClient.GOOGLE_DEFAULT_SCOPES)
+            .value();
+    var rec = router.resolveVisible("fde_ada", channelId, true, "google-office");
+
+    assertTrue(
+        OAuthTokenClient.GOOGLE_DEFAULT_SCOPES.contains(
+            "https://www.googleapis.com/auth/presentations"));
+
+    // 1. Multi-chunk 308 resumable upload with convert=true (.xlsx -> Google Sheet).
+    var payload = "0123456789abcdefghijklmno".getBytes(StandardCharsets.UTF_8);
+    assertEquals(25, payload.length);
+    OAuthApiSupport.beginCallContext(
+        java.util.concurrent.ConcurrentHashMap.newKeySet(),
+        new ConnectorRouter.UploadSource(
+            new java.io.ByteArrayInputStream(payload),
+            payload.length,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+    Map<String, Object> uploaded;
+    try {
+      uploaded =
+          GoogleDriveOps.upload(
+              api, rec, Map.of("name", "model.xlsx", "folder_id", "fld_1", "convert", true), 10);
+    } finally {
+      OAuthApiSupport.endCallContext();
+    }
+    assertEquals("up_g1", uploaded.get("id"));
+    assertEquals(true, uploaded.get("converted"));
+    assertEquals(25L, uploaded.get("uploaded_bytes"));
+    assertEquals(List.of("bytes 0-9/25", "bytes 10-19/25", "bytes 20-24/25"), receivedRanges);
+    assertTrue(seenInitBody.get().contains("application/vnd.google-apps.spreadsheet"));
+
+    // 1b. Partial 308 Range commit resumes from ack+1 cleanly (MAJOR #6).
+    var partialOnce = new AtomicBoolean(true);
+    var partialRanges = new ArrayList<String>();
+    OAuthApiClient.BinaryHttpTransport partialTransport =
+        (method, uri, headers, body, maxBytes) -> {
+          var s = uri.toString();
+          if (s.startsWith("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable")
+              && "POST".equals(method)) {
+            return new OAuthApiClient.BinaryHttpTransport.BinaryResponse(
+                200,
+                Map.of("Location", "https://www.googleapis.com/upload/drive/v3/files?upload_id=p1"),
+                new byte[0],
+                false);
+          }
+          partialRanges.add(headers.get("Content-Range"));
+          if (partialOnce.compareAndSet(true, false)) {
+            return new OAuthApiClient.BinaryHttpTransport.BinaryResponse(
+                308, Map.of("Range", "bytes=0-3"), new byte[0], false);
+          }
+          return bin(
+              200,
+              "{\"id\":\"up_partial\",\"name\":\"p.bin\",\"mimeType\":\"application/octet-stream\",\"size\":\"10\"}");
+        };
+    var partialApi =
+        new OAuthApiClient(
+            store,
+            oauthApps,
+            oauthClient,
+            validator,
+            partialTransport,
+            (m, u, ips, h, b) -> {
+              throw new AssertionError("No unauth call expected");
+            });
+    var tenBytes = "0123456789".getBytes(StandardCharsets.UTF_8);
+    OAuthApiSupport.beginCallContext(
+        java.util.concurrent.ConcurrentHashMap.newKeySet(),
+        new ConnectorRouter.UploadSource(
+            new java.io.ByteArrayInputStream(tenBytes),
+            tenBytes.length,
+            "application/octet-stream"));
+    try {
+      var res = GoogleDriveOps.upload(partialApi, rec, Map.of("name", "p.bin"), 10);
+      assertEquals("up_partial", res.get("id"));
+    } finally {
+      OAuthApiSupport.endCallContext();
+    }
+    assertEquals(List.of("bytes 0-9/10", "bytes 4-9/10"), partialRanges);
+
+    // Also test via ConnectorRouter.evaluateCall(..., hasUploadSource=true) + call(...,
+    // uploadSource).
+    receivedChunks.clear();
+    receivedRanges.clear();
+    assertEquals(
+        ToolEffect.WRITE,
+        router
+            .evaluateCall(rec, "drive.upload", Map.of("name", "model.xlsx"), false, true)
+            .effect());
+    var viaRouter =
+        router.call(
+            rec,
+            "drive.upload",
+            Map.of("name", "model.xlsx"),
+            new ConnectorRouter.UploadSource(
+                new java.io.ByteArrayInputStream(payload),
+                payload.length,
+                "application/octet-stream"));
+    assertEquals("up_g1", viaRouter.output().get("id"));
+    assertEquals(1, receivedChunks.size());
+
+    // Untrusted Location header (and non-www.googleapis.com host like graph.microsoft.com) refused!
+    locationToReturn.set("https://evil.example.com/upload");
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> router.call(rec, "drive.upload", Map.of("name", "bad.txt", "content", "hello")));
+    locationToReturn.set("https://graph.microsoft.com/v1.0/me/drive");
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> router.call(rec, "drive.upload", Map.of("name", "bad2.txt", "content", "hello")));
+    locationToReturn.set("https://www.googleapis.com/upload/drive/v3/files?upload_id=sess1");
+
+    // Non-upload tool rejects UploadSource; combining UploadSource + inline content rejected.
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            router.call(
+                rec,
+                "drive.search",
+                Map.of(),
+                new ConnectorRouter.UploadSource(
+                    new java.io.ByteArrayInputStream(new byte[] {1}), 1, "text/plain")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            router.call(
+                rec,
+                "drive.upload",
+                Map.of("name", "dup.txt", "content", "hi"),
+                new ConnectorRouter.UploadSource(
+                    new java.io.ByteArrayInputStream(new byte[] {1}), 1, "text/plain")));
+
+    // 2. drive.list_folder & drive.create_folder.
+    var folderList = router.call(rec, "drive.list_folder", Map.of("folder_id", "fld_1"));
+    assertEquals("fld_1", folderList.output().get("folder_id"));
+    assertEquals(1, ((List<?>) folderList.output().get("files")).size());
+    var newFolder =
+        router.call(rec, "drive.create_folder", Map.of("name", "Q4 Deck", "parent_id", "fld_1"));
+    assertEquals("fld_new", newFolder.output().get("id"));
+
+    // 3. sheets.list_tabs & sheets.create.
+    var tabs = router.call(rec, "sheets.list_tabs", Map.of("spreadsheet_id", "sh1"));
+    assertEquals(1, ((List<?>) tabs.output().get("tabs")).size());
+    var newSheet =
+        router.call(rec, "sheets.create", Map.of("title", "Forecast", "tabs", List.of("Model")));
+    assertEquals("sh_new", newSheet.output().get("spreadsheet_id"));
+
+    // 4. slides.read & slides.create.
+    var deck = router.call(rec, "slides.read", Map.of("presentation_id", "pr1"));
+    assertEquals(1, deck.output().get("slide_count"));
+    @SuppressWarnings("unchecked")
+    var slide0 = ((List<Map<String, Object>>) deck.output().get("slides")).getFirst();
+    assertEquals("Hello Slides", slide0.get("text"));
+    assertEquals("Speak slowly", slide0.get("speaker_notes"));
+    var createdDeck =
+        router.call(
+            rec,
+            "slides.create",
+            Map.of(
+                "title",
+                "Board Deck",
+                "slides",
+                List.of(Map.of("title", "Intro", "body", "Highlights"))));
+    assertEquals("pr_new", createdDeck.output().get("presentation_id"));
+    assertEquals(1, createdDeck.output().get("slide_count"));
   }
 
   private static OAuthApiClient.BinaryHttpTransport.BinaryResponse bin(int status, String body) {

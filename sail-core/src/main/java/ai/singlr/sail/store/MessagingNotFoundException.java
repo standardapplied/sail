@@ -58,6 +58,10 @@ public final class MessagingNotFoundException extends RuntimeException {
     return new MessagingNotFoundException("Trigger not found.");
   }
 
+  public static MessagingNotFoundException artifact() {
+    return new MessagingNotFoundException("Artifact not found.");
+  }
+
   public static MessagingNotFoundException trace() {
     return new MessagingNotFoundException("Trace not found.");
   }

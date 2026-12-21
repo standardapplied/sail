@@ -212,7 +212,7 @@ class Microsoft365ProviderTest {
         new UpdateConnector(null, null, null, null, Map.of("*", ToolPolicy.AUTO)));
     var rec = router.resolveVisible("fde_ada", channelId, true, "ms365");
 
-    assertEquals(11, router.listVisible("fde_ada", channelId, true).getFirst().tools().size());
+    assertEquals(16, router.listVisible("fde_ada", channelId, true).getFirst().tools().size());
     // mail.send is always gated even with "*": AUTO!
     assertEquals(
         ToolPolicy.ASK_INBOX,
@@ -257,7 +257,7 @@ class Microsoft365ProviderTest {
     // 3. drive.upload (text and base64) + path traversal refusal.
     var upText =
         router.call(rec, "drive.upload", Map.of("path", "Reports/q4.md", "content", "# Q4"));
-    assertEquals(4, upText.output().get("uploaded_bytes"));
+    assertEquals(4L, upText.output().get("uploaded_bytes"));
     var upBin =
         router.call(
             rec,
@@ -267,7 +267,7 @@ class Microsoft365ProviderTest {
                 "Reports/q4.bin",
                 "content_base64",
                 Base64.getEncoder().encodeToString(new byte[] {1, 2, 3})));
-    assertEquals(3, upBin.output().get("uploaded_bytes"));
+    assertEquals(3L, upBin.output().get("uploaded_bytes"));
     assertThrows(
         IllegalArgumentException.class,
         () -> router.call(rec, "drive.upload", Map.of("path", "../escape.txt", "content", "x")));
@@ -407,6 +407,187 @@ class Microsoft365ProviderTest {
             () -> router.call(rec, "mail.read", Map.of("message_id", "trigger_500")));
     assertFalse(err.getMessage().contains("ms_access_tok_123"));
     assertTrue(err.getMessage().contains("[REDACTED]"));
+  }
+
+  @Test
+  void executesResumableUploadFoldersPdfExportExcelWorksheetsAndSitesSearch() throws Exception {
+    var channelId = channels.createChannel("fde_ada", "c-ms-office", "ms-office").value().id();
+    var uploadChunkRanges = new ArrayList<String>();
+    var uploadChunkAuthHeaders = new ArrayList<String>();
+    var pdfRedirectUrl =
+        new AtomicReference<>("https://contoso.sharepoint.com/pdf/converted.pdf?tempauth=ok");
+    var uploadSessionUrl =
+        new AtomicReference<>("https://contoso.sharepoint.com/upload/session/123");
+
+    var oauthClient =
+        new OAuthTokenClient(
+            (m, u, h, b) ->
+                new OAuthTokenClient.HttpTransport.Response(
+                    200, "{\"access_token\":\"ms_tok\",\"expires_in\":3600}"),
+            now::get);
+
+    OAuthApiClient.BinaryHttpTransport apiTransport =
+        (method, uri, headers, body, maxBytes) -> {
+          var s = uri.toString();
+          if (s.endsWith(":/createUploadSession") && "POST".equals(method)) {
+            return bin(200, "{\"uploadUrl\":\"" + uploadSessionUrl.get() + "\"}");
+          }
+          if (s.contains("/children?") && "GET".equals(method)) {
+            return bin(
+                200,
+                "{\"value\":[{\"id\":\"c1\",\"name\":\"Report.docx\",\"size\":1024,\"file\":{\"mimeType\":\"application/vnd.openxmlformats-officedocument.wordprocessingml.document\"}}]}");
+          }
+          if (s.endsWith("/children") && "POST".equals(method)) {
+            return bin(
+                201,
+                "{\"id\":\"f_new\",\"name\":\"Q4\",\"folder\":{},\"webUrl\":\"https://contoso.sharepoint.com/Q4\"}");
+          }
+          if (s.endsWith("/content?format=pdf") && "GET".equals(method)) {
+            return new OAuthApiClient.BinaryHttpTransport.BinaryResponse(
+                302, Map.of("Location", pdfRedirectUrl.get()), new byte[0], false);
+          }
+          if (s.contains("/workbook/worksheets?")) {
+            return bin(
+                200,
+                "{\"value\":[{\"id\":\"ws1\",\"name\":\"Summary\",\"position\":0,\"visibility\":\"Visible\"}]}");
+          }
+          if (s.startsWith("https://graph.microsoft.com/v1.0/sites?search=")) {
+            return bin(
+                200,
+                "{\"value\":[{\"id\":\"contoso.sharepoint.com,1,2\",\"name\":\"finance\",\"displayName\":\"Finance\",\"webUrl\":\"https://contoso.sharepoint.com/sites/finance\"}]}");
+          }
+          return bin(404, "{\"error\":{\"message\":\"Unexpected " + method + " " + s + "\"}}");
+        };
+
+    var validator =
+        TransportValidator.strict(
+            host -> {
+              if ("metadata.internal.test".equals(host)) {
+                return new InetAddress[] {InetAddress.getByName("169.254.169.254")};
+              }
+              return new InetAddress[] {InetAddress.getByName("13.107.136.9")};
+            });
+
+    OAuthApiClient.UnauthenticatedBinaryExecutor unauthExec =
+        (method, uri, pinned, headers, body, maxBytes) -> {
+          if ("PUT".equals(method)) {
+            uploadChunkAuthHeaders.add(headers.get("Authorization"));
+            uploadChunkRanges.add(headers.get("Content-Range"));
+            if (uploadChunkRanges.size() < 3) {
+              return bin(202, "{\"expirationDateTime\":\"2026-12-21T00:00:00Z\"}");
+            }
+            return bin(
+                201,
+                "{\"id\":\"up_big\",\"name\":\"deck.pptx\",\"size\":25,\"webUrl\":\"https://contoso.sharepoint.com/deck.pptx\"}");
+          }
+          assertNull(
+              headers.get("Authorization"),
+              "PDF redirect download must NEVER carry Authorization header");
+          return new OAuthApiClient.BinaryHttpTransport.BinaryResponse(
+              200, Map.of(), "%PDF-1.7".getBytes(StandardCharsets.US_ASCII), false);
+        };
+
+    var api =
+        new OAuthApiClient(store, oauthApps, oauthClient, validator, apiTransport, unauthExec);
+    var router = new ConnectorRouter(store, List.of(new Microsoft365Provider(api)));
+    store.saveOAuthConnectionPositioned(
+        "ada",
+        null,
+        "ms-office",
+        "Ada MS Office",
+        ConnectorScope.PERSON,
+        null,
+        "fde_ada",
+        ConnectorProviderKind.MICROSOFT_365,
+        "ada@contoso.com",
+        Map.of(
+            "access_token",
+            "ms_tok",
+            "refresh_token",
+            "ms_ref",
+            "expires_at",
+            Long.toString(now.get().plusSeconds(3600).getEpochSecond())),
+        OAuthTokenClient.MICROSOFT_DEFAULT_SCOPES);
+    var rec = router.resolveVisible("fde_ada", channelId, true, "ms-office");
+
+    assertTrue(OAuthTokenClient.MICROSOFT_DEFAULT_SCOPES.contains("Sites.Read.All"));
+
+    // 1. Multi-chunk 202 resumable upload with ZERO Authorization on uploadUrl.
+    var payload = "0123456789abcdefghijklmno".getBytes(StandardCharsets.UTF_8);
+    OAuthApiSupport.beginCallContext(
+        java.util.concurrent.ConcurrentHashMap.newKeySet(),
+        new ConnectorRouter.UploadSource(
+            new java.io.ByteArrayInputStream(payload),
+            payload.length,
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"));
+    Map<String, Object> up;
+    try {
+      up = Ms365DriveExcelOps.driveUpload(api, rec, Map.of("path", "Decks/deck.pptx"), 10, 10);
+    } finally {
+      OAuthApiSupport.endCallContext();
+    }
+    assertEquals("up_big", up.get("id"));
+    assertEquals(25L, up.get("uploaded_bytes"));
+    assertEquals(List.of("bytes 0-9/25", "bytes 10-19/25", "bytes 20-24/25"), uploadChunkRanges);
+    assertTrue(uploadChunkAuthHeaders.stream().allMatch(java.util.Objects::isNull));
+
+    // SSRF uploadUrl rejected before connecting!
+    uploadSessionUrl.set("https://metadata.internal.test/upload");
+    OAuthApiSupport.beginCallContext(
+        java.util.concurrent.ConcurrentHashMap.newKeySet(),
+        new ConnectorRouter.UploadSource(
+            new java.io.ByteArrayInputStream(payload), payload.length, "application/octet-stream"));
+    try {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> Ms365DriveExcelOps.driveUpload(api, rec, Map.of("path", "Decks/bad.bin"), 10, 10));
+    } finally {
+      OAuthApiSupport.endCallContext();
+    }
+
+    // 2. drive.list_folder (root, item_id, path, and mutual-exclusion check) + create_folder.
+    assertEquals(
+        1,
+        ((List<?>) router.call(rec, "drive.list_folder", Map.of()).output().get("items")).size());
+    assertEquals(
+        1,
+        ((List<?>)
+                router
+                    .call(rec, "drive.list_folder", Map.of("item_id", "fld_1"))
+                    .output()
+                    .get("items"))
+            .size());
+    assertEquals(
+        1,
+        ((List<?>)
+                router
+                    .call(rec, "drive.list_folder", Map.of("path", "Reports/2026"))
+                    .output()
+                    .get("items"))
+            .size());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> router.call(rec, "drive.list_folder", Map.of("item_id", "f1", "path", "Reports")));
+    var createdFld = router.call(rec, "drive.create_folder", Map.of("name", "Q4"));
+    assertEquals("f_new", createdFld.output().get("id"));
+    assertEquals(true, createdFld.output().get("is_folder"));
+
+    // 3. drive.export_pdf follows 302 with zero Authorization + blocks SSRF redirect!
+    var pdf = router.call(rec, "drive.export_pdf", Map.of("item_id", "doc1"));
+    assertEquals("application/pdf", pdf.output().get("mime_type"));
+    assertArrayEquals(
+        "%PDF-1.7".getBytes(StandardCharsets.US_ASCII),
+        Base64.getDecoder().decode(pdf.output().get("content_base64").toString()));
+    pdfRedirectUrl.set("https://metadata.internal.test/secret.pdf");
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> router.call(rec, "drive.export_pdf", Map.of("item_id", "doc1")));
+
+    // 4. excel.list_worksheets + sites.search.
+    var sheets = router.call(rec, "excel.list_worksheets", Map.of("item_id", "wb1"));
+    assertEquals(1, ((List<?>) sheets.output().get("worksheets")).size());
+    var sites = router.call(rec, "sites.search", Map.of("query", "Finance"));
+    assertEquals(1, ((List<?>) sites.output().get("sites")).size());
   }
 
   private static OAuthApiClient.BinaryHttpTransport.BinaryResponse bin(int status, String body) {

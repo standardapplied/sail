@@ -42,6 +42,7 @@ import picocli.CommandLine.ScopeType;
       CompanyCommand.Inbox.class,
       CompanyCommand.Connectors.class,
       CompanyCommand.ConnectorGroup.class,
+      CompanyCommand.ArtifactGroup.class,
       CompanyCommand.Spawn.class,
       CompanyCommand.Post.class,
       CompanyCommand.TaskGroup.class,
@@ -64,14 +65,23 @@ public final class CompanyCommand implements Runnable {
   }
 
   int invoke(String action, Map<String, Object> args) {
-    var result = callRaw(action, args);
+    return invoke(action, args, CompanySocketClient.DEFAULT_TIMEOUT);
+  }
+
+  int invoke(String action, Map<String, Object> args, java.time.Duration timeout) {
+    var result = callRaw(action, args, timeout);
     System.out.println(result.rawJson());
     return result.exitCode();
   }
 
   CompanySocketClient.CallResult callRaw(String action, Map<String, Object> args) {
+    return callRaw(action, args, CompanySocketClient.DEFAULT_TIMEOUT);
+  }
+
+  CompanySocketClient.CallResult callRaw(
+      String action, Map<String, Object> args, java.time.Duration timeout) {
     var target = CompanySocketClient.resolveSocketPath(socket, System::getenv);
-    return CompanySocketClient.call(target, action, args);
+    return CompanySocketClient.call(target, action, args, timeout);
   }
 
   @Command(
@@ -412,8 +422,86 @@ public final class CompanyCommand implements Runnable {
       return parent.invoke(action, args);
     }
 
+    int invoke(String action, Map<String, Object> args, java.time.Duration timeout) {
+      return parent.invoke(action, args, timeout);
+    }
+
     CompanySocketClient.CallResult callRaw(String action, Map<String, Object> args) {
       return parent.callRaw(action, args);
+    }
+
+    CompanySocketClient.CallResult callRaw(
+        String action, Map<String, Object> args, java.time.Duration timeout) {
+      return parent.callRaw(action, args, timeout);
+    }
+  }
+
+  @Command(
+      name = "artifact",
+      description = "Publish workspace files directly into the durable Sail Artifacts Library.",
+      mixinStandardHelpOptions = true,
+      exitCodeOnInvalidInput = CompanySocketClient.EXIT_ERROR,
+      exitCodeOnExecutionException = CompanySocketClient.EXIT_ERROR,
+      subcommands = {CompanyCommand.ArtifactPublish.class})
+  static final class ArtifactGroup implements Runnable {
+
+    @ParentCommand private CompanyCommand parent;
+
+    @Override
+    public void run() {
+      CommandLine.usage(this, System.out);
+    }
+
+    int invoke(String action, Map<String, Object> args, java.time.Duration timeout) {
+      return parent.invoke(action, args, timeout);
+    }
+  }
+
+  @Command(
+      name = "publish",
+      description = "Stream a workspace file (up to 50 MiB) into the Sail Artifacts Library.",
+      mixinStandardHelpOptions = true,
+      exitCodeOnInvalidInput = CompanySocketClient.EXIT_ERROR,
+      exitCodeOnExecutionException = CompanySocketClient.EXIT_ERROR)
+  static final class ArtifactPublish implements Callable<Integer> {
+
+    @ParentCommand private ArtifactGroup parent;
+
+    @Parameters(
+        index = "0",
+        paramLabel = "<workspace_file>",
+        description = "Workspace-relative file path to publish.")
+    private String filePath;
+
+    @Option(names = "--title", paramLabel = "<t>", description = "Optional display title.")
+    private String title;
+
+    @Option(
+        names = "--kind",
+        paramLabel = "<k>",
+        description = "Optional kind: doc, sheet, slides, pdf, html, code, image, data, file.")
+    private String kind;
+
+    @Option(
+        names = "--scope",
+        paramLabel = "<s>",
+        description = "Optional visibility scope: thread (default), channel, company, person.")
+    private String scope;
+
+    @Override
+    public Integer call() {
+      var args = new LinkedHashMap<String, Object>();
+      args.put("file_path", filePath);
+      if (title != null) {
+        args.put("title", title);
+      }
+      if (kind != null) {
+        args.put("kind", kind);
+      }
+      if (scope != null) {
+        args.put("scope", scope);
+      }
+      return parent.invoke("artifact_publish", args, CompanySocketClient.UPLOAD_TIMEOUT);
     }
   }
 
@@ -451,6 +539,20 @@ public final class CompanyCommand implements Runnable {
     private Path inputFile;
 
     @Option(
+        names = "--workspace-file",
+        paramLabel = "<workspace_path>",
+        description =
+            "Optional workspace-relative file (up to 50 MiB) streamed by the host to drive.upload.")
+    private String workspaceFile;
+
+    @Option(
+        names = "--artifact",
+        paramLabel = "<artifact_id>",
+        description =
+            "Optional published artifact id (up to 50 MiB) streamed by the host to drive.upload.")
+    private String artifactId;
+
+    @Option(
         names = "--out",
         paramLabel = "<file>",
         description =
@@ -462,6 +564,13 @@ public final class CompanyCommand implements Runnable {
       var args = new LinkedHashMap<String, Object>();
       args.put("connector", connector);
       args.put("tool", tool);
+      var uploadSources =
+          (inputFile != null ? 1 : 0)
+              + (workspaceFile != null ? 1 : 0)
+              + (artifactId != null ? 1 : 0);
+      if (uploadSources > 1) {
+        return printCliError("Specify at most one of --in, --workspace-file, or --artifact.");
+      }
       Map<String, Object> toolArgs = new LinkedHashMap<>();
       if (jsonArgs != null && !jsonArgs.isBlank()) {
         try {
@@ -487,13 +596,23 @@ public final class CompanyCommand implements Runnable {
           return printCliError("Could not read --in file: " + readFailed.getMessage());
         }
       }
+      if (workspaceFile != null) {
+        args.put("file_path", workspaceFile);
+      }
+      if (artifactId != null) {
+        args.put("artifact_id", artifactId);
+      }
       if (!toolArgs.isEmpty()) {
         args.put("args", toolArgs);
       }
+      var timeout =
+          (workspaceFile != null || artifactId != null)
+              ? CompanySocketClient.UPLOAD_TIMEOUT
+              : CompanySocketClient.DEFAULT_TIMEOUT;
       if (outputFile == null) {
-        return parent.invoke("connector_call", args);
+        return parent.invoke("connector_call", args, timeout);
       }
-      var res = parent.callRaw("connector_call", args);
+      var res = parent.callRaw("connector_call", args, timeout);
       if (!res.ok()) {
         System.out.println(res.rawJson());
         return res.exitCode();

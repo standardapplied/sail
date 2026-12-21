@@ -41,12 +41,17 @@ public final class PortalsAndDocs {
   private final PortalService portals;
   private final CheckpointService checkpoints;
   private final DocumentDiffService documents;
+  private final DocumentBackend backend;
 
   PortalsAndDocs(
-      PortalService portals, CheckpointService checkpoints, DocumentDiffService documents) {
+      PortalService portals,
+      CheckpointService checkpoints,
+      DocumentDiffService documents,
+      DocumentBackend backend) {
     this.portals = Objects.requireNonNull(portals, "portals");
     this.checkpoints = Objects.requireNonNull(checkpoints, "checkpoints");
     this.documents = Objects.requireNonNull(documents, "documents");
+    this.backend = Objects.requireNonNull(backend, "backend");
   }
 
   public static PortalsAndDocs onTheBox(
@@ -118,7 +123,7 @@ public final class PortalsAndDocs {
     var checkpointService =
         new CheckpointService(stores, checkpointStore, snapshots, backend, turns);
     var documentService = new DocumentDiffService(stores, turns, checkpointStore, backend);
-    return new PortalsAndDocs(portalService, checkpointService, documentService);
+    return new PortalsAndDocs(portalService, checkpointService, documentService, backend);
   }
 
   /** Creates a pure-JDK NIO {@link PortalTcpDoor} sharing this bundle's portal pool and auth. */
@@ -166,6 +171,10 @@ public final class PortalsAndDocs {
 
   DocumentDiffService documents() {
     return documents;
+  }
+
+  DocumentBackend backend() {
+    return backend;
   }
 
   /**

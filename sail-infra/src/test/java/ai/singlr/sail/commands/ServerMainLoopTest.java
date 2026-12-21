@@ -39,7 +39,14 @@ final class ServerMainLoopTest {
       var operations = OperationsFactory.create(db, shell, SessionYield.NONE);
       try (var mainLoop =
           ServerMainLoop.open(
-              messaging, automation, shell, locksDir, coDir, tracesDir, (child, owner) -> {})) {
+              messaging,
+              automation,
+              shell,
+              new ai.singlr.sail.engine.IncusDocumentBackend(shell),
+              locksDir,
+              coDir,
+              tracesDir,
+              (child, owner) -> {})) {
         assertNotNull(mainLoop.lifecycle());
         var resolved = mainLoop.companySocketResolver().apply("sess-abc");
         assertNotNull(resolved);

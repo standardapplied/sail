@@ -45,6 +45,9 @@ public final class SailCompanySocket implements AutoCloseable {
   /** Default server-side wall-clock deadline for reading a request and writing its response. */
   public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(35);
 
+  /** Extended deadline for host-streamed file publishing and 50 MiB resumable cloud uploads. */
+  public static final Duration EXTENDED_REQUEST_TIMEOUT = Duration.ofSeconds(135);
+
   private static final Duration CLOSE_JOIN_TIMEOUT = Duration.ofSeconds(2);
   private static final Set<PosixFilePermission> OWNER_ONLY =
       Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
@@ -184,6 +187,12 @@ public final class SailCompanySocket implements AutoCloseable {
       if (read == null) {
         return;
       }
+      var writeDeadlineNanos = deadlineNanos;
+      if (requestTimeout.equals(DEFAULT_REQUEST_TIMEOUT)
+          && !read.oversized()
+          && CompanySocketClient.isLongRunningRequest(read.line())) {
+        writeDeadlineNanos = System.nanoTime() + EXTENDED_REQUEST_TIMEOUT.toNanos();
+      }
       var response =
           read.oversized()
               ? CompanyReadActions.error(
@@ -195,7 +204,7 @@ public final class SailCompanySocket implements AutoCloseable {
           selector,
           key,
           ByteBuffer.wrap(wire),
-          deadlineNanos,
+          writeDeadlineNanos,
           "Timed out writing company response");
     } catch (IOException ignored) {
       // Peer disconnected, timed out, or socket closed; accept loop stays healthy.

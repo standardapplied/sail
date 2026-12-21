@@ -137,7 +137,6 @@ public final class ConnectorStore {
   public List<ConnectorRecord> visibleForTurn(
       String personId, String channelId, boolean personalAllowed) {
     Strings.requireNonBlank(personId, "personId");
-    Strings.requireNonBlank(channelId, "channelId");
     return db.read(
         () -> {
           var records = new ArrayList<ConnectorRecord>();
@@ -149,7 +148,7 @@ public final class ConnectorStore {
                       + " WHERE c.scope = 'company' AND c.status != 'disabled'"
                       + " ORDER BY c.slug ASC",
                   row -> ConnectorCodec.mapRecord(row, secrets)));
-          if (isActiveChannelMemberInTx(personId, channelId)) {
+          if (!Strings.isBlank(channelId) && isActiveChannelMemberInTx(personId, channelId)) {
             records.addAll(
                 db.query(
                     "SELECT "

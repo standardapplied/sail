@@ -5,7 +5,10 @@
 
 package ai.singlr.sail.connector;
 
+import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.connector.ConnectorTypes.ConnectorRecord;
+import ai.singlr.sail.store.ArtifactKinds;
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -13,11 +16,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * OneDrive, SharePoint, and Excel Workbook Graph v1.0 operations for {@link Microsoft365Provider}.
+ * OneDrive and SharePoint Drive Graph v1.0 operations (search, download, 50 MiB resumable upload,
+ * folder listing/creation, PDF export) for {@link Microsoft365Provider}.
  */
 final class Ms365DriveExcelOps {
 
   private static final String GRAPH_API = "https://graph.microsoft.com/v1.0";
+  private static final String ITEM_SELECT =
+      "$select=id,name,size,lastModifiedDateTime,webUrl,file,folder";
 
   private Ms365DriveExcelOps() {}
 
@@ -35,22 +41,32 @@ final class Ms365DriveExcelOps {
 
   static void validateDriveUpload(Map<String, Object> args) {
     ConnectorContentArgs.requireRelativePath(args, "path");
-    ConnectorContentArgs.requireUploadBytes(args);
+    ConnectorContentArgs.validateUploadPayloadOrStream(args);
     ConnectorArgs.optionalSiteId(args, "site_id");
   }
 
-  static void validateExcelRead(Map<String, Object> args) {
+  static void validateDriveListFolder(Map<String, Object> args) {
+    var itemId = ConnectorArgs.optionalId(args, "item_id", null);
+    var path = ConnectorArgs.optionalSingleLine(args, "path", 256);
+    if (itemId != null && path != null) {
+      throw new IllegalArgumentException("Specify either 'item_id' or 'path', not both.");
+    }
+    if (path != null) {
+      ConnectorContentArgs.requireRelativePath(args, "path");
+    }
+    ConnectorArgs.optionalSiteId(args, "site_id");
+    ConnectorArgs.optionalInt(args, "limit", 1, 50, 20);
+  }
+
+  static void validateDriveCreateFolder(Map<String, Object> args) {
+    validateFolderName(ConnectorArgs.requireSingleLine(args, "name", 256));
+    ConnectorArgs.optionalId(args, "parent_id", null);
+    ConnectorArgs.optionalSiteId(args, "site_id");
+  }
+
+  static void validateDriveExportPdf(Map<String, Object> args) {
     ConnectorArgs.requireId(args, "item_id");
-    var sheet = ConnectorArgs.requireSingleLine(args, "worksheet", 128);
-    rejectODataDelimiters("worksheet", sheet);
-    var address = ConnectorContentArgs.requireSpreadsheetRange(args, "address");
-    rejectODataDelimiters("address", address);
     ConnectorArgs.optionalSiteId(args, "site_id");
-  }
-
-  static void validateExcelWrite(Map<String, Object> args) {
-    validateExcelRead(args);
-    ConnectorContentArgs.requireGridValues(args, "values", true);
   }
 
   static Map<String, Object> driveSearch(
@@ -62,22 +78,63 @@ final class Ms365DriveExcelOps {
 
     var escaped = ConnectorArgs.encodePathSegment(ConnectorArgs.escapeODataLiteral(query));
     var url =
-        driveRoot(siteId)
-            + "/root/search(q='"
-            + escaped
-            + "')?$top="
-            + limit
-            + "&$select=id,name,size,lastModifiedDateTime,webUrl,file,folder";
-    var res = api.jsonCall(connector, "GET", URI.create(url), Map.of(), null);
-    var items = new ArrayList<Map<String, Object>>();
-    if (res.get("value") instanceof List<?> rawItems) {
-      for (var item : rawItems) {
-        if (item instanceof Map<?, ?> m) {
-          items.add(mapDriveItem(m));
-        }
-      }
+        driveRoot(siteId) + "/root/search(q='" + escaped + "')?$top=" + limit + "&" + ITEM_SELECT;
+    return collectDriveItems(api.jsonCall(connector, "GET", URI.create(url), Map.of(), null));
+  }
+
+  static Map<String, Object> driveListFolder(
+      OAuthApiClient api, ConnectorRecord connector, Map<String, Object> args) {
+    var itemId = ConnectorArgs.optionalId(args, "item_id", null);
+    var path = ConnectorArgs.optionalSingleLine(args, "path", 256);
+    if (itemId != null && path != null) {
+      throw new IllegalArgumentException("Specify either 'item_id' or 'path', not both.");
     }
-    return Map.of("items", items);
+    var siteId = ConnectorArgs.optionalSiteId(args, "site_id");
+    var limit = ConnectorArgs.optionalInt(args, "limit", 1, 50, 20);
+    String url;
+    if (itemId != null) {
+      url =
+          driveRoot(siteId)
+              + "/items/"
+              + ConnectorArgs.encodePathSegment(itemId)
+              + "/children?$top="
+              + limit
+              + "&"
+              + ITEM_SELECT;
+    } else if (path != null) {
+      var safePath = ConnectorContentArgs.requireRelativePath(args, "path");
+      url =
+          driveRoot(siteId)
+              + "/root:/"
+              + encodeRelativePath(safePath)
+              + ":/children?$top="
+              + limit
+              + "&"
+              + ITEM_SELECT;
+    } else {
+      url = driveRoot(siteId) + "/root/children?$top=" + limit + "&" + ITEM_SELECT;
+    }
+    return collectDriveItems(api.jsonCall(connector, "GET", URI.create(url), Map.of(), null));
+  }
+
+  static Map<String, Object> driveCreateFolder(
+      OAuthApiClient api, ConnectorRecord connector, Map<String, Object> args) {
+    var name = validateFolderName(ConnectorArgs.requireSingleLine(args, "name", 256));
+    var parentId = ConnectorArgs.optionalId(args, "parent_id", null);
+    var siteId = ConnectorArgs.optionalSiteId(args, "site_id");
+    var url =
+        parentId != null
+            ? driveRoot(siteId)
+                + "/items/"
+                + ConnectorArgs.encodePathSegment(parentId)
+                + "/children"
+            : driveRoot(siteId) + "/root/children";
+    var body = new LinkedHashMap<String, Object>();
+    body.put("name", name);
+    body.put("folder", Map.of());
+    body.put("@microsoft.graph.conflictBehavior", "fail");
+    var res = api.jsonCall(connector, "POST", URI.create(url), Map.of(), body);
+    return mapDriveItem(res);
   }
 
   static Map<String, Object> driveDownload(
@@ -106,84 +163,123 @@ final class Ms365DriveExcelOps {
     return OAuthApiSupport.buildDownloadResult("item_id", itemId, name, mimeType, downloaded);
   }
 
+  static Map<String, Object> driveExportPdf(
+      OAuthApiClient api, ConnectorRecord connector, Map<String, Object> args) {
+    var itemId = ConnectorArgs.requireId(args, "item_id");
+    var siteId = ConnectorArgs.optionalSiteId(args, "site_id");
+    var url =
+        driveRoot(siteId)
+            + "/items/"
+            + ConnectorArgs.encodePathSegment(itemId)
+            + "/content?format=pdf";
+    var authed =
+        api.rawAuthedCall(
+            connector, "GET", URI.create(url), Map.of(), null, OAuthApiClient.MAX_DOWNLOAD_BYTES);
+    var status = authed.response().status();
+    OAuthApiClient.BinaryHttpTransport.BinaryResponse downloaded;
+    if (status == 301 || status == 302 || status == 303 || status == 307) {
+      var location = OAuthCallContext.headerIgnoreCase(authed.response().headers(), "location");
+      if (Strings.isBlank(location)) {
+        throw new IllegalStateException(
+            "Microsoft Graph PDF export redirect did not include a Location header.");
+      }
+      downloaded = api.downloadUnauthenticated(location.trim());
+    } else if (status >= 200 && status < 300) {
+      downloaded = authed.response();
+    } else {
+      throw api.upstreamError(authed);
+    }
+    return OAuthApiSupport.buildDownloadResult(
+        "item_id", itemId, null, "application/pdf", downloaded);
+  }
+
   static Map<String, Object> driveUpload(
       OAuthApiClient api, ConnectorRecord connector, Map<String, Object> args) {
+    return driveUpload(
+        api,
+        connector,
+        args,
+        Ms365ResumableUpload.MICROSOFT_SIMPLE_MAX_BYTES,
+        Ms365ResumableUpload.MICROSOFT_CHUNK_BYTES);
+  }
+
+  static Map<String, Object> driveUpload(
+      OAuthApiClient api,
+      ConnectorRecord connector,
+      Map<String, Object> args,
+      int simpleMaxBytes,
+      int chunkSize) {
     var path = ConnectorContentArgs.requireRelativePath(args, "path");
-    var bytes = ConnectorContentArgs.requireUploadBytes(args);
     var siteId = ConnectorArgs.optionalSiteId(args, "site_id");
     var encodedPath = encodeRelativePath(path);
-    var url = driveRoot(siteId) + "/root:/" + encodedPath + ":/content";
+
+    var uploadSource = OAuthCallContext.currentUploadSource();
+    long sizeBytes;
+    String mimeType;
+    java.io.InputStream stream;
+    if (uploadSource != null) {
+      if (ConnectorContentArgs.hasInlineUploadPayload(args)) {
+        throw new IllegalArgumentException(
+            "Do not combine inline 'content'/'content_base64' with a streamed file/artifact upload.");
+      }
+      stream = uploadSource.stream();
+      sizeBytes = uploadSource.sizeBytes();
+      mimeType =
+          "application/octet-stream".equals(uploadSource.mimeType())
+              ? ArtifactKinds.inferMimeType(path)
+              : uploadSource.mimeType();
+    } else {
+      var bytes = ConnectorContentArgs.requireUploadBytes(args);
+      stream = new ByteArrayInputStream(bytes);
+      sizeBytes = bytes.length;
+      mimeType = ArtifactKinds.inferMimeType(path);
+    }
     var parsed =
-        api.binaryJsonCall(
+        Ms365ResumableUpload.upload(
+            api,
             connector,
-            "PUT",
-            URI.create(url),
-            Map.of("Content-Type", "application/octet-stream"),
-            bytes);
+            driveRoot(siteId),
+            encodedPath,
+            stream,
+            sizeBytes,
+            mimeType,
+            simpleMaxBytes,
+            chunkSize);
     var out = new LinkedHashMap<String, Object>();
     putIfPresent(out, "id", parsed.get("id"));
     putIfPresent(out, "name", parsed.get("name"));
     putIfPresent(out, "size", parsed.get("size"));
     putIfPresent(out, "web_url", parsed.get("webUrl"));
-    out.put("uploaded_bytes", bytes.length);
+    out.put("uploaded_bytes", sizeBytes);
     return out;
   }
 
-  static Map<String, Object> excelReadRange(
-      OAuthApiClient api, ConnectorRecord connector, Map<String, Object> args) {
-    var itemId = ConnectorArgs.requireId(args, "item_id");
-    var worksheet = ConnectorArgs.requireSingleLine(args, "worksheet", 128);
-    var address = ConnectorContentArgs.requireSpreadsheetRange(args, "address");
-    var siteId = ConnectorArgs.optionalSiteId(args, "site_id");
-    var url = excelRangeUrl(siteId, itemId, worksheet, address) + "?$select=address,values,text";
-    var res = api.jsonCall(connector, "GET", URI.create(url), Map.of(), null);
-    var out = new LinkedHashMap<String, Object>();
-    out.put("item_id", itemId);
-    out.put("worksheet", worksheet);
-    out.put("address", res.getOrDefault("address", address));
-    out.put("values", res.getOrDefault("values", List.of()));
-    return out;
-  }
-
-  static Map<String, Object> excelWriteRange(
-      OAuthApiClient api, ConnectorRecord connector, Map<String, Object> args) {
-    var itemId = ConnectorArgs.requireId(args, "item_id");
-    var worksheet = ConnectorArgs.requireSingleLine(args, "worksheet", 128);
-    var address = ConnectorContentArgs.requireSpreadsheetRange(args, "address");
-    var values = ConnectorContentArgs.requireGridValues(args, "values", true);
-    var siteId = ConnectorArgs.optionalSiteId(args, "site_id");
-    var url = excelRangeUrl(siteId, itemId, worksheet, address);
-    var res = api.jsonCall(connector, "PATCH", URI.create(url), Map.of(), Map.of("values", values));
-    var out = new LinkedHashMap<String, Object>();
-    out.put("item_id", itemId);
-    out.put("worksheet", worksheet);
-    out.put("address", res.getOrDefault("address", address));
-    out.put("updated_rows", values.size());
-    out.put("updated_columns", values.getFirst().size());
-    return out;
-  }
-
-  private static String driveRoot(String siteId) {
+  static String driveRoot(String siteId) {
     if (siteId != null) {
       return GRAPH_API + "/sites/" + ConnectorArgs.encodePathSegment(siteId) + "/drive";
     }
     return GRAPH_API + "/me/drive";
   }
 
-  private static String excelRangeUrl(
-      String siteId, String itemId, String worksheet, String address) {
-    rejectODataDelimiters("worksheet", worksheet);
-    rejectODataDelimiters("address", address);
-    var encSheet = ConnectorArgs.encodePathSegment(ConnectorArgs.escapeODataLiteral(worksheet));
-    var encAddr = ConnectorArgs.encodePathSegment(ConnectorArgs.escapeODataLiteral(address));
-    return driveRoot(siteId)
-        + "/items/"
-        + ConnectorArgs.encodePathSegment(itemId)
-        + "/workbook/worksheets('"
-        + encSheet
-        + "')/range(address='"
-        + encAddr
-        + "')";
+  static void rejectODataDelimiters(String key, String value) {
+    if (value.indexOf('/') >= 0
+        || value.indexOf('\\') >= 0
+        || value.indexOf('?') >= 0
+        || value.indexOf('#') >= 0
+        || value.indexOf(')') >= 0) {
+      throw new IllegalArgumentException("Argument '" + key + "' contains disallowed characters.");
+    }
+  }
+
+  private static String validateFolderName(String name) {
+    if (name.indexOf('/') >= 0
+        || name.indexOf('\\') >= 0
+        || name.indexOf(':') >= 0
+        || ".".equals(name)
+        || "..".equals(name)) {
+      throw new IllegalArgumentException("Invalid folder name: " + name);
+    }
+    return name;
   }
 
   private static String encodeRelativePath(String path) {
@@ -198,14 +294,16 @@ final class Ms365DriveExcelOps {
     return sb.toString();
   }
 
-  private static void rejectODataDelimiters(String key, String value) {
-    if (value.indexOf('/') >= 0
-        || value.indexOf('\\') >= 0
-        || value.indexOf('?') >= 0
-        || value.indexOf('#') >= 0
-        || value.indexOf(')') >= 0) {
-      throw new IllegalArgumentException("Argument '" + key + "' contains disallowed characters.");
+  private static Map<String, Object> collectDriveItems(Map<String, Object> res) {
+    var items = new ArrayList<Map<String, Object>>();
+    if (res.get("value") instanceof List<?> rawItems) {
+      for (var item : rawItems) {
+        if (item instanceof Map<?, ?> m) {
+          items.add(mapDriveItem(m));
+        }
+      }
     }
+    return Map.of("items", items);
   }
 
   private static Map<String, Object> mapDriveItem(Map<?, ?> item) {

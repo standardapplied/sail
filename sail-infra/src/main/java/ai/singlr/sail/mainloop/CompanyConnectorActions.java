@@ -84,12 +84,27 @@ final class CompanyConnectorActions {
       CompanyStores stores,
       CompanyActionScope scope,
       SailCompanyActions actions,
+      String workspaceContainer,
       Map<String, Object> args) {
     if (stores.connectors() == null) {
       return CompanyReadActions.error("Connectors are not enabled on this Sail host.");
     }
     var connectorRef = CompanyReadActions.requireString(args, "connector");
     var tool = CompanyReadActions.requireString(args, "tool");
+    var filePath = CompanyReadActions.stringArg(args, "file_path", null);
+    var artifactId = CompanyReadActions.stringArg(args, "artifact_id", null);
+    if (filePath != null && artifactId != null) {
+      return CompanyReadActions.error("Specify either 'file_path' or 'artifact_id', not both.");
+    }
+    if (filePath != null) {
+      filePath = CompanyArtifactActions.requireSafeWorkspacePath(filePath);
+    }
+    if (artifactId != null) {
+      if (stores.artifacts() == null) {
+        return CompanyReadActions.error("Artifacts are not enabled on this Sail host.");
+      }
+      stores.artifacts().requireVisible(scope.actingPersonId(), artifactId);
+    }
     Map<String, Object> toolArgs = Map.of();
     if (args.containsKey("args") && args.get("args") != null) {
       if (!(args.get("args") instanceof Map<?, ?> rawMap)) {
@@ -97,6 +112,7 @@ final class CompanyConnectorActions {
       }
       toolArgs = new LinkedHashMap<>((Map<String, Object>) rawMap);
     }
+    var hasUploadSource = filePath != null || artifactId != null;
     var record =
         stores
             .connectors()
@@ -108,7 +124,12 @@ final class CompanyConnectorActions {
     var decision =
         stores
             .connectors()
-            .evaluateCall(record, tool, toolArgs, scope.approvalPolicy() == ApprovalPolicy.ASK_ALL);
+            .evaluateCall(
+                record,
+                tool,
+                toolArgs,
+                scope.approvalPolicy() == ApprovalPolicy.ASK_ALL,
+                hasUploadSource);
     if (decision.policy() == ToolPolicy.DENY) {
       return CompanyReadActions.error(
           "Tool '"
@@ -118,21 +139,30 @@ final class CompanyConnectorActions {
               + "' is denied by policy.");
     }
     if (decision.policy() == ToolPolicy.ASK_INBOX) {
-      var canonicalArgs = canonicalArgs(record.summary().id(), tool, toolArgs);
+      var canonicalArgs =
+          canonicalArgs(record.summary().id(), tool, toolArgs, filePath, artifactId);
       var approvalKey = SailCompanyActions.approvalKey("connector_call", canonicalArgs);
       if (!actions.consumeApprovedKey(approvalKey)) {
         var approval =
-            CompanyApprovalPayloads.connectorCall(scope, record.summary(), tool, toolArgs);
+            CompanyApprovalPayloads.connectorCall(
+                scope, record.summary(), tool, toolArgs, filePath, artifactId);
         return actions.gateWithInboxApproval(
             approvalKey,
             "connector_call",
             buildApprovalSummary(
-                record.summary().name(), record.summary().qualifiedSlug(), tool, toolArgs),
+                record.summary().name(),
+                record.summary().qualifiedSlug(),
+                tool,
+                toolArgs,
+                filePath,
+                artifactId),
             canonicalArgs,
             approval);
       }
     }
-    var result = stores.connectors().call(record, tool, toolArgs);
+    var result =
+        CompanyArtifactActions.executeWithOptionalUpload(
+            stores, scope, workspaceContainer, record, tool, toolArgs, filePath, artifactId);
     if (result.effect() == ToolEffect.WRITE) {
       actions.markSideEffect();
     }
@@ -149,16 +179,31 @@ final class CompanyConnectorActions {
   }
 
   private static Map<String, Object> canonicalArgs(
-      String connectorId, String tool, Map<String, Object> toolArgs) {
+      String connectorId,
+      String tool,
+      Map<String, Object> toolArgs,
+      String filePath,
+      String artifactId) {
     var canonical = new LinkedHashMap<String, Object>();
     canonical.put("connector_id", connectorId);
     canonical.put("tool", tool);
     canonical.put("args", toolArgs);
+    if (filePath != null) {
+      canonical.put("file_path", filePath);
+    }
+    if (artifactId != null) {
+      canonical.put("artifact_id", artifactId);
+    }
     return canonical;
   }
 
   private static String buildApprovalSummary(
-      String name, String qualifiedSlug, String tool, Map<String, Object> toolArgs) {
+      String name,
+      String qualifiedSlug,
+      String tool,
+      Map<String, Object> toolArgs,
+      String filePath,
+      String artifactId) {
     var header = "'" + stripControls(name) + "' (" + stripControls(qualifiedSlug) + ")";
     return switch (tool) {
       case "request" -> {
@@ -194,8 +239,17 @@ final class CompanyConnectorActions {
               + "' via "
               + header
               + "?";
-      case "drive.upload" ->
-          "Upload file via " + header + " to '" + previewArg(toolArgs.get("path"), 96) + "'?";
+      case "drive.upload" -> {
+        var target =
+            toolArgs.get("path") != null
+                ? previewArg(toolArgs.get("path"), 96)
+                : previewArg(toolArgs.get("name"), 96);
+        var sourceDesc =
+            filePath != null
+                ? "workspace file '" + previewArg(filePath, 64) + "'"
+                : (artifactId != null ? "artifact '" + previewArg(artifactId, 48) + "'" : "file");
+        yield "Upload " + sourceDesc + " via " + header + " to '" + target + "'?";
+      }
       default -> "Approve connector " + header + " tool '" + stripControls(tool) + "'?";
     };
   }

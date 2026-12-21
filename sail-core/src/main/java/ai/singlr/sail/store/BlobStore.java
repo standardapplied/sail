@@ -176,6 +176,91 @@ public final class BlobStore {
     };
   }
 
+  /**
+   * Opens a byte-range slice {@code [offset, offset + length)} of a stored blob, seeking across
+   * chunk metadata without reading skipped chunk payloads into memory.
+   */
+  public InputStream openRange(String hash, long offset, long length) {
+    var manifest = manifest(hash);
+    if (offset < 0 || length < 0 || offset > manifest.size() || length > manifest.size() - offset) {
+      throw new IllegalArgumentException(
+          "Range [" + offset + ", +" + length + ") out of bounds for size " + manifest.size());
+    }
+    if (length == 0) {
+      return new ByteArrayInputStream(new byte[0]);
+    }
+    var hashes = manifest.chunkHashes();
+    record SeekPos(int index, int skip) {}
+    var pos =
+        db.read(
+            () -> {
+              var startIndex = 0;
+              var chunkStart = 0L;
+              while (startIndex < hashes.size()) {
+                var chunkSize = chunkSize(hashes.get(startIndex));
+                if (chunkStart + chunkSize > offset) {
+                  break;
+                }
+                chunkStart += chunkSize;
+                startIndex++;
+              }
+              return new SeekPos(startIndex, (int) (offset - chunkStart));
+            });
+    final var initialIndex = pos.index();
+    final var initialSkip = pos.skip();
+    return new InputStream() {
+      private int index = initialIndex;
+      private int pendingSkip = initialSkip;
+      private long remaining = length;
+      private ByteArrayInputStream current = new ByteArrayInputStream(new byte[0]);
+      private boolean closed;
+
+      private boolean advance() throws IOException {
+        if (closed) throw new IOException("Blob stream is closed");
+        if (remaining <= 0) return false;
+        while (current.available() == 0 && index < hashes.size()) {
+          var bytes = chunk(hashes.get(index++));
+          var skip = Math.min(pendingSkip, bytes.length);
+          pendingSkip -= skip;
+          current = new ByteArrayInputStream(bytes, skip, bytes.length - skip);
+        }
+        return current.available() > 0;
+      }
+
+      @Override
+      public int read() throws IOException {
+        if (!advance()) return -1;
+        var b = current.read();
+        if (b >= 0) remaining--;
+        return b;
+      }
+
+      @Override
+      public int read(byte[] bytes, int off, int len) throws IOException {
+        Objects.checkFromIndexSize(off, len, bytes.length);
+        if (len == 0) return 0;
+        if (!advance()) return -1;
+        var toRead = (int) Math.min(len, remaining);
+        var n = current.read(bytes, off, toRead);
+        if (n > 0) remaining -= n;
+        return n;
+      }
+
+      @Override
+      public void close() {
+        closed = true;
+        remaining = 0;
+        current = new ByteArrayInputStream(new byte[0]);
+      }
+    };
+  }
+
+  private long chunkSize(String hash) {
+    requireHash(hash);
+    return db.queryOne("SELECT size FROM chunks WHERE hash = ?", r -> r.integer(0), hash)
+        .orElseThrow(() -> new NotHeld(hash));
+  }
+
   public String putText(String text) {
     return put(
         new ByteArrayInputStream(Objects.toString(text, "").getBytes(StandardCharsets.UTF_8)));
@@ -339,9 +424,18 @@ public final class BlobStore {
     return db.query("SELECT hash, size FROM chunks", r -> new ChunkSize(r.text(0), r.integer(1)));
   }
 
-  /** Every blob hash still referenced by {@code project_files}. */
+  /** Every blob hash still referenced by {@code project_files} or {@code artifacts}. */
   public Set<String> references() {
-    return new FileStore(db).liveContentHashes();
+    var live = new LinkedHashSet<>(new FileStore(db).liveContentHashes());
+    var hasArtifacts =
+        db.queryOne(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'artifacts'",
+                r -> r.integer(0))
+            .isPresent();
+    if (hasArtifacts) {
+      live.addAll(db.query("SELECT DISTINCT content_hash FROM artifacts", r -> r.text(0)));
+    }
+    return live;
   }
 
   private record ChunkSize(String hash, long size) {}

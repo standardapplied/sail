@@ -45,7 +45,8 @@ public final class OAuthTokenClient {
           "https://www.googleapis.com/auth/drive.readonly",
           "https://www.googleapis.com/auth/drive.file",
           "https://www.googleapis.com/auth/documents",
-          "https://www.googleapis.com/auth/spreadsheets");
+          "https://www.googleapis.com/auth/spreadsheets",
+          "https://www.googleapis.com/auth/presentations");
 
   public static final List<String> MICROSOFT_DEFAULT_SCOPES =
       List.of(
@@ -56,7 +57,8 @@ public final class OAuthTokenClient {
           "Mail.ReadWrite",
           "Mail.Send",
           "Calendars.ReadWrite",
-          "Files.ReadWrite.All");
+          "Files.ReadWrite.All",
+          "Sites.Read.All");
 
   /** Minimal HTTP seam so unit tests verify every OAuth exchange without network I/O. */
   @FunctionalInterface

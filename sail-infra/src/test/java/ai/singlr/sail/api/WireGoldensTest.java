@@ -518,6 +518,7 @@ class WireGoldensTest {
           || type == StreamLog.EventType.COUNTS_CHANGED
           || type == StreamLog.EventType.PERSON_CHANGED
           || type == StreamLog.EventType.FOUNDATIONS_CHANGED
+          || type == StreamLog.EventType.ARTIFACT_PUBLISHED
           || type.wire().startsWith("inbox.")
           || type.wire().startsWith("runner.")) {
         continue;

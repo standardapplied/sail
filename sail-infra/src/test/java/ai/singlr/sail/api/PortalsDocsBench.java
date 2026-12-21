@@ -163,7 +163,8 @@ final class PortalsDocsBench implements AutoCloseable {
             interruptPoll);
     var documentService =
         new DocumentDiffService(stores, turns, checkpoints, backend, maxDiffBytes);
-    var portalsAndDocs = new PortalsAndDocs(portalService, checkpointService, documentService);
+    var portalsAndDocs =
+        new PortalsAndDocs(portalService, checkpointService, documentService, backend);
 
     this.server =
         new SailApiServer(
