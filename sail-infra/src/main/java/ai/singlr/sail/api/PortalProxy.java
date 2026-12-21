@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.PortalDialer;
+import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.BufferedInputStream;
 import java.io.IOException;
@@ -13,33 +14,42 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Authenticated HTTP/1.1 reverse proxy over {@link PortalDialer} into a thread container's loopback
- * port, delegating header sanitization to {@link PortalHeaders}, URL rewriting to {@link
- * PortalLocations}, and bounded HTTP/1.1 wire parsing to {@link PortalWire}.
+ * Authenticated HTTP/1.1 reverse proxy over {@link PortalConnectionPool} / {@link PortalDialer}
+ * into a thread container, supporting HTTP/1.1 keep-alive pooling on direct bridge-IP sockets,
+ * automatic single retry on stale pooled sockets, and unbuffered chunk/SSE flushing via {@link
+ * PortalStreams}.
  */
-final class PortalProxy {
+final class PortalProxy implements AutoCloseable {
 
   static final int MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
   static final Duration DEFAULT_HEADER_TIMEOUT = Duration.ofSeconds(30);
 
-  private final PortalDialer dialer;
+  private final PortalConnectionPool pool;
   private final int maxRequestBodyBytes;
   private final Duration headerTimeout;
 
-  PortalProxy(PortalDialer dialer) {
-    this(dialer, MAX_REQUEST_BODY_BYTES, DEFAULT_HEADER_TIMEOUT);
+  PortalProxy(PortalDialer dialer, int maxRequestBodyBytes, Duration headerTimeout) {
+    this(
+        new PortalConnectionPool(Objects.requireNonNull(dialer, "dialer"), InstantSource.system()),
+        maxRequestBodyBytes,
+        headerTimeout);
   }
 
-  PortalProxy(PortalDialer dialer, int maxRequestBodyBytes, Duration headerTimeout) {
-    this.dialer = Objects.requireNonNull(dialer, "dialer");
+  PortalProxy(PortalConnectionPool pool, int maxRequestBodyBytes, Duration headerTimeout) {
+    this.pool = Objects.requireNonNull(pool, "pool");
     this.maxRequestBodyBytes = maxRequestBodyBytes;
     this.headerTimeout = Objects.requireNonNull(headerTimeout, "headerTimeout");
+  }
+
+  PortalConnectionPool pool() {
+    return pool;
   }
 
   void proxy(HttpExchange exchange, String threadId, int port, String containerName)
@@ -48,28 +58,68 @@ final class PortalProxy {
     PortalHeaders.requireSafeMethod(method);
     var body = readBoundedBody(exchange);
     var target = PortalLocations.upstreamTarget(exchange.getRequestURI(), threadId, port);
+    pool.executeWithRetry(
+        containerName,
+        port,
+        isSafeToRetry(method),
+        () -> exchange.getResponseCode() != -1,
+        pooled ->
+            executeAttempt(exchange, threadId, port, containerName, method, target, body, pooled));
+  }
+
+  static boolean isSafeToRetry(String method) {
+    return "GET".equalsIgnoreCase(method)
+        || "HEAD".equalsIgnoreCase(method)
+        || "OPTIONS".equalsIgnoreCase(method);
+  }
+
+  private void executeAttempt(
+      HttpExchange exchange,
+      String threadId,
+      int port,
+      String containerName,
+      String method,
+      String target,
+      byte[] body,
+      PortalConnectionPool.Pooled acquired)
+      throws IOException {
+    var conn = acquired.connection();
+    var keepAlive = conn.isPoolable();
     var reqHeaders =
-        PortalHeaders.sanitizeRequest(exchange.getRequestHeaders(), method, port, body.length);
-    try (var conn = dialer.dial(containerName, port)) {
-      var headersDone = new AtomicBoolean(false);
-      var timedOut = new AtomicBoolean(false);
-      var watchdog = startHeaderWatchdog(conn, headersDone, timedOut);
-      try {
-        writeRequest(conn.output(), method, target, reqHeaders, body);
-        var in = new BufferedInputStream(conn.input());
-        var head = PortalWire.readResponseHead(exchange.getResponseHeaders(), in, threadId, port);
-        headersDone.set(true);
-        watchdog.interrupt();
-        sendBody(exchange, in, head);
-      } catch (IOException | ApiException e) {
-        if (timedOut.get()) {
-          throw new ApiException(
-              ErrorCode.CONTAINER_ERROR, "Portal upstream timed out waiting for response headers.");
-        }
-        throw e;
-      } finally {
-        headersDone.set(true);
-        watchdog.interrupt();
+        PortalHeaders.sanitizeRequest(
+            exchange.getRequestHeaders(), method, port, body.length, keepAlive);
+    var headersDone = new AtomicBoolean(false);
+    var timedOut = new AtomicBoolean(false);
+    var watchdog = startHeaderWatchdog(conn, headersDone, timedOut);
+    var reusable = false;
+    try {
+      writeRequest(conn.output(), method, target, reqHeaders, body);
+      var in = new BufferedInputStream(conn.input());
+      var parsedHeaders = new Headers();
+      var head = PortalWire.readResponseHead(parsedHeaders, in, threadId, port);
+      headersDone.set(true);
+      watchdog.interrupt();
+      exchange.getResponseHeaders().putAll(parsedHeaders);
+      var framed = sendBody(exchange, in, head);
+      reusable =
+          keepAlive
+              && framed
+              && !head.closeRequested()
+              && in.available() == 0
+              && conn.input().available() == 0;
+    } catch (IOException | ApiException e) {
+      if (timedOut.get()) {
+        throw new ApiException(
+            ErrorCode.CONTAINER_ERROR, "Portal upstream timed out waiting for response headers.");
+      }
+      throw e;
+    } finally {
+      headersDone.set(true);
+      watchdog.interrupt();
+      if (reusable) {
+        pool.release(containerName, port, conn);
+      } else {
+        closeQuietly(conn);
       }
     }
   }
@@ -106,7 +156,7 @@ final class PortalProxy {
     return bytes;
   }
 
-  private static void writeRequest(
+  static void writeRequest(
       OutputStream out,
       String method,
       String target,
@@ -128,67 +178,38 @@ final class PortalProxy {
     out.flush();
   }
 
-  private static void sendBody(HttpExchange exchange, InputStream in, PortalWire.ResponseHead head)
-      throws IOException {
+  private static boolean sendBody(
+      HttpExchange exchange, InputStream in, PortalWire.ResponseHead head) throws IOException {
     var noBody =
         "HEAD".equalsIgnoreCase(exchange.getRequestMethod())
             || head.status() == 204
             || head.status() == 304;
     if (noBody) {
       exchange.sendResponseHeaders(head.status(), -1);
-      return;
+      return true;
     }
     if (head.chunked()) {
       exchange.sendResponseHeaders(head.status(), 0);
       var out = exchange.getResponseBody();
-      copyChunked(in, out);
+      var clean = PortalStreams.copyChunked(in, out);
       out.close();
-      return;
+      return clean;
     }
     if (head.contentLength() == 0) {
       exchange.sendResponseHeaders(head.status(), -1);
-      return;
+      return true;
     }
     if (head.contentLength() > 0) {
       exchange.sendResponseHeaders(head.status(), head.contentLength());
       try (var out = exchange.getResponseBody()) {
-        copyFixed(in, out, head.contentLength());
+        return PortalStreams.copyFixed(in, out, head.contentLength());
       }
-      return;
     }
     exchange.sendResponseHeaders(head.status(), 0);
     try (var out = exchange.getResponseBody()) {
-      in.transferTo(out);
+      PortalStreams.copyStreaming(in, out);
     }
-  }
-
-  private static void copyChunked(InputStream in, OutputStream out) throws IOException {
-    while (true) {
-      var sizeLine = PortalWire.readHeaderLine(in);
-      if (sizeLine == null) {
-        return;
-      }
-      var chunkSize = PortalWire.parseChunkSize(sizeLine);
-      if (chunkSize == 0) {
-        return;
-      }
-      copyFixed(in, out, chunkSize);
-      PortalWire.readHeaderLine(in);
-    }
-  }
-
-  private static void copyFixed(InputStream in, OutputStream out, long remaining)
-      throws IOException {
-    var buffer = new byte[8192];
-    var left = remaining;
-    while (left > 0) {
-      var read = in.read(buffer, 0, (int) Math.min(buffer.length, left));
-      if (read < 0) {
-        return;
-      }
-      out.write(buffer, 0, read);
-      left -= read;
-    }
+    return false;
   }
 
   static void closeQuietly(PortalDialer.Connection conn) {
@@ -197,5 +218,10 @@ final class PortalProxy {
     } catch (IOException ignored) {
       return;
     }
+  }
+
+  @Override
+  public void close() {
+    pool.close();
   }
 }

@@ -95,6 +95,21 @@ public final class ServerStartCommand implements Runnable {
   private int runnerPort;
 
   @Option(
+      names = "--portal-port",
+      description =
+          "Port for the pure-JDK NIO portal door supporting native WebSockets, SSE, and wildcard"
+              + " subdomains (0 disables the dedicated portal door).",
+      defaultValue = "0")
+  private int portalPort;
+
+  @Option(
+      names = "--portal-domain",
+      description =
+          "Optional wildcard base domain for subdomain portals (e.g. portals.example.com)."
+              + " Overrides host.yaml portal_domain.")
+  private String portalDomain;
+
+  @Option(
       names = "--allow-remote",
       description =
           "Permit binding a non-loopback address. The API is plaintext HTTP; only expose it behind"
@@ -243,8 +258,24 @@ public final class ServerStartCommand implements Runnable {
         mainLoop.createWakeWorker(threadTurns, "sail-server-" + ProcessHandle.current().pid());
     shutdown.register(mainLoop).register(wakeWorker).register(threadTurns);
     var environments = Environments.onTheBox(messaging, environmentBox, threadTurns::wake);
+    var effectivePortalDomain = resolvePortalDomain();
+    if (portalPort < 0 || portalPort > 65535) {
+      throw new IllegalArgumentException(
+          "Invalid --portal-port: " + portalPort + ". Expected 0 (disabled) or 1..65535.");
+    }
+    var rateLimits = new RateLimitGate();
     var portalsAndDocs =
-        PortalsAndDocs.onTheBox(messaging, threadTurns, shell, roles, serverRunners.registry());
+        PortalsAndDocs.onTheBox(
+            messaging, threadTurns, shell, roles, serverRunners.registry(), effectivePortalDomain);
+    var portalDoor =
+        portalPort > 0
+            ? portalsAndDocs.createTcpDoor(
+                new java.net.InetSocketAddress(host, portalPort), webauthn.origins(), rateLimits)
+            : null;
+    shutdown.register(portalsAndDocs::closePool);
+    if (portalDoor != null) {
+      shutdown.register(portalDoor);
+    }
     RoutineSeeder.seedForDefaultChannel(db, messaging.clock().instant());
     var routineRunner =
         new RoutineRunner(
@@ -265,7 +296,13 @@ public final class ServerStartCommand implements Runnable {
     var eventTriggers =
         new EventTriggerDispatcher(
             apiAutomation.triggers(), messaging.threads(), routineRunner, messaging.clock());
-    messaging.hub().setOnAppended(eventTriggers::onStreamEvent);
+    messaging
+        .hub()
+        .setOnAppended(
+            (event, audience) -> {
+              eventTriggers.onStreamEvent(event, audience);
+              portalsAndDocs.onStreamEvent(event);
+            });
     var server =
         new SailApiServer(
             host,
@@ -274,7 +311,7 @@ public final class ServerStartCommand implements Runnable {
             auth,
             SailPaths.apiSocketPath(),
             passkeyHandler,
-            new RateLimitGate(),
+            rateLimits,
             new SailApiServer.PrivateNetwork(
                 privateApi,
                 terminal.map(address -> new TerminalTickets(new PtyHostDoor(), address)),
@@ -299,6 +336,9 @@ public final class ServerStartCommand implements Runnable {
                     + " chat turn(s) the restart cut; each resumes on its next message"));
       }
       server.start();
+      if (portalDoor != null) {
+        portalDoor.start();
+      }
       threadTurns.recover();
       automation.routines().recoverStaleRuns(messaging.clock().instant());
       operations.chats().deliverWaiting();
@@ -345,6 +385,18 @@ public final class ServerStartCommand implements Runnable {
               url ->
                   System.out.println(
                       Ansi.AUTO.string("    @|faint Runner tunnel listening on " + url + "|@")));
+      if (portalDoor != null) {
+        System.out.println(
+            Ansi.AUTO.string(
+                "    @|faint Portal door listening on http://"
+                    + host
+                    + ":"
+                    + portalDoor.port()
+                    + (effectivePortalDomain != null
+                        ? " (wildcard *." + effectivePortalDomain + ")"
+                        : "")
+                    + "|@"));
+      }
       if (webauthn.isConfigured()) {
         System.out.println(
             Ansi.AUTO.string("    @|faint Passkey login enabled for " + webauthn.rpId() + "|@"));
@@ -362,6 +414,29 @@ public final class ServerStartCommand implements Runnable {
       shutdown.shutdown();
     }
     return null;
+  }
+
+  private String resolvePortalDomain() throws IOException {
+    String raw = null;
+    if (portalDomain != null && !portalDomain.isBlank()) {
+      raw = portalDomain.strip();
+    } else {
+      var hostConfigPath = SailPaths.hostConfigPath();
+      if (Files.exists(hostConfigPath)) {
+        raw = HostYaml.fromMap(YamlUtil.parseFile(hostConfigPath)).portalDomain();
+      }
+    }
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    var normalized = ai.singlr.sail.api.PortalSubdomain.normalizeDomain(raw);
+    if (normalized == null) {
+      throw new IllegalArgumentException(
+          "Invalid portal-domain: '"
+              + raw
+              + "'. Expected a lowercase DNS domain (e.g. portals.example.com).");
+    }
+    return normalized;
   }
 
   private WebauthnConfig resolveWebauthn() throws Exception {

@@ -35,7 +35,11 @@ final class PortalHeaders {
           "upgrade",
           "content-length",
           "expect",
-          "forwarded");
+          "forwarded",
+          "sec-websocket-key",
+          "sec-websocket-version",
+          "sec-websocket-protocol",
+          "sec-websocket-extensions");
 
   private static final Set<String> STRIPPED_RESPONSE =
       Set.of(
@@ -73,34 +77,23 @@ final class PortalHeaders {
 
   static Map<String, List<String>> sanitizeRequest(
       Headers incoming, String method, int port, int bodyLength) {
+    return sanitizeRequest(incoming, method, port, bodyLength, false);
+  }
+
+  static Map<String, List<String>> sanitizeRequest(
+      Headers incoming, String method, int port, int bodyLength, boolean keepAlive) {
     var out = new LinkedHashMap<String, List<String>>();
     out.put("Host", List.of("localhost:" + port));
-    out.put("Connection", List.of("close"));
-    for (var entry : incoming.entrySet()) {
-      var name = entry.getKey();
-      if (!isValidHeaderToken(name)) {
-        continue;
-      }
-      var lower = name.toLowerCase(Locale.ROOT);
-      if (STRIPPED_REQUEST.contains(lower) || lower.startsWith("x-forwarded-")) {
-        continue;
-      }
-      if (lower.equals("cookie")) {
-        var filtered = stripSailCookies(entry.getValue());
-        if (!filtered.isEmpty()) {
-          out.put("Cookie", List.of(filtered));
-        }
-        continue;
-      }
-      var safeValues = entry.getValue().stream().filter(v -> !hasControlChars(v)).toList();
-      if (!safeValues.isEmpty()) {
-        out.put(name, safeValues);
-      }
-    }
+    out.put("Connection", List.of(keepAlive ? "keep-alive" : "close"));
+    PortalUpgradeHeaders.copySafeRequestHeaders(incoming, out, STRIPPED_REQUEST);
     if (bodyLength > 0 || BODY_METHODS.contains(method.toUpperCase(Locale.ROOT))) {
       out.put("Content-Length", List.of(Integer.toString(bodyLength)));
     }
     return out;
+  }
+
+  static Set<String> strippedRequestHeaders() {
+    return STRIPPED_REQUEST;
   }
 
   static String stripSailCookies(List<String> cookieHeaders) {
@@ -121,6 +114,10 @@ final class PortalHeaders {
   }
 
   static Optional<String> rewriteSetCookie(String setCookie, String threadId, int port) {
+    return rewriteSetCookieWithPath(setCookie, PortalLocations.portalPrefix(threadId, port));
+  }
+
+  static Optional<String> rewriteSetCookieWithPath(String setCookie, String path) {
     if (setCookie == null || hasControlChars(setCookie)) {
       return Optional.empty();
     }
@@ -146,7 +143,7 @@ final class PortalHeaders {
       }
       kept.add(attr);
     }
-    kept.add("Path=" + PortalLocations.portalPrefix(threadId, port));
+    kept.add("Path=" + path);
     return Optional.of(String.join("; ", kept));
   }
 

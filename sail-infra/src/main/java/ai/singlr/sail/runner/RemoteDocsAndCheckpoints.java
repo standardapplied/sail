@@ -31,6 +31,7 @@ public final class RemoteDocsAndCheckpoints {
 
   private final RunnerStore.Kind kind;
   private final RunnerComputerExecutor computers;
+  private final ShellExec shell;
   private final DocumentBackend incusDocs;
   private final SnapshotManager snapshots;
 
@@ -38,6 +39,7 @@ public final class RemoteDocsAndCheckpoints {
       RunnerStore.Kind kind, RunnerComputerExecutor computers, ShellExec shell, Path locksDir) {
     this.kind = Objects.requireNonNull(kind, "kind");
     this.computers = Objects.requireNonNull(computers, "computers");
+    this.shell = shell;
     this.incusDocs =
         kind == RunnerStore.Kind.CLOUD_INCUS && shell != null
             ? new IncusDocumentBackend(shell)
@@ -70,11 +72,12 @@ public final class RemoteDocsAndCheckpoints {
   }
 
   private Map<String, Object> handlePorts(String container) throws Exception {
-    if (incusDocs == null) {
-      return Map.of("ports", List.of());
-    }
+    var discovered =
+        incusDocs != null
+            ? incusDocs.listListeningPorts(container)
+            : LocalListeningPorts.list(shell);
     var ports =
-        incusDocs.listListeningPorts(container).stream()
+        discovered.stream()
             .map(
                 p -> {
                   var m = new LinkedHashMap<String, Object>();

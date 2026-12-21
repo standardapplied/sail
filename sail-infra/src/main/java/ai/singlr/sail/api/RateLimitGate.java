@@ -60,7 +60,12 @@ public final class RateLimitGate {
 
   /** Charges an unauthenticated request by remote address before any credential or ID lookup. */
   public void requireByAddress(HttpExchange exchange) {
-    charge("address:" + addressKey(exchange.getRemoteAddress()));
+    requireByAddress(exchange.getRemoteAddress());
+  }
+
+  /** Charges an unauthenticated raw-TCP request by remote socket address. */
+  public void requireByAddress(InetSocketAddress remote) {
+    charge("address:" + addressKey(remote));
   }
 
   private void charge(String key) {

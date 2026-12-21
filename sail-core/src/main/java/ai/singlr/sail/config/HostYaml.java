@@ -35,7 +35,8 @@ public record HostYaml(
     String handle,
     FileLimits limits,
     ListenConfig listen,
-    ComputerConfig computers) {
+    ComputerConfig computers,
+    String portalDomain) {
 
   public HostYaml {
     webauthn = webauthn == null ? WebauthnConfig.disabled() : webauthn;
@@ -43,6 +44,43 @@ public record HostYaml(
     limits = limits == null ? FileLimits.defaults() : limits;
     listen = listen == null ? ListenConfig.none() : listen;
     computers = computers == null ? ComputerConfig.none() : computers;
+    portalDomain =
+        Strings.isBlank(portalDomain)
+            ? null
+            : portalDomain.strip().toLowerCase(java.util.Locale.ROOT);
+  }
+
+  public HostYaml(
+      String storageBackend,
+      String pool,
+      String poolSource,
+      String bridge,
+      String baseProfile,
+      String image,
+      String incusVersion,
+      String serverIp,
+      String initializedAt,
+      WebauthnConfig webauthn,
+      String handle,
+      FileLimits limits,
+      ListenConfig listen,
+      ComputerConfig computers) {
+    this(
+        storageBackend,
+        pool,
+        poolSource,
+        bridge,
+        baseProfile,
+        image,
+        incusVersion,
+        serverIp,
+        initializedAt,
+        webauthn,
+        handle,
+        limits,
+        listen,
+        computers,
+        null);
   }
 
   public HostYaml(
@@ -151,7 +189,8 @@ public record HostYaml(
         handle,
         FileLimits.fromMap((Map<String, Object>) map.get("limits")),
         ListenConfig.fromMap((Map<String, Object>) map.get("listen")),
-        ComputerConfig.fromMap((Map<String, Object>) map.get("computers")));
+        ComputerConfig.fromMap((Map<String, Object>) map.get("computers")),
+        (String) map.get("portal_domain"));
   }
 
   /** This host with its operator handle replaced and everything else kept. */
@@ -170,7 +209,8 @@ public record HostYaml(
         handle,
         limits,
         listen,
-        computers);
+        computers,
+        portalDomain);
   }
 
   /** This host with its server IP replaced and everything else kept. */
@@ -189,7 +229,8 @@ public record HostYaml(
         handle,
         limits,
         listen,
-        computers);
+        computers,
+        portalDomain);
   }
 
   /** This host with its passkey settings replaced and everything else kept. */
@@ -208,7 +249,8 @@ public record HostYaml(
         handle,
         limits,
         listen,
-        computers);
+        computers,
+        portalDomain);
   }
 
   /** This host with its computers block replaced and everything else kept. */
@@ -227,7 +269,8 @@ public record HostYaml(
         handle,
         limits,
         listen,
-        computers);
+        computers,
+        portalDomain);
   }
 
   /** This host with its listen block replaced and everything else kept. */
@@ -246,7 +289,28 @@ public record HostYaml(
         handle,
         limits,
         listen,
-        computers);
+        computers,
+        portalDomain);
+  }
+
+  /** This host with its optional wildcard portal domain replaced and everything else kept. */
+  public HostYaml withPortalDomain(String portalDomain) {
+    return new HostYaml(
+        storageBackend,
+        pool,
+        poolSource,
+        bridge,
+        baseProfile,
+        image,
+        incusVersion,
+        serverIp,
+        initializedAt,
+        webauthn,
+        handle,
+        limits,
+        listen,
+        computers,
+        portalDomain);
   }
 
   public Map<String, Object> toMap() {
@@ -274,6 +338,9 @@ public record HostYaml(
     }
     if (!computers.isEmpty()) {
       map.put("computers", computers.toMap());
+    }
+    if (Strings.isNotBlank(portalDomain)) {
+      map.put("portal_domain", portalDomain);
     }
     return map;
   }

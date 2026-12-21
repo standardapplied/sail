@@ -22,9 +22,21 @@ public interface PortalDialer {
 
     OutputStream output();
 
+    /**
+     * Returns {@code true} when this connection is a clean raw TCP socket eligible for HTTP/1.1
+     * keep-alive reuse by {@code PortalConnectionPool}. Process-bridged and multiplexed streams
+     * default to {@code false}.
+     */
+    default boolean isPoolable() {
+      return false;
+    }
+
     @Override
     void close() throws IOException;
   }
 
   Connection dial(String containerName, int port) throws IOException;
+
+  /** Evicts any cached network state for {@code containerName} on stop/delete/recreate. */
+  default void evict(String containerName) {}
 }

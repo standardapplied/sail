@@ -134,7 +134,7 @@ public final class WebSocketHandshake {
     }
   }
 
-  private static String computeAccept(String key) {
+  public static String computeAccept(String key) {
     try {
       var digest = MessageDigest.getInstance("SHA-1");
       var hash = digest.digest((key + WS_GUID).getBytes(StandardCharsets.US_ASCII));

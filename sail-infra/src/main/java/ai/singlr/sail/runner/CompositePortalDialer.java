@@ -35,6 +35,11 @@ public final class CompositePortalDialer implements PortalDialer {
   }
 
   @Override
+  public void evict(String containerName) {
+    local.evict(containerName);
+  }
+
+  @Override
   public Connection dial(String containerName, int port) throws IOException {
     PortalPorts.requireAllowed(port);
     var assigned = runners.findAssignedByContainer(containerName);

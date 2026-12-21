@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.capability.IntegrationSecrets;
 import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.common.Strings;
 import com.sun.net.httpserver.Headers;
@@ -27,6 +28,7 @@ final class PortalTokens {
 
   static final String COOKIE_NAME = "sail_portal";
   static final Duration TTL = Duration.ofMinutes(15);
+  static final String SIGNING_DOMAIN = "sail-portal-token-v1";
 
   private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
   private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
@@ -46,6 +48,12 @@ final class PortalTokens {
 
   static PortalTokens random(InstantSource clock) {
     return new PortalTokens(Secrets.hex(32).getBytes(StandardCharsets.UTF_8), clock);
+  }
+
+  /** Derives a persistent domain-separated HMAC signing key from {@code secrets}. */
+  static PortalTokens derivedFrom(IntegrationSecrets secrets, InstantSource clock) {
+    Objects.requireNonNull(secrets, "secrets");
+    return new PortalTokens(secrets.deriveSubkey(SIGNING_DOMAIN), clock);
   }
 
   Issued mint(String personId, String threadId, int port, String credentialHash) {
@@ -122,6 +130,15 @@ final class PortalTokens {
             + PortalLocations.portalPrefix(threadId, port)
             + "; HttpOnly; SameSite=Lax; Max-Age="
             + TTL.toSeconds();
+    return secure ? base + "; Secure" : base;
+  }
+
+  /**
+   * Host-only cookie header for wildcard subdomain portal origins (no {@code Domain} attribute).
+   */
+  static String setHostCookieHeader(String token, boolean secure) {
+    var base =
+        COOKIE_NAME + "=" + token + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + TTL.toSeconds();
     return secure ? base + "; Secure" : base;
   }
 

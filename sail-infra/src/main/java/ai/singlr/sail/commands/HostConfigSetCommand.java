@@ -55,7 +55,8 @@ public final class HostConfigSetCommand implements Runnable {
           "webauthn-session-ttl-hours",
           ListenConfig.API,
           ListenConfig.TERMINAL,
-          ComputerConfig.PER_PERSON_KEY);
+          ComputerConfig.PER_PERSON_KEY,
+          "portal-domain");
   private static final Set<String> WEBAUTHN_KEYS =
       Set.of("webauthn-rp-id", "webauthn-rp-name", "webauthn-origin", "webauthn-session-ttl-hours");
   private static final Pattern RP_ID = Pattern.compile("[a-z0-9]([a-z0-9.-]*[a-z0-9])?");
@@ -130,7 +131,8 @@ public final class HostConfigSetCommand implements Runnable {
     System.out.println(Ansi.AUTO.string("  @|bold,green ✓|@ " + key + " = " + value));
     if (WEBAUTHN_KEYS.contains(key)
         || ListenConfig.API.equals(key)
-        || ComputerConfig.PER_PERSON_KEY.equals(key)) {
+        || ComputerConfig.PER_PERSON_KEY.equals(key)
+        || "portal-domain".equals(key)) {
       System.out.println(
           Ansi.AUTO.string("  @|faint Restart to apply: sudo systemctl restart sail-api|@"));
     }
@@ -281,6 +283,15 @@ public final class HostConfigSetCommand implements Runnable {
       case "webauthn-session-ttl-hours" -> parseSessionTtlHours(value);
       case ListenConfig.API, ListenConfig.TERMINAL -> ListenConfig.none().with(key, value);
       case ComputerConfig.PER_PERSON_KEY -> ComputerConfig.ofPerPerson(value);
+      case "portal-domain" -> {
+        if (!ListenConfig.NONE.equals(value)
+            && ai.singlr.sail.api.PortalSubdomain.normalizeDomain(value) == null) {
+          throw new IllegalArgumentException(
+              "Invalid portal-domain: '"
+                  + value
+                  + "'. Expected a lowercase DNS domain (e.g. portals.example.com) or 'none'.");
+        }
+      }
       default -> {}
     }
   }
@@ -313,6 +324,8 @@ public final class HostConfigSetCommand implements Runnable {
           current.withListen(current.listen().with(key, value));
       case ComputerConfig.PER_PERSON_KEY ->
           current.withComputers(ComputerConfig.ofPerPerson(value));
+      case "portal-domain" ->
+          current.withPortalDomain(ListenConfig.NONE.equals(value) ? null : value);
       default -> throw new IllegalArgumentException("Unhandled key: " + key);
     };
   }

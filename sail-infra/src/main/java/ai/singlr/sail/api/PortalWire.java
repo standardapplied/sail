@@ -23,23 +23,64 @@ final class PortalWire {
   static final int MAX_HEADER_TOTAL_BYTES = 64 * 1024;
   static final int MAX_INTERIM_RESPONSES = 8;
 
-  record ResponseHead(int status, boolean chunked, long contentLength) {}
+  record ResponseHead(int status, boolean chunked, long contentLength, boolean closeRequested) {}
+
+  /** Thrown when an upstream socket closes before sending a single response byte (stale pool). */
+  static final class UpstreamClosedException extends IOException {
+    UpstreamClosedException() {
+      super("Portal upstream closed without response.");
+    }
+
+    ApiException asApiException() {
+      return new ApiException(ErrorCode.CONTAINER_ERROR, getMessage());
+    }
+  }
+
+  /** Translates an unretried 0-byte upstream close into {@link ApiException}; returns other I/O. */
+  static IOException rethrowOrTranslate(IOException e) {
+    if (e instanceof UpstreamClosedException closed) {
+      throw closed.asApiException();
+    }
+    return e;
+  }
 
   private PortalWire() {}
 
   static ResponseHead readResponseHead(
       Headers responseHeaders, InputStream in, String threadId, int port) throws IOException {
+    return readRawResponseHead(responseHeaders, in, threadId, port, false, false);
+  }
+
+  /**
+   * Reads a raw upstream response head for {@link PortalTcpDoor} (preserving {@code 101 Switching
+   * Protocols} handshake headers when {@code allowUpgrade} is true, and skipping path-prefix
+   * rewriting when {@code subdomain} is true).
+   */
+  static ResponseHead readRawResponseHead(
+      Headers responseHeaders,
+      InputStream in,
+      String threadId,
+      int port,
+      boolean subdomain,
+      boolean allowUpgrade)
+      throws IOException {
     var totalBytes = 0;
     var headerCount = 0;
     var interimCount = 0;
     while (true) {
       var statusLine = readHeaderLine(in);
       if (statusLine == null) {
+        if (interimCount == 0) {
+          throw new UpstreamClosedException();
+        }
         throw new ApiException(
             ErrorCode.CONTAINER_ERROR, "Portal upstream closed without response.");
       }
       totalBytes = addHeaderBytes(totalBytes, statusLine.length());
       var status = parseStatusCode(statusLine);
+      if (status == 101 && allowUpgrade) {
+        return parseUpgradeHeaders(responseHeaders, in, totalBytes, headerCount);
+      }
       if (status < 200) {
         interimCount++;
         if (interimCount > MAX_INTERIM_RESPONSES) {
@@ -51,8 +92,9 @@ final class PortalWire {
         headerCount = consumed[1];
         continue;
       }
+      var http10 = statusLine.startsWith("HTTP/1.0");
       return parseFinalHeaders(
-          responseHeaders, in, threadId, port, status, totalBytes, headerCount);
+          responseHeaders, in, threadId, port, status, http10, subdomain, totalBytes, headerCount);
     }
   }
 
@@ -73,9 +115,14 @@ final class PortalWire {
         throw new ApiException(
             ErrorCode.CONTAINER_ERROR, "Portal upstream header line exceeds size limit.");
       }
-      if (b != '\r') {
-        buf.write(b);
+      if (b == '\r') {
+        var next = in.read();
+        if (next == '\n') {
+          break;
+        }
+        throw new ApiException(ErrorCode.CONTAINER_ERROR, "Malformed CR in HTTP header line.");
       }
+      buf.write(b);
       b = in.read();
     }
     return buf.toString(StandardCharsets.ISO_8859_1);
@@ -156,11 +203,15 @@ final class PortalWire {
       String threadId,
       int port,
       int status,
+      boolean http10,
+      boolean subdomain,
       int totalBytes,
       int headerCount)
       throws IOException {
     var chunked = false;
+    var sawTransferEncoding = false;
     var contentLength = -1L;
+    var closeRequested = http10;
     var bytes = totalBytes;
     var count = headerCount;
     String line;
@@ -171,30 +222,99 @@ final class PortalWire {
       if (colon <= 0) {
         continue;
       }
-      var name = line.substring(0, colon).strip();
+      var name = line.substring(0, colon);
+      if (!PortalHeaders.isValidHeaderToken(name)) {
+        continue;
+      }
       var value = line.substring(colon + 1).strip();
       var lower = name.toLowerCase(Locale.ROOT);
-      if (lower.equals("transfer-encoding") && value.toLowerCase(Locale.ROOT).contains("chunked")) {
-        chunked = true;
+      if (lower.equals("transfer-encoding")) {
+        sawTransferEncoding = true;
+        if (value.toLowerCase(Locale.ROOT).contains("chunked")) {
+          chunked = true;
+        } else {
+          closeRequested = true;
+        }
       } else if (lower.equals("content-length")) {
-        contentLength = parseResponseContentLength(value);
+        var parsedCl = parseResponseContentLength(value);
+        if (contentLength >= 0 && contentLength != parsedCl) {
+          throw new ApiException(
+              ErrorCode.CONTAINER_ERROR,
+              "Conflicting Content-Length headers from portal upstream.");
+        }
+        contentLength = parsedCl;
+      } else if (lower.equals("connection") && value.toLowerCase(Locale.ROOT).contains("close")) {
+        closeRequested = true;
       }
       if (!PortalHeaders.isStrippedResponse(lower)) {
-        applyResponseHeader(responseHeaders, name, lower, value, threadId, port);
+        applyResponseHeader(responseHeaders, name, lower, value, threadId, port, subdomain);
       }
     }
+    if (line == null) {
+      throw new ApiException(
+          ErrorCode.CONTAINER_ERROR, "Truncated response headers from portal upstream.");
+    }
+    if (sawTransferEncoding && contentLength >= 0) {
+      closeRequested = true;
+    }
+    if (sawTransferEncoding && !chunked) {
+      contentLength = -1L;
+    }
     PortalHeaders.applySecurityHeaders(responseHeaders);
-    return new ResponseHead(status, chunked, contentLength);
+    return new ResponseHead(status, chunked, contentLength, closeRequested);
+  }
+
+  private static ResponseHead parseUpgradeHeaders(
+      Headers responseHeaders, InputStream in, int totalBytes, int headerCount) throws IOException {
+    var bytes = totalBytes;
+    var count = headerCount;
+    String line;
+    while ((line = readHeaderLine(in)) != null && !line.isEmpty()) {
+      count = incrementHeaderCount(count);
+      bytes = addHeaderBytes(bytes, line.length());
+      var colon = line.indexOf(':');
+      if (colon <= 0) {
+        continue;
+      }
+      var name = line.substring(0, colon);
+      var value = line.substring(colon + 1).strip();
+      var lower = name.toLowerCase(Locale.ROOT);
+      if (PortalUpgradeHeaders.isAllowedResponseHeader(lower)
+          && PortalHeaders.isValidHeaderToken(name)
+          && !PortalHeaders.hasControlChars(value)) {
+        responseHeaders.add(name, value);
+      }
+    }
+    if (line == null) {
+      throw new ApiException(
+          ErrorCode.CONTAINER_ERROR, "Truncated upgrade response headers from portal upstream.");
+    }
+    return new ResponseHead(101, false, -1L, true);
   }
 
   private static void applyResponseHeader(
-      Headers responseHeaders, String name, String lower, String value, String threadId, int port) {
+      Headers responseHeaders,
+      String name,
+      String lower,
+      String value,
+      String threadId,
+      int port,
+      boolean subdomain) {
     if (lower.equals("location")) {
-      PortalLocations.rewriteLocation(value, threadId, port)
-          .ifPresent(rewritten -> responseHeaders.add("Location", rewritten));
+      if (subdomain) {
+        if (!PortalHeaders.hasControlChars(value)) {
+          responseHeaders.add("Location", value);
+        }
+      } else {
+        PortalLocations.rewriteLocation(value, threadId, port)
+            .ifPresent(rewritten -> responseHeaders.add("Location", rewritten));
+      }
     } else if (lower.equals("set-cookie")) {
-      PortalHeaders.rewriteSetCookie(value, threadId, port)
-          .ifPresent(rewritten -> responseHeaders.add("Set-Cookie", rewritten));
+      var rewritten =
+          subdomain
+              ? PortalHeaders.rewriteSetCookieWithPath(value, "/")
+              : PortalHeaders.rewriteSetCookie(value, threadId, port);
+      rewritten.ifPresent(cookie -> responseHeaders.add("Set-Cookie", cookie));
     } else if (PortalHeaders.isValidHeaderToken(name) && !PortalHeaders.hasControlChars(value)) {
       responseHeaders.add(name, value);
     }

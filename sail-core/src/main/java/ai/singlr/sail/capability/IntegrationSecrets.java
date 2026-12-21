@@ -5,6 +5,8 @@
 
 package ai.singlr.sail.capability;
 
+import ai.singlr.sail.common.Secrets;
+import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.SailPaths;
 import java.io.IOException;
@@ -114,6 +116,16 @@ public final class IntegrationSecrets {
       return List.of();
     }
     return decrypt(blob).keySet().stream().sorted().toList();
+  }
+
+  /**
+   * Derives a 32-byte domain-separated subkey from the persistent host master key using
+   * HMAC-SHA256, ensuring independent cryptographic domains without exposing the master AES key.
+   */
+  public byte[] deriveSubkey(String domain) {
+    var safeDomain = Strings.requireNonBlank(domain, "Key derivation domain").strip();
+    return Secrets.hmacSha256(
+        loadOrCreateKey().getEncoded(), safeDomain.getBytes(StandardCharsets.UTF_8));
   }
 
   private SecretKeySpec loadOrCreateKey() {

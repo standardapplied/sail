@@ -157,10 +157,24 @@ public final class RunnerConnectCommand implements Runnable {
     }
     var chats = new LocalRunnerChatExecutor(resolvedKind, computers::workspaceDirectory);
     chats.setMcpConfigProvider(computers::mcpConfigPath);
+    var portalBridge = new ai.singlr.sail.runner.RemotePortalBridge(resolvedKind);
     try (var worker = new RunnerWorker(computers, chats, capabilities);
         var client =
             new RunnerClient(
-                config, worker::handle, worker::onStreamFrame, worker::activeComputers)) {
+                config,
+                (method, params) -> {
+                  try {
+                    return worker.handle(method, params);
+                  } finally {
+                    if (method != null && method.startsWith("computer.") && params != null) {
+                      var proj = params.get("project") instanceof String s ? s : null;
+                      var ws = params.get("workspace") instanceof String s ? s : null;
+                      portalBridge.evict(proj, ws);
+                    }
+                  }
+                },
+                worker::onStreamFrame,
+                worker::activeComputers)) {
       worker.setTurnEventSink(client::sendTurnEvent);
       worker.setActiveComputersListener(client::sendHeartbeat);
       var companyRoot =
@@ -183,7 +197,6 @@ public final class RunnerConnectCommand implements Runnable {
       var ptyHost =
           new ai.singlr.sail.runner.RunnerPtyHost(resolvedKind, computers, ptyDir, client::call);
       worker.setPtyHost(ptyHost);
-      var portalBridge = new ai.singlr.sail.runner.RemotePortalBridge(resolvedKind);
       var resetMux =
           (Runnable)
               () ->

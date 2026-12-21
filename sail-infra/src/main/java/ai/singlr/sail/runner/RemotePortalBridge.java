@@ -6,9 +6,11 @@
 package ai.singlr.sail.runner;
 
 import ai.singlr.sail.common.PortalPorts;
+import ai.singlr.sail.engine.DirectContainerDialer;
 import ai.singlr.sail.engine.IncusPortalDialer;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.engine.PortalDialer;
+import ai.singlr.sail.engine.ShellExecutor;
 import ai.singlr.sail.store.RunnerStore;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,6 +18,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.time.InstantSource;
 import java.util.Map;
 import java.util.Objects;
 
@@ -33,12 +36,25 @@ public final class RemotePortalBridge {
   private final PortalDialer incusDialer;
 
   public RemotePortalBridge(RunnerStore.Kind kind) {
-    this(kind, new IncusPortalDialer());
+    this(
+        kind,
+        new DirectContainerDialer(
+            new ShellExecutor(false), new IncusPortalDialer(), InstantSource.system()));
   }
 
   RemotePortalBridge(RunnerStore.Kind kind, PortalDialer incusDialer) {
     this.kind = Objects.requireNonNull(kind, "kind");
     this.incusDialer = Objects.requireNonNull(incusDialer, "incusDialer");
+  }
+
+  /** Evicts cached container IP state when a workspace stops, deletes, or recreates. */
+  public void evict(String project, String workspace) {
+    if (kind != RunnerStore.Kind.CLOUD_INCUS || project == null || workspace == null) {
+      return;
+    }
+    var container =
+        "main".equals(workspace) ? project : IncusRunnerCli.instanceName(project, workspace);
+    incusDialer.evict(container);
   }
 
   public void openPortal(Map<String, Object> header, RunnerStreamMux.MultiplexedStream stream)

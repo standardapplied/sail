@@ -5,7 +5,9 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.capability.IntegrationSecrets;
 import ai.singlr.sail.engine.BoxIdentity;
+import ai.singlr.sail.engine.DirectContainerDialer;
 import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.engine.IncusDocumentBackend;
 import ai.singlr.sail.engine.IncusPortalDialer;
@@ -23,7 +25,9 @@ import ai.singlr.sail.runner.RunnerRegistry;
 import ai.singlr.sail.store.CheckpointStore;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.MessagingConflictException;
+import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadStore;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -56,15 +60,33 @@ public final class PortalsAndDocs {
       ShellExec shell,
       RoleRule roles,
       RunnerRegistry runnerRegistry) {
+    return onTheBox(stores, turns, shell, roles, runnerRegistry, null);
+  }
+
+  public static PortalsAndDocs onTheBox(
+      MessagingRouter.Stores stores,
+      MessagingRouter.Turns turns,
+      ShellExec shell,
+      RoleRule roles,
+      RunnerRegistry runnerRegistry,
+      String portalDomain) {
     DocumentBackend docs = new IncusDocumentBackend(shell);
-    PortalDialer dialer = new IncusPortalDialer();
+    PortalDialer dialer = new DirectContainerDialer(shell, new IncusPortalDialer(), stores.clock());
     SnapshotBackend snapshots = new SnapshotManager(shell);
     if (runnerRegistry != null) {
       docs = new CompositeDocumentBackend(docs, stores.runners(), runnerRegistry);
       dialer = new CompositePortalDialer(dialer, stores.runners(), runnerRegistry);
       snapshots = new CompositeSnapshotBackend(snapshots, stores.runners(), runnerRegistry);
     }
-    return of(stores, turns, docs, dialer, snapshots, roles, PortalTokens.random(stores.clock()));
+    return of(
+        stores,
+        turns,
+        docs,
+        dialer,
+        snapshots,
+        roles,
+        PortalTokens.derivedFrom(IntegrationSecrets.defaultKey(), stores.clock()),
+        portalDomain);
   }
 
   static PortalsAndDocs of(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
@@ -79,14 +101,59 @@ public final class PortalsAndDocs {
       PortalDialer dialer,
       SnapshotBackend snapshots,
       RoleRule roles,
-      PortalTokens tokens) {
+      PortalTokens tokens,
+      String portalDomain) {
     var checkpointStore = new CheckpointStore(stores.db(), stores.clock());
+    var pool = new PortalConnectionPool(dialer, stores.clock());
     var portalService =
-        new PortalService(stores, turns, backend, tokens, new PortalProxy(dialer), roles);
+        new PortalService(
+            stores,
+            turns,
+            backend,
+            tokens,
+            new PortalProxy(
+                pool, PortalProxy.MAX_REQUEST_BODY_BYTES, PortalProxy.DEFAULT_HEADER_TIMEOUT),
+            roles,
+            portalDomain);
     var checkpointService =
         new CheckpointService(stores, checkpointStore, snapshots, backend, turns);
     var documentService = new DocumentDiffService(stores, turns, checkpointStore, backend);
     return new PortalsAndDocs(portalService, checkpointService, documentService);
+  }
+
+  /** Creates a pure-JDK NIO {@link PortalTcpDoor} sharing this bundle's portal pool and auth. */
+  public PortalTcpDoor createTcpDoor(
+      java.net.InetSocketAddress bindAddress, List<String> apiOrigins, RateLimitGate rateLimits) {
+    return new PortalTcpDoor(
+        bindAddress,
+        portals,
+        portals.proxy().pool(),
+        portals.portalDomain(),
+        apiOrigins,
+        rateLimits);
+  }
+
+  /** Evicts all pooled sockets and cached bridge IPs for {@code containerName}. */
+  public void evictContainer(String containerName) {
+    portals.proxy().pool().evictContainer(containerName);
+  }
+
+  /**
+   * Invalidates cached container IPs and keep-alive sockets when a thread's computer changes state.
+   * Resolves {@code (project, workspace)} from {@code thread_computers} and any remembered mapping
+   * because {@code computer.changed} wire payloads intentionally omit container identifiers.
+   */
+  public void onStreamEvent(StreamLog.Event event) {
+    if (event != null
+        && event.type() == StreamLog.EventType.COMPUTER_CHANGED
+        && event.threadId() != null) {
+      portals.evictThread(event.threadId());
+    }
+  }
+
+  /** Closes any idle keep-alive portal sockets held by this bundle. */
+  public void closePool() {
+    portals.proxy().close();
   }
 
   PortalService portals() {
