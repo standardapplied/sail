@@ -141,13 +141,13 @@ public final class ScriptedShellExecutor implements ShellExec {
    * Returns each executed command as the arguments it was given, in order: what {@link
    * #invocations} joins, for a test that must tell one argument from two.
    */
-  public List<List<String>> arguments() {
-    return Collections.unmodifiableList(arguments);
+  public synchronized List<List<String>> arguments() {
+    return List.copyOf(arguments);
   }
 
-  /** Returns an unmodifiable list of all commands that were executed, in order. */
-  public List<String> invocations() {
-    return Collections.unmodifiableList(invocations);
+  /** Returns an immutable snapshot of all commands that were executed, in order. */
+  public synchronized List<String> invocations() {
+    return List.copyOf(invocations);
   }
 
   @Override
@@ -157,7 +157,7 @@ public final class ScriptedShellExecutor implements ShellExec {
 
   /** Answers as {@link #exec} does, keeping what was written to the command's stdin. */
   @Override
-  public Result execWithInput(List<String> command, String input, Duration timeout)
+  public synchronized Result execWithInput(List<String> command, String input, Duration timeout)
       throws IOException {
     inputs.add(input);
     return exec(command, null, timeout);
@@ -167,25 +167,28 @@ public final class ScriptedShellExecutor implements ShellExec {
    * What the host file each {@code incus file push} named held as that push ran, in order: what
    * reached the container, once for each run. A push naming no file on this host is left out.
    */
-  public List<String> pushed() {
-    return Collections.unmodifiableList(pushed);
+  public synchronized List<String> pushed() {
+    return List.copyOf(pushed);
   }
 
   /** What each command run with input was given on its stdin, in order. */
-  public List<String> inputs() {
-    return Collections.unmodifiableList(inputs);
+  public synchronized List<String> inputs() {
+    return Collections.unmodifiableList(new ArrayList<>(inputs));
   }
 
   /** The commands run to exit with no deadline ({@link #run}), joined, in order. */
-  public List<String> unbounded() {
-    return Collections.unmodifiableList(unbounded);
+  public synchronized List<String> unbounded() {
+    return List.copyOf(unbounded);
   }
 
   /** Answers as {@link #exec} does, handing the scripted stdout over line by line first. */
   @Override
   public Result run(List<String> command, Consumer<String> lines) throws IOException {
-    unbounded.add(String.join(" ", command));
-    var result = exec(command);
+    Result result;
+    synchronized (this) {
+      unbounded.add(String.join(" ", command));
+      result = exec(command);
+    }
     result.stdout().lines().forEach(lines);
     return result;
   }
