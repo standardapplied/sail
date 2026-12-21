@@ -51,7 +51,7 @@ public final class ChannelsFeed {
     private(set) var shown = 0
 
     public init(
-        session: PhoneSession, defaults: UserDefaults? = .standard, destination: PhoneDestination = .inbox, now: @escaping @MainActor () -> Date = { Date() },
+        session: PhoneSession, defaults: UserDefaults? = .standard, destination: PhoneDestination = .home, now: @escaping @MainActor () -> Date = { Date() },
         select: @escaping @MainActor (PhoneDestination) -> Void
     ) {
         self.session = session
@@ -102,9 +102,8 @@ public final class ChannelsFeed {
     static func chosen(for destination: PhoneDestination, in store: SessionStore) -> (channel: String?, open: String?) {
         switch destination {
         case let .channel(id): (id, nil)
-        case let .thread(id): (store.held(thread: id)?.channelID, id)
-        case let .newThread(channel): (channel, nil)
-        case .inbox, .terminals, .account: (nil, nil)
+        case let .thread(id), let .subthread(id): (store.held(thread: id)?.channelID, id)
+        case .home, .inbox, .terminals, .terminal, .account, .newThread: (nil, nil)
         }
     }
 

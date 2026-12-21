@@ -1,17 +1,26 @@
 import SailDesign
 
-/// Where the person is in the app: the one thing the side column chooses and the detail shows.
-public enum PhoneDestination: Hashable, Sendable {
+/// Where the person is in the app: a tab's root, a page pushed over it, or a page presented over everything.
+public enum PhoneDestination: Hashable, Sendable, Identifiable {
+    /// The channels with their threads, a compact width's first tab.
+    case home
     case inbox
     case terminals
     case channel(String)
-    case account
-    /// A thread, by its id: where a thread chosen in the drawer, or opened from the Inbox, is shown.
+    /// A thread, by its id: where a thread chosen in Home, the Inbox or Recent is shown.
     case thread(String)
-    /// A new thread written, in the channel named by its id, or in one the person picks first.
+    /// A thread opened from the one it was spawned by, over it: its Back goes to that thread, so it does not say what it was started from.
+    case subthread(String)
+    /// One terminal session, by its row's id.
+    case terminal(String)
+    /// Settings: the Account page, presented over the app.
+    case account
+    /// A new thread written, in the channel named by its id, or in one the person picks first; presented over the app.
     case newThread(channel: String?)
 
-    /// The destinations the side column lists above the channels, in order.
+    public var id: Self { self }
+
+    /// The destinations the regular width's side column lists above the channels, in order.
     public static let listed: [PhoneDestination] = [.inbox, .terminals]
 
     /// Whether its page is a list with what it opens beside it: such a page wants the width the side column would take.
@@ -22,14 +31,24 @@ public enum PhoneDestination: Hashable, Sendable {
         }
     }
 
-    /// The words that name it where the app has no channel to name it by: the detail's title.
+    /// Whether it is presented over the app (a sheet), where every other destination is a page in a tab.
+    public var isPresented: Bool {
+        switch self {
+        case .account, .newThread: true
+        default: false
+        }
+    }
+
+    /// The words that name it where the app has no channel to name it by: the page's title.
     public var title: String {
         switch self {
+        case .home: "Home"
         case .inbox: "Inbox"
         case .terminals: "Terminals"
         case .channel: "Channel"
         case .account: "Account"
-        case .thread: "Thread"
+        case .thread, .subthread: "Thread"
+        case .terminal: "Terminal"
         case .newThread: "New thread"
         }
     }
@@ -37,12 +56,37 @@ public enum PhoneDestination: Hashable, Sendable {
     /// The SF Symbol that draws it, one of the design's own (``Symbol``).
     public var symbol: Symbol {
         switch self {
+        case .home: .home
         case .inbox: .inbox
-        case .terminals: .terminals
-        case .channel: .hash
+        case .terminals, .terminal: .terminals
+        case .channel, .thread, .subthread: .hash
         case .account: .person
-        case .thread: .hash
         case .newThread: .compose
         }
     }
+
+    /// The thread it shows, if it is one.
+    public var thread: String? {
+        switch self {
+        case let .thread(id), let .subthread(id): id
+        default: nil
+        }
+    }
+}
+
+/// The three tabs of a compact width: where the person browses. Each owns a stack of pages whose path the shell's model holds.
+public enum PhoneTab: String, CaseIterable, Sendable {
+    case home, inbox, terminals
+
+    /// The page at the bottom of the tab's stack.
+    public var root: PhoneDestination {
+        switch self {
+        case .home: .home
+        case .inbox: .inbox
+        case .terminals: .terminals
+        }
+    }
+
+    public var title: String { root.title }
+    public var symbol: Symbol { root.symbol }
 }

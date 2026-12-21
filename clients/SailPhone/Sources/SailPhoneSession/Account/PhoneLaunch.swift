@@ -9,7 +9,8 @@ import SailPhoneShell
 ///     -fake-health ok|hangs|down|notSail   how the demo server answers its health check (default ok)
 ///     -address TEXT               the server address typed in the sign-in's field
 ///     -continue                   presses Continue once the sign-in shows (with -address)
-///     -place NAME                 opens at inbox, terminals, terminal:ID (a terminal's screen), account, channel:NAME, thread:ID, newthread or newthread:CHANNEL
+///     -place NAME                 opens at home, inbox, terminals, terminal:ID (a terminal's screen), account, channel:NAME, thread:ID,
+///                                 thread:ID/SUB (a sub-thread over its thread), newthread or newthread:CHANNEL
 ///     -fake-inbox full|empty|failed   what the demo's inbox holds: every kind of item, none, or a server that cannot read it
 ///     -chat-lines N               the demo holds a thread of N lines (-place thread:00000000-0000-7000-8000-000000000999)
 ///     -fake-stream                an agent says words in the first thread's open turn, as it streams
@@ -32,6 +33,8 @@ public struct PhoneLaunch: Equatable, Sendable {
     public enum Place: Equatable, Sendable {
         case destination(PhoneDestination)
         case channel(named: String)
+        /// A sub-thread, by its id, pushed over the thread it was spawned by.
+        case subthread(of: String, String)
         /// A new thread, in the channel with this name where one is named.
         case newThread(inChannelNamed: String?)
     }
@@ -57,6 +60,7 @@ public struct PhoneLaunch: Equatable, Sendable {
 
     static func place(_ name: String) -> Place? {
         switch name {
+        case "home": .destination(.home)
         case "inbox": .destination(.inbox)
         case "terminals": .destination(.terminals)
         case "account": .destination(.account)
@@ -64,9 +68,16 @@ public struct PhoneLaunch: Equatable, Sendable {
         case _ where name.hasPrefix("terminal:"): .destination(.terminals)
         default:
             if name.hasPrefix("channel:") { .channel(named: String(name.dropFirst("channel:".count))) }
-            else if name.hasPrefix("thread:") { .destination(.thread(String(name.dropFirst("thread:".count)))) }
+            else if name.hasPrefix("thread:") { thread(String(name.dropFirst("thread:".count))) }
             else if name.hasPrefix("newthread:") { .newThread(inChannelNamed: String(name.dropFirst("newthread:".count))) }
             else { nil }
         }
+    }
+
+    /// `thread:ID` is a thread; `thread:ID/SUB`, a sub-thread of it pushed over it.
+    private static func thread(_ ids: String) -> Place {
+        let parts = ids.split(separator: "/", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return .destination(.thread(ids)) }
+        return .subthread(of: parts[0], parts[1])
     }
 }

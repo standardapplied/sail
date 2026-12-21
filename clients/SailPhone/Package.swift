@@ -71,7 +71,7 @@ let package = Package(
         ),
         .target(
             name: "SailPhoneInbox",
-            dependencies: ["SailPhoneSession", "SailTouchLook", kit("SailAPI"), kit("SailDesign"), kit("SailPanels"), kit("SailSession")],
+            dependencies: ["SailPhoneShell", "SailPhoneSession", "SailTouchLook", kit("SailAPI"), kit("SailDesign"), kit("SailPanels"), kit("SailSession")],
             swiftSettings: strict
         ),
         .executableTarget(

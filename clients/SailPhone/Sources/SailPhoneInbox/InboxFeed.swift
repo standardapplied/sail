@@ -25,6 +25,8 @@ final class InboxFeed {
     /// The pull to refresh waiting for its read, resumed once the read lands or fails, or the pull is cancelled.
     @ObservationIgnored private var refresh: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var launch: InboxLaunch?
+    /// Pushes a thread over the list: what a thread opened does where the width is compact. The screen gives it, the shell's.
+    @ObservationIgnored var pushes: (@MainActor (InboxThread) -> Void)?
 
     /// The kinds of change the inbox is drawn from.
     static let kinds: SessionStore.Changed = [.inbox, .me, .connection]
@@ -123,19 +125,23 @@ final class InboxFeed {
         panel.answer(answer.id, on: row)
     }
 
-    /// The placement the size class calls for; the thread open stays open.
+    /// The placement the size class calls for. Beside the list the thread open stays; over it, the page is the shell's, and none is held.
     func place(_ placement: InboxPlacement) {
         selection.placement = placement
+        if placement == .push, selection.open != nil {
+            selection.open = nil
+            panel.opened(nil)
+        }
     }
 
-    /// Back, from a thread pushed.
-    func close() {
-        selection.pop()
-        panel.opened(nil)
-    }
-
+    /// A thread chosen: pushed over the list where the width is compact, where one the person did not choose (the item open left the
+    /// list) takes no page from under them; shown beside the list where it is regular.
     private func choose(_ thread: InboxThread?, byItself: Bool) {
-        selection.choose(thread, byItself: byItself)
-        panel.opened(selection.open)
+        if selection.placement == .push {
+            if let thread, !byItself { pushes?(thread) }
+            return
+        }
+        selection.open = thread
+        panel.opened(thread)
     }
 }

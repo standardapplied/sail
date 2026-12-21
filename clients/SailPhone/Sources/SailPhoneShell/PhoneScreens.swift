@@ -2,11 +2,13 @@ import SailAPI
 import SwiftUI
 
 /// What fills the shell's page: the one seam a feature builder works at. The shell asks for the screen of a destination and for the
-/// sign-in; it holds no knowledge of what either is. A screen is the root of its own place (the shell wraps it in a navigation stack
-/// and puts the drawer's button in its bar), so it pushes what it opens with `NavigationLink` and `.navigationDestination`.
+/// sign-in; it holds no knowledge of what either is. A tab's root (Home, Inbox, Terminals) is shown in a navigation stack of the
+/// shell's, whose bar has the drawer's button and the tab's large title; a screen opens a page over it by pushing its destination on
+/// the shell (`PhoneShellModel/push(_:)`, through `EnvironmentValues/phoneShell`), never by a stack of its own, so the path the shell
+/// holds is what is on screen.
 ///
-/// The side column's channels section is a seam too: ``channels(model:me:)`` is what stands under the Channels head, the head
-/// included, so the shell stays ignorant of channels' threads. Left alone it is the person's channels, bare.
+/// The regular width's side column holds the channels section, a seam too: ``channels(model:me:)`` is what stands under the Channels
+/// head, the head included, so the shell stays ignorant of channels' threads. Left alone it is the person's channels, bare.
 @MainActor
 public protocol PhoneScreens {
     associatedtype Screen: View

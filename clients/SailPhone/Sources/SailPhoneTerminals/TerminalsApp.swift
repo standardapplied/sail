@@ -20,9 +20,14 @@ public extension TerminalsHub {
         follow(app)
     }
 
-    /// The Terminals destination for `LiveScreens.Destinations`: the list, and the terminal a row opens.
+    /// The Terminals destination for `LiveScreens.Destinations`: the list, and in a regular width the terminal a row opens beside it.
     func destination() -> AnyView {
         AnyView(TerminalsScreen(hub: self))
+    }
+
+    /// One terminal session's destination for `LiveScreens.Destinations`: a page the shell pushes over the list, by the row's id.
+    func session(_ id: String) -> AnyView {
+        AnyView(TerminalPage(hub: self, id: id))
     }
 
     private func follow(_ app: PhoneApp) {

@@ -16,14 +16,16 @@ struct ThreadDestinationTests {
         #expect(model.selection == .channel("c-sail"))
     }
 
-    @Test func aNewThreadIsAPlaceInAChannelThePersonIsInOrInNone() {
+    @Test func aNewThreadIsPresentedInAChannelThePersonIsInOrInNoneAndLeavesThePageAsItWas() {
         let model = model()
+        model.select(.thread("t-1"))
         model.select(.newThread(channel: nil))
-        #expect(model.selection == .newThread(channel: nil))
+        #expect(model.presented == .newThread(channel: nil))
+        #expect(model.selection == .thread("t-1"))
         model.select(.newThread(channel: "c-infra"))
-        #expect(model.selection == .newThread(channel: "c-infra"))
+        #expect(model.presented == .newThread(channel: "c-infra"))
         model.select(.newThread(channel: "not-mine"))
-        #expect(model.selection == .newThread(channel: "c-infra"))
+        #expect(model.presented == .newThread(channel: "c-infra"))
     }
 
     @Test func choosingAThreadPutsTheDrawerAway() {

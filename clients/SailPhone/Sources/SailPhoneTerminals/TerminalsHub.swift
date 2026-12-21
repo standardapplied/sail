@@ -143,8 +143,8 @@ public final class TerminalsHub {
         }
     }
 
-    /// A new shell started in thread `thread`'s computer and shown.
-    public func startSession(in thread: String) {
+    /// A new shell started in thread `thread`'s computer and shown; `shown` is told its row's id once it is started.
+    public func startSession(in thread: String, shown: (@MainActor (String) -> Void)? = nil) {
         guard creating == nil, let signed = reach() else { return }
         creating = thread
         Task { [weak self, links] in
@@ -154,11 +154,11 @@ public final class TerminalsHub {
             } catch {
                 made = .failure(error)
             }
-            self?.opened(made, thread: thread)
+            self?.opened(made, thread: thread, shown: shown)
         }
     }
 
-    private func opened(_ made: Result<(session: String, link: any SessionLink), SailError>, thread: String) {
+    private func opened(_ made: Result<(session: String, link: any SessionLink), SailError>, thread: String, shown: (@MainActor (String) -> Void)?) {
         let wanted = creating == thread
         creating = nil
         switch made {
@@ -173,9 +173,15 @@ public final class TerminalsHub {
             made.link.start()
             list.heldChanged()
             list.refresh()
+            shown?(id)
         case let .failure(error):
             creationFailure = Self.words(error)
         }
+    }
+
+    /// Terminal `id` is left, as Back does on a phone: its session stays attached, parked. Nothing happens where another is shown now.
+    public func leave(_ id: String) {
+        if selected == id { leave() }
     }
 
     /// The terminal shown is left, as Back does on a phone: its session stays attached, parked.
@@ -220,6 +226,11 @@ public final class TerminalsHub {
     /// The link of terminal `id` once held.
     public func link(of id: String) -> (any SessionLink)? {
         kept[id]?.link
+    }
+
+    /// The computer terminal `id` runs on, as its row's group names it.
+    public func computer(of id: String) -> String? {
+        list.groups.first { $0.rows.contains { $0.id == id } }?.title
     }
 
     /// What a terminal's header says: its row's title, else a shell.

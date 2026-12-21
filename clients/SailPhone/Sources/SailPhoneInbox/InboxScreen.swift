@@ -1,17 +1,20 @@
 import SailAPI
 import SailPanels
 import SailPhoneSession
+import SailPhoneShell
 import SailTouchLook
 import SwiftUI
 
 /// The Inbox destination: what needs the person, in one place. Its rows are the shared ``InboxPanelModel``'s, fed from the phone's
-/// session; the thread of a row is `threadScreen`'s, pushed over the list in a compact width and shown to its side in a regular one
-/// (an iPad, a phone unfolded). The screen is the root of its place: the shell gives it the navigation bar and the menu button.
+/// session; the thread of a row is a page the shell pushes over the list in a compact width (the thread's own screen) and
+/// `threadScreen`'s, shown to the list's side, in a regular one (an iPad, a phone unfolded). The screen is the root of its place:
+/// the shell gives it the navigation bar and the menu button.
 public struct InboxScreen<Thread: View>: View {
     @State private var held = HeldFeed()
     private let session: PhoneSession
     private let threadScreen: (InboxThread) -> Thread
     @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
 
     public init(session: PhoneSession, @ViewBuilder threadScreen: @escaping (InboxThread) -> Thread) {
         self.session = session
@@ -21,6 +24,10 @@ public struct InboxScreen<Thread: View>: View {
     /// The one feed this screen has: made the first time the body asks, never again.
     private var feed: InboxFeed {
         held.feed { InboxFeed(session: session, launch: InboxLaunch(arguments: CommandLine.arguments)) }
+    }
+
+    private func wire(_ feed: InboxFeed) {
+        feed.pushes = { [shell] in shell?.push(.thread($0.thread), on: .inbox) }
     }
 
     public var body: some View {
@@ -33,14 +40,14 @@ public struct InboxScreen<Thread: View>: View {
                 }
             } else {
                 InboxList(feed: feed)
-                    .navigationDestination(item: Binding(get: { feed.selection.pushed }, set: { if $0 == nil { feed.close() } })) { thread in
-                        threadScreen(thread).navigationBarTitleDisplayMode(.inline)
-                    }
             }
         }
         .background(Color(look.surface).ignoresSafeArea())
         .onGeometryChange(for: InboxPlacement.self) { InboxPlacement(width: $0.size.width) } action: { feed.place($0) }
-        .task { feed.start() }
+        .task {
+            wire(feed)
+            feed.start()
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Look.Timing.ages))

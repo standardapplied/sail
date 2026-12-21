@@ -23,7 +23,7 @@ public final class PhoneApp {
         case signedIn
     }
 
-    public let shell = PhoneShellModel()
+    public let shell: PhoneShellModel
     public private(set) var phase = Phase.launching
     /// The signed-in person's feed, nil while no one is.
     public private(set) var session: PhoneSession?
@@ -58,6 +58,7 @@ public final class PhoneApp {
         )
         let flow = AccountFlow(account: account, memory: SignInMemory(environment.defaults))
         self.flow = flow
+        shell = PhoneShellModel(defaults: environment.defaults)
         self.device = environment.device
         self.launch = launch
         self.makeSession = makeSession
@@ -150,14 +151,19 @@ public final class PhoneApp {
     }
 
     /// The shell shows what the session holds of the person: told at each change of the person, so a channel read or a count changed
-    /// is in the drawer at once. The place and the drawer the launch asked for are taken once, at the first.
+    /// is in the drawer at once. The tab last shown is restored and the place and drawer the launch asked for are taken once, at the first.
     private func syncShell() {
         guard let me = session?.drawer else { return }
         if me != shell.me { shell.signedIn(me) }
+        shell.keep(scope: session?.scope)
+        shell.setServerAddress(flow.standing?.controlPlane.named)
         guard !landed else { return }
         landed = true
         switch launch.place {
         case let .destination(destination)?: shell.select(destination)
+        case let .subthread(parent, child)?:
+            shell.select(.thread(parent))
+            shell.push(.subthread(child))
         case let .channel(name)?: if let channel = me.channels.first(where: { $0.name == name }) { shell.select(.channel(channel.id)) }
         case let .newThread(name)?:
             let channel = name.flatMap { name in me.channels.first { $0.name == name }?.id }

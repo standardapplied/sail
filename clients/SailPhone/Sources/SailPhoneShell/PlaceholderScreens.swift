@@ -28,11 +28,13 @@ public struct PlaceholderScreens: PhoneScreens {
 
     private func about(_ destination: PhoneDestination) -> String {
         switch destination {
+        case .home: "Your channels and their threads."
         case .inbox: "What needs you, in one place."
         case .terminals: "Your terminals, here and in the cloud."
         case .channel: "The threads of this channel."
         case .account: "Your account, devices and sign-out."
-        case .thread: "The conversation of this thread."
+        case .thread, .subthread: "The conversation of this thread."
+        case .terminal: "One terminal session."
         case .newThread: "The first message of a new thread."
         }
     }

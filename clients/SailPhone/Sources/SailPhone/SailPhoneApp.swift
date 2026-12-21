@@ -27,6 +27,7 @@ struct SailPhoneApp: App {
             AnyView(InboxScreen(session: place.session) { ThreadScreenView(session: place.session, thread: $0.thread) })
         }
         destinations.terminals = { _ in terminals.destination() }
+        destinations.terminal = { id, _ in terminals.session(id) }
         screens = LiveScreens(app: app, destinations: destinations)
         self.terminal = terminal
         _terminalModel = State(initialValue: terminal?.model() ?? PhoneShellModel())

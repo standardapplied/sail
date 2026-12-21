@@ -2,7 +2,7 @@ import SailAPI
 import SailPhoneShell
 import SwiftUI
 
-/// The screens the app target hands the shell: the sign-in and Account are this target's; Inbox, Terminals and a channel are what
+/// The screens the app target hands the shell: the sign-in and Account are this target's; Home, Inbox, Terminals, a channel and what they open are what
 /// the feature builders fill, by the ``Destinations`` they are handed, each given the live ``PhoneSession`` and the person.
 public struct LiveScreens: PhoneScreens {
     /// What is shown where the person is, other than Account: one closure for each, called when the shell asks for the screen (so
@@ -13,29 +13,41 @@ public struct LiveScreens: PhoneScreens {
             public let me: Me
         }
 
+        /// Home: the channels with their threads, the first tab.
+        public var home: @MainActor (Context) -> AnyView
         public var inbox: @MainActor (Context) -> AnyView
         public var terminals: @MainActor (Context) -> AnyView
         /// A channel's destination: its threads. Given the channel as the person's row has it.
         public var channel: @MainActor (Channel, Context) -> AnyView
         /// A thread's destination, by its id.
         public var thread: @MainActor (String, Context) -> AnyView
+        /// A sub-thread's, pushed over the thread it was spawned by, by its id.
+        public var subthread: @MainActor (String, Context) -> AnyView
+        /// One terminal session's, by its row's id.
+        public var terminal: @MainActor (String, Context) -> AnyView
         /// A new thread, written in the channel named by its id, or in one the person picks first.
         public var newThread: @MainActor (String?, Context) -> AnyView
         /// What stands under the side column's Channels head, the head included; nil, the shell's own bare channels.
         public var channels: @MainActor (PhoneShellModel, Context) -> AnyView?
 
         public init(
+            home: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.home, $0) },
             inbox: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.inbox, $0) },
             terminals: @escaping @MainActor (Context) -> AnyView = { Self.placeholder(.terminals, $0) },
             channel: @escaping @MainActor (Channel, Context) -> AnyView = { Self.placeholder(.channel($0.id), $1) },
             thread: @escaping @MainActor (String, Context) -> AnyView = { Self.placeholder(.thread($0), $1) },
+            subthread: @escaping @MainActor (String, Context) -> AnyView = { Self.placeholder(.subthread($0), $1) },
+            terminal: @escaping @MainActor (String, Context) -> AnyView = { Self.placeholder(.terminal($0), $1) },
             newThread: @escaping @MainActor (String?, Context) -> AnyView = { Self.placeholder(.newThread(channel: $0), $1) },
             channels: @escaping @MainActor (PhoneShellModel, Context) -> AnyView? = { _, _ in nil }
         ) {
+            self.home = home
             self.inbox = inbox
             self.terminals = terminals
             self.channel = channel
             self.thread = thread
+            self.subthread = subthread
+            self.terminal = terminal
             self.newThread = newThread
             self.channels = channels
         }
@@ -60,15 +72,18 @@ public struct LiveScreens: PhoneScreens {
         switch destination {
         case .account:
             AccountScreen(app: app)
-        case .inbox, .terminals, .channel, .thread, .newThread:
+        case .home, .inbox, .terminals, .channel, .thread, .subthread, .terminal, .newThread:
             if let session = app.session {
                 let context = Destinations.Context(session: session, me: me)
                 switch destination {
+                case .home: destinations.home(context)
                 case .inbox: destinations.inbox(context)
                 case .terminals: destinations.terminals(context)
                 case let .channel(id):
                     if let channel = me.channels.first(where: { $0.id == id }) { destinations.channel(channel, context) }
                 case let .thread(id): destinations.thread(id, context)
+                case let .subthread(id): destinations.subthread(id, context)
+                case let .terminal(id): destinations.terminal(id, context)
                 case let .newThread(channel): destinations.newThread(channel, context)
                 case .account: EmptyView()
                 }

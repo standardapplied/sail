@@ -19,6 +19,30 @@ struct PhoneAppTests {
         #expect(!PhoneLaunch(arguments: []).fake)
     }
 
+    @Test func theLaunchNamesHomeAThreadAndASubthreadOverIt() {
+        #expect(PhoneLaunch(arguments: ["-place", "home"]).place == .destination(.home))
+        #expect(PhoneLaunch(arguments: ["-place", "thread:a"]).place == .destination(.thread("a")))
+        #expect(PhoneLaunch(arguments: ["-place", "thread:a/b"]).place == .subthread(of: "a", "b"))
+    }
+
+    @Test func aSubthreadLaunchedIsPushedOverItsThread() async {
+        let app = app(["-place", "thread:t-1/t-2"])
+        await app.launchApp()
+        #expect(await Support.eventually { app.shell.me != nil })
+        #expect(app.shell.path(of: .home) == [.thread("t-1"), .subthread("t-2")])
+    }
+
+    @Test func theShellIsToldWhoseRecentsAreKeptAndWhereTheServerIs() async {
+        let app = app()
+        await app.launchApp()
+        #expect(await Support.eventually { app.shell.me != nil })
+        app.shell.remember(Recent(kind: .thread, place: "t-1", title: "A", subtitle: "# sail"))
+        #expect(app.shell.recents.count == 1)
+        #expect(app.shell.serverAddress?.isEmpty == false)
+        _ = app.signOut()
+        #expect(app.shell.recents.isEmpty && app.shell.serverAddress == nil)
+    }
+
     @Test func aHeldSessionLaunchesIntoTheShellWithTheLivePerson() async {
         let app = app(["-place", "channel:infra", "-drawer"])
         #expect(app.phase == .launching)

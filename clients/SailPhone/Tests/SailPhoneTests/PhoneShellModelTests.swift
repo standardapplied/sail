@@ -1,3 +1,5 @@
+import Foundation
+import Observation
 import SailAPI
 @testable import SailPhoneShell
 import Testing
@@ -7,29 +9,167 @@ struct PhoneShellModelTests {
     private let me = FakeShell.me
     private var sail: String { me.channels[0].id }
 
-    @Test func startsSignedOutAtTheInboxWithTheDrawerShut() {
+    private func signedIn() -> PhoneShellModel {
+        PhoneShellModel(phase: .signedIn(me))
+    }
+
+    private func defaults() -> UserDefaults {
+        let name = "phone.shell.tests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    private func thread(_ id: String, _ title: String = "A thread") -> Recent {
+        Recent(kind: .thread, place: id, title: title, subtitle: "# sail")
+    }
+
+    // MARK: The shell's start
+
+    @Test func startsSignedOutAtHomeWithTheDrawerShut() {
         let model = PhoneShellModel()
         #expect(model.me == nil)
-        #expect(model.selection == .inbox)
+        #expect(model.tab == .home)
+        #expect(model.selection == .home)
         #expect(!model.isDrawerOpen)
     }
 
-    @Test func choosingAPlaceGoesThereAndPutsTheDrawerAway() {
-        let model = PhoneShellModel(phase: .signedIn(me))
-        model.openDrawer()
+    @Test func nothingIsChosenOrOpenedWhileSignedOut() {
+        let model = PhoneShellModel()
         model.select(.terminals)
-        #expect(model.selection == .terminals)
-        #expect(!model.isDrawerOpen)
+        model.push(.thread("t"))
         model.openDrawer()
-        model.select(.channel(sail))
-        #expect(model.selection == .channel(sail))
-        #expect(model.channel?.name == "sail")
-        #expect(model.title == "# sail")
+        #expect(model.tab == .home && model.path(of: .home).isEmpty)
         #expect(!model.isDrawerOpen)
     }
+
+    // MARK: Tabs and paths
+
+    @Test func aTabsRootChosenShowsThatTabAtItsRoot() {
+        let model = signedIn()
+        model.select(.terminals)
+        #expect(model.tab == .terminals)
+        #expect(model.selection == .terminals)
+        model.select(.inbox)
+        #expect(model.tab == .inbox)
+        model.select(.home)
+        #expect(model.tab == .home && model.selection == .home)
+    }
+
+    @Test func aThreadOpenedFromHomeIsTheOnlyPageOverHome() {
+        let model = signedIn()
+        model.select(.thread("t-1"))
+        #expect(model.tab == .home)
+        #expect(model.path(of: .home) == [.thread("t-1")])
+        #expect(model.selection == .thread("t-1"))
+    }
+
+    @Test func aTerminalIsAPageOverTheTerminalsTab() {
+        let model = signedIn()
+        model.select(.terminal("x"))
+        #expect(model.tab == .terminals)
+        #expect(model.path(of: .terminals) == [.terminal("x")])
+    }
+
+    @Test func aPushLandsOnTheTabNamedAndOnTheTabShownWhereNoneIsNamed() {
+        let model = signedIn()
+        model.select(.inbox)
+        model.push(.thread("t-1"))
+        #expect(model.path(of: .inbox) == [.thread("t-1")])
+        model.push(.subthread("t-2"), on: .terminals)
+        #expect(model.path(of: .terminals) == [.subthread("t-2")])
+        #expect(model.path(of: .home).isEmpty)
+        model.push(.thread("t-1"))
+        #expect(model.path(of: .inbox) == [.thread("t-1")], "a page already on top is not pushed again")
+    }
+
+    @Test func choosingTheThreadAlreadyOpenPopsWhatIsPushedOverIt() {
+        let model = signedIn()
+        model.select(.thread("t-1"))
+        model.push(.subthread("t-2"))
+        #expect(model.selection == .subthread("t-2"))
+        model.select(.thread("t-1"))
+        #expect(model.path(of: .home) == [.thread("t-1")])
+    }
+
+    @Test func aSubthreadThenTheParentFromRecentLandsOnTheParent() {
+        let model = signedIn()
+        model.select(.thread("t-1"))
+        model.push(.subthread("t-2"))
+        model.remember(thread("t-1"))
+        model.openDrawer()
+        model.select(model.recents[0].destination)
+        #expect(model.tab == .home)
+        #expect(model.path(of: .home) == [.thread("t-1")])
+        #expect(!model.isDrawerOpen)
+    }
+
+    @Test func aPlaceOfRecentSwitchesToItsTabAndMakesItThePath() {
+        let model = signedIn()
+        model.select(.inbox)
+        model.remember(Recent(kind: .terminal, place: "x", title: "claude", subtitle: "Terminal · sail-main"))
+        model.remember(thread("t-1"))
+        model.select(model.recents[1].destination)
+        #expect(model.tab == .terminals && model.path(of: .terminals) == [.terminal("x")])
+        model.select(model.recents[0].destination)
+        #expect(model.tab == .home && model.path(of: .home) == [.thread("t-1")])
+    }
+
+    @Test func theTabShownTwiceComesBackToItsRoot() {
+        let model = signedIn()
+        model.select(.inbox)
+        model.push(.thread("t-1"))
+        model.selectTab(.inbox)
+        #expect(model.path(of: .inbox).isEmpty)
+        model.push(.thread("t-1"))
+        model.selectTab(.home)
+        #expect(model.tab == .home)
+        #expect(model.path(of: .inbox) == [.thread("t-1")], "another tab keeps its pages")
+    }
+
+    @Test func aPageThatIsOnTopTakesItselfOffAndAnotherDoesNot() {
+        let model = signedIn()
+        model.select(.terminal("x"))
+        model.pop(.terminal("y"))
+        #expect(model.path(of: .terminals) == [.terminal("x")])
+        model.pop(.terminal("x"))
+        #expect(model.path(of: .terminals).isEmpty)
+    }
+
+    @Test func aStackReportingItsPathIsTheOneTruth() {
+        let model = signedIn()
+        model.select(.thread("t-1"))
+        model.setPath([], of: .home)
+        #expect(model.selection == .home)
+    }
+
+    @Test func theDrawerMayBeDrawnOutOnARootOnly() {
+        let model = signedIn()
+        #expect(model.canOpenDrawer)
+        model.select(.thread("t-1"))
+        #expect(!model.canOpenDrawer)
+        model.selectTab(.inbox)
+        #expect(model.canOpenDrawer)
+    }
+
+    // MARK: Presented pages
+
+    @Test func settingsAndANewThreadArePresentedOverTheTabAndNotInItsPath() {
+        let model = signedIn()
+        model.select(.inbox)
+        model.openDrawer()
+        model.select(.account)
+        #expect(model.presented == .account)
+        #expect(model.tab == .inbox && model.path(of: .inbox).isEmpty)
+        #expect(!model.isDrawerOpen)
+        model.dismissPresented()
+        #expect(model.presented == nil)
+    }
+
+    // MARK: The person's side
 
     @Test func aChannelThePersonIsNotInIsNotChosen() {
-        let model = PhoneShellModel(phase: .signedIn(me))
+        let model = signedIn()
         model.select(.terminals)
         model.openDrawer()
         model.select(.channel("nowhere"))
@@ -37,52 +177,152 @@ struct PhoneShellModelTests {
         #expect(model.isDrawerOpen, "a refused choice leaves the drawer as it was")
     }
 
-    @Test func nothingIsChosenOrOpenedWhileSignedOut() {
-        let model = PhoneShellModel()
-        model.select(.terminals)
-        model.openDrawer()
-        #expect(model.selection == .inbox)
-        #expect(!model.isDrawerOpen)
-    }
-
-    @Test func aChannelLeftGivesWayToTheInbox() {
-        let model = PhoneShellModel(phase: .signedIn(me))
-        model.select(.channel(sail))
-        model.signedIn(Me(person: me.person, server: me.server, channels: [], inboxOpen: 0))
-        #expect(model.selection == .inbox)
-    }
-
-    @Test func aFresherMeKeepsThePlace() {
-        let model = PhoneShellModel(phase: .signedIn(me))
+    @Test func aChannelLeftTakesItsPagesAwayAndAFresherMeKeepsThePlace() {
+        let model = signedIn()
         model.select(.channel(sail))
         model.signedIn(Me(person: me.person, server: me.server, channels: me.channels, inboxOpen: 1))
         #expect(model.selection == .channel(sail))
+        model.signedIn(Me(person: me.person, server: me.server, channels: [], inboxOpen: 0))
+        #expect(model.selection == .home)
     }
 
-    @Test func signingOutResetsThePlaceAndShutsTheDrawer() {
-        let model = PhoneShellModel(phase: .signedIn(me))
+    @Test func titlesNameThePage() {
+        let model = signedIn()
+        #expect(model.title == "Home")
+        model.select(.terminals)
+        #expect(model.title == "Terminals")
+        model.select(.channel(sail))
+        #expect(model.title == "# sail")
+    }
+
+    @Test func signingOutResetsEverythingButWhatIsKeptForThePerson() {
+        let model = PhoneShellModel(phase: .signedIn(me), defaults: defaults())
+        model.keep(scope: "s.p")
+        model.select(.thread("t-1"))
+        model.remember(thread("t-1"))
         model.select(.account)
         model.openDrawer()
         model.signOut()
-        #expect(model.me == nil)
-        #expect(model.selection == .inbox)
+        #expect(model.me == nil && model.tab == .home && model.presented == nil && model.recents.isEmpty)
         #expect(!model.isDrawerOpen)
     }
 
     @Test func theDrawerOpensAndShuts() {
-        let model = PhoneShellModel(phase: .signedIn(me))
+        let model = signedIn()
         model.setDrawer(open: true)
         #expect(model.isDrawerOpen)
         model.setDrawer(open: false)
         #expect(!model.isDrawerOpen)
     }
 
-    @Test func titlesNameThePlace() {
-        let model = PhoneShellModel(phase: .signedIn(me))
-        #expect(model.title == "Inbox")
-        model.select(.terminals)
-        #expect(model.title == "Terminals")
-        model.select(.account)
-        #expect(model.title == "Account")
+    // MARK: A regular width
+
+    @Test func aRegularWidthShowsTheFirstPageOfHomeAsItsDetailAndTheRestPushedOverIt() {
+        let model = signedIn()
+        model.select(.thread("t-1"))
+        model.push(.subthread("t-2"))
+        #expect(model.detail.root == .thread("t-1") && model.detail.pushed == [.subthread("t-2")])
+        model.setPushed([])
+        #expect(model.path(of: .home) == [.thread("t-1")])
+        model.select(.inbox)
+        model.push(.thread("t-3"))
+        #expect(model.detail.root == .inbox && model.detail.pushed == [.thread("t-3")])
+    }
+
+    @Test func aRegularWidthGivesHomeWithNothingOpenWayToTheInbox() {
+        let model = signedIn()
+        model.settleForRegular()
+        #expect(model.tab == .inbox)
+        model.select(.thread("t-1"))
+        model.settleForRegular()
+        #expect(model.tab == .home, "a thread open is a page of Home")
+    }
+
+    // MARK: What is kept
+
+    @Test func recentsAreNewestFirstOneToAPlaceAndCappedAtEight() {
+        let model = signedIn()
+        for number in 1...10 { model.remember(thread("t-\(number)", "Thread \(number)")) }
+        #expect(model.recents.count == Recents.cap)
+        #expect(model.recents.first?.place == "t-10")
+        #expect(model.recents.last?.place == "t-3")
+        model.remember(thread("t-5", "Renamed"))
+        #expect(model.recents.first?.title == "Renamed")
+        #expect(model.recents.count == Recents.cap)
+        #expect(model.recents.filter { $0.place == "t-5" }.count == 1)
+    }
+
+    @Test func aThreadAndATerminalOfTheSameIdAreTwoPlaces() {
+        let model = signedIn()
+        model.remember(thread("x"))
+        model.remember(Recent(kind: .terminal, place: "x", title: "claude", subtitle: "Terminal"))
+        #expect(model.recents.count == 2)
+    }
+
+    @Test func recentsAreKeptPerServerAndPerson() {
+        let store = defaults()
+        let model = PhoneShellModel(phase: .signedIn(me), defaults: store)
+        model.keep(scope: "s1.maya")
+        model.remember(thread("t-1"))
+        model.signOut()
+        model.signedIn(me)
+        model.keep(scope: "s1.noah")
+        #expect(model.recents.isEmpty)
+        model.remember(thread("t-2"))
+        model.keep(scope: "s1.maya")
+        #expect(model.recents.map(\.place) == ["t-1"])
+        let again = PhoneShellModel(phase: .signedIn(me), defaults: store)
+        again.keep(scope: "s1.noah")
+        #expect(again.recents.map(\.place) == ["t-2"])
+    }
+
+    @Test func theTabLastShownIsRestoredForThePersonAndForNoOneElse() {
+        let store = defaults()
+        let model = PhoneShellModel(phase: .signedIn(me), defaults: store)
+        model.keep(scope: "s1.maya")
+        model.selectTab(.terminals)
+        let again = PhoneShellModel(phase: .signedIn(me), defaults: store)
+        again.keep(scope: "s1.maya")
+        #expect(again.tab == .terminals)
+        let other = PhoneShellModel(phase: .signedIn(me), defaults: store)
+        other.keep(scope: "s1.noah")
+        #expect(other.tab == .home)
+    }
+
+    @Test func aScopeAlreadyHeldChangesNothing() {
+        let model = PhoneShellModel(phase: .signedIn(me), defaults: defaults())
+        model.keep(scope: "s1.maya")
+        model.selectTab(.inbox)
+        model.keep(scope: "s1.maya")
+        #expect(model.tab == .inbox)
+    }
+
+    @Test func nothingIsKeptWithoutDefaults() {
+        let model = signedIn()
+        model.keep(scope: "s1.maya")
+        model.remember(thread("t-1"))
+        #expect(model.recents.count == 1)
+    }
+}
+
+@MainActor
+struct PhoneShellObservationTests {
+    @Test func aPagePushedIsSeenByWhatReadsThePath() async {
+        let model = PhoneShellModel(phase: .signedIn(FakeShell.me))
+        let told = Told()
+        withObservationTracking { _ = model.path(of: .inbox) } onChange: { told.set() }
+        model.push(.thread("t-1"), on: .inbox)
+        #expect(told.value)
+    }
+}
+
+private final class Told: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+
+    var value: Bool { lock.withLock { flag } }
+
+    func set() {
+        lock.withLock { flag = true }
     }
 }

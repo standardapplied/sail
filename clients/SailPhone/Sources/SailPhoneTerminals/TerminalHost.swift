@@ -1,3 +1,4 @@
+import SailPhoneShell
 import SailSurface
 import SailTerminal
 import SailTouchLook
@@ -29,5 +30,23 @@ struct TerminalHost: View {
 enum Haptics {
     static func bell() {
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
+}
+
+/// A terminal as a page of the shell's path: shown for as long as it is on the path, parked when it is not, and taken off the path
+/// when the hub says it is gone (closed, or ended at its host and no longer listed).
+struct TerminalPage: View {
+    let hub: TerminalsHub
+    let id: String
+    @Environment(\.phoneShell) private var shell
+
+    var body: some View {
+        TerminalHost(hub: hub, id: id)
+            .onAppear { hub.open(id) }
+            .onDisappear { hub.leave(id) }
+            .onChange(of: hub.selected) { _, selected in
+                if selected == nil { shell?.pop(.terminal(id)) }
+            }
+            .remembered(Recent(kind: .terminal, place: id, title: hub.title(of: id), subtitle: "Terminal · " + (hub.computer(of: id) ?? "")))
     }
 }

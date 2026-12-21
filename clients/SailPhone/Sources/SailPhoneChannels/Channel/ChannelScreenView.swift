@@ -44,17 +44,13 @@ struct ChannelPage: Equatable {
 
 /// A channel's page, where its name is chosen in the drawer: its threads as rows (the same state glyphs as the drawer's), the
 /// newest activity first, older ones read as the person reaches the end, and the pencil that starts a new thread in it. A row opens
-/// the thread over the page.
+/// the thread over the page, pushed on the shell's path.
 public struct ChannelScreenView: View {
-    private struct Route: Hashable {
-        let thread: String
-    }
-
     let session: PhoneSession
     let channel: Channel
-    @State private var opened: Route?
     @State private var composing = false
     @Environment(\.look) private var look
+    @Environment(\.phoneShell) private var shell
 
     public init(session: PhoneSession, channel: Channel) {
         self.session = session
@@ -76,11 +72,10 @@ public struct ChannelScreenView: View {
                     .accessibilityIdentifier("channel-new-thread")
             }
         }
-        .navigationDestination(item: $opened) { route in ThreadScreenView(session: session, thread: route.thread) }
         .sheet(isPresented: $composing) {
             NewThreadView(session: session, channel: channel.id, onStarted: { id in
                 composing = false
-                opened = Route(thread: id)
+                shell?.push(.thread(id))
             }, onCancel: { composing = false })
         }
         .task(id: channel.id) { session.store.open(channel: channel.id) }
@@ -124,7 +119,7 @@ public struct ChannelScreenView: View {
     private func row(_ facts: ThreadRowFacts) -> some View {
         switch facts.key {
         case let .thread(id):
-            Button { opened = Route(thread: id) } label: { ThreadListRow(facts: facts).equatable() }
+            Button { shell?.push(.thread(id)) } label: { ThreadListRow(facts: facts).equatable() }
                 .buttonStyle(.plain)
         case let .starting(client):
             ThreadListRow(facts: facts).equatable()

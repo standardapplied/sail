@@ -96,9 +96,10 @@ struct FeedTests {
     @Test func aPlaceStandsForItsChannelAndItsThread() {
         let store = SessionStore(client: SailClient(transport: DemoServer(goldens: Support.goldens), token: "demo"))
         #expect(ChannelsFeed.chosen(for: .channel("c"), in: store) == (channel: "c", open: nil))
-        #expect(ChannelsFeed.chosen(for: .newThread(channel: "c"), in: store) == (channel: "c", open: nil))
-        #expect(ChannelsFeed.chosen(for: .newThread(channel: nil), in: store) == (channel: nil, open: nil))
+        #expect(ChannelsFeed.chosen(for: .home, in: store) == (channel: nil, open: nil))
         #expect(ChannelsFeed.chosen(for: .inbox, in: store) == (channel: nil, open: nil))
+        #expect(ChannelsFeed.chosen(for: .terminal("t"), in: store) == (channel: nil, open: nil))
+        #expect(ChannelsFeed.chosen(for: .subthread("t"), in: store) == (channel: nil, open: "t"))
         #expect(ChannelsFeed.chosen(for: .thread("t"), in: store) == (channel: nil, open: "t"))
     }
 

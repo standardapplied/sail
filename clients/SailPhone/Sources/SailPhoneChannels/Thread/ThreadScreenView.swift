@@ -9,8 +9,8 @@ import SwiftUI
 
 /// A thread: its title and, beside it, People and agents and More in the bar; the conversation (its lines, oldest first, pinned to the
 /// newest, older ones read as the person reaches them), the agents queued behind the open turn and the composer. The sub-threads
-/// block opens a sub-thread over this one (the system's back goes to this thread again); a sub-thread opened on its own says what
-/// it was started from, and goes there.
+/// block opens a sub-thread over this one, a page pushed on the shell's path (the system's back goes to this thread again); a
+/// sub-thread opened on its own says what it was started from, and goes there.
 ///
 /// It reads the store narrowly: the thread, its messages, its channel and its sub-threads redraw it; an agent's words
 /// (`spoken`, every 50 ms) redraw the one line that shows them and nothing else, and no other screen or the drawer.
@@ -23,17 +23,10 @@ public struct ThreadScreenView: View {
         let active: Bool
     }
 
-    private struct Pushed: Hashable {
-        let id: String
-        /// A sub-thread, which goes back by the system's back; else the parent, a thread to read in its own right.
-        let child: Bool
-    }
-
     let session: PhoneSession
     let thread: String
     let fromParent: Bool
     @State private var model: ThreadModel
-    @State private var pushed: Pushed?
     /// The screen last drawn, kept while a sub-thread over this one has the store's one open thread.
     @State private var kept = Kept<ThreadScreen>()
     /// The newest line is in sight: the thread is read once it is, and each time a newer one comes while it is.
@@ -42,7 +35,8 @@ public struct ThreadScreenView: View {
     @State private var people = CommandLine.arguments.contains("-members")
     @Environment(\.look) private var look
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.threadIsOnTop) private var shown
+    @Environment(\.threadIsOnTop) private var onTop
+    @Environment(\.phoneShell) private var shell
 
     public init(session: PhoneSession, thread: String) {
         self.init(session: session, thread: thread, fromParent: false)
@@ -65,15 +59,11 @@ public struct ThreadScreenView: View {
         let live = model.screen()
         // The store holds one thread open: while a sub-thread is on top, this one is drawn as it was (so its place is not lost) and,
         // having no live screen, is not marked read.
-        let onTop = shown && pushed == nil
         let screen = kept.show(live, covered: !onTop)
         content(screen)
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(screen?.head?.title ?? "")
             .toolbar { bar(screen) }
-            .navigationDestination(item: $pushed) { next in
-                ThreadScreenView(session: session, thread: next.id, fromParent: next.child)
-            }
             .sheet(isPresented: $people) { MembersSheet(session: session, thread: thread) }
             // The thread is asked for as this screen becomes the one on top (a screen coming back to the top of its path does not always
             // appear again), and again while it is on top and the store holds none: the store lets a thread go by itself. Never
@@ -84,6 +74,7 @@ public struct ThreadScreenView: View {
             .onChange(of: Reading(atEnd: atEnd, newest: live?.newest, active: scenePhase == .active)) { _, reading in
                 if reading.atEnd, reading.active, let live { model.markRead(live) }
             }
+            .remembered(Recent(kind: .thread, place: thread, title: screen?.head?.title ?? "", subtitle: model.channel.map { "# " + $0.name } ?? ""))
             .accessibilityIdentifier("thread-screen")
     }
 
@@ -91,8 +82,8 @@ public struct ThreadScreenView: View {
     private func content(_ screen: ThreadScreen?) -> some View {
         if let screen {
             VStack(spacing: 0) {
-                if !fromParent, let parent = model.parent { ParentStrip(title: parent.title) { pushed = Pushed(id: parent.id, child: false) } }
-                ThreadChatView(chat: model.chat(for: screen, atEnd: { atEnd = $0 }) { pushed = Pushed(id: $0, child: true) })
+                if !fromParent, let parent = model.parent { ParentStrip(title: parent.title) { shell?.push(.thread(parent.id)) } }
+                ThreadChatView(chat: model.chat(for: screen, atEnd: { atEnd = $0 }) { shell?.push(.subthread($0)) })
             }
         } else {
             switch model.lack {

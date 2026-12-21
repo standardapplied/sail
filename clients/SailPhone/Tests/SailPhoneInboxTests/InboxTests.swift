@@ -183,27 +183,33 @@ struct InboxTests {
         #expect(InboxPlacement(width: 640) == .split)
     }
 
-    @Test func aThreadIsPushedInACompactWidthAndBesideTheListInARegularOne() {
-        var selection = InboxSelection()
-        selection.choose(thread, byItself: false)
-        #expect(selection.pushed == thread && selection.detail == nil)
+    @Test func aThreadIsShownBesideTheListOnlyInARegularWidth() {
+        var selection = InboxSelection(open: thread)
+        #expect(selection.detail == nil)
         selection.placement = .split
-        #expect(selection.pushed == nil && selection.detail == thread)
-        selection.placement = .push
-        #expect(selection.pushed == thread)
-        selection.pop()
-        #expect(selection.open == nil)
+        #expect(selection.detail == thread)
     }
 
-    @Test func theNextItemTakesTheSideButNeverSwapsAPushedThread() {
-        var split = InboxSelection(open: thread, placement: .split)
-        split.choose(other, byItself: true)
-        #expect(split.detail == other)
-        var push = InboxSelection(open: thread, placement: .push)
-        push.choose(other, byItself: true)
-        #expect(push.pushed == thread)
-        push.choose(other, byItself: false)
-        #expect(push.pushed == other)
+    @Test func aThreadChosenInACompactWidthIsPushedAndNeverOneThatTookTheOpenItemsPlace() {
+        let feed = InboxFeed(session: session())
+        var pushed: [InboxThread] = []
+        feed.pushes = { pushed.append($0) }
+        feed.panel.onChoose(thread, false)
+        feed.panel.onChoose(other, true)
+        #expect(pushed == [thread])
+        #expect(feed.selection.detail == nil)
+    }
+
+    @Test func aThreadChosenInARegularWidthShowsBesideTheListAndALaterCompactWidthLetsItGo() {
+        let feed = InboxFeed(session: session())
+        var pushed: [InboxThread] = []
+        feed.pushes = { pushed.append($0) }
+        feed.place(.split)
+        feed.panel.onChoose(thread, false)
+        feed.panel.onChoose(other, true)
+        #expect(feed.selection.detail == other && pushed.isEmpty)
+        feed.place(.push)
+        #expect(feed.selection.open == nil)
     }
 
     @Test func theLaunchNamesTheTabAndWhetherToOpen() {
