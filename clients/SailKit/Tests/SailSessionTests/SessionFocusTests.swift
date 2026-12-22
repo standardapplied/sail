@@ -33,7 +33,7 @@ import Testing
     }
 
     private func reconnect(_ bench: Bench, from stream: StreamDesk.Opened, as name: String) async throws -> StreamDesk.Opened {
-        #expect(await bench.clock.sleeps.next() == SessionStore.silence)
+        try #require(await bench.clock.sleeps.next() == SessionStore.silence)
         stream.writer.finish()
         bench.clock.advance(by: try #require(await bench.clock.sleeps.next()))
         try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 0) { $0["channels"] = [] })
