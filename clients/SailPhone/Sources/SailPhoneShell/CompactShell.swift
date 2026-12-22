@@ -44,7 +44,8 @@ struct CompactShell<Screens: PhoneScreens>: View {
                     .ignoresSafeArea()
                     .modifier(Open(model: model, isDrawer: false))
                     .overlay { Veil(motion: motion) }
-                    .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                    // Masked over the whole screen, not the safe area the tabs are laid out in, so at rest the corners are the display's own.
+                    .mask { RoundedRectangle(cornerRadius: corner, style: .continuous).ignoresSafeArea() }
                     .overlay { SetBack(model: model) }
                     .modifier(Slid(motion: motion, travel: slide.width * sign, from: 0))
             }
@@ -127,6 +128,7 @@ private struct Veil: View {
 
     var body: some View {
         Color(look.surface)
+            .ignoresSafeArea()
             .opacity(DrawerSlide.veil(at: motion.progress))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
