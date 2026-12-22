@@ -15,6 +15,8 @@ struct AttachCover: View {
     let points: Double
     /// The screen is ready: the cover lifts.
     let ready: Bool
+    /// The card over it says the connection failed or is tried again: its lines go, the ground stays.
+    let hushed: Bool
 
     @Environment(\.look) private var look
     @Environment(\.displayScale) private var scale
@@ -25,11 +27,12 @@ struct AttachCover: View {
     @State private var began = Date()
     @State private var breathing = false
 
-    init(place: String, fonts: Result<TerminalFonts, any Error>, points: Double, ready: Bool) {
+    init(place: String, fonts: Result<TerminalFonts, any Error>, points: Double, ready: Bool, hushed: Bool = false) {
         self.place = place
         self.fonts = fonts
         self.points = points
         self.ready = ready
+        self.hushed = hushed
         _loader = State(initialValue: AttachLoader(to: place))
         _gone = State(initialValue: ready)
         _opacity = State(initialValue: ready ? 0 : 1)
@@ -39,7 +42,7 @@ struct AttachCover: View {
         ZStack(alignment: .topLeading) {
             if !gone {
                 Color(look.terminal).ignoresSafeArea()
-                if let grid = Grid(fonts: fonts, points: points, scale: scale) {
+                if !hushed, let grid = Grid(fonts: fonts, points: points, scale: scale) {
                     lines(grid)
                 }
             }

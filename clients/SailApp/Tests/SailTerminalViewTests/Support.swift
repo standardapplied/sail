@@ -19,6 +19,7 @@ final class FakeLink: TerminalLink {
     private let sent = Mutex<[UInt8]>([])
     private let sizes = Mutex<[GridSize]>([])
     private let focus = Mutex(true)
+    private let fed = Mutex(0)
 
     init(columns: Int = 80, rows: Int = 24) throws {
         screen = try Screen(size: GridSize(columns: columns, rows: rows), scrollbackBytes: 1 << 20, palette: .dark)
@@ -48,8 +49,13 @@ final class FakeLink: TerminalLink {
 
     /// Output from the program: fed to the screen, what it asks of the app told as a writer's
     /// session tells it, and the change told on this thread, as a session's reader thread tells it.
+    var outputs: Int {
+        fed.withLock { $0 }
+    }
+
     func output(_ text: String) {
         screen.feed(Array(text.utf8)).events.forEach { eventsSink.yield(.screen($0)) }
+        fed.withLock { $0 += 1 }
         listener(.now)
     }
 

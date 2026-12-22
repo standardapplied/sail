@@ -9,7 +9,8 @@ import SwiftUI
 /// finger. The view fills the screen under the keyboard and fits its grid above it itself, so the keyboard resizes no layer. The title and the keyboard's button are in the navigation bar of the stack that shows it.
 ///
 /// What it says of the connection is the Mac's, in the same words at the same moments (``TerminalLife``): a first attach is the
-/// terminal's ground and then its loader (``AttachCover``); a lost connection keeps the last screen under a wash and says so in a
+/// terminal's ground and then its loader (``AttachCover``), which lifts when the screen first shows, never while its replay paints or
+/// before it has its size (``FirstShowGate``, the Mac's decision); a lost connection keeps the last screen under a wash and says so in a
 /// card once 150 ms passed (``LifeCard``); a session that is parked, over or could not be reached says why in the card, with what
 /// helps. While the session cannot be typed into it takes no keys. The owner gives the link once it has one (a Cloud terminal is
 /// opened through a runner's door); until then the screen is connecting.
@@ -21,15 +22,18 @@ public struct TerminalScreen: View {
     private let retry: (@MainActor () -> Void)?
     private let fonts: Result<TerminalFonts, any Error>
     private let onEvent: @MainActor (SessionEvent) -> Void
+    private let given: FirstShowGate?
     private let keyboardUp: Bool
 
     /// `place` is the computer's name as the loader and the card say it. `link` is what is drawn and typed into, nil until the owner
     /// has it; `phase` is where the owner's own steps stand (opening the session, a failed sign-in), live once the link tells its
-    /// own. `retry` is asked for by the card's button. `keyboardUp` opens it with the phone's keyboard raised.
+    /// own. `retry` is asked for by the card's button. `firstShow` is the session's own gate where its owner keeps one and tells it
+    /// every event, so a screen that comes back to a session already shown covers nothing; without one the screen keeps its own,
+    /// told what its view hears. `keyboardUp` opens it with the phone's keyboard raised.
     public init(
         title: String, place: String, link: (any TerminalLink)?, phase: TerminalLife = .live, retry: (@MainActor () -> Void)? = nil,
-        fonts: Result<TerminalFonts, any Error> = TerminalFontsLocator.shared, onEvent: @escaping @MainActor (SessionEvent) -> Void = { _ in },
-        keyboardUp: Bool = false
+        fonts: Result<TerminalFonts, any Error> = TerminalFontsLocator.shared, firstShow: FirstShowGate? = nil,
+        onEvent: @escaping @MainActor (SessionEvent) -> Void = { _ in }, keyboardUp: Bool = false
     ) {
         self.title = title
         self.place = place
@@ -38,10 +42,12 @@ public struct TerminalScreen: View {
         self.retry = retry
         self.fonts = fonts
         self.onEvent = onEvent
+        given = firstShow
         self.keyboardUp = keyboardUp
     }
 
     @State private var handle = TerminalHandle()
+    @State private var own = FirstShowGate()
     @State private var told: TerminalLife?
     @State private var asked: PasteAsk?
     /// A lost connection still lost once it has been quiet for its 150 ms: the wash and the card show, the screen takes no keys.
@@ -55,6 +61,16 @@ public struct TerminalScreen: View {
         return phase == .live ? told ?? .live : phase
     }
 
+    /// The gate that decides when the screen shows: the owner's, kept with the session, else this screen's.
+    private var gate: FirstShowGate {
+        given ?? own
+    }
+
+    /// Whether the loader's lines are put away while the card says the connection failed or is tried again: the ground alone stays.
+    var hushed: Bool {
+        !gate.shown && shown != .connecting && shown != .live
+    }
+
     /// The card now over the screen: a lost connection's only once it was quiet for long enough; the screen not drawn at all says so.
     var card: TerminalLife.Card? {
         if let failure = handle.failure { return TerminalLife.Card(said: failure, tone: .warning, typing: false, offer: nil) }
@@ -66,11 +82,13 @@ public struct TerminalScreen: View {
             Color(look.terminal).ignoresSafeArea()
             if let link, handle.failure == nil {
                 TerminalRepresentable(
-                    link: link, fonts: fonts, handle: handle, points: points, takesKeys: shown.takesKeys && !lostSaid,
+                    link: link, fonts: fonts, handle: handle, gate: gate, points: points, takesKeys: shown.takesKeys && !lostSaid,
                     onEvent: { event in
                         if case let .phase(session) = event { told = TerminalLife(session) }
+                        if given == nil { gate.heard(event) }
                         onEvent(event)
                     },
+
                     confirmPaste: { question, answer in asked = PasteAsk(question: question, answer: answer) },
                     onFontSize: { points = $0 }
                 )
@@ -80,7 +98,7 @@ public struct TerminalScreen: View {
                 Color(look.terminal).opacity(Look.reconnectDim).opacity(lostSaid ? 1 : 0).allowsHitTesting(false)
             }
             if handle.failure == nil {
-                AttachCover(place: place, fonts: fonts, points: points, ready: !shown.loads)
+                AttachCover(place: place, fonts: fonts, points: points, ready: gate.shown, hushed: hushed)
             }
             if let card {
                 LifeCard(card: card, act: retry)
@@ -118,6 +136,7 @@ public struct TerminalScreen: View {
         }
         .onChange(of: link == nil) { told = nil }
         .task(id: link.map(ObjectIdentifier.init)) {
+            gate.outputs = { [weak link] in link?.outputs ?? 0 }
             guard keyboardUp, link != nil else { return }
             try? await Task.sleep(for: .milliseconds(600))
             handle.showKeyboard()

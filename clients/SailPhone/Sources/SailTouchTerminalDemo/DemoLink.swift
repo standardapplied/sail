@@ -19,6 +19,7 @@ public final class DemoLink: TerminalLink {
         var program: Program?
         var size = GridSize(columns: 80, rows: 24)
         var ticks = 0
+        var outputs = 0
     }
 
     private enum Program { case top }
@@ -40,6 +41,10 @@ public final class DemoLink: TerminalLink {
     }
 
     // MARK: TerminalLink
+
+    public var outputs: Int {
+        state.withLock { $0.outputs }
+    }
 
     public func onScreenChange(_ listener: (@Sendable (ContinuousClock.Instant) -> Void)?) {
         self.listener.set(listener)
@@ -138,6 +143,7 @@ public final class DemoLink: TerminalLink {
 
     private func feed(_ text: String) {
         screen.feed(Array(text.utf8)).events.forEach { sink.yield(.screen($0)) }
+        state.withLock { $0.outputs += 1 }
         listener(.now)
     }
 

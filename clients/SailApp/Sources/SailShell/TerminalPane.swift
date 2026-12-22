@@ -121,9 +121,7 @@ public final class TerminalPane: NSView {
     private let lostWash = GroundWash()
     /// Its own ground over it while it is a split without the focus (``Look/splitWash``), taking the first click to focus it.
     private let splitWash = GroundWash()
-    private var firstShow = FirstShow()
-    /// How many first attaches it began: a wait of an earlier one does nothing.
-    private var firsts = 0
+    private let firstShow = FirstShowGate()
     /// The loader's waits under way, cancelled as the screen shows.
     private var loaderWaits: Task<Void, Never>?
     /// When the first attach began, and how long it took its screen to show: what the drive reads of a fast attach.
@@ -215,6 +213,9 @@ public final class TerminalPane: NSView {
         banner = Card(look: look, mono: mono)
         super.init(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
         compose()
+        firstShow.outputs = { [weak self] in self?.session?.state.outputs ?? 0 }
+        firstShow.wantsFrame = { [weak self] in self?.terminal.needFrame() }
+        firstShow.wait = { [weak self] duration in await self?.showWait(duration) }
     }
 
     @available(*, unavailable)
@@ -457,8 +458,7 @@ public final class TerminalPane: NSView {
     /// saying where it connects only once ``Look/Timing/skeletonDelay`` passed, so a fast attach flashes nothing, and what it waits
     /// on once ``Look/Timing/slowSaid`` passed (``AttachLoader``).
     private func conceal() {
-        firstShow = FirstShow()
-        firsts += 1
+        firstShow.begin()
         concealed = .now
         revealedAfter = nil
         losing = false
@@ -466,11 +466,11 @@ public final class TerminalPane: NSView {
         cover.drawing = drawing
         cover.cover(place.label(titled: nil))
         loaderWaits?.cancel()
-        let first = firsts, wait = showWait
+        let wait = showWait
         loaderWaits = Task { [weak self] in
             while let seconds = self?.cover.loader.nextWait {
                 await wait(.seconds(seconds))
-                guard let self, first == firsts, !Task.isCancelled, cover.covers else { return }
+                guard let self, !Task.isCancelled, cover.covers else { return }
                 cover.waited()
             }
         }
@@ -479,22 +479,6 @@ public final class TerminalPane: NSView {
     /// What the cover draws with: the terminal's font at its size, its cell, and the look's palette.
     private var drawing: (fonts: TerminalFonts, points: Double, metrics: CellMetrics, palette: Palette) {
         (fonts, terminal.fontPoints, terminal.metrics, look.palette)
-    }
-
-    /// What the first show does with `step`: a frame of the screen as it is now asked for, the screen shown once it is drawn; or
-    /// a wait, for a redraw or for the session to settle.
-    private func firstShows(_ step: FirstShow.Step) {
-        switch step {
-        case .none: break
-        case .show: terminal.needFrame()
-        case let .wait(seconds, kind):
-            let first = firsts, wait = showWait
-            Task { [weak self] in
-                await wait(.seconds(seconds))
-                guard let self, first == firsts else { return }
-                firstShows(firstShow.waited(kind, outputs: session?.state.outputs ?? 0))
-            }
-        }
     }
 
     /// A frame was drawn: the first after the show was decided lifts the cover over the screen, once: at once where its loader
@@ -508,12 +492,12 @@ public final class TerminalPane: NSView {
     }
 
     private func heardOutput() {
-        firstShows(firstShow.output(through: session?.state.outputs ?? 0))
+        firstShow.output()
         onOutput()
     }
 
     private func handle(_ event: SessionEvent) {
-        firstShows(firstShow.heard(event, outputs: session?.state.outputs ?? 0))
+        firstShow.heard(event)
         if case .phase(.ended) = event { terminal.inert = true } else if case .phase(.attached) = event { terminal.inert = false }
         if case .phase(.reconnecting) = event { lose() } else if case .phase = event { regain() }
         if case let .phase(phase) = event, phase != .connecting, phase != .attached { cover.hush() }
@@ -823,90 +807,6 @@ struct PaneWiring {
             },
             onSignIn: {}, onClose: { _ in }, onOpenAgain: { _ in }, onDrop: { _ in }, onRefused: nil, menu: { nil }, openPath: nil
         )
-    }
-}
-
-/// When a pane first shows its session's screen, once, after its first attach: never while the replay paints (raw bytes, maybe
-/// written at other sizes, WIRE.md section 4n) nor before the screen took the session's size, which the host says before it says
-/// who holds the keyboard (`WriterChanged`, sent after the replay on every attach, I26 and the hosts before it); and, where this
-/// client took the keyboard (which has the host raise `SIGWINCH`, I27, so a full-screen program redraws at its size), not before
-/// that redraw reached the screen, waiting for it at most ``Look/Timing/redraw``. A session that ends shows what it has; one that
-/// never says who holds the keyboard shows once ``Look/Timing/firstShown`` passed after attaching with no output meanwhile. Shown
-/// means drawn: once it is decided, the screen shows only with the next frame drawn, which reads the screen as it is then, never
-/// with the frame drawn before (the replay's, as the screen model took the redraw a frame earlier than the view drew it). A pane
-/// shown once shows from then on, whatever follows (a reconnect's replay, another place borrowing it).
-struct FirstShow: Equatable {
-    enum Stage: Equatable {
-        case waiting, redrawing, drawing, shown
-    }
-
-    /// What it waits for: the session to settle after attaching (``Look/Timing/firstShown`` with no output), or a redraw.
-    enum Wait: Equatable {
-        case settled, redraw
-    }
-
-    /// What the pane does now: nothing, draw its screen and tell it ``drawn()``, or wait this many seconds and then tell it
-    /// ``waited(_:outputs:)``.
-    enum Step: Equatable {
-        case none, show
-        case wait(Double, Wait)
-    }
-
-    private(set) var stage = Stage.waiting
-    /// How many outputs the screen had taken when the redraw was asked for, or the wait to settle began: only one after them counts.
-    private var before = 0
-
-    var shown: Bool {
-        stage == .shown
-    }
-
-    /// The session said `event`, its screen having taken `outputs` outputs by now (``SessionState/outputs``): a replay's output
-    /// whose drawing is told after the keyboard's change is never taken for the redraw.
-    mutating func heard(_ event: SessionEvent, outputs: Int) -> Step {
-        guard stage == .waiting else { return .none }
-        switch event {
-        case .phase(.attached):
-            before = outputs
-            return .wait(Look.Timing.firstShown, .settled)
-        case .phase(.ended): return show()
-        case let .writerChanged(_, yours) where yours:
-            (stage, before) = (.redrawing, outputs)
-            return .wait(Look.Timing.redraw, .redraw)
-        case .writerChanged: return show()
-        default: return .none
-        }
-    }
-
-    /// Output reached the screen, its outputs `through` that many: the redraw waited for, where one is and this is after it.
-    mutating func output(through outputs: Int) -> Step {
-        stage == .redrawing && outputs > before ? show() : .none
-    }
-
-    /// A wait it asked for ended, the screen having taken `outputs` outputs by now: the redraw's shows the screen; the wait to
-    /// settle shows it only where no output came during it (a replay still arriving waits on), and only while no redraw is awaited.
-    mutating func waited(_ wait: Wait, outputs: Int) -> Step {
-        switch (wait, stage) {
-        case (_, .shown), (_, .drawing), (.settled, .redrawing): return .none
-        case (.redraw, _): return show()
-        case (.settled, .waiting):
-            guard outputs == before else {
-                before = outputs
-                return .wait(Look.Timing.firstShown, .settled)
-            }
-            return show()
-        }
-    }
-
-    /// A frame was drawn: true for the first one after the show was decided, which shows the screen.
-    mutating func drawn() -> Bool {
-        guard stage == .drawing else { return false }
-        stage = .shown
-        return true
-    }
-
-    private mutating func show() -> Step {
-        stage = .drawing
-        return .show
     }
 }
 

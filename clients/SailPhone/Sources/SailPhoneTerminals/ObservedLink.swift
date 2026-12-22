@@ -40,6 +40,7 @@ final class ObservedLink: SessionLink, @unchecked Sendable {
 
     var screen: Screen { base.screen }
     var phase: SessionPhase { base.phase }
+    var outputs: Int { base.outputs }
     func start() { base.start() }
     func setShown(_ shown: Bool) { base.setShown(shown) }
     func reconnectNow() { base.reconnectNow() }

@@ -49,6 +49,27 @@ import Testing
         #expect(link.calls.suffix(1) == ["shown:true"] && bench.links.attached == ["a"])
     }
 
+    /// What the session says reaches its gate whichever screen shows it, so the screen that comes back to a session already shown has
+    /// nothing to cover: the gate is the session's, and what the session does after (a reconnect and its replay) does not cover it.
+    @Test func aSessionsGateIsTheSessionsAndStaysShownForTheScreenThatComesBack() async throws {
+        let (bench, _) = await Bench.make(["a"])
+        #expect(bench.hub.firstShow(of: Self.id("a")) == nil)
+        await bench.open("a")
+        let link = try #require(bench.links.link("a"))
+        let gate = try #require(bench.hub.firstShow(of: Self.id("a")))
+        #expect(!gate.shown)
+        gate.wantsFrame = {}
+        link.phase(is: .attached)
+        link.took()
+        link.said(.writerChanged("grace", yours: false))
+        #expect(await Wait.until { gate.drawn() }, "the keyboard held elsewhere decides the show, whatever screen is or is not drawing")
+        bench.hub.leave()
+        bench.hub.open(Self.id("a"))
+        link.phase(is: .reconnecting(attempt: 1))
+        link.phase(is: .attached)
+        #expect(bench.hub.firstShow(of: Self.id("a")) === gate && gate.shown)
+    }
+
     @Test func aSessionTheServerRefusedSaysWhyAndTriesAgain() async throws {
         let (bench, _) = await Bench.make(["a"])
         bench.links.refuse = .refused(Refusal(code: .known(.notFound), message: "No such session.", action: nil))

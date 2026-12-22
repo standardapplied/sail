@@ -10,6 +10,8 @@ public protocol TerminalLink: AnyObject, Sendable {
     /// took the output; nil stops new calls, while a call already begun may still finish.
     func onScreenChange(_ listener: (@Sendable (ContinuousClock.Instant) -> Void)?)
     var events: AsyncStream<SessionEvent> { get }
+    /// How many outputs the screen has taken, a replay's and live alike (``SessionState/outputs``): what the first show counts by.
+    var outputs: Int { get }
     func send(_ key: KeyInput)
     func paste(_ text: String, confirmed: Bool) -> PasteOutcome
     func send(_ mouse: MouseInput)
@@ -20,7 +22,11 @@ public protocol TerminalLink: AnyObject, Sendable {
     func setCellPixels(width: Int, height: Int) throws(ScreenError)
 }
 
-extension TerminalSession: TerminalLink {}
+extension TerminalSession: TerminalLink {
+    public var outputs: Int {
+        state.outputs
+    }
+}
 
 extension CellMetrics {
     /// The grid a view of `pixels` asks its session for: what fits, and never more than a session

@@ -29,6 +29,8 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
 
     /// What the session tells its app, on the main thread, in order.
     public var onEvent: @MainActor (SessionEvent) -> Void = { _ in }
+    /// A frame was drawn, of the screen as it was read for it: what shows a screen first covered once it is drawn.
+    var onDrawn: @MainActor () -> Void = {}
     /// How many frames reached the display.
     public private(set) var framesDrawn = 0
     /// The grid last given to the session.
@@ -475,6 +477,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
             lastFrame = frame
             needsDraw = renderer.lastFrameWantsAnother
             updateBlink()
+            onDrawn()
         }
         return outcome
     }

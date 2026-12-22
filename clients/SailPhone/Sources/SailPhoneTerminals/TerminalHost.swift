@@ -15,7 +15,7 @@ struct TerminalHost: View {
 
     var body: some View {
         TerminalScreen(
-            title: hub.title(of: id), place: hub.computer(of: id) ?? "the computer", link: hub.link(of: id), phase: hub.phase(of: id), retry: { hub.retry(id) },
+            title: hub.title(of: id), place: hub.computer(of: id) ?? "the computer", link: hub.link(of: id), phase: hub.phase(of: id), retry: { hub.retry(id) }, firstShow: hub.firstShow(of: id),
             onEvent: { event in
                 if case .screen(.bell) = event, scenePhase == .active { Haptics.bell() }
             },

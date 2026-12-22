@@ -25,6 +25,7 @@ final class RecordingLink: TerminalLink {
     private let asked = Mutex<[Asked]>([])
     private let taken = Mutex<(keys: [KeyInput], bytes: [UInt8], focus: [Bool])>(([], [], []))
     private let listener = Relay<ContinuousClock.Instant>()
+    private let fed = Mutex(0)
 
     init() throws {
         screen = try Screen(size: GridSize(columns: 80, rows: 24), scrollbackBytes: 1 << 20, palette: .dark)
@@ -38,8 +39,11 @@ final class RecordingLink: TerminalLink {
     var focus: [Bool] { taken.withLock { $0.focus } }
     var listened: Bool { listener.isSet }
 
+    var outputs: Int { fed.withLock { $0 } }
+
     func output(_ text: String) {
         _ = screen.feed(Array(text.utf8))
+        fed.withLock { $0 += 1 }
         listener(.now)
     }
 

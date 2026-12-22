@@ -254,6 +254,11 @@ public final class TerminalsHub {
         kept[id]?.link
     }
 
+    /// Whether the screen of terminal `id` shows yet, once its session is held: the screen covers it until it does.
+    public func firstShow(of id: String) -> FirstShowGate? {
+        kept[id]?.firstShow
+    }
+
     /// The computer terminal `id` runs on, as its row's group names it.
     public func computer(of id: String) -> String? {
         list.groups.first { $0.rows.contains { $0.id == id } }?.title
@@ -274,6 +279,7 @@ public final class TerminalsHub {
     /// list again.
     public func heard(_ event: SessionEvent, from id: String) {
         guard let held = kept[id] else { return }
+        held.firstShow.heard(event)
         switch event {
         case let .phase(phase):
             phases[id] = phase

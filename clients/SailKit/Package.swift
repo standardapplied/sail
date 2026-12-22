@@ -132,7 +132,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SailSurfaceTests",
-            dependencies: ["SailSurface", "SailAPI", "SailDesign", "SailTerminal", "SailVT", "SailKitTestSupport"],
+            dependencies: ["SailSurface", "SailAPI", "SailDesign", "SailTerminal", "SailTerminalWire", "SailVT", "SailKitTestSupport"],
             swiftSettings: strict
         ),
     ],

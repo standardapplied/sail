@@ -19,6 +19,7 @@ final class FakeSession: SessionLink, @unchecked Sendable {
         var phase = SessionPhase.connecting
         var calls: [String] = []
         var ending = EndOutcome.ended
+        var outputs = 0
     }
 
     init() throws {
@@ -36,6 +37,9 @@ final class FakeSession: SessionLink, @unchecked Sendable {
     private func log(_ call: String) { state.withLock { $0.calls.append(call) } }
 
     var phase: SessionPhase { state.withLock { $0.phase } }
+    var outputs: Int { state.withLock { $0.outputs } }
+    /// The screen took one more output.
+    func took() { state.withLock { $0.outputs += 1 } }
     func start() { log("start") }
     func setShown(_ shown: Bool) { log("shown:\(shown)") }
     func reconnectNow() { log("reconnect") }

@@ -9,6 +9,7 @@ struct TerminalRepresentable: UIViewRepresentable {
     let link: any TerminalLink
     let fonts: Result<TerminalFonts, any Error>
     let handle: TerminalHandle
+    let gate: FirstShowGate
     let points: Double
     let takesKeys: Bool
     let onEvent: @MainActor (SessionEvent) -> Void
@@ -26,6 +27,7 @@ struct TerminalRepresentable: UIViewRepresentable {
         view.inert = !takesKeys
         view.confirmPaste = confirmPaste
         view.onEvent = onEvent
+        view.decide(gate)
         view.onFontSize = onFontSize
         view.setFontSize(points)
         if view.link !== link { view.attach(link) }
