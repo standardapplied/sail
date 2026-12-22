@@ -1340,7 +1340,7 @@ public final class FakeRunnerDoor: Sendable {
 
     /// This Mac's host serving its person, who may do anything; a shell made or attached to here hears
     /// what ``print(_:_:)`` prints, only after its answer: answered and counted under the door's lock,
-    /// as ``attach(_:write:takes:resumeFrom:on:_:)`` does.
+    /// as ``attach(_:write:takes:resumeFrom:on:_:)`` does. It sends no replay, so a session here never learns what its host reads.
     private func served(_ connection: Int32) {
         var opened: String?
         while let frame = frame(on: connection) {

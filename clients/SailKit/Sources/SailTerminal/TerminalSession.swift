@@ -670,7 +670,10 @@ public final class TerminalSession: Sendable {
         var outcome = read(connection, since: attached)
         connection.close()
         core.withLock { core in
-            if core.connection === connection { (core.connection, core.writerConfirmed) = (nil, false) }
+            if core.connection === connection {
+                (core.connection, core.writerConfirmed) = (nil, false)
+                core.presence.lost()
+            }
             if case .dropped = outcome, core.detaching { outcome = .detached }
         }
         return outcome

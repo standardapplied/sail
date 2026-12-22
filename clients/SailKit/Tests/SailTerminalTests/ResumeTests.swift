@@ -91,33 +91,33 @@ import Testing
     /// The owner's local terminals blanking at random (22 Dec): a host from before `Presence` ends a connection that sends one, and
     /// the next attach clears the screen and replays it whole. Such a host is never sent one, parked, shown or probed, on any
     /// connection; it says what it is with its replay, so before that nothing that needs knowing it goes; it is probed with the
-    /// pty's size, which raises no `SIGWINCH` at the size the pty has.
+    /// pty's size as the host gave it, never the view's, which raises no `SIGWINCH` at the size the pty has.
     @Test func aHostFromBeforePresenceIsNeverSentOneAndIsProbedWithThePtysSize() async throws {
-        let size = TerminalSize(columns: 90, rows: 20)
+        let view = TerminalSize(columns: 90, rows: 20)
+        let pty = TerminalSize(columns: 120, rows: 40)
         let (host, session, peer, watch) = try await attachedLocally(columns: 90, rows: 20, hostBeforePresence: true)
         session.setShown(false)
         session.setShown(true)
         session.setShown(false)
         session.reconnectNow()
-        #expect(try await peer.read() == .resize(size), "the probe was not the pty's size, or a Presence went first")
+        #expect(try await peer.read() == .resize(view), "the writer's probe was not the size it gave the pty, or a Presence went first")
         peer.close()
         let again = try await host.accept()
         try await again.welcome()
         let attach = try await again.read().unnamed
         #expect(attach == .attach(session: "work", write: true, takes: false, shown: false, resumeFrom: Frame.noResume, reads: SessionFolder.reads))
-        try again.send([.accepted, .resized(size)])
+        try again.send([.accepted, .resized(pty)])
         try await watch.until("attached again") { session.state.phase == .attached }
         session.setShown(true)
         session.reconnectNow()
         try again.send(raw: replayBeginBeforeResuming)
-        try again.send([.replayEnd, .writerChanged(fde: "ada", yours: true)])
-        #expect(try await again.read() == .resize(size), "something went before the writer's size")
+        try again.send([.replayEnd, .writerChanged(fde: "eng", yours: false)])
+        try await watch.until("read again") { watch.seen.contains(.writerChanged("eng", yours: false)) }
         session.setShown(false)
         session.reconnectNow()
-        #expect(try await again.read() == .resize(size), "the probe was not the pty's size, or a Presence went first")
         session.close()
-        let rest = try await again.readToEnd()
-        #expect(!rest.contains { if case .presence = $0 { true } else { false } }, "a Presence went to a host that cannot read one: \(rest)")
+        #expect(try await again.readToEnd() == [.resize(pty)], "the host heard other than the probe at the pty's size")
+        #expect(try session.screen.frame().size == GridSize(columns: 120, rows: 40))
         _ = host
     }
 

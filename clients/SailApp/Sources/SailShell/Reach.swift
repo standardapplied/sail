@@ -10,23 +10,25 @@ final class Reach {
     /// What macOS posts, to every app, as the screen is unlocked.
     static let unlocked = Notification.Name("com.apple.screenIsUnlocked")
 
-    /// What of the network's path can end a connection: whether it reaches anywhere, the interfaces it may use and the gateways
-    /// out. A report the system makes again with none of these changed (its cost, its constraint or its DNS changed, or nothing
+    /// What of the network's path can end a connection: whether it reaches anywhere, the interfaces it may use, the one it
+    /// prefers (a new connection goes out on it) and the gateways out. A report the system makes again with none of these changed (its cost, its constraint or its DNS changed, or nothing
     /// did) leaves every connection as it was.
     struct Route: Equatable {
         let reaches: Bool
         let interfaces: Set<String>
+        let primary: String?
         let gateways: Set<String>
 
-        init(reaches: Bool, interfaces: Set<String> = [], gateways: Set<String> = []) {
+        init(reaches: Bool, interfaces: [String] = [], gateways: Set<String> = []) {
             self.reaches = reaches
-            self.interfaces = interfaces
+            self.interfaces = Set(interfaces)
+            primary = interfaces.first
             self.gateways = gateways
         }
 
         init(_ path: NWPath) {
             self.init(
-                reaches: path.status == .satisfied, interfaces: Set(path.availableInterfaces.map { "\($0.type) \($0.name)" }),
+                reaches: path.status == .satisfied, interfaces: path.availableInterfaces.map { "\($0.type) \($0.name)" },
                 gateways: Set(path.gateways.map(\.debugDescription))
             )
         }
@@ -60,7 +62,7 @@ final class Reach {
     }
 
     /// The network's report. The first says where it stands; a later one that reaches somewhere is acted on when the network did
-    /// not reach before or its interfaces or gateways changed, and a report of the same route again is not.
+    /// not reach before or its interfaces, the one it prefers or its gateways changed, and a report of the same route again is not.
     func heard(_ route: Route) {
         defer { self.route = route }
         guard let before = self.route, route.reaches, route != before else { return }

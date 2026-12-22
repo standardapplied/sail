@@ -25,6 +25,11 @@ struct HostPresence: Sendable {
         told = shown
     }
 
+    /// The connection was lost: what the next one's host reads is not known until its own replay says.
+    mutating func lost() {
+        host = .unknown
+    }
+
     /// The person sees the session now, or no longer does: the `Presence` that goes now, if one does.
     mutating func set(_ shown: Bool) -> Frame? {
         self.shown = shown

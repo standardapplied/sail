@@ -46,12 +46,22 @@ import Testing
         reach.heard(Self.wifi)
         reach.heard(Reach.Route(reaches: true, interfaces: ["wifi en0", "other utun4"], gateways: ["192.168.1.1:0"]))
         #expect(bench.count == 1, "an interface came")
-        reach.heard(Reach.Route(reaches: true, interfaces: ["other utun4", "wifi en0"], gateways: ["192.168.1.1:0"]))
-        #expect(bench.count == 1, "the same interfaces in another order")
         reach.heard(Reach.Route(reaches: true, interfaces: ["wifi en0", "other utun4"], gateways: ["10.0.0.1:0"]))
         #expect(bench.count == 2, "another gateway")
         reach.heard(Self.wifi)
         #expect(bench.count == 3, "an interface went")
+    }
+
+    /// The interface preferred, the first of those the path may use, is where a new connection goes out: another preferred among
+    /// the same interfaces is a change; the same preferred with the others reordered is none.
+    @Test func anotherPreferredInterfaceIsAChange() throws {
+        let bench = Bench()
+        let reach = try #require(bench.reach)
+        reach.heard(Reach.Route(reaches: true, interfaces: ["wifi en0", "wiredEthernet en5", "other utun4"]))
+        reach.heard(Reach.Route(reaches: true, interfaces: ["wifi en0", "other utun4", "wiredEthernet en5"]))
+        #expect(bench.count == 0, "the same preferred, the others in another order")
+        reach.heard(Reach.Route(reaches: true, interfaces: ["wiredEthernet en5", "wifi en0", "other utun4"]))
+        #expect(bench.count == 1)
     }
 
     @Test func aWakeAndAnUnlockAreEachSaid() throws {
