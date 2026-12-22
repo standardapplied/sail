@@ -350,9 +350,16 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         configureLayer(scale: renderer.faces.scale)
     }
 
-    /// The keyboard is about to move, and says where it will end: the grid is fitted to that in the next layout pass.
+    /// The keyboard is about to move, and says where it will end: the grid is fitted to that in the next layout pass. A keyboard
+    /// that only gets a little shorter where it stands (its bar of suggested words going, after a word slid or picked) keeps the
+    /// height it had: the bar comes and goes with the words typed, and a grid fitted to each would have the program told a new
+    /// size, and redraw, with every one. The rows are given back when the keyboard goes or changes by more than a row of keys.
     @objc private func keyboardMoves(_ note: Notification) {
-        keyboardEnd = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+        let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+        if let end, let held = keyboardEnd, end.width == held.width, end.maxY == held.maxY, end.minY > held.minY, end.minY - held.minY < KeyRow.height {
+            return
+        }
+        keyboardEnd = end
         setNeedsLayout()
     }
 

@@ -87,6 +87,39 @@ import UIKit
         #expect(bench.view.covered == 0 && bench.view.grid == full)
     }
 
+    /// The keyboard's bar of suggested words comes and goes as words are slid or picked, a little taller, then back (seen on a phone,
+    /// 22 Dec: 345 to 372 points and back within three seconds). The grid takes the taller keyboard once and keeps it, so the program
+    /// is not told a new size with every word; a keyboard that goes, or shrinks by a row of keys or more, gives the rows back.
+    @Test func aKeyboardALittleShorterWhereItStandsKeepsTheGrid() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        let screen = try #require(bench.view.window?.screen)
+        let moves = { (viewTop: CGFloat) in
+            let top = bench.view.convert(CGPoint(x: 0, y: viewTop), to: screen.coordinateSpace).y
+            let end = CGRect(x: 0, y: top, width: screen.bounds.width, height: screen.bounds.height - top)
+            NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil, userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: end)])
+            bench.view.layoutIfNeeded()
+            bench.view.input.sync {}
+        }
+        try #require(bench.view.becomeFirstResponder(), "the view did not take the keys")
+        moves(350)
+        #expect(bench.view.covered == 250)
+        moves(323)
+        let withBar = try #require(bench.view.grid)
+        #expect(bench.view.covered == 277 && withBar == bench.cells(in: CGSize(width: 390, height: 323)), "the bar's rows were not given up")
+        let resizes = bench.view.gridResizes
+        moves(350)
+        moves(323)
+        moves(350)
+        #expect(bench.view.covered == 277 && bench.view.grid == withBar && bench.view.gridResizes == resizes, "the grid followed the bar")
+        moves(323 + 2 * KeyRow.height)
+        #expect(abs(bench.view.covered - (277 - 2 * KeyRow.height)) < 0.5, "a keyboard two rows of keys shorter kept its rows: covered \(bench.view.covered)")
+        moves(600)
+        #expect(bench.view.covered == 0)
+    }
+
     /// Without a keyboard, or with a hardware keyboard that shows nothing, the guide is at the view's foot and the whole view is the
     /// grid; with only the key row it is the row's top, and the cursor's row is above it.
     @Test func aKeyRowAloneCoversOnlyItsOwnHeight() throws {
