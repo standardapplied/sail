@@ -3,21 +3,43 @@ import Network
 
 /// Says when this Mac may reach its runners again after it could not: it woke from sleep, its
 /// screen was unlocked (the Keychain, locked from the wake until then, gives up the sign-in again),
-/// or its network changed and reaches somewhere. A connection that died meanwhile is otherwise
+/// or its network came back or changed its way out. A connection that died meanwhile is otherwise
 /// found only by its own timers, and one that stopped trying only by the person.
 @MainActor
 final class Reach {
     /// What macOS posts, to every app, as the screen is unlocked.
     static let unlocked = Notification.Name("com.apple.screenIsUnlocked")
 
+    /// What of the network's path can end a connection: whether it reaches anywhere, the interfaces it may use and the gateways
+    /// out. A report the system makes again with none of these changed (its cost, its constraint or its DNS changed, or nothing
+    /// did) leaves every connection as it was.
+    struct Route: Equatable {
+        let reaches: Bool
+        let interfaces: Set<String>
+        let gateways: Set<String>
+
+        init(reaches: Bool, interfaces: Set<String> = [], gateways: Set<String> = []) {
+            self.reaches = reaches
+            self.interfaces = interfaces
+            self.gateways = gateways
+        }
+
+        init(_ path: NWPath) {
+            self.init(
+                reaches: path.status == .satisfied, interfaces: Set(path.availableInterfaces.map { "\($0.type) \($0.name)" }),
+                gateways: Set(path.gateways.map(\.debugDescription))
+            )
+        }
+    }
+
     private let network: NWPathMonitor?
     private let reached: @MainActor () -> Void
-    /// Whether the network said where it stands: its first report is no change.
-    private var stood = false
+    /// The route the network last reported; nil before its first report, which says where it stands and is no change.
+    private var route: Route?
 
     /// Hears the wakes `center` posts, the unlocks `unlocks` posts and what `network` reports; a
     /// test hands in centres of its own and no network, and says the reports itself
-    /// (``heard(reaches:)``).
+    /// (``heard(_:)``).
     init(
         center: NotificationCenter = NSWorkspace.shared.notificationCenter, unlocks: NotificationCenter = DistributedNotificationCenter.default(),
         network: NWPathMonitor? = NWPathMonitor(), reached: @escaping @MainActor () -> Void
@@ -31,16 +53,17 @@ final class Reach {
             MainActor.assumeIsolated { reached() }
         }
         network?.pathUpdateHandler = { [weak self] path in
-            let reaches = path.status == .satisfied
-            MainActor.assumeIsolated { self?.heard(reaches: reaches) }
+            let route = Route(path)
+            MainActor.assumeIsolated { self?.heard(route) }
         }
         network?.start(queue: .main)
     }
 
-    /// The network's report: the first says where it stands, a later one that reaches somewhere
-    /// is the change to act on.
-    func heard(reaches: Bool) {
-        defer { stood = true }
-        if stood, reaches { reached() }
+    /// The network's report. The first says where it stands; a later one that reaches somewhere is acted on when the network did
+    /// not reach before or its interfaces or gateways changed, and a report of the same route again is not.
+    func heard(_ route: Route) {
+        defer { self.route = route }
+        guard let before = self.route, route.reaches, route != before else { return }
+        reached()
     }
 }
