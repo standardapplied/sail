@@ -1,8 +1,29 @@
-/// Where a terminal host listens: the unix socket of this machine's own host, or a runner's TCP
-/// door as a ticket names it.
+import Foundation
+import SailAPI
+
+/// Where a terminal host listens: the unix socket of this machine's own host, a runner's TCP
+/// door as a ticket names it, or the binary WebSocket a server behind public HTTPS tunnels it through.
 public enum HostAddress: Hashable, Sendable, CustomStringConvertible {
     case unix(path: String)
     case tcp(host: String, port: UInt16)
+    /// The `ws` or `wss` URL of a tunnel that carries the same bytes as a TCP door.
+    case webSocket(url: URL)
+
+    /// The door a ticket names: its `ws_url` when the server sent one, else its TCP `address`.
+    public init(ticket: TerminalTicket) throws(TerminalError) {
+        if let wsURL = ticket.wsURL {
+            self = try Self.webSocket(wsURL)
+        } else {
+            try self.init(ticketAddress: ticket.address)
+        }
+    }
+
+    private static func webSocket(_ text: String) throws(TerminalError) -> HostAddress {
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "wss" || scheme == "ws",
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
+        else { throw .badAddress("'\(text)' is not a ws or wss URL this client can reach") }
+        return .webSocket(url: url)
+    }
 
     /// The door a ticket's `address` names: `host:port`, an IPv6 host in brackets.
     public init(ticketAddress address: String) throws(TerminalError) {
@@ -36,6 +57,7 @@ public enum HostAddress: Hashable, Sendable, CustomStringConvertible {
         switch self {
         case let .unix(path): path
         case let .tcp(host, port): host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)"
+        case let .webSocket(url): url.absoluteString
         }
     }
 }

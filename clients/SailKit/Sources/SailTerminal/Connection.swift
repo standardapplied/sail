@@ -10,18 +10,18 @@ package final class Connection: Sendable {
     /// The most input one `Input` frame carries; longer input is split, in order.
     static let inputChunk = 64 * 1024
 
-    private let socket: Socket
+    private let socket: any ByteStream
     private let writes = Mutex(())
     private let reading = Mutex(Reading())
 
-    init(socket: Socket) {
+    init(socket: any ByteStream) {
         self.socket = socket
     }
 
     /// A connection to `address`, made within `timeout` seconds; each later answer is waited for
     /// as long, until ``stream()``.
     package static func connect(to address: HostAddress, timeout: Int) throws(TerminalError) -> Connection {
-        let socket = try Socket.connect(to: address, timeout: timeout)
+        let socket = try ByteStreams.open(address, timeout: timeout)
         socket.setReadTimeout(seconds: timeout)
         return Connection(socket: socket)
     }
@@ -123,10 +123,7 @@ package final class Connection: Sendable {
 
     /// The write timeout the connection's socket holds now, in seconds: 0 for none.
     package var sendTimeout: Int {
-        var limit = timeval()
-        var size = socklen_t(MemoryLayout<timeval>.size)
-        getsockopt(socket.descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, &size)
-        return Int(limit.tv_sec)
+        socket.sendTimeout
     }
 
     /// Ends the connection; its reader sees the end of the stream.
@@ -158,7 +155,7 @@ private struct Reading: Sendable {
     private var buffer = [UInt8](repeating: 0, count: 64 * 1024)
 
     /// The peer's eight-byte magic; what follows it in the same read is kept for the frames.
-    mutating func magic(from socket: Socket) throws(TerminalError) -> [UInt8] {
+    mutating func magic(from socket: any ByteStream) throws(TerminalError) -> [UInt8] {
         while unread.count < Handshake.magic.count {
             let count = try socket.receive(into: &buffer)
             guard count > 0 else { throw .closed }
@@ -168,7 +165,7 @@ private struct Reading: Sendable {
         return Array(unread.prefix(Handshake.magic.count))
     }
 
-    mutating func next(from socket: Socket) throws(TerminalError) -> Frame? {
+    mutating func next(from socket: any ByteStream) throws(TerminalError) -> Frame? {
         if !unread.isEmpty {
             try frame(unread)
             unread = []

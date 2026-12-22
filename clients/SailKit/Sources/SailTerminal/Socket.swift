@@ -7,7 +7,7 @@ import Darwin
 /// One connected stream socket, unix or TCP, through POSIX alone so the same code runs on every
 /// platform. Reads block the thread that reads; writes block their caller for at most
 /// ``sendTimeout``. Shutting it down wakes a blocked reader; the descriptor closes with the object.
-final class Socket: Sendable {
+final class Socket: ByteStream {
     /// How long a write may wait for a peer that stopped reading before the connection is given up.
     static let sendTimeout = 10
     /// How long a TCP peer may leave what was sent unacknowledged before it is taken for dead: a
@@ -45,6 +45,7 @@ final class Socket: Sendable {
         switch address {
         case let .unix(path): try unix(path, timeout: timeout)
         case let .tcp(host, port): try tcp(host, port: port, timeout: timeout)
+        case .webSocket: throw .unsupported("A WebSocket address is not a socket.")
         }
     }
 
@@ -85,6 +86,14 @@ final class Socket: Sendable {
         guard setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size)) == 0 else {
             throw .unreachable("the write timeout could not be set: \(Self.reason(errno))")
         }
+    }
+
+    /// The write timeout the socket holds now, in seconds: 0 for none.
+    var sendTimeout: Int {
+        var limit = timeval()
+        var size = socklen_t(MemoryLayout<timeval>.size)
+        getsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, &size)
+        return Int(limit.tv_sec)
     }
 
     /// How long a read may wait, nil for as long as it takes.

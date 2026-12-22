@@ -5,7 +5,7 @@ import SailAPI
 public enum Door: Sendable {
     /// This machine's own host: its socket, and a blank token, which is the account's person.
     case local(HostAddress)
-    /// A runner's TCP door, through a fresh ticket for every connection.
+    /// A runner's door (TCP, or a WebSocket when its ticket names one), through a fresh ticket for every connection.
     case runner(any TicketSource)
 
     /// Where the next connection for `request` goes and the token it presents. A ticket is asked
@@ -25,7 +25,7 @@ public enum Door: Sendable {
             } catch {
                 throw .controlPlane(error)
             }
-            return (try HostAddress(ticketAddress: ticket.address), ticket.ticket)
+            return (try HostAddress(ticket: ticket), ticket.ticket)
         }
     }
 }

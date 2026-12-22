@@ -582,11 +582,14 @@ public struct ThreadTerminalTicket: Codable, Equatable, Sendable {
     public let session: String
     public let start: Start
     public let place: ThreadPlace
+    /// Where to present it over a WebSocket when the server sent one (see ``TerminalTicket/wsURL``).
+    public let wsURL: String?
 
-    public init(ticket: String, address: String, expiresAt: Date, session: String, start: Start, place: ThreadPlace) {
+    public init(ticket: String, address: String, expiresAt: Date, session: String, start: Start, place: ThreadPlace, wsURL: String? = nil) {
         self.ticket = ticket
         self.address = address
         self.expiresAt = expiresAt
+        self.wsURL = wsURL
         self.session = session
         self.start = start
         self.place = place
@@ -594,12 +597,13 @@ public struct ThreadTerminalTicket: Codable, Equatable, Sendable {
 
     /// The ticket as a terminal's door presents it.
     public var terminal: TerminalTicket {
-        TerminalTicket(ticket: ticket, address: address, expiresAt: expiresAt)
+        TerminalTicket(ticket: ticket, address: address, expiresAt: expiresAt, wsURL: wsURL)
     }
 
     private enum CodingKeys: String, CodingKey {
         case ticket, address, session, start, place
         case expiresAt = "expires_at"
+        case wsURL = "ws_url"
     }
 }
 
@@ -610,22 +614,26 @@ public struct ThreadFilesTicket: Codable, Equatable, Sendable {
     public let address: String
     public let expiresAt: Date
     public let place: ThreadPlace
+    /// Where to present it over a WebSocket when the server sent one (see ``TerminalTicket/wsURL``).
+    public let wsURL: String?
 
-    public init(ticket: String, address: String, expiresAt: Date, place: ThreadPlace) {
+    public init(ticket: String, address: String, expiresAt: Date, place: ThreadPlace, wsURL: String? = nil) {
         self.ticket = ticket
         self.address = address
         self.expiresAt = expiresAt
+        self.wsURL = wsURL
         self.place = place
     }
 
     /// The ticket as a files connection's door presents it.
     public var terminal: TerminalTicket {
-        TerminalTicket(ticket: ticket, address: address, expiresAt: expiresAt)
+        TerminalTicket(ticket: ticket, address: address, expiresAt: expiresAt, wsURL: wsURL)
     }
 
     private enum CodingKeys: String, CodingKey {
         case ticket, address, place
         case expiresAt = "expires_at"
+        case wsURL = "ws_url"
     }
 }
 

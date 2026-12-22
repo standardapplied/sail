@@ -8,16 +8,21 @@ public struct TerminalTicket: Codable, Equatable, Sendable {
     /// Where to present it: `host:port`, an IPv6 host in brackets.
     public let address: String
     public let expiresAt: Date
+    /// Where to present it over a binary WebSocket (`wss://host/v1/terminal/ws`) when the server sits behind public HTTPS, where
+    /// a raw TCP `address` cannot go: nil when the server sent none, and the ticket is presented at `address`.
+    public let wsURL: String?
 
-    public init(ticket: String, address: String, expiresAt: Date) {
+    public init(ticket: String, address: String, expiresAt: Date, wsURL: String? = nil) {
         self.ticket = ticket
         self.address = address
         self.expiresAt = expiresAt
+        self.wsURL = wsURL
     }
 
     private enum CodingKeys: String, CodingKey {
         case ticket, address
         case expiresAt = "expires_at"
+        case wsURL = "ws_url"
     }
 }
 
