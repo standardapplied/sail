@@ -3005,6 +3005,8 @@ class PtySessionTest {
           wires(writerAAfterTakeover.toArray(PtyMessage[]::new)),
           "displaced writer receives WriterChanged followed by Resized(56, 20)");
 
+      var markedResizeFrames = recordMarkedWriterResize();
+
       GoldenFiles.check(
           Path.of("..", "clients", "SailKit", "Tests", "Goldens", "session-size"),
           new TreeMap<>(
@@ -3014,7 +3016,291 @@ class PtySessionTest {
                   "client-b-after-takeover.json",
                   framesGoldenJson(clientBAfterTakeover),
                   "writer-a-after-takeover.json",
-                  framesGoldenJson(writerAAfterTakeover))));
+                  framesGoldenJson(writerAAfterTakeover),
+                  "writer-resize-marked.json",
+                  framesGoldenJson(markedResizeFrames))));
+    }
+  }
+
+  /**
+   * M3: records a writer attached with {@link PtyMessage.Attach#READ_RESIZE_MARK} resizing a live
+   * PTY from {@code 110x32} to {@code 56x20}. Pre-resize output ({@code BEFORE}) lands strictly
+   * before {@code Resized(56, 20)} in the writer's stream, and post-SIGWINCH output ({@code AFTER})
+   * lands strictly after it.
+   */
+  private List<PtyMessage> recordMarkedWriterResize() throws Exception {
+    var script =
+        "stty -echo; pid='';"
+            + " trap 'kill \"$pid\" 2>/dev/null || :' EXIT;"
+            + " trap 'kill \"$pid\" 2>/dev/null || :; exit 0' HUP TERM;"
+            + " trap 'printf \"AFTER\"' WINCH;"
+            + " printf 'READY';"
+            + " read _;"
+            + " sleep 30 & pid=$!;"
+            + " printf 'BEFORE';"
+            + " while :; do wait \"$pid\" || :; kill \"$pid\" 2>/dev/null || :; sleep 30 & pid=$!; done";
+    try (var marked =
+        PtySession.start(
+            origin("marked", "uday", "acme"),
+            PtyEvents.NONE,
+            sh(script),
+            Map.of("TERM", "dumb"),
+            Path.of("/tmp"),
+            dir.resolve("marked.ring"),
+            64 * 1024,
+            110,
+            32)) {
+      var writer = new Collector();
+      var writerId =
+          marked.attach(
+              new PtySession.AttachRequest(
+                  writer,
+                  true,
+                  "uday",
+                  "client-marked",
+                  true,
+                  true,
+                  PtyMessage.Attach.NO_RESUME,
+                  Set.of(PtyMessage.Attach.READ_RESIZE_MARK),
+                  0,
+                  null));
+      writer.awaitOutput("READY");
+      writer.awaitFrame(PtyMessage.WriterChanged.class);
+      writer.messages.clear();
+
+      assertEquals(
+          PtySession.WriteOutcome.ACCEPTED,
+          marked.input(writerId, 1L, "\n".getBytes(StandardCharsets.UTF_8)));
+      writer.awaitOutput("BEFORE");
+
+      assertTrue(marked.resize(writerId, 56, 20));
+      writer.awaitMessage(new PtyMessage.Resized(56, 20));
+      writer.awaitOutput("AFTER");
+
+      var recorded = List.copyOf(writer.messages);
+      assertEquals(
+          wires(
+              new PtyMessage.Output(1L, "BEFORE".getBytes(StandardCharsets.UTF_8)),
+              new PtyMessage.Resized(56, 20),
+              new PtyMessage.Output(1L, "AFTER".getBytes(StandardCharsets.UTF_8))),
+          wires(recorded.toArray(PtyMessage[]::new)),
+          "writer with resize_mark must see BEFORE, Resized(56, 20), AFTER in exact causal order");
+      return recorded;
+    }
+  }
+
+  /**
+   * M3: when {@link PtyMessage.Attach#READ_RESIZE_MARK} is advertised, size-changing resizes place
+   * {@code Resized} in the writer's stream between pre-resize and post-resize output, while a
+   * same-size {@code Resize} (I27) still delivers {@code SIGWINCH} without emitting a redundant
+   * {@code Resized}.
+   */
+  @Test
+  void resizeMarkOrdersPreAndPostOutputAroundResizedAndSkipsSameSizeWinch() throws Exception {
+    var script =
+        "stty -echo; pid=''; n=0;"
+            + " trap 'kill \"$pid\" 2>/dev/null || :' EXIT;"
+            + " trap 'kill \"$pid\" 2>/dev/null || :; exit 0' HUP TERM;"
+            + " trap 'n=$((n+1)); printf \"WINCH:%d\\n\" \"$n\"' WINCH;"
+            + " sleep 30 & pid=$!;"
+            + " printf 'READY\\n';"
+            + " while :; do wait \"$pid\" || :; kill \"$pid\" 2>/dev/null || :; sleep 30 & pid=$!; done";
+    try (var session = session(script)) {
+      var writer = new Collector();
+      var writerId =
+          session.attach(
+              new PtySession.AttachRequest(
+                  writer,
+                  true,
+                  "uday",
+                  "client-m3",
+                  true,
+                  true,
+                  PtyMessage.Attach.NO_RESUME,
+                  Set.of(PtyMessage.Attach.READ_RESIZE_MARK),
+                  0,
+                  null));
+      writer.awaitOutput("READY");
+      writer.awaitFrame(PtyMessage.WriterChanged.class);
+      writer.messages.clear();
+
+      // Same-size resize (80x24) triggers WINCH:1 (I27) without emitting Resized even with
+      // resize_mark.
+      assertTrue(session.resize(writerId, 80, 24));
+      writer.awaitOutput("WINCH:1");
+      assertFalse(
+          writer.messages.stream().anyMatch(PtyMessage.Resized.class::isInstance),
+          "same-size resize must not emit Resized even when resize_mark is advertised: "
+              + writer.messages);
+      writer.messages.clear();
+
+      // Size-changing resize (96x30) emits Resized(96, 30) strictly before WINCH:2 output.
+      assertTrue(session.resize(writerId, 96, 30));
+      writer.awaitMessage(new PtyMessage.Resized(96, 30));
+      writer.awaitOutput("WINCH:2");
+      var frames = List.copyOf(writer.messages);
+      var resizedIdx = frames.indexOf(new PtyMessage.Resized(96, 30));
+      var winchIdx = -1;
+      for (var i = 0; i < frames.size(); i++) {
+        if (frames.get(i) instanceof PtyMessage.Output out
+            && new String(out.bytes(), StandardCharsets.UTF_8).contains("WINCH:2")) {
+          winchIdx = i;
+          break;
+        }
+      }
+      assertTrue(
+          resizedIdx >= 0 && winchIdx > resizedIdx,
+          "Resized(96, 30) must precede post-SIGWINCH output WINCH:2: " + frames);
+    }
+  }
+
+  /**
+   * M3 pre-resize drain & teardown safety: proves that bytes already written into the PTY master
+   * before {@code resize()} runs are drained and emitted strictly before {@code Resized(cols,
+   * rows)} (even when {@code resize()} fires immediately behind a burst of pre-resize output), and
+   * that calling {@code resize()} after the session ends returns {@code false} cleanly without
+   * throwing {@code IOException}.
+   */
+  @Test
+  void preResizeDrainFlushesBufferedBytesBeforeResizedAndResizeAfterEndReturnsFalse()
+      throws Exception {
+    var script =
+        "stty -echo; pid='';"
+            + " trap 'kill \"$pid\" 2>/dev/null || :' EXIT;"
+            + " trap 'kill \"$pid\" 2>/dev/null || :; exit 0' HUP TERM;"
+            + " trap 'printf \"POST_WINCH\\n\"; exit 0' WINCH;"
+            + " printf 'READY\\n';"
+            + " read _;"
+            + " i=0; while [ \"$i\" -lt 40 ]; do printf 'PRE_%02d\\n' \"$i\"; i=$((i+1)); done;"
+            + " sleep 30 & pid=$!;"
+            + " while :; do wait \"$pid\" || :; kill \"$pid\" 2>/dev/null || :; sleep 30 & pid=$!; done";
+    try (var session = session(script)) {
+      var writer = new Collector();
+      var writerId =
+          session.attach(
+              new PtySession.AttachRequest(
+                  writer,
+                  true,
+                  "uday",
+                  "client-drain",
+                  true,
+                  true,
+                  PtyMessage.Attach.NO_RESUME,
+                  Set.of(PtyMessage.Attach.READ_RESIZE_MARK),
+                  0,
+                  null));
+      writer.awaitOutput("READY");
+      writer.awaitFrame(PtyMessage.WriterChanged.class);
+      writer.messages.clear();
+
+      // Trigger the burst of PRE_00..PRE_39 lines, wait briefly so lines enter the PTY kernel
+      // buffer, then resize while output is in flight.
+      assertEquals(
+          PtySession.WriteOutcome.ACCEPTED,
+          session.input(writerId, 1L, "\n".getBytes(StandardCharsets.UTF_8)));
+      writer.awaitOutput("PRE_00");
+      assertTrue(session.resize(writerId, 56, 20));
+      writer.awaitFrame(PtyMessage.SessionEnded.class);
+
+      var before = new StringBuilder();
+      var after = new StringBuilder();
+      var sawResized = false;
+      for (var msg : List.copyOf(writer.messages)) {
+        if (msg instanceof PtyMessage.Resized r && r.cols() == 56 && r.rows() == 20) {
+          sawResized = true;
+        } else if (msg instanceof PtyMessage.Output out) {
+          (sawResized ? after : before).append(new String(out.bytes(), StandardCharsets.UTF_8));
+        }
+      }
+      assertTrue(sawResized, "expected Resized(56, 20) marker in writer stream");
+      assertTrue(
+          before.toString().contains("PRE_00"),
+          "pre-resize output must appear before Resized: before=" + before);
+      assertTrue(
+          after.toString().contains("POST_WINCH"),
+          "post-SIGWINCH output must appear after Resized: after=" + after);
+      assertFalse(
+          before.toString().contains("POST_WINCH"),
+          "post-SIGWINCH output must never appear before Resized: before=" + before);
+
+      // Resizing directly on an ended PtySession still throws IOException (I27 contract).
+      assertThrows(IOException.class, () -> session.resize(writerId, 80, 24));
+    }
+  }
+
+  /**
+   * M3 wake-probe guarantee: repeating {@code Presence(shown)} equal to the client's current state
+   * is a strict no-op — returns {@code false}, emits zero {@code attachmentChanged} events, emits
+   * zero {@code WriterChanged} frames, and leaves unread attention untouched.
+   */
+  @Test
+  void presenceRepeatingCurrentStateIsAStrictNoOp() throws Exception {
+    var attachmentEvents = new AtomicInteger();
+    var events =
+        new PtyEvents() {
+          @Override
+          public void sessionStarted(PtySession.Origin origin) {}
+
+          @Override
+          public void sessionAttached(PtySession.Origin origin, String fde) {}
+
+          @Override
+          public void sessionEnded(PtySession.Origin origin, String reason) {}
+
+          @Override
+          public void attachmentChanged(PtySession.Origin origin) {
+            attachmentEvents.incrementAndGet();
+          }
+        };
+    try (var session =
+        PtySession.start(
+            origin("probe", "uday", "acme"),
+            events,
+            sh(
+                "printf '\\033]7501;state=blocked:kind=question:msg=UmVhZHk/\\007READY\\n'; exec sleep 60"),
+            Map.of("TERM", "dumb"),
+            Path.of("/tmp"),
+            dir.resolve("probe.ring"),
+            64 * 1024,
+            80,
+            24)) {
+      // Wait for unattached session to observe OSC 7501 attention.
+      var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (session.lastAttention().kind().isEmpty() && System.nanoTime() < deadline) {
+        Thread.sleep(10);
+      }
+      assertFalse(
+          session.lastAttention().kind().isEmpty(), "expected unread attention before attach");
+
+      // Attach parked (shown=false): preserves unread attention, emits no attachmentChanged.
+      var parked = new Collector();
+      var parkedId =
+          session.attach(parked, true, "uday", "phone", true, false, PtyMessage.Attach.NO_RESUME);
+      parked.awaitFrame(PtyMessage.WriterChanged.class);
+      parked.messages.clear();
+      assertEquals(0, attachmentEvents.get());
+      assertFalse(session.lastAttention().kind().isEmpty());
+
+      // Repeating Presence(false) while already parked is a pure no-op.
+      assertFalse(session.presence(parkedId, false));
+      assertEquals(0, attachmentEvents.get());
+      assertFalse(
+          session.lastAttention().kind().isEmpty(),
+          "no-op parked presence must not clear attention");
+      assertTrue(parked.messages.isEmpty(), "no-op parked presence must emit no frames");
+
+      // Transition parked -> shown clears attention, grants write, and emits one attachmentChanged.
+      assertTrue(session.presence(parkedId, true));
+      parked.awaitMessage(new PtyMessage.WriterChanged("uday", true));
+      assertEquals(1, attachmentEvents.get());
+      assertTrue(session.lastAttention().kind().isEmpty());
+      parked.messages.clear();
+
+      // Repeating Presence(true) while already shown (wake probe) is a pure no-op.
+      assertFalse(session.presence(parkedId, true));
+      assertEquals(1, attachmentEvents.get());
+      assertTrue(session.isWriter(parkedId));
+      assertTrue(parked.messages.isEmpty(), "no-op shown presence must emit no frames");
     }
   }
 

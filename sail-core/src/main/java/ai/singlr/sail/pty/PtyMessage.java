@@ -183,6 +183,13 @@ public sealed interface PtyMessage {
      */
     public static final String READ_PROGRAM = "program";
 
+    /**
+     * Capability name advertised in {@link #reads} when the client wants its own size-changing
+     * {@link Resize} marked with a {@link Resized} frame ordered directly in its output stream at
+     * the exact point the PTY changed size (M3).
+     */
+    public static final String READ_RESIZE_MARK = "resize_mark";
+
     public Attach {
       reads = reads == null ? List.of() : List.copyOf(reads);
     }

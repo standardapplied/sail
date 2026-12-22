@@ -1040,7 +1040,7 @@ public final class PtySessionHost implements AutoCloseable {
                     new PtyMessage.Err(PtyMessage.Resize.invalidMessage(m.cols(), m.rows())));
                 break;
               }
-              if (attached != null) {
+              if (attached != null && attached.live()) {
                 var unused = attached.resize(subscriberId, m.cols(), m.rows());
               }
             }

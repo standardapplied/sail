@@ -3370,6 +3370,65 @@ class PtySessionHostTest {
     }
   }
 
+  /**
+   * M3 over the live socket: a writer attached with {@link PtyMessage.Attach#READ_RESIZE_MARK}
+   * receives {@link PtyMessage.Resized} in its own stream when its {@link PtyMessage.Resize}
+   * changes size, and repeating {@link PtyMessage.Presence} equal to its current state is a pure
+   * no-op (zero extra frames).
+   */
+  @Test
+  void writerWithResizeMarkReceivesResizedInStreamAndSameStatePresenceIsNoOp() throws Exception {
+    startHost();
+    try (var writer = connect("tok-uday")) {
+      PtyWire.write(
+          writer,
+          new PtyMessage.Create(
+              "m3-live",
+              List.of("sh", "-c", "printf READY; exec sleep 60"),
+              "/tmp",
+              "",
+              "",
+              110,
+              32));
+      assertInstanceOf(PtyMessage.Ok.class, readControl(writer));
+
+      PtyWire.write(
+          writer,
+          new PtyMessage.Attach(
+              "m3-live",
+              true,
+              "phone-1",
+              true,
+              true,
+              PtyMessage.Attach.NO_RESUME,
+              List.of(PtyMessage.Attach.READ_RESIZE_MARK)));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(writer));
+      var sawWriter = false;
+      var ready = new StringBuilder();
+      while (!sawWriter || ready.indexOf("READY") < 0) {
+        var msg = PtyWire.read(writer);
+        if (msg instanceof PtyMessage.WriterChanged changed) {
+          assertEquals(new PtyMessage.WriterChanged("uday", true), changed);
+          sawWriter = true;
+        } else if (msg instanceof PtyMessage.Output out) {
+          ready.append(new String(out.bytes(), StandardCharsets.UTF_8));
+        }
+      }
+
+      // Repeating Presence(true) while already shown produces no frame before the next reply.
+      PtyWire.write(writer, new PtyMessage.Presence(true));
+      PtyWire.write(writer, new PtyMessage.ListSessions("", 1));
+      assertInstanceOf(
+          PtyMessage.Sessions.class,
+          PtyWire.read(writer),
+          "no-op Presence(true) must emit no frame");
+
+      // Size-changing Resize(56, 20) delivers Resized(56, 20) back to the writer itself.
+      PtyWire.write(writer, new PtyMessage.Resize(56, 20));
+      assertEquals(new PtyMessage.Resized(56, 20), awaitResized(writer));
+    }
+  }
+
   private static List<PtyMessage> readUntilWriterChanged(SocketChannel channel) throws IOException {
     var frames = new ArrayList<PtyMessage>();
     while (true) {
