@@ -1,9 +1,12 @@
 /// The first frame of a connection: which server this is.
 package struct Hello: Decodable {
     package let serverID: String
+    /// The name of this connection, which the focus is told by (WIRE.md section 4s); none from a server that does not name it.
+    package let streamID: String?
 
     private enum CodingKeys: String, CodingKey {
         case serverID = "server_id"
+        case streamID = "stream_id"
     }
 }
 

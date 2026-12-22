@@ -744,6 +744,13 @@ package final class ThreadPane: NSView {
         store.read(thread: screen.id, through: newest)
     }
 
+    /// The thread the person looks at now: the one shown, its conversation in place of no drawer, in the key window, unhidden. What the
+    /// server is told so it sends no push for it (``SessionStore/focus(thread:)``); nil where none is looked at.
+    package var viewedThread: String? {
+        guard case let .thread(id) = showing, conversationShows, !isHiddenOrHasHiddenAncestor, seen(window) else { return nil }
+        return id
+    }
+
     /// The window became key, or the pane came into sight: what is in sight is read.
     func cameIntoSight() {
         markRead()

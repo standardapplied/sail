@@ -24,6 +24,34 @@ struct PhoneShellModelTests {
         Recent(kind: .thread, place: id, title: title, subtitle: "# sail")
     }
 
+    // MARK: The thread looked at
+
+    @Test func theThreadOnTopIsTheOneLookedAt() {
+        let model = signedIn()
+        #expect(model.visibleThread == nil)
+        model.select(.thread("t-1"))
+        #expect(model.visibleThread == "t-1")
+        model.push(.subthread("t-2"))
+        #expect(model.visibleThread == "t-2")
+        model.openDrawer()
+        model.openSettings()
+        #expect(model.visibleThread == "t-2", "the drawer and Settings over the app leave the page on top where it is")
+        model.dismissPresented()
+        model.selectTab(.inbox)
+        #expect(model.visibleThread == nil)
+    }
+
+    @Test func aNewThreadBeingWrittenLooksAtNoThread() {
+        let model = signedIn()
+        model.select(.thread("t-1"))
+        model.select(.newThread(channel: sail))
+        #expect(model.visibleThread == nil)
+        model.dismissPresented()
+        #expect(model.visibleThread == "t-1")
+        model.signOut()
+        #expect(model.visibleThread == nil)
+    }
+
     // MARK: The shell's start
 
     @Test func startsSignedOutAtHomeWithTheDrawerShut() {

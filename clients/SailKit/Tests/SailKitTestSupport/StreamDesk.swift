@@ -198,8 +198,11 @@ public enum Wire {
         return sse(file["event"] as? String ?? "", id: id ?? file["id"] as? Int, data)
     }
 
-    public static func hello(server: String = Wire.server) -> [UInt8] {
-        sse("hello", ["server_id": server, "cursor": 0, "heartbeat_seconds": 15, "schema_version": 1])
+    /// The first frame, naming the stream `stream` where the server does (WIRE.md section 4s).
+    public static func hello(server: String = Wire.server, stream: String? = nil) -> [UInt8] {
+        var data: [String: Any] = ["server_id": server, "cursor": 0, "heartbeat_seconds": 15, "schema_version": 1]
+        data["stream_id"] = stream
+        return sse("hello", data)
     }
 
     public static func live(cursor: Int) -> [UInt8] {

@@ -117,6 +117,8 @@ public final class ChannelsView: NSView {
     /// What it shows may have changed (``place``), or the count its Inbox says: told after every change of the store and every
     /// choice, once it has settled.
     var onPlace: @MainActor () -> Void = {}
+    /// The thread looked at may have changed (``viewedThread``) without the place: a drawer opened, or a new thread written.
+    var onViewed: @MainActor () -> Void = {}
     /// The Cloud sessions Terminals lists changed: the Window menu lists them again.
     var onCloudListed: @MainActor () -> Void = {}
     /// What the place shown is called may have changed without the place (a Cloud session renamed).
@@ -269,8 +271,14 @@ public final class ChannelsView: NSView {
         for view in [pane, board, environment, tasksPane, configurePane, terminals] as [NSView] {
             addSubview(view)
         }
-        pane.onExpanded = { [weak self] in self?.showExpansion() }
-        pane.onShowing = { [weak self] in self?.showExpansion() }
+        pane.onExpanded = { [weak self] in
+            self?.showExpansion()
+            self?.onViewed()
+        }
+        pane.onShowing = { [weak self] in
+            self?.showExpansion()
+            self?.onViewed()
+        }
         pane.onChannel = { [weak self] id in self?.go(to: id, part: .threads, thread: nil) }
         pane.onThread = { [weak self] id in self?.open(thread: id) }
         pane.onTakeOver = { [weak self] id in self?.open(thread: id, takingOver: true) }
@@ -696,6 +704,11 @@ public final class ChannelsView: NSView {
         if tasksChosen { return .tasks }
         if configureChosen { return .configure(configure.chosen) }
         return chosen.map { WindowPlace.channel($0, part: part, open: store?.openThread) }
+    }
+
+    /// The thread the person looks at now, nil while the window is off screen: the one its pane shows (``ThreadPane/viewedThread``).
+    package var viewedThread: String? {
+        offScreen ? nil : pane.viewedThread
     }
 
     /// The inbox while it is chosen (the thread an item opened, or what the main surface says with none), else the chosen channel's

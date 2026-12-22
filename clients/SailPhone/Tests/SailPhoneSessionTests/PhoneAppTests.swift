@@ -1,6 +1,8 @@
 import Foundation
 import SailAPI
+import SailKitTestSupport
 import SailPhoneShell
+import SailSession
 import Testing
 @testable import SailPhoneSession
 
@@ -149,5 +151,67 @@ struct PhoneAppTests {
         model.signOut()
         #expect(model.signOutLines.isEmpty)
         #expect(app.phase == .welcome)
+    }
+
+    // MARK: The thread looked at
+
+    /// The app over a store on a desk the test plays the server of, live on the stream `stream`.
+    private func playing(stream: String = "str_00000000000000000000000000000002") async throws -> (app: PhoneApp, desk: StreamDesk, opened: StreamDesk.Opened) {
+        let desk = StreamDesk()
+        let store = SessionStore(client: SailClient(transport: desk, token: "tok"))
+        let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: .ok, signedOut: false, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: []), makeSession: { _ in PhoneSession(store: store) })
+        await app.launchApp()
+        let me = try #require(await desk.asked.next())
+        #expect(me.line == "GET /v1/me")
+        me.answer(try Wire.answer("me", seq: 0) { $0["channels"] = [] })
+        let opened = try #require(await desk.opened.next())
+        opened.write(Wire.hello(stream: stream), Wire.live(cursor: 0))
+        #expect(await Support.eventually { store.connection == .live })
+        return (app, desk, opened)
+    }
+
+    private func focus(_ asked: StreamDesk.Asked) throws -> [String] {
+        let body = try #require(asked.request.body)
+        let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: [String]])
+        return object["thread_ids"] ?? []
+    }
+
+    @Test func theThreadOnTopIsToldToTheServerWhileTheSceneIsInFrontAndTakenBackWhenItLeaves() async throws {
+        let (app, desk, _) = try await playing()
+        app.scene(inFront: true)
+        app.shell.select(.thread("t-1"))
+        app.reportViewedThread()
+        let set = try #require(await desk.asked.next())
+        #expect(set.line == "PUT /v1/stream/str_00000000000000000000000000000002/focus")
+        #expect(try focus(set) == ["t-1"])
+        set.answer(HTTPResponse(status: 204, headers: [:], body: Data()))
+        app.scene(inFront: false)
+        let cleared = try #require(await desk.asked.next())
+        #expect(try focus(cleared).isEmpty)
+        cleared.answer(HTTPResponse(status: 204, headers: [:], body: Data()))
+    }
+
+    @Test func aSceneNotInFrontLooksAtNothingWhateverIsOnTop() async throws {
+        let (app, desk, _) = try await playing()
+        app.shell.select(.thread("t-1"))
+        app.reportViewedThread()
+        app.scene(inFront: false)
+        #expect(desk.asked.count == 0)
+    }
+
+    @Test func aSessionOpenedLaterIsToldWhatIsOnTop() async throws {
+        let desk = StreamDesk()
+        let store = SessionStore(client: SailClient(transport: desk, token: "tok"))
+        let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: .ok, signedOut: false, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: ["-place", "thread:t-9"]), makeSession: { _ in PhoneSession(store: store) })
+        app.scene(inFront: true)
+        await app.launchApp()
+        try #require(await desk.asked.next()).answer(try Wire.answer("me", seq: 0) { $0["channels"] = [] })
+        try #require(await desk.opened.next()).write(Wire.hello(stream: "str_1"), Wire.live(cursor: 0))
+        let set = try #require(await desk.asked.next())
+        #expect(set.line == "PUT /v1/stream/str_1/focus")
+        #expect(try focus(set) == ["t-9"])
+        set.answer(HTTPResponse(status: 204, headers: [:], body: Data()))
     }
 }

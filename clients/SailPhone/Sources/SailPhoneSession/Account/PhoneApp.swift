@@ -41,6 +41,8 @@ public final class PhoneApp {
     @ObservationIgnored private var landed = false
     @ObservationIgnored private var signingOut = false
     @ObservationIgnored private var continued = false
+    /// Whether the app's scene is in front: only then is the thread on top looked at.
+    @ObservationIgnored private var inFront = false
 
     /// Who a session is held for: a person, at a server, by one sign-in; another of any of them is another session.
     private struct Holder: Equatable {
@@ -84,6 +86,19 @@ public final class PhoneApp {
     public func becameActive() {
         guard launched, phase != .welcome else { return }
         Task { await flow.refresh() }
+    }
+
+    /// The scene came to the front or left it (the background, the app switcher closed over it): the server is told which thread is looked at.
+    public func scene(inFront: Bool) {
+        self.inFront = inFront
+        reportViewedThread()
+    }
+
+    /// The thread on top, or none while the scene is not in front, told to the server so it sends no push for it
+    /// (``SessionStore/focus(thread:)``). Told on every change of what is on top, of the scene, and of the session; the store tells
+    /// only a change, and never delays a page.
+    public func reportViewedThread() {
+        session?.store.focus(thread: inFront ? shell.visibleThread : nil)
     }
 
     /// Signs out at once, asking nothing (the screen asks first). The lines to show where the session could not be forgotten, none
@@ -141,6 +156,7 @@ public final class PhoneApp {
         self.holder = holder
         meListener = session.subscribe(to: .me) { [weak self] _ in self?.syncShell() }
         session.start()
+        reportViewedThread()
         syncShell()
     }
 
@@ -177,6 +193,7 @@ public final class PhoneApp {
         case nil: break
         }
         if launch.drawer { shell.openDrawer() }
+        reportViewedThread()
     }
 }
 

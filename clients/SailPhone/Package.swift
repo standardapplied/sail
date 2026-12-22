@@ -85,7 +85,7 @@ let package = Package(
         .testTarget(name: "SailPhoneTests", dependencies: ["SailPhoneShell", "SailTouchLook", kit("SailAPI"), kit("SailDesign")], swiftSettings: strict),
         .testTarget(
             name: "SailPhoneSessionTests",
-            dependencies: ["SailPhoneSession", "SailPhoneShell", "SailTouchLook", kit("SailAPI"), kit("SailAccount"), kit("SailSession")],
+            dependencies: ["SailPhoneSession", "SailPhoneShell", "SailTouchLook", kit("SailAPI"), kit("SailAccount"), kit("SailKitTestSupport"), kit("SailSession")],
             swiftSettings: strict
         ),
         .testTarget(

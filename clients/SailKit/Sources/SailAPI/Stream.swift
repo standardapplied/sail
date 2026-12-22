@@ -10,6 +10,23 @@ package enum OpenedStream: Sendable {
     case answered(HTTPResponse)
 }
 
+/// The body of the call that says which threads a stream's person is looking at.
+private struct Focus: Encodable {
+    let threadIDs: [String]
+
+    private enum CodingKeys: String, CodingKey {
+        case threadIDs = "thread_ids"
+    }
+}
+
+extension Endpoint where Response == NoContent {
+    /// The threads the person looks at through stream `id` are `threads`, in place of any told before (`[]` for none): the server holds
+    /// back its pushes for a thread any stream of theirs looks at (WIRE.md section 4zd). At most 8; `404` once the stream is closed.
+    public static func focus(stream id: String, threads: [String]) throws(SailError) -> Self {
+        Self(.put, Route.stream + [id, "focus"], body: try SailJSON.encode(Focus(threadIDs: threads)))
+    }
+}
+
 extension HTTPStream {
     package static let eventStream = "text/event-stream"
 

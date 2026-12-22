@@ -345,6 +345,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard away != offScreen else { return }
         offScreen = away
         channels.away(away)
+        reportViewedThread()
     }
 
     /// The window key is on screen, however it came back, should its showing be told after it is key: as every notice of it here,
@@ -360,6 +361,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func windowDidBecomeKey(_: Notification) {
         if offScreen, shown(window) { away(false) }
+        reportViewedThread()
+    }
+
+    /// The window stopped being key, as the app went to the background or another window took the keys: no thread is looked at.
+    public func windowDidResignKey(_: Notification) {
+        reportViewedThread()
     }
 
     /// Brings the window forward, as the Dock's reopen does and a question about unsaved text asked while it is off screen must be
@@ -567,6 +574,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         channels.onSignInAgain = { [weak self] in self?.signInAgain() }
         channels.onPlace = { [weak self] in self?.placeChanged() }
+        channels.onViewed = { [weak self] in self?.reportViewedThread() }
         channels.terminals.onRenameShown = { [weak self] in self?.renameTerminal(nil) }
         channels.onCloudListed = { [weak self] in self?.listTerminals() }
         channels.onWords = { [weak self] in self?.showTheTitle() }

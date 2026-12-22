@@ -105,6 +105,13 @@ public final class PhoneShellModel {
         return tab == self.tab && path(of: tab).last == destination
     }
 
+    /// The thread the page on top shows, nil where it shows none or a new thread is being written (which owns the open channel's place,
+    /// see ``isOnTop(_:in:)``): the thread the person looks at, as far as the shell can tell. Whether the app is in front is not its to say.
+    public var visibleThread: String? {
+        if case .newThread? = presented { return nil }
+        return selection.thread
+    }
+
     /// Whether the drawer may be drawn out: on a tab's root only, where there is no Back for the same swipe to mean.
     public var canOpenDrawer: Bool {
         me != nil && path(of: tab).isEmpty

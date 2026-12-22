@@ -60,6 +60,13 @@ extension ShellApp {
         listTerminals()
         landWhenRead()
         settleSoon()
+        reportViewedThread()
+    }
+
+    /// The thread the person looks at, told to the server so it sends no push for it: on every change of the place, of what the pane
+    /// shows, of the window being key and of its being on screen. The store tells only a change.
+    func reportViewedThread() {
+        channels.store?.focus(thread: channels.viewedThread)
     }
 
     /// Where the window lands for `channels`, the person's channels' ids as read: the channel they last had open on this Mac

@@ -308,6 +308,8 @@ public final class SessionStore {
     var recent: [String: (thread: ChannelThread, messages: [ChannelMessage])] = [:]
     var order: [String] = []
     var heard = Duration.zero
+    /// The threads the person looks at, as far as the server is told (``focus(thread:)``).
+    var focusing = FocusLine()
     /// A `change` or `words` frame of the stream was skipped as unreadable since it last went live.
     var skipped = false
     var failures = 0
@@ -381,6 +383,7 @@ public final class SessionStore {
     /// any more.
     public func stop() {
         moveOn()
+        focusing.closed()
         for task in tasks.values { task.cancel() }
         (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite, templateWrite) = (nil, [:], nil, [:], [:], nil, nil, nil)
         (channelWrites, threadDoneWrites) = ([:], [:])

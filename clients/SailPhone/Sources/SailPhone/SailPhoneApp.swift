@@ -48,6 +48,8 @@ struct SailPhoneApp: App {
                     .onChange(of: scenePhase) { _, phase in
                         if phase == .active { app.becameActive() }
                     }
+                    .onChange(of: scenePhase, initial: true) { _, phase in app.scene(inFront: phase == .active) }
+                    .onChange(of: app.shell.visibleThread) { app.reportViewedThread() }
             }
         }
     }

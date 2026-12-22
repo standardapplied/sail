@@ -16,6 +16,7 @@ extension SessionStore {
                 if ends(error) { return }
             }
             guard !Task.isCancelled else { return }
+            focusStream(opened: nil)
             set(.reconnecting)
             let wait = asked ?? ReconnectWaits.standard.wait(after: failures)
             failures += 1
@@ -206,7 +207,10 @@ extension SessionStore {
     private func take(_ sent: ServerSentEvent) throws(SailError) -> Bool {
         do {
             switch sent.type {
-            case "hello": return try SailJSON.decode(Hello.self, from: Data(sent.data.utf8), route: Self.route).serverID == me?.server.id
+            case "hello":
+                let hello = try SailJSON.decode(Hello.self, from: Data(sent.data.utf8), route: Self.route)
+                guard hello.serverID == me?.server.id else { return false }
+                focusStream(opened: hello.streamID)
             case "live":
                 _ = try SailJSON.decode(Live.self, from: Data(sent.data.utf8), route: Self.route)
                 (failures, skipped) = (0, false)
