@@ -39,6 +39,7 @@ extension ShellApp {
             channels.shown()
         }
         placeChanged()
+        reportViewedThread()
     }
 
     /// The side panel and the place chosen in it shown.
@@ -60,11 +61,11 @@ extension ShellApp {
         listTerminals()
         landWhenRead()
         settleSoon()
-        reportViewedThread()
     }
 
-    /// The thread the person looks at, told to the server so it sends no push for it: on every change of the place, of what the pane
-    /// shows, of the window being key and of its being on screen. The store tells only a change.
+    /// The thread whose conversation is drawn on screen, told to the server so it sends no push for it and keeps its words: on every
+    /// change of the place, of what the pane shows, and of the window's being on screen, never of its being key (WIRE.md section 4s).
+    /// The store tells only a change.
     func reportViewedThread() {
         channels.store?.focus(thread: channels.viewedThread)
     }

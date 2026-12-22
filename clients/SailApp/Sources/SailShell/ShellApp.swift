@@ -364,12 +364,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func windowDidBecomeKey(_: Notification) {
         if offScreen, shown(window) { away(false) }
-        reportViewedThread()
-    }
-
-    /// The window stopped being key, as the app went to the background or another window took the keys: no thread is looked at.
-    public func windowDidResignKey(_: Notification) {
-        reportViewedThread()
     }
 
     /// Brings the window forward, as the Dock's reopen does and a question about unsaved text asked while it is off screen must be

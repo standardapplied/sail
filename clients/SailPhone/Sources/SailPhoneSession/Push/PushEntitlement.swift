@@ -3,11 +3,20 @@ import SailAPI
 
 /// Whether this build may take pushes, and from which APNs: what the build was signed with, as its embedded provisioning profile says
 /// (a build signed for a device carries it, with the entitlement only where the profile has the Push capability). A build with no
-/// profile (the App Store's, TestFlight's) is signed for production pushes.
+/// profile (the App Store's, TestFlight's) is signed for production pushes. The simulator takes none.
 enum PushEntitlement {
-    /// The APNs the build's token is of: nil where the profile has no `aps-environment`, so no token can be made and nothing is asked
-    /// of the system for one.
-    static func environment(profile: Data?) -> PushEnvironment? {
+    static let isSimulator: Bool = {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }()
+
+    /// The APNs the build's token is of: nil where the profile has no `aps-environment`, or on the simulator, so no token can be made
+    /// and nothing is asked of the system for one.
+    static func environment(profile: Data?, simulator: Bool = isSimulator) -> PushEnvironment? {
+        guard !simulator else { return nil }
         guard let profile else { return .production }
         guard let plist = plist(in: profile),
               let entitlements = (try? PropertyListSerialization.propertyList(from: plist, format: nil)) as? [String: Any],

@@ -9,7 +9,7 @@ public struct PushCategory: Equatable, Sendable {
         /// The decision it makes, as the wire names it: also the button's identifier.
         public let id: String
         public let title: String
-        /// Whether the system asks the person to unlock the device first: anything but a refusal.
+        /// Whether the system asks the person to unlock the device first: every answer does, so none is ever attempted with the vault locked.
         public let needsUnlock: Bool
         public let isDestructive: Bool
     }
@@ -19,7 +19,7 @@ public struct PushCategory: Equatable, Sendable {
 
     private static let allow = Action(id: ChatDecision.allow.rawValue, title: "Allow", needsUnlock: true, isDestructive: false)
     private static let allowAlways = Action(id: ChatDecision.allowAlways.rawValue, title: "Allow always", needsUnlock: true, isDestructive: false)
-    private static let deny = Action(id: ChatDecision.deny.rawValue, title: "Deny", needsUnlock: false, isDestructive: true)
+    private static let deny = Action(id: ChatDecision.deny.rawValue, title: "Deny", needsUnlock: true, isDestructive: true)
 
     /// `aps.category` when the ask offers allow always.
     public static let approval = PushCategory(id: "SAIL_APPROVAL", actions: [allow, allowAlways, deny])

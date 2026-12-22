@@ -93,3 +93,11 @@ extension Endpoint where Response == SessionTitled {
         Self(.patch, Route.thread(thread) + ["terminal", "sessions", session], body: try SailJSON.encode(SessionTitle(title: title)))
     }
 }
+
+/// How a Cloud session is named where a list of them names its rows (and a page of the phone is addressed): its thread, then its
+/// session, the one spelling every client reads and writes.
+public enum CloudSessionID {
+    public static func make(thread: String, session: String) -> String {
+        "\(thread)/\(session)"
+    }
+}

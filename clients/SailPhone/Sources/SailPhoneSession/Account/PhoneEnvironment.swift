@@ -18,14 +18,18 @@ public struct PhoneEnvironment {
     public let reachWithin: Duration
     /// The device's notifications, which say the count on the icon.
     public let notices: any NoticeCenter
+    /// Which APNs this build's tokens are of, nil where the build takes no pushes (the demo's, a profile without Push, the simulator).
+    public let pushEnvironment: PushEnvironment?
 
     @MainActor
     public init(
         device: Device, authenticator: any PasskeyAuthenticator, vault: any TokenVault,
         connect: @escaping @Sendable (ControlPlane) -> any Transport, longPoll: @escaping @Sendable (ControlPlane) -> any Transport,
-        defaults: UserDefaults, reachWithin: Duration = Account.reachLimit, notices: any NoticeCenter = NoNoticeCenter()
+        defaults: UserDefaults, reachWithin: Duration = Account.reachLimit, notices: any NoticeCenter = NoNoticeCenter(),
+        pushEnvironment: PushEnvironment? = nil
     ) {
         self.notices = notices
+        self.pushEnvironment = pushEnvironment
         self.device = device
         self.authenticator = authenticator
         self.vault = vault
@@ -42,7 +46,7 @@ public struct PhoneEnvironment {
         return PhoneEnvironment(
             device: device, authenticator: PlatformPasskeys(on: device, anchor: { PasskeyAnchor.keyWindow() }), vault: KeychainVault(),
             connect: { URLSessionTransport(base: $0.url) }, longPoll: { URLSessionTransport.longPoll(base: $0.url) }, defaults: .standard,
-            notices: UserNoticeCenter()
+            notices: UserNoticeCenter(), pushEnvironment: PushEntitlement.environment(profile: PushEntitlement.embeddedProfile())
         )
     }
 }

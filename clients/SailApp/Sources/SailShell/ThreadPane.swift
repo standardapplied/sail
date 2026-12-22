@@ -744,12 +744,26 @@ package final class ThreadPane: NSView {
         store.read(thread: screen.id, through: newest)
     }
 
-    /// The thread the person looks at now: the one shown, its conversation in place of no drawer, in the key window, unhidden. What the
-    /// server is told so it sends no push for it (``SessionStore/focus(thread:)``); nil where none is looked at.
+    /// The thread whose conversation is drawn on screen now: the one shown, with no drawer in its place, unhidden, in a window that
+    /// shows (on screen, not in the Dock, not wholly covered). Key or not: the words are drawn either way, and the server holds its
+    /// pushes for a thread, and its words for every other, by this (``SessionStore/focus(thread:)``). Nil where none is drawn.
     package var viewedThread: String? {
-        guard case let .thread(id) = showing, conversationShows, !isHiddenOrHasHiddenAncestor, seen(window) else { return nil }
+        guard case let .thread(id) = showing, conversationShows, !isHiddenOrHasHiddenAncestor, onScreen(window) else { return nil }
         return id
     }
+
+    /// Whether `window` shows on screen now: ordered in, not miniaturised, not wholly covered or off the Space. A test, which orders none
+    /// in, says.
+    var onScreen: @MainActor (NSWindow?) -> Bool = { window in
+        guard let window else { return false }
+        return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+    }
+
+    /// The conversation was drawn at the last layout: when that changes (a drawer takes its place or gives it back, as the pane is
+    /// resized), what is looked at is told again.
+    private var conversationWasShown = false
+    /// What is looked at may have changed.
+    var onViewed: @MainActor () -> Void = {}
 
     /// The window became key, or the pane came into sight: what is in sight is read.
     func cameIntoSight() {
@@ -1789,6 +1803,11 @@ package final class ThreadPane: NSView {
         super.layout()
         LayoutPasses.ran(in: self)
         let laid = self.laid, height = Double(bounds.height), top = HeaderMeasure.height, beside = fileBeside
+        let shows = !expanded && laid.inPlace == nil
+        if shows != conversationWasShown {
+            conversationWasShown = shows
+            onViewed()
+        }
         files?.fileWidth = beside
         func x(_ edge: Double) -> Double {
             userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - edge - Look.hairline / 2 : edge + Look.hairline / 2

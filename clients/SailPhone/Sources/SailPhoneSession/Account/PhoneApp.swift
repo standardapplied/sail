@@ -4,6 +4,7 @@ import SailAccount
 import SailAPI
 import SailPhoneShell
 import SailSession
+import UIKit
 
 /// The app's root model: who is signed in, and what is theirs while they stay. It builds on the Mac's wiring (`ShellApp+Account`) the
 /// same account, flow and welcome, and when someone is signed in, a ``PhoneSession`` over a started `SessionStore` as them; when no
@@ -51,6 +52,10 @@ public final class PhoneApp: PushHost {
     /// Whether the app's scene is in front: only then is the thread on top looked at.
     @ObservationIgnored private var inFront = false
     @ObservationIgnored private var launching: Task<Void, Never>?
+    /// The last check found a session held that the Keychain would not give up (it is locked from a wake until the device is unlocked):
+    /// no one is signed out, so the welcome does not show, and the check is made again once it can be.
+    @ObservationIgnored private var keychainLocked = false
+    @ObservationIgnored private var unlockWatch: (any NSObjectProtocol)?
 
     /// Who a session is held for: a person, at a server, by one sign-in; another of any of them is another session.
     private struct Holder: Equatable {
@@ -77,7 +82,7 @@ public final class PhoneApp: PushHost {
             center: environment.notices,
             registration: DeviceRegistration(
                 id: PushDeviceID.kept(in: environment.defaults), app: Bundle.main.bundleIdentifier ?? "sh.standardapplied.sail",
-                environment: PushEntitlement.environment(profile: PushEntitlement.embeddedProfile())
+                environment: environment.pushEnvironment
             ),
             badge: badge, shell: shell
         )
@@ -89,6 +94,22 @@ public final class PhoneApp: PushHost {
         flow.onChecked = { [weak self] answer, endedOn in self?.checked(answer, endedOn: endedOn) }
         flow.onChange = { [weak self] in self?.flowRevision &+= 1 }
         notices.host = self
+        unlockWatch = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.becameActive() }
+        }
+        watchViewedThread()
+    }
+
+    /// The thread on top changes with every page, tab and sheet: told from here, so the scene's root is not drawn again for it.
+    private func watchViewedThread() {
+        withObservationTracking {
+            _ = shell.visibleThread
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.reportViewedThread()
+                self?.watchViewedThread()
+            }
+        }
     }
 
     /// The app opened: a session held is asked about, else the welcome shows. Once.
@@ -97,10 +118,13 @@ public final class PhoneApp: PushHost {
         if launching == nil {
             launching = Task { @MainActor in
                 launched = true
+                keychainLocked = false
                 if flow.holdsASession() {
                     await flow.refresh()
                 }
-                if flow.standing == nil { showWelcome() }
+                if flow.standing == nil, !keychainLocked { showWelcome() }
+                // A launch that found the Keychain locked is made again by the next call, not remembered.
+                if keychainLocked { launching = nil }
             }
         }
         await launching?.value
@@ -110,6 +134,7 @@ public final class PhoneApp: PushHost {
     public func becameActive() {
         guard launched, phase != .welcome else { return }
         Task { await flow.refresh() }
+        badge.set(session?.store.appBadge ?? 0)
         notices.cameToFront()
     }
 
@@ -135,8 +160,9 @@ public final class PhoneApp: PushHost {
 
     /// The API as the person signed in, once the launch's check has said who that is.
     func signedInClient() async -> SailClient? {
+        if holder != nil, let sessionClient { return sessionClient }
         await launchApp()
-        return try? flow.signedInClient()
+        return sessionClient ?? (try? flow.signedInClient())
     }
 
     /// Signs out at once, asking nothing (the screen asks first). The lines to show where the session could not be forgotten, none
@@ -162,6 +188,11 @@ public final class PhoneApp: PushHost {
     }
 
     private func checked(_ answer: Result<SignedIn?, AccountRefusal>, endedOn: Date?) {
+        if case let .failure(refusal) = answer, refusal.reason == .keychainLocked {
+            keychainLocked = true
+            return
+        }
+        keychainLocked = false
         welcome.checked(answer, endedOn: endedOn)
         if flow.standing == nil { showWelcome() }
     }
@@ -191,7 +222,7 @@ public final class PhoneApp: PushHost {
         landed = false
         shell.signOut(forgetting: signingOut)
         showBadge()
-        notices.personLeft(removing: signingOut ? sessionClient : nil)
+        if let leaving = sessionClient { notices.personLeft(removing: signingOut ? leaving : nil) }
         sessionClient = nil
         guard let holder else { return }
         let client = held()

@@ -117,26 +117,97 @@ import Testing
         #expect(bench.desk.asked.count == 0)
     }
 
-    @Test func aFailureIsSilentAndIsAskedAgainOnlyByTheNextChange() async throws {
+    /// The wait the store holds before it asks again, and the clock moved past it.
+    private func waitOut(_ bench: Bench, _ wait: Duration, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        #expect(try #require(await bench.clock.sleeps.next(), sourceLocation: sourceLocation) == wait, sourceLocation: sourceLocation)
+        bench.clock.advance(by: wait)
+    }
+
+    @Test func aFailureIsSilentAndIsAskedAgainAfterAGrowingWaitAFewTimesOnly() async throws {
         let bench = Bench()
         _ = try await launched(bench)
+        #expect(await bench.clock.sleeps.next() == SessionStore.silence)
         let told = bench.said.count
         bench.store.focus(thread: Self.thread)
+        for wait in FocusLine.waits {
+            try await bench.asked(Self.path(Self.first)).reply(.failure(.unreachable("down")))
+            try await waitOut(bench, wait)
+        }
         try await bench.asked(Self.path(Self.first)).reply(.failure(.unreachable("down")))
         await bench.until { bench.store.running == 1 }
-        bench.store.focus(thread: Self.thread)
-        #expect(bench.desk.asked.count == 0 && bench.store.failed.isEmpty && bench.store.connection == .live)
+        #expect(bench.desk.asked.count == 0 && bench.clock.sleeping == 1, "asked again after the last try, or waiting to")
+        #expect(bench.store.failed.isEmpty && bench.store.connection == .live)
         #expect(bench.said.dropFirst(told).allSatisfy { $0.isEmpty }, "a failure tells no screen")
         bench.store.focus(thread: Self.other)
-        let retried = try await bench.asked(Self.path(Self.first))
-        #expect(try Self.threads(retried) == [Self.other])
-        retried.answer(Self.done)
+        let changed = try await bench.asked(Self.path(Self.first))
+        #expect(try Self.threads(changed) == [Self.other])
+        changed.answer(Self.done)
+    }
+
+    @Test func aWishThatChangedWhileARequestFailedIsToldAtOnce() async throws {
+        let bench = Bench()
+        _ = try await launched(bench)
+        bench.store.focus(thread: Self.thread)
+        let failing = try await bench.asked(Self.path(Self.first))
+        bench.store.focus(thread: Self.other)
+        failing.reply(.failure(.unreachable("down")))
+        let newest = try await bench.asked(Self.path(Self.first))
+        #expect(try Self.threads(newest) == [Self.other])
+        newest.answer(Self.done)
+    }
+
+    @Test func aFailedClearIsAskedAgainSoThePushesAreNotHeldBackForTheLifeOfTheStream() async throws {
+        let bench = Bench()
+        _ = try await launched(bench)
+        #expect(await bench.clock.sleeps.next() == SessionStore.silence)
+        bench.store.focus(thread: Self.thread)
+        try await bench.asked(Self.path(Self.first)).answer(Self.done)
+        bench.store.focus(thread: nil)
+        try await bench.asked(Self.path(Self.first)).reply(.failure(.unreachable("down")))
+        try await waitOut(bench, FocusLine.waits[0])
+        let again = try await bench.asked(Self.path(Self.first))
+        #expect(try Self.threads(again).isEmpty)
+        again.answer(Self.done)
+        await bench.until { bench.store.running == 1 }
+        #expect(bench.desk.asked.count == 0)
+    }
+
+    @Test func aRequestThatMayHaveBeenAppliedIsNotTakenForNotApplied() async throws {
+        let bench = Bench()
+        _ = try await launched(bench)
+        bench.store.focus(thread: Self.thread)
+        try await bench.asked(Self.path(Self.first)).reply(.failure(.unreachable("cut")))
+        await bench.until { bench.store.running == 2 }
+        bench.store.focus(thread: nil)
+        let cleared = try await bench.asked(Self.path(Self.first))
+        #expect(try Self.threads(cleared).isEmpty, "the clear was left out because the server was believed to hold nothing")
+        cleared.answer(Self.done)
+    }
+
+    /// The rule the screens keep, because of what the server does with a first focus (WIRE.md section 4s, BACKEND-GAPS M6): the thread
+    /// whose words are drawn stays focused, and what the screens say again about it (the key lost and regained, the app inactive and
+    /// back) is no change, so nothing is told; only a screen that draws no thread says none, and the store never clears by itself.
+    @Test func theThreadWhoseWordsAreDrawnStaysFocusedWhateverIsToldAgainOfIt() async throws {
+        let bench = Bench()
+        let stream = try await launched(bench)
+        try await bench.open()
+        bench.store.focus(thread: threadID)
+        try await bench.asked(Self.path(Self.first)).answer(Self.done)
+        await bench.until { bench.store.running == 2 }
+        for _ in 0 ..< 3 { bench.store.focus(thread: threadID) }
+        stream.write(try Wire.frame("words"), try Wire.frame("thread-changed"))
+        await bench.until { bench.said.contains { $0.contains(.spoken) || $0.contains(.thread) } }
+        #expect(bench.desk.asked.count == 0 && bench.clock.sleeping == 1, "the store told the server something of its own")
+        bench.store.focus(thread: nil)
+        let cleared = try await bench.asked(Self.path(Self.first))
+        #expect(try Self.threads(cleared).isEmpty)
+        cleared.answer(Self.done)
     }
 
     @Test func aStreamThatIsGoneIsRefusedInWordsAndNoneIsSaid() async throws {
         let bench = Bench()
         _ = try await launched(bench)
-        bench.store.focus(thread: Self.thread)
+        bench.store.focus(thread: threadID)
         let refusal = HTTPResponse(status: 404, headers: [:], body: Data(#"{"error":{"code":"not_found","message":"No such stream."}}"#.utf8))
         try await bench.asked(Self.path(Self.first)).answer(refusal)
         await bench.until { bench.store.running == 1 }
@@ -180,7 +251,6 @@ import Testing
         let again = try await bench.asked(Self.path(Self.second))
         late.answer(Self.done)
         again.reply(.failure(.unreachable("down")))
-        await bench.until { bench.store.running == 1 }
         bench.store.focus(thread: Self.other)
         let newest = try await bench.asked(Self.path(Self.second))
         #expect(try Self.threads(newest) == [Self.other])

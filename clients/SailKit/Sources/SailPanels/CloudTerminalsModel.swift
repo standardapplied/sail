@@ -173,7 +173,7 @@ public final class CloudTerminalsModel {
 
     /// The id of session `session` of thread `thread`, as a list names a row.
     public nonisolated static func id(thread: String, session: String) -> String {
-        "\(thread)/\(session)"
+        CloudSessionID.make(thread: thread, session: session)
     }
 
     // MARK: What is listed

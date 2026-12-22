@@ -34,9 +34,11 @@ struct PhoneShellModelTests {
         model.push(.subthread("t-2"))
         #expect(model.visibleThread == "t-2")
         model.openDrawer()
+        #expect(model.visibleThread == "t-2", "the drawer leaves the page's words drawn")
         model.openSettings()
-        #expect(model.visibleThread == "t-2", "the drawer and Settings over the app leave the page on top where it is")
+        #expect(model.visibleThread == nil, "Settings covers the page")
         model.dismissPresented()
+        #expect(model.visibleThread == "t-2")
         model.selectTab(.inbox)
         #expect(model.visibleThread == nil)
     }

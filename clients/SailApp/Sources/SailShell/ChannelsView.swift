@@ -117,7 +117,8 @@ public final class ChannelsView: NSView {
     /// What it shows may have changed (``place``), or the count its Inbox says: told after every change of the store and every
     /// choice, once it has settled.
     var onPlace: @MainActor () -> Void = {}
-    /// The thread looked at may have changed (``viewedThread``) without the place: a drawer opened, or a new thread written.
+    /// The thread looked at (``viewedThread``) may have changed: with the place (told with ``onPlace``, except by a store change that
+    /// only moved words or messages), or with what the pane shows (a drawer in the conversation's place, a new thread written).
     var onViewed: @MainActor () -> Void = {}
     /// The Cloud sessions Terminals lists changed: the Window menu lists them again.
     var onCloudListed: @MainActor () -> Void = {}
@@ -217,7 +218,7 @@ public final class ChannelsView: NSView {
             }
             showThePart()
             drawPanels()
-            onPlace()
+            placed()
         }
     }
 
@@ -271,6 +272,7 @@ public final class ChannelsView: NSView {
         for view in [pane, board, environment, tasksPane, configurePane, terminals] as [NSView] {
             addSubview(view)
         }
+        pane.onViewed = { [weak self] in self?.onViewed() }
         pane.onExpanded = { [weak self] in
             self?.showExpansion()
             self?.onViewed()
@@ -294,7 +296,7 @@ public final class ChannelsView: NSView {
         tasks.onSignInAgain = { [weak self] in self?.onSignInAgain() }
         configure.onChoose = { [weak self] page in
             self?.configurePages.shown(page)
-            self?.onPlace()
+            self?.placed()
         }
         configurePages.onEnvironment = { [weak self] id in self?.go(to: id, part: .environment, thread: nil) }
         inboxPanel.holdsUnsaved = { [weak self] in self?.pane.unsavedFile != nil }
@@ -372,7 +374,7 @@ public final class ChannelsView: NSView {
             guard let self else { return }
             terminalsPanel.heldChanged()
             drawPanels()
-            onPlace()
+            placed()
         }
         channelsPanel.onOpen = { [weak self] key, channel in
             guard let self else { return }
@@ -568,6 +570,14 @@ public final class ChannelsView: NSView {
             if addPeople.channel == chosen { addPeople.show() } else { addPeople.withdraw() }
         }
         onPlace()
+        // What an agent's words, or a message, changes is no thread's coming or going from sight: told every 50 ms, it costs nothing.
+        if !changed.subtracting([.spoken, .messages, .computers]).isEmpty { onViewed() }
+    }
+
+    /// The place may have changed, and so what is looked at.
+    private func placed() {
+        onPlace()
+        onViewed()
     }
 
     /// A row of the threads chosen: its thread opened in place of the one shown, or the new thread it holds written again.
@@ -660,7 +670,7 @@ public final class ChannelsView: NSView {
     /// The thread's unsaved file is being asked about: another leaving meanwhile is the person's Cancel. Told as a change of
     /// place, so the band's Back and Forward are off while it asks.
     private(set) var askingToLeave = false {
-        didSet { if askingToLeave != oldValue { onPlace() } }
+        didSet { if askingToLeave != oldValue { placed() } }
     }
 
     /// The inbox, or the chosen channel's view `part`, shown in place of what shows, the thread kept: what a question about the
@@ -674,7 +684,7 @@ public final class ChannelsView: NSView {
         drawPanels()
         drawHeader()
         if !inbox, part == .threads { pane.cameIntoSight() }
-        onPlace()
+        placed()
     }
 
     /// The channel chosen this launch, else the first, opened while the section shows: whether it
@@ -860,7 +870,7 @@ public final class ChannelsView: NSView {
         }
         configurePages.shown(configure.chosen)
         if !configurePages.company.renaming { configure.takeKeys() }
-        onPlace()
+        placed()
     }
 
     /// Tasks chosen, on the rail, by the jump field, Back or Forward: its board shown across the whole card in place of the channel
@@ -872,7 +882,7 @@ public final class ChannelsView: NSView {
             destination = .tasks
             showThePart()
             drawPanels()
-            onPlace()
+            placed()
         }
         giveKeys()
     }
@@ -887,7 +897,7 @@ public final class ChannelsView: NSView {
         destination = .home
         showThePart()
         drawPanels()
-        onPlace()
+        placed()
     }
 
     /// The Inbox chosen, as View ▸ Show Inbox and the rail choose it: shown in place of the channel as it was left, the item open
@@ -902,7 +912,7 @@ public final class ChannelsView: NSView {
         destination = .inbox
         showThePart()
         drawPanels()
-        onPlace()
+        placed()
     }
 
     /// The view `part` chosen on the header's switch for the channel shown.
@@ -915,7 +925,7 @@ public final class ChannelsView: NSView {
         drawHeader()
         if part == .threads { pane.cameIntoSight() }
         if moves { giveKeys() }
-        onPlace()
+        placed()
     }
 
     /// Whether the keys are held in what shows in the channel's place (its threads and thread, its board, its Environment, the inbox),
@@ -976,7 +986,7 @@ public final class ChannelsView: NSView {
             inboxPanel.opened(nil)
             guard inboxChosen else { return showInbox(movingKeys: false) }
             showThePart()
-            return onPlace()
+            return placed()
         }
         openFromTheInbox(open, otherwise: kept)
     }
@@ -1013,7 +1023,7 @@ public final class ChannelsView: NSView {
         drawPanels()
         drawHeader()
         pane.cameIntoSight()
-        onPlace()
+        placed()
     }
 
     /// Channel `id` chosen in Home's panel, or Home on the rail: opened, unless it is open, in place of the inbox, the keys left with
@@ -1032,7 +1042,7 @@ public final class ChannelsView: NSView {
             drawPanels()
             pane.cameIntoSight()
         }
-        onPlace()
+        placed()
     }
 
     /// New Channel asked over the section's window, once at a time, while the store asks the server.
@@ -1173,7 +1183,7 @@ public final class ChannelsView: NSView {
             destination = .terminals
             showThePart()
             terminalsPanel.refresh()
-            onPlace()
+            placed()
         }
         drawPanels()
         guard givingKeys else { return }
@@ -1223,7 +1233,7 @@ public final class ChannelsView: NSView {
         destination = .home
         showThePart()
         drawPanels()
-        onPlace()
+        placed()
     }
 
     /// New terminal, from Terminals' side panel or the File menu: Terminals shown, a terminal opened in it.
@@ -1319,7 +1329,7 @@ public final class ChannelsView: NSView {
         pane.compose(in: chosen)
         store?.closeThread()
         drawPanels()
-        onPlace()
+        placed()
     }
 
     /// What Home's side panel says in place of every channel's threads: the sign-in the server ended, with Sign In Again, or the
@@ -1401,7 +1411,7 @@ public final class ChannelsView: NSView {
             pane.clear()
             drawPanels()
         }
-        onPlace()
+        placed()
     }
 
     /// The header over the view chosen, across the main surface; the thread over all of it while its Terminal fills it.

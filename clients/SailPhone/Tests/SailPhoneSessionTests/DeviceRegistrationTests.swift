@@ -42,31 +42,32 @@ import Testing
         return asked
     }
 
-    private func nothingAsked(_ sourceLocation: SourceLocation = #_sourceLocation) async {
-        try? await Task.sleep(for: .milliseconds(50))
+    /// Nothing is on its way and nothing waits at the desk: the registration has done all it will do, and did not ask.
+    private func nothingAsked(_ device: DeviceRegistration, _ sourceLocation: SourceLocation = #_sourceLocation) async {
+        await device.settled()
         #expect(desk.asked.count == 0, "a request was made", sourceLocation: sourceLocation)
     }
 
     @Test func theTokenThenThePersonRegistersOnceAsRecorded() async throws {
         let device = registration()
         device.tokenArrived(Self.token)
-        await nothingAsked()
+        await nothingAsked(device)
         device.personArrived(client: client(), scope: "s.ada")
         let asked = try await registers(Self.token)
         #expect(asked.request.headers["Authorization"] == "Bearer tok")
         asked.answer(try registered())
         device.personArrived(client: client(), scope: "s.ada")
         device.tokenArrived(Self.token)
-        await nothingAsked()
+        await nothingAsked(device)
     }
 
     @Test func thePersonThenTheTokenRegistersOnce() async throws {
         let device = registration()
         device.personArrived(client: client(), scope: "s.ada")
-        await nothingAsked()
+        await nothingAsked(device)
         device.tokenArrived(Self.token)
         try await registers(Self.token).answer(try registered())
-        await nothingAsked()
+        await nothingAsked(device)
     }
 
     @Test func aTokenThatChangesIsRegisteredAgain() async throws {
@@ -97,7 +98,7 @@ import Testing
         try await registers(Self.token).answer(try registered())
         device.personLeft()
         device.personArrived(client: client("second"), scope: "s.ada")
-        await nothingAsked()
+        await nothingAsked(device)
     }
 
     @Test func aBuildWithNoPushEntitlementAsksNothingWhateverComes() async throws {
@@ -106,7 +107,7 @@ import Testing
         device.tokenArrived(Self.token)
         device.personArrived(client: client(), scope: "s.ada")
         device.retry()
-        await nothingAsked()
+        await nothingAsked(device)
     }
 
     @Test func theEnvironmentIsTheBuildsNotAGuess() async throws {
@@ -121,12 +122,12 @@ import Testing
         device.tokenArrived(Self.token)
         device.personArrived(client: client(), scope: "s.ada")
         try await registers(Self.token).reply(.failure(.unreachable("down")))
-        await nothingAsked()
+        await nothingAsked(device)
         device.personArrived(client: client(), scope: "s.ada")
-        await nothingAsked()
+        await nothingAsked(device)
         device.retry()
         try await registers(Self.token).reply(.failure(.unreachable("down")))
-        await nothingAsked()
+        await nothingAsked(device)
         device.tokenArrived(Self.other)
         try await registers(Self.other).answer(try registered())
     }
@@ -147,13 +148,44 @@ import Testing
         try await registers(Self.token).answer(try registered())
     }
 
+    @Test func aRemovalThatFailedIsOwedAndAskedAgainWhenTheAppComesToTheFrontUntilTheServerTakesIt() async throws {
+        let device = registration()
+        device.tokenArrived(Self.token)
+        device.personArrived(client: client("ada"), scope: "s.ada")
+        try await registers(Self.token).answer(try registered())
+        device.personLeft(removing: client("ada"))
+        try #require(await desk.asked.next()).reply(.failure(.unreachable("down")))
+        await nothingAsked(device)
+        device.retry()
+        let again = try #require(await desk.asked.next())
+        #expect(again.line == "DELETE /v1/me/devices/iphone-15-pro" && again.request.headers["Authorization"] == "Bearer ada")
+        again.reply(.failure(.unreachable("down")))
+        await nothingAsked(device)
+        device.retry()
+        try #require(await desk.asked.next()).answer(Self.done)
+        await nothingAsked(device)
+        device.retry()
+        await nothingAsked(device)
+    }
+
+    @Test func aRemovalStillOwedDoesNotHoldBackTheNextPersonsRegistration() async throws {
+        let device = registration()
+        device.tokenArrived(Self.token)
+        device.personArrived(client: client("ada"), scope: "s.ada")
+        try await registers(Self.token).answer(try registered())
+        device.personLeft(removing: client("ada"))
+        try #require(await desk.asked.next()).reply(.failure(.unreachable("down")))
+        device.personArrived(client: client("bob"), scope: "s.bob")
+        try await registers(Self.token).answer(try registered())
+    }
+
     @Test func aSessionThatEndedRemovesNothing() async throws {
         let device = registration()
         device.tokenArrived(Self.token)
         device.personArrived(client: client(), scope: "s.ada")
         try await registers(Self.token).answer(try registered())
         device.personLeft()
-        await nothingAsked()
+        await nothingAsked(device)
     }
 
     @Test func aRegistrationStillOnItsWayLandsBeforeTheSignOutThatFollowsIt() async throws {
@@ -162,12 +194,13 @@ import Testing
         device.personArrived(client: client(), scope: "s.ada")
         let registering = try await registers(Self.token)
         device.personLeft(removing: client())
-        await nothingAsked()
+        for _ in 0 ..< 5 { await Task.yield() }
+        #expect(desk.asked.count == 0, "the removal was asked while the registration was on its way")
         registering.answer(try registered())
         let removed = try #require(await desk.asked.next())
         #expect(removed.line == "DELETE /v1/me/devices/iphone-15-pro")
         removed.answer(Self.done)
-        await nothingAsked()
+        await nothingAsked(device)
     }
 
     @Test func aPersonWhoSignedOutAndInWhileARegistrationWasOnItsWayIsRegisteredAfterIt() async throws {
@@ -200,7 +233,7 @@ import Testing
         device.personArrived(client: client(), scope: "s.ada")
         device.personLeft()
         device.tokenArrived(Self.token)
-        await nothingAsked()
+        await nothingAsked(device)
     }
 }
 
@@ -219,18 +252,18 @@ struct PushEntitlementTests {
     }
 
     @Test func aProfileWithPushNamesTheEnvironmentItIsSignedFor() {
-        #expect(PushEntitlement.environment(profile: profile("<key>aps-environment</key><string>development</string>")) == .development)
-        #expect(PushEntitlement.environment(profile: profile("<key>aps-environment</key><string>production</string>")) == .production)
+        #expect(PushEntitlement.environment(profile: profile("<key>aps-environment</key><string>development</string>"), simulator: false) == .development)
+        #expect(PushEntitlement.environment(profile: profile("<key>aps-environment</key><string>production</string>"), simulator: false) == .production)
     }
 
     @Test func aProfileWithoutPushTakesNone() {
-        #expect(PushEntitlement.environment(profile: profile("<key>get-task-allow</key><true/>")) == nil)
-        #expect(PushEntitlement.environment(profile: profile("<key>aps-environment</key><string>sandbox</string>")) == nil)
-        #expect(PushEntitlement.environment(profile: Data([1, 2, 3])) == nil)
+        #expect(PushEntitlement.environment(profile: profile("<key>get-task-allow</key><true/>"), simulator: false) == nil)
+        #expect(PushEntitlement.environment(profile: profile("<key>aps-environment</key><string>sandbox</string>"), simulator: false) == nil)
+        #expect(PushEntitlement.environment(profile: Data([1, 2, 3]), simulator: false) == nil)
     }
 
     @Test func aBuildWithNoProfileIsTheStoresAndIsProduction() {
-        #expect(PushEntitlement.environment(profile: nil) == .production)
+        #expect(PushEntitlement.environment(profile: nil, simulator: false) == .production)
     }
 
     @Test func aDeviceIdIsMadeOnceAndKept() throws {

@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 import SailKitTestSupport
+import SailAccount
 import SailPhoneShell
 import SailSession
 import Testing
@@ -239,7 +240,7 @@ struct PhoneAppTests {
         let environment = PhoneEnvironment(
             device: demo.device, authenticator: demo.authenticator, vault: demo.vault, connect: { [connect = demo.connect] in Routing(desk: desk, demo: connect($0)) },
             longPoll: demo.longPoll, defaults: demo.defaults,
-            reachWithin: demo.reachWithin, notices: icon
+            reachWithin: demo.reachWithin, notices: icon, pushEnvironment: .development
         )
         let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: []), makeSession: { _ in PhoneSession(store: store) })
         if let token { app.notices.tokenArrived(token) }
@@ -301,7 +302,7 @@ struct PhoneAppTests {
         let (second, other, _) = try await counting(icon, needsYou: 0, token: Self.token)
         try #require(await other.asked.next()).answer(HTTPResponse(status: 200, headers: [:], body: try Exchange("me-device-registered", in: "wire-next").body))
         second.flow.show(nil)
-        try? await Task.sleep(for: .milliseconds(100))
+        await second.notices.settled()
         #expect(other.asked.count == 0)
     }
 
@@ -317,5 +318,22 @@ struct PhoneAppTests {
         await app.launchApp()
         try #require(await desk.asked.next()).answer(try Wire.answer("me", seq: 0) { $0["channels"] = [] })
         #expect(await Support.eventually { app.shell.selection == .thread("t-77") })
+    }
+
+    // MARK: A locked Keychain
+
+    @Test func aSessionHeldThatTheLockedKeychainWillNotGiveUpIsNoOneSignedOutAndNoWelcome() async throws {
+        let (demo, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: .ok, signedOut: false, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
+        let locked = MemoryVault(failing: VaultFailure(status: "User interaction is not allowed.", locked: true))
+        let environment = PhoneEnvironment(
+            device: demo.device, authenticator: demo.authenticator, vault: locked, connect: demo.connect, longPoll: demo.longPoll, defaults: demo.defaults,
+            reachWithin: demo.reachWithin
+        )
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: []))
+        await app.launchApp()
+        #expect(app.phase == .launching && app.session == nil)
+        app.becameActive()
+        await app.launchApp()
+        #expect(app.phase == .launching, "the welcome showed with a session held")
     }
 }

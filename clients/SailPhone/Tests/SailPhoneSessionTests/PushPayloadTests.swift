@@ -100,9 +100,9 @@ struct PushPayloadTests {
         #expect(PushCategory.answer(action: "nonsense", for: try PushGoldens.decoded("approval")) == nil)
     }
 
-    @Test func aRefusalNeedsNoUnlockAndAnythingElseDoes() {
+    @Test func everyAnswerNeedsTheDeviceUnlockedSoNoneIsTriedWithTheVaultLocked() {
         let actions = PushCategory.all.flatMap(\.actions)
-        #expect(actions.allSatisfy { $0.needsUnlock == ($0.id != "deny") })
+        #expect(actions.allSatisfy { $0.needsUnlock })
     }
 
     // MARK: What the server takes back

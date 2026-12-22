@@ -32,6 +32,8 @@ public protocol NoticeCenter: AnyObject {
     func requestPermission() async -> Bool
     /// Asks the system for a push token, which comes to the app's delegate; a build without the push entitlement gets none.
     func registerForRemoteNotifications()
+    /// The app takes no more pushes until it asks for a token again.
+    func unregisterForRemoteNotifications()
     /// The categories whose buttons notifications may carry, in place of any set before.
     func setCategories(_ categories: [PushCategory])
     func delivered() async -> [DeliveredNotice]
@@ -64,6 +66,10 @@ public final class UserNoticeCenter: NoticeCenter {
 
     public func registerForRemoteNotifications() {
         UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    public func unregisterForRemoteNotifications() {
+        UIApplication.shared.unregisterForRemoteNotifications()
     }
 
     public func setCategories(_ categories: [PushCategory]) {
@@ -107,6 +113,7 @@ public final class NoNoticeCenter: NoticeCenter {
     public func permission() async -> NoticePermission { .denied }
     public func requestPermission() async -> Bool { false }
     public func registerForRemoteNotifications() {}
+    public func unregisterForRemoteNotifications() {}
     public func setCategories(_: [PushCategory]) {}
     public func delivered() async -> [DeliveredNotice] { [] }
     public func removeDelivered(_: [String]) {}

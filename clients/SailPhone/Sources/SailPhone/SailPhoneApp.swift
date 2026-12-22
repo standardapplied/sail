@@ -50,8 +50,8 @@ struct SailPhoneApp: App {
                     .onChange(of: scenePhase) { _, phase in
                         if phase == .active { app.becameActive() }
                     }
-                    .onChange(of: scenePhase, initial: true) { _, phase in app.scene(inFront: phase == .active) }
-                    .onChange(of: app.shell.visibleThread) { app.reportViewedThread() }
+                    // Inactive (the Control Center, the notification shade, a system alert) leaves the thread drawn: only the background ends it.
+                    .onChange(of: scenePhase, initial: true) { _, phase in app.scene(inFront: phase != .background) }
             }
         }
     }

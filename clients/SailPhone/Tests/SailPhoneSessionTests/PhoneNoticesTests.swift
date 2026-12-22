@@ -22,8 +22,14 @@ import Testing
         func signedInClient() async -> SailClient? { client }
     }
 
+    @MainActor
+    private final class Time {
+        var now = ContinuousClock.now
+    }
+
     private struct Bench {
         let desk = StreamDesk()
+        let time = Time()
         let center = FakeNoticeCenter()
         let shell: PhoneShellModel
         let notices: PhoneNotices
@@ -35,7 +41,8 @@ import Testing
             let desk = desk
             let client = SailClient(transport: desk, token: "tok")
             let registration = DeviceRegistration(id: "iphone", app: "sh.standardapplied.sail", environment: environment)
-            notices = PhoneNotices(center: center, registration: registration, badge: IconBadge(center: center), shell: shell)
+            let time = time
+            notices = PhoneNotices(center: center, registration: registration, badge: IconBadge(center: center), shell: shell, now: { time.now })
             host = Host(client: hostClient ? client : nil)
             notices.host = host
         }
@@ -57,7 +64,7 @@ import Testing
         #expect(await Support.eventually { bench.center.remoteAsked == 1 })
         bench.notices.personReady(client: bench.client, scope: "s.ada")
         bench.notices.personReady(client: bench.client, scope: "s.bob")
-        try? await Task.sleep(for: .milliseconds(50))
+        await bench.notices.settled()
         #expect(bench.center.asked == 1 && bench.center.remoteAsked == 1)
     }
 
@@ -65,13 +72,12 @@ import Testing
         let bench = Bench()
         bench.center.grants = false
         bench.notices.personReady(client: bench.client, scope: "s.ada")
-        #expect(await Support.eventually { bench.center.asked == 1 })
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(bench.center.remoteAsked == 0)
+        await bench.notices.settled()
+        #expect(bench.center.asked == 1 && bench.center.remoteAsked == 0)
         let again = Bench()
         again.center.permissionNow = .denied
         again.notices.personReady(client: again.client, scope: "s.ada")
-        try? await Task.sleep(for: .milliseconds(50))
+        await again.notices.settled()
         #expect(again.center.asked == 0 && again.center.remoteAsked == 0)
     }
 
@@ -83,15 +89,16 @@ import Testing
         #expect(bench.center.asked == 0)
     }
 
-    @Test func aBuildWithNoPushEntitlementAsksNoTokenAndShowsNothing() async throws {
+    @Test func aBuildWithNoPushEntitlementAsksForNothingAndShowsNoPrompt() async throws {
         let bench = Bench(environment: nil)
-        bench.center.permissionNow = .allowed
+        #expect(bench.center.permissionNow == .notDetermined)
         bench.notices.personReady(client: bench.client, scope: "s.ada")
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(bench.center.remoteAsked == 0 && bench.center.posted.isEmpty)
+        await bench.notices.settled()
+        #expect(bench.center.asked == 0 && bench.center.remoteAsked == 0 && bench.center.posted.isEmpty, "a prompt would have been shown")
         bench.notices.tokenArrived(Self.token)
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(bench.desk.asked.count == 0)
+        bench.notices.cameToFront()
+        await bench.notices.settled()
+        #expect(bench.desk.asked.count == 0 && bench.center.asked == 0 && bench.center.remoteAsked == 0)
     }
 
     @Test func theTokenIsRegisteredAsLowercaseHexForThePersonSignedIn() async throws {
@@ -112,8 +119,36 @@ import Testing
         #expect(removed.line == "DELETE /v1/me/devices/iphone")
         removed.answer(HTTPResponse(status: 204, headers: [:], body: Data()))
         bench.notices.personLeft(removing: nil)
-        try? await Task.sleep(for: .milliseconds(50))
+        await bench.notices.settled()
         #expect(bench.desk.asked.count == 0)
+    }
+
+    // MARK: A person leaving
+
+    @Test func aPersonWhoSignsOutTakesTheirAlertsTheTokenAndAnyPendingTapWithThem() async throws {
+        let bench = Bench()
+        bench.center.permissionNow = .allowed
+        bench.notices.personReady(client: bench.client, scope: "s.ada")
+        await bench.notices.settled()
+        #expect(bench.center.remoteAsked == 1)
+        bench.center.held = [try PushGoldens.notice("approval"), DeliveredNotice(identifier: "not-sails", payload: nil)]
+        bench.notices.personLeft(removing: bench.client)
+        try #require(await bench.desk.asked.next()).answer(HTTPResponse(status: 204, headers: [:], body: Data()))
+        await bench.notices.settled()
+        #expect(bench.center.remoteTakenBack == 1 && bench.center.removed == ["inbox:00000000-0000-7000-8000-000000000100"])
+        bench.notices.personReady(client: bench.client, scope: "s.bob")
+        await bench.notices.settled()
+        #expect(bench.center.remoteAsked == 2, "the next person's phone asks for a token again")
+    }
+
+    @Test func aTapMadeWhileSignedOutLandsNoOneOnThePreviousPersonsThread() async throws {
+        let bench = Bench(signedIn: false)
+        await bench.notices.tapped(PushTap(.open, payload: try PushGoldens.decoded("mention")))
+        bench.notices.personLeft(removing: nil)
+        await bench.notices.settled()
+        bench.shell.signedIn(FakeShell.me)
+        bench.notices.shellReady()
+        #expect(bench.shell.selection == .home)
     }
 
     // MARK: A silent push
@@ -123,9 +158,8 @@ import Testing
         bench.center.held = [try PushGoldens.notice("approval"), try PushGoldens.notice("terminal-attention")]
         await bench.notices.received(try PushGoldens.decoded("withdraw"))
         #expect(bench.center.removed == ["inbox:00000000-0000-7000-8000-000000000100"])
-        #expect(await Support.eventually { bench.center.badges.isEmpty }, "the badge was already nothing")
         await bench.notices.received(PushPayload(kind: .withdraw, inboxID: "x", badge: 4))
-        #expect(await Support.eventually { bench.center.badges == [4] })
+        #expect(await Support.eventually { bench.center.badges == [0, 4] }, "a push's count is set whatever the icon was last told")
     }
 
     @Test func anAlertIsNoWithdrawal() async throws {
@@ -229,23 +263,73 @@ import Testing
         let asked = try #require(await bench.desk.asked.next())
         #expect(asked.line == "GET /v1/inbox?limit=\(PhoneNotices.reconcileLimit)")
         asked.answer(try Wire.answer("inbox", seq: 1) { $0["items"] = [] })
-        #expect(await Support.eventually { bench.center.removed.count == 2 })
+        await bench.notices.settled()
+        #expect(bench.center.removed.count == 2)
+    }
+
+    @Test func theInboxIsReadAtMostOnceInHalfAMinute() async throws {
+        let bench = Bench()
+        bench.center.held = [try PushGoldens.notice("approval")]
+        bench.notices.cameToFront()
+        try #require(await bench.desk.asked.next()).answer(try Wire.answer("inbox", seq: 1) { $0["items"] = [] })
+        await bench.notices.settled()
+        bench.notices.cameToFront()
+        await bench.notices.settled()
+        #expect(bench.desk.asked.count == 0)
+        bench.time.now += .seconds(31)
+        bench.notices.cameToFront()
+        try #require(await bench.desk.asked.next()).answer(try Wire.answer("inbox", seq: 2) { $0["items"] = [] })
+        await bench.notices.settled()
+    }
+
+    @Test func aPageWithAnItemThatIsNotOpenHoldsEveryOpenOneWhateverFollowsIt() async throws {
+        let bench = Bench()
+        bench.center.held = [try PushGoldens.notice("approval")]
+        bench.notices.cameToFront()
+        let asked = try #require(await bench.desk.asked.next())
+        asked.answer(try Wire.answer("inbox", seq: 1) { page in
+            var items = page["items"] as? [[String: Any]] ?? []
+            for index in items.indices { items[index]["state"] = "snoozed" }
+            page["items"] = items
+            page["next"] = "inbox.MQ"
+        })
+        await bench.notices.settled()
+        #expect(bench.center.removed == ["inbox:00000000-0000-7000-8000-000000000100"])
+    }
+
+    // MARK: Allowed in Settings later
+
+    @Test func aPersonWhoAllowsNotificationsInSettingsGivesTheAppATokenOnComingToTheFront() async throws {
+        let bench = Bench()
+        bench.center.grants = false
+        bench.notices.personReady(client: bench.client, scope: "s.ada")
+        await bench.notices.settled()
+        #expect(bench.center.remoteAsked == 0)
+        bench.center.permissionNow = .allowed
+        bench.notices.cameToFront()
+        await bench.notices.settled()
+        #expect(bench.center.remoteAsked == 1)
+        bench.notices.tokenArrived(Self.token)
+        try #require(await bench.desk.asked.next()).reply(.failure(.unreachable("down")))
+        bench.notices.cameToFront()
+        await bench.notices.settled()
+        #expect(bench.center.remoteAsked == 1, "asked again with a token held")
     }
 
     @Test func nothingIsAskedWhereNoAlertIsDelivered() async throws {
         let bench = Bench()
         bench.notices.cameToFront()
-        try? await Task.sleep(for: .milliseconds(80))
+        await bench.notices.settled()
         #expect(bench.desk.asked.count == 0)
     }
 
-    @Test func aListThatIsNotWholeJudgesNothing() async throws {
+    @Test func aListOfOnlyOpenItemsThatHasMoreJudgesNothing() async throws {
         let bench = Bench()
         bench.center.held = [try PushGoldens.notice("approval")]
         bench.notices.cameToFront()
-        try #require(await bench.desk.asked.next()).answer(try Wire.answer("inbox", seq: 1) { $0["items"] = []; $0["next"] = "inbox.MQ" })
-        try? await Task.sleep(for: .milliseconds(80))
-        #expect(bench.center.removed.isEmpty)
+        try #require(await bench.desk.asked.next()).answer(try Wire.answer("inbox", seq: 1) { $0["next"] = "inbox.MQ" })
+        await bench.notices.settled()
+        #expect(bench.center.removed.isEmpty, "judged on a list that may hold more open items")
     }
 }
 
@@ -253,7 +337,7 @@ import Testing
 
 @MainActor
 struct IconBadgeTests {
-    @Test func aCountIsToldOnceAndNothingIsTheIconsWordForNone() async {
+    @Test func theStoresCountIsToldOnceAndNothingIsTheIconsWordForNone() async {
         let center = FakeNoticeCenter()
         let badge = IconBadge(center: center)
         badge.show(0)
@@ -261,22 +345,34 @@ struct IconBadgeTests {
         badge.show(3)
         badge.show(0)
         badge.show(-2)
-        #expect(await Support.eventually { center.badges == [3, 0] })
+        await badge.settled()
+        #expect(center.badges == [3, 0])
     }
 
     @Test func theLastCountWantedIsTheLastTold() async {
         let center = FakeNoticeCenter()
         let badge = IconBadge(center: center)
         for count in [1, 2, 3, 4, 5] { badge.show(count) }
-        #expect(await Support.eventually { center.badges == [1, 2, 3, 4, 5] })
+        await badge.settled()
+        #expect(center.badges == [1, 2, 3, 4, 5])
     }
 
-    @Test func aCountTheSystemMayHaveRefusedIsToldAgainOnlyWhereThereIsOne() async {
+    /// The system sets the icon from a push too, so what was told last proves nothing of what it says.
+    @Test func aCountAPushCarriesAndTheAppComingToTheFrontSetTheIconWhateverWasToldBefore() async {
         let center = FakeNoticeCenter()
         let badge = IconBadge(center: center)
-        badge.showAgain()
         badge.show(2)
+        badge.set(2)
+        badge.set(2)
         badge.showAgain()
-        #expect(await Support.eventually { center.badges == [2, 2] })
+        await badge.settled()
+        #expect(center.badges == [2, 2, 2, 2])
+        badge.show(2)
+        await badge.settled()
+        #expect(center.badges.count == 4, "the store's own count did not change")
+        badge.set(0)
+        badge.show(3)
+        await badge.settled()
+        #expect(center.badges == [2, 2, 2, 2, 0, 3])
     }
 }

@@ -42,6 +42,7 @@ final class FakeNoticeCenter: NoticeCenter {
     var grants = true
     private(set) var asked = 0
     private(set) var remoteAsked = 0
+    private(set) var remoteTakenBack = 0
     private(set) var badges: [Int] = []
     private(set) var categories: [PushCategory] = []
     var held: [DeliveredNotice] = []
@@ -58,6 +59,7 @@ final class FakeNoticeCenter: NoticeCenter {
     }
 
     func registerForRemoteNotifications() { remoteAsked += 1 }
+    func unregisterForRemoteNotifications() { remoteTakenBack += 1 }
     func setCategories(_ categories: [PushCategory]) { self.categories = categories }
     func delivered() async -> [DeliveredNotice] { held }
     func removeDelivered(_ identifiers: [String]) { removed += identifiers }

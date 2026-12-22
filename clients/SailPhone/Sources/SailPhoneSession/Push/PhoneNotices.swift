@@ -39,9 +39,20 @@ public final class PhoneNotices {
     weak var host: (any PushHost)?
     /// A tap that came before the shell showed anyone (a launch by a notification), landed once it does.
     private var landing: PushPayload?
+    /// The person was asked, or needs not be, in this run; and whether a sign-out took the token back, to be asked for again.
     private var asked = false
+    private var tokenTakenBack = false
+    /// The waits the app has begun and not seen the end of (the permission, a reconcile), which a test awaits.
+    private var running: [Task<Void, Never>] = []
+    /// When the Inbox was last read to find what the server took back.
+    private var reconciledAt: ContinuousClock.Instant?
+    private let now: @MainActor () -> ContinuousClock.Instant
 
-    init(center: any NoticeCenter, registration: DeviceRegistration, badge: IconBadge, shell: PhoneShellModel) {
+    init(
+        center: any NoticeCenter, registration: DeviceRegistration, badge: IconBadge, shell: PhoneShellModel,
+        now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }
+    ) {
+        self.now = now
         self.center = center
         self.registration = registration
         self.badge = badge
@@ -55,14 +66,37 @@ public final class PhoneNotices {
     /// asked for once per launch, after this sign-in and never at launch, where the person has not decided yet.
     func personReady(client: SailClient, scope: String) {
         registration.personArrived(client: client, scope: scope)
-        guard !asked else { return }
+        guard !asked || tokenTakenBack else { return }
         asked = true
-        Task { await allowAndRegister() }
+        tokenTakenBack = false
+        run { await self.allowAndRegister() }
     }
 
-    /// The person left: signed out themself (`client` removes this phone at the server), or their session ended or another took their place.
+    /// The person left: signed out themself (`client` removes this phone at the server, and the system is told to take no more pushes
+    /// until it is asked again), or their session ended or another took their place. Their alerts leave the screen, and a tap made
+    /// while no one was signed in lands no one on their thread.
     func personLeft(removing client: SailClient?) {
         registration.personLeft(removing: client)
+        landing = nil
+        if client != nil {
+            center.unregisterForRemoteNotifications()
+            tokenTakenBack = true
+        }
+        run {
+            let ours = await self.center.delivered().filter { $0.payload != nil }.map(\.identifier)
+            self.center.removeDelivered(ours)
+        }
+    }
+
+    /// Waits until what the notifications began has ended.
+    func settled() async {
+        for task in running { await task.value }
+        await registration.settled()
+    }
+
+    private func run(_ work: @escaping @MainActor () async -> Void) {
+        running.removeAll { $0.isCancelled }
+        running.append(Task { await work() })
     }
 
     /// The system gave the app's push token.
@@ -74,17 +108,27 @@ public final class PhoneNotices {
     /// asked again.
     func cameToFront() {
         registration.retry()
-        Task { await reconcile() }
+        run { await self.reconcile() }
+        run { await self.askForATokenIfAllowedSince() }
     }
 
+    /// A person who allowed notifications in Settings, after the app asked or was refused, gives the app no token until it asks.
+    private func askForATokenIfAllowedSince() async {
+        guard asked, registration.takesPushes, !registration.hasToken, await center.permission() == .allowed else { return }
+        center.registerForRemoteNotifications()
+    }
+
+    /// A build that takes no pushes (its profile has no Push capability, or it runs in the simulator) asks the person for nothing: no
+    /// permission, so no prompt, and no badge.
     private func allowAndRegister() async {
+        guard registration.takesPushes else { return }
         switch await center.permission() {
         case .notDetermined: guard await center.requestPermission() else { return }
         case .allowed: break
         case .denied: return
         }
         badge.showAgain()
-        if registration.takesPushes { center.registerForRemoteNotifications() }
+        center.registerForRemoteNotifications()
     }
 
     // MARK: What the server sends and the person does
@@ -93,7 +137,7 @@ public final class PhoneNotices {
     public func received(_ payload: PushPayload) async {
         guard payload.kind == .withdraw else { return }
         center.removeDelivered(PushWithdrawal.identifiers(withdrawn: payload, among: await center.delivered()))
-        if let count = payload.badge { badge.show(count) }
+        if let count = payload.badge { badge.set(count) }
     }
 
     /// Whether a notification that comes while the app is in front shows: not for the thread the person is looking at.
@@ -146,15 +190,20 @@ public final class PhoneNotices {
     // MARK: What the server took back
 
     /// Delivered alerts of inbox items that are no longer open are taken off the screen: a silent push may never have woken the app.
-    /// Read only when some alert is there, and judged only on a whole list.
+    /// Read only when some alert is there, at most once in ``reconcileEvery``, and judged only on a list that holds every open item:
+    /// open items come before the rest, so a page with any item that is not open is whole for this, however many follow it.
     private func reconcile() async {
         let delivered = await center.delivered().filter { $0.payload?.inboxID != nil }
-        guard !delivered.isEmpty, let client = await host?.signedInClient(),
-              let page = try? await client.send(Endpoint<InboxPage>.inbox(.active, limit: Self.reconcileLimit)), page.next == nil else { return }
-        let open = Set(page.items.filter { $0.state == .known(.open) }.map(\.id))
-        center.removeDelivered(PushWithdrawal.identifiers(closed: open, among: delivered))
+        guard !delivered.isEmpty, reconciledAt.map({ now() - $0 >= Self.reconcileEvery }) ?? true else { return }
+        guard let client = await host?.signedInClient() else { return }
+        reconciledAt = now()
+        guard let page = try? await client.send(Endpoint<InboxPage>.inbox(.active, limit: Self.reconcileLimit)) else { return }
+        let open = page.items.filter { $0.state == .known(.open) }
+        guard page.next == nil || open.count < page.items.count else { return }
+        center.removeDelivered(PushWithdrawal.identifiers(closed: Set(open.map(\.id)), among: delivered))
     }
 
-    /// The page of the Inbox read to tell which items are open: a person with more is not reconciled.
+    /// The page of the Inbox read to tell which items are open.
     static let reconcileLimit = 100
+    static let reconcileEvery = Duration.seconds(30)
 }
