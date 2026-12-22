@@ -55,7 +55,7 @@ public struct ChannelsSection: View {
             Spacer(minLength: 0)
             Button { shell.select(.newThread(channel: nil)) } label: {
                 Image(systemName: "square.and.pencil")
-                    .sailSymbol(.xl)
+                    .sailSymbol(TouchIcon.row)
                     .foregroundStyle(Color(look.textSecondary))
                     .frame(width: Look.Size.bar, height: Look.Size.bar)
                     .contentShape(Rectangle())

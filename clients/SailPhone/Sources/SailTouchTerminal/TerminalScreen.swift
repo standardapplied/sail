@@ -103,6 +103,7 @@ public struct TerminalScreen: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { handle.toggleKeyboard() } label: {
                     Image(systemName: handle.holdsKeys ? "keyboard.chevron.compact.down" : "keyboard")
+                    .barSymbol()
                 }
                 .disabled(link == nil || !shown.takesKeys)
                 .tip(handle.holdsKeys ? "Hide keyboard" : "Show keyboard")

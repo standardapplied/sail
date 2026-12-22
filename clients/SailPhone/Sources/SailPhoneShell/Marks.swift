@@ -5,10 +5,10 @@ import SwiftUI
 /// The company's tile: its monogram in the ink turned over, the one mark that stands for the company.
 public struct CompanyTile: View {
     let company: Company
-    var side = Look.Size.railTile + 4
+    var side = TouchIcon.tile
     @Environment(\.look) private var look
 
-    public init(company: Company, side: Double = Look.Size.railTile + 4) {
+    public init(company: Company, side: Double = TouchIcon.tile) {
         self.company = company
         self.side = side
     }
@@ -26,10 +26,10 @@ public struct CompanyTile: View {
 /// A person's avatar: their initials on the strong well in the secondary ink, as the kit draws it.
 public struct PersonAvatar: View {
     let name: String
-    var side = Look.Size.railTile + 4
+    var side = TouchIcon.tile
     @Environment(\.look) private var look
 
-    public init(name: String, side: Double = Look.Size.railTile + 4) {
+    public init(name: String, side: Double = TouchIcon.tile) {
         self.name = name
         self.side = side
     }

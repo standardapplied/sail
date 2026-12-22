@@ -21,7 +21,7 @@ struct HomeScreen: View {
         .background(Color(look.surface).ignoresSafeArea())
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { shell.select(.newThread(channel: nil)) } label: { Image(systemName: "square.and.pencil") }
+                Button { shell.select(.newThread(channel: nil)) } label: { Image(systemName: "square.and.pencil").barSymbol() }
                     .tip("New thread")
                     .accessibilityIdentifier("home-new-thread")
             }

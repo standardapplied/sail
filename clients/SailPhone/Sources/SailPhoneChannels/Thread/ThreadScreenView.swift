@@ -114,7 +114,7 @@ public struct ThreadScreenView: View {
             .accessibilityAddTraits(.isHeader)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { people = true } label: { Image(systemName: "person.2") }
+            Button { people = true } label: { Image(systemName: "person.2").barSymbol() }
                 .tip("People and agents")
                 .accessibilityIdentifier("thread-people")
             Menu {
@@ -124,7 +124,7 @@ public struct ThreadScreenView: View {
                     Button("Stop the agent", systemImage: "stop.circle", role: .destructive) { model.stop() }
                 }
                 Button("People and agents", systemImage: "person.2") { people = true }
-            } label: { Image(systemName: "ellipsis") }
+            } label: { Image(systemName: "ellipsis").barSymbol() }
                 .tip(ThreadWords.more)
                 .accessibilityIdentifier("thread-more")
         }

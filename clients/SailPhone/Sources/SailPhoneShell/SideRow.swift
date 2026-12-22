@@ -68,7 +68,7 @@ struct RowSymbol: View {
 
     var body: some View {
         Image(systemName: name)
-            .sailSymbol(.xl, weight: .medium)
+            .sailSymbol(TouchIcon.row, weight: .medium)
             .imageScale(.medium)
     }
 }

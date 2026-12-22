@@ -53,7 +53,7 @@ struct TerminalsScreen: View {
 
     private var newButton: some View {
         Button { newTerminal() } label: {
-            if hub.creating != nil { TouchBusyMark(instead: .plus, side: 22) } else { LineIconView(icon: .plus, size: 22) }
+            if hub.creating != nil { TouchBusyMark(instead: .plus, side: TouchIcon.barLine) } else { LineIconView(icon: .plus, size: TouchIcon.barLine) }
         }
         .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
         .disabled(hub.list.computers.isEmpty || hub.creating != nil)

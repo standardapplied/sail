@@ -29,7 +29,7 @@ struct ShellStack<Screens: PhoneScreens, Root: View>: View {
                     if let menu {
                         ToolbarItem(placement: .topBarLeading) {
                             Button { menu() } label: {
-                                LineIconView(icon: .menu, size: 24)
+                                LineIconView(icon: .menu, size: TouchIcon.barLine)
                             }
                             .tip("Open menu")
                             .accessibilityIdentifier("open-drawer")

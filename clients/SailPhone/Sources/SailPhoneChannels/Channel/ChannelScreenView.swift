@@ -67,7 +67,7 @@ public struct ChannelScreenView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { composing = true } label: { Image(systemName: "square.and.pencil") }
+                Button { composing = true } label: { Image(systemName: "square.and.pencil").barSymbol() }
                     .tip("New thread")
                     .accessibilityIdentifier("channel-new-thread")
             }

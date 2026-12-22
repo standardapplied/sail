@@ -14,7 +14,7 @@ struct TerminalRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Look.Space.m) {
-            LineIconView(icon: row.program.icon, size: 22)
+            LineIconView(icon: row.program.icon, size: TouchIcon.programMark)
                 .foregroundStyle(Color(look.textSecondary))
                 .frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 2) {

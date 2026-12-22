@@ -14,7 +14,7 @@ struct InboxRow: View {
     let resolve: (InboxRowLook.Note) -> Void
     @Environment(\.look) private var look
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var glyph = StatusGlyph.side * 1.25
+    @ScaledMetric(relativeTo: .body) private var glyph = TouchIcon.inboxGlyph
 
     var body: some View {
         VStack(alignment: .leading, spacing: Look.Space.s) {

@@ -10,7 +10,7 @@ struct StatusMark: View {
     var strong: Color?
     /// Its lines in the strong ink too: the row asks the person.
     var flare = false
-    var side = StatusGlyph.side * 1.25
+    var side = TouchIcon.inboxGlyph
     @Environment(\.look) private var look
 
     var body: some View {
