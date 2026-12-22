@@ -3,11 +3,14 @@ import SailTouchLook
 import SwiftUI
 import UIKit
 
-/// A compact width: the three tabs of the system's tab bar, each a stack of pages over its root, and the drawer laid over them from
-/// the leading edge (over the tab bar too), with the page dimmed and shut to touch beneath. On a tab's root a drag that starts at the
-/// leading edge and goes mostly sideways draws the drawer out, following the finger; a swipe back, a tap on the dim page or choosing a
-/// place puts it away. The drag is a gesture beside the page's own (not a strip over it), so taps and scrolls along the edge reach the
-/// page; over a pushed page it is off, so the edge keeps its one meaning, Back. Reduce Motion makes the drawer appear without sliding.
+/// A compact width: the three tabs of the system's tab bar, each a stack of pages over its root, and the drawer beside them. The page,
+/// tab bar and all, is one sheet that the drawer pushes aside: opening, the page slides toward the trailing side by the drawer's
+/// width and the drawer comes in with it from the leading edge, so a sliver of the page stays in sight, dimmed a little as the drawer
+/// comes out and shut to touch. On a tab's root a pan that starts anywhere and goes clearly sideways toward the trailing side draws
+/// the drawer out, one point to one of the finger; a pan back, starting on the drawer or the sliver, puts it away, and so do a tap on
+/// the sliver, choosing a place and VoiceOver's escape. Let go, it comes to rest open or shut by where it is and how fast the finger
+/// went, and a finger can take it again mid-way. A vertical scroll is never the drawer's, and over a pushed page the pan is off, so
+/// the edge keeps its one meaning, Back. Reduce Motion puts the drawer and the page in place at once, with no slide.
 struct CompactShell<Screens: PhoneScreens>: View {
     let model: PhoneShellModel
     let me: Me
@@ -16,41 +19,24 @@ struct CompactShell<Screens: PhoneScreens>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
     @Environment(\.displayScale) private var displayScale
-    /// The drag in hand, held by the gesture itself so a gesture the system cancels puts it back to nothing and the drawer to rest.
-    @GestureState private var pull = Pull()
-
-    /// What a drag has done to the drawer: whether it is the drawer's (it began at the edge, or along the drawer, and went sideways) and
-    /// how far it has drawn it from where it rests, in points toward its open side.
-    private struct Pull: Equatable {
-        var draws = false
-        var offset = 0.0
-    }
-
-    /// The strip at the leading edge that a drag may start in: wide enough for a thumb, narrow enough to leave the page its edge.
-    private static var edge: Double { 24 }
-    private static var mostWidth: Double { 340 }
-    private static var share: Double { 0.84 }
+    @State private var motion = DrawerMotion()
 
     var body: some View {
         GeometryReader { proxy in
-            let width = min(Self.mostWidth, proxy.size.width * Self.share)
-            let shown = fraction(width: width)
+            let slide = DrawerSlide(width: DrawerSlide.width(in: proxy.size.width))
             ZStack(alignment: .leading) {
-                tabs
-                    .modifier(EdgeDrag(model: model, gesture: opening(width: width)))
-                    .disabled(model.isDrawerOpen)
-                    .accessibilityHidden(model.isDrawerOpen)
-                SideScrim(opacity: shown, isUp: model.isDrawerOpen) { model.closeDrawer() }
                 DrawerView(model: model, me: me)
-                    .frame(width: width)
+                    .frame(width: slide.width)
                     .overlay(alignment: .trailing) { Rectangle().fill(Color(look.separator)).frame(width: Look.hairline).ignoresSafeArea() }
-                    .offset(x: (shown - 1) * width * sign)
-                    .simultaneousGesture(closing(width: width))
-                    .allowsHitTesting(model.isDrawerOpen)
-                    .accessibilityHidden(!model.isDrawerOpen)
-                    .accessibilityAction(.escape) { model.closeDrawer() }
+                    .modifier(Open(model: model, isDrawer: true))
+                    .modifier(Slid(motion: motion, travel: slide.width * sign, from: -1))
+                tabs
+                    .modifier(Open(model: model, isDrawer: false))
+                    .overlay { Shade(motion: motion) { model.closeDrawer() } }
+                    .modifier(Slid(motion: motion, travel: slide.width * sign, from: 0))
             }
-            .animation(reduceMotion ? nil : Self.motion, value: model.isDrawerOpen)
+            .gesture(DrawerPan(model: model, motion: motion, slide: slide, sign: sign, reduceMotion: reduceMotion))
+            .modifier(Follows(model: model, motion: motion, reduceMotion: reduceMotion))
         }
         .onAppear { model.settleForCompact() }
     }
@@ -88,61 +74,60 @@ struct CompactShell<Screens: PhoneScreens>: View {
     private var sign: Double {
         direction == .rightToLeft ? -1 : 1
     }
+}
 
-    /// How much of the drawer is out, from 0 (away) to 1 (open), where a drag has drawn it.
-    private func fraction(width: Double) -> Double {
-        let rest = model.isDrawerOpen ? 1.0 : 0.0
-        return min(1, max(0, rest + pull.offset / width))
-    }
+/// Moves what it is on by the drawer's progress, `from` its place at rest shut (the page 0, the drawer a width before it): read here,
+/// so a frame of the slide draws nothing again but the move.
+private struct Slid: ViewModifier {
+    let motion: DrawerMotion
+    let travel: Double
+    let from: Double
 
-    /// Lets go of a drag: the drawer comes to rest open or away, from where the finger left it.
-    private func settle(open: Bool) {
-        withAnimation(reduceMotion ? nil : Self.motion) {
-            model.setDrawer(open: open)
-        }
-    }
-
-    private static var motion: Animation { .smooth(duration: 0.28) }
-
-    /// A drag that starts in the edge strip and goes more across than down draws the drawer; any other is the page's.
-    private func opening(width: Double) -> some Gesture {
-        DragGesture(minimumDistance: 8)
-            .updating($pull) { value, pull, _ in
-                if !pull.draws, Self.opens(value) { pull.draws = true }
-                if pull.draws { pull.offset = value.translation.width * sign }
-            }
-            .onEnded { value in
-                guard Self.opens(value) else { return }
-                let end = value.predictedEndTranslation.width * sign
-                settle(open: (value.translation.width * sign) > width / 3 || end > width / 2)
-            }
-    }
-
-    private static func opens(_ value: DragGesture.Value) -> Bool {
-        value.startLocation.x <= edge && abs(value.translation.width) > abs(value.translation.height)
-    }
-
-    /// A drag along the drawer that goes more across than down, toward its edge, puts it away; one along its list is the list's.
-    private func closing(width: Double) -> some Gesture {
-        DragGesture(minimumDistance: 8)
-            .updating($pull) { value, pull, _ in
-                if !pull.draws, abs(value.translation.width) > abs(value.translation.height), value.translation.width * sign < 0 { pull.draws = true }
-                if pull.draws { pull.offset = min(0, value.translation.width * sign) }
-            }
-            .onEnded { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                let end = value.predictedEndTranslation.width * sign
-                settle(open: !((value.translation.width * sign) < -width / 3 || end < -width / 2))
-            }
+    func body(content: Content) -> some View {
+        content.offset(x: (motion.progress + from) * travel)
     }
 }
 
-/// The drawer's opening drag on the tabs, on only while a tab is at its root: read here, so the tabs are not drawn again by a push.
-private struct EdgeDrag<Drag: Gesture>: ViewModifier {
+/// The page's dim as the drawer comes out, half the scrim's at most: a page set back, not put out. While the drawer is out at all
+/// it takes every touch of the page, a tap putting the drawer away.
+private struct Shade: View {
+    let motion: DrawerMotion
+    let close: @MainActor () -> Void
+
+    var body: some View {
+        SideScrim(opacity: motion.progress / 2, isUp: motion.progress > 0, close: close)
+    }
+}
+
+/// The drawer to touch and VoiceOver only while it is open, the page only while it is not: read here, so the tabs are not drawn
+/// again as it opens.
+private struct Open: ViewModifier {
     let model: PhoneShellModel
-    let gesture: Drag
+    let isDrawer: Bool
 
     func body(content: Content) -> some View {
-        content.simultaneousGesture(gesture, including: model.canOpenDrawer ? .all : .subviews)
+        if isDrawer {
+            content
+                .allowsHitTesting(model.isDrawerOpen)
+                .accessibilityHidden(!model.isDrawerOpen)
+                .accessibilityAction(.escape) { model.closeDrawer() }
+        } else {
+            content.accessibilityHidden(model.isDrawerOpen)
+        }
+    }
+}
+
+/// The drawer goes where the model puts it (the menu button, a place chosen, a sign-out) with the same settle as a finger let go.
+private struct Follows: ViewModifier {
+    let model: PhoneShellModel
+    let motion: DrawerMotion
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { motion.settle(open: model.isDrawerOpen, speed: 0, animated: false) }
+            .onChange(of: model.isDrawerOpen) { _, open in
+                if open != motion.isOpen { motion.settle(open: open, speed: 0, animated: !reduceMotion) }
+            }
     }
 }
