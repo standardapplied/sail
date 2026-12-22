@@ -135,7 +135,7 @@ jobs:
           bin="target/${{ matrix.office-target }}/release/sail-office"
           "$bin" version
           "$bin" --version
-          if [[ $RUNNER_OS == macOS ]]; then ../../ci/check min-macos "$bin"; fi
+          if [[ $RUNNER_OS == macOS ]]; then ../../ci/check min-macos "$PWD/$bin"; fi
           mv "$bin" "target/${{ matrix.office-binary-name }}"
           ${{ matrix.checksum-cmd }} "target/${{ matrix.office-binary-name }}" | awk '{print $1}' > "target/${{ matrix.office-binary-name }}.sha256"
 
