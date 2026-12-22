@@ -139,7 +139,7 @@ private struct DrawerPerson: View {
                 }
                 .padding(.leading, Look.Space.s)
                 .padding(.trailing, Look.Space.l)
-                .frame(height: Look.Size.bar + Look.Space.xs)
+                .frame(minHeight: Look.Size.bar + Look.Space.xs)
                 .contentShape(.capsule)
             }
             .buttonStyle(.plain)

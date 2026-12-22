@@ -39,14 +39,23 @@ struct DrawerPan: UIGestureRecognizerRepresentable {
             motion.follow(motion.progress)
         case .changed:
             motion.follow(slide.progress(from: context.coordinator.start, across: recognizer.translation(in: nil).x * sign))
-        case .ended, .cancelled:
-            let speed = recognizer.state == .ended ? recognizer.velocity(in: nil).x * sign : 0
-            // The model says where it rests (it opens for a signed-in person only), and the motion goes there, so the two agree.
-            model.setDrawer(open: slide.opens(progress: motion.progress, speed: speed))
-            motion.settle(open: model.isDrawerOpen, speed: speed / slide.width, animated: !reduceMotion)
+        case .ended:
+            let speed = recognizer.velocity(in: nil).x * sign
+            // A page pushed while the finger held the drawer leaves nothing to open over: it only stays open or shuts.
+            let opens = slide.opens(progress: motion.progress, speed: speed) && (model.canOpenDrawer || motion.isOpen)
+            rest(open: opens, speed: slide.width > 0 ? speed / slide.width : 0)
+        case .cancelled:
+            // A pan the system took away puts the drawer back where the pan found it.
+            rest(open: motion.isOpen, speed: 0)
         default:
             break
         }
+    }
+
+    /// The model says where the drawer rests (it opens for a signed-in person only), and the motion goes there, so the two agree.
+    private func rest(open: Bool, speed: Double) {
+        model.setDrawer(open: open)
+        motion.settle(open: model.isDrawerOpen, speed: speed, animated: !reduceMotion)
     }
 
     @MainActor

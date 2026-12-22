@@ -60,6 +60,11 @@ final class DrawerMotion {
         link = nil
         settle = nil
     }
+
+    /// A motion let go mid-settle takes its display link with it, which the run loop would otherwise keep firing.
+    isolated deinit {
+        link?.invalidate()
+    }
 }
 
 /// The display link's target, which it holds strongly: it holds the motion weakly, so a motion let go is not kept by its link.
