@@ -1226,12 +1226,12 @@ public final class FakeRunnerDoor: Sendable {
                 if creates.withLock({ $0.losing }) { return }
                 opened = create.session
                 answer(.accepted, on: connection)
-            case let .attach(session, write, _, takes, shown, _, _):
+            case let .attach(session, write, _, takes, shown, resumeFrom, _):
                 state.withLock { $0.shown[session, default: []].append(shown) }
                 while state.withLock({ $0.attachesHeld.contains(session) }) {
                     Thread.sleep(forTimeInterval: 0.01)
                 }
-                if !attach(session, write: write, takes: takes, on: connection, number) {
+                if !attach(session, write: write, takes: takes, resumeFrom: resumeFrom, on: connection, number) {
                     answer(.refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
                 }
             case .takeWrite:
@@ -1308,7 +1308,10 @@ public final class FakeRunnerDoor: Sendable {
     /// and only then the connection counted attached, all at once, so an exit or a move of the
     /// keyboard reaches it after them, never between; false when the session is not live. Its two
     /// answers are written under the door's lock, which a new connection's empty buffer never holds.
-    private func attach(_ session: String, write: Bool, takes: Bool, on connection: Int32, _ number: Int) -> Bool {
+    /// Every attach is given a replay, as the host gives one (WIRE.md 4n), naming its ring's offset: the chunks set to replay
+    /// (``replayOnAttach(_:chunks:every:redraw:after:)``) as a whole replay, else nothing since `resumeFrom`, a whole replay of
+    /// nothing when it asks for the whole.
+    private func attach(_ session: String, write: Bool, takes: Bool, resumeFrom: Int64, on connection: Int32, _ number: Int) -> Bool {
         state.withLock { state in
             guard state.live.contains(session) else { return false }
             let holder = state.writers[session]
@@ -1316,13 +1319,15 @@ public final class FakeRunnerDoor: Sendable {
             answer(.accepted, on: connection)
             if let size = state.sizes[session] { answer(.resized(size), on: connection) }
             if let replay = state.replays.removeValue(forKey: session) {
-                answer(.replayBegin(safe: true, resumed: false, offset: -1), on: connection)
+                answer(.replayBegin(safe: true, resumed: false, offset: Int64(replay.chunks.joined().count)), on: connection)
                 for chunk in replay.chunks {
                     Thread.sleep(forTimeInterval: replay.every)
                     answer(.output(lastInputSequence: 0, bytes: chunk), on: connection)
                 }
-                answer(.replayEnd, on: connection)
+            } else {
+                answer(.replayBegin(safe: true, resumed: resumeFrom >= 0, offset: max(resumeFrom, 0)), on: connection)
             }
+            answer(.replayEnd, on: connection)
             if let person {
                 let writer = state.writers[session]
                 answer(.writerChanged(fde: writer == 0 ? state.holders[session] ?? "someone" : person, yours: writer == number), on: connection)
@@ -1335,7 +1340,7 @@ public final class FakeRunnerDoor: Sendable {
 
     /// This Mac's host serving its person, who may do anything; a shell made or attached to here hears
     /// what ``print(_:_:)`` prints, only after its answer: answered and counted under the door's lock,
-    /// as ``attach(_:write:takes:on:_:)`` does.
+    /// as ``attach(_:write:takes:resumeFrom:on:_:)`` does.
     private func served(_ connection: Int32) {
         var opened: String?
         while let frame = frame(on: connection) {

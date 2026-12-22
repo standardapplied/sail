@@ -133,9 +133,9 @@ public final class TerminalSession: Sendable {
         var unpresented: (request: TicketRequest, entry: (address: HostAddress, token: String), asked: ContinuousClock.Instant)?
         /// Whether a ticket the host refused was asked again since the host last welcomed this session.
         var reissued = false
-        /// Whether the person sees this session now: parked (false), it is attached but holds off no idle stop and is open
-        /// nowhere (SAILPT10 `Presence`).
-        var shown = true
+        /// Whether the person sees this session now: parked, it is attached but holds off no idle stop and is open nowhere
+        /// (SAILPT10 `Presence`); and what the host on the connection reads of it.
+        var presence = HostPresence()
         /// The host's count of the session's output bytes this screen holds through, which an attach after a drop resumes from;
         /// -1 until a replay names it, which asks for the whole replay, and again while one is under way: a connection lost inside
         /// it holds only part of what the offset says.
@@ -277,31 +277,29 @@ public final class TerminalSession: Sendable {
         start()
     }
 
-    /// Skips a reconnect's wait, or leaves the park and tries at once. While attached it asks the
-    /// connection to prove itself: this client's presence, as it last told the host, goes again, which changes nothing there (a
-    /// `Presence` to the state a client is in is no transition), but leaves data the peer must acknowledge, so a connection that
-    /// died while the machine slept is found dead within ``Socket/deadAfter`` seconds. It is not a `Resize`: the host raises
-    /// `SIGWINCH` for one even at the pty's own size (WIRE.md 4n, I27), and every program kept would redraw on every return to the
-    /// app. The protocol has no frame that does nothing at all: an empty `Input` would count as typing in a room-bound session.
-    /// The app calls it on wake and on a network change.
+    /// Skips a reconnect's wait, or leaves the park and tries at once. While attached it asks the connection to prove itself with
+    /// a frame that changes nothing at its host (``HostPresence/probe(ptySize:)``) but leaves data the peer must acknowledge, so a
+    /// connection that died while the machine slept is found dead within ``Socket/deadAfter`` seconds. The protocol has no frame
+    /// that does nothing at all: an empty `Input` would count as typing in a room-bound session. The app calls it on wake, on an
+    /// unlock and on a network change.
     public func reconnectNow() {
         alarm.ring()
         presenceOrder.withLock { _ in
-            let (connection, shown) = core.withLock { ($0.connection, $0.shown) }
-            if let connection { send(.presence(shown: shown), on: connection) }
+            let (connection, probe) = core.withLock { ($0.connection, $0.presence.probe(ptySize: $0.ptySize)) }
+            if let connection, let probe { send(probe, on: connection) }
         }
     }
 
-    /// Whether the person sees this session now, told the host at once while attached and with every attach: parked, it keeps
-    /// receiving output but holds off no idle stop and shows as open nowhere, and the host takes the keyboard from it.
+    /// Whether the person sees this session now, said with every attach, and told at once while attached to a host that reads
+    /// `Presence` (``HostPresence``): parked, it keeps receiving output but holds off no idle stop and shows as open nowhere, and
+    /// the host takes the keyboard from it.
     public func setShown(_ shown: Bool) {
         presenceOrder.withLock { _ in
-            let connection = core.withLock { core -> Connection? in
-                guard core.shown != shown else { return nil }
-                core.shown = shown
-                return core.connection
+            let told = core.withLock { core -> (Connection, Frame)? in
+                guard let frame = core.presence.set(shown), let connection = core.connection else { return nil }
+                return (connection, frame)
             }
-            if let connection { send(.presence(shown: shown), on: connection) }
+            if let (connection, frame) = told { send(frame, on: connection) }
         }
     }
 
@@ -640,7 +638,7 @@ public final class TerminalSession: Sendable {
                 connection.close()
                 return standDown
             }
-            let (takes, shown, resumeFrom) = core.withLock { ($0.takes, $0.shown, $0.resumeFrom) }
+            let (takes, shown, resumeFrom) = core.withLock { ($0.takes, $0.presence.shown, $0.resumeFrom) }
             attachedShown = shown
             try connection.request(.attach(session: session, write: write, client: client, takes: takes, shown: shown, resumeFrom: resumeFrom, reads: SessionFolder.reads))
         } catch {
@@ -648,22 +646,19 @@ public final class TerminalSession: Sendable {
             return Self.outcome(of: error, at: door)
         }
         connection.stream()
-        let standDown: Outcome? = presenceOrder.withLock { _ in
-            let (standDown, shown) = core.withLock { core -> (Outcome?, Bool) in
-                guard !core.closed else { return (.finished(.closed), core.shown) }
-                guard !core.detaching, core.generation == generation else { return (.detached, core.shown) }
-                core.connection = connection
-                core.inFlight = nil
-                core.state.paused = false
-                core.writing = write
-                core.writerConfirmed = false
-                core.takes = false
-                core.accounting = !core.unconfirmed.isEmpty
-                core.numbered = false
-                return (nil, core.shown)
-            }
-            if standDown == nil, shown != attachedShown { send(.presence(shown: shown), on: connection) }
-            return standDown
+        let standDown: Outcome? = core.withLock { core in
+            guard !core.closed else { return .finished(.closed) }
+            guard !core.detaching, core.generation == generation else { return .detached }
+            core.connection = connection
+            core.inFlight = nil
+            core.state.paused = false
+            core.writing = write
+            core.writerConfirmed = false
+            core.takes = false
+            core.accounting = !core.unconfirmed.isEmpty
+            core.numbered = false
+            core.presence.attached(saying: attachedShown)
+            return nil
         }
         if let standDown {
             connection.close()
@@ -785,9 +780,13 @@ public final class TerminalSession: Sendable {
             armHoldTick()
         case let .replayBegin(safe, resumed, offset):
             screen.beginReplay(resumed: resumed)
-            core.withLock { core in
-                core.replaying = true
-                (core.resumeFrom, core.replayOffset, core.replayResumed) = (-1, max(offset, -1), resumed)
+            presenceOrder.withLock { _ in
+                let owed = core.withLock { core in
+                    core.replaying = true
+                    (core.resumeFrom, core.replayOffset, core.replayResumed) = (-1, max(offset, -1), resumed)
+                    return core.presence.replayBegan(offset: offset)
+                }
+                if let owed { send(owed, on: connection) }
             }
             emit(.replay(safe: safe))
         case let .cwd(path):

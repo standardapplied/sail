@@ -192,18 +192,25 @@ extension Frame {
     }
 }
 
+/// `ReplayBegin(safe: true)` as a host from before resuming (I18) writes it, with no `resumed` and no `offset`: a host from before
+/// `Presence` (I17) too, which ends a connection that sends it one.
+let replayBeginBeforeResuming: [UInt8] = [0, 0, 0, 2, 21, 1]
+
 extension FakeHost.Peer {
     /// Takes an attach (the create before it too, when there is one) and accepts it, then sends the
     /// attach's prologue: the geometry, an empty replay and the writer, which is this client when it
     /// asked to write; then takes the size such a client gives the pty on becoming its writer (WIRE.md 4n, I27).
-    func acceptAttach(columns: Int32 = 80, rows: Int32 = 24) async throws -> Frame {
+    /// `beforePresence` answers as a host from before `Presence` does, its replay naming no offset.
+    func acceptAttach(columns: Int32 = 80, rows: Int32 = 24, beforePresence: Bool = false) async throws -> Frame {
         var frame = try await read()
         if case .create = frame {
             try send(.accepted)
             frame = try await read()
         }
         guard case let .attach(_, write, _, _, _, _, _) = frame else { throw HostError("expected an attach, got \(frame)") }
-        try send([.accepted, .resized(TerminalSize(columns: columns, rows: rows)), .replayBegin(safe: true), .replayEnd, .writerChanged(fde: "ada", yours: write)])
+        try send([.accepted, .resized(TerminalSize(columns: columns, rows: rows))])
+        if beforePresence { try send(raw: replayBeginBeforeResuming) } else { try send(.replayBegin(safe: true)) }
+        try send([.replayEnd, .writerChanged(fde: "ada", yours: write)])
         if write {
             let sized = try await read()
             guard case .resize = sized else { throw HostError("expected the writer's size, got \(sized)") }
@@ -236,7 +243,7 @@ func residentBytes() -> Int? {
 /// A session attached to a fake host; its connections count as stable at once unless
 /// `stableAfter` says otherwise.
 func attachedLocally(
-    columns: Int = 80, rows: Int = 24, stableAfter: Duration = .zero,
+    columns: Int = 80, rows: Int = 24, stableAfter: Duration = .zero, hostBeforePresence: Bool = false,
     sleep: @escaping @Sendable (Duration) async throws -> Void = Naps().sleep,
     now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
 ) async throws -> (FakeHost, TerminalSession, FakeHost.Peer, Watch) {
@@ -251,7 +258,7 @@ func attachedLocally(
     session.start()
     let peer = try await host.accept()
     try await peer.welcome()
-    _ = try await peer.acceptAttach(columns: size.columns, rows: size.rows)
+    _ = try await peer.acceptAttach(columns: size.columns, rows: size.rows, beforePresence: hostBeforePresence)
     try await watch.until("took the attach's prologue") { watch.seen.contains { if case .writerChanged("ada", _) = $0 { true } else { false } } }
     return (host, session, peer, watch)
 }

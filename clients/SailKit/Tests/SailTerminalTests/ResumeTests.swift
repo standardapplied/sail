@@ -78,13 +78,68 @@ import Testing
         let (second, attach) = try await Self.reattach(host, after: peer)
         #expect(attach == .attach(session: "work", write: true, takes: false, shown: true, resumeFrom: 3, reads: SessionFolder.reads))
         try second.send(.accepted)
-        try second.send(raw: [0, 0, 0, 2, 21, 1] + FrameCodec.encode(output("whole")) + FrameCodec.encode(.replayEnd))
+        try second.send(raw: replayBeginBeforeResuming + FrameCodec.encode(output("whole")) + FrameCodec.encode(.replayEnd))
         try second.send(output(" live"))
         try await watch.text("whole live")
         #expect(try !session.screen.text().contains("abc"), "a replay with no resuming was drawn over the screen")
         let (third, again) = try await Self.reattach(host, after: second)
         #expect(again == .attach(session: "work", write: true, takes: false, shown: true, resumeFrom: Frame.noResume, reads: SessionFolder.reads))
         third.close()
+        session.close()
+    }
+
+    /// The owner's local terminals blanking at random (22 Dec): a host from before `Presence` ends a connection that sends one, and
+    /// the next attach clears the screen and replays it whole. Such a host is never sent one, parked, shown or probed, on any
+    /// connection; it says what it is with its replay, so before that nothing that needs knowing it goes; it is probed with the
+    /// pty's size, which raises no `SIGWINCH` at the size the pty has.
+    @Test func aHostFromBeforePresenceIsNeverSentOneAndIsProbedWithThePtysSize() async throws {
+        let size = TerminalSize(columns: 90, rows: 20)
+        let (host, session, peer, watch) = try await attachedLocally(columns: 90, rows: 20, hostBeforePresence: true)
+        session.setShown(false)
+        session.setShown(true)
+        session.setShown(false)
+        session.reconnectNow()
+        #expect(try await peer.read() == .resize(size), "the probe was not the pty's size, or a Presence went first")
+        peer.close()
+        let again = try await host.accept()
+        try await again.welcome()
+        let attach = try await again.read().unnamed
+        #expect(attach == .attach(session: "work", write: true, takes: false, shown: false, resumeFrom: Frame.noResume, reads: SessionFolder.reads))
+        try again.send([.accepted, .resized(size)])
+        try await watch.until("attached again") { session.state.phase == .attached }
+        session.setShown(true)
+        session.reconnectNow()
+        try again.send(raw: replayBeginBeforeResuming)
+        try again.send([.replayEnd, .writerChanged(fde: "ada", yours: true)])
+        #expect(try await again.read() == .resize(size), "something went before the writer's size")
+        session.setShown(false)
+        session.reconnectNow()
+        #expect(try await again.read() == .resize(size), "the probe was not the pty's size, or a Presence went first")
+        session.close()
+        let rest = try await again.readToEnd()
+        #expect(!rest.contains { if case .presence = $0 { true } else { false } }, "a Presence went to a host that cannot read one: \(rest)")
+        _ = host
+    }
+
+    /// A presence changed while attached, before the replay says what the host reads, is owed to it: once the replay names its
+    /// offset, the host hears it, then the writer's size; the probe before then sends nothing.
+    @Test func aPresenceChangedBeforeTheReplayGoesOnceTheHostSaysItReadsIt() async throws {
+        let size = TerminalSize(columns: 80, rows: 24)
+        let (host, session, peer, watch) = try await attachedLocally()
+        session.setShown(false)
+        #expect(try await peer.read() == .presence(shown: false))
+        let (again, attach) = try await Self.reattach(host, after: peer)
+        #expect(attach == .attach(session: "work", write: true, takes: false, shown: false, resumeFrom: 0, reads: SessionFolder.reads))
+        try again.send([.accepted, .resized(size)])
+        try await watch.until("attached again") { session.state.phase == .attached }
+        session.setShown(true)
+        session.reconnectNow()
+        try again.send([.replayBegin(safe: true, resumed: true, offset: 0), .replayEnd, .writerChanged(fde: "ada", yours: true)])
+        #expect(try await again.read() == .presence(shown: true), "the presence owed did not go first once the replay began")
+        #expect(try await again.read() == .resize(size))
+        session.reconnectNow()
+        #expect(try await again.read() == .presence(shown: true))
+        again.close()
         session.close()
     }
 }

@@ -194,7 +194,7 @@ import Testing
         #expect(spent == ["welcomed", "This ticket was presented already, and a ticket admits one connection; ask the API for a new one."])
     }
 
-    /// An attach is answered as the real host answers it: accepted, then told who holds the keyboard
+    /// An attach is answered as the real host answers it: accepted, its replay, then told who holds the keyboard
     /// as the attach left it, before anything live; a session that exits the moment the door counts
     /// the connection attached reaches it after, so an attach is never told a holder it did not
     /// leave (a sign-in's terminal read "Typing here is paused" when it was).
@@ -209,12 +209,15 @@ import Testing
             }
             return try heard.withLock { $0 }.map { try $0.get() }
         }
-        let answered: [Frame?] = [.accepted, .writerChanged(fde: "ana", yours: true), .sessionEnded(reason: "exited(1)")]
+        let answered: [Frame?] = [
+            .accepted, .replayBegin(safe: true, resumed: false, offset: 0), .replayEnd, .writerChanged(fde: "ana", yours: true),
+            .sessionEnded(reason: "exited(1)"),
+        ]
         let otherwise = heard.filter { $0 != answered }
         #expect(otherwise.isEmpty, "\(otherwise.count) of \(heard.count) attaches heard otherwise, first \(otherwise.first.map { "\($0)" } ?? "")")
     }
 
-    /// The three frames a connection attached to `name`, held live at `door`, hears when the
+    /// The five frames a connection attached to `name`, held live at `door`, hears when the
     /// session exits the moment the door counts it attached.
     private static func attachedThenExited(_ door: FakeRunnerDoor, _ name: String) throws -> [Frame?] {
         door.hold(name)
@@ -228,7 +231,7 @@ import Testing
             guard ContinuousClock.now < deadline else { throw TerminalError.closed }
         }
         door.exit(name, saying: "exited(1)")
-        return try (0 ..< 3).map { _ in try connection.next() }
+        return try (0 ..< 5).map { _ in try connection.next() }
     }
 
     /// A ticket covers what it was asked for and nothing else: an attach ticket presented to open a
