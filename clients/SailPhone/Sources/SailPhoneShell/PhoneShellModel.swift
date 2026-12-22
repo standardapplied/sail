@@ -218,6 +218,11 @@ public final class PhoneShellModel {
         isDrawerOpen = true
     }
 
+    /// Settings, from the person at the foot of the drawer or of the side column: the Account page, presented over the app.
+    public func openSettings() {
+        select(.account)
+    }
+
     public func closeDrawer() {
         isDrawerOpen = false
     }

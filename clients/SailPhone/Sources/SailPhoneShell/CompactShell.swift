@@ -40,12 +40,7 @@ struct CompactShell<Screens: PhoneScreens>: View {
                     .modifier(EdgeDrag(model: model, gesture: opening(width: width)))
                     .disabled(model.isDrawerOpen)
                     .accessibilityHidden(model.isDrawerOpen)
-                Color(look.scrim)
-                    .opacity(shown)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(model.isDrawerOpen)
-                    .onTapGesture { model.closeDrawer() }
-                    .accessibilityHidden(true)
+                SideScrim(opacity: shown, isUp: model.isDrawerOpen) { model.closeDrawer() }
                 DrawerView(model: model, me: me)
                     .frame(width: width)
                     .overlay(alignment: .trailing) { Rectangle().fill(Color(look.separator)).frame(width: Look.hairline).ignoresSafeArea() }
@@ -53,7 +48,6 @@ struct CompactShell<Screens: PhoneScreens>: View {
                     .simultaneousGesture(closing(width: width))
                     .allowsHitTesting(model.isDrawerOpen)
                     .accessibilityHidden(!model.isDrawerOpen)
-                    .accessibilityAddTraits(.isModal)
                     .accessibilityAction(.escape) { model.closeDrawer() }
             }
             .animation(reduceMotion ? nil : Self.motion, value: model.isDrawerOpen)

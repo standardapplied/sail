@@ -4,7 +4,7 @@ import SailTouchLook
 import SwiftUI
 
 /// The drawer of a compact width, who and where rather than what: the company at the top, Recent (the threads and terminals the person
-/// last opened, newest first), Settings, and the person at the foot. Choosing a place of Recent shows it in its tab with nothing over it.
+/// last opened, newest first), and the person at the foot, who opens Settings. Choosing a place of Recent shows it in its tab with nothing over it.
 struct DrawerView: View {
     let model: PhoneShellModel
     let me: Me
@@ -12,25 +12,16 @@ struct DrawerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SideHeader(me: me, address: model.serverAddress) { model.closeDrawer() }
+            CompanyHeader(me: me, address: model.serverAddress)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) { recent }
                     .padding(.horizontal, Look.Space.s)
                     .padding(.bottom, Look.Space.m)
             }
             .scrollBounceBehavior(.basedOnSize)
-            Rectangle().fill(Color(look.separator)).frame(height: Look.hairline)
-            VStack(spacing: 0) {
-                SideRow(
-                    "Settings", isSelected: false, identifier: "side-settings", action: { model.select(.account) },
-                    leading: { RowSymbol(name: "gearshape") }
-                )
-                PersonLabel(me: me)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("drawer-person")
-            }
-            .padding(.horizontal, Look.Space.s)
-            .padding(.vertical, Look.Space.s)
+            PersonRow(me: me) { model.openSettings() }
+                .padding(.horizontal, Look.Space.s)
+                .padding(.bottom, Look.Space.s)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(look.panel).ignoresSafeArea())

@@ -4,7 +4,7 @@ import SailTouchLook
 import SwiftUI
 
 /// The side column of a regular width, top to bottom: the company, the destinations, the channels (the screens' own section), and at
-/// the foot the person, who opens Settings, and Settings beside them. It is the sidebar.
+/// the foot the person, who opens Settings. It is the sidebar.
 struct SideColumn<Channels: View>: View {
     let model: PhoneShellModel
     let me: Me
@@ -15,7 +15,7 @@ struct SideColumn<Channels: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SideHeader(me: me, address: model.serverAddress, close: close)
+            CompanyHeader(me: me, address: model.serverAddress)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(PhoneDestination.listed, id: \.self) { destination in destinationRow(destination) }
@@ -25,8 +25,9 @@ struct SideColumn<Channels: View>: View {
                 .padding(.bottom, Look.Space.m)
             }
             .scrollBounceBehavior(.basedOnSize)
-            Rectangle().fill(Color(look.separator)).frame(height: Look.hairline)
-            footer
+            PersonRow(me: me) { model.openSettings() }
+                .padding(.horizontal, Look.Space.s)
+                .padding(.bottom, Look.Space.s)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(look.panel).ignoresSafeArea())
@@ -46,30 +47,6 @@ struct SideColumn<Channels: View>: View {
                 }
             }
         )
-    }
-
-    private var footer: some View {
-        HStack(spacing: 0) {
-            Button { model.select(.account) } label: {
-                PersonLabel(me: me)
-                    .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Account, " + me.person.name)
-            .accessibilityIdentifier("side-account")
-            Button { model.select(.account) } label: {
-                Image(systemName: "gearshape")
-                    .sailSymbol(.xxl)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .frame(width: Look.Size.bar + Look.Space.s, height: Look.Size.bar + Look.Space.s)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .tip("Settings")
-            .accessibilityIdentifier("side-settings")
-        }
-        .padding(.horizontal, Look.Space.s)
-        .padding(.vertical, Look.Space.s)
     }
 }
 

@@ -29,12 +29,7 @@ struct RegularShell<Screens: PhoneScreens>: View {
                 page(width: width - (pinned ? side : 0), menu: pinned ? nil : { broughtOut = true })
                     .padding(.leading, pinned ? side : 0)
                     .disabled(broughtOut && !pinned)
-                Color(look.scrim)
-                    .opacity(visible && !pinned ? 1 : 0)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(visible && !pinned)
-                    .onTapGesture { broughtOut = false }
-                    .accessibilityHidden(true)
+                SideScrim(opacity: visible && !pinned ? 1 : 0, isUp: visible && !pinned) { broughtOut = false }
                 SideColumn(model: model, me: me, close: pinned ? nil : { broughtOut = false }) { screens.channels(model: model, me: me) }
                     .frame(width: side)
                     .overlay(alignment: .trailing) { Rectangle().fill(Color(look.separator)).frame(width: Look.hairline).ignoresSafeArea() }

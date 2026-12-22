@@ -166,6 +166,14 @@ struct PhoneShellModelTests {
         #expect(model.presented == nil)
     }
 
+    @Test func theirNameAtTheFootOpensTheAccountSheetAndPutsTheDrawerAway() {
+        let model = signedIn()
+        model.openDrawer()
+        model.openSettings()
+        #expect(model.presented == .account)
+        #expect(!model.isDrawerOpen)
+    }
+
     // MARK: The person's side
 
     @Test func aChannelThePersonIsNotInIsNotChosen() {

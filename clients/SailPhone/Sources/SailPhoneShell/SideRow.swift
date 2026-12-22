@@ -56,7 +56,7 @@ struct SideRow<Leading: View, Trailing: View>: View {
             .background(isSelected ? Color(look.fillChosen) : .clear, in: RoundedRectangle(cornerRadius: Look.Corner.box))
             .contentShape(RoundedRectangle(cornerRadius: Look.Corner.box))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SidePressStyle())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
     }
