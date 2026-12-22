@@ -274,7 +274,8 @@ public final class SessionStore {
     let sleep: @Sendable (Duration) async throws -> Void
     let uptime: @Sendable () -> Duration
     var meAt: Cursor?
-    /// The cursor the count of open items `me` holds is true at: the read, answer or event that last told it.
+    /// The cursor the counts `me` holds (open items, what needs the person, the icon's badge) are true at: the read, answer or event that
+    /// last told them. One cursor for all, as the server tells them together.
     var inboxOpenAt: Cursor?
     var listsAt: [String: Cursor] = [:]
     /// The token of each held list's next page; none after its last.
@@ -685,15 +686,16 @@ public final class SessionStore {
     }
 
     /// The person as a read at `at` tells them, but for what a command answered above it placed: a channel's `unread`, the only part
-    /// of a channel a command sets, or a channel it placed whole (the class's rule); and but for a count of open items told later than
+    /// of a channel a command sets, or a channel it placed whole (the class's rule); and but for the counts told later than
     /// the read, by an answer or an event.
     func hold(_ me: Me, at: Cursor) {
         let placed = self.me?.channels.filter { answered(.me($0.id), after: at) } ?? []
         let read = me.channels.map { channel in placed.first { $0.id == channel.id }.map { channel.marked($0.unread) } ?? channel }
         let counted = inboxOpenAt.map { $0 > at } == true ? self.me?.inboxOpen : nil
         let countedNeedsYou = inboxOpenAt.map { $0 > at } == true ? self.me?.inboxNeedsYou : nil
+        let countedBadge = inboxOpenAt.map { $0 > at } == true ? self.me?.badgeCount : nil
         self.me = me.replacing(read + placed.filter { held in !me.channels.contains { $0.id == held.id } })
-            .counting(counted ?? me.inboxOpen, needsYou: countedNeedsYou ?? me.inboxNeedsYou)
+            .counting(counted ?? me.inboxOpen, needsYou: countedNeedsYou ?? me.inboxNeedsYou, badge: countedBadge ?? me.badgeCount)
         if counted == nil { inboxOpenAt = at }
     }
 

@@ -24,7 +24,15 @@ struct PushPayloadTests {
 
     @Test func aSilentWithdrawalNamesWhatItTakesBackAndTheCountAfterIt() throws {
         let payload = try PushGoldens.decoded("withdraw")
-        #expect(payload.kind == .withdraw && payload.collapseID == "inbox:\(Self.inbox)" && payload.badge == 0 && payload.category == nil)
+        #expect(payload.kind == .withdraw && payload.collapseID == "inbox:\(Self.inbox)" && payload.badge == 1 && payload.category == nil)
+    }
+
+    /// An ask whose choices are the agent's own words (`Staging`, `Production`) names no category: it is a plain alert, which opens its thread.
+    @Test func anAskWithFreeChoicesIsAPlainAlertThatOpensItsThread() throws {
+        let payload = try PushGoldens.decoded("ask-custom-choices")
+        #expect(payload.kind == .approval && payload.options == ["Staging", "Production"] && payload.category == nil && payload.badge == 2)
+        #expect(payload.destination == .thread(Self.thread) && payload.message == "\(Self.thread).8")
+        #expect(PushCategory.answer(action: "allow", for: payload) == nil && PushCategory.answer(action: "Staging", for: payload) == nil)
     }
 
     @Test func aTerminalNamesItsSession() throws {

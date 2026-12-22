@@ -190,9 +190,9 @@ public enum Wire {
         return Array(("event: \(event)\n" + (id.map { "id: \($0)\n" } ?? "") + "data: " + String(decoding: json, as: UTF8.self) + "\n\n").utf8)
     }
 
-    /// The recorded frame `stream-<name>`, its `id` and `data` as `change` leaves them.
-    public static func frame(_ name: String, id: Int? = nil, _ change: (inout [String: Any]) -> Void = { _ in }) throws -> [UInt8] {
-        let file = try Goldens.object("wire/stream-\(name).json")
+    /// The recorded frame `stream-<name>` of `folder`, its `id` and `data` as `change` leaves them.
+    public static func frame(_ name: String, in folder: String = "wire", id: Int? = nil, _ change: (inout [String: Any]) -> Void = { _ in }) throws -> [UInt8] {
+        let file = try Goldens.object("\(folder)/stream-\(name).json")
         var data = file["data"] as? [String: Any] ?? [:]
         change(&data)
         return sse(file["event"] as? String ?? "", id: id ?? file["id"] as? Int, data)

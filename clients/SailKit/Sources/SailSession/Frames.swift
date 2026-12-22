@@ -140,19 +140,33 @@ extension Channel {
 extension Me {
     func replacing(_ channels: [Channel]) -> Me { with(channels: channels) }
 
-    /// The person with `open` items open in their inbox (and `needsYou` when told).
-    func counting(_ open: Int, needsYou: Int? = nil) -> Me {
-        with(inboxOpen: open, inboxNeedsYou: needsYou)
+    /// The person with `open` items open in their inbox (and `needsYou` and the icon's `badge` count when told).
+    func counting(_ open: Int, needsYou: Int? = nil, badge: Int? = nil) -> Me {
+        with(inboxOpen: open, inboxNeedsYou: needsYou, badgeCount: badge)
     }
 
     /// The person on `server` as a `server.changed` tells it (WIRE.md 4n): its name and logo now.
     func serving(_ server: Server) -> Me { with(server: server) }
 
-    private func with(server: Server? = nil, channels: [Channel]? = nil, inboxOpen: Int? = nil, inboxNeedsYou: Int? = nil) -> Me {
+    private func with(server: Server? = nil, channels: [Channel]? = nil, inboxOpen: Int? = nil, inboxNeedsYou: Int? = nil, badgeCount: Int? = nil) -> Me {
         Me(
             person: person, server: server ?? self.server, channels: channels ?? self.channels, inboxOpen: inboxOpen ?? self.inboxOpen,
-            tasksOpen: tasksOpen, running: running, inboxNeedsYou: inboxNeedsYou ?? self.inboxNeedsYou
+            tasksOpen: tasksOpen, running: running, inboxNeedsYou: inboxNeedsYou ?? self.inboxNeedsYou,
+            badgeCount: badgeCount ?? self.badgeCount
         )
+    }
+}
+
+/// What a `badge.changed` carries (WIRE.md 4zd): the icon's count and the two it adds up, always all present.
+struct BadgeChange: Decodable {
+    let badgeCount: Int
+    let inboxNeedsYou: Int
+    let terminalsAttention: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case badgeCount = "badge_count"
+        case inboxNeedsYou = "inbox_needs_you"
+        case terminalsAttention = "terminals_attention"
     }
 }
 

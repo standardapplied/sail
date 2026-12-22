@@ -20,8 +20,8 @@ extension ShellApp {
     }
 
     /// The company where it is said: the rail's tile, its logo where the server names one, Home's title, the search line and
-    /// Configure's Company; whether the person is an admin, who names it and archives a channel; who is signed in and the Inbox's
-    /// count, what needs the person (I19).
+    /// Configure's Company; whether the person is an admin, who names it and archives a channel; who is signed in, the Inbox's
+    /// count (what needs the person there, I19) and the Dock's (what needs them in the inbox and in terminals).
     func showTheCompany() {
         model.admin = (flow.standing.flatMap { try? $0.whoami.get() })?.capabilities.contains(.known(.admin)) == true
         model.company = companies.company
@@ -29,8 +29,8 @@ extension ShellApp {
         logo.show(companies.server)
         model.logoSet = companies.server?.logo != nil
         model.signedIn = flow.standing != nil && !welcoming
-        model.inboxCount = channels.store?.appBadge ?? 0
-        showTheBadge(model.signedIn ? model.inboxCount : 0)
+        model.inboxCount = channels.store?.me?.inboxNeedsYou ?? 0
+        showTheBadge(model.signedIn ? channels.store?.appBadge ?? 0 : 0)
         channels.channelsPanel.admin = model.admin
     }
 

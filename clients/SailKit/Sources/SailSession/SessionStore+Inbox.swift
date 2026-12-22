@@ -131,11 +131,19 @@ extension SessionStore {
         self.inbox = inbox
     }
 
-    /// The person's count of open items as an answer or an event at `at` tells it, unless one told later is held: each count is true at
+    /// The person's counts as an answer or an event at `at` tells it, unless one told later is held: each count is true at
     /// its own cursor, and a read of the person taken before it does not take it back.
-    func count(_ open: Int, needsYou: Int? = nil, at: Cursor) {
+    func count(_ open: Int, needsYou: Int? = nil, badge: Int? = nil, at: Cursor) {
         guard let me, inboxOpenAt.map({ at > $0 }) ?? true else { return }
         inboxOpenAt = at
-        self.me = me.counting(open, needsYou: needsYou)
+        self.me = me.counting(open, needsYou: needsYou, badge: badge)
+    }
+
+    /// A `badge.changed`, told to the person alone (WIRE.md section 4zd): what needs them in the inbox and the icon's count, held at the
+    /// event's cursor like the counts of open items (one cursor serves, as the server tells them together).
+    func apply(badge change: Change) throws(SailError) -> Changed {
+        let told = try change.object(BadgeChange.self)
+        if let open = me?.inboxOpen { count(open, needsYou: told.inboxNeedsYou, badge: told.badgeCount, at: change.id) }
+        return .me
     }
 }

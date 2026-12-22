@@ -8,18 +8,22 @@ public struct Me: Codable, Equatable, Sendable {
     public let channels: [Channel]
     public let inboxOpen: Int
     public let inboxNeedsYou: Int?
+    /// The server's one count for an app's icon, what needs the person in the inbox and in terminals (WIRE.md 4zd): the server leaves it out at
+    /// zero, and an older server leaves it out always.
+    public let badgeCount: Int?
     public let tasksOpen: Int?
     public let running: Int?
 
     public init(
         person: Person, server: Server, channels: [Channel], inboxOpen: Int, tasksOpen: Int? = nil, running: Int? = nil,
-        inboxNeedsYou: Int? = nil
+        inboxNeedsYou: Int? = nil, badgeCount: Int? = nil
     ) {
         self.person = person
         self.server = server
         self.channels = channels
         self.inboxOpen = inboxOpen
         self.inboxNeedsYou = inboxNeedsYou
+        self.badgeCount = badgeCount
         self.tasksOpen = tasksOpen
         self.running = running
     }
@@ -64,6 +68,7 @@ public struct Me: Codable, Equatable, Sendable {
         case person, server, channels, running
         case inboxOpen = "inbox_open"
         case inboxNeedsYou = "inbox_needs_you"
+        case badgeCount = "badge_count"
         case tasksOpen = "tasks_open"
     }
 }

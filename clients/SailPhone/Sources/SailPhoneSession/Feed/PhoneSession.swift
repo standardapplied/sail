@@ -159,7 +159,7 @@ public extension PhoneSession {
         }
         return Me(
             person: me.person, server: me.server, channels: channels, inboxOpen: me.inboxOpen, tasksOpen: me.tasksOpen, running: me.running,
-            inboxNeedsYou: me.inboxNeedsYou
+            inboxNeedsYou: me.inboxNeedsYou, badgeCount: me.badgeCount
         )
     }
 }

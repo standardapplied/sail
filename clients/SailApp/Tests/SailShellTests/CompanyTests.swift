@@ -82,6 +82,23 @@ import Testing
         #expect(set == ["3", nil])
     }
 
+    /// A terminal that asks for the person is in the Dock's count and not in the Inbox's, whose own count stays what needs the person
+    /// there.
+    @Test func aTerminalThatAsksIsInTheDockTilesCountAndNotTheInboxs() async throws {
+        let (shell, desk, _) = try ChannelsViewTests.shell()
+        var set: [String?] = []
+        shell.setBadge = { set.append($0) }
+        shell.flow.show(AccountModelTests.someone)
+        let me = try #require(await desk.asked.next())
+        me.answer(try Wire.answer("me-badge-count", in: "wire-next", seq: 0))
+        let store = try #require(shell.sessions)
+        for _ in 0 ..< 10000 where store.me == nil {
+            await Task.yield()
+        }
+        try #require(store.me != nil)
+        #expect(shell.model.inboxCount == 1 && set == ["2"])
+    }
+
     /// A company the server names none of is Sail, its monogram S; an admin is offered Name this company, anyone else reads Sail.
     @Test(arguments: [true, false])
     func anUnnamedCompanyIsSailAndOnlyAnAdminIsOfferedAName(admin: Bool) async throws {

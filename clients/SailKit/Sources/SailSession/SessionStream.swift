@@ -290,6 +290,7 @@ extension SessionStore {
         case "computer.changed": return try apply(computer: change)
         case "environment.changed": return try apply(environment: change)
         case "inbox.added", "inbox.changed", "inbox.removed": return try apply(inbox: change)
+        case "badge.changed": return try apply(badge: change)
         case "server.changed":
             let server = try change.object(ServerChange.self).server
             guard fresh(&meAt, change.id) else { return [] }
