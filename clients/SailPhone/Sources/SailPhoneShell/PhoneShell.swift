@@ -49,12 +49,7 @@ private struct Presented<Screens: PhoneScreens>: View {
             screens.screen(for: destination, me: me)
                 .navigationTitle(destination.title)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: destination == .account ? .confirmationAction : .cancellationAction) {
-                        Button(destination == .account ? "Done" : "Cancel") { model.dismissPresented() }
-                            .accessibilityIdentifier("presented-dismiss")
-                    }
-                }
+                .toolbar { SheetClose(destination == .account ? "Close" : "Cancel", id: "presented-dismiss") { model.dismissPresented() } }
         }
         .environment(\.phoneShell, model)
         .sailLook()

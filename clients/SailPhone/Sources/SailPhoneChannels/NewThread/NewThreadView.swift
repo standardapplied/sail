@@ -34,7 +34,7 @@ public struct NewThreadView: View {
 
     public var body: some View {
         if let onCancel {
-            NavigationStack { page.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) } } }
+            NavigationStack { page.toolbar { SheetClose("Cancel", action: onCancel) } }
         } else {
             page
         }
@@ -184,7 +184,7 @@ private struct ChannelPicker: View {
             }
             .navigationTitle("Choose a channel")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { SheetClose("Cancel") { dismiss() } }
         }
         .presentationDetents([.large])
     }

@@ -47,7 +47,7 @@ struct MembersSheet: View {
             }
             .navigationTitle("People and agents")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { SheetClose { dismiss() } }
         }
         .presentationDetents([.medium, .large])
         .onDisappear { store.closeCandidates() }

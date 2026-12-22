@@ -219,9 +219,7 @@ struct NewSessionSheet: View {
             .background(Color(look.surfacePop))
             .navigationTitle("New terminal on")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
-            }
+            .toolbar { SheetClose("Cancel") { dismiss() } }
         }
         .presentationDetents([.medium, .large])
         .sailLook()
