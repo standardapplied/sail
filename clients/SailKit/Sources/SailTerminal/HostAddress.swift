@@ -22,6 +22,8 @@ public enum HostAddress: Hashable, Sendable, CustomStringConvertible {
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "wss" || scheme == "ws",
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
         else { throw .badAddress("'\(text)' is not a ws or wss URL this client can reach") }
+        // A ticket crosses the open network only inside TLS: plain `ws` is for this machine alone.
+        guard scheme == "wss" || host.isLoopback else { throw .badAddress("'\(text)' is not wss, and is not on this machine") }
         return .webSocket(url: url)
     }
 
@@ -59,6 +61,14 @@ public enum HostAddress: Hashable, Sendable, CustomStringConvertible {
         case let .tcp(host, port): host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)"
         case let .webSocket(url): url.absoluteString
         }
+    }
+}
+
+private extension String {
+    var isLoopback: Bool {
+        let octets = split(separator: ".", omittingEmptySubsequences: false)
+        let address = octets.count == 4 && octets.allSatisfy { UInt8($0) != nil } && octets[0] == "127"
+        return self == "localhost" || self == "::1" || address
     }
 }
 

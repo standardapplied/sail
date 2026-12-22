@@ -16,9 +16,10 @@ final class LoopbackWebSocketHost: Sendable {
         URL(string: "ws://127.0.0.1:\(port)/v1/terminal/ws")!
     }
 
-    init() async throws {
+    /// `answersPings` false leaves a client's pings unanswered, as a peer that is gone does.
+    init(answersPings: Bool = true) async throws {
         let socket = NWProtocolWebSocket.Options(.version13)
-        socket.autoReplyPing = true
+        socket.autoReplyPing = answersPings
         let parameters = NWParameters.tcp
         parameters.defaultProtocolStack.applicationProtocols.insert(socket, at: 0)
         parameters.requiredInterfaceType = .loopback
@@ -61,16 +62,57 @@ final class LoopbackWebSocketHost: Sendable {
         return (port, { listener.cancel() })
     }
 
-    /// A plain TCP listener that takes connections and never answers.
-    static func silent() async throws -> (port: UInt16, stop: @Sendable () -> Void) {
-        let listener = try NWListener(using: .tcp, on: .any)
+    /// A loopback TCP listener that takes connections and never answers; `accepted` counts them.
+    static func silent() async throws -> (port: UInt16, accepted: @Sendable () -> Int, stop: @Sendable () -> Void) {
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        let listener = try NWListener(using: parameters, on: .any)
         let held = Mutex<[NWConnection]>([])
         listener.newConnectionHandler = { connection in
             connection.start(queue: .global())
             held.withLock { $0.append(connection) }
         }
         let port = try await listen(listener)
-        return (port, { listener.cancel(); held.withLock { $0.forEach { $0.cancel() } } })
+        return (port, { held.withLock { $0.count } }, { listener.cancel(); held.withLock { $0.forEach { $0.cancel() } } })
+    }
+
+    /// A loopback TCP proxy to the host at `upstream` that keeps the head of the HTTP request the client opened with: what the
+    /// network sees of an upgrade, which no WebSocket server API shows.
+    static func recording(forwardingTo upstream: UInt16) async throws -> (port: UInt16, head: @Sendable () -> String, stop: @Sendable () -> Void) {
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        let listener = try NWListener(using: parameters, on: .any)
+        let seen = Seen()
+        listener.newConnectionHandler = { client in
+            let server = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: upstream)!, using: .tcp)
+            client.start(queue: .global())
+            server.start(queue: .global())
+            pump(from: client, to: server, keeping: seen)
+            pump(from: server, to: client, keeping: nil)
+        }
+        let port = try await listen(listener)
+        let end = Data("\r\n\r\n".utf8)
+        return (port, { seen.bytes.withLock { held in String(decoding: held.range(of: end).map { held[..<$0.lowerBound] } ?? held, as: UTF8.self) } }, { listener.cancel() })
+    }
+
+    /// The first bytes a client sent.
+    final class Seen: Sendable {
+        let bytes = Mutex(Data())
+    }
+
+    private static func pump(from: NWConnection, to: NWConnection, keeping seen: Seen?) {
+        from.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, complete, error in
+            if let data, !data.isEmpty {
+                seen?.bytes.withLock { held in if held.range(of: Data("\r\n\r\n".utf8)) == nil, held.count < 16 * 1024 { held += data } }
+                to.send(content: data, completion: .contentProcessed { _ in })
+            }
+            if error != nil || complete {
+                to.cancel()
+                from.cancel()
+            } else {
+                pump(from: from, to: to, keeping: seen)
+            }
+        }
     }
 
     private static func listen(_ listener: NWListener) async throws -> UInt16 {
@@ -160,6 +202,12 @@ final class LoopbackWebSocketHost: Sendable {
             let metadata = NWProtocolWebSocket.Metadata(opcode: .close)
             metadata.closeCode = .protocolCode(code)
             try await send(nil, metadata)
+        }
+
+        /// Reads one message the client sent and sets it aside, so a client that sent more can send on.
+        func skip() async throws {
+            try await pull()
+            held.withLock { $0.bytes = [] }
         }
 
         /// Drops the connection with no close frame, as a network that went away does.

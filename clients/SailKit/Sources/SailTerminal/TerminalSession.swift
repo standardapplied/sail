@@ -20,6 +20,8 @@ public final class TerminalSession: Sendable {
     /// The waits before each reconnect after a drop; one more failure in a row and a local door's
     /// session parks.
     public static let retryWaits = ReconnectWaits.standard.waits
+    /// The most seconds a rate limit's `Retry-After` is waited for, whatever the server asks.
+    static let longestRetryAfter = 120
     /// How long a runner's door waits in all before it parks: past ``retryWaits`` it goes on at their
     /// cap, so a network that is gone for well under a minute, as on a train or a moved laptop, is
     /// ridden out.
@@ -475,6 +477,8 @@ public final class TerminalSession: Sendable {
         var first = true
         var retrying = false
         var reason = ""
+        /// The earliest the host's limit lets another try: a rate-limited ticket, or upgrade, said how long to wait.
+        var notBefore: ContinuousClock.Instant?
         while !Task.isCancelled {
             if !first {
                 if waits.parks(after: failures, waited: waited) {
@@ -489,7 +493,13 @@ public final class TerminalSession: Sendable {
                     waited += wait
                 }
                 guard !Task.isCancelled else { return }
+                // A ring (a wake, the network back) ends a wait, never the limit's: its window is waited out whatever rang.
+                if let notBefore, now() < notBefore {
+                    try? await sleep(notBefore - now())
+                    guard !Task.isCancelled else { return }
+                }
             }
+            notBefore = nil
             retrying = !first
             first = false
             // A ring before this attempt (a wake and an unlock together) is answered by it; only
@@ -503,6 +513,9 @@ public final class TerminalSession: Sendable {
             case let .failed(error):
                 failures += 1
                 reason = error.description
+                if case let .ticketRefused(refusal) = error, refusal.code == .known(.rateLimited), let seconds = refusal.retryAfter {
+                    notBefore = now() + .seconds(min(max(seconds, 0), Self.longestRetryAfter))
+                }
             case let .dropped(error, attachedFor):
                 failures = attachedFor >= stableAfter || !retrying ? 0 : failures + 1
                 if failures == 0 { waited = .zero }

@@ -21,14 +21,28 @@ import Testing
         try await offThread { () throws(TerminalError) in try connection.next() }
     }
 
-    @Test func theMagicAndTheHelloGoFirstAsBinaryMessagesAndNeverInTheURL() async throws {
+    @Test func theMagicAndTheHelloGoFirstAsBinaryMessages() async throws {
         let host = try await LoopbackWebSocketHost()
         async let client = Self.admitted(host.url, token: "secret-ticket")
         let peer = try await host.accept()
         #expect(try await peer.welcome(bootID: "boot-7") == "secret-ticket")
         let (connection, boot) = try await client
         #expect(boot == "boot-7" && peer.onlyBinary)
-        #expect(!host.url.absoluteString.contains("secret-ticket"))
+        connection.close()
+    }
+
+    /// What the network carries of the upgrade, seen through a recording proxy: the request line, the headers, and none of them the ticket.
+    @Test func theTicketIsNeverInTheUpgradeRequest() async throws {
+        let host = try await LoopbackWebSocketHost()
+        let proxy = try await LoopbackWebSocketHost.recording(forwardingTo: host.port)
+        defer { proxy.stop() }
+        async let client = Self.admitted(URL(string: "ws://127.0.0.1:\(proxy.port)/v1/terminal/ws")!, token: "secret-ticket")
+        let peer = try await host.accept()
+        #expect(try await peer.welcome() == "secret-ticket")
+        let (connection, _) = try await client
+        let head = proxy.head()
+        #expect(head.hasPrefix("GET /v1/terminal/ws HTTP/1.1\r\n"), "the upgrade began \(head.prefix(60))")
+        #expect(!head.contains("secret-ticket") && !head.lowercased().contains("authorization") && !head.lowercased().contains("cookie"))
         connection.close()
     }
 
@@ -52,6 +66,21 @@ import Testing
         connection.close()
     }
 
+    /// One message larger than the connection's 64 KiB read buffer, which `receive` hands out in pieces.
+    @Test func aMessageLargerThanTheReadBufferIsReadWholeAndInOrder() async throws {
+        let host = try await LoopbackWebSocketHost()
+        async let client = Self.admitted(host.url)
+        let peer = try await host.accept()
+        _ = try await peer.welcome()
+        let (connection, _) = try await client
+        let frames = (0 ..< 200).map { output(String(repeating: Character(UnicodeScalar(UInt8(97 + $0 % 26))), count: 1000), applied: Int64($0)) }
+        let bytes = try frames.flatMap { try FrameCodec.encode($0) }
+        #expect(bytes.count > 200 * 1000)
+        try await peer.send(bytes)
+        for expected in frames { #expect(try await Self.next(connection) == expected) }
+        connection.close()
+    }
+
     @Test func framesMergedInOneMessageAreAllRead() async throws {
         let host = try await LoopbackWebSocketHost()
         async let client = Self.admitted(host.url)
@@ -71,7 +100,12 @@ import Testing
         _ = try await peer.welcome()
         let (connection, _) = try await client
         try await peer.send(Array("hello".utf8), text: true)
-        await #expect(throws: TerminalError.self) { _ = try await Self.next(connection) }
+        do {
+            _ = try await Self.next(connection)
+            Issue.record("a text message was read as a frame")
+        } catch let error as TerminalError {
+            guard case .protocolViolation = error else { throw error }
+        }
         connection.close()
     }
 
@@ -142,7 +176,7 @@ import Testing
         defer { stop() }
         let url = URL(string: "ws://127.0.0.1:\(port)/v1/terminal/ws")!
         do {
-            _ = try await offThread { () throws(TerminalError) in try Connection.connect(to: .webSocket(url: url), timeout: 10) }
+            _ = try await offThread { () throws(TerminalError) in try Connection.connect(to: .webSocket(url: url), timeout: Patience.answer) }
             Issue.record("the upgrade was refused and still connected")
         } catch let .ticketRefused(refusal) {
             #expect(refusal.code == .known(.rateLimited) && refusal.retryAfter == 7)
@@ -195,19 +229,213 @@ import Testing
         #expect(entry.address == .webSocket(url: URL(string: "wss://sa.sail.standardapplied.com/v1/terminal/ws")!) && entry.token == "ticket-1")
     }
 
-    @Test(arguments: ["", "https://sa.sail.standardapplied.com/v1/terminal/ws", "wss://", "wss://user:pw@host/v1/terminal/ws", "wss://host/ws?ticket=abc", "not a url"])
-    func aWebSocketURLThatIsNoSecureOrPlainWebSocketAddressIsRefused(_ text: String) {
+    @Test(arguments: ["", "https://sa.sail.standardapplied.com/v1/terminal/ws", "wss://", "wss://user:pw@host/v1/terminal/ws", "wss://host/ws?ticket=abc", "not a url", "ws://sa.sail.standardapplied.com/v1/terminal/ws", "ws://10.0.0.5/v1/terminal/ws", "ws://127.0.0.1.evil.example/ws"])
+    func aWebSocketURLThatIsNotSecureAndNotOnThisMachineIsRefused(_ text: String) {
         let ticket = TerminalTicket(ticket: "t", address: "10.0.0.5:7072", expiresAt: Date(), wsURL: text)
         #expect(throws: TerminalError.self) { try HostAddress(ticket: ticket) }
+    }
+
+    @Test(arguments: ["ws://127.0.0.1:7072/v1/terminal/ws", "ws://localhost/v1/terminal/ws", "ws://[::1]:7072/v1/terminal/ws", "wss://sa.sail.standardapplied.com/v1/terminal/ws"])
+    func plainWebSocketIsAcceptedOnThisMachineAndSecureAnywhere(_ text: String) throws {
+        let ticket = TerminalTicket(ticket: "t", address: "10.0.0.5:7072", expiresAt: Date(), wsURL: text)
+        #expect(try HostAddress(ticket: ticket) == .webSocket(url: URL(string: text)!))
+    }
+
+    @Test func anUpgradeAnsweredWithARedirectIsNotFollowed() async throws {
+        let elsewhere = try await LoopbackWebSocketHost.silent()
+        defer { elsewhere.stop() }
+        let (port, stop) = try await LoopbackWebSocketHost.answering(
+            upgradeWith: "HTTP/1.1 301 Moved Permanently\r\nLocation: http://127.0.0.1:\(elsewhere.port)/v1/terminal/ws\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        defer { stop() }
+        let url = URL(string: "ws://127.0.0.1:\(port)/v1/terminal/ws")!
+        do {
+            _ = try await offThread { () throws(TerminalError) in try Connection.connect(to: .webSocket(url: url), timeout: Patience.answer) }
+            Issue.record("a redirected upgrade connected")
+        } catch let .unreachable(why) {
+            #expect(why.contains("301"), "the failure said \(why)")
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(elsewhere.accepted() == 0, "the redirect was followed to another host")
+    }
+
+    // MARK: The stream itself
+
+    private static func stream(_ host: LoopbackWebSocketHost, timeout: Int = Patience.answer, pingEvery: Duration = .seconds(3600)) async throws -> WebSocketStream {
+        let url = host.url
+        return try await offThread { () throws(TerminalError) in try WebSocketStream.connect(to: url, timeout: timeout, pingEvery: pingEvery) }
+    }
+
+    private static func read(_ stream: WebSocketStream) async -> Result<Int, TerminalError> {
+        await offThreadResult { () throws(TerminalError) in
+            var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+            return try stream.receive(into: &buffer)
+        }
+    }
+
+    @Test func aCloseFromAnotherThreadWakesABlockedRead() async throws {
+        let host = try await LoopbackWebSocketHost()
+        let stream = try await Self.stream(host)
+        _ = try await host.accept()
+        stream.setReadTimeout(seconds: nil)
+        let blocked = Task { await Self.read(stream) }
+        try await Task.sleep(for: .milliseconds(200))
+        stream.shutdown()
+        #expect(await blocked.awaited == .success(0))
+    }
+
+    @Test func aReadThatNothingAnswersTimesOutAndAnEndOfOurOwnIsNotAnOrderlyClose() async throws {
+        let host = try await LoopbackWebSocketHost()
+        let stream = try await Self.stream(host, timeout: 1)
+        _ = try await host.accept()
+        #expect(await Self.read(stream) == .failure(.timedOut("a read")))
+        #expect(await Self.read(stream) == .failure(.timedOut("a read")), "a read after the cut says why again")
+    }
+
+    @Test func aWriteThatThePeerTakesNoneOfTimesOutAndTheReaderHearsOfIt() async throws {
+        let host = try await LoopbackWebSocketHost()
+        let stream = try await Self.stream(host)
+        _ = try await host.accept()
+        try stream.setSendTimeout(seconds: 1)
+        let sending = Task {
+            await offThreadResult { () throws(TerminalError) in
+                let chunk = [UInt8](repeating: 7, count: 1 << 20)
+                for _ in 0 ..< 1024 { try stream.send(chunk) }
+            }
+        }
+        guard case let .failure(failure) = await sending.awaited else {
+            Issue.record("every write was taken")
+            return
+        }
+        #expect(failure == .timedOut("a write"))
+        #expect(await Self.read(stream) == .failure(.timedOut("a write")))
+    }
+
+    @Test func aPeerThatHasSentNothingForThreeIntervalsIsCut() async throws {
+        let host = try await LoopbackWebSocketHost(answersPings: false)
+        let stream = try await Self.stream(host, pingEvery: .milliseconds(150))
+        _ = try await host.accept()
+        stream.setReadTimeout(seconds: nil)
+        guard case let .failure(.unreachable(why)) = await Self.read(stream) else {
+            Issue.record("a silent peer was not cut")
+            return
+        }
+        #expect(why.contains("silent"))
+        #expect(stream.cutCause != nil)
+    }
+
+    @Test func trafficFromThePeerKeepsItAlive() async throws {
+        let host = try await LoopbackWebSocketHost(answersPings: false)
+        let stream = try await Self.stream(host, pingEvery: .milliseconds(150))
+        let peer = try await host.accept()
+        stream.setReadTimeout(seconds: nil)
+        for _ in 0 ..< 12 {
+            try await peer.send([1])
+            #expect(await Self.read(stream) == .success(1))
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(stream.cutCause == nil, "twelve messages over more than three intervals, and the stream was cut")
+        stream.shutdown()
+    }
+
+    @Test func aPeerThatIsSlowToReadWhileWeWriteIsNotTakenForDead() async throws {
+        let host = try await LoopbackWebSocketHost(answersPings: false)
+        let stream = try await Self.stream(host, pingEvery: .milliseconds(100))
+        let peer = try await host.accept()
+        stream.setReadTimeout(seconds: nil)
+        try stream.setSendTimeout(seconds: nil)
+        let progress = Counter()
+        let stop = Mutex(false)
+        let finished = Mutex(false)
+        let writer = Task {
+            let result = await offThreadResult { () throws(TerminalError) in
+                let chunk = [UInt8](repeating: 9, count: 1 << 20)
+                while !stop.withLock({ $0 }) {
+                    try stream.send(chunk)
+                    _ = progress.next()
+                }
+            }
+            finished.withLock { $0 = true }
+            return result
+        }
+        // The writes stop moving once the peer's buffers are full, and stay stopped for many times three intervals.
+        var last: Int64 = -1
+        var still = 0
+        while still < 10 {
+            try await Task.sleep(for: .milliseconds(100))
+            let now = progress.value
+            still = now == last ? still + 1 : 0
+            last = now
+        }
+        #expect(stream.cutCause == nil, "a write waiting on a peer that reads nothing was cut as silence")
+        stop.withLock { $0 = true }
+        // The peer reads at last, and the waiting write completes.
+        while !finished.withLock({ $0 }) { try await peer.skip() }
+        guard case .success = await writer.awaited else {
+            Issue.record("the waiting write failed")
+            return
+        }
+        stream.shutdown()
+    }
+
+    @Test func settingNoReadTimeoutTwiceStartsOneTimer() async throws {
+        let host = try await LoopbackWebSocketHost()
+        let stream = try await Self.stream(host)
+        _ = try await host.accept()
+        #expect(!stream.isPinging)
+        stream.setReadTimeout(seconds: nil)
+        stream.setReadTimeout(seconds: nil)
+        #expect(stream.isPinging)
+        stream.shutdown()
+        #expect(!stream.isPinging)
+    }
+
+    @Test func aStreamClosedBeforeItStreamsStartsNoTimer() async throws {
+        let host = try await LoopbackWebSocketHost()
+        let stream = try await Self.stream(host)
+        _ = try await host.accept()
+        stream.shutdown()
+        stream.setReadTimeout(seconds: nil)
+        stream.setReadTimeout(seconds: nil)
+        #expect(!stream.isPinging)
+        #expect(await Self.read(stream) == .success(0))
+    }
+
+    // MARK: Rate limits
+
+    @Test(arguments: [(30, 30), (9999, TerminalSession.longestRetryAfter)])
+    func aRateLimitedTicketIsWaitedOutForItsRetryAfterWhateverRings(_ asked: Int, _ waited: Int) async throws {
+        let host = try await LoopbackWebSocketHost()
+        let desk = TicketDesk(address: .webSocket(url: host.url))
+        desk.refuse(Refusal(code: .known(.rateLimited), message: "slow down", retryAfter: asked))
+        let naps = Naps()
+        let create = SessionCreate(session: "work", command: [], workingDirectory: "/tmp", project: "", room: "", size: TerminalSize(columns: 80, rows: 24))
+        let session = TerminalSession(open: create, door: .runner(desk), screen: try screen(), timeout: Patience.answer, sleep: naps.sleep)
+        session.start()
+        _ = try await untilCancelled("no second ask after the limit") { desk.requests.count >= 2 ? true : nil }
+        let window = naps.durations.filter { $0 > .seconds(waited - 2) }
+        // Each refusal sets its own window; the first retry waited out the first.
+        #expect(!window.isEmpty && window.allSatisfy { $0 <= .seconds(waited) }, "the waits were \(naps.durations)")
+        #expect(!naps.durations.contains { $0 > .seconds(waited) }, "a wait went past the cap: \(naps.durations)")
+        session.close()
+    }
+}
+
+/// What `work` answers, run on a thread of its own, as a result: for a test that is about the failure.
+private func offThreadResult<T: Sendable>(_ work: @escaping @Sendable () throws(TerminalError) -> T) async -> Result<T, TerminalError> {
+    await withCheckedContinuation { answer in
+        Thread { answer.resume(returning: Result { () throws(TerminalError) in try work() }) }.start()
     }
 }
 
 private final class Counter: Sendable {
-    private let value = Mutex<Int64>(0)
+    private let count = Mutex<Int64>(0)
 
     func next() -> Int64 {
-        value.withLock { $0 += 1; return $0 }
+        count.withLock { $0 += 1; return $0 }
     }
+
+    var value: Int64 { count.withLock { $0 } }
 }
 
 /// Tickets that name a WebSocket door, each one new.

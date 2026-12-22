@@ -235,6 +235,9 @@ public final class FilesSession: Sendable {
             _ = try connection.admit(token: token)
         } catch let .refused(refusal) {
             return Self.ending(refusal) ?? .failed(refusal.message)
+        } catch let .ticketRefused(refusal) where refusal.code == .known(.rateLimited) {
+            // A tunnel's upgrade limited as a ticket ask is: final until the person asks.
+            return .finished(.limited(refusal.message))
         } catch {
             return .failed(error.description)
         }
