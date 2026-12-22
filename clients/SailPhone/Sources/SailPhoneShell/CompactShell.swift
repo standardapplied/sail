@@ -4,11 +4,13 @@ import SwiftUI
 import UIKit
 
 /// A compact width: the three tabs of the system's tab bar, each a stack of pages over its root, and the drawer beside them. The page,
-/// tab bar and all, is one sheet that the drawer pushes aside: opening, the page slides toward the trailing side by the drawer's
-/// width and the drawer comes in with it from the leading edge, so a sliver of the page stays in sight, dimmed a little as the drawer
-/// comes out and shut to touch. On a tab's root a pan that starts anywhere and goes clearly sideways toward the trailing side draws
-/// the drawer out, one point to one of the finger; a pan back, starting on the drawer or the sliver, puts it away, and so do a tap on
-/// the sliver, choosing a place and VoiceOver's escape. Let go, it comes to rest open or shut by where it is and how fast the finger
+/// tab bar and all, is one card that the drawer pushes aside: opening, the page slides toward the trailing side by the drawer's
+/// width and the drawer comes in with it from the leading edge, so a sliver of the page stays in sight. The card keeps the display's
+/// own rounded corners (unseen at rest, where they are the display's), casts a soft shadow onto the drawer, and is washed toward its
+/// own ground as the drawer comes out, set back rather than put out; while the drawer is open it takes no touch but a tap that puts
+/// the drawer away. On a tab's root a pan that starts anywhere and goes clearly sideways toward the trailing side draws the drawer
+/// out, one point to one of the finger; a pan back, starting on the drawer or the sliver, puts it away, and so do a tap on the
+/// sliver, choosing a place and VoiceOver's escape. Let go, it comes to rest open or shut by where it is and how fast the finger
 /// went, and a finger can take it again mid-way. A vertical scroll is never the drawer's, and over a pushed page the pan is off, so
 /// the edge keeps its one meaning, Back. Reduce Motion puts the drawer and the page in place at once, with no slide.
 struct CompactShell<Screens: PhoneScreens>: View {
@@ -20,19 +22,30 @@ struct CompactShell<Screens: PhoneScreens>: View {
     @Environment(\.layoutDirection) private var direction
     @Environment(\.displayScale) private var displayScale
     @State private var motion = DrawerMotion()
+    /// The display's corner (``DisplayCorner``), which the page keeps as a card.
+    @State private var corner = 0.0
 
     var body: some View {
         GeometryReader { proxy in
             let slide = DrawerSlide(width: DrawerSlide.width(in: proxy.size.width))
             ZStack(alignment: .leading) {
+                // The drawer's ground across the whole width: what shows round the card's corners, as the drawer is narrower.
+                Color(look.panel)
+                    .ignoresSafeArea()
+                DisplayCorner { corner = $0 }
+                    .ignoresSafeArea()
                 DrawerView(model: model, me: me)
                     .frame(width: slide.width)
-                    .overlay(alignment: .trailing) { Rectangle().fill(Color(look.separator)).frame(width: Look.hairline).ignoresSafeArea() }
                     .modifier(Open(model: model, isDrawer: true))
                     .modifier(Slid(motion: motion, travel: slide.width * sign, from: -1))
+                CardShadow(motion: motion, corner: corner)
+                    .modifier(Slid(motion: motion, travel: slide.width * sign, from: 0))
                 tabs
+                    .ignoresSafeArea()
                     .modifier(Open(model: model, isDrawer: false))
-                    .overlay { Shade(motion: motion) { model.closeDrawer() } }
+                    .overlay { Veil(motion: motion) }
+                    .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                    .overlay { SetBack(model: model) }
                     .modifier(Slid(motion: motion, travel: slide.width * sign, from: 0))
             }
             .gesture(DrawerPan(model: model, motion: motion, slide: slide, sign: sign, reduceMotion: reduceMotion))
@@ -88,14 +101,55 @@ private struct Slid: ViewModifier {
     }
 }
 
-/// The page's dim as the drawer comes out, half the scrim's at most: a page set back, not put out. While the drawer is out at all
-/// it takes every touch of the page, a tap putting the drawer away.
-private struct Shade: View {
+/// The card's shadow onto the drawer: a plate of the page's ground under the page, casting the raised depth, there as much as the
+/// drawer is out. The page covers the plate, so only its shadow shows. Read here, so a frame of the slide draws nothing again but it.
+private struct CardShadow: View {
     let motion: DrawerMotion
-    let close: @MainActor () -> Void
+    let corner: Double
+    @Environment(\.look) private var look
 
     var body: some View {
-        SideScrim(opacity: motion.progress / 2, isUp: motion.progress > 0, close: close)
+        RoundedRectangle(cornerRadius: corner, style: .continuous)
+            .fill(Color(look.surface))
+            .sailDepth(.raised)
+            .ignoresSafeArea()
+            .opacity(motion.progress)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The page washed toward its own ground as the drawer comes out (``DrawerSlide/veil(at:)``): read here, so the tabs under it are
+/// not drawn again as it moves.
+private struct Veil: View {
+    let motion: DrawerMotion
+    @Environment(\.look) private var look
+
+    var body: some View {
+        Color(look.surface)
+            .opacity(DrawerSlide.veil(at: motion.progress))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The page set back while the drawer is open: it takes every touch of the page, a tap putting the drawer away, and VoiceOver finds
+/// it as the button that closes the menu (the page under it is hidden to VoiceOver). It goes with the model, not with the slide:
+/// as soon as the drawer is going away the page is the person's again.
+private struct SetBack: View {
+    let model: PhoneShellModel
+
+    var body: some View {
+        let isUp = model.isDrawerOpen
+        Color.clear
+            .contentShape(.rect)
+            .allowsHitTesting(isUp)
+            .onTapGesture { model.closeDrawer() }
+            .accessibilityElement()
+            .accessibilityLabel("Close menu")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.closeDrawer() }
+            .accessibilityHidden(!isUp)
     }
 }
 

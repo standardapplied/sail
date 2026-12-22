@@ -30,7 +30,7 @@ struct SidePressStyle: ButtonStyle {
     }
 }
 
-/// The page dimmed behind the drawer or the brought-out column. A tap on it puts the menu away, and so does VoiceOver's activate,
+/// The page dimmed behind the brought-out column. A tap on it puts the menu away, and so does VoiceOver's activate,
 /// which finds it as the button that closes the menu while the menu is up (the screen under it is hidden to VoiceOver).
 struct SideScrim: View {
     let opacity: Double

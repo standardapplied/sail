@@ -1,3 +1,5 @@
+import SailAPI
+import SailDesign
 @testable import SailPhoneShell
 import Testing
 
@@ -57,12 +59,6 @@ struct DrawerSlideTests {
         #expect(slide.progress(from: 0, across: -20) == 0)
     }
 
-    @Test func aPanTakingHoldMidWayLeavesTheDrawerWhereItIs() {
-        let start = slide.start(at: 0.6, across: -12)
-        #expect(abs(slide.progress(from: start, across: -12) - 0.6) < 1e-12)
-        #expect(abs(slide.progress(from: start, across: -42) - 0.5) < 1e-12)
-    }
-
     // MARK: Where it rests
 
     @Test func aSlowLetGoRestsAtTheNearerEnd() {
@@ -80,9 +76,21 @@ struct DrawerSlideTests {
         #expect(!slide.opens(progress: 0.9, speed: -1500))
     }
 
-    @Test func theDrawerIsItsUsualWidthAndLeavesASliverOfThePage() {
-        #expect(DrawerSlide.width(in: 440) == 340)
-        #expect(DrawerSlide.width(in: 375) == 375 * 0.84)
+    @Test func theDrawerLeavesASliverOfThePageUpToItsWidest() {
+        #expect(DrawerSlide.width(in: 402) == 356, "the reference's sliver on a 402 point phone")
+        #expect(DrawerSlide.width(in: 375) == 329)
+        #expect(DrawerSlide.width(in: 600) == DrawerSlide.widest)
+        #expect(DrawerSlide.width(in: 30) == 0)
+    }
+
+    // MARK: The page set back
+
+    @Test func thePageIsWashedAsTheDrawerComesOutAndClearShut() {
+        #expect(DrawerSlide.veil(at: 0) == 0)
+        #expect(abs(DrawerSlide.veil(at: 1) - (1 - Look.dim)) < 1e-12)
+        #expect(abs(DrawerSlide.veil(at: 0.5) - DrawerSlide.veil(at: 1) / 2) < 1e-12)
+        #expect(DrawerSlide.veil(at: 1.2) == DrawerSlide.veil(at: 1), "a progress past its end washes no more")
+        #expect(DrawerSlide.veil(at: -0.1) == 0)
     }
 
     // MARK: The settle
@@ -93,7 +101,19 @@ struct DrawerSlideTests {
         #expect(!settle.at(0).done)
         let late = settle.at(1)
         #expect(late.done)
-        #expect(abs(late.progress - 1) < DrawerSettle.near)
+        #expect(late.progress == 1)
+    }
+
+    @Test func aSettleComesToRestAtItsEndExactlyNeverAHairShort() {
+        // A critically damped spring with no speed only ever nears its end: the page a hair out would stay shut to touch.
+        for (from, speed, to) in [(1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.7, -1.0, 0.0), (0.2, 0.5, 1.0)] {
+            let settle = DrawerSettle(from: from, speed: speed, to: to)
+            var frame = 0
+            while !settle.at(Double(frame) / 120).done { frame += 1 }
+            #expect(settle.at(Double(frame) / 120).progress == to)
+            #expect(frame < 120, "it is at rest within a second")
+            #expect(!settle.at(Double(frame - 1) / 120).done)
+        }
     }
 
     @Test func aSettleNeverPassesItsEndWhateverTheFingersSpeed() {
@@ -149,5 +169,113 @@ struct DrawerMotionTests {
         motion.follow(motion.progress)
         #expect(motion.progress == 0.4)
         #expect(motion.isOpen, "where it was going stays the model's to say, when the finger lets go")
+    }
+}
+
+@MainActor
+struct DrawerRestTests {
+    @Test func anAnimatedCloseRestsShutExactlyAndAtRest() {
+        let motion = DrawerMotion()
+        motion.settle(open: true, speed: 0, animated: false)
+        motion.settle(open: false, speed: 0, animated: true)
+        #expect(!motion.isResting)
+        for frame in 1...240 { motion.advance(to: Double(frame) / 120) }
+        #expect(motion.progress == 0, "a page a hair out stays shut to touch, and the menu button under it does nothing")
+        #expect(motion.isResting)
+        #expect(!motion.isOpen)
+    }
+
+    @Test func anAnimatedOpenRestsOpenExactly() {
+        let motion = DrawerMotion()
+        motion.follow(0.3)
+        motion.settle(open: true, speed: 2, animated: true)
+        for frame in 1...240 { motion.advance(to: Double(frame) / 120) }
+        #expect(motion.progress == 1)
+        #expect(motion.isResting)
+    }
+
+    @Test func aFingerHoldingTheDrawerIsNotAtRest() {
+        let motion = DrawerMotion()
+        motion.follow(0.4)
+        #expect(!motion.isResting)
+        motion.follow(0)
+        #expect(motion.isResting, "a finger that put it back shut leaves it shut")
+    }
+
+    @Test func aStepAfterRestChangesNothing() {
+        let motion = DrawerMotion()
+        motion.settle(open: true, speed: 0, animated: true)
+        motion.advance(to: 2)
+        #expect(motion.progress == 1)
+        motion.advance(to: 0.01)
+        #expect(motion.progress == 1, "the settle is let go at rest, so a late frame does not move it back")
+    }
+
+    @Test func theModelAndTheMotionAgreeAtRestWhateverWayTheDrawerWent() {
+        let model = PhoneShellModel(phase: .signedIn(FakeShell.me))
+        let motion = DrawerMotion()
+        // The menu button opens the drawer; the motion follows the model.
+        model.openDrawer()
+        motion.settle(open: model.isDrawerOpen, speed: 0, animated: true)
+        motion.advance(to: 2)
+        #expect(model.isDrawerOpen == motion.isOpen && motion.isResting && motion.progress == 1)
+        // A tap on the page puts it away.
+        model.closeDrawer()
+        motion.settle(open: model.isDrawerOpen, speed: 0, animated: true)
+        motion.advance(to: 2)
+        #expect(model.isDrawerOpen == motion.isOpen && motion.isResting && motion.progress == 0)
+        // A finger lets go of it a little way out: the model says where it rests and the motion goes there.
+        motion.follow(0.2)
+        model.setDrawer(open: DrawerSlide(width: 356).opens(progress: motion.progress, speed: 0))
+        motion.settle(open: model.isDrawerOpen, speed: 0, animated: true)
+        motion.advance(to: 2)
+        #expect(!model.isDrawerOpen && !motion.isOpen && motion.progress == 0)
+    }
+
+    @Test func aSignedOutModelKeepsTheDrawerShutWhereverTheFingerLetGo() {
+        let model = PhoneShellModel()
+        let motion = DrawerMotion()
+        motion.follow(0.8)
+        model.setDrawer(open: DrawerSlide(width: 356).opens(progress: motion.progress, speed: 900))
+        motion.settle(open: model.isDrawerOpen, speed: 0, animated: false)
+        #expect(!model.isDrawerOpen && !motion.isOpen && motion.progress == 0)
+    }
+}
+
+struct DrawerLineTests {
+    @Test func aTerminalIsNamedByItsComputerAloneItsKindByItsGlyph() {
+        let line = DrawerLine(Recent(kind: .terminal, place: "c/s", title: "Agy Main", subtitle: "Terminal · build-ud"))
+        #expect(line.title == "Agy Main")
+        #expect(line.context == "build-ud")
+        #expect(line.glyph == .terminals)
+        #expect(line.said == "Agy Main, build-ud, Terminal")
+    }
+
+    @Test func aThreadIsNamedByItsChannelAndHasNoGlyph() {
+        let line = DrawerLine(Recent(kind: .thread, place: "t", title: "Chief of Staff", subtitle: "# stead"))
+        #expect(line.title == "Chief of Staff")
+        #expect(line.context == "# stead")
+        #expect(line.glyph == nil)
+        #expect(line.said == "Chief of Staff, # stead")
+    }
+
+    @Test func aPlaceWithNoWhereIsItsTitleAlone() {
+        let line = DrawerLine(Recent(kind: .thread, place: "t", title: "Release", subtitle: " "))
+        #expect(line.title == "Release")
+        #expect(line.context == nil)
+    }
+
+    @Test func aPlaceWithNoTitleIsNamedByWhereItIsOrElseItsKind() {
+        #expect(DrawerLine(Recent(kind: .terminal, place: "c/s", title: "", subtitle: "Terminal · build-ud")).title == "build-ud")
+        #expect(DrawerLine(Recent(kind: .terminal, place: "c/s", title: "", subtitle: "Terminal · build-ud")).context == nil)
+        let bare = DrawerLine(Recent(kind: .terminal, place: "c/s", title: "", subtitle: ""))
+        #expect(bare.title == "Terminal")
+        #expect(bare.said == "Terminal")
+        #expect(DrawerLine(Recent(kind: .thread, place: "t", title: "", subtitle: "")).title == "Thread")
+    }
+
+    @Test func onlyATerminalsLineLosesTheTerminalLead() {
+        let line = DrawerLine(Recent(kind: .thread, place: "t", title: "Notes", subtitle: "Terminal · talk"))
+        #expect(line.context == "Terminal · talk")
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import SailDesign
 
 /// How the drawer of a compact width answers a finger, in numbers alone: which pans are its, how far a pan has drawn it, and where it
 /// comes to rest when the finger lifts. Its progress runs from 0, shut, to 1, open; a distance across is signed toward the side the
@@ -13,9 +14,20 @@ struct DrawerSlide: Equatable {
     /// How fast, in points a second, a finger lifts moving for its direction alone to decide, however short the pan.
     static let flick = 400.0
 
-    /// The drawer's width in a container `width` wide: its usual width, never more than leaves a sliver of the page in sight.
+    /// How much of the page stays in sight beside the open drawer: enough to see it is the page, set back, and to tap it to come back.
+    static let sliver = 46.0
+    /// The widest the drawer grows, however wide the compact window.
+    static let widest = 400.0
+
+    /// The drawer's width in a container `width` wide: all of it but the sliver of the page, up to its widest.
     static func width(in width: Double) -> Double {
-        min(340, width * 0.84)
+        max(0, min(widest, width - sliver))
+    }
+
+    /// How strongly the page is washed with its own ground with the drawer `progress` out: set back as what is not in use is drawn
+    /// (``Look/dim``) when the drawer is open, clear when it is shut.
+    static func veil(at progress: Double) -> Double {
+        (1 - Look.dim) * min(1, max(0, progress))
     }
 
     /// Whether a touch may become the drawer's at all, with the drawer `progress` out: on a tab's root (`canOpen`), or wherever the
@@ -37,12 +49,6 @@ struct DrawerSlide: Equatable {
         min(1, max(0, start + across / width))
     }
 
-    /// The start ``progress(from:across:)`` maps from so a pan taking hold `across` from where it touched down leaves the drawer
-    /// where it stands at `progress`: picked up mid-way, it does not jump to the finger.
-    func start(at progress: Double, across: Double) -> Double {
-        progress - across / width
-    }
-
     /// Whether the drawer comes to rest open, the finger lifting with it `progress` out and moving at `speed` points a second toward
     /// opening: a flick goes its way, else the nearer end.
     func opens(progress: Double, speed: Double) -> Bool {
@@ -62,13 +68,14 @@ struct DrawerSettle: Equatable {
     /// Close enough to the end to be there: under half a pixel of a 340 point drawer at 3x.
     static let near = 0.0005
 
-    /// Where the drawer stands `elapsed` seconds in, and whether it has come to rest.
+    /// Where the drawer stands `elapsed` seconds in, and whether it has come to rest. At rest it is at its end exactly, never a hair
+    /// short of it: a page a hair out is a page still shut to touch.
     func at(_ elapsed: Double) -> (progress: Double, done: Bool) {
         let omega = 2 * Double.pi / Self.response
         let away = from - to
         let off = (away + (speed + omega * away) * elapsed) * exp(-omega * elapsed)
         let passed = away != 0 && off * away < 0
         let progress = passed ? to : min(1, max(0, to + off))
-        return (progress, abs(progress - to) < Self.near)
+        return abs(progress - to) < Self.near ? (to, true) : (progress, false)
     }
 }

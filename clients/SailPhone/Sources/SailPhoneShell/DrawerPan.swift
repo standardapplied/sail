@@ -30,18 +30,20 @@ struct DrawerPan: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        let across = recognizer.translation(in: nil).x * sign
         switch recognizer.state {
         case .began:
-            context.coordinator.start = slide.start(at: motion.progress, across: across)
+            // The pan takes hold some points from where the finger came down: it is counted from here, so the drawer starts from
+            // where it is drawn and does not jump to the finger.
+            recognizer.setTranslation(.zero, in: nil)
+            context.coordinator.start = motion.progress
             motion.follow(motion.progress)
         case .changed:
-            motion.follow(slide.progress(from: context.coordinator.start, across: across))
+            motion.follow(slide.progress(from: context.coordinator.start, across: recognizer.translation(in: nil).x * sign))
         case .ended, .cancelled:
             let speed = recognizer.state == .ended ? recognizer.velocity(in: nil).x * sign : 0
-            let open = slide.opens(progress: motion.progress, speed: speed)
-            motion.settle(open: open, speed: speed / slide.width, animated: !reduceMotion)
-            model.setDrawer(open: open)
+            // The model says where it rests (it opens for a signed-in person only), and the motion goes there, so the two agree.
+            model.setDrawer(open: slide.opens(progress: motion.progress, speed: speed))
+            motion.settle(open: model.isDrawerOpen, speed: speed / slide.width, animated: !reduceMotion)
         default:
             break
         }
@@ -50,7 +52,7 @@ struct DrawerPan: UIGestureRecognizerRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var pan: DrawerPan
-        /// Where the pan in hand maps from (``DrawerSlide/start(at:across:)``).
+        /// How far the drawer was out when the pan in hand took hold, which its translation counts from.
         var start = 0.0
 
         init(pan: DrawerPan) {

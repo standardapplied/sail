@@ -37,9 +37,20 @@ final class DrawerMotion {
         self.link = link
     }
 
+    /// Whether the drawer is at rest at the end it is going to: no finger on it and no settle under way. At rest its progress is
+    /// exactly 0 or 1.
+    var isResting: Bool {
+        link == nil && progress == (isOpen ? 1 : 0)
+    }
+
     private func step(_ link: CADisplayLink) {
+        advance(to: link.targetTimestamp - began)
+    }
+
+    /// Steps the settle under way to `elapsed` seconds in; come to rest, it is at its end exactly and the display link is let go.
+    func advance(to elapsed: Double) {
         guard let settle else { return }
-        let now = settle.at(link.targetTimestamp - began)
+        let now = settle.at(elapsed)
         progress = now.progress
         if now.done { stop() }
     }
