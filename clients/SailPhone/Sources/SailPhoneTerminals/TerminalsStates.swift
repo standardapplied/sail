@@ -1,48 +1,21 @@
+import SailPanels
 import SailTouchLook
 import SwiftUI
 
-/// What the list says before it has rows: shapes where the rows will be, held back for a moment so a fast answer flashes none.
-struct Skeleton: View {
-    @Environment(\.look) private var look
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
-    @State private var shown = false
+/// What the list says before it has rows, as the Mac's Terminals panel says it (DESIGN-SYSTEM.md section 3.6, Loading): nothing for 150 ms,
+/// then a computer's head and two sessions as skeleton rows, and from 3 s a line saying what it waits on.
+struct TerminalsLoading: View {
+    /// A computer's sub-head and two sessions one level in, the Cloud being read.
+    static let reading: [SkeletonRow] = [.subHead, .list(level: 1, glyph: true), .list(level: 1, glyph: true)]
+    /// The skeleton showed, so the content after it fades in.
+    let shown: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Bar(width: 120, height: 10).padding(.vertical, Look.Space.m)
-            ForEach(0 ..< 4, id: \.self) { _ in
-                HStack(alignment: .top, spacing: Look.Space.m) {
-                    RoundedRectangle(cornerRadius: Look.Corner.control).fill(Color(look.fillWell)).frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: Look.Space.s) {
-                        Bar(width: 160, height: 12)
-                        Bar(width: 110, height: 10)
-                    }
-                }
-                .padding(.vertical, Look.Space.m)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, Look.Space.l)
-        .opacity(shown ? (pulse ? Look.dim : 1) : 0)
-        .task {
-            try? await Task.sleep(for: .seconds(Look.Timing.skeletonDelay))
-            shown = true
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: Look.Timing.pulse).repeatForever(autoreverses: true)) { pulse = true }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading…")
-    }
-}
-
-private struct Bar: View {
-    let width: Double
-    let height: Double
-    @Environment(\.look) private var look
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: Look.Corner.mark).fill(Color(look.fillWell)).frame(width: width, height: height)
+        TouchLoader(Self.reading, waitsOn: PanelWords.waitingForServer, said: PanelWords.loading, shown: shown)
+            .padding(.horizontal, Look.Space.l)
+            .padding(.top, Look.Space.s)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .accessibilityIdentifier("terminals-loading")
     }
 }
 

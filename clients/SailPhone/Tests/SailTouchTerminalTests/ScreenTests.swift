@@ -6,8 +6,8 @@ import Testing
 
 @MainActor
 struct ScreenTests {
-    private func screen(link: (any TerminalLink)?, phase: TerminalPhase = .live) -> TerminalScreen {
-        TerminalScreen(title: "dock", link: link, phase: phase, fonts: .failure(Missing()))
+    private func screen(link: (any TerminalLink)?, phase: TerminalLife = .live) -> TerminalScreen {
+        TerminalScreen(title: "dock", place: "harbor", link: link, phase: phase, fonts: .failure(Missing()))
     }
 
     private struct Missing: Error {}
@@ -15,12 +15,13 @@ struct ScreenTests {
     @Test func noLinkYetIsConnectingWhateverTheOwnerSays() {
         #expect(screen(link: nil).shown == .connecting)
         #expect(screen(link: nil, phase: .failed("No route.")).shown == .failed("No route."))
+        #expect(screen(link: nil, phase: .failed("No route.")).card == TerminalLife.failed("No route.").card(in: "harbor"))
     }
 
     @Test func aLinkIsLiveUntilTheOwnerOrTheSessionSaysOtherwise() throws {
         let link = try RecordingLink()
         #expect(screen(link: link).shown == .live)
-        #expect(screen(link: link, phase: .ended("Over.")).shown == .ended("Over."))
+        #expect(screen(link: link, phase: .ended(.ended("Over"))).shown == .ended(.ended("Over")))
     }
 
     @Test func aFontThatCannotBeReadIsSaidAndMakesNoView() throws {

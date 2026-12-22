@@ -1,5 +1,7 @@
 import SailAPI
 import SailPhoneShell
+import SailSurface
+import SailTerminal
 import SailTouchTerminal
 import SailVT
 import SwiftUI
@@ -11,11 +13,13 @@ import SwiftUI
 ///     -fake-terminal-connecting    the screen before its session is open
 ///     -fake-terminal-reconnecting  the screen while its connection is made again
 ///     -fake-terminal-ended         the screen once its session is over
+///     -fake-terminal-parked        the screen once its connection gave up and waits to be asked again
+///     -fake-terminal-failed        the screen before its session, which could not be opened
 ///     -fake-terminal-keyboard      opens with the keyboard up
 ///     -fake-terminal-select        opens with a word selected
 public struct TerminalDemo {
     public enum Mode: Equatable, Sendable {
-        case shell, tui, connecting, reconnecting, ended
+        case shell, tui, connecting, reconnecting, ended, parked, failed
     }
 
     public let mode: Mode
@@ -26,7 +30,7 @@ public struct TerminalDemo {
         guard arguments.contains(where: { $0.hasPrefix("-fake-terminal") }) else { return nil }
         let modes: [(String, Mode)] = [
             ("-fake-terminal-tui", .tui), ("-fake-terminal-connecting", .connecting), ("-fake-terminal-reconnecting", .reconnecting),
-            ("-fake-terminal-ended", .ended),
+            ("-fake-terminal-ended", .ended), ("-fake-terminal-parked", .parked), ("-fake-terminal-failed", .failed),
         ]
         mode = modes.first { arguments.contains($0.0) }?.1 ?? .shell
         keyboard = arguments.contains("-fake-terminal-keyboard")
@@ -69,21 +73,23 @@ private struct DemoTerminalPage: View {
     @State private var link: DemoLink?
 
     var body: some View {
-        TerminalScreen(title: "harbor · sail", link: link, phase: phase, retry: {}, keyboardUp: demo.keyboard)
+        TerminalScreen(title: "harbor · sail", place: "harbor", link: link, phase: phase, retry: {}, keyboardUp: demo.keyboard)
             .task {
-                guard link == nil, demo.mode == .shell || demo.mode == .tui || demo.mode == .reconnecting || demo.mode == .ended else { return }
+                guard link == nil, demo.mode == .shell || demo.mode == .tui || demo.mode == .reconnecting || demo.mode == .ended || demo.mode == .parked else { return }
                 let made = try? DemoLink(fullScreen: demo.mode == .tui)
                 if demo.selected { made?.selectListing() }
                 link = made
             }
     }
 
-    private var phase: TerminalPhase {
+    private var phase: TerminalLife {
         switch demo.mode {
         case .shell, .tui: .live
         case .connecting: .connecting
         case .reconnecting: .reconnecting
-        case .ended: .ended("The session ended: the shell exited.")
+        case .ended: .ended(.ended("the shell exited"))
+        case .parked: .parked("the runner does not answer")
+        case .failed: .failed("the server did not answer")
         }
     }
 }

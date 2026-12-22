@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 import SailPanels
+import SailSurface
 import SailTerminal
 import SailTouchTerminal
 import Testing
@@ -65,9 +66,9 @@ import Testing
         let (bench, _) = await Bench.make(["a"])
         await bench.open("a")
         let link = try #require(bench.links.link("a"))
-        let phases: [(SessionPhase, TerminalPhase)] = [
-            (.attached, .live), (.reconnecting(attempt: 2), .reconnecting), (.parked(reason: "no route to the host"), .failed("No route to the host.")),
-            (.detached, .ended("This terminal was closed on this phone.")),
+        let phases: [(SessionPhase, TerminalLife)] = [
+            (.attached, .live), (.reconnecting(attempt: 2), .reconnecting), (.parked(reason: "no route to the host"), .parked("no route to the host")),
+            (.detached, .closed),
         ]
         for (session, shown) in phases {
             link.phase(is: session)

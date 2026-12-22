@@ -53,7 +53,7 @@ struct TerminalsScreen: View {
 
     private var newButton: some View {
         Button { newTerminal() } label: {
-            if hub.creating != nil { ProgressView() } else { LineIconView(icon: .plus, size: 22) }
+            if hub.creating != nil { TouchBusyMark(instead: .plus, side: 22) } else { LineIconView(icon: .plus, size: 22) }
         }
         .frame(minWidth: Look.Size.bar, minHeight: Look.Size.bar)
         .disabled(hub.list.computers.isEmpty || hub.creating != nil)
@@ -96,18 +96,20 @@ struct TerminalList: View {
     @State private var draft = ""
     @State private var closing: CloudTerminalsModel.Row?
     @State private var unclosed: String?
+    /// The skeleton of its read showed, so what takes its place fades in.
+    @State private var arrived = false
 
     var body: some View {
         let model = hub.list
         Group {
             switch model.state {
-            case .signedOut, .loading: Skeleton()
-            case let .failed(why): FailedList(why: why) { model.refresh() }
+            case .signedOut, .loading: TerminalsLoading { arrived = true }
+            case let .failed(why): FailedList(why: why) { model.refresh() }.transition(TouchLoader.arrival(arrived))
             case .listed:
                 if model.groups.isEmpty {
-                    EmptyList(canStart: !model.computers.isEmpty) { picking = true }
+                    EmptyList(canStart: !model.computers.isEmpty) { picking = true }.transition(TouchLoader.arrival(arrived))
                 } else {
-                    rows(model)
+                    rows(model).transition(TouchLoader.arrival(arrived))
                 }
             }
         }

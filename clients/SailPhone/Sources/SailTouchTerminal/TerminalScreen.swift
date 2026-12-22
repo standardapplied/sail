@@ -8,28 +8,31 @@ import SwiftUI
 /// A terminal session's screen: its cells from edge to edge inside the safe area, drawn as the Mac draws them, the history under a
 /// finger. The view fills the screen under the keyboard and fits its grid above it itself, so the keyboard resizes no layer. The title and the keyboard's button are in the navigation bar of the stack that shows it.
 ///
-/// It says one line, over the cells' first rows and covering none of them, so the program is told no size for a line that is about
-/// to go: that it is connecting, that the connection dropped and is made again, or why the session ended or could not be
-/// reached, with the owner's way to try again. While the session is over it takes no keys. The owner gives the link once it has
-/// one (a Cloud terminal is opened through a runner's door); until then the screen is connecting.
+/// What it says of the connection is the Mac's, in the same words at the same moments (``TerminalLife``): a first attach is the
+/// terminal's ground and then its loader (``AttachCover``); a lost connection keeps the last screen under a wash and says so in a
+/// card once 150 ms passed (``LifeCard``); a session that is parked, over or could not be reached says why in the card, with what
+/// helps. While the session cannot be typed into it takes no keys. The owner gives the link once it has one (a Cloud terminal is
+/// opened through a runner's door); until then the screen is connecting.
 public struct TerminalScreen: View {
     private let title: String
+    private let place: String
     private let link: (any TerminalLink)?
-    private let phase: TerminalPhase
+    private let phase: TerminalLife
     private let retry: (@MainActor () -> Void)?
     private let fonts: Result<TerminalFonts, any Error>
     private let onEvent: @MainActor (SessionEvent) -> Void
     private let keyboardUp: Bool
 
-    /// `link` is what is drawn and typed into, nil until the owner has it; `phase` is where the owner's own steps stand (opening the
-    /// session, a failed sign-in), live once the link tells its own. `retry` is asked for by the line's button. `keyboardUp` opens
-    /// it with the phone's keyboard raised.
+    /// `place` is the computer's name as the loader and the card say it. `link` is what is drawn and typed into, nil until the owner
+    /// has it; `phase` is where the owner's own steps stand (opening the session, a failed sign-in), live once the link tells its
+    /// own. `retry` is asked for by the card's button. `keyboardUp` opens it with the phone's keyboard raised.
     public init(
-        title: String, link: (any TerminalLink)?, phase: TerminalPhase = .live, retry: (@MainActor () -> Void)? = nil,
+        title: String, place: String, link: (any TerminalLink)?, phase: TerminalLife = .live, retry: (@MainActor () -> Void)? = nil,
         fonts: Result<TerminalFonts, any Error> = TerminalFontsLocator.shared, onEvent: @escaping @MainActor (SessionEvent) -> Void = { _ in },
         keyboardUp: Bool = false
     ) {
         self.title = title
+        self.place = place
         self.link = link
         self.phase = phase
         self.retry = retry
@@ -39,15 +42,23 @@ public struct TerminalScreen: View {
     }
 
     @State private var handle = TerminalHandle()
-    @State private var told: TerminalPhase?
+    @State private var told: TerminalLife?
     @State private var asked: PasteAsk?
+    /// A lost connection still lost once it has been quiet for its 150 ms: the wash and the card show, the screen takes no keys.
+    @State private var lostSaid = false
     @AppStorage("sail.terminal.fontPoints") private var points = TerminalView.startingPoints
     @Environment(\.look) private var look
 
-    /// What the line says: the owner's phase while it is not live, the session's own after.
-    var shown: TerminalPhase {
+    /// What is said: the owner's phase while it is not live, the session's own after.
+    var shown: TerminalLife {
         guard link != nil else { return phase == .live ? .connecting : phase }
         return phase == .live ? told ?? .live : phase
+    }
+
+    /// The card now over the screen: a lost connection's only once it was quiet for long enough; the screen not drawn at all says so.
+    var card: TerminalLife.Card? {
+        if let failure = handle.failure { return TerminalLife.Card(said: failure, tone: .warning, typing: false, offer: nil) }
+        return shown.washes && !lostSaid ? nil : shown.card(in: place)
     }
 
     public var body: some View {
@@ -55,9 +66,9 @@ public struct TerminalScreen: View {
             Color(look.terminal).ignoresSafeArea()
             if let link, handle.failure == nil {
                 TerminalRepresentable(
-                    link: link, fonts: fonts, handle: handle, points: points, takesKeys: shown.takesKeys,
+                    link: link, fonts: fonts, handle: handle, points: points, takesKeys: shown.takesKeys && !lostSaid,
                     onEvent: { event in
-                        if case let .phase(session) = event { told = TerminalPhase(session) }
+                        if case let .phase(session) = event { told = TerminalLife(session) }
                         onEvent(event)
                     },
                     confirmPaste: { question, answer in asked = PasteAsk(question: question, answer: answer) },
@@ -66,13 +77,25 @@ public struct TerminalScreen: View {
                 .ignoresSafeArea(.keyboard)
                 .id(ObjectIdentifier(link))
                 .accessibilityLabel("Terminal")
-                if shown == .reconnecting { Color(look.terminal).opacity(Look.reconnectDim).allowsHitTesting(false) }
+                Color(look.terminal).opacity(Look.reconnectDim).opacity(lostSaid ? 1 : 0).allowsHitTesting(false)
             }
-            if let failure = handle.failure {
-                Line(text: failure, wrong: true, action: nil)
-            } else if let line = shown.line {
-                Line(text: line, wrong: shown.isWrong, working: !shown.isWrong, action: shown.canRetry ? retry.map { ("Try again", $0) } : nil)
+            if handle.failure == nil {
+                AttachCover(place: place, fonts: fonts, points: points, ready: !shown.loads)
             }
+            if let card {
+                LifeCard(card: card, act: retry)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, Look.Space.x3l)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.linear(duration: Look.Timing.fade), value: lostSaid)
+        .animation(.linear(duration: Look.Timing.fade), value: card)
+        .task(id: shown.washes) {
+            lostSaid = false
+            guard shown.washes else { return }
+            try? await Task.sleep(for: .seconds(shown.quiet))
+            if !Task.isCancelled { lostSaid = true }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -116,43 +139,5 @@ private final class PasteAsk {
         let give = reply
         reply = nil
         give?(yes)
-    }
-}
-
-/// The one line over the cells: quiet while something is under way, with a mark of the danger red where something is wrong, and
-/// one thing to press.
-private struct Line: View {
-    let text: String
-    let wrong: Bool
-    var working = false
-    let action: (title: String, run: @MainActor () -> Void)?
-    @Environment(\.look) private var look
-
-    var body: some View {
-        HStack(spacing: Look.Space.m) {
-            if working {
-                ProgressView().controlSize(.small).tint(Color(look.textSecondary))
-            } else if wrong {
-                Image(systemName: "exclamationmark.circle").foregroundStyle(Color(look.error)).accessibilityHidden(true)
-            }
-            Text(text)
-                .sailText(.body)
-                .foregroundStyle(Color(look.text))
-                .fixedSize(horizontal: false, vertical: true)
-            if let action {
-                Button(action.title) { action.run() }
-                    .sailText(.labelStrong)
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("terminal-retry")
-            }
-        }
-        .padding(.horizontal, Look.Space.l)
-        .padding(.vertical, Look.Space.m)
-        .background(Color(look.surfacePop), in: RoundedRectangle(cornerRadius: Look.Corner.panel))
-        .overlay(RoundedRectangle(cornerRadius: Look.Corner.panel).stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
-        .padding(Look.Space.l)
-        .frame(maxWidth: Look.readableWidth)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("terminal-line")
     }
 }

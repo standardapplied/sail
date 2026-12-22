@@ -56,7 +56,7 @@ let package = Package(
             swiftSettings: strict
         ),
         .target(name: "SailFiles", dependencies: ["SailAPI", "SailTerminal", "SailTerminalWire"], swiftSettings: strict),
-        .target(name: "SailSurface", dependencies: ["SailVT", "SailTerminal"], swiftSettings: strict),
+        .target(name: "SailSurface", dependencies: ["SailAPI", "SailDesign", "SailVT", "SailTerminal"], swiftSettings: strict),
         .target(name: "SailRenderer", dependencies: ["SailDesign", "SailSurface", "SailVT"], swiftSettings: strict),
         .target(name: "SailMeasures", dependencies: ["SailSurface", "SailTerminal"], swiftSettings: strict),
         .target(name: "SailDesign", dependencies: ["SailAPI", "SailVT"], swiftSettings: strict),
@@ -132,7 +132,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SailSurfaceTests",
-            dependencies: ["SailSurface", "SailVT", "SailKitTestSupport"],
+            dependencies: ["SailSurface", "SailAPI", "SailDesign", "SailTerminal", "SailVT", "SailKitTestSupport"],
             swiftSettings: strict
         ),
     ],

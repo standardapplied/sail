@@ -5,8 +5,8 @@ import SailChat
 import SailPanels
 import SailPhoneSession
 import SailSession
+import SailSurface
 import SailTerminal
-import SailTouchTerminal
 
 /// The phone's Terminals, held for as long as someone is signed in: the Cloud list as the Mac lists it (``CloudTerminalsModel``), the
 /// sessions the person opened kept attached and warm, and the count of those that want them, which the drawer shows wherever the
@@ -241,11 +241,11 @@ public final class TerminalsHub {
     // MARK: What the screen needs
 
     /// What the screen says of terminal `id`: its own steps (reaching it, why it could not be), else the connection's.
-    public func phase(of id: String) -> TerminalPhase {
+    public func phase(of id: String) -> TerminalLife {
         switch entries[id] {
         case .failed(let why)?: .failed(why)
         case .connecting?, nil: .connecting
-        case .held?: kept[id].map { TerminalPhase(phases[id] ?? $0.link.phase) } ?? .connecting
+        case .held?: kept[id].map { TerminalLife(phases[id] ?? $0.link.phase) } ?? .connecting
         }
     }
 

@@ -2,26 +2,10 @@ import AppKit
 import CoreText
 import SailLook
 
-/// Three dots typed one after another and cleared, again every pulse, by a cursor that steps along as it types and breathes: the
-/// wait a terminal's loader and its reconnecting card say (DESIGN-SYSTEM.md section 3.6, the terminal loader). Every dot is drawn,
-/// each only shown while typed, so nothing is laid out again as they type; Core Animation runs them, opacity and a cursor's
-/// translation alone, and nothing of the app wakes for them. While motion is reduced the dots stand typed and the cursor still.
-public enum TypedDots {
-    public static let count = 3
-
-    /// The moments a pulse's typing changes, as fractions of a pulse, and how many dots stand typed from each: one more each
-    /// ``Look/Timing/stagger``, all of them until a stagger before the pulse ends, then none.
-    public static var steps: [(at: Double, typed: Int)] {
-        let typing = (0 ... count).map { (at: Double($0) * Look.Timing.stagger / Look.Timing.pulse, typed: $0) }
-        return typing + [(at: (Look.Timing.pulse - Look.Timing.stagger) / Look.Timing.pulse, typed: 0)]
-    }
-
-    /// How many dots are typed `seconds` into a pulse (the moments of ``steps`` taken to the millisecond).
-    public static func typed(at seconds: Double) -> Int {
-        let into = (seconds.truncatingRemainder(dividingBy: Look.Timing.pulse) / Look.Timing.pulse * 1000).rounded() / 1000
-        return steps.last { ($0.at * 1000).rounded() / 1000 <= into }?.typed ?? 0
-    }
-
+/// ``TypedDots`` on Core Animation: every dot is drawn, each only shown while typed, so nothing is laid out again as they type;
+/// Core Animation runs them, opacity and a cursor's translation alone, and nothing of the app wakes for them. While motion is
+/// reduced the dots stand typed and the cursor still.
+extension TypedDots {
     /// Dot `index` (from 0) shown only while typed, every pulse from `begin` (a layer's time).
     static func dot(_ index: Int, begin: CFTimeInterval) -> CAKeyframeAnimation {
         discrete("opacity", steps.map { $0.typed > index ? 1.0 : 0.0 }, begin: begin)
@@ -57,7 +41,6 @@ public enum TypedDots {
         breath.beginTime = begin
         return breath
     }
-
 
     static let typingKey = "typing", breathKey = "breath"
 

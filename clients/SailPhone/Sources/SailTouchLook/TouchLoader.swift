@@ -1,0 +1,155 @@
+import SailDesign
+import SwiftUI
+
+/// Skeleton rows on their rows' grid (``SkeletonMeasure``), as the Mac draws them: bars, squares and discs in `well-2`, each row
+/// pulsing a stagger after the one above from `since`, or standing still at full strength while `pulses` is false.
+public struct TouchSkeletonRows: View {
+    let rows: [SkeletonRow]
+    let since: Date?
+    let pulses: Bool
+    @Environment(\.look) private var look
+
+    public init(_ rows: [SkeletonRow], since: Date? = nil, pulses: Bool = false) {
+        self.rows = SkeletonMeasure.rows(rows)
+        self.since = since
+        self.pulses = pulses
+    }
+
+    public var body: some View {
+        TimelineView(.animation(paused: !pulses || since == nil)) { context in
+            let elapsed = since.map { context.date.timeIntervalSince($0) }
+            GeometryReader { room in
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                        self.row(row, index: index, width: Double(room.size.width))
+                            .opacity(pulses ? elapsed.map { Loading.pulse(elapsed: $0, row: index) } ?? 1 : 1)
+                            .padding(.top, index == 0 ? 0 : SkeletonMeasure.gap(row))
+                    }
+                }
+            }
+        }
+        .frame(height: SkeletonMeasure.height(of: rows))
+        .accessibilityHidden(true)
+    }
+
+    private func row(_ row: SkeletonRow, index: Int, width: Double) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(Array(SkeletonMeasure.bars(row, index: index).enumerated()), id: \.offset) { _, bar in
+                RoundedRectangle(cornerRadius: bar.radius)
+                    .fill(Color(look.fillWellStrong))
+                    .frame(width: bar.width(in: width), height: bar.height)
+                    .padding(bar.trailing ? .trailing : .leading, bar.x)
+                    .padding(.top, bar.y)
+                    .frame(maxWidth: .infinity, alignment: bar.trailing ? .topTrailing : .topLeading)
+            }
+        }
+        .frame(height: SkeletonMeasure.height(row))
+    }
+}
+
+/// A region's wait as the Mac's loader makes it (DESIGN-SYSTEM.md section 3.6, Loading; ``Loading``): nothing for
+/// ``Look/Timing/skeletonDelay``, its room kept; then skeleton rows in the shape of the rows that will take their place, fading in
+/// over `fast`; from ``Look/Timing/slowSaid`` one line under them saying what it waits on. Its pulse stands still under Reduce
+/// Motion. It leaves at once, the content taking its place fading in (``TouchLoader/arrival(_:)``). VoiceOver hears `said`.
+public struct TouchLoader: View {
+    let rows: [SkeletonRow]
+    let waitsOn: String
+    let said: String
+    let shown: (() -> Void)?
+    @State private var stage = LoadingStage.quiet
+    @State private var showedAt: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.look) private var look
+
+    /// `shown`: told once, as its skeleton first shows, so the content after it knows to fade in.
+    public init(_ rows: [SkeletonRow], waitsOn: String, said: String, shown: (() -> Void)? = nil) {
+        self.rows = SkeletonMeasure.rows(rows)
+        self.waitsOn = waitsOn
+        self.said = said
+        self.shown = shown
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TouchSkeletonRows(rows, since: showedAt, pulses: Loading.pulses(shown: stage != .quiet, reduced: reduced))
+                .opacity(stage == .quiet ? 0 : 1)
+                .animation(.linear(duration: Look.Timing.fade), value: stage == .quiet)
+            if stage == .slow {
+                Text(waitsOn)
+                    .sailText(.small)
+                    .foregroundStyle(Color(look.textTertiary))
+                    .padding(.leading, SkeletonMeasure.bars(rows.first ?? .subHead, index: 0).first { $0.shape == .bar }?.x ?? 0)
+                    .frame(height: SkeletonMeasure.slowLine)
+                    .transition(.opacity.animation(.linear(duration: Look.Timing.fade)))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(stage == .slow ? "\(said), \(waitsOn)" : said)
+        .task { await follow() }
+    }
+
+    /// Its stages on the clock from when it appeared, until it leaves: its content coming ends the view, and the task with it.
+    private func follow() async {
+        let began = Date()
+        while let next = Loading.next(waited: Date().timeIntervalSince(began)) {
+            try? await Task.sleep(for: .seconds(next + Look.Timing.past))
+            guard !Task.isCancelled else { return }
+            let now = Loading.stage(waited: Date().timeIntervalSince(began))
+            if now != .quiet, stage == .quiet {
+                showedAt = Date()
+                shown?()
+            }
+            stage = now
+        }
+    }
+
+    /// How content takes a loader's place (``Loading/arrival(loaderShown:)``): fading in over `fast` on the mechanical curve where
+    /// the loader showed, in the same place; at once where it never did.
+    public static func arrival(_ loaderShown: Bool) -> AnyTransition {
+        guard let fade = Loading.arrival(loaderShown: loaderShown) else { return .identity }
+        let curve = Look.Ease.mechanical
+        return .asymmetric(insertion: .opacity.animation(.timingCurve(curve.x1, curve.y1, curve.x2, curve.y2, duration: fade)), removal: .identity)
+    }
+}
+
+/// Work under way in a control, as the Mac draws it (DESIGN-SYSTEM.md section 3.6, rule 3): a ring and an arc turning once in
+/// ``Look/Timing/turn`` in the working ink, still where motion is reduced; what stood in its place (`instead`, an icon, or nothing)
+/// for ``Look/Timing/skeletonDelay`` first, so a fast act shows none.
+public struct TouchBusyMark: View {
+    let instead: LineIcon?
+    let side: Double
+    @State private var late = false
+    @State private var turned = false
+    @Environment(\.look) private var look
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    public init(instead: LineIcon? = nil, side: Double = ButtonSize.mark) {
+        self.instead = instead
+        self.side = side
+    }
+
+    public var body: some View {
+        ZStack {
+            if late {
+                let width = LineIcon.width * side / LineIcon.side
+                Circle().stroke(Color(look.separatorStrong), lineWidth: width)
+                Circle()
+                    .trim(from: 0, to: 1 / 4)
+                    .stroke(Color(look.text), style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    .rotationEffect(.degrees(turned ? 360 : 0))
+                    .animation(reduced ? nil : .linear(duration: Look.Timing.turn).repeatForever(autoreverses: false), value: turned)
+                    .onAppear { turned = !reduced }
+            } else if let instead {
+                LineIconView(icon: instead, size: side)
+            }
+        }
+        .frame(width: side, height: side)
+        .accessibilityHidden(true)
+        .task {
+            try? await Task.sleep(for: .seconds(Look.Timing.skeletonDelay))
+            if !Task.isCancelled { late = true }
+        }
+    }
+}

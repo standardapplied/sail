@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 import SailKitTestSupport
+import SailSurface
 import SailTerminal
 import SailTouchTerminal
 import Testing
@@ -61,7 +62,7 @@ import Testing
         let link = try await links.attach(thread: Self.thread, session: "app-shell", reach: reach)
         link.start()
         #expect(await Wait.until { link.phase == .attached })
-        #expect(TerminalPhase(link.phase) == .live)
+        #expect(TerminalLife(link.phase) == .live)
         #expect(await link.endAtHost() == .ended)
         #expect(await Wait.until { !door.sessions.contains("app-shell") })
     }
