@@ -65,7 +65,7 @@ public final class PhoneApp: PushHost {
     }
 
     public init(
-        environment: PhoneEnvironment, launch: PhoneLaunch = PhoneLaunch(arguments: []),
+        environment: PhoneEnvironment, launch: PhoneLaunch = PhoneLaunch(),
         makeSession: @escaping @MainActor (SailClient) -> PhoneSession = { PhoneSession(client: $0) }
     ) {
         let account = Account(
@@ -261,7 +261,7 @@ public final class PhoneApp: PushHost {
         guard let me = session?.drawer else { return }
         if me != shell.me { shell.signedIn(me) }
         shell.keep(scope: session?.scope)
-        if launch.fake, launch.recents, !landed { DemoRecents.seed(shell) }
+        if !landed { for place in launch.recents.reversed() { shell.remember(place) } }
         shell.setServerAddress(flow.standing?.controlPlane.named)
         guard !landed else { return }
         landed = true

@@ -562,13 +562,15 @@ jobs:
           path: ${{ runner.temp }}/sailkit-ios.log
 
   # The iPhone app: every test target of the package on the simulator, then the app bundled as the
-  # simulator runs it (ci/bundle, ad hoc, no signing) and its screens photographed from the demo data
-  # (ci/sim -fake, no server): the drawer, the inbox, the terminals and a thread on an iPhone 17 in
-  # both looks, and the inbox opened out on an iPad mini, which stands for the iPhone Duo's wide
-  # layout. The frames are uploaded for 7 days. The simulator is chosen and booted first, before the
-  # build, which takes minutes: a bundle tested within the first minutes of a simulator's boot has
-  # run up to 50 times slower. ci/hosted-simulator fails at once, naming what the image holds, when
-  # it has no iOS 26 runtime or lacks either device. Runs where SailKit on iOS does.
+  # simulator runs it (ci/bundle, ad hoc, no signing), which fails where the app a phone runs holds
+  # any of the demo (ci/demo-free), and the demo app bundled beside it (BUNDLE_DEMO=1) and its screens
+  # photographed from the demo data (ci/sim -fake, no server): the drawer, the inbox, the terminals
+  # and a thread on an iPhone 17 in both looks, and the inbox opened out on an iPad mini, which stands
+  # for the iPhone Duo's wide layout. The frames are uploaded for 7 days. The simulator is chosen and
+  # booted first, before the build, which takes minutes: a bundle tested within the first minutes of
+  # a simulator's boot has run up to 50 times slower. ci/hosted-simulator fails at once, naming what
+  # the image holds, when it has no iOS 26 runtime or lacks either device. Runs where SailKit on iOS
+  # does.
   sailphone-ios:
     name: SailPhone on iOS
     needs: changes
@@ -611,12 +613,15 @@ jobs:
           grep -oE 'Test run with [0-9]+ tests? in [0-9]+ suites? passed' "$RUNNER_TEMP/sailphone-tests.log" ||
             { echo "::error::xcodebuild said no test run passed"; exit 1; }
 
-      - name: Bundle the app
+      - name: Bundle the app, which holds none of the demo
         run: BUNDLE_DERIVED="$RUNNER_TEMP/derived" ci/bundle "$RUNNER_TEMP/SailPhone.app"
+
+      - name: Bundle the demo app
+        run: BUNDLE_DEMO=1 BUNDLE_DERIVED="$RUNNER_TEMP/derived" ci/bundle "$RUNNER_TEMP/SailPhoneDemo.app"
 
       - name: Photograph the demo
         run: |
-          app="$RUNNER_TEMP/SailPhone.app"
+          app="$RUNNER_TEMP/SailPhoneDemo.app"
           frames="$RUNNER_TEMP/frames"
           thread=thread:00000000-0000-7000-8000-000000000701
           for look in dark light; do

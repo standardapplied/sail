@@ -3,6 +3,7 @@ import SailAPI
 import SailSession
 import Testing
 @testable import SailPhoneSession
+@testable import SailPhoneSessionDemo
 
 @MainActor
 struct SessionDraftsTests {

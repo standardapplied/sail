@@ -1,6 +1,7 @@
 import Foundation
 import SailAccount
 import SailAPI
+import SailPhoneSession
 
 public extension PhoneEnvironment {
     /// The demo's: the recorded wire (``DemoServer``), a passkey that asks nothing and a vault in memory. Signed in unless `signedOut`,
@@ -28,18 +29,5 @@ public extension PhoneEnvironment {
             reachWithin: reachWithin
         )
         return (environment, server)
-    }
-}
-
-public extension PhoneEnvironment {
-    /// The environment `launch` asks for: the device's own, or with `-fake` the demo on the goldens in the app's bundle. A `-fake`
-    /// build without them stops, saying so: the demo never falls back to a real server.
-    @MainActor
-    static func make(for launch: PhoneLaunch, scripts: [any DemoScript] = []) -> PhoneEnvironment {
-        guard launch.fake else { return .live() }
-        guard let goldens = DemoGoldens.bundled() else {
-            fatalError("-fake needs the recorded goldens in the app's resources: build the app with ci/bundle")
-        }
-        return demo(goldens: goldens, health: launch.health, signedOut: launch.signedOut, inbox: DemoInbox(launch.inbox), scripts: scripts, chatLines: launch.chatLines, streamsWords: launch.streamsWords, device: Device.current()).environment
     }
 }

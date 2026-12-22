@@ -1,5 +1,6 @@
 import SailAPI
 import SailPhoneShell
+import SailPhoneShellDemo
 import SailSurface
 import SailTerminal
 import SailTouchTerminal

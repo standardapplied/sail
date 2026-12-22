@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Boots a simulator, installs the app, launches it and saves a screenshot: how a screen of the iPhone app is seen with no server.
+# APP is the demo app (BUNDLE_DEMO=1 ci/bundle APP), which reads the launch arguments; the app itself reads none.
 #
 #   ci/sim APP SCREENSHOT [LAUNCH ARGUMENTS...]
 #
@@ -9,8 +10,8 @@
 #   SIM_WAIT=SECONDS       how long the app is left to draw before the shot (default 3)
 #   SIM_KEEP=1             leave the simulator booted (default: shut it down if this script booted it)
 #
-# The launch arguments go to the app: `-fake` fills it from memory (no server), `-drawer` opens the drawer, `-place NAME`
-# chooses a place. Only the named simulator is touched.
+# The launch arguments go to the app: `-fake` fills it from the recorded wire (no server), `-drawer` opens the drawer, `-place NAME`
+# chooses a place (all of them: Sources/SailPhoneDemoLaunch/DemoLaunch.swift). Only the named simulator is touched.
 set -euo pipefail
 
 usage() {

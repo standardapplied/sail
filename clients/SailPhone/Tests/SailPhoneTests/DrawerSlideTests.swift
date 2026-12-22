@@ -2,6 +2,7 @@ import SailAPI
 import SailDesign
 @testable import SailPhoneShell
 import Testing
+import SailPhoneShellDemo
 
 struct DrawerSlideTests {
     private let slide = DrawerSlide(width: 300)

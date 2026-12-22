@@ -4,6 +4,7 @@ import SailKitTestSupport
 import SailPhoneShell
 import Testing
 @testable import SailPhoneSession
+import SailPhoneShellDemo
 
 /// The phone's notifications: the permission, the token, a silent push, a tap and a button, and a notification while the app is in front.
 @MainActor

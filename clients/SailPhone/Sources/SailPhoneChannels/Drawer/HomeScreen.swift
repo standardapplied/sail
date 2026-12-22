@@ -8,6 +8,8 @@ import SwiftUI
 struct HomeScreen: View {
     let shell: PhoneShellModel
     let session: PhoneSession
+    /// The list starts at its end, where the one who composes the app asks for it.
+    var atEnd = false
     @Environment(\.look) private var look
 
     var body: some View {
@@ -17,7 +19,7 @@ struct HomeScreen: View {
                 .padding(.bottom, Look.Space.m)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .defaultScrollAnchor(PhoneLaunch.current.homeScrolled ? .bottom : .top)
+        .defaultScrollAnchor(atEnd ? .bottom : .top)
         .background(Color(look.surface).ignoresSafeArea())
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

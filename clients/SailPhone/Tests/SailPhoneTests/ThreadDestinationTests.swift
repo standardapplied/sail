@@ -1,6 +1,7 @@
 import SailAPI
 import Testing
 @testable import SailPhoneShell
+import SailPhoneShellDemo
 
 @MainActor
 struct ThreadDestinationTests {

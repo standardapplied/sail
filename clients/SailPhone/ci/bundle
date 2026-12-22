@@ -2,15 +2,18 @@
 # Builds the iPhone app and lays out its .app by hand, as the Mac app's ci/bundle does from swift build: the executable, Info.plist,
 # the app's icon (ci/Assets.xcassets, compiled by Xcode's actool), and the Mac app's own fonts and their licences (read where they
 # are, clients/SailApp/Fonts). No Xcode project: xcodebuild builds
-# the package's SailPhone product. For the simulator (the default) no signing identity is needed and a simulator runs the bundle as
-# it is; for a device, a provisioning profile and its identity sign it.
+# the package's SailPhone product, the app a person's phone runs: it holds none of the demo and reads no launch argument, which
+# ci/demo-free checks of the package before the build and of the executable after it. For the simulator (the default) no signing
+# identity is needed and a simulator runs the bundle as it is; for a device, a provisioning profile and its identity sign it.
 #
 #   ci/bundle [APP]            APP defaults to .build/SailPhone.app
 #   BUNDLE_DERIVED=DIR         xcodebuild's derived data (default .build/xcode)
-#   BUNDLE_IDENTIFIER=ID       the bundle identifier (default sh.standardapplied.sail)
+#   BUNDLE_IDENTIFIER=ID       the bundle identifier (default sh.standardapplied.sail; the demo's, sh.standardapplied.sail.demo,
+#                              so the demo never takes the app's place where both are installed)
 #
-#   BUNDLE_GOLDENS=0|1         the server's recorded goldens, which -fake plays, copied into Goldens/ (default: in for the
-#                              simulator, out for a device)
+#   BUNDLE_DEMO=1              build the demo app in the app's place (the SailPhoneDemo product): the same app, which reads the
+#                              launch arguments ci/sim gives it and with -fake plays the server's recorded goldens, copied into
+#                              Goldens/. It is what the simulator's frames are taken of, and never what is shipped
 #   BUNDLE_PROFILE=FILE        build for a device: embed this provisioning profile and sign for it. Needs BUNDLE_SIGN_IDENTITY;
 #                              the team, the app's identifier and get-task-allow are read from the profile, which must name
 #                              BUNDLE_IDENTIFIER and allow webcredentials:sail.standardapplied.com
@@ -25,23 +28,26 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 readonly app=${1:-.build/SailPhone.app}
 readonly derived=${BUNDLE_DERIVED:-.build/xcode}
-readonly identifier=${BUNDLE_IDENTIFIER:-sh.standardapplied.sail}
-readonly product=SailPhone
+if [[ ${BUNDLE_DEMO:-0} == 1 ]]; then
+  readonly demo=1 product=SailPhoneDemo identifier=${BUNDLE_IDENTIFIER:-sh.standardapplied.sail.demo}
+else
+  readonly demo=0 product=SailPhone identifier=${BUNDLE_IDENTIFIER:-sh.standardapplied.sail}
+fi
 readonly profile=${BUNDLE_PROFILE:-}
 if [[ -n $profile ]]; then
   [[ -f $profile ]] || { echo "ci/bundle: no provisioning profile at $profile" >&2; exit 1; }
   [[ -n ${BUNDLE_SIGN_IDENTITY:-} ]] || { echo "ci/bundle: BUNDLE_PROFILE needs BUNDLE_SIGN_IDENTITY" >&2; exit 1; }
   readonly platform=iPhoneOS sdk=iphoneos destination='generic/platform=iOS' products=$derived/Build/Products/Debug-iphoneos
-  readonly goldens=${BUNDLE_GOLDENS:-0}
 else
   readonly platform=iPhoneSimulator sdk=iphonesimulator destination='generic/platform=iOS Simulator' products=$derived/Build/Products/Debug-iphonesimulator
-  readonly goldens=${BUNDLE_GOLDENS:-1}
 fi
 
+[[ $demo == 1 ]] || ci/demo-free
 xcodebuild build -scheme "$product" -destination "$destination" -derivedDataPath "$derived" \
   -jobs 6 ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet
 [[ -x $products/$product ]] || { echo "ci/bundle: $products/$product is missing after the build" >&2; exit 1; }
 [[ $(lipo -archs "$products/$product") == arm64 ]] || { echo "ci/bundle: $product is not arm64 only" >&2; exit 1; }
+[[ $demo == 1 ]] || ci/demo-free "$products/$product"
 if [[ -d $products/PackageFrameworks ]] && [[ -n $(ls -A "$products/PackageFrameworks") ]]; then
   echo "ci/bundle: $products/PackageFrameworks holds a framework, and this bundle embeds none: every library is linked into the executable" >&2
   exit 1
@@ -53,7 +59,7 @@ rm -rf "$app"
 mkdir -p "$app/Fonts"
 cp "$products/$product" "$app/$product"
 cp ../SailApp/Fonts/*.ttf ../SailApp/Fonts/*.txt "$app/Fonts/"
-if [[ $goldens != 0 ]]; then
+if [[ $demo == 1 ]]; then
   mkdir -p "$app/Goldens"
   cp -R ../SailKit/Tests/Goldens/wire ../SailKit/Tests/Goldens/wire-next ../SailKit/Tests/Goldens/http "$app/Goldens/"
 fi

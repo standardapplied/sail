@@ -11,6 +11,7 @@ import SwiftUI
 /// list says which row is open and chooses another.
 struct TerminalsScreen: View {
     let hub: TerminalsHub
+    var launch = TerminalsLaunch()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @State private var picking = false
@@ -23,8 +24,8 @@ struct TerminalsScreen: View {
             .task(id: hub.list.rows.count + 100 * hub.list.computers.count) {
                 guard !launched, !hub.list.computers.isEmpty else { return }
                 launched = true
-                if LaunchTerminals.picker { picking = true }
-                if let wanted = LaunchTerminals.opened, let row = hub.list.rows.first(where: { $0.id == wanted || $0.session == wanted }) {
+                if launch.picker { picking = true }
+                if let wanted = launch.opened, let row = hub.list.rows.first(where: { $0.id == wanted || $0.session == wanted }) {
                     show(row.id)
                 }
             }
@@ -72,16 +73,20 @@ struct TerminalsScreen: View {
     }
 }
 
-/// What the launch arguments ask to see at once: the picker for a new terminal (`-terminals-new`), a terminal opened
-/// (`-place terminal:ID`, the row's id or its session's name), and the keyboard raised on it (`-terminals-keyboard`).
-enum LaunchTerminals {
-    static let picker = CommandLine.arguments.contains("-terminals-new")
-    static let keyboard = CommandLine.arguments.contains("-terminals-keyboard")
-    static let opened: String? = {
-        guard let at = CommandLine.arguments.firstIndex(of: "-place"), at + 1 < CommandLine.arguments.count else { return nil }
-        let place = CommandLine.arguments[at + 1]
-        return place.hasPrefix("terminal:") ? String(place.dropFirst("terminal:".count)) : nil
-    }()
+/// What the one who composes the app asks the Terminals to open with. The app itself asks nothing.
+public struct TerminalsLaunch: Equatable, Sendable {
+    /// The picker for a new terminal is up once the computers are read.
+    public var picker: Bool
+    /// A terminal is opened once the list has it, by its row's id or its session's name.
+    public var opened: String?
+    /// A terminal's screen opens with the keyboard up.
+    public var keyboard: Bool
+
+    public init(picker: Bool = false, opened: String? = nil, keyboard: Bool = false) {
+        self.picker = picker
+        self.opened = opened
+        self.keyboard = keyboard
+    }
 }
 
 /// The list: its states, the rows by computer, a row's swipe, menu and rename.

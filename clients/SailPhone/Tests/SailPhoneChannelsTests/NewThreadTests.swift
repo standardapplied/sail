@@ -4,6 +4,7 @@ import SailSession
 import Testing
 @testable import SailPhoneChannels
 @testable import SailPhoneSession
+@testable import SailPhoneSessionDemo
 
 @MainActor
 struct NewThreadTests {

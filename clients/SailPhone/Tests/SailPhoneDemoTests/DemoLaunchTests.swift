@@ -1,0 +1,66 @@
+import SailPanels
+import SailPhoneChannels
+import SailPhoneComposition
+import SailPhoneInbox
+import SailPhoneSession
+import SailPhoneSessionDemo
+import SailPhoneShell
+import SailPhoneTerminals
+import Testing
+@testable import SailPhoneDemoLaunch
+
+struct DemoLaunchTests {
+    @Test func launchArgumentsAreRead() {
+        let launch = DemoLaunch(arguments: ["-fake-signed-out", "-address", "a.b", "-continue", "-fake-health", "down", "-place", "channel:infra", "-drawer"])
+        #expect(launch.fake && launch.signedOut && launch.app.phone.pressContinue && launch.app.phone.drawer)
+        #expect(launch.app.phone.address == "a.b" && launch.health == .down && launch.app.phone.place == .channel(named: "infra"))
+        #expect(DemoLaunch(arguments: ["-place", "account"]).app.phone.place == .destination(.account))
+        #expect(!DemoLaunch(arguments: []).fake)
+    }
+
+    @Test func noArgumentsAskNothingOfTheApp() {
+        #expect(DemoLaunch(arguments: ["SailPhoneDemo"]).app == AppLaunch())
+    }
+
+    @Test func theLaunchNamesHomeAThreadAndASubthreadOverIt() {
+        #expect(DemoLaunch(arguments: ["-place", "home"]).app.phone.place == .destination(.home))
+        #expect(DemoLaunch(arguments: ["-place", "thread:a"]).app.phone.place == .destination(.thread("a")))
+        #expect(DemoLaunch(arguments: ["-place", "thread:a/b"]).app.phone.place == .subthread(of: "a", "b"))
+    }
+
+    @Test func theLaunchNamesAThreadAndANewThread() {
+        #expect(DemoLaunch(arguments: ["-fake", "-place", "thread:abc"]).app.phone.place == .destination(.thread("abc")))
+        #expect(DemoLaunch(arguments: ["-place", "newthread"]).app.phone.place == .newThread(inChannelNamed: nil))
+        #expect(DemoLaunch(arguments: ["-place", "newthread:infra"]).app.phone.place == .newThread(inChannelNamed: "infra"))
+        #expect(DemoLaunch(arguments: ["-place", "channel:infra"]).app.phone.place == .channel(named: "infra"))
+    }
+
+    @Test func theLaunchAsksForALongThreadAndStreamedWords() {
+        let launch = DemoLaunch(arguments: ["-fake", "-chat-lines", "5000", "-fake-stream"])
+        #expect(launch.chatLines == 5_000 && launch.streamsWords)
+    }
+
+    @Test func aTerminalPlaceOpensTerminalsAtThatTerminal() {
+        let launch = DemoLaunch(arguments: ["-fake", "-place", "terminal:app-shell", "-terminals-keyboard"])
+        #expect(launch.app.phone.place == .destination(.terminals))
+        #expect(launch.app.terminals == TerminalsLaunch(opened: "app-shell", keyboard: true))
+        #expect(DemoLaunch(arguments: ["-fake", "-terminals-new", "-terminals-one"]).app.terminals == TerminalsLaunch(picker: true))
+        #expect(DemoLaunch(arguments: ["-fake", "-terminals-one"]).terminals == .one)
+    }
+
+    @Test func theLaunchNamesTheInboxsTabAndWhetherToOpen() {
+        let launch = DemoLaunch(arguments: ["-fake", "-inbox-tab", "done", "-inbox-open", "-fake-inbox", "empty"])
+        #expect(launch.app.inbox == InboxLaunch(tab: .done, opensFirst: true) && launch.inbox == .empty)
+        #expect(DemoLaunch(arguments: []).app.inbox == DemoLaunch(arguments: ["-inbox-tab", "nonsense"]).app.inbox)
+    }
+
+    @Test func theLaunchAsksTheChannelsScreensForTheirStates() {
+        let launch = DemoLaunch(arguments: ["-fake", "-home-scrolled", "-members", "-draft", "@cl"])
+        #expect(launch.app.channels == ChannelsLaunch(homeScrolled: true, members: true, draft: "@cl"))
+    }
+
+    @Test func recentsAreTheDemosAndOnlyOnTheRecordedWire() {
+        #expect(DemoLaunch(arguments: ["-fake-recents", "-fake"]).app.phone.recents == DemoRecents.places)
+        #expect(DemoLaunch(arguments: ["-fake-recents"]).app.phone.recents.isEmpty)
+    }
+}

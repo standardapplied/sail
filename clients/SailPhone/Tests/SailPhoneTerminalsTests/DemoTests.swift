@@ -5,6 +5,7 @@ import SailPhoneShell
 import Testing
 @testable import SailPhoneTerminals
 import SailPhoneTerminalsDemo
+@testable import SailPhoneSessionDemo
 
 /// The Terminals' demo: its script answers the real store's routes from the recorded wire, and the launch arguments ask for it.
 @MainActor
@@ -55,7 +56,6 @@ import SailPhoneTerminalsDemo
     }
 
     @Test func aTerminalPlaceOpensTerminalsAndTheShellHoldsTheCount() {
-        #expect(PhoneLaunch(arguments: ["-fake", "-place", "terminal:app-shell"]).place == .destination(.terminals))
         let shell = PhoneShellModel()
         shell.setTerminalsNeedYou(3)
         #expect(shell.terminalsNeedYou == 3)

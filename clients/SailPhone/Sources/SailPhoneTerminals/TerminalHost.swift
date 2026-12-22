@@ -11,6 +11,7 @@ import SwiftUI
 struct TerminalHost: View {
     let hub: TerminalsHub
     let id: String
+    var keyboardUp = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -19,7 +20,7 @@ struct TerminalHost: View {
             onEvent: { event in
                 if case .screen(.bell) = event, scenePhase == .active { Haptics.bell() }
             },
-            keyboardUp: LaunchTerminals.keyboard
+            keyboardUp: keyboardUp
         )
     }
 }
@@ -38,12 +39,13 @@ enum Haptics {
 struct TerminalPage: View {
     let hub: TerminalsHub
     let id: String
+    var keyboardUp = false
     @State private var viewer = UUID()
     @Environment(\.phoneShell) private var shell
     @Environment(\.threadIsOnTop) private var onTop
 
     var body: some View {
-        TerminalHost(hub: hub, id: id)
+        TerminalHost(hub: hub, id: id, keyboardUp: keyboardUp)
             .onChange(of: onTop, initial: true) { _, top in
                 if top { hub.show(id, to: viewer) } else { hub.hide(id, from: viewer) }
             }

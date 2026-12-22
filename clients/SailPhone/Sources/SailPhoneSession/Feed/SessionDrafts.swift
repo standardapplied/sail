@@ -14,7 +14,7 @@ public final class SessionDrafts {
     private let scope: @MainActor () -> String?
     /// What is held, by key: loaded from the defaults as each is first asked for.
     private var words: [String: String] = [:]
-    /// Keys not written to the defaults (a screenshot's `-draft`).
+    /// Keys not written to the defaults (a draft the launch put in the composer).
     private var transient: Set<String> = []
     private var order: [String]?
 

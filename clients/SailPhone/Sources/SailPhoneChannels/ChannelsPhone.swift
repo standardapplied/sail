@@ -8,14 +8,16 @@ import SwiftUI
 ///
 ///     var destinations = ChannelsPhone.destinations(shell: app.shell)
 ///     destinations.inbox = { ... }
+///
+/// `launch` is what the one who composes the app asks the screens to open with: nothing, for the app itself.
 public enum ChannelsPhone {
     @MainActor
-    public static func destinations(shell: PhoneShellModel) -> LiveScreens.Destinations {
+    public static func destinations(shell: PhoneShellModel, launch: ChannelsLaunch = ChannelsLaunch()) -> LiveScreens.Destinations {
         var destinations = LiveScreens.Destinations()
-        destinations.home = { context in AnyView(HomeScreen(shell: shell, session: context.session)) }
+        destinations.home = { context in AnyView(HomeScreen(shell: shell, session: context.session, atEnd: launch.homeScrolled)) }
         destinations.channel = { channel, context in AnyView(ChannelScreenView(session: context.session, channel: channel)) }
-        destinations.thread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id)) }
-        destinations.subthread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: true)) }
+        destinations.thread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: false, launch: launch)) }
+        destinations.subthread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: true, launch: launch)) }
         destinations.newThread = { channel, context in
             AnyView(NewThreadView(session: context.session, channel: channel) { shell.select(.thread($0)) })
         }

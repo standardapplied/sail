@@ -1,0 +1,132 @@
+import Foundation
+import SailAPI
+import SailPanels
+import SailPhoneChannels
+import SailPhoneComposition
+import SailPhoneInbox
+import SailPhoneSession
+import SailPhoneSessionDemo
+import SailPhoneShell
+import SailPhoneTerminals
+import SailPhoneTerminalsDemo
+
+/// What the launch arguments ask of the demo app. With none, it is the app on the device's own environment. The demo plays the
+/// server's recorded wire (``DemoServer``) so every screen can be seen with no server:
+///
+///     -fake                       the app, signed in, on the recorded wire
+///     -fake-signed-out            the app, signed out: sign-in runs against the recorded wire
+///     -fake-health ok|hangs|down|notSail   how the demo server answers its health check (default ok)
+///     -address TEXT               the server address typed in the sign-in's field
+///     -continue                   presses Continue once the sign-in shows (with -address)
+///     -place NAME                 opens at home, inbox, terminals, terminal:ID (a terminal's screen, by its row's id or its session's
+///                                 name), account, channel:NAME, thread:ID, thread:ID/SUB (a sub-thread over its thread), newthread
+///                                 or newthread:CHANNEL
+///     -fake-inbox full|empty|failed   what the demo's inbox holds: every kind of item, none, or a server that cannot read it
+///     -chat-lines N               the demo holds a thread of N lines (-place thread:00000000-0000-7000-8000-000000000999)
+///     -fake-stream                an agent says words in the first thread's open turn, as it streams
+///     -fake-recents               the demo's drawer lists places the person last opened (with -fake)
+///     -home-scrolled              Home starts at the end of its list, for a frame of the last row over the tab bar
+///     -drawer                     opens with the drawer out (a compact width)
+///     -inbox-tab open|snoozed|done   the Inbox's list chosen
+///     -inbox-open                 the Inbox's first row's thread opened, once the rows arrive
+///     -members                    a thread opens with its people's sheet up
+///     -draft TEXT                 a thread opens with TEXT in its composer, focused, for a frame of the `@` list
+///     -terminals-new              the picker for a new terminal is up
+///     -terminals-keyboard         a terminal's screen opens with the keyboard up
+///
+/// The Terminals' list is in the state ``TerminalsScript`` reads (`-terminals-empty` and the rest).
+public struct DemoLaunch: Equatable, Sendable {
+    public var fake = false
+    public var signedOut = false
+    public var health = DemoServer.Health.ok
+    public var inbox = DemoInbox.Mode.full
+    /// `-chat-lines N`: the demo holds a long thread of N lines in the first channel (`thread:` names it).
+    public var chatLines = 0
+    /// `-fake-stream`: an agent says words in the first thread's open turn, as the server streams them.
+    public var streamsWords = false
+    /// The state of the demo's Terminals list.
+    public var terminals = TerminalsScript.Mode.two
+    /// What the app is asked to open with.
+    public var app = AppLaunch()
+
+    public init(arguments: [String] = CommandLine.arguments) {
+        terminals = TerminalsScript(arguments: arguments).mode
+        var recents = false
+        var arguments = arguments.makeIterator()
+        while let argument = arguments.next() {
+            switch argument {
+            case "-fake": fake = true
+            case "-fake-signed-out": fake = true; signedOut = true
+            case "-fake-health": health = arguments.next().flatMap(DemoServer.Health.init(rawValue:)) ?? .ok
+            case "-address": app.phone.address = arguments.next()
+            case "-continue": app.phone.pressContinue = true
+            case "-drawer": app.phone.drawer = true
+            case "-fake-recents": recents = true
+            case "-home-scrolled": app.channels.homeScrolled = true
+            case "-fake-inbox": inbox = arguments.next().flatMap(DemoInbox.Mode.init(rawValue:)) ?? .full
+            case "-chat-lines": chatLines = arguments.next().flatMap(Int.init) ?? 0
+            case "-fake-stream": streamsWords = true
+            case "-place": place(arguments.next())
+            case "-inbox-tab": app.inbox.tab = arguments.next().flatMap(InboxTab.init(rawValue:)) ?? .open
+            case "-inbox-open": app.inbox.opensFirst = true
+            case "-members": app.channels.members = true
+            case "-draft": app.channels.draft = arguments.next()
+            case "-terminals-new": app.terminals.picker = true
+            case "-terminals-keyboard": app.terminals.keyboard = true
+            default: break
+            }
+        }
+        if fake, recents { app.phone.recents = DemoRecents.places }
+    }
+
+    /// `-place NAME`: the place the app opens at, and for `terminal:ID` the terminal the Terminals open.
+    private mutating func place(_ name: String?) {
+        app.phone.place = name.flatMap(Self.place)
+        let terminal = "terminal:"
+        app.terminals.opened = name.flatMap { $0.hasPrefix(terminal) ? String($0.dropFirst(terminal.count)) : nil }
+    }
+
+    static func place(_ name: String) -> PhoneLaunch.Place? {
+        switch name {
+        case "home": .destination(.home)
+        case "inbox": .destination(.inbox)
+        case "terminals": .destination(.terminals)
+        case "account": .destination(.account)
+        case "newthread": .newThread(inChannelNamed: nil)
+        case _ where name.hasPrefix("terminal:"): .destination(.terminals)
+        default:
+            if name.hasPrefix("channel:") { .channel(named: String(name.dropFirst("channel:".count))) }
+            else if name.hasPrefix("thread:") { thread(String(name.dropFirst("thread:".count))) }
+            else if name.hasPrefix("newthread:") { .newThread(inChannelNamed: String(name.dropFirst("newthread:".count))) }
+            else { nil }
+        }
+    }
+
+    /// `thread:ID` is a thread; `thread:ID/SUB`, a sub-thread of it pushed over it.
+    private static func thread(_ ids: String) -> PhoneLaunch.Place {
+        let parts = ids.split(separator: "/", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return .destination(.thread(ids)) }
+        return .subthread(of: parts[0], parts[1])
+    }
+
+    /// What the app stands on: the device's own, or with `-fake` the demo on the goldens in the app's bundle. A `-fake` build
+    /// without them stops, saying so: the demo never falls back to a real server.
+    @MainActor
+    public func environment() -> PhoneEnvironment {
+        guard fake else { return .live() }
+        guard let goldens = DemoGoldens.bundled() else {
+            fatalError("-fake needs the recorded goldens in the app's resources: build the demo app with BUNDLE_DEMO=1 ci/bundle")
+        }
+        return PhoneEnvironment.demo(
+            goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox), scripts: [TerminalsScript(mode: terminals)], chatLines: chatLines,
+            streamsWords: streamsWords, device: Device.current()
+        ).environment
+    }
+
+    /// The app composed as the launch asks: with `-fake`, a scripted shell stands on every terminal in place of a runner's door.
+    @MainActor
+    public func composition() -> PhoneComposition {
+        guard fake else { return PhoneComposition(environment: environment(), launch: app) }
+        return PhoneComposition(environment: environment(), launch: app) { _ in DemoTerminalLinks() }
+    }
+}

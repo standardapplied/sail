@@ -1,6 +1,6 @@
 import Foundation
 import SailAPI
-import SailPhoneSession
+import SailPhoneSessionDemo
 
 /// The Terminals' part of the demo server: `GET /v1/terminals` as the server recorded it with sessions that ask something (WIRE.md 4t,
 /// `wire-next/terminals-attention`), a second computer made from it, a ticket for each session and a rename answered, so the real
@@ -26,7 +26,7 @@ public struct TerminalsScript: DemoScript {
         self.now = now
     }
 
-    /// The script the launch arguments ask for; nil with no `-fake`.
+    /// The script the launch arguments ask for.
     public init(arguments: [String], now: @escaping @Sendable () -> Date = { Date() }) {
         self.now = now
         let modes: [(String, Mode)] = [

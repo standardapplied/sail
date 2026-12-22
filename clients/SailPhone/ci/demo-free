@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Holds the app a person's phone runs apart from the demo. A target of the package whose name holds "Demo" is the demo's: its
+# recorded wire, its scripted shells, its made-up people and its reading of the launch arguments. This fails when
+#
+#   - the SailPhone product reaches a demo target through its targets' dependencies, or any other target that is not the demo's
+#     or a test's depends on one (Package.swift, read with swift package dump-package);
+#   - a source of a target that is not the demo's reads the launch arguments (CommandLine, ProcessInfo's arguments);
+#   - BINARY, when given, holds a demo target's name or a `-fake` argument (ci/bundle gives the real app's executable it built).
+#
+#   ci/demo-free [BINARY]
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+swift package dump-package | python3 -c '
+import json, os, re, subprocess, sys
+
+binary = sys.argv[1] if len(sys.argv) > 1 else None
+package = json.load(sys.stdin)
+targets = {target["name"]: target for target in package["targets"]}
+demo = sorted(name for name in targets if "Demo" in name)
+failures = []
+
+def local(target):
+    names = (next(iter(dependency.values()))[0] for dependency in target["dependencies"])
+    return [name for name in names if name in targets]
+
+def reach(name, seen):
+    if name not in seen:
+        seen.add(name)
+        for dependency in local(targets[name]):
+            reach(dependency, seen)
+    return seen
+
+app = next(product for product in package["products"] if product["name"] == "SailPhone")
+reached = set()
+for name in app["targets"]:
+    reach(name, reached)
+for name in sorted(reached & set(demo)):
+    failures.append(f"the SailPhone product reaches the demo target {name}")
+for name, target in sorted(targets.items()):
+    if name in demo or target["type"] == "test":
+        continue
+    for dependency in local(target):
+        if dependency in demo:
+            failures.append(f"the target {name} depends on the demo target {dependency}")
+    root = target.get("path") or os.path.join("Sources", name)
+    for folder, _, files in os.walk(root):
+        for file in sorted(files):
+            path = os.path.join(folder, file)
+            if file.endswith(".swift") and re.search(r"CommandLine\b|\.arguments\b", open(path, encoding="utf-8").read()):
+                failures.append(f"{path} reads the launch arguments, which only the demo does")
+if binary:
+    strings = subprocess.run(["strings", "-", binary], check=True, capture_output=True, text=True, errors="replace").stdout
+    for word in demo + ["-fake"]:
+        count = sum(1 for line in strings.splitlines() if word in line)
+        if count:
+            failures.append(f"{binary} holds {word} ({count} strings)")
+for failure in failures:
+    print(f"ci/demo-free: {failure}", file=sys.stderr)
+sys.exit(1 if failures else 0)
+' "$@"
+echo "ci/demo-free: the SailPhone product holds none of the demo${1:+, nor does $1}"

@@ -3,6 +3,7 @@ import SailAPI
 import SailChat
 import SailDesign
 import SailSession
+import SailTouchChat
 
 /// A thread made up by hand for the gallery and for tests: every block a message can hold, an ask, sub-threads, a queued agent and
 /// a message still streaming. Names and words are invented and say so.

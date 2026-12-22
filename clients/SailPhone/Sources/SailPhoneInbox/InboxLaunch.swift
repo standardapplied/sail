@@ -1,21 +1,14 @@
 import SailPanels
 
-/// What the launch arguments ask of the Inbox, to see it in the states worth seeing with no one to tap it:
-///
-///     -inbox-tab open|snoozed|done   the list chosen
-///     -inbox-open                    the first row's thread opened, once the rows arrive
-struct InboxLaunch: Equatable {
-    var tab = InboxTab.open
-    var opensFirst = false
+/// What the one who composes the app asks the Inbox to open with. The app itself asks nothing.
+public struct InboxLaunch: Equatable, Sendable {
+    /// The list chosen.
+    public var tab: InboxTab
+    /// The first row's thread is opened once the rows arrive.
+    public var opensFirst: Bool
 
-    init(arguments: [String]) {
-        var arguments = arguments.makeIterator()
-        while let argument = arguments.next() {
-            switch argument {
-            case "-inbox-tab": tab = arguments.next().flatMap(InboxTab.init(rawValue:)) ?? .open
-            case "-inbox-open": opensFirst = true
-            default: break
-            }
-        }
+    public init(tab: InboxTab = .open, opensFirst: Bool = false) {
+        self.tab = tab
+        self.opensFirst = opensFirst
     }
 }

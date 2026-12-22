@@ -3,6 +3,7 @@ import SailAPI
 import SailPhoneSession
 import SailSession
 import Synchronization
+@testable import SailPhoneSessionDemo
 
 /// The demo server's wire with a switch that fails what a person writes, so a refused or lost post can be seen and sent again.
 final class Flaky: Transport {

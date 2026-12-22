@@ -8,6 +8,7 @@ import SailTouchChat
 import Testing
 @testable import SailPhoneChannels
 @testable import SailPhoneSession
+@testable import SailPhoneSessionDemo
 
 @MainActor
 struct OlderFailureTests {

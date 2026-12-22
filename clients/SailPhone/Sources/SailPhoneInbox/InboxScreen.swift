@@ -12,17 +12,20 @@ import SwiftUI
 public struct InboxScreen: View {
     @State private var held = HeldFeed()
     private let session: PhoneSession
+    private let launch: InboxLaunch
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.listHasPageBeside) private var beside
 
-    public init(session: PhoneSession) {
+    /// `launch` is what the one who composes the app asks the Inbox to open with: nothing, for the app itself.
+    public init(session: PhoneSession, launch: InboxLaunch = InboxLaunch()) {
         self.session = session
+        self.launch = launch
     }
 
     /// The one feed this screen has: made the first time the body asks, never again.
     private var feed: InboxFeed {
-        held.feed { InboxFeed(session: session, launch: InboxLaunch(arguments: CommandLine.arguments)) }
+        held.feed { InboxFeed(session: session, launch: launch) }
     }
 
     private func wire(_ feed: InboxFeed) {

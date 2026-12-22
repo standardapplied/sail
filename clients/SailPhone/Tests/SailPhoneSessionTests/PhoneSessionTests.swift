@@ -3,6 +3,7 @@ import SailAPI
 import SailSession
 import Testing
 @testable import SailPhoneSession
+@testable import SailPhoneSessionDemo
 
 private final class Counter: @unchecked Sendable {
     var count = 0

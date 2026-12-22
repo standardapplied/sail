@@ -6,6 +6,7 @@ import SailPhoneShell
 import SailSession
 import Testing
 @testable import SailPhoneSession
+@testable import SailPhoneSessionDemo
 
 /// The demo server, except the phone's device registrations, which a test's desk answers.
 private struct Routing: Transport {
@@ -24,27 +25,13 @@ private struct Routing: Transport {
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct PhoneAppTests {
-    private func app(signedOut: Bool = false, health: DemoServer.Health = .ok, _ arguments: [String] = [], passkeys: DemoPasskeys = DemoPasskeys()) -> PhoneApp {
+    private func app(signedOut: Bool = false, health: DemoServer.Health = .ok, _ launch: PhoneLaunch = PhoneLaunch(), passkeys: DemoPasskeys = DemoPasskeys()) -> PhoneApp {
         let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: health, signedOut: signedOut, passkeys: passkeys, reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
-        return PhoneApp(environment: environment, launch: PhoneLaunch(arguments: arguments))
-    }
-
-    @Test func launchArgumentsAreRead() {
-        let launch = PhoneLaunch(arguments: ["-fake-signed-out", "-address", "a.b", "-continue", "-fake-health", "down", "-place", "channel:infra", "-drawer"])
-        #expect(launch.fake && launch.signedOut && launch.pressContinue && launch.drawer)
-        #expect(launch.address == "a.b" && launch.health == .down && launch.place == .channel(named: "infra"))
-        #expect(PhoneLaunch(arguments: ["-place", "account"]).place == .destination(.account))
-        #expect(!PhoneLaunch(arguments: []).fake)
-    }
-
-    @Test func theLaunchNamesHomeAThreadAndASubthreadOverIt() {
-        #expect(PhoneLaunch(arguments: ["-place", "home"]).place == .destination(.home))
-        #expect(PhoneLaunch(arguments: ["-place", "thread:a"]).place == .destination(.thread("a")))
-        #expect(PhoneLaunch(arguments: ["-place", "thread:a/b"]).place == .subthread(of: "a", "b"))
+        return PhoneApp(environment: environment, launch: launch)
     }
 
     @Test func aSubthreadLaunchedIsPushedOverItsThread() async {
-        let app = app(["-place", "thread:t-1/t-2"])
+        let app = app(PhoneLaunch(place: .subthread(of: "t-1", "t-2")))
         await app.launchApp()
         #expect(await Support.eventually { app.shell.me != nil })
         #expect(app.shell.path(of: .home) == [.thread("t-1"), .subthread("t-2")])
@@ -62,7 +49,7 @@ struct PhoneAppTests {
     }
 
     @Test func aHeldSessionLaunchesIntoTheShellWithTheLivePerson() async {
-        let app = app(["-place", "channel:infra", "-drawer"])
+        let app = app(PhoneLaunch(place: .channel(named: "infra"), drawer: true))
         #expect(app.phase == .launching)
         await app.launchApp()
         #expect(await Support.eventually { app.shell.me != nil })
@@ -176,7 +163,7 @@ struct PhoneAppTests {
         let desk = StreamDesk()
         let store = SessionStore(client: SailClient(transport: desk, token: "tok"))
         let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: .ok, signedOut: false, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
-        let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: []), makeSession: { _ in PhoneSession(store: store) })
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(), makeSession: { _ in PhoneSession(store: store) })
         await app.launchApp()
         let me = try #require(await desk.asked.next())
         #expect(me.line == "GET /v1/me")
@@ -220,7 +207,7 @@ struct PhoneAppTests {
         let desk = StreamDesk()
         let store = SessionStore(client: SailClient(transport: desk, token: "tok"))
         let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: .ok, signedOut: false, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
-        let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: ["-place", "thread:t-9"]), makeSession: { _ in PhoneSession(store: store) })
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(place: .destination(.thread("t-9"))), makeSession: { _ in PhoneSession(store: store) })
         app.scene(inFront: true)
         await app.launchApp()
         try #require(await desk.asked.next()).answer(try Wire.answer("me", seq: 0) { $0["channels"] = [] })
@@ -242,7 +229,7 @@ struct PhoneAppTests {
             longPoll: demo.longPoll, defaults: demo.defaults,
             reachWithin: demo.reachWithin, notices: icon, pushEnvironment: .development
         )
-        let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: []), makeSession: { _ in PhoneSession(store: store) })
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(), makeSession: { _ in PhoneSession(store: store) })
         if let token { app.notices.tokenArrived(token) }
         await app.launchApp()
         try #require(await desk.asked.next()).answer(try Wire.answer("me", seq: 0) { me in
@@ -312,7 +299,7 @@ struct PhoneAppTests {
         let desk = StreamDesk()
         let store = SessionStore(client: SailClient(transport: desk, token: "tok"))
         let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: .ok, signedOut: false, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
-        let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: []), makeSession: { _ in PhoneSession(store: store) })
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(), makeSession: { _ in PhoneSession(store: store) })
         await app.notices.tapped(PushTap(.open, payload: PushPayload(kind: .mention, threadID: "t-77")))
         #expect(app.shell.me == nil)
         await app.launchApp()
@@ -329,7 +316,7 @@ struct PhoneAppTests {
             device: demo.device, authenticator: demo.authenticator, vault: locked, connect: demo.connect, longPoll: demo.longPoll, defaults: demo.defaults,
             reachWithin: demo.reachWithin
         )
-        let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: []))
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch())
         await app.launchApp()
         #expect(app.phase == .launching && app.session == nil)
         app.becameActive()

@@ -1,0 +1,73 @@
+import SailPhoneChannels
+import SailPhoneInbox
+import SailPhoneSession
+import SailPhoneShell
+import SailPhoneTerminals
+import SwiftUI
+
+/// What the one who composes the app asks each part of it to open with. The app itself asks nothing.
+public struct AppLaunch: Equatable, Sendable {
+    public var phone: PhoneLaunch
+    public var channels: ChannelsLaunch
+    public var inbox: InboxLaunch
+    public var terminals: TerminalsLaunch
+
+    public init(phone: PhoneLaunch = PhoneLaunch(), channels: ChannelsLaunch = ChannelsLaunch(), inbox: InboxLaunch = InboxLaunch(), terminals: TerminalsLaunch = TerminalsLaunch()) {
+        self.phone = phone
+        self.channels = channels
+        self.inbox = inbox
+        self.terminals = terminals
+    }
+}
+
+/// The app put together over what it stands on: the root model, and every feature's screens handed to the shell. The app's entry
+/// makes one over the device's own environment and shows ``PhoneRoot``; nothing else is the app's to decide.
+@MainActor
+public struct PhoneComposition {
+    public let app: PhoneApp
+    let screens: LiveScreens
+
+    /// `terminalLinks` makes the way terminal sessions are reached from who is signed in: the device's runner doors by default.
+    public init(
+        environment: PhoneEnvironment, launch: AppLaunch = AppLaunch(),
+        terminalLinks: @MainActor (_ reach: @escaping @MainActor @Sendable () -> Reach?) -> any TerminalLinks = { LiveTerminalLinks(current: $0) }
+    ) {
+        let app = PhoneApp(environment: environment, launch: launch.phone)
+        let terminals = TerminalsHub(app: app, links: terminalLinks)
+        PushDelegate.notices = app.notices
+        var destinations = ChannelsPhone.destinations(shell: app.shell, launch: launch.channels)
+        destinations.inbox = { place in AnyView(InboxScreen(session: place.session, launch: launch.inbox)) }
+        destinations.empty = { tab in
+            switch tab {
+            case .home: nil
+            case .inbox: AnyView(InboxEmptyDetail())
+            case .terminals: AnyView(TerminalsEmptyDetail())
+            }
+        }
+        destinations.terminals = { _ in terminals.destination(launch: launch.terminals) }
+        destinations.terminal = { id, _ in terminals.session(id, launch: launch.terminals) }
+        self.app = app
+        screens = LiveScreens(app: app, destinations: destinations)
+    }
+}
+
+/// The app's one scene's content: the shell over the composed screens, launched as it shows and told of the scene's coming and going.
+public struct PhoneRoot: View {
+    private let composition: PhoneComposition
+    @Environment(\.scenePhase) private var scenePhase
+
+    public init(_ composition: PhoneComposition) {
+        self.composition = composition
+    }
+
+    public var body: some View {
+        let app = composition.app
+        PhoneShell(model: app.shell, screens: composition.screens)
+            .task { await app.launchApp() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { app.becameActive() }
+            }
+            // Inactive (the Control Center, the notification shade, a system alert) leaves the thread drawn: only the background ends it.
+            .onChange(of: scenePhase, initial: true) { _, phase in app.scene(inFront: phase != .background) }
+    }
+}

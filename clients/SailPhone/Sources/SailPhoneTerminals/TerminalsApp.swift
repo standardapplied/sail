@@ -21,13 +21,14 @@ public extension TerminalsHub {
     }
 
     /// The Terminals destination for `LiveScreens.Destinations`: the list alone; the terminal a row opens is a page of the shell's path.
-    func destination() -> AnyView {
-        AnyView(TerminalsScreen(hub: self))
+    /// `launch` is what the one who composes the app asks it to open with: nothing, for the app itself.
+    func destination(launch: TerminalsLaunch = TerminalsLaunch()) -> AnyView {
+        AnyView(TerminalsScreen(hub: self, launch: launch))
     }
 
     /// One terminal session's destination for `LiveScreens.Destinations`: a page the shell pushes over the list, by the row's id.
-    func session(_ id: String) -> AnyView {
-        AnyView(TerminalPage(hub: self, id: id))
+    func session(_ id: String, launch: TerminalsLaunch = TerminalsLaunch()) -> AnyView {
+        AnyView(TerminalPage(hub: self, id: id, keyboardUp: launch.keyboard))
     }
 
     private func follow(_ app: PhoneApp) {

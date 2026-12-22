@@ -2,6 +2,7 @@ import Foundation
 import SailAPI
 import Testing
 @testable import SailPhoneSession
+@testable import SailPhoneSessionDemo
 
 @MainActor
 struct ThreadsDemoTests {
@@ -13,13 +14,6 @@ struct ThreadsDemoTests {
         let answer = try await server().send(HTTPRequest(method: .get, path: path))
         #expect(answer.status == 200)
         return try #require(JSONSerialization.jsonObject(with: answer.body) as? [String: Any])
-    }
-
-    @Test func theLaunchNamesAThreadAndANewThread() {
-        #expect(PhoneLaunch(arguments: ["-fake", "-place", "thread:abc"]).place == .destination(.thread("abc")))
-        #expect(PhoneLaunch(arguments: ["-place", "newthread"]).place == .newThread(inChannelNamed: nil))
-        #expect(PhoneLaunch(arguments: ["-place", "newthread:infra"]).place == .newThread(inChannelNamed: "infra"))
-        #expect(PhoneLaunch(arguments: ["-place", "channel:infra"]).place == .channel(named: "infra"))
     }
 
     @Test func theFirstChannelHoldsSixtyThreadsInTwoPages() async throws {
@@ -116,10 +110,5 @@ struct InboxThreadsDemoTests {
         #expect(messages.count == 5_000)
         let none = DemoServer(goldens: Support.goldens)
         await #expect(throws: SailError.self) { try await none.send(HTTPRequest(method: .get, path: "/v1/threads/\(DemoThreads.long)")) }
-    }
-
-    @Test func theLaunchAsksForALongThreadAndStreamedWords() {
-        let launch = PhoneLaunch(arguments: ["-fake", "-chat-lines", "5000", "-fake-stream"])
-        #expect(launch.chatLines == 5_000 && launch.streamsWords)
     }
 }

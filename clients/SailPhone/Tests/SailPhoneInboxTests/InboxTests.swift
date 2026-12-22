@@ -6,6 +6,7 @@ import SailSession
 import SwiftUI
 import Testing
 @testable import SailPhoneInbox
+@testable import SailPhoneSessionDemo
 
 @MainActor
 struct InboxTests {
@@ -196,12 +197,6 @@ struct InboxTests {
         feed.panel.onChoose(other, true)
         feed.panel.onChoose(nil, true)
         #expect(shown == [thread, other, nil])
-    }
-
-    @Test func theLaunchNamesTheTabAndWhetherToOpen() {
-        let launch = InboxLaunch(arguments: ["-fake", "-inbox-tab", "done", "-inbox-open"])
-        #expect(launch.tab == .done && launch.opensFirst)
-        #expect(InboxLaunch(arguments: []) == InboxLaunch(arguments: ["-inbox-tab", "nonsense"]))
     }
 }
 

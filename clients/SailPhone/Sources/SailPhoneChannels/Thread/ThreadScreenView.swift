@@ -31,8 +31,10 @@ public struct ThreadScreenView: View {
     @State private var kept = Kept<ThreadScreen>()
     /// The newest line is in sight: the thread is read once it is, and each time a newer one comes while it is.
     @State private var atEnd = false
-    /// `-members` on the launch arguments opens the sheet at once, for a screenshot of it.
-    @State private var people = CommandLine.arguments.contains("-members")
+    /// The people's sheet, up from the first where the launch asks for it.
+    @State private var people: Bool
+    /// The composer is focused from the first: the launch put a draft in it.
+    private let autofocus: Bool
     @Environment(\.look) private var look
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.threadIsOnTop) private var onTop
@@ -42,16 +44,15 @@ public struct ThreadScreenView: View {
         self.init(session: session, thread: thread, fromParent: false)
     }
 
-    init(session: PhoneSession, thread: String, fromParent: Bool) {
+    init(session: PhoneSession, thread: String, fromParent: Bool, launch: ChannelsLaunch = ChannelsLaunch()) {
         self.session = session
         self.thread = thread
         self.fromParent = fromParent
         let model = ThreadModel(session: session, id: thread)
-        // `-draft TEXT` on the launch arguments puts TEXT in the composer, focused, for a screenshot of the `@` list.
-        if let at = CommandLine.arguments.firstIndex(of: "-draft"), CommandLine.arguments.indices.contains(at + 1) {
-            model.drafts.keep(CommandLine.arguments[at + 1], for: thread, persist: false)
-        }
+        if let draft = launch.draft { model.drafts.keep(draft, for: thread, persist: false) }
         _model = State(initialValue: model)
+        _people = State(initialValue: launch.members)
+        autofocus = launch.draft != nil
     }
 
     public var body: some View {
@@ -83,7 +84,7 @@ public struct ThreadScreenView: View {
         if let screen {
             VStack(spacing: 0) {
                 if !fromParent, let parent = model.parent { ParentStrip(title: parent.title) { shell?.push(.thread(parent.id)) } }
-                ThreadChatView(chat: model.chat(for: screen, atEnd: { atEnd = $0 }) { shell?.push(.subthread($0)) })
+                ThreadChatView(chat: model.chat(for: screen, atEnd: { atEnd = $0 }) { shell?.push(.subthread($0)) }, autofocus: autofocus)
             }
         } else {
             switch model.lack {

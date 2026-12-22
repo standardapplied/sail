@@ -37,19 +37,22 @@ struct ThreadChat {
 /// are read in the inner view alone, so each frame of them redraws that view and the speaking line, not the screen that holds it.
 struct ThreadChatView: View {
     let chat: ThreadChat
+    /// The composer is focused as the thread shows.
+    var autofocus = false
 
     var body: some View {
-        Speaking(chat: chat)
+        Speaking(chat: chat, autofocus: autofocus)
     }
 }
 
 private struct Speaking: View {
     let chat: ThreadChat
+    let autofocus: Bool
 
     var body: some View {
         ChatThreadView(
             thread: chat.thread, lines: chat.lines, speaking: chat.speaking(), working: chat.working, older: chat.older, olderFailed: chat.olderFailed, queue: chat.queue,
-            composer: chat.composer, mentions: chat.mentions, drafts: chat.drafts, actions: chat.actions, autofocus: CommandLine.arguments.contains("-draft"), loadOlder: chat.loadOlder, atEnd: chat.atEnd,
+            composer: chat.composer, mentions: chat.mentions, drafts: chat.drafts, actions: chat.actions, autofocus: autofocus, loadOlder: chat.loadOlder, atEnd: chat.atEnd,
             send: chat.send, stop: chat.stop
         )
     }

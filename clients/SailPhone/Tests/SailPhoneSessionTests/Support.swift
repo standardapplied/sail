@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 @testable import SailPhoneSession
+@testable import SailPhoneSessionDemo
 
 enum Support {
     /// The server's goldens in the source tree, as the Mac's tests read them.

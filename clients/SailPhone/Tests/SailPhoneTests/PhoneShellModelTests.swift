@@ -3,6 +3,7 @@ import Observation
 import SailAPI
 @testable import SailPhoneShell
 import Testing
+import SailPhoneShellDemo
 
 @MainActor
 struct PhoneShellModelTests {
