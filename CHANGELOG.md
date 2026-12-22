@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.84.20
+
+- **Terminal WebSocket bridge back-pressure safety, higher upgrade burst, and recorded `ws_url` ticket goldens (M5).** `TerminalWsSession` now measures dead-peer staleness strictly while actively waiting in `readNextFrame()` so back-pressured client-to-host writes (local or remote runner) are never reaped mid-transfer, and enforces its 5 s pre-ticket admission deadline per byte; `GET /v1/terminal/ws` now uses a dedicated 300/min (burst 300) per-IP upgrade bucket and an isolated 256-slot pre-ticket concurrency pool (preventing starvation of `/v1/runner/connect` and strict 30/min auth routes); and recorded `wire-next/` ticket goldens (`terminal-ticket-ws`, `thread-terminal-ticket-ws`, `thread-files-ticket-ws`, `environment-template-terminal-ticket-ws`, `agent-sign-in-ticket-ws`) carrying `ws_url` behind an `https://` origin.
+- **Unified badge count, viewing-only focus, and credential-bound push devices.** Adds server-owned `badge_count = inbox_needs_you + terminals_attention` on `GET /v1/me`, live personal `badge.changed` SSE events, and APNs `aps.badge`; keeps `PUT /v1/stream/{id}/focus` viewing-only on `words=all` streams; binds `person_devices` to the authenticating credential (`v1043`) so revocation or expiry stops pushes; and restricts iOS push categories strictly to `SAIL_APPROVAL` (`allow`/`allow_always`/`deny`) and `SAIL_ASK_CHOICES` (`allow`/`deny`).
+- **Terminals served by a This Mac host kept from an older release no longer drop and repaint on a wake, an unlock or a network report.** The apps send a terminal host its parked-or-shown `Presence` only once the host's replay shows it reads one, and probe a host from before `Presence` with the pty's own size, as the apps did before `Presence`; the Mac app also acts on a network report only when the network came back or its interfaces, its preferred interface or its gateways changed.
+
 ## 0.84.19
 
 - **Fixed macOS `sail-office` release check path.** Passed the absolute path `"$PWD/$bin"` to `ci/check min-macos` in `.github/workflows/release.yml` so `ci/check`'s repo-root `cd` finds the built `sail-office` binary during macOS release builds.
