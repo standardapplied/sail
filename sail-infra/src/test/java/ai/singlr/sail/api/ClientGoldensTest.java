@@ -487,6 +487,35 @@ class ClientGoldensTest {
     }
   }
 
+  /**
+   * M7: records and verifies the additive {@code Welcome(hostBootId, HOST_READS)} frame under
+   * {@code frames-next/} while leaving baseline {@code frames/frames.json} unchanged for existing
+   * Swift clients.
+   */
+  @Test
+  void welcomeHostReadsFrameGoldenIsRecordedWithoutBreakingBaselineFrames() throws IOException {
+    var welcome = new PtyMessage.Welcome("boot-7", PtyMessage.Welcome.HOST_READS);
+    var wireBytes = wire(welcome);
+    assertEquals(
+        welcome,
+        PtyWire.read(Channels.newChannel(new ByteArrayInputStream(wireBytes))),
+        "Welcome with HOST_READS round-trips cleanly");
+    GoldenFiles.check(
+        GOLDENS.resolve("frames-next"),
+        new TreeMap<>(
+            Map.of(
+                "welcome-reads.json",
+                json(
+                    Map.of(
+                        "frames",
+                        List.of(
+                            Map.of(
+                                "name",
+                                "Welcome",
+                                "hex",
+                                HexFormat.of().formatHex(wireBytes))))))));
+  }
+
   @Test
   void theVocabulariesAClientMirrorsAreTheServers() throws IOException {
     var vocabulary = new LinkedHashMap<String, Object>();

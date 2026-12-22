@@ -510,7 +510,7 @@ class PtySessionHostTest {
     channel.connect(UnixDomainSocketAddress.of(dir.resolve("host.sock")));
     try (channel) {
       var reply = hello(channel, "tok-uday");
-      if (!(reply instanceof PtyMessage.Welcome(var hostBootId))) {
+      if (!(reply instanceof PtyMessage.Welcome(var hostBootId, _))) {
         throw new AssertionError("Hello was not answered with Welcome: " + reply);
       }
       return hostBootId;
@@ -2281,7 +2281,9 @@ class PtySessionHostTest {
     try (var host = startTcpHost()) {
       var ticket = (PtyMessage.Ticket) askTicket("tok-mady", PtyMessage.TicketAction.OPEN, "beta");
       try (var tcp = presentTcp(host, ticket.ticket())) {
-        assertEquals(new PtyMessage.Welcome(host.bootId()), PtyWire.read(tcp));
+        assertEquals(
+            new PtyMessage.Welcome(host.bootId(), PtyMessage.Welcome.HOST_READS),
+            PtyWire.read(tcp));
         PtyWire.write(tcp, new PtyMessage.ListSessions("", PtyMessage.PAGE_LIMIT));
         assertEquals(
             "This connection's ticket is to open a session in project 'beta', and it admits"
@@ -2322,7 +2324,9 @@ class PtySessionHostTest {
     try (var host = startHost(PtySessionHost.Limits.DEFAULTS, shim)) {
       var open = (PtyMessage.Ticket) askTicket("tok-uday", PtyMessage.TicketAction.OPEN, "beta");
       try (var observer = presentTcp(host, open.ticket())) {
-        assertEquals(new PtyMessage.Welcome(host.bootId()), PtyWire.read(observer));
+        assertEquals(
+            new PtyMessage.Welcome(host.bootId(), PtyMessage.Welcome.HOST_READS),
+            PtyWire.read(observer));
         PtyWire.write(
             observer, new PtyMessage.Create("lounge", List.of(), "/tmp", "beta", "", 80, 24));
         assertInstanceOf(PtyMessage.Ok.class, readControl(observer));
@@ -2342,7 +2346,9 @@ class PtySessionHostTest {
       var attach =
           (PtyMessage.Ticket) askTicket("tok-uday", PtyMessage.TicketAction.ATTACH, "lounge");
       try (var writer = presentTcp(host, attach.ticket())) {
-        assertEquals(new PtyMessage.Welcome(host.bootId()), PtyWire.read(writer));
+        assertEquals(
+            new PtyMessage.Welcome(host.bootId(), PtyMessage.Welcome.HOST_READS),
+            PtyWire.read(writer));
         PtyWire.write(writer, new PtyMessage.Attach("lounge", true));
         assertInstanceOf(PtyMessage.Ok.class, readControl(writer));
         PtyWire.write(writer, new PtyMessage.Kill("study"));
@@ -2356,7 +2362,9 @@ class PtySessionHostTest {
       var again =
           (PtyMessage.Ticket) askTicket("tok-uday", PtyMessage.TicketAction.ATTACH, "lounge");
       try (var writer = presentTcp(host, again.ticket())) {
-        assertEquals(new PtyMessage.Welcome(host.bootId()), PtyWire.read(writer));
+        assertEquals(
+            new PtyMessage.Welcome(host.bootId(), PtyMessage.Welcome.HOST_READS),
+            PtyWire.read(writer));
         PtyWire.write(writer, new PtyMessage.Attach("lounge", true));
         assertInstanceOf(PtyMessage.Ok.class, readControl(writer));
         PtyWire.write(writer, new PtyMessage.Kill("lounge"));
@@ -2425,7 +2433,9 @@ class PtySessionHostTest {
       }
       var ticket = (PtyMessage.Ticket) askTicket("tok-uday", PtyMessage.TicketAction.OPEN, "beta");
       try (var tcp = presentTcp(host, ticket.ticket())) {
-        assertEquals(new PtyMessage.Welcome(host.bootId()), PtyWire.read(tcp));
+        assertEquals(
+            new PtyMessage.Welcome(host.bootId(), PtyMessage.Welcome.HOST_READS),
+            PtyWire.read(tcp));
       }
     }
   }
@@ -2583,7 +2593,9 @@ class PtySessionHostTest {
       try {
         PtyWire.handshake(channel, channel);
         PtyWire.write(channel, new PtyMessage.Hello(ticket.ticket()));
-        assertEquals(new PtyMessage.Welcome(host.bootId()), PtyWire.read(channel));
+        assertEquals(
+            new PtyMessage.Welcome(host.bootId(), PtyMessage.Welcome.HOST_READS),
+            PtyWire.read(channel));
         return channel;
       } catch (IOException turnedAway) {
         channel.close();
@@ -2764,7 +2776,9 @@ class PtySessionHostTest {
       }
       answers.add(said(askTicket("tok-root", PtyMessage.TicketAction.ATTACH, "hers", "")));
       try (var tcp = presentTcp(host, early.ticket())) {
-        assertEquals(new PtyMessage.Welcome(host.bootId()), PtyWire.read(tcp));
+        assertEquals(
+            new PtyMessage.Welcome(host.bootId(), PtyMessage.Welcome.HOST_READS),
+            PtyWire.read(tcp));
         PtyWire.write(
             tcp, new PtyMessage.Create("roots", List.of("sh"), "/tmp", "acme", "", 80, 24, "try"));
         answers.add(((PtyMessage.Err) readControl(tcp)).message());
@@ -3523,6 +3537,129 @@ class PtySessionHostTest {
         assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(shown));
         awaitWriterChanged(shown);
         assertEquals(PtyMessage.Attention.NONE, listed(control, "alerting-direct").attention());
+      }
+    }
+  }
+
+  @Test
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void hostAdvertisesReadsOnWelcomeIgnoresUnknownFramesAfterAuthAndEmitsNonNegativeOffsets()
+      throws Exception {
+    network =
+        PtySessionHost.Network.listening(
+            new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), now::get, holders);
+    var shim =
+        new PtySessionHost.Handoff(
+            SdNotify.NONE,
+            Map.of(),
+            exit ->
+                PtyChildShimTest.shim(
+                    exit, "sh", "-c", "printf 'READY\\n'; read _; printf 'DONE\\n'", "--"));
+    try (var host = startHost(PtySessionHost.Limits.DEFAULTS, shim)) {
+      // 1. Pre-auth: an unknown frame type instead of Hello is still refused on Unix and TCP.
+      try (var unauth = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+        unauth.connect(UnixDomainSocketAddress.of(dir.resolve("host.sock")));
+        PtyWire.handshake(unauth, unauth);
+        unauth.write(ByteBuffer.allocate(5).putInt(1).put((byte) 99).flip());
+        assertThrows(IOException.class, () -> PtyWire.read(unauth));
+      }
+      try (var unauthTcp = SocketChannel.open(host.tcpAddress().orElseThrow())) {
+        PtyWire.handshake(unauthTcp, unauthTcp);
+        unauthTcp.write(ByteBuffer.allocate(5).putInt(1).put((byte) 99).flip());
+        assertThrows(IOException.class, () -> PtyWire.read(unauthTcp));
+      }
+
+      // 2. Unix connection: Welcome advertises HOST_READS; unknown frames (before & after attach,
+      // including unsigned type >= 128) are silently ignored without dropping the connection.
+      try (var unix = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+        unix.connect(UnixDomainSocketAddress.of(dir.resolve("host.sock")));
+        var welcomed = assertInstanceOf(PtyMessage.Welcome.class, hello(unix, "tok-uday"));
+        assertEquals(host.bootId(), welcomed.hostBootId());
+        assertEquals(PtyMessage.Welcome.HOST_READS, welcomed.reads());
+
+        // Send unknown frame types 99 and 200 before Create.
+        unix.write(ByteBuffer.allocate(5).putInt(1).put((byte) 99).flip());
+        unix.write(ByteBuffer.allocate(9).putInt(5).put((byte) 200).putInt(0xCAFEBABE).flip());
+        PtyWire.write(unix, new PtyMessage.Create("m7", List.of(), "/tmp", "beta", "", 80, 24));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(unix));
+
+        // Attach and verify ReplayBegin.offset >= 0 and unknown frames while attached.
+        PtyWire.write(unix, new PtyMessage.Attach("m7", true));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(unix));
+        assertInstanceOf(PtyMessage.Resized.class, PtyWire.read(unix));
+        var liveBegin = assertInstanceOf(PtyMessage.ReplayBegin.class, PtyWire.read(unix));
+        assertTrue(liveBegin.offset() >= 0, "live attach offset >= 0: " + liveBegin);
+        awaitText(unix, "READY");
+
+        // Send unknown frame type 201 while attached, then toggle Presence and send Input.
+        unix.write(ByteBuffer.allocate(7).putInt(3).put((byte) 201).putShort((short) 7).flip());
+        PtyWire.write(unix, new PtyMessage.Presence(false));
+        assertEquals(new PtyMessage.WriterChanged("", false), awaitWriterChanged(unix));
+        PtyWire.write(unix, new PtyMessage.Presence(true));
+        assertEquals(new PtyMessage.WriterChanged("uday", true), awaitWriterChanged(unix));
+        PtyWire.write(unix, new PtyMessage.Input(1, "go\n".getBytes(StandardCharsets.UTF_8)));
+        var frames = drainUntilEnded(unix);
+        assertTrue(
+            frames.stream().noneMatch(PtyMessage.Err.class::isInstance),
+            "unknown frame while attached must not produce Err: " + frames);
+        assertTrue(
+            frames.stream()
+                .filter(PtyMessage.Output.class::isInstance)
+                .map(PtyMessage.Output.class::cast)
+                .map(o -> new String(o.bytes(), StandardCharsets.UTF_8))
+                .anyMatch(s -> s.contains("DONE")),
+            "child received input after unknown frame and printed DONE: " + frames);
+      }
+
+      // 3. Ended-session attach still emits ReplayBegin.offset >= 0.
+      try (var ended = connect("tok-uday")) {
+        PtyWire.write(ended, new PtyMessage.Attach("m7", false));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(ended));
+        assertInstanceOf(PtyMessage.Resized.class, PtyWire.read(ended));
+        var endedBegin = assertInstanceOf(PtyMessage.ReplayBegin.class, PtyWire.read(ended));
+        assertTrue(endedBegin.offset() > 0, "ended attach offset > 0: " + endedBegin);
+        drainUntilEnded(ended);
+      }
+
+      // 4. Ticketed TCP ATTACH connection and Dispatch connection both advertise HOST_READS and
+      // ignore unknown frames without tripping ticket bounds or dispatch restrictions.
+      try (var unix = connect("tok-uday")) {
+        PtyWire.write(unix, new PtyMessage.Create("m7-tcp", List.of(), "/tmp", "beta", "", 80, 24));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(unix));
+      }
+      var ticket =
+          (PtyMessage.Ticket) askTicket("tok-uday", PtyMessage.TicketAction.ATTACH, "m7-tcp");
+      try (var tcp = presentTcp(host, ticket.ticket())) {
+        var welcomed = assertInstanceOf(PtyMessage.Welcome.class, PtyWire.read(tcp));
+        assertEquals(PtyMessage.Welcome.HOST_READS, welcomed.reads());
+        tcp.write(ByteBuffer.allocate(6).putInt(2).put((byte) 210).put((byte) 1).flip());
+        PtyWire.write(tcp, new PtyMessage.Attach("m7-tcp", true));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(tcp));
+        var replay = readReplay(tcp);
+        assertTrue(replay.begin().offset() >= 0);
+        awaitWriterChanged(tcp);
+        tcp.write(ByteBuffer.allocate(5).putInt(1).put((byte) 211).flip());
+        PtyWire.write(tcp, new PtyMessage.Detach());
+        assertInstanceOf(PtyMessage.Ok.class, readControl(tcp));
+      }
+      var dispatchToken =
+          Files.readString(PtySessionHost.dispatchCredentialOf(dir.resolve("host.sock")));
+      try (var dispatch = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+        dispatch.connect(UnixDomainSocketAddress.of(dir.resolve("host.sock")));
+        var welcomed = assertInstanceOf(PtyMessage.Welcome.class, hello(dispatch, dispatchToken));
+        assertEquals(PtyMessage.Welcome.HOST_READS, welcomed.reads());
+        dispatch.write(ByteBuffer.allocate(5).putInt(1).put((byte) 255).flip());
+        PtyWire.write(dispatch, new PtyMessage.ListSessions("", PtyMessage.PAGE_LIMIT));
+        assertInstanceOf(PtyMessage.Sessions.class, PtyWire.read(dispatch));
+      }
+
+      // 5. Malformed frame of a KNOWN type after auth still replies UNSERVED and closes.
+      try (var bad = connect("tok-uday")) {
+        bad.write(ByteBuffer.allocate(5).putInt(1).put((byte) 3).flip()); // truncated Input
+        assertEquals(
+            PtySessionHost.UNSERVED,
+            assertInstanceOf(PtyMessage.Err.class, PtyWire.read(bad)).message());
+        assertThrows(IOException.class, () -> PtyWire.read(bad));
       }
     }
   }

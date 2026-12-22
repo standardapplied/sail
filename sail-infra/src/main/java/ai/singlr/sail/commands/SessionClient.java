@@ -77,7 +77,7 @@ public final class SessionClient implements AutoCloseable {
     if (reply instanceof PtyMessage.Err(var reason, var remedy, _)) {
       throw Remedied.io(reason, remedy);
     }
-    if (!(reply instanceof PtyMessage.Welcome(var bootId))) {
+    if (!(reply instanceof PtyMessage.Welcome(var bootId, _))) {
       throw new IOException("Unexpected host reply to hello: " + reply.getClass());
     }
     return bootId;

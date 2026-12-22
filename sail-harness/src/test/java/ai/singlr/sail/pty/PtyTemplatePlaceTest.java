@@ -378,7 +378,9 @@ class PtyTemplatePlaceTest {
       channel.connect(UnixDomainSocketAddress.of(dir.resolve("host.sock")));
       PtyWire.handshake(channel, channel);
       PtyWire.write(channel, new PtyMessage.Hello(token));
-      assertEquals(new PtyMessage.Welcome(host.bootId()), PtyWire.read(channel));
+      assertEquals(
+          new PtyMessage.Welcome(host.bootId(), PtyMessage.Welcome.HOST_READS),
+          PtyWire.read(channel));
       return channel;
     } catch (IOException | RuntimeException | AssertionError refused) {
       channel.close();

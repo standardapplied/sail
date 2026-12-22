@@ -919,9 +919,9 @@ public final class PtySessionHost implements AutoCloseable {
     }
     try {
       try {
-        reply(channel, new PtyMessage.Welcome(bootId));
+        reply(channel, new PtyMessage.Welcome(bootId, PtyMessage.Welcome.HOST_READS));
         while (true) {
-          var message = PtyWire.read(channel);
+          var message = PtyWire.readKnown(channel);
           var uncovered = bound.refusal(message, opened, writing(attached, subscriberId));
           if (uncovered != null) {
             log("refused", principal, "-", "outside its ticket");
