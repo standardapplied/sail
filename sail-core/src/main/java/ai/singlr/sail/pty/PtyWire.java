@@ -29,9 +29,22 @@ import java.util.Set;
  *   <li>An absent appended field reads as its default on <em>both</em> host and client (for
  *       example, {@link PtyMessage.Attach}: {@code shown = true}, {@code resumeFrom =
  *       Attach.NO_RESUME}, {@code reads = List.of()}; {@link PtyMessage.ReplayBegin}: {@code
- *       resumed = false}, {@code offset = Attach.NO_RESUME}).
+ *       resumed = false}, {@code offset = Attach.NO_RESUME}; {@link PtyMessage.Welcome}: {@code
+ *       reads = List.of()}).
  *   <li>Unknown trailing bytes past the last field this build knows are ignored cleanly without
  *       disturbing subsequent frames.
+ *   <li><strong>Host capabilities ({@link PtyMessage.Welcome#reads()}) &amp; {@code
+ *       ReplayBegin.offset >= 0}:</strong> the host advertises the client-to-host frame types,
+ *       appended fields, and {@link PtyMessage.Attach#reads()} behaviors it honors in {@link
+ *       PtyMessage.Welcome#reads()} (absent on older hosts, which decode as empty). Every host that
+ *       reads {@link PtyMessage.Presence} always writes {@link PtyMessage.ReplayBegin#offset()}
+ *       {@code >= 0} on every replay (live attach, delta resync, overflow resync, and ended-session
+ *       attach), so clients talking to hosts predating {@code Welcome.reads} may treat an absent or
+ *       negative offset as "this host does not read {@code Presence}".
+ *   <li><strong>Unknown frame types (forward compatibility):</strong> after authentication, a host
+ *       ignores framed messages whose type byte it does not know ({@link #readKnown}) without
+ *       sending a reply or dropping the connection, while still rejecting oversized frames and
+ *       malformed frames of known types with {@link Corrupt}.
  *   <li><strong>New host-to-client frame type rule:</strong> any host-to-client frame type added
  *       after the baseline {@code SAILPT10} protocol (for example {@link PtyMessage.Cwd}, type
  *       {@code 38}, or {@link PtyMessage.Program}, type {@code 39}) <em>must</em> only be sent to a
@@ -93,8 +106,32 @@ public final class PtyWire {
    * a frame can refuse its peer at once rather than wait for it to come back.
    */
   public static final class Corrupt extends IOException {
+    private final int unknownType;
+
     Corrupt(String message) {
+      this(message, -1);
+    }
+
+    private Corrupt(String message, int unknownType) {
       super(message);
+      this.unknownType = unknownType;
+    }
+
+    static Corrupt unknownType(int type) {
+      return new Corrupt("Unknown pty frame type " + type + ".", type);
+    }
+
+    /** Whether this frame failed solely because its type byte is unknown to this build. */
+    public boolean isUnknownType() {
+      return unknownType >= 0;
+    }
+
+    /**
+     * The unsigned wire type byte ({@code 0..255}) when {@link #isUnknownType()}, or {@code -1} for
+     * any other framing or decode error.
+     */
+    public int unknownType() {
+      return unknownType;
     }
   }
 
@@ -136,6 +173,32 @@ public final class PtyWire {
   }
 
   /**
+   * Reads the next known frame of at most {@link #MAX_FRAME} payload bytes, silently skipping any
+   * framed message whose type byte this build does not know so newer peers can introduce frame
+   * types without dropping connections to older peers. Oversized frames and malformed frames of
+   * known types still fail with {@link Corrupt}.
+   */
+  public static PtyMessage readKnown(ReadableByteChannel in) throws IOException {
+    return readKnown(in, MAX_FRAME);
+  }
+
+  /**
+   * Reads the next known frame of at most {@code cap} payload bytes, silently skipping unknown
+   * frame types while still rejecting oversized or malformed known frames with {@link Corrupt}.
+   */
+  public static PtyMessage readKnown(ReadableByteChannel in, int cap) throws IOException {
+    while (true) {
+      try {
+        return read(in, cap);
+      } catch (Corrupt corrupt) {
+        if (!corrupt.isUnknownType()) {
+          throw corrupt;
+        }
+      }
+    }
+  }
+
+  /**
    * Reads one frame of at most {@code cap} payload bytes, refusing a longer one before allocating
    * for it: a peer that has proven nothing yet makes the reader hold no more than {@code cap}.
    */
@@ -160,9 +223,13 @@ public final class PtyWire {
   private static PtyMessage decoded(ByteBuffer payload) throws Corrupt {
     try {
       return decode(payload);
+    } catch (Corrupt corrupt) {
+      throw corrupt;
     } catch (BufferUnderflowException cutShort) {
       throw new Corrupt(
-          "Corrupt pty frame: a frame of type " + payload.get(0) + " ends before its fields do.");
+          "Corrupt pty frame: a frame of type "
+              + Byte.toUnsignedInt(payload.get(0))
+              + " ends before its fields do.");
     } catch (IOException wrong) {
       throw new Corrupt(wrong.getMessage());
     }
@@ -275,7 +342,12 @@ public final class PtyWire {
         PtyRemedyWire.encode(out.type(31).string(m.reason()), m.remedy());
         out.string(m.code());
       }
-      case PtyMessage.Welcome m -> out.type(32).string(m.hostBootId());
+      case PtyMessage.Welcome m -> {
+        out.type(32).string(m.hostBootId());
+        if (!m.reads().isEmpty()) {
+          out.stringList(m.reads());
+        }
+      }
       case PtyMessage.YieldWorkspace m ->
           out.type(16)
               .string(m.project())
@@ -467,10 +539,18 @@ public final class PtyWire {
     return new PtyMessage.Attach(session, write, client, takes, shown, resumeFrom, reads);
   }
 
-  private static PtyMessage.ReplayBegin decodeReplayBegin(ByteBuffer in) {
+  private static PtyMessage.ReplayBegin decodeReplayBegin(ByteBuffer in) throws IOException {
     var safe = in.get() == 1;
     var resumed = in.hasRemaining() && in.get() == 1;
     var offset = in.hasRemaining() ? in.getLong() : PtyMessage.Attach.NO_RESUME;
+    if (offset < PtyMessage.Attach.NO_RESUME) {
+      throw new IOException(
+          "Corrupt pty frame: replay offset "
+              + offset
+              + " is less than "
+              + PtyMessage.Attach.NO_RESUME
+              + ".");
+    }
     return new PtyMessage.ReplayBegin(safe, resumed, offset);
   }
 
@@ -608,7 +688,7 @@ public final class PtyWire {
       }
       case 30 -> new PtyMessage.Ok();
       case 31 -> decodeErr(in);
-      case 32 -> new PtyMessage.Welcome(string(in));
+      case 32 -> new PtyMessage.Welcome(string(in), in.hasRemaining() ? stringList(in) : List.of());
       case 16 -> new PtyMessage.YieldWorkspace(string(in), string(in), string(in), string(in));
       case 40 -> new PtyMessage.FilesList(in.getInt(), name(in));
       case 41 -> new PtyMessage.FilesStat(in.getInt(), name(in));
@@ -650,7 +730,7 @@ public final class PtyWire {
       case 70 -> new PtyMessage.DropCancel();
       case 71 -> new PtyMessage.DropResume(string(in));
       case 72 -> dropInPlace(in);
-      default -> throw new IOException("Unknown pty frame type " + type + ".");
+      default -> throw Corrupt.unknownType(Byte.toUnsignedInt(type));
     };
   }
 

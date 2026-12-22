@@ -33,11 +33,59 @@ public sealed interface PtyMessage {
 
   /**
    * The host's answer to an admitted {@link Hello}: {@code hostBootId} names this run of the host
-   * process, minted at start and shared by every connection until the host restarts. A client that
-   * remembers the id a session was last seen under can tell a session that died from one the host
-   * lost by restarting. Served only after identity, never before.
+   * process, minted at start and shared by every connection until the host restarts, and {@code
+   * reads} lists the optional client-to-host frame types, appended fields, and {@link
+   * Attach#reads()} behaviors this host honors (the mirror of {@link Attach#reads()}). Served only
+   * after identity, never before. An older host that wrote no {@code reads} decodes with an empty
+   * list.
    */
-  record Welcome(String hostBootId) implements PtyMessage {}
+  record Welcome(String hostBootId, List<String> reads) implements PtyMessage {
+
+    /**
+     * Host reads {@link Presence} (type 17, with M3 no-op semantics) and {@link Attach#shown()}.
+     */
+    public static final String READ_PRESENCE = "presence";
+
+    /**
+     * Host reads {@link Attach#resumeFrom()} and always writes {@link ReplayBegin#offset()} {@code
+     * >= 0}.
+     */
+    public static final String READ_RESUME = "resume";
+
+    /** Host reads {@link Attach#reads()} to enable optional host-to-client frames and behaviors. */
+    public static final String READ_ATTACH_READS = "attach_reads";
+
+    /**
+     * Host honors {@link Attach#READ_RESIZE_MARK}, echoing {@link Resized} into the writer's stream
+     * at the exact causal boundary of a size-changing {@link Resize}.
+     */
+    public static final String READ_RESIZE_MARK = Attach.READ_RESIZE_MARK;
+
+    /**
+     * Host ignores unknown client-to-host frame types after authentication without dropping the
+     * connection.
+     */
+    public static final String READ_IGNORE_UNKNOWN = "ignore_unknown";
+
+    /** Capabilities advertised by this build of the PTY host on every admitted {@link Welcome}. */
+    public static final List<String> HOST_READS =
+        List.of(
+            READ_PRESENCE, READ_RESUME, READ_ATTACH_READS, READ_RESIZE_MARK, READ_IGNORE_UNKNOWN);
+
+    public Welcome {
+      hostBootId = Objects.toString(hostBootId, "");
+      reads = reads == null ? List.of() : List.copyOf(reads);
+    }
+
+    public Welcome(String hostBootId) {
+      this(hostBootId, List.of());
+    }
+
+    /** Whether this host advertised support for {@code capability}. */
+    public boolean reads(String capability) {
+      return reads.contains(capability);
+    }
+  }
 
   /**
    * Starts a session. {@code room} is the room this session is pinned to — blank for none. The host
@@ -868,12 +916,20 @@ public sealed interface PtyMessage {
    * boundary, {@code resumed} when this is a byte-offset delta from the client's {@link
    * Attach#resumeFrom()} (so the client must not clear its screen before applying the replayed
    * bytes), and {@code offset}, the session's monotonic output byte count at the end of the replay
-   * snapshot, immediately before subsequent live {@link Output} frames begin, or {@link
-   * Attach#NO_RESUME} when an older peer sent none.
+   * snapshot, immediately before subsequent live {@link Output} frames begin.
+   *
+   * <p>A host that reads {@link Presence} always writes {@code offset >= 0} on every replay (live
+   * attach, delta resync, overflow resync, and ended-session attach). {@link Attach#NO_RESUME}
+   * ({@code -1}) is accepted only when decoding frames from an older pre-I18 peer that omitted
+   * {@code offset}; clients may treat an absent or negative offset as indicating a host that does
+   * not read {@link Presence}.
    */
   record ReplayBegin(boolean safe, boolean resumed, long offset) implements PtyMessage {
-    public ReplayBegin(boolean safe) {
-      this(safe, false, Attach.NO_RESUME);
+    public ReplayBegin {
+      if (offset < Attach.NO_RESUME) {
+        throw new IllegalArgumentException(
+            "Invalid replay offset " + offset + "; offset must be >= " + Attach.NO_RESUME + ".");
+      }
     }
   }
 

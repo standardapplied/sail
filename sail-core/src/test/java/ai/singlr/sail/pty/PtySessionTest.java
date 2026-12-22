@@ -7,6 +7,7 @@ package ai.singlr.sail.pty;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -3794,6 +3795,127 @@ class PtySessionTest {
           PtySession.WriteOutcome.ACCEPTED,
           querySession.input(userId, 1, "hello\n".getBytes(StandardCharsets.UTF_8)));
       user.awaitOutput("ECHO=hello");
+    }
+  }
+
+  @Test
+  void everyHostReplayPathEmitsNonNegativeReplayBeginOffset() throws Exception {
+    // 1. Live full attach (empty journal -> offset == 0, non-empty -> offset > 0),
+    // 2. Live delta resume (resumed == true, offset >= 0),
+    // 3. Ended-session attach (ReplayBegin.offset >= 0 -> SessionEnded),
+    // 4. Slow-client overflow resync (Paused -> Continued -> ReplayBegin.offset >= 0).
+    try (var session =
+        PtySession.start(
+            origin("offsets", "uday", "acme"),
+            PtyEvents.NONE,
+            sh("read line; printf '%s\\n' \"$line\"; printf 'MARKER-END\\n'; read done"),
+            Map.of("TERM", "dumb"),
+            Path.of("/tmp"),
+            dir.resolve("offsets.ring"),
+            64 * 1024,
+            80,
+            24)) {
+      // Live attach on fresh (empty) session: offset == 0.
+      var initial = new Collector();
+      var initialId = session.attach(initial, true, "uday");
+      initial.awaitFrame(PtyMessage.WriterChanged.class);
+      var initialBegin =
+          initial.messages.stream()
+              .filter(PtyMessage.ReplayBegin.class::isInstance)
+              .map(PtyMessage.ReplayBegin.class::cast)
+              .findFirst()
+              .orElseThrow();
+      assertEquals(0L, initialBegin.offset(), "fresh session replay offset must be 0");
+      assertFalse(initialBegin.resumed());
+
+      assertEquals(
+          PtySession.WriteOutcome.ACCEPTED,
+          session.input(initialId, 1, "HELLO\n".getBytes(StandardCharsets.UTF_8)));
+      initial.awaitOutput("MARKER-END");
+
+      // Live full attach on non-empty journal: offset > 0.
+      var full = new Collector();
+      session.attach(full, false, "uday");
+      full.awaitFrame(PtyMessage.WriterChanged.class);
+      var fullBegin =
+          full.messages.stream()
+              .filter(PtyMessage.ReplayBegin.class::isInstance)
+              .map(PtyMessage.ReplayBegin.class::cast)
+              .findFirst()
+              .orElseThrow();
+      assertTrue(fullBegin.offset() > 0, "non-empty full attach must carry offset > 0");
+      assertFalse(fullBegin.resumed());
+
+      // Live delta resume: resumed == true and offset >= fullBegin.offset().
+      var delta = new Collector();
+      session.attach(delta, false, "uday", "client-d", false, true, fullBegin.offset());
+      delta.awaitFrame(PtyMessage.WriterChanged.class);
+      var deltaBegin =
+          delta.messages.stream()
+              .filter(PtyMessage.ReplayBegin.class::isInstance)
+              .map(PtyMessage.ReplayBegin.class::cast)
+              .findFirst()
+              .orElseThrow();
+      assertTrue(deltaBegin.resumed());
+      assertTrue(deltaBegin.offset() >= fullBegin.offset());
+
+      // End the session, then attach to the ended session (corpse still holding its ring).
+      assertEquals(
+          PtySession.WriteOutcome.ACCEPTED,
+          session.input(initialId, 2, "bye\n".getBytes(StandardCharsets.UTF_8)));
+      initial.awaitFrame(PtyMessage.SessionEnded.class);
+
+      var endedAttach = new Collector();
+      session.attach(endedAttach, false, "uday");
+      endedAttach.awaitFrame(PtyMessage.SessionEnded.class);
+      var endedBegin =
+          endedAttach.messages.stream()
+              .filter(PtyMessage.ReplayBegin.class::isInstance)
+              .map(PtyMessage.ReplayBegin.class::cast)
+              .findFirst()
+              .orElseThrow();
+      assertTrue(
+          endedBegin.offset() >= fullBegin.offset(),
+          "ended-session attach must still carry offset >= 0: " + endedBegin);
+    }
+
+    // Overflow resync path on a 1-slot queue session: Paused -> Continued -> ReplayBegin(offset>0).
+    try (var tiny =
+        PtySession.start(
+            origin("tiny-resync", "uday", "acme"),
+            PtyEvents.NONE,
+            sh("read _; head -c 300000 /dev/zero | tr '\\0' x; printf BURST-END; read _"),
+            Map.of("TERM", "dumb"),
+            Path.of("/tmp"),
+            dir.resolve("tiny-resync.ring"),
+            1024 * 1024,
+            80,
+            24,
+            1)) {
+      var client = new Collector();
+      var gate = new CountDownLatch(1);
+      client.gate = gate;
+      var id = tiny.attach(client, true, "uday");
+      tiny.input(id, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      awaitCondition(() -> tiny.journaledBytes() >= 300_000, "burst landed in journal");
+      client.gate = null;
+      gate.countDown();
+      client.awaitOutput("BURST-END");
+      client.awaitFrame(PtyMessage.WriterChanged.class);
+      var frames = List.copyOf(client.messages);
+      var continuedAt = -1;
+      for (var i = 0; i < frames.size(); i++) {
+        if (frames.get(i) instanceof PtyMessage.Continued) {
+          continuedAt = i;
+          break;
+        }
+      }
+      assertTrue(continuedAt >= 0, "overflow resync emitted Continued: " + frames);
+      var resyncBegin = assertInstanceOf(PtyMessage.ReplayBegin.class, frames.get(continuedAt + 2));
+      assertFalse(resyncBegin.resumed());
+      assertTrue(
+          resyncBegin.offset() >= 300_000,
+          "overflow resync ReplayBegin must carry offset >= 0: " + resyncBegin);
     }
   }
 

@@ -1355,6 +1355,9 @@ public final class PtySession implements AutoCloseable {
       int maxBytes, long resumeFrom, boolean includeCwd, boolean includeProgram)
       throws IOException {
     var endOffset = journal.totalWritten();
+    if (endOffset < 0) {
+      throw new IllegalStateException("Replay offset must be non-negative: " + endOffset);
+    }
     var currentCwd = includeCwd ? cwdWatcher.current() : "";
     var replayProgram = includeProgram ? currentProgram : null;
     if (resumeFrom >= 0) {

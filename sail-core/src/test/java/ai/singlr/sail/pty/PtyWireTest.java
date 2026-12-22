@@ -983,15 +983,19 @@ class PtyWireTest {
     assertEquals(replay, roundTrip(replay));
     var coldReplay = new PtyMessage.ReplayBegin(false, false, 0L);
     assertEquals(coldReplay, roundTrip(coldReplay));
-    assertEquals(
-        new PtyMessage.ReplayBegin(true, false, PtyMessage.Attach.NO_RESUME),
-        new PtyMessage.ReplayBegin(true));
+    assertThrows(
+        IllegalArgumentException.class, () -> new PtyMessage.ReplayBegin(true, false, -2L));
 
     // Legacy 1-byte ReplayBegin decodes cleanly with resumed=false, offset=NO_RESUME.
     var oldReplay = ByteBuffer.allocate(8).put((byte) 21).put((byte) 1);
     assertEquals(
         new PtyMessage.ReplayBegin(true, false, PtyMessage.Attach.NO_RESUME),
         readPayload(oldReplay));
+
+    // ReplayBegin carrying an offset below NO_RESUME (-1) is refused as corrupt.
+    var bogusOffset =
+        ByteBuffer.allocate(16).put((byte) 21).put((byte) 1).put((byte) 0).putLong(-2L);
+    assertThrows(PtyWire.Corrupt.class, () -> readPayload(bogusOffset));
 
     // ReplayBegin carrying resumed alone (absent offset) decodes resumed and defaults offset.
     var resumedOnlyReplay = ByteBuffer.allocate(8).put((byte) 21).put((byte) 1).put((byte) 1);
@@ -1167,5 +1171,107 @@ class PtyWireTest {
             IOException.class,
             () -> PtyWire.read(Channels.newChannel(new java.io.ByteArrayInputStream(wire))));
     assertTrue(refused.getMessage().contains("7 sessions"), refused.getMessage());
+  }
+
+  @Test
+  void welcomeReadsRoundTripsOmitsBytesWhenEmptyAndDecodesLegacyPeers() throws Exception {
+    var legacy = new PtyMessage.Welcome("boot-7");
+    assertEquals(List.of(), legacy.reads());
+    assertFalse(legacy.reads(PtyMessage.Welcome.READ_PRESENCE));
+    assertEquals(legacy, roundTrip(legacy));
+
+    // Legacy Welcome carries only hostBootId (no trailing stringList).
+    var legacyRaw = new java.io.ByteArrayOutputStream();
+    PtyWire.write(Channels.newChannel(legacyRaw), legacy);
+    assertEquals(4 + 1 + 4 + "boot-7".length(), legacyRaw.size());
+
+    // Host Welcome with HOST_READS round-trips cleanly and advertises all capabilities.
+    var modern = new PtyMessage.Welcome("boot-7", PtyMessage.Welcome.HOST_READS);
+    var decoded = (PtyMessage.Welcome) roundTrip(modern);
+    assertEquals(modern, decoded);
+    assertTrue(decoded.reads(PtyMessage.Welcome.READ_PRESENCE));
+    assertTrue(decoded.reads(PtyMessage.Welcome.READ_RESUME));
+    assertTrue(decoded.reads(PtyMessage.Welcome.READ_ATTACH_READS));
+    assertTrue(decoded.reads(PtyMessage.Welcome.READ_RESIZE_MARK));
+    assertTrue(decoded.reads(PtyMessage.Welcome.READ_IGNORE_UNKNOWN));
+
+    // Explicit empty stringList trailing Welcome decodes cleanly to empty reads.
+    var explicitEmpty = ByteBuffer.allocate(32).put((byte) 32);
+    put(explicitEmpty, "boot-7");
+    explicitEmpty.putInt(0);
+    assertEquals(legacy, readPayload(explicitEmpty));
+
+    // Null hostBootId / reads normalize safely.
+    assertEquals(new PtyMessage.Welcome("", List.of()), new PtyMessage.Welcome(null, null));
+
+    // Unknown trailing bytes appended past Welcome.reads are ignored without disturbing next frame.
+    var withTrailing = new java.io.ByteArrayOutputStream();
+    PtyWire.write(Channels.newChannel(withTrailing), modern);
+    var rawBytes = withTrailing.toByteArray();
+    var payloadLen = rawBytes.length - 4;
+    var stream = ByteBuffer.allocate(rawBytes.length + 4 + 5);
+    stream.putInt(payloadLen + 4).put(rawBytes, 4, payloadLen).putInt(0xCAFEBABE);
+    stream.putInt(1).put((byte) 30);
+    stream.flip();
+    var ch = channelOf(stream);
+    assertEquals(modern, PtyWire.read(ch));
+    assertEquals(new PtyMessage.Ok(), PtyWire.read(ch));
+  }
+
+  @Test
+  void readKnownSkipsUnknownFrameTypesWhileStillRejectingCorruptAndOversizedFrames()
+      throws Exception {
+    // Strict read throws Corrupt with isUnknownType() and unsigned type byte (including >= 128 and
+    // 255, verifying no collision with the -1 sentinel).
+    var highType = ByteBuffer.allocate(16).putInt(3).put((byte) 200).putShort((short) 0x1234);
+    highType.flip();
+    var err = assertThrows(PtyWire.Corrupt.class, () -> PtyWire.read(channelOf(highType)));
+    assertTrue(err.isUnknownType());
+    assertEquals(200, err.unknownType());
+    assertTrue(err.getMessage().contains("200"));
+
+    var maxType = ByteBuffer.allocate(8).putInt(1).put((byte) 255);
+    maxType.flip();
+    var err255 = assertThrows(PtyWire.Corrupt.class, () -> PtyWire.read(channelOf(maxType)));
+    assertTrue(err255.isUnknownType());
+    assertEquals(255, err255.unknownType());
+
+    // Truncated trailing Welcome.reads is rejected as Corrupt (not UnknownType).
+    var truncWelcome = ByteBuffer.allocate(32).put((byte) 32);
+    put(truncWelcome, "boot-7");
+    truncWelcome.putShort((short) 0); // truncated 4-byte list count
+    var truncErr = assertThrows(PtyWire.Corrupt.class, () -> readPayload(truncWelcome));
+    assertFalse(truncErr.isUnknownType());
+
+    // readKnown skips unknown frames (both < 128, >= 128, and 255) and keeps stream aligned.
+    var stream = ByteBuffer.allocate(128);
+    stream.putInt(1).put((byte) 99);
+    stream.putInt(5).put((byte) 200).putInt(0xDEADBEEF);
+    stream.putInt(1).put((byte) 255);
+    stream.putInt(2).put((byte) 17).put((byte) 0); // Presence(false)
+    stream.putInt(3).put((byte) 254).putShort((short) 0xABCD);
+    stream.putInt(1).put((byte) 6); // Detach
+    stream.flip();
+    var ch = channelOf(stream);
+    assertEquals(new PtyMessage.Presence(false), PtyWire.readKnown(ch));
+    assertEquals(new PtyMessage.Detach(), PtyWire.readKnown(ch));
+    assertThrows(java.io.EOFException.class, () -> PtyWire.readKnown(ch));
+
+    // Oversized unknown frame is still refused as Corrupt (never skipped past cap).
+    var oversized = ByteBuffer.allocate(8).putInt(257).put((byte) 99);
+    oversized.flip();
+    assertThrows(PtyWire.Corrupt.class, () -> PtyWire.readKnown(channelOf(oversized), 256));
+
+    // Zero-length frame is still refused as Corrupt.
+    var zero = ByteBuffer.allocate(4).putInt(0);
+    zero.flip();
+    assertThrows(PtyWire.Corrupt.class, () -> PtyWire.readKnown(channelOf(zero)));
+
+    // Malformed known frame (truncated Input) after an unknown frame still fails with Corrupt.
+    var badKnown = ByteBuffer.allocate(32);
+    badKnown.putInt(1).put((byte) 99);
+    badKnown.putInt(1).put((byte) 3); // Input missing seq + bytes
+    badKnown.flip();
+    assertThrows(PtyWire.Corrupt.class, () -> PtyWire.readKnown(channelOf(badKnown)));
   }
 }

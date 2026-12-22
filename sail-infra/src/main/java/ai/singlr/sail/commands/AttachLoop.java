@@ -119,7 +119,7 @@ public final class AttachLoop {
     var fed = 0L;
     try {
       while (true) {
-        var message = PtyWire.read(channel);
+        var message = PtyWire.readKnown(channel);
         switch (message) {
           case PtyMessage.Output(var inputSeq, var bytes) -> {
             stdout.write(bytes);

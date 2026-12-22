@@ -1,0 +1,1 @@
+- **Terminal host capabilities and forward-compatible frames.** Advertise host-supported client-to-host capabilities on `SAILPT10` `Welcome.reads`, enforce `ReplayBegin.offset >= 0` across every host replay path (removing the legacy `-1` constructor), and ignore unknown authenticated client-to-host frame types without dropping the connection (M7).

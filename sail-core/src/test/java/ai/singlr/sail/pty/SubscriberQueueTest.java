@@ -58,7 +58,8 @@ class SubscriberQueueTest {
     queue.enqueue(out(2));
     queue.force(new PtyMessage.SessionEnded("gone"));
     queue.replaceWith(
-        java.util.List.of(new PtyMessage.ReplayBegin(true), out(9), new PtyMessage.ReplayEnd()));
+        java.util.List.of(
+            new PtyMessage.ReplayBegin(true, false, 0L), out(9), new PtyMessage.ReplayEnd()));
 
     assertInstanceOf(PtyMessage.ReplayBegin.class, queue.next(), "the resync leads");
     assertEquals(9, ((PtyMessage.Output) queue.next()).lastInputSeq());
@@ -71,7 +72,7 @@ class SubscriberQueueTest {
     var queue = new SubscriberQueue(8);
     queue.enqueue(out(1));
     queue.force(new PtyMessage.Ok());
-    queue.replaceWith(java.util.List.of(new PtyMessage.ReplayBegin(true)));
+    queue.replaceWith(java.util.List.of(new PtyMessage.ReplayBegin(true, false, 0L)));
 
     assertInstanceOf(PtyMessage.ReplayBegin.class, queue.next());
     assertInstanceOf(PtyMessage.Ok.class, queue.next(), "detach still terminates the send loop");
@@ -82,7 +83,7 @@ class SubscriberQueueTest {
     var queue = new SubscriberQueue(2);
     queue.replaceWith(
         List.of(
-            new PtyMessage.ReplayBegin(true),
+            new PtyMessage.ReplayBegin(true, false, 0L),
             output("a"),
             output("b"),
             output("c"),
@@ -153,7 +154,7 @@ class SubscriberQueueTest {
   void aGeometryAheadOfPendingOutputSurvivesALaterResize() throws Exception {
     var queue = new SubscriberQueue(4);
     queue.force(new PtyMessage.Resized(126, 40));
-    queue.force(new PtyMessage.ReplayBegin(true));
+    queue.force(new PtyMessage.ReplayBegin(true, false, 0L));
     queue.enqueue(out(1));
     queue.force(new PtyMessage.ReplayEnd());
     queue.force(new PtyMessage.WriterChanged("uday", false));

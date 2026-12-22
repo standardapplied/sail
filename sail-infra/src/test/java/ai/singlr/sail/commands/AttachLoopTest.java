@@ -79,7 +79,7 @@ class AttachLoopTest {
   void anObserverAndAMidSequenceReplayAreNarratedNotDropped() throws Exception {
     var frames = new ByteArrayOutputStream();
     var sink = java.nio.channels.Channels.newChannel(frames);
-    PtyWire.write(sink, new PtyMessage.ReplayBegin(false));
+    PtyWire.write(sink, new PtyMessage.ReplayBegin(false, false, 0L));
     PtyWire.write(sink, new PtyMessage.Cwd("/home/dev/workspace/app"));
     PtyWire.write(sink, new PtyMessage.Output(-1, "old\n".getBytes(StandardCharsets.UTF_8)));
     PtyWire.write(sink, new PtyMessage.ReplayEnd());
@@ -121,10 +121,10 @@ class AttachLoopTest {
     var off = "\u001b[<1u\u001b[?2004l";
     var frames = new ByteArrayOutputStream();
     var sink = java.nio.channels.Channels.newChannel(frames);
-    PtyWire.write(sink, new PtyMessage.ReplayBegin(true));
+    PtyWire.write(sink, new PtyMessage.ReplayBegin(true, false, 0L));
     PtyWire.write(sink, new PtyMessage.Output(-1, (modes + "a").getBytes(StandardCharsets.UTF_8)));
     PtyWire.write(sink, new PtyMessage.ReplayEnd());
-    PtyWire.write(sink, new PtyMessage.ReplayBegin(true));
+    PtyWire.write(sink, new PtyMessage.ReplayBegin(true, false, 16L));
     PtyWire.write(sink, new PtyMessage.Output(-1, modes.getBytes(StandardCharsets.UTF_8)));
     PtyWire.write(sink, new PtyMessage.Output(-1, "b".getBytes(StandardCharsets.UTF_8)));
     PtyWire.write(sink, new PtyMessage.ReplayEnd());
@@ -335,5 +335,23 @@ class AttachLoopTest {
         loop.join();
       }
     }
+  }
+
+  @Test
+  void unknownHostFrameTypesAreIgnoredWithoutDroppingTheAttachedStream() throws Exception {
+    var frames = new ByteArrayOutputStream();
+    var sink = java.nio.channels.Channels.newChannel(frames);
+    sink.write(java.nio.ByteBuffer.allocate(5).putInt(1).put((byte) 200).flip());
+    PtyWire.write(sink, new PtyMessage.Output(-1, "hello".getBytes(StandardCharsets.UTF_8)));
+    sink.write(
+        java.nio.ByteBuffer.allocate(7).putInt(3).put((byte) 201).putShort((short) 42).flip());
+    PtyWire.write(sink, new PtyMessage.SessionEnded("exited(0)"));
+    var stdout = new ByteArrayOutputStream();
+
+    var reason =
+        AttachLoop.run(new ScriptedChannel(frames.toByteArray()), new PipedInputStream(), stdout);
+
+    assertEquals("exited(0)", reason);
+    assertTrue(stdout.toString(StandardCharsets.UTF_8).contains("hello"));
   }
 }
