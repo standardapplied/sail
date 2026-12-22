@@ -444,4 +444,30 @@ class PtyTest {
 
     assertDoesNotThrow(pty::signalWinch);
   }
+
+  @Test
+  void readAvailableReturnsZeroWhenIdleReadsBufferedBytesAndReturnsEofWhenClosed()
+      throws Exception {
+    try (var pty = Pty.open(80, 24)) {
+      var buf = new byte[256];
+      assertEquals(0, pty.readAvailable(buf), "idle pty must return 0 without blocking");
+      var child = spawn(pty, "printf 'BUFFERED'; exec sleep 30");
+      var seen = new StringBuilder();
+      var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (!seen.toString().contains("BUFFERED") && System.nanoTime() < deadline) {
+        var n = pty.readAvailable(buf);
+        if (n > 0) {
+          seen.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+        } else {
+          Thread.sleep(10);
+        }
+      }
+      assertTrue(seen.toString().contains("BUFFERED"), "expected buffered bytes: " + seen);
+      assertEquals(0, pty.readAvailable(buf), "drained pty must return 0 without blocking");
+      pty.close();
+      assertTrue(pty.isClosed());
+      assertEquals(-1, pty.readAvailable(buf), "closed pty must return -1");
+      assertTrue(child.waitFor(10, TimeUnit.SECONDS));
+    }
+  }
 }

@@ -79,7 +79,19 @@ public final class PtySession implements AutoCloseable {
 
   /** Capabilities this host understands and retains per subscriber; unknown names are ignored. */
   private static final Set<String> KNOWN_READS =
-      Set.of(PtyMessage.Attach.READ_CWD, PtyMessage.Attach.READ_PROGRAM);
+      Set.of(
+          PtyMessage.Attach.READ_CWD,
+          PtyMessage.Attach.READ_PROGRAM,
+          PtyMessage.Attach.READ_RESIZE_MARK);
+
+  /** Bounded chunks drained from the PTY master immediately before applying a size change. */
+  private static final int PRE_RESIZE_DRAIN_CHUNKS = 4;
+
+  private record OutputEffects(
+      PtyMessage.Attention beforeAttention,
+      PtyMessage.Attention afterAttention,
+      boolean attentionChanged,
+      byte[] statusQueryReply) {}
 
   private record Subscriber(
       long id,
@@ -1107,51 +1119,27 @@ public final class PtySession implements AutoCloseable {
     }
   }
 
+  /** Reused PTY read buffer; guarded strictly by {@link #fanout}. */
+  private final byte[] readBuf = new byte[65536];
+
   private void gather() {
-    var buf = new byte[65536];
     String failure = null;
     try {
-      while (true) {
-        var n = pty.read(buf);
+      while (pty.waitReadable()) {
+        int n;
+        OutputEffects effects = null;
+        synchronized (fanout) {
+          n = pty.readAvailable(readBuf);
+          if (n > 0) {
+            effects = recordAndBroadcastLocked(readBuf, n);
+          }
+        }
         if (n < 0) {
           break;
         }
-        PtyMessage.Attention beforeAttention;
-        PtyMessage.Attention afterAttention;
-        boolean attentionChanged;
-        byte[] statusQueryReply;
-        synchronized (fanout) {
-          var at = journal.totalWritten();
-          journal.append(buf, n);
-          boundary.feed(buf, n);
-          modes.feed(at, buf, n);
-          beforeAttention = attention.current();
-          var update = attention.feed(buf, n, hasShownSubscriber(), System.currentTimeMillis());
-          afterAttention = attention.current();
-          attentionChanged = update.changed();
-          statusQueryReply = hasLiveWriter() ? null : update.statusQueryReply();
-          if (boundaryKnown && boundary.atSafeLineStart()) {
-            journal.markSafe();
-          }
-          var chunk = new byte[n];
-          System.arraycopy(buf, 0, chunk, 0, n);
-          var output = new PtyMessage.Output(lastInputSeq.get(), chunk);
-          subscribers.values().forEach(subscriber -> subscriber.queue().enqueue(output));
+        if (effects != null) {
+          afterOutput(effects);
         }
-        if (statusQueryReply != null) {
-          offerHostReply(statusQueryReply);
-        }
-        if (attentionChanged) {
-          if (attention.shouldPersist(
-              beforeAttention,
-              afterAttention,
-              System.nanoTime(),
-              ATTENTION_PERSIST_COOLDOWN_NANOS)) {
-            persistMeta();
-          }
-          emitQuietly(() -> events.attentionChanged(origin));
-        }
-        cwdWatcher.noteOutput();
       }
     } catch (IOException e) {
       failure = handedOff ? null : IO_ERROR + e.getMessage();
@@ -1163,6 +1151,57 @@ public final class PtySession implements AutoCloseable {
       } finally {
         gatherDone.countDown();
       }
+    }
+  }
+
+  private OutputEffects recordAndBroadcastLocked(byte[] buf, int n) throws IOException {
+    var at = journal.totalWritten();
+    journal.append(buf, n);
+    boundary.feed(buf, n);
+    modes.feed(at, buf, n);
+    var beforeAttention = attention.current();
+    var update = attention.feed(buf, n, hasShownSubscriber(), System.currentTimeMillis());
+    var afterAttention = attention.current();
+    var statusQueryReply = hasLiveWriter() ? null : update.statusQueryReply();
+    if (boundaryKnown && boundary.atSafeLineStart()) {
+      journal.markSafe();
+    }
+    var chunk = new byte[n];
+    System.arraycopy(buf, 0, chunk, 0, n);
+    var output = new PtyMessage.Output(lastInputSeq.get(), chunk);
+    subscribers.values().forEach(subscriber -> subscriber.queue().enqueue(output));
+    return new OutputEffects(beforeAttention, afterAttention, update.changed(), statusQueryReply);
+  }
+
+  private void afterOutput(OutputEffects effects) {
+    if (effects.statusQueryReply() != null) {
+      offerHostReply(effects.statusQueryReply());
+    }
+    if (effects.attentionChanged()) {
+      if (attention.shouldPersist(
+          effects.beforeAttention(),
+          effects.afterAttention(),
+          System.nanoTime(),
+          ATTENTION_PERSIST_COOLDOWN_NANOS)) {
+        persistMeta();
+      }
+      emitQuietly(() -> events.attentionChanged(origin));
+    }
+    cwdWatcher.noteOutput();
+  }
+
+  private void drainPreResizeLocked(java.util.List<OutputEffects> effectsOut) throws IOException {
+    for (var i = 0; i < PRE_RESIZE_DRAIN_CHUNKS; i++) {
+      int n;
+      try {
+        n = pty.readAvailable(readBuf);
+      } catch (IOException ptyReadFailed) {
+        return;
+      }
+      if (n <= 0) {
+        return;
+      }
+      effectsOut.add(recordAndBroadcastLocked(readBuf, n));
     }
   }
 
@@ -1812,14 +1851,17 @@ public final class PtySession implements AutoCloseable {
 
   /**
    * Resizes on behalf of {@code subscriberId}; only the write-token holder may, and observers hear
-   * the new geometry when it changes. When the writer sends the PTY's current size (where {@code
-   * TIOCSWINSZ} is a kernel no-op), explicitly raises {@code SIGWINCH} for the foreground process
-   * group (and invokes {@code sameSizeWinch} outside the fanout lock for container sessions)
-   * without broadcasting a redundant {@code Resized} or rewriting {@link SessionMeta}. Returns
-   * {@code false} — never throws — for a non-writer or out-of-range size, so an observer's own
-   * window change is a silent no-op rather than a fatal error: the writer's window wins. The
-   * geometry changes under the fanout lock, so a concurrent attach either seeds its queue with the
-   * new size or is already subscribed when the broadcast goes out — never neither.
+   * the new geometry when it changes. When the writer advertised {@link
+   * PtyMessage.Attach#READ_RESIZE_MARK} in {@code Attach.reads}, the host also places {@code
+   * Resized(cols, rows)} into the writer's own stream under the {@code fanout} lock (after draining
+   * any already-buffered pre-resize PTY output and applying {@code TIOCSWINSZ}), marking the exact
+   * point in the output stream where the PTY changed size so the writer reflows there and not
+   * before. When the writer sends the PTY's current size (where {@code TIOCSWINSZ} is a kernel
+   * no-op), explicitly raises {@code SIGWINCH} for the foreground process group (and invokes {@code
+   * sameSizeWinch} outside the fanout lock for container sessions) without broadcasting a redundant
+   * {@code Resized} or rewriting {@link SessionMeta}. Returns {@code false} — never throws — for a
+   * non-writer or out-of-range size, so an observer's own window change is a silent no-op rather
+   * than a fatal error: the writer's window wins.
    */
   public boolean resize(long subscriberId, int cols, int rows) throws IOException {
     if (subscriberId != writerId || !PtyMessage.Resize.isValid(cols, rows)) {
@@ -1827,19 +1869,35 @@ public final class PtySession implements AutoCloseable {
     }
     var sameSize = false;
     var notifyContainer = false;
-    synchronized (fanout) {
-      sameSize = cols == this.cols && rows == this.rows;
-      pty.resize(cols, rows);
-      if (sameSize) {
-        pty.signalWinch();
-        notifyContainer = !handedOff && endedReason == null;
-      } else {
-        this.cols = cols;
-        this.rows = rows;
-        var resized = new PtyMessage.Resized(cols, rows);
-        subscribers.values().stream()
-            .filter(subscriber -> subscriber.id() != subscriberId)
-            .forEach(subscriber -> subscriber.queue().force(resized));
+    var drainedEffects = new java.util.ArrayList<OutputEffects>();
+    try {
+      synchronized (fanout) {
+        if (subscriberId != writerId) {
+          return false;
+        }
+        sameSize = cols == this.cols && rows == this.rows;
+        if (!sameSize && !handedOff && endedReason == null && !pty.isClosed()) {
+          drainPreResizeLocked(drainedEffects);
+        }
+        pty.resize(cols, rows);
+        if (sameSize) {
+          pty.signalWinch();
+          notifyContainer = !handedOff && endedReason == null;
+        } else {
+          this.cols = cols;
+          this.rows = rows;
+          var resized = new PtyMessage.Resized(cols, rows);
+          subscribers.values().stream()
+              .filter(
+                  subscriber ->
+                      subscriber.id() != subscriberId
+                          || subscriber.reads(PtyMessage.Attach.READ_RESIZE_MARK))
+              .forEach(subscriber -> subscriber.queue().force(resized));
+        }
+      }
+    } finally {
+      for (var effect : drainedEffects) {
+        emitQuietly(() -> afterOutput(effect));
       }
     }
     if (sameSize) {

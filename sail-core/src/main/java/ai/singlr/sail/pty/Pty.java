@@ -328,16 +328,62 @@ public final class Pty implements AutoCloseable {
    * this pty closed.
    */
   public int read(byte[] buf) throws IOException {
+    while (waitReadable()) {
+      var n = readAvailable(buf);
+      if (n != 0) {
+        return n;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * Blocks until the master is readable or hung up (returning {@code true}), or until end of stream
+   * is reached because the pty closed or its child exited and the drain grace elapsed (returning
+   * {@code false}). Holds no session locks while waiting.
+   */
+  boolean waitReadable() throws IOException {
     while (true) {
+      if (closed) {
+        return false;
+      }
+      var poll = poll(DRAIN_GRACE_MILLIS);
+      if (poll == Poll.QUIET && childGone) {
+        return false;
+      }
+      if (poll == Poll.READY) {
+        return true;
+      }
+    }
+  }
+
+  /** Whether this pty master has been closed or released for handoff. */
+  boolean isClosed() {
+    return closed;
+  }
+
+  /**
+   * Non-blocking read of bytes already buffered on the master: returns {@code > 0} when bytes were
+   * read, {@code 0} when nothing is immediately readable, or {@code -1} on end of stream ({@code
+   * EIO} on Linux, zero-length read on macOS, or closed). Retries transient {@code EINTR} up to a
+   * small bound so pre-resize draining is not cut short by signals. Callers must serialize
+   * concurrent calls externally (e.g. under {@code PtySession.fanout}) so {@code poll(0)} and
+   * {@code read(2)} never race across threads.
+   */
+  int readAvailable(byte[] buf) throws IOException {
+    for (var attempt = 0; attempt < 4; attempt++) {
       if (closed) {
         return -1;
       }
-      var poll = poll();
-      if (poll == Poll.QUIET && childGone) {
-        return -1;
-      }
-      if (poll != Poll.READY) {
+      var polled = poll(0);
+      if (polled == Poll.INTERRUPTED) {
         continue;
+      }
+      if (polled != Poll.READY) {
+        return 0;
+      }
+      if (closed) {
+        return -1;
       }
       long n;
       int err;
@@ -367,14 +413,15 @@ public final class Pty implements AutoCloseable {
       }
       throw new IOException("pty read failed with errno " + err + ".");
     }
+    return 0;
   }
 
   /**
-   * Waits up to a poll interval for the master to have something to say — output, a hangup, or an
-   * error; the read that follows tells which. A timeout is {@link Poll#QUIET} and a signal {@link
-   * Poll#INTERRUPTED}: look at {@link #closed} and come back.
+   * Waits up to {@code timeoutMillis} for the master to have something to say — output, a hangup,
+   * or an error; the read that follows tells which. A timeout is {@link Poll#QUIET} and a signal
+   * {@link Poll#INTERRUPTED}: look at {@link #closed} and come back.
    */
-  private Poll poll() throws IOException {
+  private Poll poll(int timeoutMillis) throws IOException {
     int rc;
     int err;
     try (var arena = Arena.ofConfined()) {
@@ -383,7 +430,7 @@ public final class Pty implements AutoCloseable {
       pollfd.set(ValueLayout.JAVA_SHORT, 4, POLLIN);
       var errno = arena.allocate(Native.ERRNO_STATE);
       try {
-        rc = (int) LIBC.poll().invokeExact(errno, pollfd, 1, DRAIN_GRACE_MILLIS);
+        rc = (int) LIBC.poll().invokeExact(errno, pollfd, 1, timeoutMillis);
       } catch (Throwable t) {
         throw new IOException("pty poll failed", t);
       }
