@@ -178,7 +178,8 @@ import Testing
         do {
             _ = try await offThread { () throws(TerminalError) in try Connection.connect(to: .webSocket(url: url), timeout: Patience.answer) }
             Issue.record("the upgrade was refused and still connected")
-        } catch let .ticketRefused(refusal) {
+        } catch {
+            guard case let .ticketRefused(refusal) = error else { throw error }
             #expect(refusal.code == .known(.rateLimited) && refusal.retryAfter == 7)
         }
     }
@@ -190,7 +191,8 @@ import Testing
         do {
             _ = try await offThread { () throws(TerminalError) in try Connection.connect(to: .webSocket(url: url), timeout: 1) }
             Issue.record("a silent host connected")
-        } catch let .timedOut(what) {
+        } catch {
+            guard case let .timedOut(what) = error else { throw error }
             #expect(what.contains("connection"))
         }
     }
@@ -252,7 +254,8 @@ import Testing
         do {
             _ = try await offThread { () throws(TerminalError) in try Connection.connect(to: .webSocket(url: url), timeout: Patience.answer) }
             Issue.record("a redirected upgrade connected")
-        } catch let .unreachable(why) {
+        } catch {
+            guard case let .unreachable(why) = error else { throw error }
             #expect(why.contains("301"), "the failure said \(why)")
         }
         try await Task.sleep(for: .milliseconds(300))
