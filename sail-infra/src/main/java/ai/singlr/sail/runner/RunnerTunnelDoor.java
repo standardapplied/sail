@@ -52,7 +52,7 @@ public final class RunnerTunnelDoor implements AutoCloseable {
   public static final Duration DEFAULT_PING_INTERVAL = Duration.ofSeconds(15);
   public static final Duration DEFAULT_DEAD_PEER_TIMEOUT = Duration.ofSeconds(45);
   public static final Duration DEFAULT_HANDSHAKE_TIMEOUT = Duration.ofSeconds(10);
-  public static final int DEFAULT_MAX_PRE_AUTH = 64;
+  public static final int DEFAULT_MAX_PRE_AUTH = 256;
 
   private static final InstantSource SYSTEM_CLOCK = InstantSource.system();
   private static final byte[] PING_PAYLOAD = new byte[] {'s', 'a', 'i', 'l'};
@@ -68,6 +68,7 @@ public final class RunnerTunnelDoor implements AutoCloseable {
   private final AtomicReference<RawProtocolHandler> rawHandler = new AtomicReference<>();
   private final AtomicReference<TerminalWebSocketBridge> terminalBridge = new AtomicReference<>();
   private final AtomicReference<PreAuthRateLimiter> preAuthRateLimiter = new AtomicReference<>();
+  private final AtomicReference<PreAuthRateLimiter> terminalWsRateLimiter = new AtomicReference<>();
   private final Set<SocketChannel> openSockets = ConcurrentHashMap.newKeySet();
   private final AtomicBoolean closed = new AtomicBoolean(false);
   private volatile ServerSocketChannel serverChannel;
@@ -117,6 +118,14 @@ public final class RunnerTunnelDoor implements AutoCloseable {
 
   public void setPreAuthRateLimiter(PreAuthRateLimiter limiter) {
     preAuthRateLimiter.set(limiter);
+  }
+
+  /**
+   * Optional dedicated pre-auth rate limiter for {@code GET /v1/terminal/ws} upgrades; falls back
+   * to {@link #setPreAuthRateLimiter} when unset.
+   */
+  public void setTerminalWsRateLimiter(PreAuthRateLimiter limiter) {
+    terminalWsRateLimiter.set(limiter);
   }
 
   public void start() throws IOException {
@@ -281,12 +290,19 @@ public final class RunnerTunnelDoor implements AutoCloseable {
                   var unused = ignored;
                 }
               });
-      if (handshake == null
-          || RunnerTunnelConnection.isRateLimited(
-              preAuthRateLimiter.get(), out, remote, handshake)) {
+      if (handshake == null) {
         return;
       }
-      if (WebSocketHandshake.TERMINAL_WS_PATH.equals(handshake.rawTarget()) && bridge != null) {
+      var isTerminalWs =
+          WebSocketHandshake.TERMINAL_WS_PATH.equals(handshake.rawTarget()) && bridge != null;
+      var limiter =
+          isTerminalWs && terminalWsRateLimiter.get() != null
+              ? terminalWsRateLimiter.get()
+              : preAuthRateLimiter.get();
+      if (RunnerTunnelConnection.isRateLimited(limiter, out, remote, handshake)) {
+        return;
+      }
+      if (isTerminalWs) {
         bridge.acceptUpgrade(
             socket,
             in,

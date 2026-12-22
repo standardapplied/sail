@@ -1,0 +1,24 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000103/files:ticket"
+  },
+  "response": {
+    "body": {
+      "address": "127.0.0.1:7900",
+      "expires_at": "2026-11-27T09:00:30.000Z",
+      "place": {
+        "project": "acme",
+        "workspace": "try"
+      },
+      "schema_version": 1,
+      "ticket": "tkt-golden",
+      "ws_url": "wss://sa.sail.standardapplied.com/v1/terminal/ws"
+    },
+    "headers": {
+      "seq": "9"
+    },
+    "status": 201
+  }
+}

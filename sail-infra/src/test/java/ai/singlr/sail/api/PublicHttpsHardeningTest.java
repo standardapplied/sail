@@ -231,6 +231,8 @@ class PublicHttpsHardeningTest {
 
     var proxyGate = RateLimitGate.withTrustedProxies(TrustedProxies.loopback());
     assertEquals(TrustedProxies.loopback(), proxyGate.trustedProxies());
+    var loopback = new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 12345);
+    assertEquals(0L, proxyGate.tryAcquireTerminalWsByAddress(loopback, "203.0.113.99", null));
   }
 
   private static HttpResponse<String> get(

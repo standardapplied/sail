@@ -1,0 +1,26 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000104/environment/template/terminal:ticket"
+  },
+  "response": {
+    "body": {
+      "address": "127.0.0.1:7900",
+      "expires_at": "2026-11-11T09:00:30.656Z",
+      "place": {
+        "project": "app",
+        "workspace": "-tmpl"
+      },
+      "schema_version": 1,
+      "session": "app-ws010203",
+      "start": "open",
+      "ticket": "tkt-golden",
+      "ws_url": "wss://sa.sail.standardapplied.com/v1/terminal/ws"
+    },
+    "headers": {
+      "seq": "4"
+    },
+    "status": 201
+  }
+}

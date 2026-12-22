@@ -46,26 +46,51 @@ public final class TerminalWebSocketBridge {
   private static final int DEFAULT_UNTICKETED_TIMEOUT_MS = 5000;
   private static final int LOCAL_CONNECT_TIMEOUT_MS = 5000;
   private static final int MAX_LOCAL_PRE_AUTH_DIALS = 4;
+  private static final int DEFAULT_MAX_PRE_TICKET_SESSIONS = 256;
   private static final int BUFFER_BYTES = 16 * 1024;
 
   private final RemoteTerminalRelay remoteRelay;
   private final InetSocketAddress localTerminalAddress;
   private final long unticketedTimeoutMs;
+  private final Semaphore preTicketPermits;
   private final Semaphore localDialPermits = new Semaphore(MAX_LOCAL_PRE_AUTH_DIALS);
   private final Set<TerminalWsSession> activeSessions = ConcurrentHashMap.newKeySet();
 
   public TerminalWebSocketBridge(
       RemoteTerminalRelay remoteRelay, InetSocketAddress localTerminalAddress) {
-    this(remoteRelay, localTerminalAddress, DEFAULT_UNTICKETED_TIMEOUT_MS);
+    this(
+        remoteRelay,
+        localTerminalAddress,
+        DEFAULT_UNTICKETED_TIMEOUT_MS,
+        DEFAULT_MAX_PRE_TICKET_SESSIONS);
   }
 
   TerminalWebSocketBridge(
       RemoteTerminalRelay remoteRelay,
       InetSocketAddress localTerminalAddress,
       long unticketedTimeoutMs) {
+    this(remoteRelay, localTerminalAddress, unticketedTimeoutMs, DEFAULT_MAX_PRE_TICKET_SESSIONS);
+  }
+
+  TerminalWebSocketBridge(
+      RemoteTerminalRelay remoteRelay,
+      InetSocketAddress localTerminalAddress,
+      long unticketedTimeoutMs,
+      int maxPreTicketSessions) {
     this.remoteRelay = remoteRelay;
     this.localTerminalAddress = localTerminalAddress;
     this.unticketedTimeoutMs = Math.max(50L, unticketedTimeoutMs);
+    this.preTicketPermits = new Semaphore(Math.max(1, maxPreTicketSessions));
+  }
+
+  /** Returns whether any active session is currently blocked waiting to read WebSocket frames. */
+  boolean hasWaitingReader() {
+    for (var terminal : activeSessions) {
+      if (terminal.isWaitingForRead()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Pings active terminal sessions and reaps any that expired pre-admission or went stale. */
@@ -101,7 +126,12 @@ public final class TerminalWebSocketBridge {
     }
   }
 
-  /** Upgrades {@code socket} to RFC 6455 and serves {@code SAILPT10} until disconnect. */
+  /**
+   * Upgrades {@code socket} to RFC 6455 and serves {@code SAILPT10} until disconnect. Releases the
+   * door's shared HTTP handshake permit immediately after acquiring the bridge's own pre-ticket
+   * permit so unticketed {@code /v1/terminal/ws} connections can never starve {@code
+   * /v1/runner/connect} or raw {@code SAIL} TCP demuxing.
+   */
   void acceptUpgrade(
       SocketChannel socket,
       InputStream rawIn,
@@ -109,25 +139,41 @@ public final class TerminalWebSocketBridge {
       String wsKey,
       InstantSource clock,
       BooleanSupplier isClosed,
-      Runnable releasePermit)
+      Runnable releaseDoorPermit)
       throws IOException {
-    if (isClosed.getAsBoolean()) {
+    if (isClosed.getAsBoolean() || !preTicketPermits.tryAcquire()) {
       WebSocketHandshake.writeHttpError(rawOut, 503, "Service Unavailable");
       return;
     }
-    WebSocketHandshake.writeSwitchingProtocols(rawOut, wsKey);
-    var deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(unticketedTimeoutMs);
-    var session = new TerminalWsSession(rawOut, () -> closeQuietly(socket), clock, deadlineNanos);
-    activeSessions.add(session);
+    releaseDoorPermit.run();
+    var preTicketHeld = new java.util.concurrent.atomic.AtomicBoolean(true);
+    Runnable releasePreTicket =
+        () -> {
+          if (preTicketHeld.compareAndSet(true, false)) {
+            preTicketPermits.release();
+          }
+        };
     try {
       if (isClosed.getAsBoolean()) {
-        session.abort();
+        WebSocketHandshake.writeHttpError(rawOut, 503, "Service Unavailable");
         return;
       }
-      serve(socket, rawIn, session, releasePermit);
+      WebSocketHandshake.writeSwitchingProtocols(rawOut, wsKey);
+      var deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(unticketedTimeoutMs);
+      var session = new TerminalWsSession(rawOut, () -> closeQuietly(socket), clock, deadlineNanos);
+      activeSessions.add(session);
+      try {
+        if (isClosed.getAsBoolean()) {
+          session.abort();
+          return;
+        }
+        serve(socket, rawIn, session, releasePreTicket);
+      } finally {
+        activeSessions.remove(session);
+        session.abort();
+      }
     } finally {
-      activeSessions.remove(session);
-      session.abort();
+      releasePreTicket.run();
     }
   }
 

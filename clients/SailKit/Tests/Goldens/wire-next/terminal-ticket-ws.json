@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "action": "open",
+      "project": "acme",
+      "workspace": "try"
+    },
+    "method": "POST",
+    "path": "/v1/terminal/tickets"
+  },
+  "response": {
+    "body": {
+      "address": "127.0.0.1:7900",
+      "expires_at": "2026-11-27T09:00:30.000Z",
+      "schema_version": 1,
+      "ticket": "tkt-golden",
+      "ws_url": "wss://sa.sail.standardapplied.com/v1/terminal/ws"
+    },
+    "status": 201
+  }
+}

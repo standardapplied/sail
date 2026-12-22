@@ -38,7 +38,7 @@ final class TerminalWsSession {
   private final AtomicBoolean closing = new AtomicBoolean(false);
   private final AtomicBoolean pingInFlight = new AtomicBoolean(false);
   private volatile long admissionDeadlineNanos;
-  private volatile Instant lastActivity;
+  private volatile Instant readWaitSince;
 
   TerminalWsSession(
       OutputStream rawOut, Runnable closeSocket, InstantSource clock, long admissionDeadlineNanos) {
@@ -46,12 +46,10 @@ final class TerminalWsSession {
     this.closeSocket = Objects.requireNonNull(closeSocket, "closeSocket");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.admissionDeadlineNanos = admissionDeadlineNanos;
-    this.lastActivity = clock.instant();
   }
 
   void markAdmitted() {
     admissionDeadlineNanos = 0L;
-    touch();
   }
 
   boolean isAdmitted() {
@@ -67,12 +65,31 @@ final class TerminalWsSession {
     return deadline != 0L && nowNanos > deadline;
   }
 
-  void touch() {
-    lastActivity = clock.instant();
+  void beginReadWait() {
+    readWaitSince = clock.instant();
   }
 
+  void touchReadWait() {
+    readWaitSince = clock.instant();
+  }
+
+  void endReadWait() {
+    readWaitSince = null;
+  }
+
+  boolean isWaitingForRead() {
+    return readWaitSince != null;
+  }
+
+  /**
+   * Returns {@code true} only when the bridge is actively waiting to read from the WebSocket client
+   * and no inbound frame or control reply has arrived within {@code deadPeerTimeout}. When the
+   * client-to-host pump is blocked writing downstream (back-pressured), {@code readWaitSince} is
+   * {@code null} so a live, back-pressured tunnel is never mistakenly reaped.
+   */
   boolean isStale(Duration deadPeerTimeout) {
-    return Duration.between(lastActivity, clock.instant()).compareTo(deadPeerTimeout) > 0;
+    var since = readWaitSince;
+    return since != null && Duration.between(since, clock.instant()).compareTo(deadPeerTimeout) > 0;
   }
 
   boolean tryBeginPing() {
@@ -166,7 +183,7 @@ final class TerminalWsSession {
   }
 
   private static final class WsInputStream extends InputStream {
-    private final InputStream rawIn;
+    private final InputStream deadlineIn;
     private final Socket rawSocket;
     private final TerminalWsSession session;
     private byte[] current = new byte[0];
@@ -175,9 +192,22 @@ final class TerminalWsSession {
     private int preTicketIgnored;
 
     WsInputStream(InputStream rawIn, Socket rawSocket, TerminalWsSession session) {
-      this.rawIn = rawIn;
       this.rawSocket = rawSocket;
       this.session = session;
+      this.deadlineIn =
+          new InputStream() {
+            @Override
+            public int read() throws IOException {
+              enforceAdmissionDeadline();
+              return rawIn.read();
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+              enforceAdmissionDeadline();
+              return rawIn.read(b, off, len);
+            }
+          };
     }
 
     @Override
@@ -204,46 +234,50 @@ final class TerminalWsSession {
     }
 
     private boolean readNextFrame() throws IOException {
-      while (true) {
-        enforceAdmissionDeadline();
-        var maxBytes =
-            session.isAdmitted() ? WebSocketCodec.MAX_FRAME_BYTES : PRE_TICKET_MAX_FRAME_BYTES;
-        var frame =
-            WebSocketCodec.readFrame(
-                rawIn,
-                true,
-                maxBytes,
-                control -> {
-                  if (!session.isAdmitted()) {
-                    countPreTicketIgnored();
-                  } else {
-                    session.touch();
-                  }
-                  if (control.opcode() == WebSocketCodec.OP_PING) {
-                    session.sendPong(control.payload());
-                  }
-                });
-        if (frame == null || frame.opcode() == WebSocketCodec.OP_CLOSE) {
-          eof = true;
-          return false;
-        }
-        if (frame.opcode() != WebSocketCodec.OP_BINARY) {
-          session.closeWithCode(1003, "binary-only");
-          eof = true;
-          return false;
-        }
-        if (frame.payload().length == 0) {
-          if (!session.isAdmitted()) {
-            countPreTicketIgnored();
-          } else {
-            session.touch();
+      session.beginReadWait();
+      try {
+        while (true) {
+          enforceAdmissionDeadline();
+          var maxBytes =
+              session.isAdmitted() ? WebSocketCodec.MAX_FRAME_BYTES : PRE_TICKET_MAX_FRAME_BYTES;
+          var frame =
+              WebSocketCodec.readFrame(
+                  deadlineIn,
+                  true,
+                  maxBytes,
+                  control -> {
+                    if (!session.isAdmitted()) {
+                      countPreTicketIgnored();
+                    } else {
+                      session.touchReadWait();
+                    }
+                    if (control.opcode() == WebSocketCodec.OP_PING) {
+                      session.sendPong(control.payload());
+                    }
+                  });
+          if (frame == null || frame.opcode() == WebSocketCodec.OP_CLOSE) {
+            eof = true;
+            return false;
           }
-          continue;
+          if (frame.opcode() != WebSocketCodec.OP_BINARY) {
+            session.closeWithCode(1003, "binary-only");
+            eof = true;
+            return false;
+          }
+          if (frame.payload().length == 0) {
+            if (!session.isAdmitted()) {
+              countPreTicketIgnored();
+            } else {
+              session.touchReadWait();
+            }
+            continue;
+          }
+          current = frame.payload();
+          offset = 0;
+          return true;
         }
-        session.touch();
-        current = frame.payload();
-        offset = 0;
-        return true;
+      } finally {
+        session.endReadWait();
       }
     }
 

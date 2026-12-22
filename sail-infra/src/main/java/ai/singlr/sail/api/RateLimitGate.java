@@ -22,9 +22,13 @@ import java.util.function.Consumer;
  * <ul>
  *   <li><strong>Authenticated API</strong> ({@value #DEFAULT_PERMITS_PER_MINUTE}/min): keyed by
  *       verified credential name after {@link ApiAuth#require}, or by resolved client address.
- *   <li><strong>Pre-auth / sign-in / tunnel upgrades</strong> ({@value #AUTH_PERMITS_PER_MINUTE}
+ *   <li><strong>Pre-auth / sign-in / runner upgrades</strong> ({@value #AUTH_PERMITS_PER_MINUTE}
  *       /min): strict per-client-IP budget for {@code /v1/auth/*}, {@code /login}, {@code /enroll},
- *       OAuth callbacks, and WebSocket tunnel upgrades before authentication.
+ *       OAuth callbacks, and runner reverse-tunnel upgrades before authentication.
+ *   <li><strong>Terminal WebSocket upgrades</strong> ({@value #TERMINAL_WS_PERMITS_PER_MINUTE}/min,
+ *       burst {@value #TERMINAL_WS_BURST}): dedicated per-client-IP budget for {@code GET
+ *       /v1/terminal/ws} so Mac wake bursts and shared office NATs can reconnect many terminals at
+ *       once while the bridge's 1 KiB / 5 s pre-ticket cap guards each upgrade.
  *   <li><strong>Public probes</strong> ({@value #PUBLIC_PERMITS_PER_MINUTE}/min): isolated
  *       per-client-IP budget for {@code /v1/health} and {@code
  *       /.well-known/apple-app-site-association} so a brute-force burst against sign-in cannot
@@ -43,12 +47,15 @@ public final class RateLimitGate {
   static final int DEFAULT_BURST = 600;
   static final int AUTH_PERMITS_PER_MINUTE = 30;
   static final int AUTH_BURST = 30;
+  static final int TERMINAL_WS_PERMITS_PER_MINUTE = 300;
+  static final int TERMINAL_WS_BURST = 300;
   static final int PUBLIC_PERMITS_PER_MINUTE = 120;
   static final int PUBLIC_BURST = 120;
 
   private final RateLimiter limiter;
   private final RateLimiter authLimiter;
   private final RateLimiter publicLimiter;
+  private final RateLimiter terminalWsLimiter;
   private final TrustedProxies trustedProxies;
 
   /** A gate with default budgets and no trusted reverse proxies. */
@@ -57,6 +64,7 @@ public final class RateLimitGate {
         RateLimiter.perMinute(DEFAULT_PERMITS_PER_MINUTE, DEFAULT_BURST),
         RateLimiter.perMinute(AUTH_PERMITS_PER_MINUTE, AUTH_BURST),
         RateLimiter.perMinute(PUBLIC_PERMITS_PER_MINUTE, PUBLIC_BURST),
+        RateLimiter.perMinute(TERMINAL_WS_PERMITS_PER_MINUTE, TERMINAL_WS_BURST),
         TrustedProxies.none());
   }
 
@@ -66,6 +74,7 @@ public final class RateLimitGate {
         RateLimiter.perMinute(DEFAULT_PERMITS_PER_MINUTE, DEFAULT_BURST),
         RateLimiter.perMinute(AUTH_PERMITS_PER_MINUTE, AUTH_BURST),
         RateLimiter.perMinute(PUBLIC_PERMITS_PER_MINUTE, PUBLIC_BURST),
+        RateLimiter.perMinute(TERMINAL_WS_PERMITS_PER_MINUTE, TERMINAL_WS_BURST),
         trustedProxies);
   }
 
@@ -75,6 +84,7 @@ public final class RateLimitGate {
         limiter,
         limiter,
         RateLimiter.perMinute(PUBLIC_PERMITS_PER_MINUTE, PUBLIC_BURST),
+        RateLimiter.perMinute(TERMINAL_WS_PERMITS_PER_MINUTE, TERMINAL_WS_BURST),
         TrustedProxies.none());
   }
 
@@ -83,9 +93,24 @@ public final class RateLimitGate {
       RateLimiter authLimiter,
       RateLimiter publicLimiter,
       TrustedProxies trustedProxies) {
+    this(
+        limiter,
+        authLimiter,
+        publicLimiter,
+        RateLimiter.perMinute(TERMINAL_WS_PERMITS_PER_MINUTE, TERMINAL_WS_BURST),
+        trustedProxies);
+  }
+
+  public RateLimitGate(
+      RateLimiter limiter,
+      RateLimiter authLimiter,
+      RateLimiter publicLimiter,
+      RateLimiter terminalWsLimiter,
+      TrustedProxies trustedProxies) {
     this.limiter = Objects.requireNonNull(limiter, "limiter");
     this.authLimiter = Objects.requireNonNull(authLimiter, "authLimiter");
     this.publicLimiter = Objects.requireNonNull(publicLimiter, "publicLimiter");
+    this.terminalWsLimiter = Objects.requireNonNull(terminalWsLimiter, "terminalWsLimiter");
     this.trustedProxies = Objects.requireNonNull(trustedProxies, "trustedProxies");
   }
 
@@ -124,6 +149,17 @@ public final class RateLimitGate {
   public long tryAcquireAuthByAddress(
       InetSocketAddress remote, String xForwardedFor, String cfConnectingIp) {
     return authLimiter.tryAcquireRetryAfterSeconds(
+        "address:" + addressKey(remote, xForwardedFor, cfConnectingIp));
+  }
+
+  /**
+   * Charges a {@code GET /v1/terminal/ws} upgrade against the dedicated high-burst terminal
+   * WebSocket tier, returning {@code 0} when permitted or the integer {@code Retry-After} delay in
+   * seconds when limited.
+   */
+  public long tryAcquireTerminalWsByAddress(
+      InetSocketAddress remote, String xForwardedFor, String cfConnectingIp) {
+    return terminalWsLimiter.tryAcquireRetryAfterSeconds(
         "address:" + addressKey(remote, xForwardedFor, cfConnectingIp));
   }
 

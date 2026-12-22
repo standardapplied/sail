@@ -66,6 +66,7 @@ final class ServerRunners {
       var door = new RunnerTunnelDoor(bindAddress, runners, registry);
       if (rateLimits != null) {
         door.setPreAuthRateLimiter(rateLimits::tryAcquireAuthByAddress);
+        door.setTerminalWsRateLimiter(rateLimits::tryAcquireTerminalWsByAddress);
       }
       door.start();
       var boundAddress = new InetSocketAddress(bindAddress.getAddress(), door.port());

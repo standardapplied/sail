@@ -44,6 +44,10 @@ final class TurnWireGoldens {
    * every ticket with one ticket, as the API answers it at a fixed address.
    */
   static SailApiServer.PrivateNetwork door() {
+    return door(null);
+  }
+
+  static SailApiServer.PrivateNetwork door(String wsUrl) {
     var host =
         new TerminalTickets.Host() {
           @Override
@@ -75,7 +79,7 @@ final class TurnWireGoldens {
         };
     return new SailApiServer.PrivateNetwork(
         Optional.empty(),
-        Optional.of(new TerminalTickets(host, new InetSocketAddress("127.0.0.1", 7900))));
+        Optional.of(new TerminalTickets(host, new InetSocketAddress("127.0.0.1", 7900), wsUrl)));
   }
 
   /**

@@ -1,0 +1,27 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/agents/claude-code:sign-in-ticket"
+  },
+  "response": {
+    "body": {
+      "address": "127.0.0.1:7900",
+      "expires_at": "2026-11-27T09:00:30.000Z",
+      "harness": "claude-code",
+      "place": {
+        "project": "acme",
+        "workspace": "try"
+      },
+      "schema_version": 1,
+      "session": "signin-ws010203",
+      "start": "open",
+      "ticket": "tkt-golden",
+      "ws_url": "wss://sa.sail.standardapplied.com/v1/terminal/ws"
+    },
+    "headers": {
+      "seq": "9"
+    },
+    "status": 201
+  }
+}

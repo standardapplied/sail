@@ -242,6 +242,7 @@ class WireGoldensTest {
       ConnectorWireGoldens.record(turnDir.resolve("connectors-c1"), recorder, ADA_ID, BOB_ID);
       CompanyAndFoundationsWireGoldens.recordRemoteRunnerComputer(recorder, ADA_ID);
       PushWireGoldens.record(recorder, ADA_ID);
+      TerminalWsTicketWireGoldens.record(turnDir.resolve("ws-tickets"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());
