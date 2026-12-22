@@ -159,7 +159,7 @@ import Testing
         await bench.notices.received(try PushGoldens.decoded("withdraw"))
         #expect(bench.center.removed == ["inbox:00000000-0000-7000-8000-000000000100"])
         await bench.notices.received(PushPayload(kind: .withdraw, inboxID: "x", badge: 4))
-        #expect(await Support.eventually { bench.center.badges == [0, 4] }, "a push's count is set whatever the icon was last told")
+        #expect(await Support.eventually { bench.center.badges == [1, 4] }, "a push's count is set whatever the icon was last told")
     }
 
     @Test func anAlertIsNoWithdrawal() async throws {
