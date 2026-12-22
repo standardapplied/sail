@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.84.19
+
+- **Fixed macOS `sail-office` release check path.** Passed the absolute path `"$PWD/$bin"` to `ci/check min-macos` in `.github/workflows/release.yml` so `ci/check`'s repo-root `cd` finds the built `sail-office` binary during macOS release builds.
+
 ## 0.84.18
 
 - **Host-side terminal attention and default CLI notifications (L1, L2).** Scanned PTY output in the host for `BEL`, `OSC 9`, `OSC 777`, and `OSC 7501` (Program Status Protocol) while unattached or parked; surfaced unread `attention` on `GET /v1/terminals` and `GET /v1/threads/{t}/terminal/sessions`, emitted debounced `terminal.sessions.changed` on transitions, cleared on shown attach or `Presence(shown: true)`, answered `OSC 7501;?` while no live writer is attached, and configured host-launched Codex sessions with OSC 777 notifications.

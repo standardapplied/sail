@@ -1,1 +1,0 @@
-- **Fixed macOS `sail-office` release check path.** Passed the absolute path `"$PWD/$bin"` to `ci/check min-macos` in `.github/workflows/release.yml` so `ci/check`'s repo-root `cd` finds the built `sail-office` binary during macOS release builds.
