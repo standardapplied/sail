@@ -6,7 +6,22 @@ import SailSession
 import Testing
 @testable import SailPhoneSession
 
+/// The demo server, except the phone's device registrations, which a test's desk answers.
+private struct Routing: Transport {
+    let desk: StreamDesk
+    let demo: any Transport
+
+    func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
+        request.path.hasPrefix("/v1/me/devices") ? try await desk.send(request) : try await demo.send(request)
+    }
+
+    func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
+        try await demo.open(request)
+    }
+}
+
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 struct PhoneAppTests {
     private func app(signedOut: Bool = false, health: DemoServer.Health = .ok, _ arguments: [String] = [], passkeys: DemoPasskeys = DemoPasskeys()) -> PhoneApp {
         let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: health, signedOut: signedOut, passkeys: passkeys, reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
@@ -217,21 +232,17 @@ struct PhoneAppTests {
 
     // MARK: The count on the icon
 
-    @MainActor
-    private final class Icon: NoticeCenter {
-        private(set) var told: [Int] = []
-        func setBadge(_ count: Int) async { told.append(count) }
-    }
-
-    private func counting(_ icon: Icon, needsYou: Int) async throws -> (app: PhoneApp, desk: StreamDesk, opened: StreamDesk.Opened) {
+    private func counting(_ icon: FakeNoticeCenter, needsYou: Int, token: Data? = nil) async throws -> (app: PhoneApp, desk: StreamDesk, opened: StreamDesk.Opened) {
         let desk = StreamDesk()
         let store = SessionStore(client: SailClient(transport: desk, token: "tok"))
         let (demo, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: .ok, signedOut: false, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
         let environment = PhoneEnvironment(
-            device: demo.device, authenticator: demo.authenticator, vault: demo.vault, connect: demo.connect, longPoll: demo.longPoll, defaults: demo.defaults,
+            device: demo.device, authenticator: demo.authenticator, vault: demo.vault, connect: { [connect = demo.connect] in Routing(desk: desk, demo: connect($0)) },
+            longPoll: demo.longPoll, defaults: demo.defaults,
             reachWithin: demo.reachWithin, notices: icon
         )
         let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: []), makeSession: { _ in PhoneSession(store: store) })
+        if let token { app.notices.tokenArrived(token) }
         await app.launchApp()
         try #require(await desk.asked.next()).answer(try Wire.answer("me", seq: 0) { me in
             me["channels"] = []
@@ -244,19 +255,67 @@ struct PhoneAppTests {
     }
 
     @Test func theIconSaysTheServersCountAsItChangesAndNothingOnceSignedOut() async throws {
-        let icon = Icon()
+        let icon = FakeNoticeCenter()
+        icon.permissionNow = .denied
         let (app, _, opened) = try await counting(icon, needsYou: 3)
-        #expect(await Support.eventually { icon.told == [3] })
+        #expect(await Support.eventually { icon.badges == [3] })
         opened.write(try Wire.frame("inbox-removed", id: 1) { $0["object"] = ["id": "00000000-0000-7000-8000-000000000031", "inbox_open": 2, "inbox_needs_you": 2] })
-        #expect(await Support.eventually { icon.told == [3, 2] })
+        #expect(await Support.eventually { icon.badges == [3, 2] })
         _ = app.signOut()
-        #expect(await Support.eventually { icon.told == [3, 2, 0] })
+        #expect(await Support.eventually { icon.badges == [3, 2, 0] })
     }
 
     @Test func noCountIsNoCallBeforeThereIsOne() async throws {
-        let icon = Icon()
+        let icon = FakeNoticeCenter()
+        icon.permissionNow = .denied
         let (app, _, _) = try await counting(icon, needsYou: 0)
         #expect(await Support.eventually { app.shell.me != nil })
-        #expect(icon.told.isEmpty)
+        #expect(icon.badges.isEmpty)
+    }
+
+    // MARK: Pushes
+
+    private static let token = Data(repeating: 0xAB, count: 32)
+
+    @Test func aTokenThatCameBeforeAnyoneWasReadIsRegisteredForThemOnceTheyAre() async throws {
+        let icon = FakeNoticeCenter()
+        icon.permissionNow = .denied
+        let (_, desk, _) = try await counting(icon, needsYou: 0, token: Self.token)
+        let registration = try #require(await desk.asked.next())
+        #expect(registration.line.hasPrefix("PUT /v1/me/devices/"), "\(registration.line)")
+        let sent = try sentObject(registration)
+        #expect(sent["token"] as? String == String(repeating: "ab", count: 32) && sent["platform"] as? String == "ios")
+        registration.answer(HTTPResponse(status: 200, headers: [:], body: try Exchange("me-device-registered", in: "wire-next").body))
+    }
+
+    @Test func aPersonWhoSignsOutRemovesThePhoneAndASessionThatEndsDoesNot() async throws {
+        let icon = FakeNoticeCenter()
+        icon.permissionNow = .denied
+        let (app, desk, _) = try await counting(icon, needsYou: 0, token: Self.token)
+        try #require(await desk.asked.next()).answer(HTTPResponse(status: 200, headers: [:], body: try Exchange("me-device-registered", in: "wire-next").body))
+        _ = app.signOut()
+        let removed = try #require(await desk.asked.next())
+        #expect(removed.line.hasPrefix("DELETE /v1/me/devices/"))
+        removed.answer(HTTPResponse(status: 204, headers: [:], body: Data()))
+
+        let (second, other, _) = try await counting(icon, needsYou: 0, token: Self.token)
+        try #require(await other.asked.next()).answer(HTTPResponse(status: 200, headers: [:], body: try Exchange("me-device-registered", in: "wire-next").body))
+        second.flow.show(nil)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(other.asked.count == 0)
+    }
+
+    @Test func aLaunchByANotificationLandsOnItsThreadOnceThePersonIsRead() async throws {
+        let icon = FakeNoticeCenter()
+        icon.permissionNow = .denied
+        let desk = StreamDesk()
+        let store = SessionStore(client: SailClient(transport: desk, token: "tok"))
+        let (environment, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: .ok, signedOut: false, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: []), makeSession: { _ in PhoneSession(store: store) })
+        await app.notices.tapped(PushTap(.open, payload: PushPayload(kind: .mention, threadID: "t-77")))
+        #expect(app.shell.me == nil)
+        await app.launchApp()
+        try #require(await desk.asked.next()).answer(try Wire.answer("me", seq: 0) { $0["channels"] = [] })
+        #expect(await Support.eventually { app.shell.selection == .thread("t-77") })
     }
 }

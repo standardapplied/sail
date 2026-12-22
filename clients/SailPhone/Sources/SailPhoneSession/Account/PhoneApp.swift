@@ -13,7 +13,7 @@ import SailSession
 /// A launch holds a session or it does not: holding one, ``phase`` is `launching` until the server says who it is; holding none, the
 /// welcome shows at once.
 @MainActor @Observable
-public final class PhoneApp {
+public final class PhoneApp: PushHost {
     public enum Phase: Equatable, Sendable {
         /// A session is held and the server has not yet said whether it still stands.
         case launching
@@ -33,7 +33,11 @@ public final class PhoneApp {
     @ObservationIgnored public let flow: AccountFlow
     @ObservationIgnored public let welcome: WelcomeModel
     @ObservationIgnored public let device: Device
-    @ObservationIgnored private let notices: any NoticeCenter
+    /// The phone's notifications of the server's pushes: the app's delegate hands each event of the system to it.
+    @ObservationIgnored public let notices: PhoneNotices
+    @ObservationIgnored private let badge: IconBadge
+    /// The API the session held was made with, which the notifications ask the server by.
+    @ObservationIgnored private var sessionClient: SailClient?
     @ObservationIgnored private let launch: PhoneLaunch
     @ObservationIgnored private let makeSession: @MainActor (SailClient) -> PhoneSession
     @ObservationIgnored private var holder: Holder?
@@ -46,10 +50,7 @@ public final class PhoneApp {
     @ObservationIgnored private var continued = false
     /// Whether the app's scene is in front: only then is the thread on top looked at.
     @ObservationIgnored private var inFront = false
-    /// The count the icon was last told, and the telling still on its way: each waits for the one before, so the last count told is
-    /// the last the system gets.
-    @ObservationIgnored private var badged = 0
-    @ObservationIgnored private var badging: Task<Void, Never>?
+    @ObservationIgnored private var launching: Task<Void, Never>?
 
     /// Who a session is held for: a person, at a server, by one sign-in; another of any of them is another session.
     private struct Holder: Equatable {
@@ -68,9 +69,18 @@ public final class PhoneApp {
         )
         let flow = AccountFlow(account: account, memory: SignInMemory(environment.defaults))
         self.flow = flow
-        shell = PhoneShellModel(defaults: environment.defaults)
+        let shell = PhoneShellModel(defaults: environment.defaults)
+        self.shell = shell
         self.device = environment.device
-        notices = environment.notices
+        badge = IconBadge(center: environment.notices)
+        notices = PhoneNotices(
+            center: environment.notices,
+            registration: DeviceRegistration(
+                id: PushDeviceID.kept(in: environment.defaults), app: Bundle.main.bundleIdentifier ?? "sh.standardapplied.sail",
+                environment: PushEntitlement.environment(profile: PushEntitlement.embeddedProfile())
+            ),
+            badge: badge, shell: shell
+        )
         self.launch = launch
         self.makeSession = makeSession
         welcome = WelcomeModel(flow: WelcomeFlow(flow: flow, on: environment.device))
@@ -78,22 +88,29 @@ public final class PhoneApp {
         flow.onStanding = { [weak self] signedIn, byAPerson in self?.standing(signedIn, byAPerson: byAPerson) }
         flow.onChecked = { [weak self] answer, endedOn in self?.checked(answer, endedOn: endedOn) }
         flow.onChange = { [weak self] in self?.flowRevision &+= 1 }
+        notices.host = self
     }
 
     /// The app opened: a session held is asked about, else the welcome shows. Once.
+    /// A second call, from anywhere, waits for the first to end: who is signed in is known when it returns.
     public func launchApp() async {
-        guard !launched else { return }
-        launched = true
-        if flow.holdsASession() {
-            await flow.refresh()
+        if launching == nil {
+            launching = Task { @MainActor in
+                launched = true
+                if flow.holdsASession() {
+                    await flow.refresh()
+                }
+                if flow.standing == nil { showWelcome() }
+            }
         }
-        if flow.standing == nil { showWelcome() }
+        await launching?.value
     }
 
-    /// The app came to the front: who is signed in is asked again.
+    /// The app came to the front: who is signed in is asked again, and the notifications take what the server withdrew off the screen.
     public func becameActive() {
         guard launched, phase != .welcome else { return }
         Task { await flow.refresh() }
+        notices.cameToFront()
     }
 
     /// The scene came to the front or left it (the background, the app switcher closed over it): the server is told which thread is looked at.
@@ -107,6 +124,19 @@ public final class PhoneApp {
     /// only a change, and never delays a page.
     public func reportViewedThread() {
         session?.store.focus(thread: inFront ? shell.visibleThread : nil)
+    }
+
+    // MARK: What the notifications ask
+
+    /// The thread on top while the scene is in front: a notification for it is not shown.
+    var viewedThread: String? {
+        inFront ? shell.visibleThread : nil
+    }
+
+    /// The API as the person signed in, once the launch's check has said who that is.
+    func signedInClient() async -> SailClient? {
+        await launchApp()
+        return try? flow.signedInClient()
     }
 
     /// Signs out at once, asking nothing (the screen asks first). The lines to show where the session could not be forgotten, none
@@ -161,8 +191,12 @@ public final class PhoneApp {
         landed = false
         shell.signOut(forgetting: signingOut)
         showBadge()
+        notices.personLeft(removing: signingOut ? sessionClient : nil)
+        sessionClient = nil
         guard let holder else { return }
-        let session = makeSession(held())
+        let client = held()
+        sessionClient = client
+        let session = makeSession(client)
         self.session = session
         self.holder = holder
         meListener = session.subscribe(to: .me) { [weak self] _ in self?.syncShell() }
@@ -175,15 +209,7 @@ public final class PhoneApp {
     /// The icon says the server's count of what needs the person (``SessionStore/appBadge``), nothing once no one is signed in: told
     /// only as it changes, in order.
     private func showBadge() {
-        let count = session?.store.appBadge ?? 0
-        guard count != badged else { return }
-        badged = count
-        let before = badging
-        let notices = notices
-        badging = Task { @MainActor in
-            await before?.value
-            await notices.setBadge(count)
-        }
+        badge.show(session?.store.appBadge ?? 0)
     }
 
     /// The API as the person signed in. A session the vault cannot give up signs no one out: every call fails in the vault's words
@@ -200,6 +226,7 @@ public final class PhoneApp {
     /// The shell shows what the session holds of the person: told at each change of the person, so a channel read or a count changed
     /// is in the drawer at once. The tab last shown is restored and the place and drawer the launch asked for are taken once, at the first.
     private func syncShell() {
+        if let scope = session?.scope, let sessionClient { notices.personReady(client: sessionClient, scope: scope) }
         guard let me = session?.drawer else { return }
         if me != shell.me { shell.signedIn(me) }
         shell.keep(scope: session?.scope)
@@ -219,6 +246,7 @@ public final class PhoneApp {
         case nil: break
         }
         if launch.drawer { shell.openDrawer() }
+        notices.shellReady()
         reportViewedThread()
     }
 }

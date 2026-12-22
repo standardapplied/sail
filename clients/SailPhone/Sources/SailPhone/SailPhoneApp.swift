@@ -15,6 +15,7 @@ struct SailPhoneApp: App {
     private let terminal: TerminalDemo?
     @State private var terminalModel: PhoneShellModel
     @Environment(\.scenePhase) private var scenePhase
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var delegate
 
     init() {
         let launch = PhoneLaunch()
@@ -22,6 +23,7 @@ struct SailPhoneApp: App {
         let terminals = launch.fake ? TerminalsHub(app: app) { _ in DemoTerminalLinks() } : TerminalsHub(app: app)
         let terminal = TerminalDemo(arguments: CommandLine.arguments)
         _app = State(initialValue: app)
+        PushDelegate.notices = app.notices
         var destinations = ChannelsPhone.destinations(shell: app.shell)
         destinations.inbox = { place in AnyView(InboxScreen(session: place.session)) }
         destinations.empty = { tab in

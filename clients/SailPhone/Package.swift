@@ -30,7 +30,7 @@ let package = Package(
         .target(name: "SailPhoneShell", dependencies: ["SailTouchLook", kit("SailAPI"), kit("SailDesign")], swiftSettings: strict),
         .target(
             name: "SailPhoneSession",
-            dependencies: ["SailPhoneShell", "SailTouchLook", kit("SailAPI"), kit("SailAccount"), kit("SailDesign"), kit("SailSession")],
+            dependencies: ["SailPhoneShell", "SailTouchLook", kit("SailAPI"), kit("SailAccount"), kit("SailDesign"), kit("SailPanels"), kit("SailSession")],
             swiftSettings: strict
         ),
         .target(

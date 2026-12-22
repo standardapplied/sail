@@ -14,6 +14,7 @@
 #   BUNDLE_PROFILE=FILE        build for a device: embed this provisioning profile and sign for it. Needs BUNDLE_SIGN_IDENTITY;
 #                              the team, the app's identifier and get-task-allow are read from the profile, which must name
 #                              BUNDLE_IDENTIFIER and allow webcredentials:sail.standardapplied.com
+#                              The Push entitlement (aps-environment) is signed in only when the profile has it.
 #   BUNDLE_SIGN_IDENTITY=NAME  sign with this identity and ci/SailPhone.entitlements (passkeys' associated domain and the keychain
 #   BUNDLE_TEAM_ID=ID          group), both needed together; else the bundle is signed ad hoc with no entitlements, which a
 #                              simulator runs and a passkey or the Keychain on a device does not accept
@@ -86,6 +87,13 @@ if [[ -n $profile ]]; then
     -c "Add :com.apple.developer.team-identifier string $team" "$claims/entitlements.plist"
   if [[ $(/usr/libexec/PlistBuddy -c 'Print :Entitlements:get-task-allow' "$claims/profile.plist" 2> /dev/null) == true ]]; then
     /usr/libexec/PlistBuddy -c 'Add :get-task-allow bool true' "$claims/entitlements.plist"
+  fi
+  # Pushes: the entitlement only where the profile carries it, and as it carries it (development or production). A device refuses an
+  # app signed with an entitlement its profile lacks, so a profile without the Push capability still builds and installs, and the app
+  # takes no pushes (it reads the same profile at run time); a profile that has it turns them on with no other change.
+  push=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' "$claims/profile.plist" 2> /dev/null || true)
+  if [[ -n $push ]]; then
+    /usr/libexec/PlistBuddy -c "Add :aps-environment string $push" "$claims/entitlements.plist"
   fi
   cp "$profile" "$app/embedded.mobileprovision"
   codesign --force --sign "$BUNDLE_SIGN_IDENTITY" --entitlements "$claims/entitlements.plist" --generate-entitlement-der "$app" > /dev/null
