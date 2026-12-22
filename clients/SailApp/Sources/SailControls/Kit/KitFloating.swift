@@ -7,7 +7,8 @@ import SwiftUI
 /// (``Popover``, `raised` under a `line-2` edge at a floating thing's corner with the floating shadow) holding a SwiftUI view, placed
 /// by ``MenuPlacement`` against its trigger, coming in over `Look.Timing.menuIn` on the mechanical curve as it grows from 0.97 at the
 /// corner nearest its trigger, and going over `Look.Timing.menuOut`, linear; where motion is reduced it only fades. While it shows
-/// its keys view holds the window's keys; a click outside it closes it and goes no further.
+/// its keys view holds the window's keys, and its box takes none: a click in it acts at once; a click outside it closes it and goes
+/// no further.
 @MainActor
 final class Floating {
     let popover: Popover
@@ -32,6 +33,20 @@ final class Floating {
         }
     }
 
+    /// What it holds, in a box that never takes the keys (its keys view holds them in its window): it asks the box for none,
+    /// whatever stands in it, and takes the first click. A control the keys reach in a window (the account menu's Theme) had it
+    /// ask for them, and AppKit then handed no click to a row: a click on a panel that takes the keys only if needed, on a view
+    /// that needs them, goes to making the panel key unless the view takes the first click, which a row's tap does not.
+    private final class Held: NSHostingView<AnyView> {
+        override var needsPanelToBecomeKey: Bool {
+            false
+        }
+
+        override func acceptsFirstMouse(for _: NSEvent?) -> Bool {
+            true
+        }
+    }
+
     /// `content` in the look `painted` holds now.
     private struct Looked<Content: View>: View {
         let content: Content
@@ -44,7 +59,7 @@ final class Floating {
 
     init(_ content: some View, keys: NSView, look: Look) {
         let painted = Painted(look)
-        let hosting = NSHostingView(rootView: AnyView(Looked(content: content, painted: painted)))
+        let hosting = Held(rootView: AnyView(Looked(content: content, painted: painted)))
         hosting.sizingOptions = [.intrinsicContentSize]
         host = hosting
         self.painted = painted

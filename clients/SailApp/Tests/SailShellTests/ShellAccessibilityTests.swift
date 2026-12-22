@@ -1,5 +1,6 @@
 import AppKit
 import SailAPI
+import SailControls
 import SailDesign
 import SailKitTestSupport
 @testable import SailShell
@@ -59,5 +60,31 @@ import Testing
         shell.window.displayIfNeeded()
         let inbox = try #require(ShellIDs.element(ShellIDs.destination(.inbox), in: shell.window))
         #expect(inbox.accessibilityPerformPress?() == true && shell.model.chosen == .inbox)
+    }
+
+    /// The account's menu opened from the rail's avatar takes a click on each of its rows, under a head whose Theme switch the
+    /// keys reach: what stands under the row asks its box for no keys and takes the first click. Its Account, chosen, shows the
+    /// Account.
+    @Test func theAccountsMenusRowsTakeAClickAndAccountShowsTheAccount() async throws {
+        let shell = try Support.shell(.light)
+        shell.flow.show(AccountModelTests.someone)
+        shell.show(.home)
+        NSApp.accessibilitySetValue(true, forAttribute: ShellIDs.assistive)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: ShellIDs.assistive) }
+        shell.window.displayIfNeeded()
+        let avatar = try #require(ShellIDs.element(ShellIDs.account, in: shell.window))
+        try #require(avatar.accessibilityPerformPress?() == true)
+        try #require(await Support.until { MenuPresenter.shown?.isShowing == true }, "the avatar opened no menu")
+        let menu = try #require(MenuPresenter.shown), panel = try #require(shell.window.childWindows?.last)
+        panel.displayIfNeeded()
+        try #require(ShellIDs.element(ShellIDs.menuTheme, in: panel) != nil, "the menu's head holds no Theme switch")
+        for item in shell.model.account.items {
+            let row = try #require(ShellIDs.element(item.rawValue, in: panel) as? any NSAccessibilityElementProtocol, "the menu has no \(item.rawValue)")
+            let frame = row.accessibilityFrame()
+            let under = try #require(panel.contentView?.hitTest(panel.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))))
+            #expect(!under.needsPanelToBecomeKey && under.acceptsFirstMouse(for: nil), "a click on \(item.rawValue) is not handed to it")
+        }
+        menu.pick(UserMenuContent.Item.account.rawValue)
+        #expect(shell.section == .account, "Account chosen left the window on \(shell.section)")
     }
 }
