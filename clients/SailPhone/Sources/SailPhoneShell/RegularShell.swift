@@ -83,7 +83,7 @@ struct RegularShell<Screens: PhoneScreens>: View {
         ShellStack(
             model: model, tab: tab, me: me, screens: screens,
             path: beside ? .constant([]) : Binding(get: { model.path(of: tab) }, set: { model.setPath($0, of: tab) }), title: tab.title,
-            titleMode: .inline, menu: menu
+            drawsTitle: false, menu: menu
         ) {
             screens.screen(for: tab.root, me: me).environment(\.listHasPageBeside, beside)
         }
@@ -94,7 +94,7 @@ struct RegularShell<Screens: PhoneScreens>: View {
     private func detail(of tab: PhoneTab, root: PhoneDestination?, menu: (@MainActor () -> Void)?) -> some View {
         ShellStack(
             model: model, tab: tab, me: me, screens: screens, path: Binding(get: { model.pushedOverFirst }, set: { model.setPushedOverFirst($0) }),
-            title: root.map { model.title(of: $0) } ?? "", titleMode: .inline, menu: menu
+            title: root.map { model.title(of: $0) } ?? "", drawsTitle: true, menu: menu
         ) {
             if let root {
                 RootOnTop(model: model, tab: tab, root: root) { screens.screen(for: root, me: me) }

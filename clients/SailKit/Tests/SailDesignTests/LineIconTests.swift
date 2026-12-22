@@ -19,6 +19,11 @@ import Testing
         }
     }
 
+    /// The menu button's two rules start together and the upper is the longer.
+    @Test func theMenuIsTwoUnequalRulesFromOneEdge() {
+        #expect(LineIcon.menu.strokes == [.lines([.init(4, 9), .init(20, 9)], closed: false), .lines([.init(4, 15), .init(14, 15)], closed: false)])
+    }
+
     /// The SVG paths, as `workspaces-mockup.html` writes them.
     @Test func theIconsAreTheMockups() {
         #expect(LineIcon.hammer.strokes == [

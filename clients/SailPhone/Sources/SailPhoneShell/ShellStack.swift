@@ -11,7 +11,9 @@ struct ShellStack<Screens: PhoneScreens, Root: View>: View {
     let screens: Screens
     let path: Binding<[PhoneDestination]>
     let title: String
-    let titleMode: NavigationBarItem.TitleDisplayMode
+    /// Whether the bar draws the title: a work page's does; a tab's root says its place by the tab and the menu, so its title is kept
+    /// for VoiceOver and the Back button's menu only.
+    let drawsTitle: Bool
     /// Brings the side column or drawer out, where it is not in sight: the bar's menu button.
     let menu: (@MainActor () -> Void)?
     @ViewBuilder let root: Root
@@ -21,12 +23,13 @@ struct ShellStack<Screens: PhoneScreens, Root: View>: View {
         NavigationStack(path: path) {
             root
                 .navigationTitle(title)
-                .navigationBarTitleDisplayMode(titleMode)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(removing: drawsTitle ? nil : .title)
                 .toolbar {
                     if let menu {
                         ToolbarItem(placement: .topBarLeading) {
                             Button { menu() } label: {
-                                Image(systemName: "line.3.horizontal")
+                                LineIconView(icon: .menu, size: 24)
                             }
                             .tip("Open menu")
                             .accessibilityIdentifier("open-drawer")

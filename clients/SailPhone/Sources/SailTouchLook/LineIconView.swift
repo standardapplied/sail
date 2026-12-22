@@ -1,13 +1,18 @@
-import SailTouchLook
+import SailDesign
 import SwiftUI
 
 /// One of the design's own line icons, drawn from its strokes as the Mac draws them: a 24-unit box, round caps and joins, in the ink
 /// the view is given.
-struct LineIconView: View {
+public struct LineIconView: View {
     let icon: LineIcon
-    var size = 22.0
+    let size: Double
 
-    var body: some View {
+    public init(icon: LineIcon, size: Double = 22) {
+        self.icon = icon
+        self.size = size
+    }
+
+    public var body: some View {
         Canvas { context, canvas in
             let unit = canvas.width / LineIcon.side
             let style = StrokeStyle(lineWidth: LineIcon.width * unit, lineCap: .round, lineJoin: .round)

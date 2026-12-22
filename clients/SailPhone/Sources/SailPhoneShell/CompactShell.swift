@@ -1,6 +1,7 @@
 import SailAPI
 import SailTouchLook
 import SwiftUI
+import UIKit
 
 /// A compact width: the three tabs of the system's tab bar, each a stack of pages over its root, and the drawer laid over them from
 /// the leading edge (over the tab bar too), with the page dimmed and shut to touch beneath. On a tab's root a drag that starts at the
@@ -14,6 +15,7 @@ struct CompactShell<Screens: PhoneScreens>: View {
     @Environment(\.look) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.displayScale) private var displayScale
     /// The drag in hand, held by the gesture itself so a gesture the system cancels puts it back to nothing and the drawer to rest.
     @GestureState private var pull = Pull()
 
@@ -62,8 +64,13 @@ struct CompactShell<Screens: PhoneScreens>: View {
     private var tabs: some View {
         TabView(selection: Binding(get: { model.tab }, set: { model.selectTab($0) })) {
             ForEach(PhoneTab.allCases, id: \.self) { tab in
-                Tab(tab.title, systemImage: tab.symbol.rawValue, value: tab) { stack(of: tab) }
-                    .badge(badge(of: tab))
+                Tab(value: tab) {
+                    stack(of: tab)
+                } label: {
+                    // Outline in the tab bar, selected or not, as the Mac's rail draws these symbols; the system's selection pill tells which.
+                    Label { Text(tab.title) } icon: { Image(uiImage: TabGlyph.image(tab.symbol, ink: UIColor(Color(look.text)), scale: displayScale)) }
+                }
+                .badge(badge(of: tab))
             }
         }
     }
@@ -71,7 +78,7 @@ struct CompactShell<Screens: PhoneScreens>: View {
     private func stack(of tab: PhoneTab) -> some View {
         ShellStack(
             model: model, tab: tab, me: me, screens: screens, path: Binding(get: { model.path(of: tab) }, set: { model.setPath($0, of: tab) }), title: tab.title,
-            titleMode: .large, menu: { model.openDrawer() }
+            drawsTitle: false, menu: { model.openDrawer() }
         ) {
             screens.screen(for: tab.root, me: me)
         }

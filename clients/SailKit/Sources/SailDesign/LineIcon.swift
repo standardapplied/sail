@@ -58,6 +58,8 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case sliders
     /// The rail's Home: a house, its roof a peak over its walls and a door in its middle.
     case home
+    /// The phone's menu button: two rules, the upper the longer, both from the leading edge, as a staircase.
+    case menu
     /// The side panel's New Thread: a sheet and the pen writing on it.
     case compose
     /// What runs in a terminal, its row's glyph (``ProgramMark``): the terminal's own frame holding the program's sign, so every
@@ -189,6 +191,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
                 line((4, 12), (13, 12)), .circle(Point(15, 12), radius: 2), line((17, 12), (20, 12)),
                 line((4, 18), (5, 18)), .circle(Point(7, 18), radius: 2), line((9, 18), (20, 18)),
             ]
+        case .menu: return [line((4, 9), (20, 9)), line((4, 15), (14, 15))]
         case .home: return [line((3.5, 11), (12, 4), (20.5, 11)), line((6, 9), (6, 20), (18, 20), (18, 9)), line((10, 20), (10, 14.5), (14, 14.5), (14, 20))]
         case .compose:
             return Self.box(4, 6, 13, 14, corner: 2.5).filter { $0 != .lines([Point(6.5, 6), Point(14.5, 6)], closed: false) }
