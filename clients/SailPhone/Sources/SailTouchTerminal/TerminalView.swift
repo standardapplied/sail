@@ -85,8 +85,9 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
             return link
         }) { [weak view] _ in view?.refresh() }
     }
-    /// Where the keyboard's top is in this view, its input accessory row with it: the system's guide, which a test replaces.
-    var keyboardTop: @MainActor (TerminalView) -> CGFloat = { $0.keyboardEdge.layoutFrame.minY }
+    /// Where the keyboard's top is in this view, its input accessory row with it: where the system last said the keyboard ends up,
+    /// while this view has the keys (``keyboardEndTop``). A test replaces it.
+    var keyboardTop: @MainActor (TerminalView) -> CGFloat = { $0.keyboardEndTop }
     /// Whether the app is in front: nothing is drawn while it is not.
     var inFront: @MainActor () -> Bool = { UIApplication.shared.applicationState != .background }
     /// The layer's next drawable, asked off the main thread, where its wait of up to a second blocks nothing; on it only for the
@@ -95,11 +96,14 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     var nextDrawable: @Sendable (CAMetalLayer) -> (any CAMetalDrawable)? = { $0.nextDrawable() }
 
     let input = DispatchQueue(label: "sh.standardapplied.sail.terminal.input", qos: .userInteractive)
-    /// A line at the keyboard's top, so a layout pass runs when the keyboard moves and tells where it ended.
-    private let keyboardEdge = UILayoutGuide()
+    /// Where the keyboard ends up, on the screen, as the system last said when it began to move (its input accessory row is part
+    /// of it): told once per move, at the move's start, so the grid is fitted once and not through the move. The system's
+    /// `keyboardLayoutGuide` is not used: a guide that moves resizes no subview, so no layout pass ran and the grid stayed under
+    /// the keyboard.
+    private var keyboardEnd: CGRect?
     /// How much of the view's height the keyboard covers, as the last layout pass found it.
-    /// Only a keyboard docked at the screen's foot is avoided: a floating or undocked one on an iPad covers cells, since the
-    /// guide's `followsUndockedKeyboard` is false. Accepted for now.
+    /// Only a keyboard docked at the screen's foot is avoided well: a floating or undocked one on an iPad is taken as covering
+    /// everything below its top. Accepted for now.
     private(set) var covered: CGFloat = 0
     private let fetcher = WorkThread(name: "sh.standardapplied.sail.terminal.drawable")
     var typing = TouchTyping()
@@ -182,17 +186,11 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         finger.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(pressedLong)))
         finger.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
         addSubview(finger)
-        addLayoutGuide(keyboardEdge)
-        NSLayoutConstraint.activate([
-            keyboardEdge.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
-            keyboardEdge.leadingAnchor.constraint(equalTo: leadingAnchor),
-            keyboardEdge.widthAnchor.constraint(equalToConstant: 0),
-            keyboardEdge.heightAnchor.constraint(equalToConstant: 0),
-        ])
         addInteraction(menu)
         for (name, selector) in [
             (UIApplication.didEnterBackgroundNotification, #selector(wentBehind)), (UIApplication.didBecomeActiveNotification, #selector(cameBack)),
             (UIApplication.didReceiveMemoryWarningNotification, #selector(memoryIsShort)),
+            (UIResponder.keyboardWillChangeFrameNotification, #selector(keyboardMoves(_:))),
         ] {
             NotificationCenter.default.addObserver(self, selector: selector, name: name, object: nil)
         }
@@ -350,6 +348,19 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         configureLayer(scale: renderer.faces.scale)
     }
 
+    /// The keyboard is about to move, and says where it will end: the grid is fitted to that in the next layout pass.
+    @objc private func keyboardMoves(_ note: Notification) {
+        keyboardEnd = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+        setNeedsLayout()
+    }
+
+    /// The keyboard's top in this view, at the view's foot when there is no keyboard or it is another's: one up for a text field
+    /// elsewhere (a composer in another tab, while this terminal is kept) covers none of this view's cells.
+    private var keyboardEndTop: CGFloat {
+        guard isFirstResponder, let keyboardEnd, let window else { return bounds.height }
+        return convert(keyboardEnd, from: window.screen.coordinateSpace).minY
+    }
+
     override public func layoutSubviews() {
         super.layoutSubviews()
         let scale = Double(traitCollection.displayScale)
@@ -503,6 +514,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
     override public func becomeFirstResponder() -> Bool {
         guard super.becomeFirstResponder() else { return false }
         focus(true)
+        setNeedsLayout()
         return true
     }
 
@@ -510,6 +522,7 @@ public final class TerminalView: UIView, UIScrollViewDelegate {
         guard super.resignFirstResponder() else { return false }
         repeats.end()
         focus(false)
+        setNeedsLayout()
         return true
     }
 

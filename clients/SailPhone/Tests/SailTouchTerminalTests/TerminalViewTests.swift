@@ -62,6 +62,31 @@ import UIKit
         #expect(bench.view.grid == full && bench.view.drawableSizeSets == sets)
     }
 
+    /// The system saying where the keyboard will end is what fits the grid: the view lays itself out for it, with the keys; and a
+    /// keyboard up for another view (a composer elsewhere, while this terminal is kept) covers none of this one's cells.
+    @Test func theKeyboardSayingWhereItEndsFitsTheGridOnlyWhileTheViewHasTheKeys() throws {
+        let bench = try TerminalBench()
+        bench.show(CGSize(width: 390, height: 600))
+        bench.view.attach(bench.link)
+        bench.view.input.sync {}
+        let full = try #require(bench.view.grid), screen = try #require(bench.view.window?.screen)
+        let top = bench.view.convert(CGPoint(x: 0, y: 350), to: screen.coordinateSpace).y
+        let end = CGRect(x: 0, y: top, width: screen.bounds.width, height: screen.bounds.height - top)
+        let moves = { NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil, userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: end)]) }
+        moves()
+        bench.view.layoutIfNeeded()
+        #expect(bench.view.covered == 0 && bench.view.grid == full, "another view's keyboard covered this one's cells")
+        try #require(bench.view.becomeFirstResponder(), "the view did not take the keys")
+        moves()
+        bench.view.layoutIfNeeded()
+        bench.view.input.sync {}
+        #expect(bench.view.covered == 250 && bench.view.grid == bench.cells(in: CGSize(width: 390, height: 350)), "covered \(bench.view.covered)")
+        _ = bench.view.resignFirstResponder()
+        bench.view.layoutIfNeeded()
+        bench.view.input.sync {}
+        #expect(bench.view.covered == 0 && bench.view.grid == full)
+    }
+
     /// Without a keyboard, or with a hardware keyboard that shows nothing, the guide is at the view's foot and the whole view is the
     /// grid; with only the key row it is the row's top, and the cursor's row is above it.
     @Test func aKeyRowAloneCoversOnlyItsOwnHeight() throws {
