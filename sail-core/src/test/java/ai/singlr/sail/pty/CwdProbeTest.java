@@ -328,14 +328,68 @@ class CwdProbeTest {
       watcher.stop();
     }
 
-    // Permanently empty probe stops retrying after MAX_EMPTY_RETRIES consecutive empty reads.
+    // Transient empty read while lastInFront == true with mid-probe output also recovers cleanly.
+    var frontCalls = new AtomicInteger();
+    var frontInProbe = new CountDownLatch(1);
+    var frontRelease = new CountDownLatch(1);
+    var frontRecovered = new CountDownLatch(1);
+    var frontWatcher =
+        new CwdWatcher(
+            "transient-empty-front",
+            () -> {
+              if (frontCalls.incrementAndGet() == 1) {
+                frontInProbe.countDown();
+                try {
+                  var unused = frontRelease.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
+                return Optional.empty();
+              }
+              return Optional.of(new CwdProbe.Reading("/home/dev/workspace/front-ok", true));
+            },
+            "",
+            Duration.ofMillis(15),
+            Duration.ofMillis(20),
+            () -> true,
+            path -> {
+              if (path.equals("/home/dev/workspace/front-ok")) {
+                frontRecovered.countDown();
+              }
+            });
+    try {
+      frontWatcher.noteInput();
+      assertTrue(frontInProbe.await(5, TimeUnit.SECONDS), "first probe entered");
+      frontWatcher.noteOutput();
+      frontRelease.countDown();
+      assertTrue(
+          frontRecovered.await(5, TimeUnit.SECONDS),
+          "transient empty probe with mid-probe output while lastInFront=true must recover");
+    } finally {
+      frontWatcher.stop();
+    }
+
+    // Permanently empty probe stops retrying after MAX_EMPTY_RETRIES consecutive empty reads,
+    // even when output arrives mid-probe on the final exhausted retry.
     var deadCalls = new AtomicInteger();
+    var finalRetry = 1 + CwdWatcher.MAX_EMPTY_RETRIES + 1;
+    var inFinalProbe = new CountDownLatch(1);
+    var releaseFinalProbe = new CountDownLatch(1);
     var dead =
         new CwdWatcher(
             "dead-probe",
             () -> {
-              if (deadCalls.incrementAndGet() == 1) {
+              var n = deadCalls.incrementAndGet();
+              if (n == 1) {
                 return Optional.of(new CwdProbe.Reading("/home/dev/workspace", false));
+              }
+              if (n == finalRetry) {
+                inFinalProbe.countDown();
+                try {
+                  var unused = releaseFinalProbe.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
               }
               return Optional.empty();
             },
@@ -347,14 +401,21 @@ class CwdProbeTest {
     try {
       dead.noteInput();
       awaitCalls(deadCalls, 1);
-      for (var i = 0; i < CwdWatcher.MAX_EMPTY_RETRIES + 3; i++) {
+      for (var i = 1; i <= CwdWatcher.MAX_EMPTY_RETRIES; i++) {
         dead.noteOutput();
-        Thread.sleep(45);
+        awaitCalls(deadCalls, 1 + i);
       }
-      assertEquals(
-          1 + CwdWatcher.MAX_EMPTY_RETRIES + 1,
-          deadCalls.get(),
-          "dead probe must stop after bounded empty retries");
+      dead.noteOutput();
+      assertTrue(inFinalProbe.await(5, TimeUnit.SECONDS), "final empty retry entered");
+      // Output arriving while the final exhausted empty retry is in flight must not re-arm.
+      dead.noteOutput();
+      releaseFinalProbe.countDown();
+      for (var i = 0; i < 3; i++) {
+        dead.noteOutput();
+        Thread.sleep(25);
+      }
+      Thread.sleep(60);
+      assertEquals(finalRetry, deadCalls.get(), "dead probe must stop after bounded empty retries");
     } finally {
       dead.stop();
     }

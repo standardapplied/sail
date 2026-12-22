@@ -14,7 +14,9 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Bounded WebSocket frame accumulator for {@link RunnerClient}: reassembles fragmented text and
@@ -23,16 +25,19 @@ import java.util.function.Consumer;
  */
 final class RunnerFrameListener implements WebSocket.Listener {
 
+  private final Predicate<WebSocket> onOpen;
   private final CountDownLatch disconnected;
-  private final Consumer<String> onTextMessage;
+  private final BiConsumer<WebSocket, String> onTextMessage;
   private final Consumer<RunnerStreamFrame> onStreamFrame;
   private final StringBuilder textBuffer = new StringBuilder();
   private final ByteArrayOutputStream binaryBuffer = new ByteArrayOutputStream();
 
   RunnerFrameListener(
+      Predicate<WebSocket> onOpen,
       CountDownLatch disconnected,
-      Consumer<String> onTextMessage,
+      BiConsumer<WebSocket, String> onTextMessage,
       Consumer<RunnerStreamFrame> onStreamFrame) {
+    this.onOpen = onOpen;
     this.disconnected = disconnected;
     this.onTextMessage = onTextMessage;
     this.onStreamFrame = onStreamFrame;
@@ -40,6 +45,11 @@ final class RunnerFrameListener implements WebSocket.Listener {
 
   @Override
   public void onOpen(WebSocket webSocket) {
+    if (!onOpen.test(webSocket)) {
+      webSocket.abort();
+      disconnected.countDown();
+      return;
+    }
     webSocket.request(1);
   }
 
@@ -54,7 +64,7 @@ final class RunnerFrameListener implements WebSocket.Listener {
       var complete = textBuffer.toString();
       textBuffer.setLength(0);
       try {
-        onTextMessage.accept(complete);
+        onTextMessage.accept(webSocket, complete);
       } catch (RuntimeException malformed) {
         return abort(webSocket);
       }

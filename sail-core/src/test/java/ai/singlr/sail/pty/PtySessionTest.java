@@ -2540,6 +2540,7 @@ class PtySessionTest {
     var probeCalls = new java.util.concurrent.atomic.AtomicInteger();
     var programEvents = new java.util.concurrent.atomic.AtomicInteger();
     var files = SessionFiles.in(dir, "cwd-detached");
+    var stopStreaming = dir.resolve("cwd-detached.stop");
     var origin =
         new PtySession.Origin(
             "cwd-detached", "inst-cwd-detached", "uday", "acme", "", List.of("sh"));
@@ -2548,7 +2549,9 @@ class PtySessionTest {
         List.of(
             "sh",
             "-c",
-            "printf READY; read a; i=0; while [ $i -lt 10 ]; do printf 'tick\\n'; sleep 0.025; i=$((i+1)); done; printf FIN; read b"));
+            "printf READY; read a; printf GO; while [ ! -f \"$1\" ]; do printf 'tick\\n'; sleep 0.02; done; printf FIN; read b",
+            "sh",
+            stopStreaming.toString()));
     var tracking =
         new CwdProbe.Tracking(
             () -> {
@@ -2560,8 +2563,8 @@ class PtySessionTest {
                       new PtyMessage.Program("node", "codex")));
             },
             "/home/dev/workspace",
-            Duration.ofMillis(120),
-            Duration.ofMillis(150));
+            Duration.ofMillis(400),
+            Duration.ofMillis(450));
     var events =
         new PtyEvents() {
           @Override
@@ -2593,20 +2596,24 @@ class PtySessionTest {
       var first = new Collector();
       var firstId = session.attach(first, true, "uday");
       first.awaitOutput("READY");
-      // Send input and detach immediately so the session streams while detached.
+      // Confirm streaming loop started before detaching so there is no startup scheduling gap.
       session.input(firstId, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      first.awaitOutput("GO");
       session.detach(firstId);
-      // During continuous streaming (chunks every ~25ms < 120ms settle), probe stays deferred.
-      Thread.sleep(100);
+      // Continuous streaming (~20ms ticks << 400ms settle) defers probing past the settle span.
+      Thread.sleep(450);
       assertEquals(0, probeCalls.get(), "continuous streaming must defer probe until quiet");
 
-      // Once output goes quiet while detached (I28), one probe updates Cwd + Program + events.
+      // Stop streaming so output goes quiet while detached; quiet probe updates Cwd + Program +
+      // event.
+      Files.writeString(stopStreaming, "stop");
       awaitCondition(
           () ->
               new PtyMessage.Program("node", "codex").equals(session.lastProgram())
-                  && "/home/dev/workspace/after-detach".equals(session.lastCwd()),
-          "detached quiet settle probes updated Cwd and Program");
-      assertEquals(1, programEvents.get(), "programChanged fired once for detached transition");
+                  && "/home/dev/workspace/after-detach".equals(session.lastCwd())
+                  && programEvents.get() == 1,
+          "detached quiet settle probes updated Cwd, Program, and programChanged event");
+      assertTrue(probeCalls.get() >= 1, "detached quiet settle must run probe once quiet");
 
       var reattached = new Collector();
       session.attach(

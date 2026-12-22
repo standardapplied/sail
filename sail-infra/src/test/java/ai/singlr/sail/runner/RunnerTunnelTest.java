@@ -756,6 +756,82 @@ class RunnerTunnelTest {
     assertArrayEquals("hi".getBytes(StandardCharsets.UTF_8), receivedPing.get().payload());
   }
 
+  @Test
+  void immediateRpcRightAfterUpgradeNeverDropsResponseBeforeConnectOnceResumes() throws Exception {
+    // Deterministically verify RunnerFrameListener registers the opened socket before request(1),
+    // and aborts without requesting frames when rejected (closed client).
+    var events = new CopyOnWriteArrayList<String>();
+    var rejectedLatch = new CountDownLatch(1);
+    var rejectedListener =
+        new RunnerFrameListener(ws -> false, rejectedLatch, (ws, t) -> {}, f -> {});
+    var fakeWs =
+        (java.net.http.WebSocket)
+            java.lang.reflect.Proxy.newProxyInstance(
+                java.net.http.WebSocket.class.getClassLoader(),
+                new Class<?>[] {java.net.http.WebSocket.class},
+                (proxy, method, args) -> {
+                  events.add(method.getName());
+                  return null;
+                });
+    rejectedListener.onOpen(fakeWs);
+    assertEquals(0, rejectedLatch.getCount());
+    assertEquals(List.of("abort"), events);
+
+    events.clear();
+    var acceptedListener =
+        new RunnerFrameListener(
+            ws -> {
+              events.add("register");
+              return true;
+            },
+            new CountDownLatch(1),
+            (ws, t) -> {},
+            f -> {});
+    acceptedListener.onOpen(fakeWs);
+    assertEquals(List.of("register", "request"), events);
+
+    // Real loopback: spin-poll registry.isOnline() directly (without waiting for onHello store
+    // events) so RPC fires immediately after HTTP 101 across 20 consecutive connects.
+    var enrolled = runners.enroll("fast-rpc", RunnerStore.Kind.CLOUD_INCUS, null, 8, admin).value();
+    var runnerId = enrolled.runner().id();
+    var endpoint = URI.create("ws://127.0.0.1:" + door.port() + WebSocketHandshake.CONNECT_PATH);
+    var config =
+        new RunnerClient.Config(
+            endpoint,
+            enrolled.token(),
+            "cloud_incus",
+            "linux",
+            "amd64",
+            Map.of(),
+            Duration.ofSeconds(60),
+            Duration.ofSeconds(60));
+    for (var i = 0; i < 20; i++) {
+      var seq = i;
+      try (var client =
+          new RunnerClient(
+              config, (method, params) -> Map.of("seq", params.get("seq")), frame -> {}, () -> 0)) {
+        client.startAsync();
+        awaitDirectly(() -> registry.isOnline(runnerId));
+        var reply =
+            registry
+                .rpc(runnerId, "fast.ping", Map.of("seq", seq), Duration.ofSeconds(3))
+                .get(3, TimeUnit.SECONDS);
+        assertEquals(seq, ((Number) reply.get("seq")).intValue());
+      }
+      awaitDirectly(() -> !registry.isOnline(runnerId));
+    }
+  }
+
+  private static void awaitDirectly(BooleanSupplier condition) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (!condition.getAsBoolean()) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("Timed out waiting for runner registry state.");
+      }
+      LockSupport.parkNanos(100_000L);
+    }
+  }
+
   private void awaitStoreCondition(BooleanSupplier condition) throws InterruptedException {
     var latch = new CountDownLatch(1);
     Runnable check =

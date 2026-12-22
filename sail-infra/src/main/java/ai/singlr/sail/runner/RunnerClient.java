@@ -60,6 +60,8 @@ public final class RunnerClient implements AutoCloseable {
     }
   }
 
+  private record ActiveSocket(WebSocket ws, CountDownLatch disconnected) {}
+
   private static final Duration SEND_TIMEOUT = Duration.ofSeconds(10);
 
   private final Config config;
@@ -68,7 +70,7 @@ public final class RunnerClient implements AutoCloseable {
   private final IntSupplier activeComputers;
   private final HttpClient httpClient;
   private final AtomicBoolean closed = new AtomicBoolean(false);
-  private final AtomicReference<WebSocket> activeSocket = new AtomicReference<>();
+  private final AtomicReference<ActiveSocket> activeSocket = new AtomicReference<>();
   private final ConcurrentHashMap<String, CompletableFuture<Map<String, Object>>> pendingReverse =
       new ConcurrentHashMap<>();
   private final AtomicReference<Runnable> onConnect = new AtomicReference<>(() -> {});
@@ -154,7 +156,11 @@ public final class RunnerClient implements AutoCloseable {
     message.put("method", method);
     message.put("params", params == null ? Map.of() : params);
     try {
-      sendText(null, YamlUtil.dumpJson(message));
+      if (!sendText(null, YamlUtil.dumpJson(message))) {
+        pendingReverse.remove(reqId, future);
+        future.completeExceptionally(new IOException("Runner client is not connected."));
+        return future;
+      }
     } catch (Exception e) {
       pendingReverse.remove(reqId, future);
       if (e instanceof InterruptedException) {
@@ -177,18 +183,20 @@ public final class RunnerClient implements AutoCloseable {
 
   public void sendBinary(RunnerStreamFrame frame) {
     synchronized (sendLock) {
-      var ws = activeSocket.get();
-      if (closed.get() || ws == null) {
+      var current = activeSocket.get();
+      if (closed.get() || current == null) {
         throw new IllegalStateException("Runner client is not connected.");
       }
       try {
-        ws.sendBinary(ByteBuffer.wrap(frame.encode()), true)
+        current
+            .ws()
+            .sendBinary(ByteBuffer.wrap(frame.encode()), true)
             .get(SEND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
       } catch (Exception e) {
         if (e instanceof InterruptedException) {
           Thread.currentThread().interrupt();
         }
-        abortSocketLocked(ws);
+        abortSocketLocked(current);
         throw new IllegalStateException("Failed to send runner binary frame.", e);
       }
     }
@@ -200,13 +208,14 @@ public final class RunnerClient implements AutoCloseable {
       return;
     }
     synchronized (sendLock) {
-      var ws = activeSocket.getAndSet(null);
-      if (ws != null) {
+      var current = activeSocket.getAndSet(null);
+      if (current != null) {
         try {
-          ws.sendClose(WebSocket.NORMAL_CLOSURE, "shutdown").get(2, TimeUnit.SECONDS);
+          current.ws().sendClose(WebSocket.NORMAL_CLOSURE, "shutdown").get(2, TimeUnit.SECONDS);
         } catch (Exception ignored) {
-          ws.abort();
+          current.ws().abort();
         }
+        current.disconnected().countDown();
       }
     }
     failPendingReverse("shutdown");
@@ -224,12 +233,15 @@ public final class RunnerClient implements AutoCloseable {
 
   private boolean connectOnce() {
     var disconnected = new CountDownLatch(1);
+    var openedSocket = new AtomicReference<WebSocket>();
+    var attemptCancelled = new AtomicBoolean(false);
     var listener =
         new RunnerFrameListener(
+            ws -> registerOpenedSocket(ws, disconnected, openedSocket, attemptCancelled),
             disconnected,
-            text ->
+            (ws, text) ->
                 RunnerFrameListener.dispatchInboundText(
-                    text, rpcHandler, this::completeReverseRpc, this::sendRpcResponse),
+                    text, rpcHandler, this::completeReverseRpc, json -> sendRpcResponse(ws, json)),
             streamHandler);
     WebSocket ws;
     try {
@@ -241,17 +253,30 @@ public final class RunnerClient implements AutoCloseable {
               .buildAsync(config.endpoint(), listener)
               .join();
     } catch (Exception e) {
+      cleanupFailedOpen(openedSocket, attemptCancelled, disconnected);
       return false;
     }
+    ActiveSocket current = null;
     synchronized (sendLock) {
-      if (closed.get()) {
+      var active = activeSocket.get();
+      if (!closed.get() && active != null && active.ws() == ws) {
+        current = active;
+      }
+    }
+    if (current == null) {
+      ws.abort();
+      disconnected.countDown();
+      failPendingReverse("disconnected");
+      return false;
+    }
+    var connected = false;
+    try {
+      if (!sendHello(ws)) {
         ws.abort();
+        disconnected.countDown();
         return false;
       }
-      activeSocket.set(ws);
-    }
-    try {
-      sendHello(ws);
+      connected = true;
       onConnect.get().run();
       disconnected.await();
     } catch (InterruptedException e) {
@@ -262,15 +287,54 @@ public final class RunnerClient implements AutoCloseable {
       return false;
     } finally {
       synchronized (sendLock) {
-        activeSocket.compareAndSet(ws, null);
+        activeSocket.compareAndSet(current, null);
       }
       failPendingReverse("disconnected");
-      onDisconnect.get().run();
+      if (connected) {
+        onDisconnect.get().run();
+      }
     }
     return true;
   }
 
-  private void sendHello(WebSocket ws) throws Exception {
+  private boolean registerOpenedSocket(
+      WebSocket ws,
+      CountDownLatch disconnected,
+      AtomicReference<WebSocket> openedSocket,
+      AtomicBoolean attemptCancelled) {
+    synchronized (sendLock) {
+      if (closed.get() || attemptCancelled.get()) {
+        return false;
+      }
+      openedSocket.set(ws);
+      activeSocket.set(new ActiveSocket(ws, disconnected));
+      return true;
+    }
+  }
+
+  private void cleanupFailedOpen(
+      AtomicReference<WebSocket> openedSocket,
+      AtomicBoolean attemptCancelled,
+      CountDownLatch disconnected) {
+    WebSocket opened;
+    synchronized (sendLock) {
+      attemptCancelled.set(true);
+      opened = openedSocket.get();
+      if (opened != null) {
+        var active = activeSocket.get();
+        if (active != null && active.ws() == opened) {
+          activeSocket.compareAndSet(active, null);
+        }
+      }
+    }
+    if (opened != null) {
+      opened.abort();
+      disconnected.countDown();
+      failPendingReverse("disconnected");
+    }
+  }
+
+  private boolean sendHello(WebSocket ws) throws Exception {
     var hello = new LinkedHashMap<String, Object>();
     hello.put("type", "hello");
     hello.put("kind", config.kind());
@@ -278,41 +342,37 @@ public final class RunnerClient implements AutoCloseable {
     hello.put("arch", config.arch());
     hello.put("capabilities", config.capabilities());
     hello.put("active_computers", activeComputers.getAsInt());
-    sendText(ws, YamlUtil.dumpJson(hello));
+    return sendText(ws, YamlUtil.dumpJson(hello));
   }
 
-  private void sendText(WebSocket expected, String json) throws Exception {
+  private boolean sendText(WebSocket expected, String json) throws Exception {
     synchronized (sendLock) {
-      var ws = activeSocket.get();
-      if (closed.get() || ws == null || (expected != null && ws != expected)) {
-        return;
+      var current = activeSocket.get();
+      if (closed.get() || current == null || (expected != null && current.ws() != expected)) {
+        return false;
       }
       try {
-        ws.sendText(json, true).get(SEND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        current.ws().sendText(json, true).get(SEND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        return true;
       } catch (Exception e) {
-        abortSocketLocked(ws);
+        abortSocketLocked(current);
         throw e;
       }
     }
   }
 
-  private void abortSocketLocked(WebSocket ws) {
-    ws.abort();
-    activeSocket.compareAndSet(ws, null);
+  private void abortSocketLocked(ActiveSocket current) {
+    current.ws().abort();
+    current.disconnected().countDown();
+    activeSocket.compareAndSet(current, null);
   }
 
-  private void sendRpcResponse(String json) {
+  private void sendRpcResponse(WebSocket target, String json) {
     try {
-      sendText(null, json);
+      sendText(target, json);
     } catch (Exception e) {
       if (e instanceof InterruptedException) {
         Thread.currentThread().interrupt();
-      }
-      synchronized (sendLock) {
-        var ws = activeSocket.get();
-        if (ws != null) {
-          abortSocketLocked(ws);
-        }
       }
     }
   }

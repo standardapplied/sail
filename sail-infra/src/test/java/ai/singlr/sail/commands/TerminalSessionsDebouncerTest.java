@@ -68,6 +68,7 @@ class TerminalSessionsDebouncerTest {
   @Test
   void swallowsFailuresAndCancelsPendingWorkOnClose() throws Exception {
     var calls = new AtomicInteger();
+    var firstRan = new CountDownLatch(1);
     var secondDone = new CountDownLatch(1);
     try (var debouncer = new TerminalSessionsDebouncer(Duration.ofMillis(25))) {
       var key = new TerminalSessionsDebouncer.Key("acme", "ws-err", "sam");
@@ -75,9 +76,10 @@ class TerminalSessionsDebouncerTest {
           key,
           () -> {
             calls.incrementAndGet();
+            firstRan.countDown();
             throw new IllegalStateException("boom");
           });
-      Thread.sleep(80);
+      assertTrue(firstRan.await(5, TimeUnit.SECONDS), "first failing callback should run");
       assertEquals(1, calls.get());
       debouncer.schedule(
           key,
@@ -86,16 +88,32 @@ class TerminalSessionsDebouncerTest {
             secondDone.countDown();
           });
       assertTrue(secondDone.await(5, TimeUnit.SECONDS), "subsequent schedule still runs");
+      assertEquals(2, calls.get());
     }
 
+    // Hold the worker inside an in-flight callback so the second callback is deterministically
+    // queued before close(), eliminating any wall-clock race between schedule() and close().
     var afterClose = new AtomicInteger();
-    var closed = new TerminalSessionsDebouncer(Duration.ofMillis(50));
+    var inFirst = new CountDownLatch(1);
+    var releaseFirst = new CountDownLatch(1);
+    var closed = new TerminalSessionsDebouncer(Duration.ofMillis(20));
+    var key = new TerminalSessionsDebouncer.Key("acme", "ws-c", "sam");
     closed.schedule(
-        new TerminalSessionsDebouncer.Key("acme", "ws-c", "sam"), afterClose::incrementAndGet);
+        key,
+        () -> {
+          inFirst.countDown();
+          try {
+            var unused = releaseFirst.await(5, TimeUnit.SECONDS);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+        });
+    assertTrue(inFirst.await(5, TimeUnit.SECONDS), "first callback should enter");
+    closed.schedule(key, afterClose::incrementAndGet);
     closed.close();
-    closed.schedule(
-        new TerminalSessionsDebouncer.Key("acme", "ws-c", "sam"), afterClose::incrementAndGet);
-    Thread.sleep(120);
+    closed.schedule(key, afterClose::incrementAndGet);
+    releaseFirst.countDown();
+    Thread.sleep(80);
     assertEquals(0, afterClose.get(), "closed debouncer must not emit pending or new callbacks");
   }
 

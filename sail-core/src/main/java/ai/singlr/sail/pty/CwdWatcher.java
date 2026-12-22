@@ -262,12 +262,18 @@ final class CwdWatcher {
           watchActive = false;
           return;
         }
+        var allowEmptyFollowUp = false;
         if (reading.isPresent()) {
           lastInFront = inFront;
           consecutiveEmptyReads = 0;
-        } else if (!lastInFront && consecutiveEmptyReads < MAX_EMPTY_RETRIES) {
-          consecutiveEmptyReads++;
-          inFront = false;
+        } else if (consecutiveEmptyReads < MAX_EMPTY_RETRIES) {
+          if (!lastInFront) {
+            consecutiveEmptyReads++;
+            inFront = false;
+          } else if (sawOutput && !pending && hasSubscribers.getAsBoolean()) {
+            consecutiveEmptyReads++;
+            allowEmptyFollowUp = true;
+          }
         } else {
           lastInFront = true;
           consecutiveEmptyReads = 0;
@@ -281,7 +287,10 @@ final class CwdWatcher {
               scheduleOutputDeadlineLocked(now);
             }
           }
-        } else if (sawOutput && !pending && hasSubscribers.getAsBoolean()) {
+        } else if ((reading.isPresent() || allowEmptyFollowUp)
+            && sawOutput
+            && !pending
+            && hasSubscribers.getAsBoolean()) {
           pending = true;
           hasDeadline = true;
           deadlineNanos = System.nanoTime() + settleNanos;
