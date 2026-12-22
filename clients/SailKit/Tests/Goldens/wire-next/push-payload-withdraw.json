@@ -6,7 +6,7 @@
   },
   "payload": {
     "aps": {
-      "badge": 0,
+      "badge": 1,
       "content-available": 1
     },
     "sail": {

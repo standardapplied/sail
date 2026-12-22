@@ -58,19 +58,18 @@ final class TerminalSessionsDebouncer implements AutoCloseable {
   void scheduleChanged(PtySession.Origin origin, Supplier<HostOperations> operations) {
     if (origin.agent().signIn()
         || origin.project().isBlank()
-        || origin.workspace().isBlank()
         || PtyMessage.TEMPLATE_PLACE.equals(origin.workspace())) {
       return;
     }
-    var key = new Key(origin.project(), origin.workspace(), origin.ownerFde());
+    var workspace = origin.workspace().isBlank() ? "main" : origin.workspace();
+    var key = new Key(origin.project(), workspace, origin.ownerFde());
     schedule(key, () -> notifyChanged(origin, operations));
   }
 
   static void notifyChanged(PtySession.Origin origin, Supplier<HostOperations> operations) {
+    var workspace = origin.workspace().isBlank() ? "main" : origin.workspace();
     try (var opened = operations.get()) {
-      opened
-          .pty()
-          .notifyTerminalSessionsChanged(origin.project(), origin.workspace(), origin.ownerFde());
+      opened.pty().notifyTerminalSessionsChanged(origin.project(), workspace, origin.ownerFde());
     }
   }
 

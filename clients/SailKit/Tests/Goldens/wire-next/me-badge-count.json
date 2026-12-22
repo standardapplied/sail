@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/me"
+  },
+  "response": {
+    "body": {
+      "badge_count": 2,
+      "channels": [
+        {
+          "agents_paused": false,
+          "id": "00000000-0000-7000-8000-000000000102",
+          "name": "eng",
+          "needs_you": false,
+          "notifications": "all",
+          "pinned": false,
+          "unread": true
+        }
+      ],
+      "inbox_needs_you": 1,
+      "inbox_open": 1,
+      "person": {
+        "id": "fde_00000000000000000000000000000001",
+        "name": "Ada Lovelace"
+      },
+      "running": 0,
+      "schema_version": 1,
+      "server": {
+        "id": "00000000000000000000000000000001"
+      },
+      "tasks_open": 0
+    },
+    "headers": {
+      "seq": "6"
+    },
+    "status": 200
+  }
+}

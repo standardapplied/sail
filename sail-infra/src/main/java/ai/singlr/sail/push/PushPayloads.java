@@ -11,17 +11,19 @@ import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.store.InboxItem;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Deterministic APNs payload and header builder shared between live delivery ({@link
  * PushNotificationDispatcher}) and recorded {@code wire-next/} goldens. Carries only the words
  * already shown in an Inbox row or terminal attention banner plus routing IDs ({@code thread_id} /
- * {@code session_id}), unread {@code needs_you} badge count, and actionable notification category
- * for fixed-option asks, while strictly enforcing APNs' 64-byte {@code apns-collapse-id} and
- * 4,096-byte JSON payload limits.
+ * {@code session_id}), unified server {@code badge_count}, and actionable notification category for
+ * fixed-option asks, while strictly enforcing APNs' 64-byte {@code apns-collapse-id} and 4,096-byte
+ * JSON payload limits.
  */
 public final class PushPayloads {
 
@@ -33,11 +35,39 @@ public final class PushPayloads {
   public static final String CATEGORY_APPROVAL = "SAIL_APPROVAL";
   public static final String CATEGORY_ASK_CHOICES = "SAIL_ASK_CHOICES";
 
+  private static final Set<String> APPROVAL_OPTIONS = Set.of("allow", "allow_always", "deny");
+  private static final Set<String> ASK_CHOICES_OPTIONS = Set.of("allow", "deny");
+
   static final int MAX_APNS_PAYLOAD_BYTES = 4096;
   private static final int MAX_COLLAPSE_ID_BYTES = 64;
   private static final int MAX_TEXT_CODE_POINTS = 240;
 
   private PushPayloads() {}
+
+  /**
+   * Returns the actionable iOS notification category for {@code options}: {@value
+   * #CATEGORY_APPROVAL} exclusively for {@code {allow, allow_always, deny}}, {@value
+   * #CATEGORY_ASK_CHOICES} exclusively for {@code {allow, deny}}, and {@code null} for any other
+   * option list (such as custom labels) so tapping opens the thread.
+   */
+  public static String categoryFor(List<String> options) {
+    if (options == null || options.isEmpty()) {
+      return null;
+    }
+    var set = new HashSet<String>(options.size());
+    for (var option : options) {
+      if (option == null || !set.add(option)) {
+        return null;
+      }
+    }
+    if (set.equals(APPROVAL_OPTIONS)) {
+      return CATEGORY_APPROVAL;
+    }
+    if (set.equals(ASK_CHOICES_OPTIONS)) {
+      return CATEGORY_ASK_CHOICES;
+    }
+    return null;
+  }
 
   public static String inboxCollapseId(String inboxId) {
     return boundedCollapseId("inbox:" + inboxId);
@@ -83,10 +113,9 @@ public final class PushPayloads {
     aps.put("interruption-level", "active");
 
     var cleanOptions = options == null ? List.<String>of() : List.copyOf(options);
-    if (!cleanOptions.isEmpty()) {
-      aps.put(
-          "category",
-          cleanOptions.contains("allow_always") ? CATEGORY_APPROVAL : CATEGORY_ASK_CHOICES);
+    var category = categoryFor(cleanOptions);
+    if (category != null) {
+      aps.put("category", category);
     }
 
     var sail = new LinkedHashMap<String, Object>();
@@ -155,8 +184,8 @@ public final class PushPayloads {
   }
 
   /**
-   * Builds a silent background push that updates the app's unread {@code needs_you} badge and tells
-   * the iPhone app which delivered notification ({@code collapse_id}) to withdraw.
+   * Builds a silent background push that updates the app's unified server {@code badge_count} and
+   * tells the iPhone app which delivered notification ({@code collapse_id}) to withdraw.
    */
   public static PushSender.Message withdraw(
       String collapseId, String threadId, String inboxId, String sessionId, long badge) {

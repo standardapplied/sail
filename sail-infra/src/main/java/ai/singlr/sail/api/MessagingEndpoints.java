@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.ToLongFunction;
 
 /**
  * Resolves the calling person, translates store exceptions into HTTP refusals and runs each
@@ -49,8 +50,12 @@ final class MessagingEndpoints {
   private final ThreadMessages messages;
   private final ThreadAgents agents;
   private final MessagingRouter.Turns turns;
+  private final ToLongFunction<String> terminalAttentionCount;
 
-  MessagingEndpoints(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
+  MessagingEndpoints(
+      MessagingRouter.Stores stores,
+      MessagingRouter.Turns turns,
+      ToLongFunction<String> terminalAttentionCount) {
     this.stores = Objects.requireNonNull(stores, "stores");
     this.fdes = stores.fdes();
     this.channels = stores.channels();
@@ -59,6 +64,8 @@ final class MessagingEndpoints {
     this.messages = stores.messages();
     this.agents = stores.agents();
     this.turns = Objects.requireNonNull(turns, "turns");
+    this.terminalAttentionCount =
+        Objects.requireNonNull(terminalAttentionCount, "terminalAttentionCount");
   }
 
   ApiResponse invoke(Endpoint endpoint, HttpExchange exchange, Map<String, String> params)
@@ -79,7 +86,9 @@ final class MessagingEndpoints {
   }
 
   ApiResponse me(String personId, HttpExchange exchange, Map<String, String> params) {
-    return MessagingViews.me(channels.me(personId, stores.clock().instant().toEpochMilli()));
+    var positioned = channels.me(personId, stores.clock().instant().toEpochMilli());
+    var terminalsAttention = Math.max(0L, terminalAttentionCount.applyAsLong(personId));
+    return MessagingViews.me(positioned, terminalsAttention);
   }
 
   ApiResponse createChannel(String personId, HttpExchange exchange, Map<String, String> params)

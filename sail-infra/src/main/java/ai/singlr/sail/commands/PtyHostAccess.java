@@ -207,11 +207,11 @@ final class PtyHostAccess
 
   @Override
   public void sessionEnded(PtySession.Origin origin, String reason) {
-    if (!origin.agent().signIn()
-        && origin.agent().inside()
-        && !origin.project().isBlank()
-        && !origin.workspace().isBlank()
-        && !PtyMessage.TEMPLATE_PLACE.equals(origin.workspace())) {
+    var workspaceSession =
+        !origin.agent().signIn()
+            && !origin.project().isBlank()
+            && !PtyMessage.TEMPLATE_PLACE.equals(origin.workspace());
+    if (workspaceSession && origin.agent().inside()) {
       authCapturer.submit(
           origin.instance(),
           () -> {
@@ -219,6 +219,9 @@ final class PtyHostAccess
               opened.pty().capturePersonAuth(origin.instance());
             }
           });
+    }
+    if (workspaceSession) {
+      TerminalSessionsDebouncer.notifyChanged(origin, operations);
     }
   }
 

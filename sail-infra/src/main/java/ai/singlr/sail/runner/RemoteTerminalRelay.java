@@ -121,6 +121,15 @@ public final class RemoteTerminalRelay {
    */
   public Optional<List<PtyMessage.SessionInfo>> tryListSessions(
       String runnerId, String handle, String project, String workspace) {
+    return tryListSessions(runnerId, handle, project, workspace, LIST_RPC_TIMEOUT);
+  }
+
+  /**
+   * Lists live sessions on {@code runnerId} for {@code handle} with an explicit RPC timeout,
+   * distinguishing an authoritative empty list from an offline runner or transient RPC failure.
+   */
+  public Optional<List<PtyMessage.SessionInfo>> tryListSessions(
+      String runnerId, String handle, String project, String workspace, Duration timeout) {
     if (!registry.isOnline(runnerId)) {
       return Optional.empty();
     }
@@ -133,7 +142,7 @@ public final class RemoteTerminalRelay {
       params.put("workspace", workspace);
     }
     try {
-      var res = RunnerRpc.invoke(registry, runnerId, "pty.sessions", params, LIST_RPC_TIMEOUT);
+      var res = RunnerRpc.invoke(registry, runnerId, "pty.sessions", params, timeout);
       return Optional.of(PtySessionCodec.decodeList(res));
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();

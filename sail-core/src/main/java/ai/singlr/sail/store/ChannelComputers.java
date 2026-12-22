@@ -144,21 +144,17 @@ public final class ChannelComputers {
    * whose owner's handle is {@code handle}.
    */
   public List<ThreadOwner> threadsFor(String handle, String project, String workspace) {
-    if (handle == null
-        || handle.isBlank()
-        || project == null
-        || project.isBlank()
-        || workspace == null
-        || workspace.isBlank()) {
+    if (handle == null || handle.isBlank() || project == null || project.isBlank()) {
       return List.of();
     }
+    var effectiveWorkspace = workspace == null || workspace.isBlank() ? "main" : workspace;
     return db.read(
         () ->
             db.query(
                 THREADS_FOR_SQL,
                 row -> new ThreadOwner(row.text(0), row.text(1)),
                 project,
-                workspace,
+                effectiveWorkspace,
                 handle));
   }
 }

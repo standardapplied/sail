@@ -228,7 +228,15 @@ public final class RunnerClient implements AutoCloseable {
         Thread.currentThread().interrupt();
       }
     }
-    httpClient.close();
+    httpClient.shutdown();
+    try {
+      if (!httpClient.awaitTermination(Duration.ofSeconds(2))) {
+        httpClient.shutdownNow();
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      httpClient.shutdownNow();
+    }
   }
 
   private boolean connectOnce() {

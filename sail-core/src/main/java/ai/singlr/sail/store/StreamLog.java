@@ -52,6 +52,7 @@ public final class StreamLog {
     TERMINAL_SESSIONS_CHANGED("terminal.sessions.changed"),
     AGENT_AUTH_CHANGED("agent_auth.changed"),
     COUNTS_CHANGED("counts.changed"),
+    BADGE_CHANGED("badge.changed"),
     PERSON_CHANGED("person.changed"),
     FOUNDATIONS_CHANGED("foundations.changed"),
     ARTIFACT_PUBLISHED("artifact.published");
@@ -401,15 +402,33 @@ public final class StreamLog {
   }
 
   /**
+   * Appends a personal {@code badge.changed} event carrying the server-owned unified app-icon count
+   * ({@code badge_count = inbox_needs_you + terminals_attention}) for {@code personId}.
+   */
+  public long appendBadgeChanged(
+      String personId, long badgeCount, long inboxNeedsYou, long terminalsAttention, Instant at) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    var body = new LinkedHashMap<String, Object>();
+    body.put("badge_count", Math.max(0L, badgeCount));
+    body.put("inbox_needs_you", Math.max(0L, inboxNeedsYou));
+    body.put("terminals_attention", Math.max(0L, terminalsAttention));
+    return db.transaction(
+        () -> append(Audience.personOnly(personId), EventType.BADGE_CHANGED, body, at));
+  }
+
+  /**
    * Tells {@code db}'s listener, once the transaction the caller is in commits, that {@code
-   * personId} left the roster or was disabled.
+   * personId} left the roster or was disabled, and drops any registered push devices for that
+   * person inside the same transaction.
    */
   static void personEnded(Sqlite db, String personId) {
+    db.execute("DELETE FROM person_devices WHERE person_id = ?", personId);
     db.afterCommit(() -> db.streamListener().personEnded(personId));
   }
 
   /**
    * Runs {@code delete}, a {@code DELETE} from a table of credentials keyed by {@code token_hash},
+   * drops any {@code person_devices} bound to those ended credentials inside the same transaction,
    * and tells {@code db}'s listener of each one it deleted as its transaction commits, the caller's
    * or one of its own: the listener hears it under the connection's lock, before any later commit
    * is published. Returns how many it deleted.
@@ -418,7 +437,10 @@ public final class StreamLog {
     return db.transaction(
         () -> {
           var hashes = db.query(delete + " RETURNING token_hash", row -> row.text(0), params);
-          hashes.forEach(hash -> db.afterCommit(() -> db.streamListener().credentialEnded(hash)));
+          for (var hash : hashes) {
+            db.execute("DELETE FROM person_devices WHERE credential_hash = ?", hash);
+            db.afterCommit(() -> db.streamListener().credentialEnded(hash));
+          }
           return hashes.size();
         });
   }

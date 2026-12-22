@@ -181,7 +181,7 @@ class PtyHostYieldTest {
             List.of("claude"),
             "try",
             PtyMessage.Agent.signIn("claude-code")));
-    assertEquals(List.of("acme/try/mady"), notified);
+    assertEquals(List.of("acme/try/mady", "acme/try/mady"), notified);
   }
 
   /**
@@ -205,6 +205,9 @@ class PtyHostYieldTest {
                   if ("capturePersonAuth".equals(method.getName())) {
                     captured.add("async:" + args[0]);
                     done.countDown();
+                    return null;
+                  }
+                  if ("notifyTerminalSessionsChanged".equals(method.getName())) {
                     return null;
                   }
                   throw new UnsupportedOperationException(method.getName());

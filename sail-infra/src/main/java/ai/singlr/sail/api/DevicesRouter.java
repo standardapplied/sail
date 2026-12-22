@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.api.RouteTable.Served;
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Secrets;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.store.DeviceStore;
 import ai.singlr.sail.store.FdeStore;
@@ -96,6 +97,7 @@ final class DevicesRouter implements HttpHandler, RouteTable {
       throw new IllegalArgumentException(
           "app must match the server's configured APNs topic '" + allowedApp + "'.");
     }
+    var credentialHash = Secrets.hash(ApiAuth.credentialOf(exchange));
     var saved =
         devices.upsert(
             personId,
@@ -103,7 +105,8 @@ final class DevicesRouter implements HttpHandler, RouteTable {
             str(body, "platform"),
             str(body, "token"),
             str(body, "environment"),
-            app);
+            app,
+            credentialHash);
     var view = new LinkedHashMap<String, Object>();
     view.put("device_id", saved.deviceId());
     view.put("platform", saved.platform());

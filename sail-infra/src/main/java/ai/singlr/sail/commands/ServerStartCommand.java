@@ -339,7 +339,7 @@ public final class ServerStartCommand implements Runnable {
     var eventTriggers =
         new EventTriggerDispatcher(
             apiAutomation.triggers(), messaging.threads(), routineRunner, messaging.clock());
-    var apnsTopicBanner =
+    var pushWiring =
         ServerPush.wire(
             apnsKeyId,
             apnsTeamId,
@@ -350,6 +350,7 @@ public final class ServerStartCommand implements Runnable {
             eventTriggers,
             portalsAndDocs,
             shutdown);
+    var apnsTopicBanner = pushWiring.apnsTopic();
     var terminalWsUrl = runnerPort > 0 ? PublicTunnelUrls.terminalWsUrl(publicHttpsOrigin) : null;
     var server =
         new SailApiServer(
@@ -364,7 +365,8 @@ public final class ServerStartCommand implements Runnable {
                 privateApi,
                 terminal.map(
                     address -> new TerminalTickets(new PtyHostDoor(), address, terminalWsUrl)),
-                serverRunners.remoteTerminal()),
+                serverRunners.remoteTerminal(),
+                pushWiring.terminalAttentionCount()),
             Optional.of(
                 new SailApiServer.Messaging(
                     messaging,

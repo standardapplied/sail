@@ -518,6 +518,7 @@ class WireGoldensTest {
           || type == StreamLog.EventType.TERMINAL_SESSIONS_CHANGED
           || type == StreamLog.EventType.AGENT_AUTH_CHANGED
           || type == StreamLog.EventType.COUNTS_CHANGED
+          || type == StreamLog.EventType.BADGE_CHANGED
           || type == StreamLog.EventType.PERSON_CHANGED
           || type == StreamLog.EventType.FOUNDATIONS_CHANGED
           || type == StreamLog.EventType.ARTIFACT_PUBLISHED

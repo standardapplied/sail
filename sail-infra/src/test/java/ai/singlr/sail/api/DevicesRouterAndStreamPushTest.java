@@ -252,4 +252,73 @@ class DevicesRouterAndStreamPushTest {
       assertTrue(fixture.stores().terminalSessionTitles(threadId).isEmpty());
     }
   }
+
+  @Test
+  void deviceRegisteredOverHttpIsBoundToCredentialAndDroppedOnRevoke() throws Exception {
+    try (var fixture = MessagingServerFixture.start()) {
+      var ada = fixture.addPerson("ada", "Ada", "member");
+      var session = fixture.sessions().create(ada.id(), java.time.Duration.ofHours(1));
+      var devices = new DeviceStore(fixture.db(), fixture.stores().clock());
+
+      var put =
+          fixture.send(
+              "PUT",
+              "/v1/me/devices/iphone-sess",
+              session.token(),
+              Map.of(
+                  "platform",
+                  "ios",
+                  "token",
+                  TOKEN_HEX,
+                  "environment",
+                  "production",
+                  "app",
+                  "sh.standardapplied.sail"));
+      assertEquals(200, put.statusCode());
+      assertEquals(1, devices.listForPerson(ada.id()).size());
+
+      // Revoking the session that registered the device immediately drops the device row.
+      assertTrue(fixture.sessions().revoke(session.token()));
+      assertTrue(devices.listForPerson(ada.id()).isEmpty());
+      assertFalse(devices.hasAnyDevices());
+    }
+  }
+
+  @Test
+  void meEndpointExposesUnifiedBadgeCountAndOmitsWhenZero() throws Exception {
+    var attentionCount = new java.util.concurrent.atomic.AtomicLong(0L);
+    var network =
+        new SailApiServer.PrivateNetwork(
+            Optional.empty(), Optional.empty(), Optional.empty(), personId -> attentionCount.get());
+    // Cover 2-arg and 3-arg PrivateNetwork compatibility constructors.
+    assertEquals(
+        0L,
+        new SailApiServer.PrivateNetwork(Optional.empty(), Optional.empty())
+            .terminalAttentionCount()
+            .applyAsLong("any"));
+    assertEquals(
+        0L,
+        new SailApiServer.PrivateNetwork(Optional.empty(), Optional.empty(), Optional.empty())
+            .terminalAttentionCount()
+            .applyAsLong("any"));
+
+    try (var fixture =
+        MessagingServerFixture.start(
+            java.time.InstantSource.system(),
+            network,
+            stores -> Environments.withoutEngine(stores))) {
+      var ada = fixture.addPerson("ada", "Ada", "member");
+
+      // 0 inbox + 0 terminal attention -> badge_count omitted (keeps wire/me.json compatible).
+      var meZero = YamlUtil.parseMap(fixture.send("GET", "/v1/me", ada.token(), null).body());
+      assertFalse(meZero.containsKey("badge_count"));
+      assertEquals(0, ((Number) meZero.get("inbox_needs_you")).intValue());
+
+      // 0 inbox + 2 terminal attention -> badge_count == 2 while inbox_needs_you stays 0.
+      attentionCount.set(2L);
+      var meTerm = YamlUtil.parseMap(fixture.send("GET", "/v1/me", ada.token(), null).body());
+      assertEquals(0, ((Number) meTerm.get("inbox_needs_you")).intValue());
+      assertEquals(2, ((Number) meTerm.get("badge_count")).intValue());
+    }
+  }
 }

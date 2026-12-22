@@ -1,0 +1,14 @@
+{
+  "data": {
+    "channel_id": "",
+    "object": {
+      "badge_count": 2,
+      "inbox_needs_you": 1,
+      "terminals_attention": 1
+    },
+    "schema_version": 1,
+    "type": "badge.changed"
+  },
+  "event": "change",
+  "id": 7
+}

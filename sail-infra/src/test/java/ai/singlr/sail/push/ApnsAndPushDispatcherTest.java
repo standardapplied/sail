@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.config.ApnsConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.pty.PtyMessage;
+import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.DeviceStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.InboxItem;
@@ -21,6 +22,7 @@ import ai.singlr.sail.store.InboxStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -269,6 +271,39 @@ class ApnsAndPushDispatcherTest {
     assertTrue(
         bytes.length <= PushPayloads.MAX_APNS_PAYLOAD_BYTES,
         "APNs payload exceeded 4096 bytes: " + bytes.length);
+
+    // M6.3: Strict two option shapes for iOS push categories; anything else carries no category.
+    assertEquals(
+        PushPayloads.CATEGORY_APPROVAL,
+        PushPayloads.categoryFor(List.of("allow", "allow_always", "deny")));
+    assertEquals(
+        PushPayloads.CATEGORY_APPROVAL,
+        PushPayloads.categoryFor(List.of("deny", "allow", "allow_always")));
+    assertEquals(
+        PushPayloads.CATEGORY_ASK_CHOICES, PushPayloads.categoryFor(List.of("allow", "deny")));
+    assertEquals(
+        PushPayloads.CATEGORY_ASK_CHOICES, PushPayloads.categoryFor(List.of("deny", "allow")));
+    assertEquals(null, PushPayloads.categoryFor(List.of("Staging", "Production")));
+    assertEquals(null, PushPayloads.categoryFor(List.of("allow")));
+    assertEquals(null, PushPayloads.categoryFor(List.of("allow", "allow_always", "deny", "extra")));
+    assertEquals(null, PushPayloads.categoryFor(List.of("allow", "allow", "deny")));
+    assertEquals(null, PushPayloads.categoryFor(java.util.Arrays.asList("allow", null, "deny")));
+    assertEquals(null, PushPayloads.categoryFor(List.of()));
+    assertEquals(null, PushPayloads.categoryFor(null));
+
+    var customChoicesMsg =
+        PushPayloads.inboxAlert(
+            "inb-custom",
+            InboxItem.Kind.APPROVAL,
+            "thr-1",
+            "ch-1",
+            "Pick target",
+            "Deploy to which environment?",
+            "thr-1.5",
+            List.of("Staging", "Production"),
+            1L);
+    var customAps = (Map<?, ?>) customChoicesMsg.payload().get("aps");
+    assertFalse(customAps.containsKey("category"), "custom labels must carry no aps.category");
   }
 
   @Test
@@ -280,8 +315,23 @@ class ApnsAndPushDispatcherTest {
       var log = new StreamLog(db, StreamLog.Listener.NONE);
       var fdes = new FdeStore(db);
       var ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
+      var channels = new ChannelStore(db, log);
+      var threads = new ThreadStore(db, log);
+      var ch = channels.createChannel(ada, "c-ch1", "ops").value();
+      var thr =
+          threads
+              .createThread(
+                  ada,
+                  ch.id(),
+                  "c-t1",
+                  "Release",
+                  "deploy?",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of())
+              .value();
       var devices = new DeviceStore(db, clock);
       var inbox = new InboxStore(db, log, clock);
+      var alertItem = inbox.postAlert(ada, thr.id(), "Approve deploy?").orElseThrow();
       devices.upsert(ada, "iphone-1", "ios", TOKEN_1, "production", "sh.standardapplied.sail");
 
       var sent = new CopyOnWriteArrayList<PushSender.Message>();
@@ -392,6 +442,7 @@ class ApnsAndPushDispatcherTest {
         viewing.set(false);
 
         // 4. Inbox removed -> fires silent background withdrawal with updated badge 0.
+        inbox.done(ada, alertItem.id());
         var removedEvent =
             eventOf(
                 3L,
@@ -447,6 +498,211 @@ class ApnsAndPushDispatcherTest {
         nextOutcome.set(PushSender.Outcome.INVALID_TOKEN);
         dispatcher.onStreamEvent(approvalEvent, StreamLog.Audience.person("ch-1", "thr-1", ada));
         assertFalse(devices.hasAnyDevices());
+      }
+    }
+  }
+
+  @Test
+  void dispatcherSendsUnifiedBadgeCountAcrossInboxAlertsTerminalAlertsAndWithdraws() {
+    var now = Instant.parse("2026-12-21T12:00:00Z");
+    InstantSource clock = () -> now;
+    try (var db = Sqlite.openMemory()) {
+      new SchemaManager(db).migrate();
+      var log = new StreamLog(db, StreamLog.Listener.NONE);
+      var fdes = new FdeStore(db);
+      var ada = fdes.add("ada", "Ada", "ada@example.com", "member").id();
+      var channels = new ChannelStore(db, log);
+      var threads = new ThreadStore(db, log);
+      var ch = channels.createChannel(ada, "c-ch-u", "ops").value();
+      var thr =
+          threads
+              .createThread(
+                  ada,
+                  ch.id(),
+                  "c-t-u",
+                  "Release",
+                  "deploy?",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of())
+              .value();
+      var devices = new DeviceStore(db, clock);
+      var inbox = new InboxStore(db, log, clock);
+      var alertItem = inbox.postAlert(ada, thr.id(), "Approve deploy?").orElseThrow();
+      devices.upsert(ada, "iphone-1", "ios", TOKEN_1, "production", "sh.standardapplied.sail");
+
+      var sent = new CopyOnWriteArrayList<PushSender.Message>();
+      var terminalSnapshots =
+          new AtomicReference<Optional<List<PushNotificationDispatcher.TerminalSnapshot>>>(
+              Optional.of(List.of()));
+      var terminalAttention = new AtomicInteger(0);
+
+      try (var dispatcher =
+          new PushNotificationDispatcher(
+              devices,
+              inbox,
+              (device, message) -> {
+                sent.add(message);
+                return PushSender.Outcome.DELIVERED;
+              },
+              (p, t) -> false,
+              (p, t) -> terminalSnapshots.get(),
+              personId -> terminalAttention.get(),
+              tid -> Optional.of(ada),
+              Runnable::run)) {
+        // 1. 1 inbox item + 2 unattached attending terminals -> inbox alert carries badge 3.
+        terminalAttention.set(2);
+        var approvalEvent =
+            eventOf(
+                1L,
+                ch.id(),
+                thr.id(),
+                ada,
+                StreamLog.EventType.INBOX_ADDED,
+                Map.of(
+                    "id",
+                    "inb-1",
+                    "kind",
+                    "approval",
+                    "thread_id",
+                    thr.id(),
+                    "channel_id",
+                    ch.id(),
+                    "thread_title",
+                    "Release",
+                    "text",
+                    "Approve deploy?",
+                    "message",
+                    thr.id() + ".2",
+                    "options",
+                    List.of("allow", "deny"),
+                    "state",
+                    "open",
+                    "inbox_needs_you",
+                    1L),
+                now);
+        dispatcher.onStreamEvent(approvalEvent, StreamLog.Audience.person(ch.id(), thr.id(), ada));
+        assertEquals(1, sent.size());
+        assertEquals(3L, ((Map<?, ?>) sent.get(0).payload().get("aps")).get("badge"));
+        assertEquals(
+            PushPayloads.CATEGORY_ASK_CHOICES,
+            ((Map<?, ?>) sent.get(0).payload().get("aps")).get("category"));
+
+        // 2. Inbox item removed while 2 terminals still attend -> withdraw carries badge 2.
+        inbox.done(ada, alertItem.id());
+        var removedEvent =
+            eventOf(
+                2L,
+                ch.id(),
+                thr.id(),
+                ada,
+                StreamLog.EventType.INBOX_REMOVED,
+                Map.of("id", "inb-1", "inbox_needs_you", 0L),
+                now);
+        dispatcher.onStreamEvent(removedEvent, StreamLog.Audience.person(ch.id(), thr.id(), ada));
+        assertEquals(2, sent.size());
+        assertEquals("background", sent.get(1).pushType());
+        assertEquals(2L, ((Map<?, ?>) sent.get(1).payload().get("aps")).get("badge"));
+
+        // 3. Terminal attention raised with 0 inbox + 1 terminal -> alert carries badge 1.
+        var att =
+            new PtyMessage.Attention(
+                "blocked", "permission", "Claude Code", "trust this folder", now.toEpochMilli());
+        terminalAttention.set(1);
+        terminalSnapshots.set(
+            Optional.of(
+                List.of(
+                    new PushNotificationDispatcher.TerminalSnapshot(
+                        "Fix bug", "app-claude", "API server", 0, att))));
+        var termEvent =
+            eventOf(
+                3L,
+                "",
+                thr.id(),
+                ada,
+                StreamLog.EventType.TERMINAL_SESSIONS_CHANGED,
+                Map.of("thread_id", thr.id()),
+                now);
+        dispatcher.onStreamEvent(termEvent, StreamLog.Audience.personOnly(ada));
+        assertEquals(3, sent.size());
+        assertEquals("alert", sent.get(2).pushType());
+        assertEquals(1L, ((Map<?, ?>) sent.get(2).payload().get("aps")).get("badge"));
+
+        // 4. Client attaches shown (attached == 1) -> silent withdraw carries badge 0.
+        terminalAttention.set(0);
+        terminalSnapshots.set(
+            Optional.of(
+                List.of(
+                    new PushNotificationDispatcher.TerminalSnapshot(
+                        "Fix bug", "app-claude", "API server", 1, att))));
+        dispatcher.onStreamEvent(termEvent, StreamLog.Audience.personOnly(ada));
+        assertEquals(4, sent.size());
+        assertEquals("background", sent.get(3).pushType());
+        assertEquals(0L, ((Map<?, ?>) sent.get(3).payload().get("aps")).get("badge"));
+
+        // 5. COMPUTER_CHANGED (stopped) withdraws previously pushed terminal_attention.
+        terminalAttention.set(1);
+        terminalSnapshots.set(
+            Optional.of(
+                List.of(
+                    new PushNotificationDispatcher.TerminalSnapshot(
+                        "Fix bug", "app-claude", "API server", 0, att))));
+        dispatcher.onStreamEvent(termEvent, StreamLog.Audience.personOnly(ada));
+        assertEquals(5, sent.size());
+        terminalAttention.set(0);
+        var compStopped =
+            eventOf(
+                5L,
+                ch.id(),
+                thr.id(),
+                null,
+                StreamLog.EventType.COMPUTER_CHANGED,
+                Map.of("kind", "workspace", "state", "stopped"),
+                now);
+        dispatcher.onStreamEvent(compStopped, StreamLog.Audience.thread(ch.id(), thr.id(), null));
+        assertEquals(6, sent.size());
+        assertEquals("background", sent.get(5).pushType());
+        assertEquals(0L, ((Map<?, ?>) sent.get(5).payload().get("aps")).get("badge"));
+        assertEquals(
+            PushPayloads.terminalCollapseId(thr.id(), "app-claude"), sent.get(5).collapseId());
+
+        // 6. THREAD_REMOVED withdraws tracked terminal_attention.
+        terminalAttention.set(1);
+        dispatcher.onStreamEvent(termEvent, StreamLog.Audience.personOnly(ada));
+        assertEquals(7, sent.size());
+        terminalAttention.set(0);
+        var thrRemoved =
+            eventOf(
+                6L,
+                ch.id(),
+                thr.id(),
+                ada,
+                StreamLog.EventType.THREAD_REMOVED,
+                Map.of("id", thr.id()),
+                now);
+        dispatcher.onStreamEvent(thrRemoved, StreamLog.Audience.person(ch.id(), thr.id(), ada));
+        assertEquals(8, sent.size());
+        assertEquals("background", sent.get(7).pushType());
+        assertEquals(0L, ((Map<?, ?>) sent.get(7).payload().get("aps")).get("badge"));
+
+        // 7. CHANNEL_REMOVED reconciles tracked threads and withdraws inaccessible terminal alerts.
+        terminalAttention.set(1);
+        dispatcher.onStreamEvent(termEvent, StreamLog.Audience.personOnly(ada));
+        assertEquals(9, sent.size());
+        terminalAttention.set(0);
+        terminalSnapshots.set(Optional.of(List.of()));
+        var chRemoved =
+            eventOf(
+                7L,
+                ch.id(),
+                null,
+                ada,
+                StreamLog.EventType.CHANNEL_REMOVED,
+                Map.of("id", ch.id()),
+                now);
+        dispatcher.onStreamEvent(chRemoved, StreamLog.Audience.person(ch.id(), null, ada));
+        assertEquals(10, sent.size());
+        assertEquals("background", sent.get(9).pushType());
+        assertEquals(0L, ((Map<?, ?>) sent.get(9).payload().get("aps")).get("badge"));
       }
     }
   }

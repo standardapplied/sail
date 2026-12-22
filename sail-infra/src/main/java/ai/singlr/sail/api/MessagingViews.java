@@ -27,7 +27,7 @@ final class MessagingViews {
 
   private MessagingViews() {}
 
-  static ApiResponse me(Positioned<ChannelStore.Me> positioned) {
+  static ApiResponse me(Positioned<ChannelStore.Me> positioned, long terminalsAttention) {
     var value = positioned.value();
     var person = new LinkedHashMap<String, Object>();
     person.put("id", value.person().id());
@@ -48,6 +48,10 @@ final class MessagingViews {
     body.put("channels", value.channels().stream().map(MessagingObjects::channelObject).toList());
     body.put("inbox_open", value.inboxOpen());
     body.put("inbox_needs_you", value.inboxNeedsYou());
+    var badgeCount = value.inboxNeedsYou() + Math.max(0L, terminalsAttention);
+    if (badgeCount > 0L) {
+      body.put("badge_count", badgeCount);
+    }
     body.put("tasks_open", value.tasksOpen());
     body.put("running", value.running());
     return positioned(body, positioned.seq());

@@ -162,6 +162,14 @@ public final class ApnsClient implements PushSender, AutoCloseable {
 
   @Override
   public void close() {
-    http.close();
+    http.shutdown();
+    try {
+      if (!http.awaitTermination(Duration.ofSeconds(2))) {
+        http.shutdownNow();
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      http.shutdownNow();
+    }
   }
 }

@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1042;
+  public static final int CURRENT_VERSION = 1043;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1985,7 +1985,13 @@ public final class SchemaManager {
                       PRIMARY KEY (person_id, device_id)
                   ) WITHOUT ROWID""",
                   "CREATE UNIQUE INDEX IF NOT EXISTS idx_person_devices_token"
-                      + " ON person_devices(token)")));
+                      + " ON person_devices(token)")),
+          new Migration(
+              1043,
+              List.of(
+                  "ALTER TABLE person_devices ADD COLUMN credential_hash TEXT",
+                  "CREATE INDEX IF NOT EXISTS idx_person_devices_credential"
+                      + " ON person_devices(credential_hash)")));
 
   private final Sqlite db;
 

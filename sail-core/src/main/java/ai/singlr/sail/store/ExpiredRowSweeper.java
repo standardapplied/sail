@@ -74,6 +74,7 @@ public final class ExpiredRowSweeper implements AutoCloseable {
     deleted += db.changes();
     db.execute("DELETE FROM api_tokens WHERE expires_at IS NOT NULL AND expires_at < ?", now);
     deleted += db.changes();
+    deleted += new DeviceStore(db, DateTimeUtils.clock).pruneExpired();
     return deleted;
   }
 

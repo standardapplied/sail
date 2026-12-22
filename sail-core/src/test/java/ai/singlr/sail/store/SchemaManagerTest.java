@@ -275,7 +275,7 @@ class SchemaManagerTest {
     assertEquals(
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
-            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L),
+            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -423,7 +423,8 @@ class SchemaManagerTest {
             Map.entry(1039, "e6110e44410fad7b98d7224563a58c4894af8989b0305cda3633accfdd58e478"),
             Map.entry(1040, "91172b3744ec55a3c201a9580b82910926c3a24d314fb29755b9a082bbc247b6"),
             Map.entry(1041, "0f281c185267c8574b1bbdfc5ad169c0cd4759771c13340a0ced2a6229e8d9c9"),
-            Map.entry(1042, "2767208ed82272b7b70effe0615c8cfeabcb80004915c40c1c47bd333004e634")),
+            Map.entry(1042, "2767208ed82272b7b70effe0615c8cfeabcb80004915c40c1c47bd333004e634"),
+            Map.entry(1043, "fd016209f50cdf9cf7d9282f8b939af36ef0d8c2c9cbd7155a2a2e690f7471bf")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1695,6 +1696,41 @@ class SchemaManagerTest {
         List.of(0L),
         db.query(
             "SELECT COUNT(*) FROM skill_versions WHERE skill_id = 'sk_1'", row -> row.integer(0)));
+  }
+
+  @Test
+  void aV1042DatabaseMigratesToV1043PreservingLegacyDevicesAndUsingCredentialIndex() {
+    stageReleaseThrough(1042);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO person_devices"
+            + " (person_id, device_id, platform, token, environment, app, created_at, updated_at)"
+            + " VALUES ('fde_ada', 'legacy-iphone', 'ios',"
+            + " '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',"
+            + " 'production', 'sh.standardapplied.sail', 100, 100)");
+
+    new SchemaManager(db).migrate();
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of(),
+        db.query("PRAGMA foreign_key_check", row -> row.text(0)),
+        "no foreign key violations after 1042 -> 1043 migration");
+    assertEquals(
+        List.of("legacy-iphone:null"),
+        db.query(
+            "SELECT device_id || ':' || COALESCE(credential_hash, 'null') FROM person_devices",
+            row -> row.text(0)));
+
+    var deletePlan =
+        db.query(
+            "EXPLAIN QUERY PLAN DELETE FROM person_devices WHERE credential_hash = ?1",
+            row -> row.text(3),
+            "hash-1");
+    assertTrue(
+        deletePlan.stream().anyMatch(p -> p.contains("idx_person_devices_credential")),
+        "DELETE by credential_hash must use idx_person_devices_credential: " + deletePlan);
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

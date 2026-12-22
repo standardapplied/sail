@@ -463,10 +463,12 @@ public final class RunnerPtyHost implements AutoCloseable {
 
     private void notifyChange(PtySession.Origin origin) {
       if (reverseCaller == null
+          || origin.agent().signIn()
           || Strings.isBlank(origin.project())
-          || Strings.isBlank(origin.workspace())) {
+          || PtyMessage.TEMPLATE_PLACE.equals(origin.workspace())) {
         return;
       }
+      var workspace = Strings.isBlank(origin.workspace()) ? "main" : origin.workspace();
       Thread.ofVirtual()
           .name("sail-runner-pty-notify")
           .start(
@@ -474,7 +476,7 @@ public final class RunnerPtyHost implements AutoCloseable {
                 try {
                   reverseCaller.call(
                       "terminal.event",
-                      Map.of("project", origin.project(), "workspace", origin.workspace()),
+                      Map.of("project", origin.project(), "workspace", workspace),
                       Duration.ofSeconds(5));
                 } catch (RuntimeException ignored) {
                   var unused = ignored;

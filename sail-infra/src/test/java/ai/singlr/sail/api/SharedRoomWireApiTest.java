@@ -741,14 +741,26 @@ final class SharedRoomWireApiTest {
                 .statusCode());
         assertFalse(stores.hub().isWordsWanted(t1));
         assertTrue(stores.hub().isWordsWanted(t2));
+        // Clear focus on the closing stream so viewing assertions below are 100% deterministic.
+        assertEquals(
+            204,
+            fixture
+                .send(
+                    "PUT",
+                    "/v1/stream/" + streamId + "/focus",
+                    ada.token(),
+                    Map.of("thread_ids", List.of()))
+                .statusCode());
       }
 
-      // Unfocused stream (?words=all) transitions cleanly when PUT /focus is called
+      // M6.1: PUT /focus on a ?words=all stream sets active viewing (push suppression + typing)
+      // ONLY and NEVER narrows words=all to focused (even when thread_ids is set or cleared to []).
       try (var legacy = fixture.openStream("/v1/stream?words=all", ada.token())) {
         var hello = legacy.nextFrame(WAIT);
         var legacyStreamId = (String) hello.json().get("stream_id");
         assertEquals("live", legacy.nextFrame(WAIT).event());
         assertTrue(stores.hub().isWordsWanted(t1));
+        assertFalse(stores.hub().isPersonViewingThread(ada.id(), t2));
         assertEquals(
             204,
             fixture
@@ -758,8 +770,32 @@ final class SharedRoomWireApiTest {
                     ada.token(),
                     Map.of("thread_ids", List.of(t2)))
                 .statusCode());
-        assertFalse(stores.hub().isWordsWanted(t1));
+        assertTrue(stores.hub().isPersonViewingThread(ada.id(), t2));
+        assertFalse(stores.hub().isPersonViewingThread(ada.id(), t1));
+        assertTrue(stores.hub().isWordsWanted(t1), "words=all stream must keep receiving t1 words");
         assertTrue(stores.hub().isWordsWanted(t2));
+
+        // Live words on non-focused t1 still arrive on the words=all stream.
+        var allWords = TurnWords.of(stores, t1, "claude-code", t1 + ".99");
+        allWords.say("still visible on words=all");
+        allWords.flush();
+        var frame = legacy.nextFrame(WAIT);
+        assertEquals("words", frame.event());
+        assertEquals(t1, frame.json().get("thread_id"));
+        assertEquals("still visible on words=all", frame.json().get("text"));
+
+        // Clearing viewing set to [] stops viewing suppression while still delivering all words.
+        assertEquals(
+            204,
+            fixture
+                .send(
+                    "PUT",
+                    "/v1/stream/" + legacyStreamId + "/focus",
+                    ada.token(),
+                    Map.of("thread_ids", List.of()))
+                .statusCode());
+        assertFalse(stores.hub().isPersonViewingThread(ada.id(), t2));
+        assertTrue(stores.hub().isWordsWanted(t1));
       }
 
       // Changing focus purges already-queued unfocused words before drain

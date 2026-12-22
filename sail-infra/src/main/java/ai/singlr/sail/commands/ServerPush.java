@@ -19,11 +19,14 @@ import ai.singlr.sail.push.PushNotificationDispatcher;
 import ai.singlr.sail.runner.RemoteTerminalRelay;
 import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.FdeStore;
+import ai.singlr.sail.store.MessagingNotFoundException;
+import ai.singlr.sail.store.MessagingRefusedException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.ToLongFunction;
 
 /**
  * Resolves host/CLI APNs configuration and boots {@link ApnsClient} + {@link
@@ -57,10 +60,14 @@ final class ServerPush {
     return new ApnsConfig(effectiveKeyId, effectiveTeamId, effectiveKeyPath, effectiveTopic);
   }
 
+  /** Result of wiring push + server-owned badge tracking on server startup. */
+  record Wired(Optional<String> apnsTopic, ToLongFunction<String> terminalAttentionCount) {}
+
   static Optional<PushNotificationDispatcher> boot(
       ApnsConfig config,
       MessagingRouter.Stores messaging,
       Optional<RemoteTerminalRelay> remoteTerminal,
+      ToLongFunction<String> terminalAttentionCount,
       GracefulShutdown shutdown)
       throws IOException {
     if (!config.isConfigured()) {
@@ -75,7 +82,9 @@ final class ServerPush {
             messaging.hub()::isPersonViewingThread,
             (personId, threadId) ->
                 readTerminalSessions(
-                    messaging, remoteTerminal, SailPaths.ptySocketPath(), personId, threadId));
+                    messaging, remoteTerminal, SailPaths.ptySocketPath(), personId, threadId),
+            terminalAttentionCount,
+            messaging.runners()::threadOwner);
     messaging.hub().setHasExternalPushSubscribers(dispatcher::hasRegisteredDevices);
     // GracefulShutdown closes in LIFO order: close dispatcher first to drain in-flight sends,
     // then close the underlying HTTP/2 APNs client.
@@ -83,7 +92,7 @@ final class ServerPush {
     return Optional.of(dispatcher);
   }
 
-  static Optional<String> wire(
+  static Wired wire(
       String keyId,
       String teamId,
       String keyPath,
@@ -94,17 +103,24 @@ final class ServerPush {
       PortalsAndDocs portalsAndDocs,
       GracefulShutdown shutdown)
       throws IOException {
+    var attention =
+        new TerminalAttentionService(messaging, remoteTerminal, SailPaths.ptySocketPath());
+    shutdown.register(attention);
     var config = resolveConfig(keyId, teamId, keyPath, topic);
-    var dispatcher = boot(config, messaging, remoteTerminal, shutdown);
+    var dispatcher =
+        boot(config, messaging, remoteTerminal, attention::countUnattachedAttention, shutdown);
     messaging
         .hub()
         .setOnAppended(
             (event, audience) -> {
               eventTriggers.onStreamEvent(event, audience);
               portalsAndDocs.onStreamEvent(event);
+              attention.onStreamEvent(event, audience);
               dispatcher.ifPresent(push -> push.onStreamEvent(event, audience));
             });
-    return config.isConfigured() ? Optional.of(config.topic()) : Optional.empty();
+    return new Wired(
+        config.isConfigured() ? Optional.of(config.topic()) : Optional.empty(),
+        attention::countUnattachedAttention);
   }
 
   static Optional<List<PushNotificationDispatcher.TerminalSnapshot>> readTerminalSessions(
@@ -160,6 +176,10 @@ final class ServerPush {
       var userTitles = messaging.terminalSessionTitles(threadId);
       return Optional.of(
           filterOwnedTerminalSnapshots(sessions, handle, project, place, threadTitle, userTitles));
+    } catch (MessagingNotFoundException | MessagingRefusedException gone) {
+      // Thread, channel, or ownership is authoritatively gone: return empty so any prior
+      // terminal_attention alerts withdraw cleanly.
+      return Optional.of(List.of());
     } catch (Exception e) {
       System.err.println(
           "  [push] failed to read terminal sessions for " + threadId + ": " + e.getMessage());

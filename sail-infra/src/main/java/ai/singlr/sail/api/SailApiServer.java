@@ -37,6 +37,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.ToLongFunction;
 import java.util.function.UnaryOperator;
 
 public final class SailApiServer implements AutoCloseable {
@@ -49,12 +50,31 @@ public final class SailApiServer implements AutoCloseable {
   public record PrivateNetwork(
       Optional<InetSocketAddress> api,
       Optional<TerminalTickets> terminal,
-      Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal) {
+      Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal,
+      ToLongFunction<String> terminalAttentionCount) {
+    public static final ToLongFunction<String> NO_TERMINAL_ATTENTION =
+        PrivateNetwork::noTerminalAttention;
     public static final PrivateNetwork NONE =
-        new PrivateNetwork(Optional.empty(), Optional.empty(), Optional.empty());
+        new PrivateNetwork(
+            Optional.empty(), Optional.empty(), Optional.empty(), NO_TERMINAL_ATTENTION);
+
+    public PrivateNetwork {
+      Objects.requireNonNull(terminalAttentionCount, "terminalAttentionCount");
+    }
 
     public PrivateNetwork(Optional<InetSocketAddress> api, Optional<TerminalTickets> terminal) {
-      this(api, terminal, Optional.empty());
+      this(api, terminal, Optional.empty(), NO_TERMINAL_ATTENTION);
+    }
+
+    public PrivateNetwork(
+        Optional<InetSocketAddress> api,
+        Optional<TerminalTickets> terminal,
+        Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal) {
+      this(api, terminal, remoteTerminal, NO_TERMINAL_ATTENTION);
+    }
+
+    private static long noTerminalAttention(String ignored) {
+      return 0L;
     }
   }
 
@@ -389,6 +409,7 @@ public final class SailApiServer implements AutoCloseable {
               mounted.environments(),
               network.terminal(),
               network.remoteTerminal(),
+              network.terminalAttentionCount(),
               auth,
               rateLimits,
               exchange -> {

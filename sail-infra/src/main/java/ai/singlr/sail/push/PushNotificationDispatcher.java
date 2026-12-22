@@ -12,8 +12,6 @@ import ai.singlr.sail.store.DeviceStore;
 import ai.singlr.sail.store.InboxItem;
 import ai.singlr.sail.store.InboxStore;
 import ai.singlr.sail.store.StreamLog;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -25,18 +23,20 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
+import java.util.function.ToLongFunction;
 
 /**
- * Asynchronous APNs push notification dispatcher subscribed to {@link StreamLog} commits via {@code
- * StreamHub.setOnAppended}. Never blocks SQLite commits: every event is offloaded onto a bounded
- * parallel virtual-thread pool ({@value #MAX_CONCURRENCY} concurrent dispatches, queue capacity
- * {@value #QUEUE_CAPACITY}), suppressed when the person is actively viewing the thread, collapsed
- * by item/session ID, withdrawn silently when resolved elsewhere, and automatically drops APNs
- * tokens reported as gone.
+ * Asynchronous APNs push notification dispatcher subscribed to {@link
+ * ai.singlr.sail.api.StreamHub#setOnAppended}. Never blocks SQLite commits: every event is
+ * offloaded onto a bounded virtual-thread worker pool, checks active-viewer suppression against
+ * focused SSE streams, deduplicates terminal attention transitions via {@link TerminalPushTracker},
+ * sends silent background withdrawals when items clear or computers/threads end, and removes
+ * invalid tokens on APNs {@code 410} / {@code 400 BadDeviceToken}.
  */
 public final class PushNotificationDispatcher implements AutoCloseable {
 
-  /** Snapshot of one live terminal session inspected on {@code terminal.sessions.changed}. */
+  /** Snapshot of one owned live terminal session used for terminal attention push dispatch. */
   public record TerminalSnapshot(
       String threadTitle,
       String sessionName,
@@ -45,9 +45,10 @@ public final class PushNotificationDispatcher implements AutoCloseable {
       PtyMessage.Attention attention) {}
 
   /**
-   * Reads live terminal sessions for a thread belonging to {@code personId}. Returns {@link
-   * Optional#empty()} when the host or runner is transiently unreachable so the dispatcher skips
-   * pruning and withdrawal rather than wiping dedup state on transient errors.
+   * Reads live, non-sign-in terminal sessions owned by {@code personId} in {@code threadId}.
+   * Returns {@code Optional.of(List.of())} when the computer is stopped/gone or has no sessions, or
+   * {@link Optional#empty()} when the host or runner is transiently unreachable so the dispatcher
+   * skips pruning and withdrawal rather than wiping dedup state on transient errors.
    */
   @FunctionalInterface
   public interface TerminalSessionReader {
@@ -56,25 +57,17 @@ public final class PushNotificationDispatcher implements AutoCloseable {
 
   private static final int MAX_CONCURRENCY = 16;
   private static final int QUEUE_CAPACITY = 1024;
-  private static final int MAX_TRACKED_TERMINALS = 4096;
-  private static final int TERMINAL_LOCK_STRIPES = 64;
 
   private final DeviceStore devices;
   private final InboxStore inbox;
   private final PushSender sender;
   private final BiPredicate<String, String> isViewingThread;
-  private final TerminalSessionReader terminalReader;
+  private final ToLongFunction<String> terminalAttentionCount;
+  private final Function<String, Optional<String>> threadOwner;
+  private final TerminalPushTracker terminalTracker;
   private final Executor executor;
+  private final boolean ownsExecutor;
   private final AtomicLong dropped = new AtomicLong();
-  private final Object[] terminalLocks = createLockStripes();
-  private final Object trackedLock = new Object();
-  private final Map<String, String> pushedTerminalAttention =
-      new LinkedHashMap<>(64, 0.75f, false) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
-          return size() > MAX_TRACKED_TERMINALS;
-        }
-      };
 
   public PushNotificationDispatcher(
       DeviceStore devices,
@@ -82,7 +75,34 @@ public final class PushNotificationDispatcher implements AutoCloseable {
       PushSender sender,
       BiPredicate<String, String> isViewingThread,
       TerminalSessionReader terminalReader) {
-    this(devices, inbox, sender, isViewingThread, terminalReader, null);
+    this(
+        devices,
+        inbox,
+        sender,
+        isViewingThread,
+        terminalReader,
+        personId -> 0L,
+        tid -> Optional.empty(),
+        null);
+  }
+
+  public PushNotificationDispatcher(
+      DeviceStore devices,
+      InboxStore inbox,
+      PushSender sender,
+      BiPredicate<String, String> isViewingThread,
+      TerminalSessionReader terminalReader,
+      ToLongFunction<String> terminalAttentionCount,
+      Function<String, Optional<String>> threadOwner) {
+    this(
+        devices,
+        inbox,
+        sender,
+        isViewingThread,
+        terminalReader,
+        terminalAttentionCount,
+        threadOwner,
+        null);
   }
 
   PushNotificationDispatcher(
@@ -92,24 +112,58 @@ public final class PushNotificationDispatcher implements AutoCloseable {
       BiPredicate<String, String> isViewingThread,
       TerminalSessionReader terminalReader,
       Executor executor) {
+    this(
+        devices,
+        inbox,
+        sender,
+        isViewingThread,
+        terminalReader,
+        personId -> 0L,
+        tid -> Optional.empty(),
+        executor);
+  }
+
+  PushNotificationDispatcher(
+      DeviceStore devices,
+      InboxStore inbox,
+      PushSender sender,
+      BiPredicate<String, String> isViewingThread,
+      TerminalSessionReader terminalReader,
+      ToLongFunction<String> terminalAttentionCount,
+      Function<String, Optional<String>> threadOwner,
+      Executor executor) {
     this.devices = Objects.requireNonNull(devices, "devices");
     this.inbox = Objects.requireNonNull(inbox, "inbox");
     this.sender = Objects.requireNonNull(sender, "sender");
     this.isViewingThread = Objects.requireNonNull(isViewingThread, "isViewingThread");
-    this.terminalReader = Objects.requireNonNull(terminalReader, "terminalReader");
-    this.executor = executor != null ? executor : defaultExecutor(this.dropped);
+    this.terminalAttentionCount =
+        Objects.requireNonNull(terminalAttentionCount, "terminalAttentionCount");
+    this.threadOwner = Objects.requireNonNull(threadOwner, "threadOwner");
+    this.terminalTracker =
+        new TerminalPushTracker(isViewingThread, terminalReader, this::unifiedBadge, this::deliver);
+    this.ownsExecutor = executor == null;
+    this.executor = ownsExecutor ? defaultExecutor(this.dropped) : executor;
   }
 
   /** Fast non-blocking callback hooked into {@code StreamHub.setOnAppended}. */
   public void onStreamEvent(StreamLog.Event event, StreamLog.Audience audience) {
-    if (event == null || audience == null || Strings.isBlank(audience.personId())) {
+    if (event == null || audience == null) {
       return;
     }
     var type = event.type();
+    if (type == StreamLog.EventType.COMPUTER_CHANGED && Strings.isNotBlank(event.threadId())) {
+      executor.execute(() -> handleComputerChangedSafely(event));
+      return;
+    }
+    if (Strings.isBlank(audience.personId())) {
+      return;
+    }
     if (type != StreamLog.EventType.INBOX_ADDED
         && type != StreamLog.EventType.INBOX_CHANGED
         && type != StreamLog.EventType.INBOX_REMOVED
-        && type != StreamLog.EventType.TERMINAL_SESSIONS_CHANGED) {
+        && type != StreamLog.EventType.TERMINAL_SESSIONS_CHANGED
+        && type != StreamLog.EventType.THREAD_REMOVED
+        && type != StreamLog.EventType.CHANNEL_REMOVED) {
       return;
     }
     executor.execute(() -> handleEventSafely(event, audience.personId()));
@@ -139,13 +193,43 @@ public final class PushNotificationDispatcher implements AutoCloseable {
       switch (event.type()) {
         case INBOX_ADDED -> handleInboxAdded(personId, obj, targetDevices);
         case INBOX_CHANGED -> handleInboxChanged(personId, obj, targetDevices);
-        case INBOX_REMOVED -> handleInboxRemoved(event, obj, targetDevices);
-        case TERMINAL_SESSIONS_CHANGED ->
-            handleTerminalChanged(personId, event, obj, targetDevices);
+        case INBOX_REMOVED -> handleInboxRemoved(personId, event, obj, targetDevices);
+        case TERMINAL_SESSIONS_CHANGED -> {
+          var threadId =
+              Strings.isNotBlank(str(obj, "thread_id")) ? str(obj, "thread_id") : event.threadId();
+          if (Strings.isNotBlank(threadId)) {
+            terminalTracker.reconcileThread(personId, threadId, targetDevices);
+          }
+        }
+        case THREAD_REMOVED -> {
+          if (Strings.isNotBlank(event.threadId())) {
+            terminalTracker.withdrawThread(personId, event.threadId(), targetDevices);
+          }
+        }
+        case CHANNEL_REMOVED -> terminalTracker.reconcileTrackedForPerson(personId, targetDevices);
         default -> {}
       }
     } catch (RuntimeException e) {
       System.err.println("  [push] dispatch error: " + e.getMessage());
+    }
+  }
+
+  private void handleComputerChangedSafely(StreamLog.Event event) {
+    try {
+      var obj = extractObject(event.payload());
+      if ("running".equals(str(obj, "state"))) {
+        return;
+      }
+      var ownerId = threadOwner.apply(event.threadId()).orElse(null);
+      if (Strings.isBlank(ownerId)) {
+        return;
+      }
+      var targetDevices = devices.listForPerson(ownerId);
+      if (!targetDevices.isEmpty()) {
+        terminalTracker.withdrawThread(ownerId, event.threadId(), targetDevices);
+      }
+    } catch (RuntimeException e) {
+      System.err.println("  [push] computer-changed withdraw error: " + e.getMessage());
     }
   }
 
@@ -159,7 +243,7 @@ public final class PushNotificationDispatcher implements AutoCloseable {
     if (Strings.isBlank(threadId) || isViewingThread.test(personId, threadId)) {
       return;
     }
-    deliver(targetDevices, buildInboxAlert(obj, kind, threadId));
+    deliver(targetDevices, buildInboxAlert(personId, obj, kind, threadId));
   }
 
   private void handleInboxChanged(
@@ -173,18 +257,21 @@ public final class PushNotificationDispatcher implements AutoCloseable {
     }
     if ("open".equals(state)) {
       if (Strings.isNotBlank(threadId) && !isViewingThread.test(personId, threadId)) {
-        deliver(targetDevices, buildInboxAlert(obj, kind, threadId));
+        deliver(targetDevices, buildInboxAlert(personId, obj, kind, threadId));
       }
       return;
     }
     deliver(
         targetDevices,
         PushPayloads.withdraw(
-            PushPayloads.inboxCollapseId(id), threadId, id, null, longVal(obj, "inbox_needs_you")));
+            PushPayloads.inboxCollapseId(id), threadId, id, null, unifiedBadge(personId)));
   }
 
   private void handleInboxRemoved(
-      StreamLog.Event event, Map<String, Object> obj, List<DeviceStore.Device> targetDevices) {
+      String personId,
+      StreamLog.Event event,
+      Map<String, Object> obj,
+      List<DeviceStore.Device> targetDevices) {
     var id = str(obj, "id");
     if (Strings.isBlank(id)) {
       return;
@@ -192,103 +279,16 @@ public final class PushNotificationDispatcher implements AutoCloseable {
     deliver(
         targetDevices,
         PushPayloads.withdraw(
-            PushPayloads.inboxCollapseId(id),
-            event.threadId(),
-            id,
-            null,
-            longVal(obj, "inbox_needs_you")));
+            PushPayloads.inboxCollapseId(id), event.threadId(), id, null, unifiedBadge(personId)));
   }
 
-  private void handleTerminalChanged(
-      String personId,
-      StreamLog.Event event,
-      Map<String, Object> obj,
-      List<DeviceStore.Device> targetDevices) {
-    var threadId = str(obj, "thread_id");
-    if (Strings.isBlank(threadId)) {
-      threadId = event.threadId();
-    }
-    if (Strings.isBlank(threadId)) {
-      return;
-    }
-    var lock =
-        terminalLocks[
-            Math.floorMod((personId + "\0" + threadId).hashCode(), TERMINAL_LOCK_STRIPES)];
-    synchronized (lock) {
-      var maybeSessions = terminalReader.sessionsFor(personId, threadId);
-      if (maybeSessions.isEmpty()) {
-        return;
-      }
-      reconcileTerminalAttention(personId, threadId, maybeSessions.get(), targetDevices);
-    }
-  }
-
-  private void reconcileTerminalAttention(
-      String personId,
-      String threadId,
-      List<TerminalSnapshot> sessions,
-      List<DeviceStore.Device> targetDevices) {
-    var prefix = personId + "\0" + threadId + "\0";
-    var liveAttending = new HashSet<String>();
-    var badge = -1L;
-
-    for (var s : sessions) {
-      if (s.attention() == null || Strings.isBlank(s.attention().kind()) || s.attached() > 0) {
-        continue;
-      }
-      var key = prefix + s.sessionName();
-      liveAttending.add(key);
-      var signature = attentionSignature(s.attention());
-      String previous;
-      synchronized (trackedLock) {
-        previous = pushedTerminalAttention.get(key);
-      }
-      if (signature.equals(previous)) {
-        continue;
-      }
-      if (isViewingThread.test(personId, threadId)) {
-        continue;
-      }
-      synchronized (trackedLock) {
-        pushedTerminalAttention.put(key, signature);
-      }
-      if (badge < 0L) {
-        badge = inbox.needsYouCount(personId);
-      }
-      deliver(
-          targetDevices,
-          PushPayloads.terminalAttention(
-              threadId, s.threadTitle(), s.sessionName(), s.sessionTitle(), s.attention(), badge));
-    }
-
-    List<String> cleared;
-    synchronized (trackedLock) {
-      cleared =
-          pushedTerminalAttention.keySet().stream()
-              .filter(k -> k.startsWith(prefix) && !liveAttending.contains(k))
-              .toList();
-      for (var key : cleared) {
-        pushedTerminalAttention.remove(key);
-      }
-    }
-    for (var key : cleared) {
-      var sessionName = key.substring(prefix.length());
-      if (badge < 0L) {
-        badge = inbox.needsYouCount(personId);
-      }
-      deliver(
-          targetDevices,
-          PushPayloads.withdraw(
-              PushPayloads.terminalCollapseId(threadId, sessionName),
-              threadId,
-              null,
-              sessionName,
-              badge));
-    }
+  private long unifiedBadge(String personId) {
+    return Math.max(0L, inbox.needsYouCount(personId))
+        + Math.max(0L, terminalAttentionCount.applyAsLong(personId));
   }
 
   private PushSender.Message buildInboxAlert(
-      Map<String, Object> obj, InboxItem.Kind kind, String threadId) {
+      String personId, Map<String, Object> obj, InboxItem.Kind kind, String threadId) {
     return PushPayloads.inboxAlert(
         str(obj, "id"),
         kind,
@@ -298,7 +298,7 @@ public final class PushNotificationDispatcher implements AutoCloseable {
         str(obj, "text"),
         str(obj, "message"),
         stringList(obj.get("options")),
-        longVal(obj, "inbox_needs_you"));
+        unifiedBadge(personId));
   }
 
   private void deliver(List<DeviceStore.Device> targetDevices, PushSender.Message message) {
@@ -329,14 +329,6 @@ public final class PushNotificationDispatcher implements AutoCloseable {
     return pool;
   }
 
-  private static Object[] createLockStripes() {
-    var stripes = new Object[TERMINAL_LOCK_STRIPES];
-    for (var i = 0; i < stripes.length; i++) {
-      stripes[i] = new Object();
-    }
-    return stripes;
-  }
-
   @SuppressWarnings("unchecked")
   private static Map<String, Object> extractObject(String payload) {
     if (Strings.isBlank(payload)) {
@@ -346,24 +338,8 @@ public final class PushNotificationDispatcher implements AutoCloseable {
     return envelope.get("object") instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
   }
 
-  private static String attentionSignature(PtyMessage.Attention attention) {
-    return attention.kind()
-        + "|"
-        + Objects.toString(attention.why(), "")
-        + "|"
-        + Objects.toString(attention.title(), "")
-        + "|"
-        + Objects.toString(attention.body(), "")
-        + "|"
-        + attention.atMillis();
-  }
-
   private static String str(Map<String, Object> map, String key) {
     return map.get(key) instanceof String s ? s : null;
-  }
-
-  private static long longVal(Map<String, Object> map, String key) {
-    return map.get(key) instanceof Number n ? n.longValue() : 0L;
   }
 
   private static List<String> stringList(Object raw) {
@@ -375,7 +351,7 @@ public final class PushNotificationDispatcher implements AutoCloseable {
 
   @Override
   public void close() {
-    if (executor instanceof ExecutorService service) {
+    if (ownsExecutor && executor instanceof ExecutorService service) {
       service.shutdown();
       try {
         if (!service.awaitTermination(2L, TimeUnit.SECONDS)) {

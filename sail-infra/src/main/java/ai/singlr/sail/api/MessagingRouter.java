@@ -273,7 +273,16 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       ApiAuth auth,
       RateLimitGate rateLimits,
       Fallback fallback) {
-    this(stores, turns, environments, terminal, Optional.empty(), auth, rateLimits, fallback);
+    this(
+        stores,
+        turns,
+        environments,
+        terminal,
+        Optional.empty(),
+        SailApiServer.PrivateNetwork.NO_TERMINAL_ATTENTION,
+        auth,
+        rateLimits,
+        fallback);
   }
 
   MessagingRouter(
@@ -282,10 +291,11 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
       Environments environments,
       Optional<TerminalTickets> terminal,
       Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal,
+      java.util.function.ToLongFunction<String> terminalAttentionCount,
       ApiAuth auth,
       RateLimitGate rateLimits,
       Fallback fallback) {
-    this.endpoints = new MessagingEndpoints(stores, turns);
+    this.endpoints = new MessagingEndpoints(stores, turns, terminalAttentionCount);
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.fallback = fallback;

@@ -212,6 +212,20 @@ final class SharedRoomWireGoldens {
             ada.token(),
             Map.of("thread_ids", List.of(threadId)));
       }
+
+      // M6.1: PUT /focus on a words=all stream sets active viewing without narrowing words
+      try (var stream = fixture.openStream("/v1/stream?words=all", ada.token())) {
+        var hello = stream.nextFrame(WAIT);
+        var streamId = hello.json().get("stream_id").toString();
+        recorder.pinId(streamId, "str_00000000000000000000000000000003");
+        recorder.record(
+            fixture::send,
+            "stream-focus-words-all",
+            "PUT",
+            "/v1/stream/" + streamId + "/focus",
+            ada.token(),
+            Map.of("thread_ids", List.of(threadId)));
+      }
     }
   }
 }

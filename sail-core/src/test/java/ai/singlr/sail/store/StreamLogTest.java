@@ -469,6 +469,7 @@ class StreamLogTest {
               Map.of("id", "00000000-0000-7000-8000-000000000002", "kind", "doc"),
               DateTimeUtils.now());
         });
+    log.appendBadgeChanged(ada, 2L, 1L, 1L, DateTimeUtils.now());
 
     var seenTypes = EnumSet.noneOf(StreamLog.EventType.class);
     var personalTypes =
@@ -480,7 +481,8 @@ class StreamLogTest {
             StreamLog.EventType.INBOX_CHANGED,
             StreamLog.EventType.INBOX_REMOVED,
             StreamLog.EventType.TERMINAL_SESSIONS_CHANGED,
-            StreamLog.EventType.AGENT_AUTH_CHANGED);
+            StreamLog.EventType.AGENT_AUTH_CHANGED,
+            StreamLog.EventType.BADGE_CHANGED);
 
     for (var item : published) {
       var event = item.event();

@@ -16,9 +16,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Tracks stream IDs and per-stream focused-thread sets for {@link StreamHub} so transient {@code
- * words} frames (and future typing events) only fan out to connections viewing a thread, skipping
- * database audience lookups entirely when no connection wants words for that thread.
+ * Tracks stream IDs, active thread viewing sets (for push suppression and typing delivery), and
+ * focused-word subscriptions for {@link StreamHub}. A stream opened with {@code words=focused}
+ * filters transient {@code words} frames to its focused {@code thread_ids}; a stream opened with
+ * {@code words=all} always receives all live words even when {@code PUT /v1/stream/{id}/focus}
+ * updates its viewing set (including to {@code []}).
  */
 final class StreamFocus {
 
@@ -33,6 +35,7 @@ final class StreamFocus {
   }
 
   private final ConcurrentHashMap<String, StreamConnection> byStreamId = new ConcurrentHashMap<>();
+  private final Set<StreamConnection> focusedWordsStreams = ConcurrentHashMap.newKeySet();
   private final ConcurrentHashMap<StreamConnection, Set<String>> focusByConnection =
       new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, Set<StreamConnection>> focusedByThread =
@@ -42,6 +45,7 @@ final class StreamFocus {
   synchronized void register(StreamConnection connection, boolean focusedWords) {
     byStreamId.put(connection.streamId(), connection);
     if (focusedWords) {
+      focusedWordsStreams.add(connection);
       focusByConnection.put(connection, Set.of());
     } else {
       unfocusedCount.incrementAndGet();
@@ -51,9 +55,11 @@ final class StreamFocus {
   synchronized void detach(StreamConnection connection) {
     byStreamId.remove(connection.streamId(), connection);
     var focus = focusByConnection.remove(connection);
-    if (focus == null) {
+    var wasFocusedWords = focusedWordsStreams.remove(connection);
+    if (!wasFocusedWords) {
       unfocusedCount.decrementAndGet();
-    } else {
+    }
+    if (focus != null) {
       for (var threadId : focus) {
         removeFrom(focusedByThread, threadId, connection);
       }
@@ -70,10 +76,10 @@ final class StreamFocus {
       addTo(focusedByThread, threadId, connection);
     }
     var previous = focusByConnection.put(connection, next);
-    connection.purgeUnfocusedWords(next);
-    if (previous == null) {
-      unfocusedCount.decrementAndGet();
-    } else {
+    if (focusedWordsStreams.contains(connection)) {
+      connection.purgeUnfocusedWords(next);
+    }
+    if (previous != null) {
       for (var oldId : previous) {
         if (!next.contains(oldId)) {
           removeFrom(focusedByThread, oldId, connection);
@@ -84,8 +90,11 @@ final class StreamFocus {
   }
 
   boolean wantsWords(StreamConnection connection, String threadId) {
+    if (!focusedWordsStreams.contains(connection)) {
+      return true;
+    }
     var current = focusByConnection.get(connection);
-    return current == null || current.contains(threadId);
+    return current != null && current.contains(threadId);
   }
 
   boolean isFocused(StreamConnection connection, String threadId) {

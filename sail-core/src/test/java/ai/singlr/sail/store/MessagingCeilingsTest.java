@@ -63,7 +63,7 @@ class MessagingCeilingsTest {
   static final long ME_STATEMENTS = 6L;
   static final long READ_THREAD_STATEMENTS = 10L;
   static final long READ_CHANNEL_STATEMENTS = 10L;
-  static final long REMOVE_PERSON_STATEMENTS = 7L;
+  static final long REMOVE_PERSON_STATEMENTS = 8L;
 
   /**
    * What emitting one personal {@code counts.changed} event costs: one indexed read of the person's
