@@ -57,6 +57,31 @@ import Testing
         #expect(model.railCompany == nil && !model.signedIn && model.offered == [.terminals] && model.account == .signedOut)
     }
 
+    /// The Dock tile says the server's count of what needs the person, nothing for none, and nothing again once no one is signed in; it
+    /// is set only as the count changes.
+    @Test func theDockTileSaysWhatNeedsThePersonAndNothingOnceSignedOut() async throws {
+        let (shell, desk, _) = try ChannelsViewTests.shell()
+        var set: [String?] = []
+        shell.setBadge = { set.append($0) }
+        shell.flow.show(AccountModelTests.someone)
+        let me = try #require(await desk.asked.next())
+        me.answer(try Wire.answer("me", seq: 0) { me in
+            me["server"] = ["id": "00000000000000000000000000000001"]
+            me["inbox_open"] = 5
+            me["inbox_needs_you"] = 3
+        })
+        let store = try #require(shell.sessions)
+        for _ in 0 ..< 10000 where store.me == nil {
+            await Task.yield()
+        }
+        try #require(store.me != nil)
+        #expect(store.appBadge == 3 && set == ["3"])
+        shell.showTheCompany()
+        #expect(set == ["3"], "the same count was set again")
+        shell.flow.show(nil)
+        #expect(set == ["3", nil])
+    }
+
     /// A company the server names none of is Sail, its monogram S; an admin is offered Name this company, anyone else reads Sail.
     @Test(arguments: [true, false])
     func anUnnamedCompanyIsSailAndOnlyAnAdminIsOfferedAName(admin: Bool) async throws {

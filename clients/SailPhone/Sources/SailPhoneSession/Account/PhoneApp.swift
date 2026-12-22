@@ -33,16 +33,23 @@ public final class PhoneApp {
     @ObservationIgnored public let flow: AccountFlow
     @ObservationIgnored public let welcome: WelcomeModel
     @ObservationIgnored public let device: Device
+    @ObservationIgnored private let notices: any NoticeCenter
     @ObservationIgnored private let launch: PhoneLaunch
     @ObservationIgnored private let makeSession: @MainActor (SailClient) -> PhoneSession
     @ObservationIgnored private var holder: Holder?
     @ObservationIgnored private var meListener: Subscription?
+    /// The count of what needs the person moves with the inbox's events as well as the person's reads.
+    @ObservationIgnored private var countListener: Subscription?
     @ObservationIgnored private var launched = false
     @ObservationIgnored private var landed = false
     @ObservationIgnored private var signingOut = false
     @ObservationIgnored private var continued = false
     /// Whether the app's scene is in front: only then is the thread on top looked at.
     @ObservationIgnored private var inFront = false
+    /// The count the icon was last told, and the telling still on its way: each waits for the one before, so the last count told is
+    /// the last the system gets.
+    @ObservationIgnored private var badged = 0
+    @ObservationIgnored private var badging: Task<Void, Never>?
 
     /// Who a session is held for: a person, at a server, by one sign-in; another of any of them is another session.
     private struct Holder: Equatable {
@@ -63,6 +70,7 @@ public final class PhoneApp {
         self.flow = flow
         shell = PhoneShellModel(defaults: environment.defaults)
         self.device = environment.device
+        notices = environment.notices
         self.launch = launch
         self.makeSession = makeSession
         welcome = WelcomeModel(flow: WelcomeFlow(flow: flow, on: environment.device))
@@ -144,20 +152,38 @@ public final class PhoneApp {
         guard holder != self.holder else { return }
         meListener?.cancel()
         meListener = nil
+        countListener?.cancel()
+        countListener = nil
         session?.drafts.removeAll()
         session?.stop()
         session = nil
         self.holder = nil
         landed = false
         shell.signOut(forgetting: signingOut)
+        showBadge()
         guard let holder else { return }
         let session = makeSession(held())
         self.session = session
         self.holder = holder
         meListener = session.subscribe(to: .me) { [weak self] _ in self?.syncShell() }
+        countListener = session.subscribe(to: [.me, .inbox]) { [weak self] _ in self?.showBadge() }
         session.start()
         reportViewedThread()
         syncShell()
+    }
+
+    /// The icon says the server's count of what needs the person (``SessionStore/appBadge``), nothing once no one is signed in: told
+    /// only as it changes, in order.
+    private func showBadge() {
+        let count = session?.store.appBadge ?? 0
+        guard count != badged else { return }
+        badged = count
+        let before = badging
+        let notices = notices
+        badging = Task { @MainActor in
+            await before?.value
+            await notices.setBadge(count)
+        }
     }
 
     /// The API as the person signed in. A session the vault cannot give up signs no one out: every call fails in the vault's words

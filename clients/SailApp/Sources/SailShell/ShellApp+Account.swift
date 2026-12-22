@@ -29,8 +29,17 @@ extension ShellApp {
         logo.show(companies.server)
         model.logoSet = companies.server?.logo != nil
         model.signedIn = flow.standing != nil && !welcoming
-        model.inboxCount = channels.store?.me?.inboxNeedsYou ?? 0
+        model.inboxCount = channels.store?.appBadge ?? 0
+        showTheBadge(model.signedIn ? model.inboxCount : 0)
         channels.channelsPanel.admin = model.admin
+    }
+
+    /// The Dock tile says how many things need the person, the server's count, and nothing while it is none or no one is signed in.
+    /// Set only when the number changes.
+    func showTheBadge(_ count: Int) {
+        guard count != badged else { return }
+        badged = count
+        setBadge(count > 0 ? String(count) : nil)
     }
 
     /// Sign In where a lapsed sign-in offers it (a thread's terminal, the channels): the passkey ceremony at once, as Account's

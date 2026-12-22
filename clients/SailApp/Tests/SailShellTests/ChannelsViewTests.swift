@@ -644,6 +644,7 @@ import Testing
         )
         let clock = HeldClock()
         shell.makeSessions = { SessionStore(client: $0, sleep: { try await clock.sleep($0) }, uptime: { clock.now }) }
+        shell.setBadge = { _ in }
         return (shell, desk, clock)
     }
 

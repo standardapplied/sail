@@ -139,6 +139,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// How an Appearance chosen reaches the app: its own appearance, the whole process's; a test
     /// records it instead, so no other test's window changes look under it.
     var setAppearance: @MainActor (NSAppearance?) -> Void = { NSApp.appearance = $0 }
+    /// What the Dock tile says now, and how it is set; a test records it instead.
+    var badged = 0
+    var setBadge: @MainActor (String?) -> Void = { NSApp?.dockTile.badgeLabel = $0 }
     /// The Window menu of the menu bar made last, and how many of its items come before the terminals.
     weak var windowMenu: NSMenu?
     var windowShipped = 0

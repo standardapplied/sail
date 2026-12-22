@@ -214,4 +214,49 @@ struct PhoneAppTests {
         #expect(try focus(set) == ["t-9"])
         set.answer(HTTPResponse(status: 204, headers: [:], body: Data()))
     }
+
+    // MARK: The count on the icon
+
+    @MainActor
+    private final class Icon: NoticeCenter {
+        private(set) var told: [Int] = []
+        func setBadge(_ count: Int) async { told.append(count) }
+    }
+
+    private func counting(_ icon: Icon, needsYou: Int) async throws -> (app: PhoneApp, desk: StreamDesk, opened: StreamDesk.Opened) {
+        let desk = StreamDesk()
+        let store = SessionStore(client: SailClient(transport: desk, token: "tok"))
+        let (demo, _) = PhoneEnvironment.demo(goldens: Support.goldens, health: .ok, signedOut: false, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)")
+        let environment = PhoneEnvironment(
+            device: demo.device, authenticator: demo.authenticator, vault: demo.vault, connect: demo.connect, longPoll: demo.longPoll, defaults: demo.defaults,
+            reachWithin: demo.reachWithin, notices: icon
+        )
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(arguments: []), makeSession: { _ in PhoneSession(store: store) })
+        await app.launchApp()
+        try #require(await desk.asked.next()).answer(try Wire.answer("me", seq: 0) { me in
+            me["channels"] = []
+            me["inbox_open"] = needsYou + 1
+            me["inbox_needs_you"] = needsYou
+        })
+        let opened = try #require(await desk.opened.next())
+        opened.write(Wire.hello(), Wire.live(cursor: 0))
+        return (app, desk, opened)
+    }
+
+    @Test func theIconSaysTheServersCountAsItChangesAndNothingOnceSignedOut() async throws {
+        let icon = Icon()
+        let (app, _, opened) = try await counting(icon, needsYou: 3)
+        #expect(await Support.eventually { icon.told == [3] })
+        opened.write(try Wire.frame("inbox-removed", id: 1) { $0["object"] = ["id": "00000000-0000-7000-8000-000000000031", "inbox_open": 2, "inbox_needs_you": 2] })
+        #expect(await Support.eventually { icon.told == [3, 2] })
+        _ = app.signOut()
+        #expect(await Support.eventually { icon.told == [3, 2, 0] })
+    }
+
+    @Test func noCountIsNoCallBeforeThereIsOne() async throws {
+        let icon = Icon()
+        let (app, _, _) = try await counting(icon, needsYou: 0)
+        #expect(await Support.eventually { app.shell.me != nil })
+        #expect(icon.told.isEmpty)
+    }
 }

@@ -16,12 +16,16 @@ public struct PhoneEnvironment {
     public let longPoll: @Sendable (ControlPlane) -> any Transport
     public let defaults: UserDefaults
     public let reachWithin: Duration
+    /// The device's notifications, which say the count on the icon.
+    public let notices: any NoticeCenter
 
+    @MainActor
     public init(
         device: Device, authenticator: any PasskeyAuthenticator, vault: any TokenVault,
         connect: @escaping @Sendable (ControlPlane) -> any Transport, longPoll: @escaping @Sendable (ControlPlane) -> any Transport,
-        defaults: UserDefaults, reachWithin: Duration = Account.reachLimit
+        defaults: UserDefaults, reachWithin: Duration = Account.reachLimit, notices: any NoticeCenter = NoNoticeCenter()
     ) {
+        self.notices = notices
         self.device = device
         self.authenticator = authenticator
         self.vault = vault
@@ -37,7 +41,8 @@ public struct PhoneEnvironment {
         let device = Device.current()
         return PhoneEnvironment(
             device: device, authenticator: PlatformPasskeys(on: device, anchor: { PasskeyAnchor.keyWindow() }), vault: KeychainVault(),
-            connect: { URLSessionTransport(base: $0.url) }, longPoll: { URLSessionTransport.longPoll(base: $0.url) }, defaults: .standard
+            connect: { URLSessionTransport(base: $0.url) }, longPoll: { URLSessionTransport.longPoll(base: $0.url) }, defaults: .standard,
+            notices: UserNoticeCenter()
         )
     }
 }

@@ -7,6 +7,7 @@ public extension PhoneEnvironment {
     /// as one who signed in on this device a month ago would be; the device's memory is a store of its own, cleared each launch.
     /// `suite` names the defaults the demo remembers in, emptied first: tests that run side by side each give their own.
     /// Returns the server too, which a test or a screen's demo writes frames to.
+    @MainActor
     static func demo(
         goldens: DemoGoldens, health: DemoServer.Health = .ok, signedOut: Bool = false, company: DemoCompany = DemoCompany(), inbox: DemoInbox = DemoInbox(),
         scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false,
