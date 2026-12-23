@@ -31,7 +31,15 @@ final class MessagingRequest {
       Set.of("name", "cloak_default", "rl_opt_in", "daily_budget_cents", "agents_paused");
   private static final Set<String> ID_FIELDS = Set.of("id");
   private static final Set<String> CREATE_THREAD_FIELDS =
-      Set.of("client_id", "title", "text", "visibility", "mentions", "agent", "runner_id");
+      Set.of(
+          "client_id",
+          "title",
+          "text",
+          "visibility",
+          "mentions",
+          "agent",
+          "runner_id",
+          "cross_channel_scope");
   private static final Set<String> READ_CHANNEL_FIELDS = Set.of("up_to");
   private static final Set<String> READ_THREAD_FIELDS = Set.of("seq");
   private static final Set<String> POST_MESSAGE_FIELDS =
@@ -70,7 +78,8 @@ final class MessagingRequest {
       ThreadStore.Visibility visibility,
       List<String> mentions,
       String agent,
-      String runnerId) {}
+      String runnerId,
+      boolean crossChannelScope) {}
 
   record ReadChannel(Long upTo) {}
 
@@ -184,6 +193,10 @@ final class MessagingRequest {
                     () ->
                         new IllegalArgumentException(
                             "visibility must be \"channel\" or \"restricted\"."));
+    var crossChannelRaw = body.get("cross_channel_scope");
+    if (crossChannelRaw != null && !(crossChannelRaw instanceof Boolean)) {
+      throw new IllegalArgumentException("cross_channel_scope must be true or false.");
+    }
     return new CreateThread(
         requireString(body, "client_id"),
         optionalString(body, "title"),
@@ -191,7 +204,8 @@ final class MessagingRequest {
         visibility,
         optionalStringList(body, "mentions"),
         optionalString(body, "agent"),
-        optionalString(body, "runner_id"));
+        optionalString(body, "runner_id"),
+        Boolean.TRUE.equals(crossChannelRaw));
   }
 
   /**

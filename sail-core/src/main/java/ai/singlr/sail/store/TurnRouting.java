@@ -82,6 +82,16 @@ final class TurnRouting {
         access, new HashMap<>(), threadId, activeAgent, agents, candidatesNewestFirst);
   }
 
+  static List<QueuedAgent> queuedAgents(
+      HashMap<String, Optional<MessagingAccess.DirectAccess>> precomputedByAuthor,
+      String threadId,
+      String activeAgent,
+      List<AgentHanded> agents,
+      List<Candidate> candidatesNewestFirst) {
+    return queuedAgents(
+        null, precomputedByAuthor, threadId, activeAgent, agents, candidatesNewestFirst);
+  }
+
   private static List<QueuedAgent> queuedAgents(
       MessagingAccess access,
       HashMap<String, Optional<MessagingAccess.DirectAccess>> byAuthor,

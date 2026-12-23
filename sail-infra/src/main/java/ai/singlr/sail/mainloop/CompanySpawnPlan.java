@@ -8,6 +8,7 @@ package ai.singlr.sail.mainloop;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.VisibleCompanyAgents;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,26 +56,17 @@ final class CompanySpawnPlan {
       var prompt = MessagingLimits.requireText(CompanyReadActions.requireString(spec, "prompt"));
       var agent = CompanyReadActions.stringArg(spec, "agent", null);
       var runtime = CompanyReadActions.stringArg(spec, "runtime", null);
+      var crossChannel = !channelId.equals(scope.channelId());
+      if (crossChannel && !scope.crossChannelAllowed()) {
+        return CompanyReadActions.error("Channel not found or not accessible: " + channelId);
+      }
       if (!CompanyReadActions.isChannelMember(stores, scope.actingPersonId(), channelId)) {
         return CompanyReadActions.error("Channel not found or not accessible: " + channelId);
       }
-      if (agent != null) {
-        if (!Harnesses.names().contains(agent)) {
-          return CompanyReadActions.error("Unknown agent: " + agent);
-        }
-        var offered =
-            stores.channels().members(scope.actingPersonId(), channelId).value().stream()
-                .filter(m -> m.kind() == ChannelStore.MemberKind.AGENT)
-                .map(ChannelStore.Member::id)
-                .collect(Collectors.toSet());
-        if (!offered.isEmpty() && !offered.contains(agent)) {
-          return CompanyReadActions.error(
-              "Agent '" + agent + "' is not offered in channel " + channelId + ".");
-        }
-      }
-      if (!channelId.equals(scope.channelId())) {
+      if (crossChannel) {
         anyCrossChannel = true;
       }
+      agent = resolveAgent(stores, scope, channelId, agent);
       entries.add(new Entry(channelId, title, prompt, agent, runtime));
       canonicalList.add(
           SailCompanyActions.spawnCanonicalArgs(channelId, title, prompt, agent, runtime));
@@ -100,6 +92,42 @@ final class CompanySpawnPlan {
       }
     }
     return host.spawnBatch(entries);
+  }
+
+  /**
+   * Resolves an optional requested agent (offered harness or visible enabled Company Agent) to its
+   * canonical id with harness-first precedence matching {@code ChannelAgents}, zero-oracle refusal
+   * for paused/invisible routines, and strict home-channel confinement when {@code
+   * !scope.crossChannelAllowed()}.
+   */
+  static String resolveAgent(
+      CompanyStores stores, CompanyActionScope scope, String channelId, String requestedAgent) {
+    if (requestedAgent == null) {
+      return null;
+    }
+    var members = stores.channels().members(scope.actingPersonId(), channelId).value();
+    var offeredHarnesses =
+        members.stream()
+            .filter(m -> m.kind() == ChannelStore.MemberKind.AGENT)
+            .map(ChannelStore.Member::id)
+            .collect(Collectors.toSet());
+    if (Harnesses.names().contains(requestedAgent)) {
+      if (!offeredHarnesses.isEmpty() && !offeredHarnesses.contains(requestedAgent)) {
+        throw new IllegalArgumentException(
+            "Agent '" + requestedAgent + "' is not offered in channel " + channelId + ".");
+      }
+      return requestedAgent;
+    }
+    var found =
+        VisibleCompanyAgents.findVisibleRead(
+                stores.channels().db(), scope.actingPersonId(), requestedAgent)
+            .orElse(null);
+    if (found == null
+        || !found.enabled()
+        || (!scope.crossChannelAllowed() && !scope.channelId().equals(found.channelId()))) {
+      throw new IllegalArgumentException("Unknown agent: " + requestedAgent);
+    }
+    return found.id();
   }
 
   private static Map<String, Object> toStringKeyMap(Map<?, ?> raw) {

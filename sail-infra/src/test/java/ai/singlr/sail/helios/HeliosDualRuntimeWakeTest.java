@@ -696,6 +696,222 @@ final class HeliosDualRuntimeWakeTest {
     };
   }
 
+  @Test
+  void heliosStreamsLiveWordsRecordsToolStepsAndSuppressesSilentNoopWords() throws Exception {
+    try (var fixture = DualRuntimeWakeExecutorTestHelper.open(tempDir)) {
+      var claimedRun =
+          fixture.createAndClaimBudgetedRoutine(
+              "helios-stream", 50L, RoutineTypes.ApprovalPolicy.AUTO);
+      var sessionStore = ColdTraceSessionStore.of(fixture.traces());
+      var streamedChunks = new CopyOnWriteArrayList<String>();
+      var flushes = new AtomicInteger();
+      var callCounter = new AtomicInteger();
+
+      var heliosExecutor =
+          new HeliosWakeExecutor(
+              fixture.catalog(),
+              sessionStore,
+              fixture.lifecycle(),
+              fixture.clock(),
+              () -> false,
+              spec ->
+                  new HeliosModelResolver.ResolvedModel(
+                      HeliosModelResolver.parse(spec),
+                      toolThenReplyModel(new CopyOnWriteArrayList<>(), callCounter),
+                      new SecretRegistry(),
+                      true),
+              (container, sockPath) ->
+                  new IncusExecutionProvider(container, sockPath, (cwd, env, inner) -> inner),
+              HeliosPricing.DEFAULT,
+              tempDir.resolve("spillover"),
+              Duration.ofSeconds(15),
+              null,
+              (threadId, agent, turnId) ->
+                  new HeliosWakeExecutor.WordsSink() {
+                    @Override
+                    public void say(String text) {
+                      streamedChunks.add(text);
+                    }
+
+                    @Override
+                    public void flush() {
+                      flushes.incrementAndGet();
+                    }
+                  });
+      var dual =
+          new DualRuntimeWakeExecutor(ctx -> WakeExecutor.WakeOutcome.done(), heliosExecutor);
+
+      var payload =
+          YamlUtil.dumpJson(
+              Map.of(
+                  "runtime_kind",
+                  "helios",
+                  "model",
+                  "anthropic:claude-opus-5-5",
+                  "routine_id",
+                  claimedRun.routine().id(),
+                  "run_id",
+                  claimedRun.run().id(),
+                  "prompt",
+                  "Inspect workspace and reply."));
+      fixture
+          .wakes()
+          .enqueue(
+              "claude-code",
+              fixture.threadId(),
+              WakeStore.TriggerKind.MANUAL,
+              "helios-stream-1",
+              payload,
+              fixture.clock().instant(),
+              3);
+
+      try (var worker =
+          new WakeWorker(fixture.wakeStores(), PrecheckRunner.local(), dual, "helios-s")) {
+        assertTrue(worker.processOne());
+      }
+
+      assertTrue(flushes.get() >= 1, "words sink must flush before turn closes");
+      assertFalse(streamedChunks.isEmpty(), "assistant text deltas must stream live");
+      var messages = fixture.messagesIn(fixture.threadId());
+      var stepsMsg =
+          messages.stream()
+              .filter(m -> m.kind() == ThreadMessages.MessageKind.STEPS)
+              .findFirst()
+              .orElseThrow();
+      assertEquals(1L, stepsMsg.steps(), "tool use event must be recorded as 1 step");
+      assertEquals(
+          "api_key",
+          YamlUtil.parseMap(stepsMsg.detail()).get("billing_source"),
+          "Helios steps must carry api_key billing_source: " + stepsMsg.detail());
+
+      // Silent-on-noop routine returning whitespace-padded NOOP must NOT flash words.
+      var noopChunks = new CopyOnWriteArrayList<String>();
+      var noopExecutor =
+          new HeliosWakeExecutor(
+              fixture.catalog(),
+              sessionStore,
+              fixture.lifecycle(),
+              fixture.clock(),
+              () -> false,
+              spec ->
+                  new HeliosModelResolver.ResolvedModel(
+                      HeliosModelResolver.parse(spec),
+                      fixedReplyModel("            NOOP"),
+                      new SecretRegistry(),
+                      true),
+              (container, sockPath) ->
+                  new IncusExecutionProvider(container, sockPath, (cwd, env, inner) -> inner),
+              HeliosPricing.DEFAULT,
+              tempDir.resolve("spillover-noop"),
+              Duration.ofSeconds(15),
+              null,
+              (threadId, agent, turnId) ->
+                  new HeliosWakeExecutor.WordsSink() {
+                    @Override
+                    public void say(String text) {
+                      noopChunks.add(text);
+                    }
+
+                    @Override
+                    public void flush() {}
+                  });
+      var beforeCount = fixture.messagesIn(fixture.threadId()).size();
+      fixture
+          .wakes()
+          .enqueue(
+              "claude-code",
+              fixture.threadId(),
+              WakeStore.TriggerKind.SCHEDULE,
+              "helios-noop-1",
+              YamlUtil.dumpJson(
+                  Map.of(
+                      "runtime_kind",
+                      "helios",
+                      "model",
+                      "anthropic:claude-opus-5-5",
+                      "silent_on_noop",
+                      true,
+                      "prompt",
+                      "Any alerts?")),
+              fixture.clock().instant(),
+              3);
+      try (var worker =
+          new WakeWorker(
+              fixture.wakeStores(),
+              PrecheckRunner.local(),
+              new DualRuntimeWakeExecutor(ctx -> WakeExecutor.WakeOutcome.done(), noopExecutor),
+              "helios-n")) {
+        assertTrue(worker.processOne());
+      }
+      assertTrue(noopChunks.isEmpty(), "silent_on_noop NOOP must not stream words: " + noopChunks);
+      assertEquals(beforeCount, fixture.messagesIn(fixture.threadId()).size());
+
+      // Regression for B2: short prefix reply ("NO") under silent_on_noop must NOT be dropped by
+      // premature events.close() before RunEnded is drained.
+      var shortChunks = new CopyOnWriteArrayList<String>();
+      var shortExecutor =
+          new HeliosWakeExecutor(
+              fixture.catalog(),
+              sessionStore,
+              fixture.lifecycle(),
+              fixture.clock(),
+              () -> false,
+              spec ->
+                  new HeliosModelResolver.ResolvedModel(
+                      HeliosModelResolver.parse(spec),
+                      fixedReplyModel("NO"),
+                      new SecretRegistry(),
+                      true),
+              (container, sockPath) ->
+                  new IncusExecutionProvider(container, sockPath, (cwd, env, inner) -> inner),
+              HeliosPricing.DEFAULT,
+              tempDir.resolve("spillover-short"),
+              Duration.ofSeconds(15),
+              null,
+              (threadId, agent, turnId) ->
+                  new HeliosWakeExecutor.WordsSink() {
+                    @Override
+                    public void say(String text) {
+                      shortChunks.add(text);
+                    }
+
+                    @Override
+                    public void flush() {}
+                  });
+      fixture
+          .wakes()
+          .enqueue(
+              "claude-code",
+              fixture.threadId(),
+              WakeStore.TriggerKind.SCHEDULE,
+              "helios-short-1",
+              YamlUtil.dumpJson(
+                  Map.of(
+                      "runtime_kind",
+                      "helios",
+                      "model",
+                      "anthropic:claude-opus-5-5",
+                      "silent_on_noop",
+                      true,
+                      "prompt",
+                      "Should we deploy?")),
+              fixture.clock().instant(),
+              3);
+      try (var worker =
+          new WakeWorker(
+              fixture.wakeStores(),
+              PrecheckRunner.local(),
+              new DualRuntimeWakeExecutor(ctx -> WakeExecutor.WakeOutcome.done(), shortExecutor),
+              "helios-short")) {
+        assertTrue(worker.processOne());
+      }
+      assertEquals(
+          "NO",
+          String.join("", shortChunks),
+          "short prefix reply under silent_on_noop must be flushed on RunEnded");
+    }
+  }
+
   private static Model fixedReplyModel(String reply) {
     return new Model() {
       @Override

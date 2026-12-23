@@ -587,7 +587,8 @@ final class MainLoopLiveWiringTest {
         null,
         0,
         null,
-        null);
+        null,
+        false);
   }
 
   private static void deleteRecursively(Path root) throws IOException {

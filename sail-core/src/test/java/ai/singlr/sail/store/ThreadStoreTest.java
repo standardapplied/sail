@@ -973,7 +973,8 @@ class ThreadStoreTest {
                 null,
                 0,
                 null,
-                null);
+                null,
+                false);
 
     // Base states
     assertEquals(

@@ -45,6 +45,10 @@ final class ThreadParticipants {
           if (thread.participants().contains(memberToAddId)) {
             return new Positioned<>(thread, streamLog.position());
           }
+          if (thread.crossChannelScope()) {
+            throw new MessagingConflictException(
+                "This thread holds cross-channel agent access and must stay private to its owner.");
+          }
           var updated =
               thread.withParticipants(
                   ChannelAgents.addSorted(thread.participants(), memberToAddId));

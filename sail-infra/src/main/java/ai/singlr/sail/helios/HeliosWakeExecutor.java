@@ -73,6 +73,19 @@ public final class HeliosWakeExecutor implements WakeExecutor {
     ExecutionProvider create(String container, String companySocketPath);
   }
 
+  /** Sink receiving streamed assistant text deltas for one Helios turn. */
+  public interface WordsSink {
+    void say(String text);
+
+    void flush();
+  }
+
+  /** Seam creating a {@link WordsSink} so focused SSE clients receive live Helios {@code words}. */
+  @FunctionalInterface
+  public interface WordsStreamFactory {
+    WordsSink open(String threadId, String agent, String turnId);
+  }
+
   private final DatabaseCatalog catalog;
   private final ColdTraceSessionStore sessionStore;
   private final MainLoopLifecycle lifecycle;
@@ -84,6 +97,7 @@ public final class HeliosWakeExecutor implements WakeExecutor {
   private final Path spilloverDir;
   private final Duration turnTimeout;
   private final ai.singlr.sail.capability.SkillRegistryStore skills;
+  private final WordsStreamFactory wordsStreamFactory;
 
   public HeliosWakeExecutor(
       DatabaseCatalog catalog,
@@ -91,7 +105,7 @@ public final class HeliosWakeExecutor implements WakeExecutor {
       MainLoopLifecycle lifecycle,
       InstantSource clock,
       BooleanSupplier isClosing) {
-    this(catalog, sessionStore, lifecycle, clock, isClosing, null);
+    this(catalog, sessionStore, lifecycle, clock, isClosing, null, null);
   }
 
   public HeliosWakeExecutor(
@@ -101,6 +115,17 @@ public final class HeliosWakeExecutor implements WakeExecutor {
       InstantSource clock,
       BooleanSupplier isClosing,
       ai.singlr.sail.capability.SkillRegistryStore skills) {
+    this(catalog, sessionStore, lifecycle, clock, isClosing, skills, null);
+  }
+
+  public HeliosWakeExecutor(
+      DatabaseCatalog catalog,
+      ColdTraceSessionStore sessionStore,
+      MainLoopLifecycle lifecycle,
+      InstantSource clock,
+      BooleanSupplier isClosing,
+      ai.singlr.sail.capability.SkillRegistryStore skills,
+      WordsStreamFactory wordsStreamFactory) {
     this(
         catalog,
         sessionStore,
@@ -112,7 +137,8 @@ public final class HeliosWakeExecutor implements WakeExecutor {
         HeliosPricing.DEFAULT,
         null,
         DEFAULT_TURN_TIMEOUT,
-        skills);
+        skills,
+        wordsStreamFactory);
   }
 
   public HeliosWakeExecutor(
@@ -136,6 +162,7 @@ public final class HeliosWakeExecutor implements WakeExecutor {
         HeliosPricing.DEFAULT,
         spilloverDir,
         turnTimeout,
+        null,
         null);
   }
 
@@ -161,6 +188,7 @@ public final class HeliosWakeExecutor implements WakeExecutor {
         costCalculator,
         spilloverDir,
         turnTimeout,
+        null,
         null);
   }
 
@@ -176,6 +204,34 @@ public final class HeliosWakeExecutor implements WakeExecutor {
       Path spilloverDir,
       Duration turnTimeout,
       ai.singlr.sail.capability.SkillRegistryStore skills) {
+    this(
+        catalog,
+        sessionStore,
+        lifecycle,
+        clock,
+        isClosing,
+        modelFactory,
+        executionFactory,
+        costCalculator,
+        spilloverDir,
+        turnTimeout,
+        skills,
+        null);
+  }
+
+  public HeliosWakeExecutor(
+      DatabaseCatalog catalog,
+      ColdTraceSessionStore sessionStore,
+      MainLoopLifecycle lifecycle,
+      InstantSource clock,
+      BooleanSupplier isClosing,
+      ModelFactory modelFactory,
+      ExecutionProviderFactory executionFactory,
+      CostCalculator costCalculator,
+      Path spilloverDir,
+      Duration turnTimeout,
+      ai.singlr.sail.capability.SkillRegistryStore skills,
+      WordsStreamFactory wordsStreamFactory) {
     this.catalog = Objects.requireNonNull(catalog, "catalog");
     this.sessionStore = Objects.requireNonNull(sessionStore, "sessionStore");
     this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
@@ -187,6 +243,7 @@ public final class HeliosWakeExecutor implements WakeExecutor {
     this.spilloverDir = spilloverDir;
     this.turnTimeout = Objects.requireNonNull(turnTimeout, "turnTimeout");
     this.skills = skills;
+    this.wordsStreamFactory = wordsStreamFactory;
     if (turnTimeout.toMillis() < 1L) {
       throw new IllegalArgumentException("turnTimeout must be at least 1ms: " + turnTimeout);
     }
@@ -259,18 +316,30 @@ public final class HeliosWakeExecutor implements WakeExecutor {
       WakeContext context, HeliosModelResolver.ResolvedModel resolved, String container)
       throws InterruptedException, ExecutionException, TimeoutException {
     var options = buildOptions(context, resolved, container);
-    try (var session = AgentSession.open(options)) {
-      var prompt = LiveWakeExecutor.buildPrompt(context);
-      var future = session.send(UserMessage.text(prompt));
-      var result = awaitResult(session, future);
+    var silentOnNoop = HeliosOutcomeMapper.isSilentOnNoop(context);
+    try (var session = AgentSession.open(options);
+        var events = session.events()) {
+      var pump = HeliosEventPump.start(context.turn(), events, wordsStreamFactory, silentOnNoop);
+      ResultMessage result;
+      var completedNormally = false;
+      try {
+        var prompt = LiveWakeExecutor.buildPrompt(context);
+        var future = session.send(UserMessage.text(prompt));
+        result = awaitResult(session, future);
+        completedNormally = true;
+      } finally {
+        pump.finish(completedNormally);
+      }
       if (lifecycle.hasPendingApproval(context.thread().id())) {
         var tokensIn = result.usage() == null ? 0L : result.usage().promptTokens();
         var tokensOut = result.usage() == null ? 0L : result.usage().outputTokens();
         var costMicro = result.cost() == null ? 0L : result.cost().microUsd();
-        return WakeOutcome.suspendedDirectOnApproval(tokensIn, tokensOut, costMicro);
+        return WakeOutcome.suspendedDirectOnApproval(tokensIn, tokensOut, costMicro)
+            .withSteps(pump.steps());
       }
       return HeliosOutcomeMapper.mapResult(context, result, resolved.secretRegistry())
-          .withPerformedSideEffect(lifecycle.performedSideEffect(context.thread().id()));
+          .withPerformedSideEffect(lifecycle.performedSideEffect(context.thread().id()))
+          .withSteps(pump.steps());
     }
   }
 

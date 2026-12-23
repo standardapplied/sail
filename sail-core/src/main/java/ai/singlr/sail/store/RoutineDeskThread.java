@@ -72,7 +72,8 @@ public final class RoutineDeskThread {
             null,
             0,
             null,
-            routine);
+            routine,
+            false);
     var audience = StreamLog.Audience.thread(channelId, threadId, null);
     var activity =
         streamLog.appendMoving(
@@ -94,12 +95,7 @@ public final class RoutineDeskThread {
         activeAgent,
         ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
     for (var i = 0; i < initialAgents.size(); i++) {
-      db.execute(
-          ThreadAgents.INSERT_THREAD_AGENT_SQL,
-          threadId,
-          initialAgents.get(i),
-          0L,
-          now.toEpochMilli() + i);
+      ThreadAgents.insertAgent(db, threadId, initialAgents.get(i), 0L, now.toEpochMilli() + i);
     }
     db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, ownerId, activity);
     return threadId;
@@ -235,6 +231,7 @@ public final class RoutineDeskThread {
         row.text(39),
         (int) row.integer(40),
         row.isNull(41) ? null : row.integer(41) != 0,
-        parseRoutineRef(row.text(42)));
+        parseRoutineRef(row.text(42)),
+        row.integer(44) != 0);
   }
 }

@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.harness.Harnesses;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
@@ -51,13 +52,25 @@ public final class ThreadAgents {
     }
   }
 
+  static final String AGENT_KIND_HARNESS = "harness";
+  static final String AGENT_KIND_COMPANY = "company_agent";
+
   static final String SET_AGENT_SQL =
       "UPDATE threads SET agent = ?1, agent_handed = ?2 WHERE id = ?3";
 
   static final String INSERT_THREAD_AGENT_SQL =
-      "INSERT INTO thread_agents (thread_id, agent, handed, joined_at)"
+      "INSERT INTO thread_agents (thread_id, agent, handed, joined_at, agent_kind)"
           + " VALUES (?1, ?2, ?3,"
-          + " MAX(?4, COALESCE((SELECT MAX(joined_at) FROM thread_agents WHERE thread_id = ?1), 0) + 1))";
+          + " MAX(?4, COALESCE((SELECT MAX(joined_at) FROM thread_agents WHERE thread_id = ?1), 0) + 1),"
+          + " ?5)";
+
+  static String agentKind(String agent) {
+    return Harnesses.names().contains(agent) ? AGENT_KIND_HARNESS : AGENT_KIND_COMPANY;
+  }
+
+  static void insertAgent(Sqlite db, String threadId, String agent, long handed, long joinedAt) {
+    db.execute(INSERT_THREAD_AGENT_SQL, threadId, agent, handed, joinedAt, agentKind(agent));
+  }
 
   private static final String LATEST_REMAINING_AGENT_SQL =
       "SELECT agent, handed FROM thread_agents WHERE thread_id = ?1"
@@ -114,8 +127,7 @@ public final class ThreadAgents {
             }
           }
           var joinedAt = DateTimeUtils.now().toEpochMilli();
-          db.execute(
-              INSERT_THREAD_AGENT_SQL, threadId, resolvedAgent, thread.last().seq(), joinedAt);
+          insertAgent(db, threadId, resolvedAgent, thread.last().seq(), joinedAt);
           db.execute(SET_AGENT_SQL, resolvedAgent, thread.last().seq(), threadId);
           return new Positioned<>(announceThreadChanged(personId, threadId), streamLog.position());
         });
@@ -177,9 +189,45 @@ public final class ThreadAgents {
           if (thread.direct() == direct) {
             return new Positioned<>(thread, streamLog.position());
           }
+          if (direct == Direct.PARTICIPANTS && thread.crossChannelScope()) {
+            throw new MessagingConflictException(
+                "This thread holds cross-channel agent access and must keep owner-only direction.");
+          }
           db.execute(
               "UPDATE threads SET direct = ?1, direct_since = last_seq WHERE id = ?2",
               direct.wire(),
+              threadId);
+          return new Positioned<>(announceThreadChanged(personId, threadId), streamLog.position());
+        });
+  }
+
+  /**
+   * Enables or disables private cross-channel agent access on {@code threadId}. Enforces the
+   * Private Confinement Invariant: {@code enabled == true} is allowed only on a {@code restricted}
+   * thread whose sole participant is its owner and whose direction is {@code owner}.
+   */
+  public Positioned<ThreadStore.Thread> setCrossChannelScope(
+      String personId, String threadId, boolean enabled) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireThreadId(threadId);
+    return db.transaction(
+        () -> {
+          var thread = access.requireThread(personId, threadId);
+          if (!thread.ownerId().equals(personId)) {
+            throw new MessagingRefusedException(
+                "Only the thread's owner changes its cross-channel scope.");
+          }
+          if (thread.crossChannelScope() == enabled) {
+            return new Positioned<>(thread, streamLog.position());
+          }
+          if (enabled && !thread.isPrivateOwnerOnly()) {
+            throw new MessagingConflictException(
+                "Cross-channel agent access requires a restricted thread with only its owner"
+                    + " as participant and owner-only direction.");
+          }
+          db.execute(
+              "UPDATE threads SET cross_channel_scope = ?1 WHERE id = ?2",
+              enabled ? 1 : 0,
               threadId);
           return new Positioned<>(announceThreadChanged(personId, threadId), streamLog.position());
         });

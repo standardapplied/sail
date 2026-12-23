@@ -329,6 +329,7 @@ final class SharedRoomWireApiTest {
           null,
           claudeSession,
           "done",
+          0L,
           null,
           Instant.now());
       db.execute("UPDATE fdes SET display_name = 'Robert' WHERE id = ?1", bob.id());
@@ -464,6 +465,7 @@ final class SharedRoomWireApiTest {
           null,
           child1Session,
           "done",
+          0L,
           null,
           Instant.now());
       var parentAfterClose =
@@ -925,7 +927,7 @@ final class SharedRoomWireApiTest {
                 .claimProactive(restrictedChild.id(), "claude-code", childChat, "w-sec-1", null)
                 .orElseThrow();
         turnStore.closedDirectTurn(
-            opened.threadId(), opened.turn(), null, childChat, "done", null, Instant.now());
+            opened.threadId(), opened.turn(), null, childChat, "done", 0L, null, Instant.now());
 
         // Bob must receive ZERO events on his stream (no timing leak, no count leak)
         assertFalse(

@@ -62,8 +62,14 @@ public final class TaskBoard {
   private static final String BEFORE_KEY =
       " AND (k.board_order, k.stage_at, k.thread_id) < (?3, ?4, ?5)";
 
+  private static final String ON_THE_BOARD_MINE =
+      ON_THE_BOARD + " AND (k.accountable = ?2 OR k.claimant = ?2)";
+
   static final String BOARD_FIRST_PAGE_SQL =
       MessagingAccess.boardSeen(ON_THE_BOARD, BOARD_ORDER + " LIMIT ?3");
+
+  static final String BOARD_MINE_FIRST_PAGE_SQL =
+      MessagingAccess.boardSeen(ON_THE_BOARD_MINE, BOARD_ORDER + " LIMIT ?3");
 
   static final String BOARD_BEFORE_PAGE_SQL =
       MessagingAccess.boardSeen(ON_THE_BOARD + BEFORE_KEY, BOARD_ORDER + " LIMIT ?6");
@@ -135,6 +141,25 @@ public final class TaskBoard {
                       before.millis(),
                       before.id(),
                       pageLimit + 1);
+          return new Positioned<>(pageOf(rows, pageLimit, PageToken.Scope.BOARD), position);
+        });
+  }
+
+  /**
+   * Tasks scoped strictly to {@code channelId} (filtered in SQL before {@code LIMIT}), optionally
+   * narrowed to tasks where {@code personId} is accountable or the current claimant.
+   */
+  public Positioned<BoardPage> channelTasks(
+      String personId, String channelId, Integer limit, boolean mine) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireChannelId(channelId);
+    var pageLimit = MessagingLimits.requirePageLimit(limit);
+    var sql = mine ? BOARD_MINE_FIRST_PAGE_SQL : BOARD_FIRST_PAGE_SQL;
+    return db.read(
+        () -> {
+          access.requireChannelMember(personId, channelId);
+          var position = streamLog.position();
+          var rows = db.query(sql, TaskBoard::mapCard, channelId, personId, pageLimit + 1);
           return new Positioned<>(pageOf(rows, pageLimit, PageToken.Scope.BOARD), position);
         });
   }
@@ -240,7 +265,7 @@ public final class TaskBoard {
 
   private static Placed mapCard(Sqlite.Row row) {
     return new Placed(
-        new Card(ThreadStore.mapThread(row), MessagingAccess.parseParticipants(row.text(44))),
-        row.integer(45));
+        new Card(ThreadStore.mapThread(row), MessagingAccess.parseParticipants(row.text(45))),
+        row.integer(46));
   }
 }

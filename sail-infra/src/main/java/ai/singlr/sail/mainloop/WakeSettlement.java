@@ -166,18 +166,22 @@ final class WakeSettlement {
             ? 0L
             : Math.round(outcome.costMicroUsd() / 10_000.0);
     if (outcome.direct()) {
-      stores
-          .turns()
-          .closedDirectTurn(
-              turn.threadId(),
-              turn.turn(),
-              turn.wakeId(),
-              turn.session(),
-              outcome.replyText(),
-              usage,
-              now);
+      var closed =
+          stores
+              .turns()
+              .closedDirectTurn(
+                  turn.threadId(),
+                  turn.turn(),
+                  turn.wakeId(),
+                  turn.session(),
+                  outcome.replyText(),
+                  outcome.steps(),
+                  usage,
+                  now);
       if (stores.routines() != null) {
-        var wroteVisible = !Strings.isBlank(outcome.replyText()) || outcome.performedSideEffect();
+        var wroteVisible =
+            closed.map(TurnStore.Closed::wroteVisible).orElse(!Strings.isBlank(outcome.replyText()))
+                || outcome.performedSideEffect();
         stores.routines().finishTurnForThread(thread.id(), costCents, "api_key", wroteVisible, now);
       }
     } else {
@@ -245,6 +249,7 @@ final class WakeSettlement {
               turn.wakeId(),
               turn.session(),
               outcome.replyText(),
+              outcome.steps(),
               usage,
               now);
     }

@@ -80,7 +80,9 @@ final class TurnItems {
       long lastSeq,
       Instant since,
       String replyText,
+      long steps,
       TurnStore.Usage usage,
+      String billingSource,
       Instant at) {
     var clipped = replyText != null && replyText.length() > MessagingLimits.AGENT_TEXT_MAX;
     var text =
@@ -96,9 +98,9 @@ final class TurnItems {
         agent,
         lastSeq,
         since,
-        new Folded(text, clipped, 0L, List.of(), false),
+        new Folded(text, clipped, Math.max(0L, steps), List.of(), false),
         usage,
-        null,
+        billingSource,
         at);
   }
 

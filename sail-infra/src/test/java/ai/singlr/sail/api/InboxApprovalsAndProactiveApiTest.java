@@ -203,7 +203,9 @@ class InboxApprovalsAndProactiveApiTest {
               Set.of(deskThreadId),
               "claude-code",
               routineId,
-              "Chief of Staff");
+              "Chief of Staff",
+              true,
+              true);
       var actions = new SailCompanyActions(companyStores, scope);
 
       // K3a + K3f: outbound post_message > 280 chars pauses for Inbox approval and writes
@@ -577,7 +579,9 @@ class InboxApprovalsAndProactiveApiTest {
               Set.of(parentId),
               "claude-code",
               null,
-              null);
+              null,
+              true,
+              true);
       var actions = new SailCompanyActions(companyStores, scope);
 
       // Validation edge cases: empty list, unknown agent, inaccessible channel.
@@ -1066,7 +1070,9 @@ class InboxApprovalsAndProactiveApiTest {
               Set.of(deskThreadId),
               "claude-code",
               routineId,
-              "R1 Guard");
+              "R1 Guard",
+              true,
+              true);
       var actions = new SailCompanyActions(companyStores, scope);
       var originalDraft = "Draft outbound update";
       var gated =
@@ -1158,7 +1164,9 @@ class InboxApprovalsAndProactiveApiTest {
               Set.of(deskThreadId),
               "claude-code",
               routineId,
-              "R1 Guard");
+              "R1 Guard",
+              true,
+              true);
       var askAllRes =
           new SailCompanyActions(companyStores, askAllScope)
               .execute(

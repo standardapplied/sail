@@ -146,7 +146,19 @@ final class CompanyTestWorld implements AutoCloseable {
 
   CompanyActionScope scope(ApprovalPolicy policy, int spawnDepth) {
     return new CompanyActionScope(
-        mainThreadId, opsChannelId, adaId, chatSessionId, policy, spawnDepth);
+        mainThreadId,
+        opsChannelId,
+        adaId,
+        chatSessionId,
+        policy,
+        spawnDepth,
+        CompanyActionScope.DEFAULT_MAX_CHILDREN_PER_RUN,
+        java.util.Set.of(mainThreadId),
+        null,
+        null,
+        null,
+        true,
+        true);
   }
 
   private String openTurn(String ownerId, String threadId) {

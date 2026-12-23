@@ -100,6 +100,7 @@ final class MessagingRoutes {
         route(POST, THREAD + "/queue/{agent}:run-now", writes, queue::runNow),
         route(DELETE, THREAD + "/queue/{agent}", writes, queue::removeQueued),
         route(PUT, THREAD + "/direct", writes, endpoints::setDirect),
+        route(PUT, THREAD + "/scope", writes, queue::setCrossChannelScope),
         route(PUT, THREAD + "/cloak", writes, endpoints::setCloak),
         route(GET, THREAD + "/children", membership, endpoints::children),
         route(PUT, THREAD + "/task", writes, task::put),

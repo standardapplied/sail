@@ -13,7 +13,9 @@ import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.VisibleCompanyAgents;
 import com.sun.net.httpserver.HttpExchange;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -74,14 +76,15 @@ final class CompanyEndpoints {
 
   ApiResponse agents(String personId, HttpExchange exchange, Map<String, String> params) {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    var positioned = channels.companyAgents(personId);
-    var harnesses = positioned.value().stream().map(ChannelStore.CompanyAgent::harness).toList();
+    var positioned = VisibleCompanyAgents.snapshot(db, streamLog, personId);
+    var snapshot = positioned.value();
+    var harnesses = snapshot.harnesses().stream().map(ChannelStore.CompanyAgent::harness).toList();
     var effectiveAuth =
         !localComputers && !runners.listVisible(personId).value().isEmpty() ? null : personAuth;
     var authByHarness =
         AgentAuthStore.resolveAll(db, personId, harnesses, fdes.logins(), effectiveAuth);
     var items =
-        positioned.value().stream()
+        snapshot.harnesses().stream()
             .map(
                 agent ->
                     MessagingObjects.companyAgentObject(
@@ -89,6 +92,13 @@ final class CompanyEndpoints {
                         authByHarness.getOrDefault(
                             agent.harness(), AgentAuthStore.Status.unknown())))
             .toList();
-    return MessagingViews.positioned(Map.of("agents", items), positioned.seq());
+    var body = new LinkedHashMap<String, Object>();
+    body.put("agents", items);
+    if (!snapshot.companyAgents().isEmpty()) {
+      body.put(
+          "company_agents",
+          snapshot.companyAgents().stream().map(VisibleCompanyAgents.Detail::toWire).toList());
+    }
+    return MessagingViews.positioned(body, positioned.seq());
   }
 }
