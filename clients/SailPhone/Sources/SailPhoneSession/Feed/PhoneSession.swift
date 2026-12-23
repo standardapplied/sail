@@ -55,6 +55,8 @@ public final class PhoneSession {
     public let store: SessionStore
     /// What the person has typed and not sent, for every screen of this session: kept for them at their server, let go at sign-out.
     public let drafts: SessionDrafts
+    /// The new threads started from a New thread page, held for the session so a page drawn again or gone finds or settles its start.
+    public let starts: NewThreadStarts
     @ObservationIgnored private let topics: [Topic] = Changed.kinds.map { _ in Topic() }
     @ObservationIgnored private var listeners: [Listener] = []
     private struct Listener {
@@ -69,7 +71,9 @@ public final class PhoneSession {
     /// A feed over `store`, which it does not start: ``start()`` does.
     public init(store: SessionStore, drafts: SessionDrafts? = nil) {
         self.store = store
-        self.drafts = drafts ?? SessionDrafts { [unowned store] in Self.scope(of: store) }
+        let drafts = drafts ?? SessionDrafts { [unowned store] in Self.scope(of: store) }
+        self.drafts = drafts
+        starts = NewThreadStarts(store: store, drafts: drafts)
         store.onChange = { [weak self] changed in self?.told(changed) }
     }
 
@@ -129,6 +133,8 @@ public final class PhoneSession {
 
     private func told(_ changed: Changed) {
         guard !stopped else { return }
+        // Before the screens hear of it, so a page reads its start as settled.
+        if !changed.isDisjoint(with: [.threads, .connection]) { starts.settle() }
         var bits = changed.rawValue
         while bits != 0 {
             let place = bits.trailingZeroBitCount

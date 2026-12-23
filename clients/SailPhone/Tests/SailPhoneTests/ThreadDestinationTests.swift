@@ -50,11 +50,24 @@ struct ThreadDestinationTests {
         #expect(model.selection == .channel("c-infra"))
     }
 
+    @Test func aStartedThreadTakesTheNewThreadsPlaceWhileAnotherTabIsShown() {
+        let model = model()
+        model.select(.channel("c-infra"))
+        model.push(.newThread(channel: "c-infra"))
+        model.selectTab(.inbox)
+        #expect(model.holds(.newThread(channel: "c-infra")))
+        model.replace(.newThread(channel: "c-infra"), with: .thread("t-new"))
+        #expect(model.tab == .inbox && model.path(of: .inbox).isEmpty)
+        #expect(model.path(of: .home) == [.channel("c-infra"), .thread("t-new")])
+        #expect(!model.holds(.newThread(channel: "c-infra")))
+    }
+
     @Test func aNewThreadNoLongerOnTopIsNotReplaced() {
         let model = model()
         model.select(.channel("c-infra"))
         model.push(.newThread(channel: "c-infra"))
         model.pop(.newThread(channel: "c-infra"))
+        #expect(!model.holds(.newThread(channel: "c-infra")))
         model.replace(.newThread(channel: "c-infra"), with: .thread("t-new"))
         #expect(model.path(of: .home) == [.channel("c-infra")])
     }

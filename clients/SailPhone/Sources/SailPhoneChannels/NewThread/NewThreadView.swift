@@ -1,6 +1,7 @@
 import SailAPI
 import SailDesign
 import SailPhoneSession
+import SailPhoneShell
 import SailSession
 import SailTouchChat
 import SailTouchLook
@@ -10,8 +11,10 @@ import UIKit
 /// A new thread: a page pushed as a thread is, laid out as the thread it becomes. Its head says "New thread" in the quiet ink where
 /// a thread's title stands, with the channel under it once one is chosen; the page is empty but for one line of where the thread
 /// starts and who answers; over the thread's own composer, chips choose the channel and the agent, each in a short sheet. Sending
-/// shows the start at once; once the channel holds it and its thread is read, the page becomes that thread in place
-/// (`onStarted`), and if the server did not take it, it says why over the composer with the words given back to it.
+/// shows the start at once; once the channel holds it, the page, while it is on top, opens the thread and becomes it in place
+/// (`onStarted`) as soon as it is read or after a short wait (the thread's page then says it is loading); if the server did not take
+/// it, it says why over the composer with the words given back to it. The start is the session's (``NewThreadStarts``): a page drawn
+/// again finds it, and one gone leaves it to be settled there.
 ///
 /// No title is asked for: the server takes a thread's title from its first message. Mentions in the words bring people and agents
 /// in, so there is no chip for that.
@@ -26,6 +29,8 @@ public struct NewThreadView: View {
     /// Whose draft the composer keeps: the channel the page was opened in (none, from Home or the drawer), whatever is chosen
     /// since, so leaving the page and coming back the same way finds the words.
     let draftKey: String
+    /// The page in the shell's path.
+    let destination: PhoneDestination
     let onStarted: (String) -> Void
     /// Words a launch sends as soon as the channel's members are read.
     let sends: String?
@@ -38,6 +43,18 @@ public struct NewThreadView: View {
     /// The launch's words were sent.
     @State private var launched = false
     @Environment(\.look) private var look
+    @Environment(\.threadIsOnTop) private var onTop
+    @Environment(\.phoneShell) private var shell
+
+    /// How long a page whose thread is made waits for its read before it becomes the thread anyway.
+    static let readGrace = Duration.seconds(1)
+
+    /// What the swap waits on: the page on top, the thread made and whether it is read.
+    private struct Swap: Equatable {
+        let onTop: Bool
+        let made: String?
+        let read: Bool
+    }
 
     /// `channel` is where the thread starts; nil, the person picks. `onStarted` is given the thread's id once it is read, for the page to
     /// become it. `choosing` opens with that chip's sheet up and `sends` sends its words at once (a launch's).
@@ -45,6 +62,7 @@ public struct NewThreadView: View {
         self.session = session
         self.sends = sends
         draftKey = SessionDrafts.newThread(in: channel)
+        destination = .newThread(channel: channel)
         self.onStarted = onStarted
         _model = State(initialValue: NewThreadModel(session: session, channel: channel))
         _choosing = State(initialValue: choosing.flatMap(Choosing.init(rawValue:)))
@@ -55,10 +73,18 @@ public struct NewThreadView: View {
         Watching(session, [.threads, .thread, .me, .connection, .people]) { _ in
             let phase = model.phase
             NewThreadLede(lede: model.lede)
-                .overlay(alignment: .bottom) { NewThreadStatus(phase: phase) { model.again() } }
-                .safeAreaInset(edge: .bottom, spacing: 0) { composer(phase) }
-                .onChange(of: model.made) { _, _ in model.openMade() }
-                .onChange(of: phase, initial: true) { _, phase in settle(phase) }
+                .overlay(alignment: .bottom) { NewThreadStatus(phase: phase, note: model.note, again: { model.again() }, letGo: { model.letGo() }) }
+                .safeAreaInset(edge: .bottom, spacing: 0) { composer() }
+                // Asked again each time it turns true: the page comes on top, the thread is made, the store asks again after a break.
+                .onChange(of: model.wantsOpen(onTop: onTop), initial: true) { _, wants in if wants { model.openMade(onTop: onTop) } }
+                .onChange(of: Swap(onTop: onTop, made: model.made, read: model.madeIsRead), initial: true) { _, swap in
+                    if swap.read, let made = swap.made { become(made) }
+                }
+                .task(id: onTop ? model.made : nil) {
+                    guard onTop, let made = model.made, (try? await Task.sleep(for: Self.readGrace)) != nil else { return }
+                    become(made)
+                }
+                .onChange(of: phase) { old, new in reload(from: old, to: new) }
                 .onChange(of: model.membersRead, initial: true) { _, read in
                     guard read, let sends, !launched else { return }
                     launched = true
@@ -74,10 +100,13 @@ public struct NewThreadView: View {
         .toolbarBackground(Color(look.surface), for: .navigationBar)
         .sheet(item: $choosing) { sheet($0) }
         .task(id: model.channel) { if let channel = model.channel { session.store.open(channel: channel) } }
+        .onAppear { session.starts.show(draftKey) }
+        // Gone from the path (Back), not drawn again: the start is the session's to settle from now on.
+        .onDisappear { if shell?.holds(destination) != true { session.starts.leave(draftKey) } }
         .accessibilityIdentifier("new-thread")
     }
 
-    private func composer(_ phase: NewThreadModel.Phase) -> some View {
+    private func composer() -> some View {
         let busy = model.busy
         return ComposerView(
             thread: draftKey, facts: ComposerFacts(model.spec, unsendable: model.unsendable), mentions: model.mentions, drafts: ComposerDrafts(session.drafts),
@@ -87,7 +116,7 @@ public struct NewThreadView: View {
                 .disabled(busy)
         }
         .id(restored)
-        .disabled(phase == .sending)
+        .disabled(busy)
         .background(Color(look.surface))
     }
 
@@ -134,16 +163,19 @@ public struct NewThreadView: View {
         return fallback == nil ? [AgentChoice(member: nil, isDefault: false)] + agents : agents
     }
 
-    /// The page becomes the thread once it is read; a start that failed gives its words back to the composer.
-    private func settle(_ phase: NewThreadModel.Phase) {
-        switch phase {
-        case let .opened(id):
-            session.drafts.drop(draftKey)
-            onStarted(id)
-        case .failed:
-            if model.giveBack(to: session.drafts, key: draftKey) { restored += 1 }
-        case .writing, .sending:
-            break
+    /// The page becomes the thread `id`, in place, while it is on top: never while out of sight.
+    private func become(_ id: String) {
+        guard onTop else { return }
+        model.becameThread()
+        onStarted(id)
+    }
+
+    /// The composer reads the draft again as the start fails or is let go: the words sent are the draft until the thread is made.
+    private func reload(from old: NewThreadModel.Phase, to new: NewThreadModel.Phase) {
+        switch new {
+        case .failed: restored += 1
+        case .writing where old != .writing: restored += 1
+        case .writing, .sending, .made: break
         }
     }
 }
@@ -197,15 +229,18 @@ private struct NewThreadLede: View {
     }
 }
 
-/// Over the composer: the start on its way, or why the server did not take it, with Ask again where it may have taken it after all.
+/// Over the composer: the start on its way; why the server did not take it, with Ask again and Discard and edit where it may have
+/// taken it after all; or what became of a start the page no longer holds.
 private struct NewThreadStatus: View {
     let phase: NewThreadModel.Phase
+    let note: NewThreadModel.Note?
     let again: () -> Void
+    let letGo: () -> Void
     @Environment(\.look) private var look
 
     var body: some View {
         switch phase {
-        case .sending:
+        case .sending, .made:
             HStack(spacing: Look.Space.s) {
                 ProgressView()
                 Text(NewThreadWords.starting).sailText(.small).foregroundStyle(Color(look.textSecondary))
@@ -214,22 +249,49 @@ private struct NewThreadStatus: View {
             .accessibilityElement(children: .combine)
         case let .failed(words, maybeTaken):
             VStack(spacing: Look.Space.xs) {
-                Text(words).sailText(.small).foregroundStyle(Color(look.error)).multilineTextAlignment(.center)
+                Text(words).sailText(.small).foregroundStyle(Color(look.error))
                 if maybeTaken {
-                    Button(NewThreadWords.askAgain, action: again)
-                        .sailText(.labelStrong)
-                        .foregroundStyle(Color(look.text))
-                        .frame(minHeight: Look.Size.bar)
-                        .accessibilityIdentifier("new-thread-again")
+                    Text(NewThreadWords.unconfirmed).sailText(.small).foregroundStyle(Color(look.textSecondary))
+                    HStack(spacing: Look.Space.l) {
+                        Button(NewThreadWords.askAgain, action: again)
+                            .accessibilityIdentifier("new-thread-again")
+                        Button(NewThreadWords.letGo, action: letGo)
+                            .accessibilityIdentifier("new-thread-let-go")
+                    }
+                    .sailText(.labelStrong)
+                    .foregroundStyle(Color(look.text))
+                    .frame(minHeight: Look.Size.bar)
                 }
             }
+            .multilineTextAlignment(.center)
             .padding(.horizontal, Look.Space.xl)
             .padding(.bottom, Look.Space.s)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("new-thread-failed")
-        case .writing, .opened:
-            EmptyView()
+        case .writing:
+            if let note { NoteLine(note: note) }
         }
+    }
+}
+
+/// What became of a start the page no longer holds, in a line over the composer.
+private struct NoteLine: View {
+    let note: NewThreadModel.Note
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let (words, refused) = switch note {
+        case let .refused(said): (NewThreadWords.refusedEarlier(said), true)
+        case let .mayBeMade(channel): (NewThreadWords.mayBeMade(channel), false)
+        case let .wasMade(channel): (NewThreadWords.wasMade(channel), false)
+        }
+        Text(words)
+            .sailText(.small)
+            .foregroundStyle(refused ? Color(look.error) : Color(look.textSecondary))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, Look.Space.xl)
+            .padding(.bottom, Look.Space.s)
+            .accessibilityIdentifier("new-thread-note")
     }
 }
 

@@ -38,7 +38,9 @@ enum Support {
     /// A started session on the demo wire, its person read.
     static func session(flaky: Flaky? = nil) async -> (PhoneSession, Flaky) {
         let wire = flaky ?? Flaky(DemoServer(goldens: goldens))
-        let session = PhoneSession(client: SailClient(transport: wire, token: "demo"))
+        let store = SessionStore(client: SailClient(transport: wire, token: "demo"))
+        // Drafts kept apart from the app's and from every other test's.
+        let session = PhoneSession(store: store, drafts: SessionDrafts(defaults: defaults()) { store.me.map { $0.server.id + "." + $0.person.id } })
         session.start()
         _ = await eventually { session.store.me != nil }
         return (session, wire)

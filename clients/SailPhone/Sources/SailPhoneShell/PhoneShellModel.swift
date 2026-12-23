@@ -206,17 +206,23 @@ public final class PhoneShellModel {
         setPath([destination], of: tab)
     }
 
-    /// Puts `new` in the place of `old` where `old` is the page on top of the tab shown: a new thread becomes the thread it started,
-    /// so Back from the thread goes where Back from the new thread would have. Nothing happens where `old` is not on top (the person
-    /// went back meanwhile) or `new` is not there.
+    /// Puts `new` in the place of `old` where `old` is the page on top of a tab's path, the tab shown first: a new thread becomes the
+    /// thread it started, so Back from the thread goes where Back from the new thread would have. Nothing happens where no path has
+    /// `old` on top (the person went back meanwhile) or `new` is not there.
     public func replace(_ old: PhoneDestination, with new: PhoneDestination) {
         guard exists(new), !new.isPresented else { return }
-        var path = path(of: tab)
-        guard path.last == old else { return }
+        let tabs = [tab] + PhoneTab.allCases.filter { $0 != tab }
+        guard let holder = tabs.first(where: { path(of: $0).last == old }) else { return }
+        var path = path(of: holder)
         path.removeLast()
         path.removeAll { $0 == new }
         path.append(new)
-        setPath(path, of: tab)
+        setPath(path, of: holder)
+    }
+
+    /// Whether any tab's path holds `destination`: a page drawn again (the width changed) is still in it; one gone back from is not.
+    public func holds(_ destination: PhoneDestination) -> Bool {
+        PhoneTab.allCases.contains { path(of: $0).contains(destination) }
     }
 
     /// Takes `destination` off the tab shown if it is the page on top: a page whose subject is gone goes back by itself.
