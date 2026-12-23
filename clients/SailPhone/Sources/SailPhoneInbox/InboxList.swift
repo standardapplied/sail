@@ -1,5 +1,6 @@
 import SailAPI
 import SailPanels
+import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
@@ -63,10 +64,18 @@ struct InboxList: View {
         .confirmationDialog(InboxWords.snooze, isPresented: Binding(get: { snoozing != nil }, set: { if !$0 { snoozing = nil } }), presenting: snoozing) { row in
             ForEach(row.swipe.snoozes, id: \.id) { way in Button(way.title) { run(way, on: row.id) } }
         }
+        .sheet(item: Binding(get: { feed.editing }, set: { feed.editing = $0 })) { editing in
+            EditFirstSheet(question: editing.question, draft: editing.draft) { words in feed.settle(.edit(words), on: editing.row) }
+        }
+    }
+
+    private func settle(_ does: InboxAskAction.Does, on id: String) {
+        guard let facts = panel.rows.first(where: { $0.id == id }) else { return }
+        feed.act(does, on: facts)
     }
 
     private func line(_ row: InboxRowLook) -> some View {
-        InboxRow(row: row, selected: panel.chosen == row.id, act: { run($0, on: row.id) }, answer: { feed.answer($0, on: row.id) }, resolve: { note in
+        InboxRow(row: row, selected: panel.chosen == row.id, act: { run($0, on: row.id) }, answer: { feed.answer($0, on: row.id) }, settle: { settle($0, on: row.id) }, resolve: { note in
             switch note {
             case .refused: panel.discard(row.id)
             case .unconfirmed: panel.again(row.id)
@@ -88,6 +97,9 @@ struct InboxList: View {
             ForEach(row.acts, id: \.id) { one in Button(one.title) { run(one, on: row.id) } }
         }
         .accessibilityActions {
+            if let ask = row.ask, ask.open {
+                ForEach(ask.main + ask.more) { one in Button(one.title) { settle(one.does, on: row.id) } }
+            }
             ForEach(row.answers) { one in Button(one.title) { feed.answer(one, on: row.id) } }
             ForEach(row.acts, id: \.id) { one in Button(one.title) { run(one, on: row.id) } }
         }

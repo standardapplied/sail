@@ -24,8 +24,8 @@ public enum InboxWords {
     public static let notConfirmed = "Not confirmed", notKnown = "Not known whether the item changed."
     /// What a row offers.
     public static let markDone = "Mark done", reopen = "Reopen", snooze = "Snooze"
-    /// What a row of a company agent the server paused offers.
-    public static let resume = "Resume"
+    /// What a row of a company agent the server paused offers; the ⋯ of a row's further actions, to VoiceOver.
+    public static let resume = "Resume", more = "More"
 
     /// A paused company agent's row's title: "Eng Lead is paused".
     public static func paused(_ agent: String) -> String {

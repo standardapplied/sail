@@ -17,12 +17,25 @@ final class InboxFeed {
         case push, split
     }
 
+    /// A post's words open to edit first, for the row it is asked on, under the question it answers.
+    struct Editing: Identifiable, Equatable {
+        let row: String
+        let question: String
+        let draft: String
+
+        var id: String {
+            row
+        }
+    }
+
     /// What the shared model shows and does.
     let panel = InboxPanelModel()
     /// Whether the list has the thread of its item beside it (a wide page) or over it, as the shell draws the list.
     private(set) var placement = Placement.push
     /// How many acts the person made, which a view reads to give a haptic.
     private(set) var acted = 0
+    /// A post's words open to edit first, over the list.
+    var editing: Editing?
     /// How many times the panel was drawn again from the store, which a test reads.
     @ObservationIgnored private(set) var draws = 0
     @ObservationIgnored private let session: PhoneSession
@@ -73,6 +86,22 @@ final class InboxFeed {
         if launch?.opensFirst == true, let first = panel.rows.first {
             launch = nil
             panel.choose(first.id)
+        }
+        if let launch, launch.pressesFirst || launch.editsFirst, let first = panel.rows.first(where: { $0.ask != nil }) {
+            self.launch = nil
+            let actions = first.ask?.actions.main ?? []
+            if launch.pressesFirst, let primary = actions.first { act(primary.does, on: first) }
+            if launch.editsFirst, let edit = actions.first(where: { if case .edit = $0.does { true } else { false } }) { act(edit.does, on: first) }
+        }
+    }
+
+    /// An action of a row that settles what its item asks: Edit first opens the post's words; any other is sent as the panel settles
+    /// it (``InboxPanelModel/settle(_:on:)``).
+    func act(_ does: InboxAskAction.Does, on row: InboxRowFacts) {
+        if case let .edit(draft) = does, let ask = row.ask {
+            editing = Editing(row: row.id, question: ask.question, draft: draft)
+        } else {
+            settle(does, on: row.id)
         }
     }
 
@@ -129,6 +158,12 @@ final class InboxFeed {
     func answer(_ answer: InboxAnswer, on row: String) {
         acted += 1
         panel.answer(answer.id, on: row)
+    }
+
+    /// What a row settles itself sent, Edit first's words among them, as the panel settles it.
+    func settle(_ does: InboxAskAction.Does, on row: String) {
+        acted += 1
+        panel.settle(does, on: row)
     }
 
     func place(_ placement: Placement) {

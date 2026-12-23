@@ -12,6 +12,7 @@ public struct AskCardView: View {
     private let facts: AskFacts
     private let answer: (ChatAnswer) -> Void
     @State private var draft = QuestionDraft()
+    @State private var editing = false
     @Environment(\.look) private var look
     @ScaledMetric(relativeTo: .body) private var indent = MessageRowMeasure.avatar + MessageRowMeasure.avatarGap
 
@@ -69,6 +70,14 @@ public struct AskCardView: View {
         .overlay(RoundedRectangle(cornerRadius: Look.Corner.chatBox).stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ask-card")
+        .sheet(isPresented: $editing) {
+            if let post { EditFirstSheet(question: AskCardContent.title(facts), draft: post) { answer(.allowEdited($0)) } }
+        }
+    }
+
+    /// The words a post would send, which Edit first opens; none for any other ask.
+    private var post: String? {
+        if case let .post(text)? = facts.approval?.asks { text } else { nil }
     }
 
     /// Whether what it asks is a list of rows, which the answers stand under a hairline from.
@@ -129,19 +138,21 @@ public struct AskCardView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: AskCardMeasure.buttonGap) { answers(actions.main[...], more: actions.more) }
             VStack(spacing: AskCardMeasure.buttonGap) {
-                answers(actions.main.prefix(1), more: [])
+                answers(actions.main.prefix(1), more: nil)
                 HStack(spacing: AskCardMeasure.buttonGap) { answers(actions.main.dropFirst(), more: actions.more) }
             }
         }
     }
 
+    /// The answers `main` side by side, then the menu of `more` and Edit first where it has either; none where `more` is nil.
     @ViewBuilder
-    private func answers(_ main: ArraySlice<AskActions.Action>, more: [AskActions.Action]) -> some View {
+    private func answers(_ main: ArraySlice<AskActions.Action>, more: [AskActions.Action]?) -> some View {
         ForEach(main, id: \.decision) { action in
             button(action)
         }
-        if !more.isEmpty {
+        if let more, !more.isEmpty || post != nil {
             Menu {
+                if post != nil { Button(ApprovalWords.editFirst) { editing = true }.disabled(!enabled) }
                 ForEach(more, id: \.decision) { action in
                     Button(action.title) { send(action.decision) }
                         .disabled(!enabled)
@@ -225,8 +236,9 @@ enum AskCardContent {
 }
 
 /// The answers a card offers, side by side and in its menu: none but to whom it asks. A company agent's ask for leave answers in
-/// its own words (Start and Not now; Approve and send and Deny, with Always allow in # channel in the menu where both the approval
-/// and the ask's options offer it); any other ask, its own buttons, the primary and the refusal side by side and the rest in the menu.
+/// its own words (Start and Not now; Approve and send and Deny, with Edit first in the menu, the card's own, and Always allow in
+/// # channel where both the approval and the ask's options offer it); any other ask, its own buttons, the primary and the refusal side
+/// by side and the rest in the menu.
 struct AskActions: Equatable {
     struct Action: Equatable {
         let title: String
@@ -296,14 +308,21 @@ private struct PlannedRow: View {
     }
 }
 
-/// A card's button: 44 tall, its fill by how much it weighs; an outlined one has no fill at rest, a hairline edge and ink words.
-struct CardButtonStyle: ButtonStyle {
+/// A card's button: 44 tall, its fill by how much it weighs; an outlined one has no fill at rest, a hairline edge and ink words. The
+/// Inbox's rows answer with the same buttons.
+public struct CardButtonStyle: ButtonStyle {
     let kind: ButtonKind
     let look: Look
     var outlined = false
     @Environment(\.isEnabled) private var isEnabled
 
-    func makeBody(configuration: Configuration) -> some View {
+    public init(kind: ButtonKind, look: Look, outlined: Bool = false) {
+        self.kind = kind
+        self.look = look
+        self.outlined = outlined
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
         let fill = fill(pressed: configuration.isPressed)
         configuration.label
             .sailText(.label)

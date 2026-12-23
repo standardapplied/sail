@@ -90,7 +90,7 @@ let package = Package(
         ),
         .target(
             name: "SailPhoneInbox",
-            dependencies: ["SailPhoneShell", "SailPhoneSession", "SailTouchLook", kit("SailAPI"), kit("SailDesign"), kit("SailPanels"), kit("SailSession")],
+            dependencies: ["SailPhoneShell", "SailPhoneSession", "SailTouchLook", "SailTouchChat", kit("SailAPI"), kit("SailDesign"), kit("SailPanels"), kit("SailSession")],
             swiftSettings: strict
         ),
         .target(

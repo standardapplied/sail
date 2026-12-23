@@ -137,17 +137,22 @@ public struct InboxRowFacts: Equatable, Sendable {
     /// What the row says (``InboxLine/said``: its title, its words, its channel, its kind's word, until when it is snoozed), then
     /// ", pending" while a write of it is under way, ", says" and the server's words after one was refused, or ", not confirmed".
     public var said: String {
-        let after = switch outcome {
+        line.said + standing
+    }
+
+    /// Where a write of it stands, as said after its words: ", pending", ", says" and the server's words, ", not confirmed", or nothing.
+    public var standing: String {
+        switch outcome {
         case let .refused(words)?: ", says " + words
         case .unconfirmed?: ", not confirmed"
         case nil: pending ? ", pending" : ""
         }
-        return line.said + after
     }
 
-    /// What VoiceOver hears of its row: what it says, new where its thread holds something unread, and how long ago it came.
+    /// What VoiceOver hears of its row: what it says (what it asks, where its row settles it), new where its thread holds something
+    /// unread, and how long ago it came.
     public var voice: String {
-        said + (unread ? ", \(PanelWords.new)" : "") + ", " + line.time
+        (ask.map { [$0.question, $0.byline, $0.words].joined(separator: ", ") + standing } ?? said) + (unread ? ", \(PanelWords.new)" : "") + ", " + line.time
     }
 
     /// What may be done with it now (DESIGN-SYSTEM.md section 6, Inbox): Mark done where it may be, Reopen where it was, then each
