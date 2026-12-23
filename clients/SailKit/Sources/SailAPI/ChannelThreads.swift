@@ -49,6 +49,9 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     public let childrenRunning: Int?
     /// The routine whose desk this thread is (WIRE.md section 4v, "Desk Thread Binding"), present only while one is bound to it.
     public let routine: Desk?
+    /// The name of the newest file the thread made that the caller may see (WIRE.md N5), carried on a page of sub-threads alone
+    /// (`GET /v1/threads/{t}/children`); absent where it made none.
+    public let latestArtifact: String?
 
     public init(
         id: String, clientID: ClientID? = nil, channelID: String, title: String, visibility: Open<Visibility>, owner: String,
@@ -56,7 +59,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         direct: Open<Agent.Direct>? = nil, agent: Agent? = nil, agents: [Agent]? = nil, channel: ChannelUnread? = nil,
         turn: Turn? = nil, ask: Ask? = nil, task: BoardTask? = nil, done: Bool? = nil,
         queue: [Queued]? = nil, parentThreadID: String? = nil, spawnDepth: Int? = nil, childrenCount: Int? = nil, childrenRunning: Int? = nil,
-        routine: Desk? = nil
+        routine: Desk? = nil, latestArtifact: String? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -84,6 +87,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         self.childrenCount = childrenCount
         self.childrenRunning = childrenRunning
         self.routine = routine
+        self.latestArtifact = latestArtifact
     }
 
     /// Whether the caller has not read the newest message. A thread with no mark of theirs counts
@@ -308,20 +312,23 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     /// same for everyone who reads the thread: never why it failed. `since` is when it entered its state, absent with `none`;
     /// `templateVersion` the version of the channel's template it was cloned from, once known; `templateCurrent` the version of
     /// that template new computers are cloned from now, on a computer of the thread's own while the server knows it, told again
-    /// (`computer.changed`) when a build or a save makes another current.
+    /// (`computer.changed`) when a build or a save makes another current. `changedFiles` is how many files of its workspace differ
+    /// from its last checkpoint as the server last counted them (WIRE.md N5), absent at none.
     public struct Computer: Codable, Equatable, Sendable {
         public let kind: Open<Kind>
         public let state: Open<State>
         public let templateVersion: String?
         public let templateCurrent: String?
         public let since: Date?
+        public let changedFiles: Int?
 
-        public init(kind: Open<Kind>, state: Open<State>, templateVersion: String? = nil, templateCurrent: String? = nil, since: Date? = nil) {
+        public init(kind: Open<Kind>, state: Open<State>, templateVersion: String? = nil, templateCurrent: String? = nil, since: Date? = nil, changedFiles: Int? = nil) {
             self.kind = kind
             self.state = state
             self.templateVersion = templateVersion
             self.templateCurrent = templateCurrent
             self.since = since
+            self.changedFiles = changedFiles
         }
 
         public enum Kind: String, CaseIterable, Sendable {
@@ -337,6 +344,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
             case kind, state, since
             case templateVersion = "template_version"
             case templateCurrent = "template_current"
+            case changedFiles = "changed_files"
         }
     }
 
@@ -351,6 +359,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         case spawnDepth = "spawn_depth"
         case childrenCount = "children_count"
         case childrenRunning = "children_running"
+        case latestArtifact = "latest_artifact"
     }
 }
 

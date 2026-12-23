@@ -63,6 +63,23 @@ import Testing
         #expect(bench.gets == asked)
     }
 
+    /// Only a page of sub-threads names the newest file one made (WIRE.md N5): an event that changes one held is silent on it, so
+    /// the name held stands.
+    @Test func aSubThreadChangedKeepsTheNewestFileItsPageNamed() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        try await bench.open(channel: channelID)
+        try await bench.list(children: [try recordedChild { $0["latest_artifact"] = "spec.md" }], at: 3)
+        #expect(bench.store.children[threadID]?.first?.latestArtifact == "spec.md")
+        stream.write(try frame(of: try recordedChild { $0["turn"] = nil }, id: 30))
+        await bench.until { bench.store.cursor == Cursor(30) }
+        let held = try #require(bench.store.children[threadID]?.first)
+        #expect(held.turn == nil && held.latestArtifact == "spec.md")
+        stream.write(try frame(of: try recordedChild { $0["latest_artifact"] = "plan.md" }, id: 31))
+        await bench.until { bench.store.cursor == Cursor(31) }
+        #expect(bench.store.children[threadID]?.first?.latestArtifact == "plan.md", "one an event names is the event's")
+    }
+
     @Test func anEventAtOrBelowTheirCursorChangesNoSubThread() async throws {
         let bench = Bench()
         let stream = try await bench.launch()
