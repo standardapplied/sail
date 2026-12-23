@@ -2,7 +2,7 @@ import SailAPI
 import SailChat
 
 /// A write to an inbox item the person asked for, kept until the server answers it, or, failed, until the person asks it again, asks
-/// another of the same item, or lets it go. One that failed in words made nothing (``SailError/tookNothing``); any other failure may
+/// another of the same item, or lets it go, or its item leaves the inbox held. One that failed in words made nothing (``SailError/tookNothing``); any other failure may
 /// follow a write the server did (`mayBeTaken`), and what the item now is reaches the app as any change does. The store never sends one
 /// again by itself: it is sent again only when the person asks, as it was, which the server takes as the same: a snooze it already has
 /// writes nothing, a `:done` on an already-done item answers it as it is, one refused as not found is taken as done, and a reopen of
@@ -31,6 +31,11 @@ public struct InboxWrite: Equatable, Sendable {
     public internal(set) var mayBeTaken = false
     /// The server took it: the item waits for its own end, and nothing more is sent for it.
     public internal(set) var taken = false
+
+    /// It waits on nothing more from the server: taken, or failed.
+    var settled: Bool {
+        taken || failed != nil
+    }
 }
 
 extension SessionStore {
@@ -56,12 +61,16 @@ extension SessionStore {
     /// Answers the agent's ask that inbox item `id` is for, from the inbox, with no thread open, as the ask's card in its thread does
     /// (the same request): the item stays, nothing more offered on it, until the server's `inbox.removed` takes it out; a refusal is
     /// said on it. Nothing is sent while another write of the item is on its way or taken, unless the store ``asks``, or for an item the
-    /// open inbox does not hold or that holds no ask (a mention).
-    public func answer(item id: String, with answer: ChatAnswer) {
-        guard let item = inbox?.items.first(where: { $0.id == id }), let ask = item.message, item.kind == .known(.ask) || item.kind == .known(.approval) else { return }
+    /// open inbox does not hold or that holds no ask (a mention). Whether it was sent; `ended` is told, once, what the server made
+    /// of it: nil where it took it, else why not, the item gone by then or not.
+    @discardableResult
+    public func answer(item id: String, with answer: ChatAnswer, ended: (@MainActor (SailError?) -> Void)? = nil) -> Bool {
+        guard let item = inbox?.items.first(where: { $0.id == id }), let ask = item.message, item.kind == .known(.ask) || item.kind == .known(.approval) else { return false }
         // The same answer asked again after a failure is the same request: sent under the client id it was, as the thread's card does.
         let clientID: ClientID = if case let .answer(failed, _, _, earlier)? = inboxWrites[id]?.kind, failed == answer { earlier } else { ClientID() }
-        write(.answer(answer, ask: ask, thread: item.threadID, clientID: clientID), on: id)
+        guard write(.answer(answer, ask: ask, thread: item.threadID, clientID: clientID), on: id) else { return false }
+        inboxAnswered[id] = ended
+        return true
     }
 
     /// Resumes the company agent `agent_paused` item `id` is about: the item stays, nothing more offered on it, until the server's
@@ -94,9 +103,11 @@ extension SessionStore {
         return write.mayBeTaken ? .unconfirmed(words) : .refused(words)
     }
 
-    private func write(_ kind: InboxWrite.Kind, on id: String) {
-        guard asks, inboxWrites[id].map({ $0.failed != nil }) ?? true else { return }
+    @discardableResult
+    private func write(_ kind: InboxWrite.Kind, on id: String) -> Bool {
+        guard asks, inboxWrites[id].map({ $0.failed != nil }) ?? true else { return false }
         send(InboxWrite(item: id, kind: kind))
+        return true
     }
 
     /// Sends `write`; its answer places what it tells in the open inbox, and the count of open items it carries, as a command's answer
@@ -112,6 +123,7 @@ extension SessionStore {
                     let (posted, at) = try await answered(try .answer(ask: ask, thread: thread, clientID: clientID, with: answer))
                     placed(posted, at: at)
                     taken(id)
+                    inboxAnswered.removeValue(forKey: id)?(nil)
                 case let .resume(routine):
                     _ = try await answered(.resume(routine: routine))
                     taken(id)
@@ -124,6 +136,7 @@ extension SessionStore {
                 onChange(.inbox)
             } catch {
                 guard !Task.isCancelled, !ends(error), var failing = inboxWrites[id] else { return }
+                inboxAnswered.removeValue(forKey: id)?(error)
                 if write.kind == .done, error.isNotFound {
                     inboxWrites[id] = nil
                     takeOut(id)
@@ -131,6 +144,7 @@ extension SessionStore {
                     failing.failed = error
                     failing.mayBeTaken = error.tookNothing ? failing.mayBeTaken : true
                     inboxWrites[id] = failing
+                    letGoSettled()
                 }
                 onChange(.inbox)
             }
@@ -144,11 +158,13 @@ extension SessionStore {
         if inbox?.items.contains(where: { $0.id == id }) == true { inboxWrites[id]?.taken = true } else { inboxWrites[id] = nil }
     }
 
-    /// Lets go of each write the server took whose item has left the inbox held: what it waited for came.
-    func letGoTaken() {
-        guard inboxWrites.values.contains(where: \.taken) else { return }
+    /// Lets go of each write that waits on nothing more from the server, taken or failed, whose item has left the inbox held (its own
+    /// end, a read again without it, the inbox closed or another list chosen): nothing outlives its item. One on its way waits for
+    /// its answer, which lets it go where its item is gone by then.
+    func letGoSettled() {
+        guard inboxWrites.values.contains(where: \.settled) else { return }
         let held = Set(inbox?.items.map(\.id) ?? [])
-        inboxWrites = inboxWrites.filter { !$0.value.taken || held.contains($0.key) }
+        inboxWrites = inboxWrites.filter { !$0.value.settled || held.contains($0.key) }
     }
 
     /// The request of the write `kind` of inbox item `id`: each answers the item as it now is, with the open count after it.

@@ -220,11 +220,13 @@ public final class SessionStore {
     var whyFailed: (thread: String, since: Date?, reason: String?)?
     /// The person's inbox a screen shows, one of its lists (``openInbox(_:)``).
     public internal(set) var inbox: Inbox? {
-        didSet { letGoTaken() }
+        didSet { letGoSettled() }
     }
 
     /// The person's writes to inbox items not answered yet, or not taken, by item: one an item at a time.
     public internal(set) var inboxWrites: [String: InboxWrite] = [:]
+    /// Who waits to hear what the server made of an inbox item's answer (``answer(item:with:ended:)``), by item: told once.
+    var inboxAnswered: [String: @MainActor (SailError?) -> Void] = [:]
     /// The person's writes to their channels (rename, read, notifications, pin, archive, leave) not answered yet, or not taken, by
     /// channel: one a channel at a time.
     public internal(set) var channelWrites: [String: ChannelWrite] = [:]
@@ -244,10 +246,13 @@ public final class SessionStore {
     /// How many reads of them were asked: only the last one's answer is held.
     var candidatesAsked = 0
     /// The agents the person's channels offer and the company's own, with what each is doing and whether the person is signed in to
-    /// each harness, held only while a screen shows them (``readAgents()``).
+    /// each harness, held only while a screen shows them (``readCompanyAgents()``), and read again while it does as the stream says
+    /// they changed (``agentsChanged()``).
     public internal(set) var companyAgents: AgentsRead?
     /// How many reads of them were asked: only the last one's answer is held.
     var agentsAsked = 0
+    /// A read of them is on its way, and something was heard since it was asked that asks one more after it.
+    var agentsReading = false, agentsStale = false
     /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
     public internal(set) var pending: [Outgoing] = []
     /// The decision of each ask whose answer is on its way.
@@ -412,6 +417,7 @@ public final class SessionStore {
         focusing.closed()
         for task in tasks.values { task.cancel() }
         (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite, templateWrite) = (nil, [:], nil, [:], [:], nil, nil, nil)
+        inboxAnswered = [:]
         (channelWrites, threadDoneWrites) = ([:], [:])
         queueWrites = [:]
         (computerEnds, computerLook) = ([:], nil)

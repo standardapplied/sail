@@ -131,6 +131,94 @@ import Testing
         #expect(bench.store.inboxItems()?.isEmpty == true)
     }
 
+    private let answerRoute = "POST /v1/threads/00000000-0000-7000-8000-000000000014/messages/00000000-0000-7000-8000-000000000014%2E2:answer"
+
+    /// An answer the server took, its write held for the item's own end.
+    private func taken() async throws -> (bench: Bench, stream: StreamDesk.Opened) {
+        let (bench, stream) = try await approval()
+        bench.store.answer(item: approvalItem, with: .allow)
+        let answer = try await bench.asked(answerRoute)
+        let id = try #require(try object(answer.request.body)["client_id"] as? String)
+        answer.answer(try Wire.answer("ask-answered", in: "wire-next", seq: 25) { $0["client_id"] = id })
+        await bench.until { bench.store.inboxWrites[approvalItem]?.taken == true }
+        return (bench, stream)
+    }
+
+    /// The stream broke before the item's `inbox.removed` was heard: the inbox read again without the item lets the write go.
+    @Test func aTakenAnswerIsLetGoByAReadAgainWithoutItsItem() async throws {
+        let (bench, stream) = try await taken()
+        try await breakStream(bench, stream)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30) { $0["inbox_open"] = 0 })
+        try await bench.asked("GET /v1/inbox?limit=50").answer(try inboxPage([], open: 0, seq: 30))
+        await bench.until { bench.store.inbox?.at == Cursor(30) }
+        #expect(bench.store.inboxWrites.isEmpty && bench.store.inboxItems()?.isEmpty == true)
+    }
+
+    /// A read again that still lists the item keeps the write until the item's own end.
+    @Test func aTakenAnswerIsKeptByAReadAgainThatStillListsItsItem() async throws {
+        let (bench, stream) = try await taken()
+        try await breakStream(bench, stream)
+        try await bench.asked("GET /v1/me").answer(try Wire.answer("me", seq: 30))
+        try await bench.asked("GET /v1/inbox?limit=50").answer(try Wire.answer("inbox-approval", seq: 30))
+        await bench.until { bench.store.inbox?.at == Cursor(30) }
+        #expect(bench.store.inboxWrites[approvalItem]?.taken == true)
+    }
+
+    /// The inbox closed, or another of its lists chosen, lets a taken answer go with the items it held.
+    @Test(arguments: [true, false])
+    func aTakenAnswerIsLetGoWithTheInboxItsItemWasHeldIn(_ closing: Bool) async throws {
+        let (bench, _) = try await taken()
+        if closing { bench.store.closeInbox() } else { bench.store.openInbox(.done) }
+        #expect(bench.store.inboxWrites.isEmpty)
+    }
+
+    /// A refused answer whose item then leaves ("Sam answered this already", then its `inbox.removed`) is let go with it; one refused
+    /// after its item left is not held at all.
+    @Test(arguments: [true, false])
+    func aRefusedAnswerDoesNotOutliveItsItem(_ refusedFirst: Bool) async throws {
+        let (bench, stream) = try await approval()
+        var told: [SailError?] = []
+        #expect(bench.store.answer(item: approvalItem, with: .allow) { told.append($0) })
+        let answer = try await bench.asked(answerRoute)
+        if refusedFirst {
+            answer.answer(try Wire.answer("refusal-answer-already", in: "wire-next", seq: 25))
+            await bench.until { bench.store.inboxWrites[approvalItem]?.failed != nil }
+            stream.write(try inboxRemoved(approvalItem, open: 0, at: 26))
+        } else {
+            stream.write(try inboxRemoved(approvalItem, open: 0, at: 26))
+            await bench.until { items(bench).isEmpty }
+            answer.answer(try Wire.answer("refusal-answer-already", in: "wire-next", seq: 25))
+        }
+        await bench.until { bench.store.inboxWrites.isEmpty }
+        #expect(items(bench).isEmpty && bench.store.outcome(ofItem: approvalItem) == nil)
+        let refusal: Refusal? = if case let .refused(refusal)?? = told.first { refusal } else { nil }
+        #expect(told.count == 1 && refusal?.message == "Sam answered this already.", "the screen that sent it is told why, the item gone or not")
+    }
+
+    /// The screen that sent an answer is told once that the server took it; one not sent (on its way already, a mention) tells nothing.
+    @Test func theScreenThatSentAnAnswerIsToldItWasTakenAndAnAnswerNotSentSaysSo() async throws {
+        let (bench, _) = try await approval()
+        var told: [SailError?] = []
+        #expect(bench.store.answer(item: approvalItem, with: .allow) { told.append($0) })
+        #expect(!bench.store.answer(item: approvalItem, with: .deny(nil)) { told.append($0) }, "on its way, a second is not sent")
+        let answer = try await bench.asked(answerRoute)
+        let id = try #require(try object(answer.request.body)["client_id"] as? String)
+        answer.answer(try Wire.answer("ask-answered", in: "wire-next", seq: 25) { $0["client_id"] = id })
+        await bench.until { bench.store.inboxWrites[approvalItem]?.taken == true }
+        #expect(told.count == 1 && told.first == .some(nil))
+        #expect(!bench.store.answer(item: "not-held", with: .allow))
+    }
+
+    /// A failed write is let go once its item leaves the list held, as by a list chosen.
+    @Test func aFailedWriteIsLetGoWithTheListItsItemWasHeldIn() async throws {
+        let (bench, _) = try await held()
+        bench.store.snooze(item: mentionItem, until: .nextReply)
+        try await bench.asked("POST /v1/inbox/\(mentionItem):snooze").answer(try Wire.answer("refusal-inbox-not-yours", seq: 0))
+        await bench.until { bench.store.inboxWrites[mentionItem]?.failed != nil }
+        bench.store.openInbox(.done)
+        #expect(bench.store.inboxWrites.isEmpty)
+    }
+
     /// Edit first's answer is the recorded one: the decision to allow with the person's words as `edited_text`, under its client id.
     @Test func anEditedAnswerIsSentAsRecorded() async throws {
         let (bench, _) = try await approval()

@@ -44,6 +44,57 @@ import Testing
         #expect(bench.store.companyAgents?.list?.agents.map(\.id) == ["claude-code", "codex"])
     }
 
+    /// A recorded `foundations.changed` of `kind` at `event`.
+    private func changed(_ kind: String, at event: Int) throws -> [UInt8] {
+        try Wire.frame("foundations-changed", id: event) { $0["object"] = ["kind": kind, "id": "f\(event)"] }
+    }
+
+    /// While the list shows, an event that says the agents or the company's routines changed reads it again, the list shown as it
+    /// was meanwhile: one read at a time, a burst heard during it asking one more after it, never one an event; none while it is
+    /// not shown.
+    @Test func anEventThatSaysTheAgentsChangedReadsTheShownListAgainOnceABurst() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        stream.write(try changed("agent", at: 10))
+        await bench.until { bench.store.cursor == Cursor(10) }
+        bench.store.readCompanyAgents()
+        try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents", seq: 10))
+        await bench.until { bench.store.companyAgents != .reading }
+        #expect(bench.desk.asked.count == 0, "not shown, the list is not read")
+        stream.write(try changed("agent", at: 11))
+        stream.write(try changed("routine", at: 12))
+        stream.write(try changed("agent", at: 13))
+        stream.write(try changed("skill", at: 14))
+        await bench.until { bench.store.cursor == Cursor(14) }
+        let again = try await bench.asked("GET /v1/company/agents")
+        #expect(bench.store.companyAgents?.list?.companyAgents?.map(\.name) == ["Chief of Staff"], "shown as it was while read again")
+        #expect(bench.desk.asked.count == 0, "one read at a time")
+        again.answer(try Wire.answer("company-agents", seq: 13) { $0["company_agents"] = nil })
+        let last = try await bench.asked("GET /v1/company/agents")
+        #expect(bench.store.companyAgents?.list?.companyAgents == nil)
+        last.answer(try Wire.answer("company-agents", seq: 14))
+        await bench.until { bench.store.companyAgents?.list?.companyAgents != nil }
+        await bench.until { bench.store.running == 1 }
+        #expect(bench.desk.asked.count == 0, "the burst asked one more read, no more")
+        bench.store.closeCompanyAgents()
+        stream.write(try changed("agent", at: 15))
+        await bench.until { bench.store.cursor == Cursor(15) }
+        #expect(bench.desk.asked.count == 0)
+    }
+
+    /// A read again that fails keeps the list shown.
+    @Test func aReadAgainThatFailsKeepsTheListShown() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.readCompanyAgents()
+        try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents", seq: 1))
+        await bench.until { bench.store.companyAgents != .reading }
+        stream.write(try changed("agent", at: 11))
+        try await bench.asked("GET /v1/company/agents").reply(.failure(.unreachable("gone")))
+        await bench.until { bench.store.running == 1 }
+        #expect(bench.store.companyAgents?.list?.agents.map(\.id) == ["claude-code", "codex"])
+    }
+
     @Test func anAnswerAfterItClosedIsNotHeld() async throws {
         let bench = Bench()
         _ = try await bench.launch()

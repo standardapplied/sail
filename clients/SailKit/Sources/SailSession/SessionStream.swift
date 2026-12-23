@@ -224,7 +224,9 @@ extension SessionStore {
                 let change = try Change(sent)
                 cursor = change.id
                 if reading > 0 { kept.append(change) }
-                onChange(try apply(change))
+                let changed = try apply(change)
+                if !changed.isDisjoint(with: [.agents, .routines]) { agentsChanged() }
+                onChange(changed)
             default: break
             }
             return true
