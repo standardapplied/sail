@@ -17,10 +17,10 @@ struct ActivityLineTests {
     }
 
     @Test func anOpenTurnSaysWhoIsWorkingInTheStrongInk() throws {
-        let line = try #require(line(turn: "claude-code"))
-        #expect(line == ActivityLine(mark: .working, strong: "Claude Code", trail: " is working"))
-        #expect(line.said == "Claude Code is working")
-        #expect(line.opens && !line.steered)
+        let working = try #require(line(turn: "claude-code"))
+        #expect(working == ActivityLine(mark: .working, strong: "Claude Code", trail: " is working"))
+        #expect(working.said == "Claude Code is working")
+        #expect(working.opens && !working.steered)
     }
 
     @Test func anOpenTurnSaysWhoIsNextBehindItOrHowMany() {
