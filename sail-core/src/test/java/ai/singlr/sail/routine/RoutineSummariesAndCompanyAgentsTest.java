@@ -174,14 +174,26 @@ class RoutineSummariesAndCompanyAgentsTest {
       assertEquals(1, revSummary.triggers().size());
       assertEquals(120L, revSummary.dailySpentCents());
 
-      // Visible enabled Company Agents appear in channel members; paused & private do not.
+      // Visible enabled and paused Company Agents appear in channel members (K4e, O2); private
+      // channel routines remain hidden.
       var members = channels.members(ada, opsCh).value();
       var companyMembers =
           members.stream().filter(m -> m.kind() == ChannelStore.MemberKind.COMPANY_AGENT).toList();
-      assertEquals(1, companyMembers.size());
-      assertEquals(heliosRoutine.id(), companyMembers.getFirst().id());
-      assertEquals("rev-ops", companyMembers.getFirst().handle());
-      assertNull(companyMembers.getFirst().harness());
+      assertEquals(2, companyMembers.size());
+      var revMember =
+          companyMembers.stream()
+              .filter(m -> heliosRoutine.id().equals(m.id()))
+              .findFirst()
+              .orElseThrow();
+      assertEquals("rev-ops", revMember.handle());
+      assertNull(revMember.harness());
+      assertEquals("idle", revMember.status());
+      var pausedMember =
+          companyMembers.stream()
+              .filter(m -> !heliosRoutine.id().equals(m.id()))
+              .findFirst()
+              .orElseThrow();
+      assertEquals("paused", pausedMember.status());
 
       // Thread add/remove/advanceHanded & mention resolution for visible Company Agents.
       var thread =

@@ -276,7 +276,7 @@ class SchemaManagerTest {
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
-            1044L, 1045L, 1046L),
+            1044L, 1045L, 1046L, 1047L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -428,7 +428,8 @@ class SchemaManagerTest {
             Map.entry(1043, "fd016209f50cdf9cf7d9282f8b939af36ef0d8c2c9cbd7155a2a2e690f7471bf"),
             Map.entry(1044, "0c89f4fff7130334c5f9401fe3c9f1065c1a49ace4afa2207dcbf495d49c1f51"),
             Map.entry(1045, "8032012f1c42ac471ea84eee4f3dcef5489b380038d9f63df07cd41ad83b188b"),
-            Map.entry(1046, "a6c6956b2862b6cbce2efdce22cfaeda6b1c410f38dbeb32109d0f0ed921d394")),
+            Map.entry(1046, "a6c6956b2862b6cbce2efdce22cfaeda6b1c410f38dbeb32109d0f0ed921d394"),
+            Map.entry(1047, "451c7a652ffd8c39aa4a0ff8a8cfa3c3201c649c1c998d1692ec971ba99cc7d2")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1775,6 +1776,18 @@ class SchemaManagerTest {
             db.execute(
                 "INSERT INTO thread_agents (thread_id, agent, handed, joined_at, agent_kind)"
                     + " VALUES ('t1', 'codex', 0, 3, 'invalid')"));
+  }
+
+  @Test
+  void migration1047AddsPersonLastActiveAtAndRoutineRunWokeAt() {
+    stageReleaseThrough(1046);
+    new SchemaManager(db).migrate();
+
+    assertEquals(1047, new SchemaManager(db).currentVersion());
+    var fdeCols = db.query("PRAGMA table_info(fdes)", row -> row.text(1));
+    assertTrue(fdeCols.contains("last_active_at"), "fdes.last_active_at present: " + fdeCols);
+    var runCols = db.query("PRAGMA table_info(routine_runs)", row -> row.text(1));
+    assertTrue(runCols.contains("woke_at"), "routine_runs.woke_at present: " + runCols);
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

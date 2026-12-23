@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.store;
 
+import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import java.time.Instant;
@@ -34,9 +35,20 @@ public final class RoutineWokeNote {
 
   private RoutineWokeNote() {}
 
-  /** Builds the {@code messages.detail} JSON for a {@code routine_woke} divider note (K3f). */
+  /** Builds the {@code messages.detail} JSON for a {@code routine_woke} divider note (K3f, O1). */
   public static String detailJson(
       String routineId, String runId, String triggerKind, String triggerId, String triggerLabel) {
+    return detailJson(routineId, runId, triggerKind, triggerId, triggerLabel, null);
+  }
+
+  /** Builds the {@code messages.detail} JSON for a {@code routine_woke} divider note (K3f, O1). */
+  public static String detailJson(
+      String routineId,
+      String runId,
+      String triggerKind,
+      String triggerId,
+      String triggerLabel,
+      QuietChecks.Summary quietBefore) {
     var detail = new LinkedHashMap<String, Object>();
     detail.put("reason", "routine_woke");
     if (!Strings.isBlank(routineId)) {
@@ -53,6 +65,12 @@ public final class RoutineWokeNote {
     }
     if (!Strings.isBlank(triggerLabel)) {
       detail.put("trigger_label", triggerLabel);
+    }
+    if (quietBefore != null && quietBefore.count() > 0 && quietBefore.since() != null) {
+      var quiet = new LinkedHashMap<String, Object>();
+      quiet.put("count", quietBefore.count());
+      quiet.put("since", DateTimeUtils.format(quietBefore.since()));
+      detail.put("quiet_before", quiet);
     }
     return YamlUtil.dumpJson(detail);
   }
@@ -135,6 +153,7 @@ public final class RoutineWokeNote {
     if (scope == null) {
       return false;
     }
+    var quietBefore = QuietChecks.beforeRunInTx(db, routineId, runId);
     var nextSeq = scope.lastSeq() + 1L;
     var note =
         new ThreadMessages.Message(
@@ -151,9 +170,10 @@ public final class RoutineWokeNote {
             null,
             null,
             null,
-            detailJson(routineId, runId, triggerKind, triggerId, triggerLabel),
+            detailJson(routineId, runId, triggerKind, triggerId, triggerLabel, quietBefore),
             0L);
     MessageWrite.into(db, streamLog, scope.audience(), note, List.of());
+    QuietChecks.markWokeInTx(db, routineId, runId, threadId, at, quietBefore != null);
     return true;
   }
 

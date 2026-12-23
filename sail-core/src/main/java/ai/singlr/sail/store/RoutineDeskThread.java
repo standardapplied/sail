@@ -38,7 +38,8 @@ public final class RoutineDeskThread {
       String routineName,
       Instant now) {
     Objects.requireNonNull(db, "db");
-    var routine = new ThreadStore.RoutineRef(routineId, routineSlug, routineName, null, null, null);
+    var routine =
+        new ThreadStore.RoutineRef(routineId, routineSlug, routineName, null, null, null, 0, null);
     var streamLog = new StreamLog(db, db.streamListener());
     var cleanTitle = MessagingLimits.requireTitle(routine.name());
     var offered = ChannelAgents.offered(db, channelId);
@@ -259,7 +260,18 @@ public final class RoutineDeskThread {
         lastRunAt = at;
       }
     }
-    return new ThreadStore.RoutineRef(id, slug, name, lastRunStatus, lastRunAt, nextRunAt);
+    int quietBeforeCount = 0;
+    Instant quietBeforeSince = null;
+    if (map.get("quiet_before") instanceof java.util.Map<?, ?> rawQuiet) {
+      var count = rawQuiet.get("count") instanceof Number n ? n.intValue() : 0;
+      var since = parseEpochMillis(rawQuiet.get("since"));
+      if (count > 0 && since != null) {
+        quietBeforeCount = count;
+        quietBeforeSince = since;
+      }
+    }
+    return new ThreadStore.RoutineRef(
+        id, slug, name, lastRunStatus, lastRunAt, nextRunAt, quietBeforeCount, quietBeforeSince);
   }
 
   private static Instant parseEpochMillis(Object raw) {

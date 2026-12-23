@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000113/messages?limit=50"
+  },
+  "response": {
+    "body": {
+      "last_read_seq": 0,
+      "messages": [
+        {
+          "at": "2026-11-11T09:03:02.656Z",
+          "author": "claude-code",
+          "client_id": "woke:00000000-0000-7000-8000-000000000116",
+          "event": 21,
+          "id": "00000000-0000-7000-8000-000000000113.1",
+          "kind": "note",
+          "quiet_before": {
+            "count": 2,
+            "since": "2026-11-11T09:01:05.656Z"
+          },
+          "reason": "routine_woke",
+          "routine_id": "00000000-0000-7000-8000-000000000115",
+          "run_id": "00000000-0000-7000-8000-000000000116",
+          "seq": 1,
+          "text": "Woke on schedule, weekdays 14:00",
+          "thread_id": "00000000-0000-7000-8000-000000000113",
+          "trigger_kind": "schedule",
+          "trigger_label": "weekdays 14:00"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "24"
+    },
+    "status": 200
+  }
+}

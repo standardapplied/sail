@@ -160,10 +160,20 @@ public struct Member: Codable, Equatable, Sendable {
     public let forPerson: String?
     public let harness: Open<Harness>?
     public let asksFirst: Bool?
+    public let status: Open<CompanyRoutineAgent.Status>?
+    public let pausedReason: String?
+    public let consecutiveFailures: Int?
+    public let threadID: String?
+    public let nextRunAt: Date?
+    public let workingThreads: Int?
+    public let lastActiveAt: Date?
 
     public init(
         channelID: String, kind: Open<Kind>, id: String, name: String, handle: String? = nil, left: Bool,
-        forPerson: String? = nil, harness: Open<Harness>? = nil, asksFirst: Bool? = nil
+        forPerson: String? = nil, harness: Open<Harness>? = nil, asksFirst: Bool? = nil,
+        status: Open<CompanyRoutineAgent.Status>? = nil, pausedReason: String? = nil,
+        consecutiveFailures: Int? = nil, threadID: String? = nil, nextRunAt: Date? = nil,
+        workingThreads: Int? = nil, lastActiveAt: Date? = nil
     ) {
         self.channelID = channelID
         self.kind = kind
@@ -174,6 +184,13 @@ public struct Member: Codable, Equatable, Sendable {
         self.forPerson = forPerson
         self.harness = harness
         self.asksFirst = asksFirst
+        self.status = status
+        self.pausedReason = pausedReason
+        self.consecutiveFailures = consecutiveFailures
+        self.threadID = threadID
+        self.nextRunAt = nextRunAt
+        self.workingThreads = workingThreads
+        self.lastActiveAt = lastActiveAt
     }
 
     public enum Kind: String, CaseIterable, Sendable {
@@ -187,10 +204,16 @@ public struct Member: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id, name, handle, left, harness
+        case kind, id, name, handle, left, harness, status
         case channelID = "channel_id"
         case forPerson = "for_person"
         case asksFirst = "asks_first"
+        case pausedReason = "paused_reason"
+        case consecutiveFailures = "consecutive_failures"
+        case threadID = "thread_id"
+        case nextRunAt = "next_run_at"
+        case workingThreads = "working_threads"
+        case lastActiveAt = "last_active_at"
     }
 }
 

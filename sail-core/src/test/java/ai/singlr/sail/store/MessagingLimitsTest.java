@@ -629,14 +629,14 @@ class MessagingLimitsTest {
         "a thread no turn ran in has no computer");
     var personMember =
         MessagingObjects.memberObject(
-            new ChannelStore.Member(
+            ChannelMembership.basicMember(
                 channelId, ChannelStore.MemberKind.PERSON, "fde_a", "Ada", "ada", false, null));
     assertEquals(false, personMember.containsKey("harness"));
     assertEquals(false, personMember.containsKey("asks_first"));
     assertEquals("ada", personMember.get("handle"));
     var agentMember =
         MessagingObjects.memberObject(
-            new ChannelStore.Member(
+            ChannelMembership.basicMember(
                 channelId,
                 ChannelStore.MemberKind.AGENT,
                 "claude-code",
@@ -649,7 +649,7 @@ class MessagingLimitsTest {
     assertEquals(true, agentMember.get("asks_first"));
     var codexMember =
         MessagingObjects.memberObject(
-            new ChannelStore.Member(
+            ChannelMembership.basicMember(
                 channelId,
                 ChannelStore.MemberKind.AGENT,
                 "codex",

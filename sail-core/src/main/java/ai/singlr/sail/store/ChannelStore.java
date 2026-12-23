@@ -97,7 +97,14 @@ public final class ChannelStore {
       String name,
       String handle,
       boolean left,
-      String harness) {}
+      String harness,
+      String status,
+      String pausedReason,
+      int consecutiveFailures,
+      String threadId,
+      String nextRunAt,
+      int workingThreads,
+      String lastActiveAt) {}
 
   public record CompanyAgent(
       String id, String name, String harness, boolean asksFirst, List<String> channels) {}
