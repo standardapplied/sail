@@ -4,7 +4,7 @@ import SailDesign
 import Testing
 
 /// What a routine's desk says of where its routine stands (WIRE.md 4zf, N3; the run statuses of 4v), as of a Wednesday at 12:00 in
-/// London.
+/// London, and that it is idle on its thread's line with when it next runs.
 @Suite struct RoutineWordsTests {
     private static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -18,6 +18,11 @@ import Testing
 
     private func at(hours: Double) -> Date {
         Self.now.addingTimeInterval(hours * 3600)
+    }
+
+    private func at(days: Int, _ hour: Int, _ minute: Int) -> Date {
+        let day = Self.calendar.date(byAdding: .day, value: days, to: Self.calendar.startOfDay(for: Self.now)) ?? Self.now
+        return Self.calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
     }
 
     private func said(_ status: String?, at run: Date? = nil, next: Date? = nil) -> String? {
@@ -35,7 +40,7 @@ import Testing
         #expect(said("completed", next: at(hours: 2)) == "Next check at 14:00")
         #expect(said("completed", next: at(hours: 20.5)) == "Next check tomorrow at 08:30")
         #expect(said(nil, next: at(hours: 24 * 5)) == "Next check on Monday at 12:00")
-        #expect(said(nil, next: at(hours: 24 * 9)) == "Next check on 11 Dec")
+        #expect(said(nil, next: at(hours: 24 * 9)) == "Next check on 11 Dec at 12:00")
     }
 
     @Test func aRunUnderWayOrWaitingSaysSo() {
@@ -63,5 +68,39 @@ import Testing
     @Test func theRecordedDeskSaysWhenItNextChecks() {
         let desk = ChannelThread.Desk(id: "r", slug: "deal-chief", name: "Chief of Staff", nextRunAt: Date(timeIntervalSince1970: 1_796_027_400))
         #expect(RoutineWords.state(of: desk, now: Date(timeIntervalSince1970: 1_795_780_800), calendar: Self.calendar) == "Next check on Monday at 08:30")
+    }
+
+    // MARK: The next check, by its day
+
+    private func next(_ date: Date) -> String {
+        RoutineWords.nextCheck(date, now: Self.now, calendar: Self.calendar)
+    }
+
+    @Test func aNextRunTodayIsSaidByItsClock() {
+        #expect(next(at(days: 0, 14, 0)) == "Next check at 14:00")
+        #expect(next(at(days: 0, 8, 30)) == "Next check at 08:30", "a run already due whose news is not yet heard")
+    }
+
+    @Test func aNextRunOnALaterDaySaysWhichDay() {
+        #expect(next(at(days: 1, 8, 30)) == "Next check tomorrow at 08:30")
+        #expect(next(at(days: 3, 8, 30)) == "Next check on Saturday at 08:30")
+        #expect(next(at(days: 6, 8, 30)) == "Next check on Tuesday at 08:30")
+        #expect(next(at(days: 7, 8, 30)) == "Next check on 9 Dec at 08:30")
+    }
+
+    /// The clock follows the person's locale: a twelve-hour clock where theirs reads so.
+    @Test func theClockIsReadAsThePersonsLocaleReadsIt() {
+        var american = Self.calendar
+        american.locale = Locale(identifier: "en_US")
+        let said = RoutineWords.nextCheck(at(days: 0, 14, 0), now: Self.now, calendar: american)
+        #expect(said.hasPrefix("Next check at 2:00") && said.hasSuffix("PM"), "\(said)")
+    }
+
+    // MARK: The thread's line
+
+    @Test func anIdleDeskSaysWhenItNextRunsAndNothingMoreWhereTheServerGivesNone() {
+        #expect(RoutineWords.idle(next: at(days: 0, 14, 0), now: Self.now, calendar: Self.calendar) == "Idle · next check at 14:00")
+        #expect(RoutineWords.idle(next: at(days: 1, 8, 30), now: Self.now, calendar: Self.calendar) == "Idle · next check tomorrow at 08:30")
+        #expect(RoutineWords.idle(next: nil, now: Self.now, calendar: Self.calendar) == "Idle")
     }
 }

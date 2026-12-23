@@ -24,7 +24,8 @@ import SailPhoneTerminalsDemo
 ///     -fake-inbox full|empty|failed   what the demo's inbox holds: every kind of item, none, or a server that cannot read it
 ///     -chat-lines N               the demo holds a thread of N lines (-place thread:00000000-0000-7000-8000-000000000999)
 ///     -fake-stream                an agent says words in the first thread's open turn, as it streams
-///     -desk-quiet                 the first channel's routine desk is at rest after a quiet run, asking nothing
+///     -desk-quiet, -desk-idle     the first channel's routine desk (thread:00000000-0000-7000-8000-000000000707) at rest after a
+///                                 quiet run, its ask answered
 ///     -fake-recents               the demo's drawer lists places the person last opened (with -fake)
 ///     -home-scrolled              Home starts at the end of its list, for a frame of the last row over the tab bar
 ///     -drawer                     opens with the drawer out (a compact width)
@@ -47,8 +48,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var chatLines = 0
     /// `-fake-stream`: an agent says words in the first thread's open turn, as the server streams them.
     public var streamsWords = false
-    /// `-desk-quiet`: the first channel's routine desk is at rest after a quiet run, asking nothing.
-    public var deskQuiet = false
+    /// `-desk-quiet` or `-desk-idle`: the first channel's routine desk is at rest after a quiet run, its ask answered.
+    public var deskAtRest = false
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
     /// What the app is asked to open with.
@@ -71,7 +72,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-inbox": inbox = arguments.next().flatMap(DemoInbox.Mode.init(rawValue:)) ?? .full
             case "-chat-lines": chatLines = arguments.next().flatMap(Int.init) ?? 0
             case "-fake-stream": streamsWords = true
-            case "-desk-quiet": deskQuiet = true
+            case "-desk-quiet", "-desk-idle": deskAtRest = true
             case "-place": place(arguments.next())
             case "-inbox-tab": app.inbox.tab = arguments.next().flatMap(InboxTab.init(rawValue:)) ?? .open
             case "-inbox-open": app.inbox.opensFirst = true
@@ -127,7 +128,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox), scripts: [TerminalsScript(mode: terminals)], chatLines: chatLines,
-            streamsWords: streamsWords, deskQuiet: deskQuiet, device: Device.current()
+            streamsWords: streamsWords, deskAtRest: deskAtRest, device: Device.current()
         ).environment
     }
 

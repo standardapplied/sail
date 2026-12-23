@@ -12,10 +12,11 @@ import SailAPI
 ///   active filter (`filter=active`) finds at once.
 /// - Folded work under an agent's words, whose steps open from a page of tool calls.
 /// - A routine's desk thread (`thread.routine`) in the first channel, woken on schedule and asking to start sub-threads, or at
-///   rest after a quiet run (`-desk-quiet`), with its latest run and its next (WIRE.md 4zf, N3); and a thread woken by an event,
-///   asking to post in another channel's thread, with the standing grant offered.
+///   rest after a quiet run, its ask answered (`-desk-quiet`, `-desk-idle`), with its latest run and its next, at 14:00 (WIRE.md
+///   4zf, N3); and a thread woken by an event, asking to post in another channel's thread, with the standing grant offered.
 /// - The step each working agent is on (`turn.doing`, N1), and what each ask of the person asks and who asks it (`ask.summary`,
 ///   `ask.by`, N2).
+/// - The working thread's computer running with files changed, and the newest file its done sub-thread made.
 /// - A channel's members with two agents, and a thread's messages, its sub-threads' and its notes of their start.
 ///
 /// A route not named here is answered as before (the goldens). The messages the person posts and the threads they start are answered
@@ -52,15 +53,15 @@ public struct DemoThreads: Sendable {
     private let chatLines: Int
     /// How many of ``streamWords`` the open turn of the first thread has said so far.
     private let streamed: Int
-    /// The routine's desk is at rest after a quiet run, asking nothing (`-desk-quiet`).
-    private let deskQuiet: Bool
+    /// The routine's desk is at rest after a quiet run, its ask answered (`-desk-quiet`, `-desk-idle`).
+    private let deskAtRest: Bool
 
     init(
         company: DemoCompany, seq: String, now: @escaping @Sendable () -> Date, started: [ChannelThread] = [], answered: Set<String> = [], chatLines: Int = 0, streamed: Int = 0,
-        deskQuiet: Bool = false
+        deskAtRest: Bool = false
     ) {
         self.streamed = streamed
-        self.deskQuiet = deskQuiet
+        self.deskAtRest = deskAtRest
         self.company = company
         self.seq = seq
         self.now = now
@@ -279,27 +280,27 @@ public struct DemoThreads: Sendable {
             let agent = extra.agents.first.map { ChannelThread.Agent(id: $0, forPerson: me, direct: .known(.owner), directEffective: .known(.owner)) }
             rows.append(ChannelThread(
                 id: id, channelID: channel, title: title, visibility: .known(.channel), owner: me, participants: [me, bob], last: .init(seq: extra.seq, author: author, text: text, at: at),
-                activity: activity, lastReadSeq: read ? extra.seq : extra.seq - 1, computer: .init(kind: .known(.none), state: .known(.none)), createdAt: at.addingTimeInterval(-3600),
+                activity: activity, lastReadSeq: read ? extra.seq : extra.seq - 1, computer: extra.computer, createdAt: at.addingTimeInterval(-3600),
                 direct: .known(.owner), agent: agent, agents: extra.agents.isEmpty ? nil : extra.agents.map { ChannelThread.Agent(id: $0, forPerson: me, direct: .known(.owner), directEffective: .known(.owner)) },
                 turn: extra.working.map { .init(turnID: "\(id).turn", agent: $0, since: at, doing: extra.doing, words: extra.words, nextIndex: streamed + 1) },
                 ask: extra.ask.map { .init(message: "\(id).\(extra.seq)", to: $0, by: extra.agents.first, summary: extra.asks) }, done: extra.done ? true : nil,
                 queue: extra.queue.map { [.init(agent: $0, message: "\(id).2", author: me, textPreview: "review the change", at: at)] },
                 parentThreadID: extra.parent, spawnDepth: extra.parent == nil ? nil : 1, childrenCount: extra.children, childrenRunning: extra.running,
-                routine: extra.desk
+                routine: extra.desk, latestArtifact: extra.made
             ))
         }
         add(Known.shipHeader, app, "Ship terminal header", minutes: 2, text: "The header has the three icons now. I split the proof and the spec into two sub-threads.", author: claude,
             extra: Spec(
-                seq: 5, agents: [claude, codex], working: claude, doing: "Running the terminal suites",
-                words: "Running the terminal suites now. " + Self.streamWords.prefix(streamed).joined(), queue: codex, children: 2, running: 1
+                seq: 5, agents: [claude, codex], working: claude, doing: "Running the terminal suites", words: "Running the terminal suites now. " + Self.streamWords.prefix(streamed).joined(),
+                queue: codex, children: 2, running: 1, computer: .init(kind: .known(.workspace), state: .known(.running), since: base.addingTimeInterval(-3600), changedFiles: 3)
             ))
         add(Known.release, app, "Release 0.84.18", minutes: 9, text: "Release notes are ready. I need your approval to tag and publish.", author: claude, read: false,
             extra: Spec(seq: 3, agents: [claude], ask: me, asks: "Tag and publish 0.84.18"))
         add(id(716), app, "Flaky resize test", minutes: 55, text: "Fixed on main; the retry is gone.", read: false)
-        let checked = base.addingTimeInterval(-25 * 60), next = base.addingTimeInterval(4 * 3600)
-        if deskQuiet {
-            add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 180, text: "Morning briefing is in the doc.", author: claude, extra: Spec(
-                seq: 4, agents: [claude],
+        let checked = base.addingTimeInterval(-25 * 60), next = Self.nextCheck(after: base)
+        if deskAtRest {
+            add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Not now", author: me, extra: Spec(
+                seq: 5, agents: [claude],
                 desk: .init(id: id(708), slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: "noop", at: checked), nextRunAt: next)
             ))
         } else {
@@ -318,7 +319,7 @@ public struct DemoThreads: Sendable {
         add(Known.driveSteps, app, "Drive steps", minutes: 6, text: "Running the terminal suites.", author: claude,
             extra: Spec(seq: 2, agents: [claude], working: claude, words: "Driving the steps", parent: Known.shipHeader))
         add(Known.designSpec, app, "Update the design spec", minutes: 30, text: "The spec now lists the three header icons.", author: codex,
-            extra: Spec(seq: 2, agents: [codex], done: true, parent: Known.shipHeader))
+            extra: Spec(seq: 2, agents: [codex], done: true, parent: Known.shipHeader, made: "spec.md"))
         add(id(731), infra, "Disk alerts on node 4", minutes: 4, text: "Looking at the smart data.", author: codex, extra: Spec(seq: 3, agents: [codex], working: codex, doing: "Reading the drive's health data", words: "Reading smart data"))
         add(id(732), infra, "Rotate the API keys", minutes: 55, text: "Keys rotated in staging.", read: false)
         add(id(733), infra, "Backups", minutes: 600, text: "Last night’s backup verified.")
@@ -372,6 +373,14 @@ public struct DemoThreads: Sendable {
         var running: Int?
         /// The routine whose desk it is.
         var desk: ChannelThread.Desk?
+        var computer = ChannelThread.Computer(kind: .known(.none), state: .known(.none))
+        /// The newest file it made.
+        var made: String?
+    }
+
+    /// When the routine's desk next checks: 14:00, today's while it is ahead, else tomorrow's.
+    static func nextCheck(after now: Date, calendar: Calendar = .current) -> Date? {
+        calendar.nextDate(after: now, matching: DateComponents(hour: 14, minute: 0), matchingPolicy: .nextTime)
     }
 
     /// A line of the long thread: of the kinds a conversation has, a heading, a list, code and a long paragraph among the plain ones.
@@ -430,7 +439,7 @@ public struct DemoThreads: Sendable {
                 event: seq, woke: .init(trigger: .known(trigger), label: label)
             )
         }
-        func approval(_ seq: Int, _ approval: Approval, options: [ChatDecision], _ minutes: Double) -> ChannelMessage {
+        func approval(_ seq: Int, _ approval: Approval, options: [ChatDecision], _ minutes: Double, answered: ChannelMessage.Ask.Answered? = nil) -> ChannelMessage {
             let words = approval.spawnPlan.map { "Approve spawning \($0.count) child threads?" } ?? "Approve outbound post: \(approval.text ?? "")"
             let request: JSONValue = .object([
                 "type": .string("permission"), "kind": .string("other"), "id": .string("approval-\(thread)"), "call": .string(""), "words": .string(words),
@@ -438,7 +447,8 @@ public struct DemoThreads: Sendable {
             ])
             return ChannelMessage(
                 id: "\(thread).\(seq)", threadID: thread, seq: seq, author: Self.claude, at: at(minutes), kind: .known(.ask),
-                ask: .init(to: Self.me, requestID: "approval-\(thread)", question: words, options: options.map(Open.known), request: request, approval: approval), event: seq
+                ask: .init(to: Self.me, requestID: "approval-\(thread)", question: words, options: options.map(Open.known), request: request, answered: answered, approval: approval),
+                event: seq
             )
         }
         let notes = DemoCompany.id(2), design = DemoCompany.id(1)
@@ -452,15 +462,21 @@ public struct DemoThreads: Sendable {
                 spawned(5, Known.designSpec, "Update the design spec", Self.codex, 10),
             ]
         case Known.chiefOfStaff:
-            return [
+            let plan = Approval(action: .known(.spawnPlan), agent: Self.claude, routineName: "Chief of Staff", spawnPlan: [
+                .init(channelID: notes, channelName: "release-notes", title: "Answer the CTO questions", agent: Self.claude),
+                .init(channelID: DemoCompany.recordedChannel, channelName: "app", title: "Test the insurance checks", agent: Self.codex),
+                .init(channelID: design, channelName: "design", title: "Chase the October invoice", agent: Self.claude),
+            ])
+            let opened: [ChannelMessage] = [
                 woke(1, .schedule, "weekdays 08:30", 3),
                 text(2, Self.claude, "Morning. The release notes have most of the fixes in. Two things could use you today, and one I can chase on my own.", 2),
                 steps(3, count: 12, seconds: 40, 2),
-                approval(4, Approval(action: .known(.spawnPlan), agent: Self.claude, routineName: "Chief of Staff", spawnPlan: [
-                    .init(channelID: notes, channelName: "release-notes", title: "Answer the CTO questions", agent: Self.claude),
-                    .init(channelID: DemoCompany.recordedChannel, channelName: "app", title: "Test the insurance checks", agent: Self.codex),
-                    .init(channelID: design, channelName: "design", title: "Chase the October invoice", agent: Self.claude),
-                ]), options: [.allow, .deny], 1),
+            ]
+            guard deskAtRest else { return opened + [approval(4, plan, options: [.allow, .deny], 1)] }
+            let ask = "\(thread).4", reply = "\(thread).5"
+            return opened + [
+                approval(4, plan, options: [.allow, .deny], 1, answered: .init(by: Self.me, decision: .known(.deny), answer: reply)),
+                ChannelMessage(id: reply, threadID: thread, seq: 5, author: Self.me, at: at(1), kind: .known(.answer), answer: .init(ask: ask, decision: .known(.deny)), event: 5),
             ]
         case Known.outreach:
             return [
@@ -513,7 +529,7 @@ extension ChannelThread {
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants, last: last,
             activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent, agents: agents,
             channel: .init(id: channelID, unread: unread), turn: turn, ask: ask, task: task, done: done, queue: queue, parentThreadID: parentThreadID,
-            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine
+            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine, latestArtifact: latestArtifact
         )
     }
 
@@ -523,7 +539,7 @@ extension ChannelThread {
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants, last: last,
             activity: activity, lastReadSeq: seq, computer: computer, createdAt: createdAt, direct: direct, agent: agent, agents: agents,
             channel: .init(id: channelID, unread: false), turn: turn, ask: ask, task: task, done: done, queue: queue, parentThreadID: parentThreadID,
-            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine
+            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine, latestArtifact: latestArtifact
         )
     }
 }

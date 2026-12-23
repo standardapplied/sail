@@ -93,7 +93,7 @@ extension SessionStore {
         guard let list = children[parent] else { return }
         let held = list.first { $0.id == thread.id }
         guard held != nil || adds, fresh(&childrenAt[parent], cursor, .child(thread.id), answer: answer) else { return }
-        children[parent] = (list.filter { $0.id != thread.id } + [thread.keeping(held, met: me?.person.id)]).sorted(by: Self.newestMade)
+        children[parent] = (list.filter { $0.id != thread.id } + [thread.keeping(held, met: me?.person.id).naming(artifactOf: held)]).sorted(by: Self.newestMade)
     }
 
     /// A message heard in sub-thread `message.threadID` of `parent` moves its row among its parent's, where it is held.

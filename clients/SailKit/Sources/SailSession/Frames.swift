@@ -55,6 +55,13 @@ extension ChannelThread {
         )
     }
 
+    /// This sub-thread as an event tells it, naming the newest file `held` named where it names none: only a page of sub-threads
+    /// says that (WIRE.md N5), and an event is silent on it.
+    func naming(artifactOf held: ChannelThread?) -> ChannelThread {
+        guard latestArtifact == nil, let artifact = held?.latestArtifact else { return self }
+        return with(last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, task: task, latestArtifact: artifact)
+    }
+
     /// This thread with `message` heard: `last` moves to a newer message, cut as the server cuts a preview (WIRE.md section 2),
     /// `activity` to the message's event, the first message's too, and a message `person` wrote, or one at or below their channel
     /// read `readTo`, reads the thread to it (sections 2 and 3); none moves back.
@@ -99,13 +106,13 @@ extension ChannelThread {
         with(last: last, activity: activity, lastReadSeq: mark, computer: computer, task: task)
     }
 
-    private func with(last: Last, activity: Int?, lastReadSeq: Int?, computer: Computer, task: BoardTask?, done: Bool? = nil) -> ChannelThread {
+    private func with(last: Last, activity: Int?, lastReadSeq: Int?, computer: Computer, task: BoardTask?, done: Bool? = nil, latestArtifact: String? = nil) -> ChannelThread {
         ChannelThread(
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants,
             last: last, activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent,
             agents: agents, channel: channel, turn: turn, ask: ask, task: task, done: done ?? self.done,
             queue: queue, parentThreadID: parentThreadID, spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning,
-            routine: routine
+            routine: routine, latestArtifact: latestArtifact ?? self.latestArtifact
         )
     }
 }

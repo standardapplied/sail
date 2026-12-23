@@ -41,13 +41,14 @@ public actor DemoServer: Transport {
     private var answeredAsks: Set<String> = []
     private let chatLines: Int
     private let streamsWords: Bool
-    private let deskQuiet: Bool
+    /// The routine's desk is at rest after a quiet run, its ask answered (`-desk-quiet`, `-desk-idle`).
+    private let deskAtRest: Bool
     private var streams: [AsyncThrowingStream<[UInt8], any Error>.Continuation] = []
     public private(set) var asked: [HTTPRequest] = []
 
-    public init(goldens: DemoGoldens, company: DemoCompany = DemoCompany(), health: Health = .ok, inbox: DemoInbox = DemoInbox(), scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false, deskQuiet: Bool = false, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(goldens: DemoGoldens, company: DemoCompany = DemoCompany(), health: Health = .ok, inbox: DemoInbox = DemoInbox(), scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false, deskAtRest: Bool = false, now: @escaping @Sendable () -> Date = { Date() }) {
         self.chatLines = chatLines
-        self.deskQuiet = deskQuiet
+        self.deskAtRest = deskAtRest
         self.streamsWords = streamsWords
         self.goldens = goldens
         self.scripts = scripts
@@ -83,7 +84,7 @@ public actor DemoServer: Transport {
     }
 
     private func threadsAnswering(_ seq: Int) -> DemoThreads {
-        DemoThreads(company: company, seq: String(seq), now: now, started: startedThreads, answered: answeredAsks, chatLines: chatLines, streamed: streamedWords, deskQuiet: deskQuiet)
+        DemoThreads(company: company, seq: String(seq), now: now, started: startedThreads, answered: answeredAsks, chatLines: chatLines, streamed: streamedWords, deskAtRest: deskAtRest)
     }
 
     /// The agent of the first thread's open turn saying words, a few every tenth of a second, as the server streams them: from the

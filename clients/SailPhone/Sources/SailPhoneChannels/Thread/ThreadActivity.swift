@@ -12,6 +12,8 @@ enum ThreadActivity {
     struct Facts {
         /// The agent whose turn is open (`thread.turn.agent`).
         var turn: String?
+        /// The step its turn is on, one line (`thread.turn.doing`, WIRE.md N1): told only when it changes, never a word at a time.
+        var doing: String?
         /// The agents queued behind it, in the order they will run (`thread.queue`).
         var queued: [String] = []
         /// How many of the thread's sub-threads have a turn open (`thread.children_running`).
@@ -21,6 +23,10 @@ enum ThreadActivity {
         /// The sheet has something besides the open turn (agents queued, sub-threads, a computer): a sub-thread's line opens it only
         /// then, as the composer's Stop already stops the turn.
         var more = false
+        /// An agent's ask is open (`thread.ask`): its card says it in the conversation.
+        var asks = false
+        /// The thread is a routine's desk (`thread.routine`).
+        var desk: Desk?
         var name: (String) -> String = { $0 }
     }
 
@@ -28,23 +34,33 @@ enum ThreadActivity {
         let title: String?
     }
 
+    /// A routine's desk at rest, as its line says it: "Idle · next check at 14:00" (``RoutineWords``).
+    struct Desk: Equatable {
+        let said: String
+    }
+
     /// Where the parent's title is not held: the line still says what the thread is.
     static let unknownParent = "its parent thread"
 
-    /// The line over the composer, most important first: a sub-thread says what it was started from; else an agent's open turn, and
-    /// who is next behind it; else who is next; else how many sub-threads are working; else nothing (no line at all).
+    /// The line over the composer, most important first: a sub-thread says what it was started from; else an agent's open turn,
+    /// the step it is on or that it is working, and who is next behind it; else who is next; else how many sub-threads are
+    /// working; else, on a routine's desk with no ask open, that it is idle and when it next checks; else nothing (no line at all).
     static func line(of facts: Facts) -> ActivityLine? {
         if let parent = facts.parent {
             return ActivityLine(mark: facts.turn == nil ? .steered : .working, lead: "Steered from ", strong: parent.title ?? unknownParent, steered: true, opens: facts.more)
         }
         if let turn = facts.turn {
-            return ActivityLine(mark: .working, strong: facts.name(turn), trail: " is working" + next(facts.queued, name: facts.name))
+            let doing = facts.doing.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : " · " + $0 } ?? " is working"
+            return ActivityLine(mark: .working, strong: facts.name(turn), trail: doing + next(facts.queued, name: facts.name))
         }
         if let first = facts.queued.first {
             return ActivityLine(mark: .waiting, strong: facts.name(first), trail: " is next")
         }
         if facts.running > 0 {
             return ActivityLine(mark: .working, lead: "\(SubThreadWords.count(facts.running)) working")
+        }
+        if let desk = facts.desk, !facts.asks {
+            return ActivityLine(mark: .idle, lead: desk.said)
         }
         return nil
     }
@@ -95,7 +111,7 @@ enum ThreadActivity {
             let working = status?.glyph == .working ? child.turn?.since : nil
             return ActivitySheetFacts.Child(
                 id: child.id, title: ThreadWords.title(child.title), glyph: status?.glyph, agent: child.agent.map { name($0.id) }, since: working,
-                state: working == nil ? status?.said : nil
+                state: working == nil ? status?.said : nil, deliverable: child.latestArtifact
             )
         }
         return ActivitySheetFacts(
@@ -104,7 +120,8 @@ enum ThreadActivity {
         )
     }
 
-    /// A thread's computer in plain words, none where it has none or is of a kind this app does not know.
+    /// A thread's computer in plain words, and how many of its files changed where the server counted any; none where it has no
+    /// computer or one of a kind this app does not know.
     static func computer(of computer: ChannelThread.Computer) -> ActivitySheetFacts.Computer? {
         let title: String
         switch computer.kind {
@@ -119,7 +136,7 @@ enum ThreadActivity {
         case .known(.failed): ThreadWords.couldNotStart
         case .known(.none), .unknown: "Not started"
         }
-        return ActivitySheetFacts.Computer(title: title, state: state)
+        return ActivitySheetFacts.Computer(title: title, state: state, changed: computer.changedFiles)
     }
 
     /// An agent's name: as its channel's members give it, else its program's, else that it is an agent.

@@ -37,8 +37,8 @@ struct DemoLaunchTests {
 
     @Test func theLaunchAsksForALongThreadAndStreamedWords() {
         let launch = DemoLaunch(arguments: ["-fake", "-chat-lines", "5000", "-fake-stream"])
-        #expect(launch.chatLines == 5_000 && launch.streamsWords && !launch.deskQuiet)
-        #expect(DemoLaunch(arguments: ["-fake", "-desk-quiet"]).deskQuiet)
+        #expect(launch.chatLines == 5_000 && launch.streamsWords && !launch.deskAtRest)
+        #expect(DemoLaunch(arguments: ["-fake", "-desk-quiet"]).deskAtRest && DemoLaunch(arguments: ["-fake", "-desk-idle"]).deskAtRest)
     }
 
     @Test func aTerminalPlaceOpensTerminalsAtThatTerminal() {

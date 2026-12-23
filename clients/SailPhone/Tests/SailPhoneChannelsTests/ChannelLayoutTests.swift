@@ -253,7 +253,7 @@ struct ChannelPageReadTests {
         #expect(lines.first { $0.id == DemoThreads.Known.chiefOfStaff }?.detail == "Claude Code · Start 3 sub-threads")
         session.stop()
 
-        let wire = Flaky(DemoServer(goldens: Support.goldens, deskQuiet: true))
+        let wire = Flaky(DemoServer(goldens: Support.goldens, deskAtRest: true))
         let (quiet, _) = await Support.session(flaky: wire)
         quiet.store.open(channel: Support.app, active: true)
         #expect(await Support.eventually { quiet.store.channelScreen(Support.app, now: Date())?.rows != nil })
