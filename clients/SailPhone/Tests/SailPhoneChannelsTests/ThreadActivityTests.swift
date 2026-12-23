@@ -12,8 +12,11 @@ import Testing
 struct ActivityLineTests {
     private static let names = ["claude-code": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"]
 
-    private func line(turn: String? = nil, queued: [String] = [], running: Int = 0, parent: ThreadActivity.Parent? = nil, more: Bool = false) -> ActivityLine? {
-        ThreadActivity.line(of: ThreadActivity.Facts(turn: turn, queued: queued, running: running, parent: parent, more: more) { Self.names[$0] ?? $0 })
+    private func line(
+        turn: String? = nil, doing: String? = nil, queued: [String] = [], running: Int = 0, parent: ThreadActivity.Parent? = nil, more: Bool = false, asks: Bool = false,
+        desk: ThreadActivity.Desk? = nil
+    ) -> ActivityLine? {
+        ThreadActivity.line(of: ThreadActivity.Facts(turn: turn, doing: doing, queued: queued, running: running, parent: parent, more: more, asks: asks, desk: desk) { Self.names[$0] ?? $0 })
     }
 
     @Test func anOpenTurnSaysWhoIsWorkingInTheStrongInk() throws {
@@ -27,6 +30,33 @@ struct ActivityLineTests {
         #expect(line(turn: "claude-code", queued: ["codex"])?.said == "Claude Code is working · Codex is next")
         #expect(line(turn: "claude-code", queued: ["codex", "antigravity"])?.said == "Claude Code is working · 2 next")
         #expect(line(turn: "claude-code", queued: ["codex", "antigravity", "x"])?.said == "Claude Code is working · 3 next")
+    }
+
+    @Test func anOpenTurnSaysTheStepItIsOnAfterTheAgentsNameInThePlainInk() throws {
+        let doing = try #require(line(turn: "claude-code", doing: "Running the test suite"))
+        #expect(doing == ActivityLine(mark: .working, strong: "Claude Code", trail: " · Running the test suite"))
+        #expect(line(turn: "claude-code", doing: "Running the test suite", queued: ["codex"])?.said == "Claude Code · Running the test suite · Codex is next")
+    }
+
+    @Test func aStepWithNoWordsSaysTheAgentIsWorking() {
+        #expect(line(turn: "claude-code", doing: "")?.said == "Claude Code is working")
+        #expect(line(turn: "claude-code", doing: "  ")?.said == "Claude Code is working")
+    }
+
+    @Test func aRoutinesDeskAtRestSaysItIsIdleAndWhenItNextChecksAndOpensTheSheet() throws {
+        let idle = try #require(line(desk: .init(said: "Idle · next check at 14:00")))
+        #expect(idle == ActivityLine(mark: .idle, lead: "Idle · next check at 14:00"))
+        #expect(idle.opens && !idle.steered)
+        #expect(line(desk: .init(said: "Idle"))?.said == "Idle")
+    }
+
+    @Test func aRoutinesDeskIsIdleOnlyWhileNothingIsUnderWayOrAskedInIt() {
+        let desk = ThreadActivity.Desk(said: "Idle · next check at 14:00")
+        #expect(line(turn: "claude-code", desk: desk)?.said == "Claude Code is working")
+        #expect(line(queued: ["codex"], desk: desk)?.said == "Codex is next")
+        #expect(line(running: 2, desk: desk)?.said == "2 sub-threads working")
+        #expect(line(asks: true, desk: desk) == nil, "an open ask says itself in the conversation")
+        #expect(line(asks: true) == nil)
     }
 
     @Test func aQueueWithNoTurnSaysWhoIsNext() {
@@ -72,12 +102,12 @@ struct ActivitySheetTests {
         )
     }
 
-    private func child(_ id: String, agent: String, working: Bool) -> ChannelThread {
+    private func child(_ id: String, agent: String, working: Bool, artifact: String? = nil) -> ChannelThread {
         let agents = [ChannelThread.Agent(id: agent, forPerson: "me", direct: .known(.owner), directEffective: .known(.owner))]
         return ChannelThread(
             id: id, channelID: "c", title: id, visibility: .known(.channel), owner: "me", participants: ["me"], last: .init(seq: 1, author: "me", text: "x", at: Self.since),
             lastReadSeq: 1, computer: .init(kind: .known(.none), state: .known(.none)), createdAt: Self.since, agent: agents.first, agents: agents,
-            turn: working ? .init(turnID: "\(id).turn", agent: agent, since: Self.since, words: nil, nextIndex: nil) : nil, parentThreadID: "t"
+            turn: working ? .init(turnID: "\(id).turn", agent: agent, since: Self.since, words: nil, nextIndex: nil) : nil, parentThreadID: "t", latestArtifact: artifact
         )
     }
 
@@ -141,6 +171,24 @@ struct ActivitySheetTests {
         #expect(facts.children[2].detail(now: Self.since) == "Codex")
     }
 
+    @Test func aSubThreadNamesTheNewestFileItMadeAfterItsState() {
+        let made = child("b", agent: "codex", working: false, artifact: "spec.md")
+        let facts = sheet(.init(thread: thread(), children: [
+            (made, Status(.done, said: "Done")), (child("a", agent: "claude-code", working: true, artifact: "notes.md"), Status(.working, said: "Working")),
+        ]))
+        #expect(facts.children.map(\.deliverable) == ["spec.md", "notes.md"])
+        #expect(facts.children[0].detail(now: Self.since) == "Codex · done · spec.md")
+        #expect(facts.children[1].detail(now: Self.since.addingTimeInterval(6 * 60)) == "Claude Code · working for 6 min · notes.md")
+    }
+
+    @Test func aComputerSaysHowManyFilesChangedAfterItsState() {
+        let three = ThreadActivity.computer(of: .init(kind: .known(.workspace), state: .known(.running), changedFiles: 3))
+        #expect(three == .init(title: "Cloud computer", state: "Running", changed: 3))
+        #expect(three?.detail == "Running · 3 files changed")
+        #expect(ThreadActivity.computer(of: .init(kind: .known(.workspace), state: .known(.stopped), changedFiles: 1))?.detail == "Stopped · 1 file changed")
+        #expect(ThreadActivity.computer(of: .init(kind: .known(.workspace), state: .known(.running)))?.detail == "Running")
+    }
+
     @Test func aComputerIsSaidInPlainWordsAndNoneOrAnUnknownKindIsNotSaid() {
         #expect(ThreadActivity.computer(of: .init(kind: .known(.none), state: .known(.none))) == nil)
         #expect(ThreadActivity.computer(of: .init(kind: .unknown("pod"), state: .known(.running))) == nil)
@@ -191,14 +239,35 @@ struct ThreadActivityModelTests {
     @Test func theWorkingThreadsLineAndSheetAreWhatTheStoreHolds() async throws {
         let (session, model) = await opened()
         let screen = try #require(model.screen())
-        #expect(model.activity(for: screen)?.said == "Claude Code is working · Codex is next")
+        #expect(model.activity(for: screen)?.said == "Claude Code · Running the terminal suites · Codex is next")
         #expect(model.subtitle == "# app")
         let sheet = try #require(model.sheet(for: screen))
         #expect(sheet.now?.agent == "Claude Code" && sheet.now?.stops == true)
         #expect(sheet.next.map(\.name) == ["Codex"] && sheet.next[0].words == "review the change")
+        #expect(sheet.computer?.detail == "Running · 3 files changed")
         #expect(await Support.eventually { model.screen().flatMap { model.sheet(for: $0) }?.children.count == 2 })
+        let children = try #require(model.screen().flatMap { model.sheet(for: $0) }?.children)
+        #expect(children.first { $0.id == DemoThreads.Known.designSpec }?.deliverable == "spec.md")
+        #expect(children.first { $0.id == DemoThreads.Known.driveSteps }?.deliverable == nil)
         let chat = model.chat(for: screen) { _ in }
         #expect(chat.activity == model.activity(for: screen))
+        session.stop()
+    }
+
+    @Test func aRoutinesDeskWithItsAskOpenHasNoLine() async throws {
+        let (session, model) = await opened(DemoThreads.Known.chiefOfStaff)
+        #expect(model.held?.routine != nil && model.held?.ask != nil)
+        #expect(model.activity(for: try #require(model.screen())) == nil)
+        session.stop()
+    }
+
+    @Test func aRoutinesDeskAtRestSaysItIsIdleAndWhenItNextChecks() async throws {
+        let (session, model) = await opened(DemoThreads.Known.chiefOfStaff, server: DemoServer(goldens: Support.goldens, deskIdle: true))
+        let next = try #require(model.held?.routine?.nextRunAt)
+        let screen = try #require(model.screen())
+        let line = try #require(model.activity(for: screen))
+        #expect(line == ActivityLine(mark: .idle, lead: RoutineWords.idle(next: next, now: Date(), calendar: .current, locale: .current)))
+        #expect(line.said.hasPrefix("Idle · next check ") && line.said.hasSuffix(next.formatted(Date.FormatStyle().hour().minute())))
         session.stop()
     }
 

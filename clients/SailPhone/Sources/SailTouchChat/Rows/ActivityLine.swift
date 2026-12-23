@@ -2,13 +2,15 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// The one quiet line over a thread's composer that says what is happening in it: "Claude Code is working · Codex is next", "Codex
-/// is next", "2 sub-threads working", or, in a sub-thread, "Steered from Ship terminal header". Its words are a lead, a name the
+/// The one quiet line over a thread's composer that says what is happening in it: "Claude Code is working · Codex is next", "Claude
+/// Code · Running the test suite", "Codex is next", "2 sub-threads working", "Idle · next check at 14:00" on a routine's desk, or,
+/// in a sub-thread, "Steered from Ship terminal header". Its words are a lead, a name the
 /// line stresses and a trail, so the name can be drawn in the strong ink; ``said`` is all of them, what VoiceOver reads.
 public struct ActivityLine: Equatable, Sendable {
-    /// The glyph it leads with: an agent's turn open, an agent waiting to run, or the sub-thread's start at rest.
+    /// The glyph it leads with: an agent's turn open, an agent waiting to run, the sub-thread's start at rest, or a routine's desk
+    /// at rest between its runs.
     public enum Mark: Equatable, Sendable {
-        case working, waiting, steered
+        case working, waiting, steered, idle
     }
 
     public let mark: Mark
@@ -107,6 +109,7 @@ public struct ActivityLineView: View {
         switch line.mark {
         case .working: StatusGlyphView(glyph: .working)
         case .waiting: StatusGlyphView(glyph: .waiting)
+        case .idle: StatusGlyphView(glyph: .ready)
         case .steered:
             Image(systemName: "arrow.triangle.branch")
                 .sailSymbol(.s, weight: .medium)

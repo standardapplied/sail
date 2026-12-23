@@ -61,7 +61,7 @@ public struct ActivitySheetFacts: Equatable, Sendable {
     }
 
     /// A sub-thread: its state's glyph, its title, its agent's name, since when its agent's turn has been open while one is, and
-    /// otherwise its state in a word.
+    /// otherwise its state in a word; and the name of the newest file it made, its deliverable, where it made one.
     public struct Child: Equatable, Sendable, Identifiable {
         public let id: String
         public let title: String
@@ -69,31 +69,41 @@ public struct ActivitySheetFacts: Equatable, Sendable {
         public let agent: String?
         public let since: Date?
         public let state: String?
+        public let deliverable: String?
 
-        public init(id: String, title: String, glyph: StatusGlyph? = nil, agent: String? = nil, since: Date? = nil, state: String? = nil) {
+        public init(id: String, title: String, glyph: StatusGlyph? = nil, agent: String? = nil, since: Date? = nil, state: String? = nil, deliverable: String? = nil) {
             self.id = id
             self.title = title
             self.glyph = glyph
             self.agent = agent
             self.since = since
             self.state = state
+            self.deliverable = deliverable
         }
 
-        /// Its line under the title as of `now`: "Claude Code · working for 6 min", "Codex · done".
+        /// Its line under the title as of `now`: "Claude Code · working for 6 min", "Codex · done · spec.md".
         public func detail(now: Date) -> String {
             let doing = since.map { "working for " + Ago.span(now.timeIntervalSince($0)) } ?? state.map { $0.prefix(1).lowercased() + $0.dropFirst() }
-            return [agent, doing].compactMap(\.self).joined(separator: " · ")
+            return [agent, doing, deliverable].compactMap(\.self).joined(separator: " · ")
         }
     }
 
-    /// The thread's computer: what it is and where it stands, in plain words.
+    /// The thread's computer: what it is and where it stands, in plain words, and how many of its files changed where the server
+    /// counted any.
     public struct Computer: Equatable, Sendable {
         public let title: String
         public let state: String
+        public let changed: Int?
 
-        public init(title: String, state: String) {
+        public init(title: String, state: String, changed: Int? = nil) {
             self.title = title
             self.state = state
+            self.changed = changed
+        }
+
+        /// Its line under the title: "Running · 3 files changed", "Stopped".
+        public var detail: String {
+            [state, changed.map(ActivitySheetWords.changed)].compactMap(\.self).joined(separator: " · ")
         }
     }
 
@@ -153,6 +163,11 @@ public enum ActivitySheetWords {
     /// The open turn's line: "Working · 6 min".
     public static func working(for seconds: Double) -> String {
         SubThreadWords.working(for: seconds)
+    }
+
+    /// How many files a computer changed: "1 file changed", "3 files changed".
+    public static func changed(_ files: Int) -> String {
+        "\(files) \(files == 1 ? "file" : "files") changed"
     }
 
     /// The more menu of a queued agent, to VoiceOver.
@@ -476,7 +491,7 @@ private struct ComputerRow: View {
                 .foregroundStyle(Color(look.textSecondary))
                 .frame(width: ActivitySheetMeasure.mark, height: ActivitySheetMeasure.mark)
         } detail: {
-            Detail(words: computer.state)
+            Detail(words: computer.detail)
         } trail: {
             EmptyView()
         }

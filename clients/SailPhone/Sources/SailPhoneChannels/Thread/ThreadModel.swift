@@ -143,9 +143,10 @@ final class ThreadModel {
         guard let thread = held else { return nil }
         let sheet = sheet(for: screen)
         return ThreadActivity.line(of: ThreadActivity.Facts(
-            turn: thread.turn?.agent, queued: (thread.queue ?? []).map(\.agent), running: thread.childrenRunning ?? 0,
+            turn: thread.turn?.agent, doing: thread.turn?.doing, queued: (thread.queue ?? []).map(\.agent), running: thread.childrenRunning ?? 0,
             parent: parent.map { ThreadActivity.Parent(title: $0.title) },
-            more: sheet.map { !$0.next.isEmpty || !$0.children.isEmpty || $0.computer != nil } ?? false, name: name(of:)
+            more: sheet.map { !$0.next.isEmpty || !$0.children.isEmpty || $0.computer != nil } ?? false, asks: thread.ask != nil,
+            desk: thread.routine.map { ThreadActivity.Desk(said: RoutineWords.idle(next: $0.nextRunAt, now: now(), calendar: .current, locale: .current)) }, name: name(of:)
         ))
     }
 

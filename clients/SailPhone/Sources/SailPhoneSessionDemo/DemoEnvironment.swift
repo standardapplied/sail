@@ -11,11 +11,11 @@ public extension PhoneEnvironment {
     @MainActor
     static func demo(
         goldens: DemoGoldens, health: DemoServer.Health = .ok, signedOut: Bool = false, company: DemoCompany = DemoCompany(), inbox: DemoInbox = DemoInbox(),
-        scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false,
+        scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false, deskIdle: Bool = false,
         device: Device = .iPhone(.faceID), passkeys: DemoPasskeys = DemoPasskeys(), reachWithin: Duration = Account.reachLimit,
         suite: String = "sh.standardapplied.sail.demo"
     ) -> (environment: PhoneEnvironment, server: DemoServer) {
-        let server = DemoServer(goldens: goldens, company: company, health: health, inbox: inbox, scripts: scripts, chatLines: chatLines, streamsWords: streamsWords)
+        let server = DemoServer(goldens: goldens, company: company, health: health, inbox: inbox, scripts: scripts, chatLines: chatLines, streamsWords: streamsWords, deskIdle: deskIdle)
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         defaults.removePersistentDomain(forName: suite)
         let vault = MemoryVault()
