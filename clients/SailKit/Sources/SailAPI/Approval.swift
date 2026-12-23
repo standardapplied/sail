@@ -41,6 +41,9 @@ public struct Approval: Codable, Equatable, Sendable {
         public let channelID: String?
         public let channelName: String?
 
+        /// The one grant WIRE.md names: the routine's posts to one channel. Another this app cannot say, so it offers none.
+        public static let channelPosts = "channel_outbound_post"
+
         public init(kind: String, channelID: String? = nil, channelName: String? = nil) {
             self.kind = kind
             self.channelID = channelID

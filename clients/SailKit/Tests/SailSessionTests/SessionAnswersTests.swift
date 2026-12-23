@@ -49,6 +49,24 @@ import Testing
         await bench.until { bench.store.thread?.title == "New" }
     }
 
+    /// A stop on its way says so, and a second press asks nothing more until the server answers; refused, Stop may be pressed
+    /// again.
+    @Test func aStopOnItsWayIsAskedOnceAndSaysSoUntilItIsAnswered() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        try await bench.open(thread: turnThread, "thread-turn-open", "thread-messages-turn", at: 9)
+        bench.store.interrupt()
+        let stop = try await bench.asked("POST /v1/threads/\(turnThread):interrupt")
+        #expect(bench.store.threadScreen(now: .now)?.composer.stopping == true)
+        bench.store.interrupt()
+        stop.reply(.failure(.unexpected(route: "POST /v1/threads/{t}:interrupt", status: 503)))
+        await bench.until { bench.store.threadScreen(now: .now)?.composer.stopping == false }
+        bench.store.interrupt()
+        try await bench.asked("POST /v1/threads/\(turnThread):interrupt").answer(try Wire.answer("thread-interrupted", in: "wire-next", seq: 12))
+        await bench.until { bench.store.threadScreen(now: .now)?.composer.stopping == false && bench.store.running == 1 }
+        #expect(bench.desk.requests.withLock { $0.count { $0.hasSuffix(":interrupt") } } == 2)
+    }
+
     /// A channel read's answer says the channel is read; the person's own change of it below that, heard after, does not un-read it.
     @Test func aChannelChangeBelowAReadsAnswerHeardAfterItDoesNotUnreadIt() async throws {
         let bench = Bench()

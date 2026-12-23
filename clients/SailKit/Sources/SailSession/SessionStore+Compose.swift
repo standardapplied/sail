@@ -69,13 +69,15 @@ extension SessionStore {
     }
 
     /// Stops the agent's open turn in thread `id`, the open one or a sub-thread its owner takes over before it is opened; a
-    /// refusal is kept as the thread's until the thread changes. Nothing is sent unless the store ``asks``.
+    /// refusal is kept as the thread's until the thread changes. Nothing is sent unless the store ``asks``, nor while a stop of the
+    /// thread is on its way (``interrupting``).
     public func interrupt(thread id: String) {
-        guard asks else { return }
-        command(id) { [self] () async throws(SailError) in
+        guard asks, interrupting.insert(id).inserted else { return }
+        command(id, done: { [self] in interrupting.remove(id) }) { [self] () async throws(SailError) in
             let (thread, at) = try await answered(.interrupt(thread: id))
             place(thread, at: at, answer: true)
         }
+        onChange(.thread)
     }
 
     /// The message a post or an answer made, and the person's channel as it leaves it.

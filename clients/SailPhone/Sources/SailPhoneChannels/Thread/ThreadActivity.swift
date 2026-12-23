@@ -58,12 +58,14 @@ enum ThreadActivity {
         }
     }
 
-    /// What the sheet is read from: the thread as the store holds it; whether the person may stop its open turn and why the server
-    /// refused the last stop (the composer's); its queue's rows (what the person may do with each queued agent); its sub-threads
+    /// What the sheet is read from: the thread as the store holds it; whether the person may stop its open turn, whether a stop is
+    /// on its way and why the server refused the last stop (the composer's); its queue's rows (what the person may do with each queued agent); its sub-threads
     /// held, each with the state its row leads with; whether more are left to read and why the last read failed.
     struct SheetFacts {
         var thread: ChannelThread
         var stops = false
+        /// A stop is on its way.
+        var stopping = false
         var refused: SailError?
         var queue: [ThreadQueueRow] = []
         var children: [(thread: ChannelThread, status: Status?)] = []
@@ -79,7 +81,7 @@ enum ThreadActivity {
         let now = thread.turn.map { turn in
             ActivitySheetFacts.Working(
                 agent: name(turn.agent), mark: ProgramMark.of(agent: turn.agent), since: turn.since, stops: facts.stops,
-                refused: facts.refused.flatMap(ChatWords.refusal)
+                refused: facts.refused.flatMap(ChatWords.refusal), stopping: facts.stopping
             )
         }
         let next = facts.queue.map { row in

@@ -18,13 +18,16 @@ public struct ActivitySheetFacts: Equatable, Sendable {
         public let stops: Bool
         /// Why the server refused the last stop, in its words.
         public let refused: String?
+        /// A stop is on its way: Stop stands, dimmed, until the server answers.
+        public let stopping: Bool
 
-        public init(agent: String, mark: ProgramMark? = nil, since: Date, stops: Bool, refused: String? = nil) {
+        public init(agent: String, mark: ProgramMark? = nil, since: Date, stops: Bool, refused: String? = nil, stopping: Bool = false) {
             self.agent = agent
             self.mark = mark
             self.since = since
             self.stops = stops
             self.refused = refused
+            self.stopping = stopping
         }
     }
 
@@ -353,6 +356,7 @@ private struct NowRow: View {
             } trail: {
                 if working.stops {
                     SheetButton(words: ActivitySheetWords.stop, action: stop)
+                        .disabled(working.stopping)
                         .accessibilityLabel("Stop \(working.agent)")
                         .accessibilityIdentifier("thread-activity-stop")
                 }

@@ -156,7 +156,7 @@ final class ThreadModel {
         let statuses = Dictionary(store.childRows(of: id, now: now()).rows?.map { ($0.key.id, $0.row.status) } ?? [], uniquingKeysWith: { first, _ in first })
         let children = (store.children[id] ?? []).map { (thread: $0, status: statuses[$0.id] ?? nil) }
         return ThreadActivity.sheet(of: ThreadActivity.SheetFacts(
-            thread: thread, stops: screen.composer.canInterrupt, refused: screen.composer.refused, queue: screen.queue, children: children, moreChildren: store.moreChildren(leftOf: id),
+            thread: thread, stops: screen.composer.canInterrupt, stopping: screen.composer.stopping, refused: screen.composer.refused, queue: screen.queue, children: children, moreChildren: store.moreChildren(leftOf: id),
             childrenFailed: store.failed[.children(id)], name: name(of:),
             preview: { [store] words in TwoLineRow.oneLine(store.preview(words, in: thread.channelID)) }
         ))

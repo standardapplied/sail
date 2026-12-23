@@ -64,7 +64,8 @@ public struct ApprovalFacts: Equatable, Sendable {
     /// The answer that allows it and the one that does not, in its own words.
     public let allow: String
     public let deny: String
-    /// The standing grant's words where one is offered: the approval names its scope and the ask's options take `allow_always`.
+    /// The standing grant's words where one is offered: the approval names its scope, a channel's posts (the one this app can
+    /// say), and the ask's options take `allow_always`.
     public let alwaysAllow: String?
 
     public init(asks: Asks, question: String, allow: String, deny: String, alwaysAllow: String? = nil) {
@@ -96,7 +97,7 @@ public struct ApprovalFacts: Equatable, Sendable {
             } else {
                 return nil
             }
-            let scope = approval.alwaysAllowScope.flatMap { $0.channelName ?? approval.targetChannelName }
+            let scope = approval.alwaysAllowScope.flatMap { $0.kind == Approval.Scope.channelPosts ? $0.channelName ?? approval.targetChannelName : nil }
             let always = options.contains(.known(.allowAlways)) ? scope.map(ApprovalWords.alwaysAllow(in:)) : nil
             self.init(asks: .post(text: text), question: question, allow: ApprovalWords.approveAndSend, deny: ApprovalWords.deny, alwaysAllow: always)
         default:

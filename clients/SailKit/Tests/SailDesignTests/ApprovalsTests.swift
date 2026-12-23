@@ -9,10 +9,10 @@ import Testing
     private static let here = "c-acme", sales = "c-sales"
     private static let both: [Open<ChatDecision>] = [.known(.allow), .known(.allowAlways), .known(.deny)]
 
-    private static func post(thread: String? = "Northwind renewal", channel: String? = "sales", scope: Bool = true) -> Approval {
+    private static func post(thread: String? = "Northwind renewal", channel: String? = "sales", scope: Bool = true, kind: String = "channel_outbound_post") -> Approval {
         Approval(
             action: .known(.postMessage), agent: "claude-code", targetChannelID: Self.sales, targetChannelName: channel, targetThreadID: thread.map { _ in "t-north" },
-            targetThreadTitle: thread, text: "Heads up: redlines are ready.", alwaysAllowScope: scope ? .init(kind: "channel_outbound_post", channelID: Self.sales, channelName: "sales") : nil
+            targetThreadTitle: thread, text: "Heads up: redlines are ready.", alwaysAllowScope: scope ? .init(kind: kind, channelID: Self.sales, channelName: "sales") : nil
         )
     }
 
@@ -40,6 +40,7 @@ import Testing
         #expect(ApprovalFacts(Self.post(thread: nil), channel: Self.here, options: Self.both)?.question == "Post in # sales?")
         #expect(ApprovalFacts(Self.post(), channel: Self.here, options: [.known(.allow), .known(.deny)])?.alwaysAllow == nil, "options do not take it")
         #expect(ApprovalFacts(Self.post(scope: false), channel: Self.here, options: Self.both)?.alwaysAllow == nil, "no scope is named")
+        #expect(ApprovalFacts(Self.post(kind: "any_outbound_post"), channel: Self.here, options: Self.both)?.alwaysAllow == nil, "a grant this app cannot say")
         #expect(ApprovalFacts(Self.post(thread: nil, channel: nil), channel: Self.here, options: Self.both) == nil, "nowhere to say")
     }
 
@@ -50,10 +51,13 @@ import Testing
         #expect(ApprovalFacts(Approval(action: .unknown("send_fax"), text: "x"), channel: nil, options: Self.both) == nil)
     }
 
+    /// Joined with its day's name a schedule's or a request's wake drops its label, so the one line stays short; an event's label
+    /// is what woke it and stays.
     @Test func aWakeSaysWhatWokeItAndJoinsTheDayItOpens() {
         let schedule = WakeDivider(.init(trigger: .known(.schedule), label: "weekdays 08:30"), text: "Woke on schedule, weekdays 08:30")
         #expect(schedule.words == "Woke on schedule · weekdays 08:30")
-        #expect(schedule.after(day: "Today") == "Today · woke on schedule · weekdays 08:30")
+        #expect(schedule.after(day: "Today") == "Today · woke on schedule")
+        #expect(WakeDivider(.init(trigger: .known(.manual), label: "Uday"), text: "").after(day: "Today") == "Today · woke on request")
         let event = WakeDivider(.init(trigger: .known(.event), label: "a new thread in # sales"), text: "Woke")
         #expect(event.words == "Woke on a new thread in # sales" && event.after(day: "Yesterday") == "Yesterday · woke on a new thread in # sales")
         #expect(WakeDivider(.init(trigger: .known(.manual), label: "Uday"), text: "").words == "Woke on request · Uday")
