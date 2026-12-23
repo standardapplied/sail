@@ -39,6 +39,9 @@ import SailPhoneTerminalsDemo
 ///     -channel-earlier            a channel's page opens with its Earlier threads shown
 ///     -activity medium|large      a thread opens with "In this thread" up, at that height
 ///     -draft TEXT                 a thread opens with TEXT in its composer, focused, for a frame of the `@` list
+///     -newthread-choose channel|agent   a new thread opens with that chip's sheet up
+///     -newthread-send TEXT        a new thread sends TEXT as soon as its channel's members are read
+///     -newthread-refuses          the demo server refuses every new thread, in the recorded refusal's words
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -56,6 +59,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var deskAtRest = false
     /// `-inbox-refuses`: the demo server refuses every answer to an ask and every resume.
     public var refuses = false
+    /// `-newthread-refuses`: the demo server refuses every new thread.
+    public var refusesThreads = false
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
     /// What the app is asked to open with.
@@ -90,6 +95,9 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-channel-earlier": app.channels.earlierOpen = true
             case "-activity": app.channels.activity = arguments.next() == "large" ? .large : .medium
             case "-draft": app.channels.draft = arguments.next()
+            case "-newthread-choose": app.channels.newThreadChoosing = arguments.next()
+            case "-newthread-send": app.channels.newThreadSends = arguments.next()
+            case "-newthread-refuses": refusesThreads = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             default: break
@@ -137,7 +145,7 @@ public struct DemoLaunch: Equatable, Sendable {
             fatalError("-fake needs the recorded goldens in the app's resources: build the demo app with BUNDLE_DEMO=1 ci/bundle")
         }
         return PhoneEnvironment.demo(
-            goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox), scripts: [TerminalsScript(mode: terminals)] + (refuses ? [InboxRefusals()] : []),
+            goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox), scripts: [TerminalsScript(mode: terminals)] + (refuses ? [InboxRefusals()] : []) + (refusesThreads ? [ThreadStartRefusals()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, device: Device.current()
         ).environment
     }

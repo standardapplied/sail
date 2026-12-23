@@ -1,6 +1,6 @@
 import SailDesign
 
-/// Where the person is in the app: a tab's root, a page pushed over it, or a page presented over everything.
+/// Where the person is in the app: a tab's root, a page pushed over it, or Settings presented over everything.
 public enum PhoneDestination: Hashable, Sendable, Identifiable {
     /// The channels with their threads, a compact width's first tab.
     case home
@@ -15,7 +15,8 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
     case terminal(String)
     /// Settings: the Account page, presented over the app.
     case account
-    /// A new thread written, in the channel named by its id, or in one the person picks first; presented over the app.
+    /// A new thread written, in the channel named by its id, or in one the person picks first: a page pushed as a thread is, which
+    /// becomes the thread in place once the channel holds it (``PhoneShellModel/replace(_:with:)``).
     case newThread(channel: String?)
 
     public var id: Self { self }
@@ -31,12 +32,9 @@ public enum PhoneDestination: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Whether it is presented over the app (a sheet), where every other destination is a page in a tab.
+    /// Whether it is presented over the app (a sheet), where every other destination is a page in a tab: Settings alone.
     public var isPresented: Bool {
-        switch self {
-        case .account, .newThread: true
-        default: false
-        }
+        self == .account
     }
 
     /// The words that name it where the app has no channel to name it by: the page's title.

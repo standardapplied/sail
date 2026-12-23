@@ -10,9 +10,12 @@ public struct DemoCompany: Sendable {
         public let needsYou: Bool
         public let pinned: Bool
         public let agentsPaused: Bool
+        /// The agent a plain message in a new thread of it reaches, by its member id.
+        public let defaultAgent: String?
 
-        public init(_ name: String, unread: Bool = false, needsYou: Bool = false, pinned: Bool = false, agentsPaused: Bool = false) {
+        public init(_ name: String, unread: Bool = false, needsYou: Bool = false, pinned: Bool = false, agentsPaused: Bool = false, defaultAgent: String? = nil) {
             self.name = name
+            self.defaultAgent = defaultAgent
             self.unread = unread
             self.needsYou = needsYou
             self.pinned = pinned
@@ -30,7 +33,7 @@ public struct DemoCompany: Sendable {
     static let recordedChannel = "00000000-0000-7000-8000-000000000001"
 
     public init(
-        name: String = "Harbor Works", first: Channel = Channel("app", unread: true, needsYou: true),
+        name: String = "Harbor Works", first: Channel = Channel("app", unread: true, needsYou: true, defaultAgent: "claude-code"),
         channels: [Channel] = [
             Channel("infra", unread: true), Channel("design", pinned: true), Channel("release-notes"),
             Channel("support-triage-with-a-very-long-name-indeed"), Channel("lab", agentsPaused: true),
@@ -74,6 +77,7 @@ public struct DemoCompany: Sendable {
             row["needs_you"] = channel.needsYou
             row["pinned"] = channel.pinned
             row["agents_paused"] = channel.agentsPaused
+            if let agent = channel.defaultAgent { row["default_agent"] = agent }
             return row
         }
         body["channels"] = [make(first, id: Self.recordedChannel)] + channels.enumerated().map { make($1, id: Self.id($0)) }

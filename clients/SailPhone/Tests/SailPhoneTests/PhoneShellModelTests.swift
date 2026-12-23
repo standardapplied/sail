@@ -47,9 +47,9 @@ struct PhoneShellModelTests {
     @Test func aNewThreadBeingWrittenLooksAtNoThread() {
         let model = signedIn()
         model.select(.thread("t-1"))
-        model.select(.newThread(channel: sail))
+        model.push(.newThread(channel: sail))
         #expect(model.visibleThread == nil)
-        model.dismissPresented()
+        model.pop(.newThread(channel: sail))
         #expect(model.visibleThread == "t-1")
         model.signOut()
         #expect(model.visibleThread == nil)
@@ -185,7 +185,7 @@ struct PhoneShellModelTests {
 
     // MARK: Presented pages
 
-    @Test func settingsAndANewThreadArePresentedOverTheTabAndNotInItsPath() {
+    @Test func settingsIsPresentedOverTheTabAndNotInItsPath() {
         let model = signedIn()
         model.select(.inbox)
         model.openDrawer()
@@ -373,7 +373,7 @@ struct PhoneShellModelTests {
 
     @Test func choosingAPageDismissesWhatIsPresented() {
         let model = signedIn()
-        model.select(.newThread(channel: nil))
+        model.select(.account)
         #expect(model.presented != nil)
         model.select(.thread("t-new"))
         #expect(model.presented == nil && model.path(of: .home) == [.thread("t-new")])
@@ -382,12 +382,12 @@ struct PhoneShellModelTests {
         #expect(model.presented == nil)
     }
 
-    @Test func whileANewThreadIsBeingWrittenNoPageIsOnTopSoItOwnsTheStoresChannel() {
+    @Test func whileANewThreadIsBeingWrittenThePageUnderItIsNotOnTop() {
         let model = signedIn()
         model.select(.thread("a"))
-        model.select(.newThread(channel: nil))
+        model.push(.newThread(channel: nil))
         #expect(!model.isOnTop(.thread("a"), in: .home))
-        model.dismissPresented()
+        model.pop(.newThread(channel: nil))
         #expect(model.isOnTop(.thread("a"), in: .home))
         model.select(.account)
         #expect(model.isOnTop(.thread("a"), in: .home), "Settings does not use the store")

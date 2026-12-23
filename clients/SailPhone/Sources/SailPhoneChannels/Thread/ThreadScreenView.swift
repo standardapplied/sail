@@ -142,7 +142,8 @@ public struct ThreadScreenView: View {
     @ToolbarContentBuilder
     private func bar(_ screen: ThreadScreen?) -> some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            VStack(spacing: 0) {
+            // Leading, beside Back, as a new thread's head stands (``NewThreadHead``): the page that becomes this one moves nothing.
+            VStack(alignment: .leading, spacing: 0) {
                 Text(screen?.head?.title ?? "")
                     .sailText(.labelStrong)
                     .foregroundStyle(Color(look.text))
@@ -154,6 +155,7 @@ public struct ThreadScreenView: View {
                         .lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
         }

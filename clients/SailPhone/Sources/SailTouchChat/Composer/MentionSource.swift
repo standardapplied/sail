@@ -70,12 +70,15 @@ public struct ComposerFacts: Equatable, Sendable {
     public var canInterrupt: Bool
     /// A line above the box: why a reply is a comment, the server's refusal of the last stop.
     public var notice: String?
+    /// Why Send is off where it is not for the words alone (a new thread with no channel chosen): said to VoiceOver on Send.
+    public var unsendable: String?
 
-    public init(placeholder: String, label: String? = nil, canPost: Bool = true, canInterrupt: Bool = false, notice: String? = nil) {
+    public init(placeholder: String, label: String? = nil, canPost: Bool = true, canInterrupt: Bool = false, notice: String? = nil, unsendable: String? = nil) {
         self.placeholder = placeholder
         self.label = label ?? placeholder
         self.canPost = canPost
         self.canInterrupt = canInterrupt
         self.notice = notice
+        self.unsendable = unsendable
     }
 }

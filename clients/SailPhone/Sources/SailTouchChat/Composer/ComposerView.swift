@@ -134,6 +134,7 @@ public struct ComposerView<Accessory: View>: View {
             .disabled(!ready)
             .animation(.easeOut(duration: Look.Timing.fade), value: ready)
             .tip("Send")
+            .accessibilityHint(ready ? "" : facts.unsendable ?? "")
             .accessibilityIdentifier("composer-send")
         }
     }

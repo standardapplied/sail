@@ -2,6 +2,7 @@ import SailAPI
 import SailDesign
 import SailPanels
 import SailPhoneSession
+import SailPhoneShell
 import SailSession
 import SailTouchLook
 import SwiftUI
@@ -58,7 +59,6 @@ struct ChannelPage: Equatable {
 public struct ChannelScreenView: View {
     let session: PhoneSession
     let channel: Channel
-    @State private var composing = false
     /// People and agents is up.
     @State private var people = false
     @State private var earlierOpen = false
@@ -101,16 +101,10 @@ public struct ChannelScreenView: View {
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
-                Button { composing = true } label: { Image(systemName: "square.and.pencil").barSymbol() }
+                Button { shell?.push(.newThread(channel: channel.id)) } label: { Image(systemName: "square.and.pencil").barSymbol() }
                     .tip("New thread")
                     .accessibilityIdentifier("channel-new-thread")
             }
-        }
-        .sheet(isPresented: $composing) {
-            NewThreadView(session: session, channel: channel.id, onStarted: { id in
-                composing = false
-                shell?.push(.thread(id))
-            }, onCancel: { composing = false })
         }
         .sheet(isPresented: $people) {
             PeopleSheet(session: session, place: .channel(channel.id), large: peopleLarge) { id in
@@ -137,7 +131,7 @@ public struct ChannelScreenView: View {
         case let .failed(why, again):
             message(PanelWords.cannotList, why, action: again ? Said.tryAgain : nil) { session.store.retry(.channel(channel.id)) }
         case .empty:
-            message(PanelWords.noThreads, "Start one with the pencil.", action: "New thread") { composing = true }
+            message(PanelWords.noThreads, "Start one with the pencil.", action: "New thread") { shell?.push(.newThread(channel: channel.id)) }
         case .rows:
             list(page)
         }

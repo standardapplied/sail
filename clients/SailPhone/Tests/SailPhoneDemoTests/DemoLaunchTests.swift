@@ -35,6 +35,13 @@ struct DemoLaunchTests {
         #expect(DemoLaunch(arguments: ["-place", "channel:infra"]).app.phone.place == .channel(named: "infra"))
     }
 
+    @Test func theLaunchOpensANewThreadsChooserSendsItsWordsAndRefusesIt() {
+        let launch = DemoLaunch(arguments: ["-fake", "-place", "newthread:app", "-newthread-choose", "agent", "-newthread-send", "Hello", "-newthread-refuses"])
+        #expect(launch.app.channels.newThreadChoosing == "agent")
+        #expect(launch.app.channels.newThreadSends == "Hello")
+        #expect(launch.refusesThreads && !launch.refuses)
+    }
+
     @Test func theLaunchAsksForALongThreadAndStreamedWords() {
         let launch = DemoLaunch(arguments: ["-fake", "-chat-lines", "5000", "-fake-stream"])
         #expect(launch.chatLines == 5_000 && launch.streamsWords && !launch.deskAtRest)

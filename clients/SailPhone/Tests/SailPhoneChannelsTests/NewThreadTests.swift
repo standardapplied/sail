@@ -16,44 +16,72 @@ struct NewThreadTests {
         #expect(NewThreadModel.words("hi", agent: "claude-code") == "<@claude-code> hi")
     }
 
-    @Test func nothingIsStartedBeforeAChannelIsChosenOrWithoutWords() async {
+    @Test func nothingIsStartedBeforeAChannelIsChosenAndSendSaysWhy() async {
         let (session, _) = await Support.session()
         let model = NewThreadModel(session: session, channel: nil)
         #expect(model.spec.canPost == false)
-        model.start("words", title: nil, agent: nil)
+        #expect(model.unsendable == NewThreadWords.chooseFirst)
+        model.start("words")
         #expect(model.started == nil && model.phase == .writing)
         model.choose(Support.app)
-        #expect(model.spec.canPost)
-        model.start("   ", title: nil, agent: nil)
+        #expect(model.spec.canPost && model.unsendable == nil)
+        model.start("   ")
         #expect(model.started == nil)
         session.stop()
     }
 
-    @Test func aStartedThreadIsSendingThenOpensOnceTheChannelHoldsIt() async {
+    /// The page becomes the thread only once the store has it open and read, so the thread's page draws it whole from its first frame.
+    @Test func aStartedThreadIsSendingUntilTheChannelHoldsItAndItIsRead() async {
         let (session, _) = await Support.session()
         let model = NewThreadModel(session: session, channel: Support.app)
         session.store.open(channel: Support.app)
         #expect(await Support.eventually { session.store.members[Support.app] != nil && session.store.threads[Support.app] != nil })
-        model.start("Write the notes", title: "Notes", agent: "codex")
-        #expect(model.started != nil)
+        model.choose(agent: "codex")
+        model.start("Write the notes", title: "Notes")
+        #expect(model.started != nil && model.busy)
+        #expect(await Support.eventually { model.made != nil })
+        #expect(model.phase == .sending, "held by the channel, not yet open")
+        model.openMade()
         #expect(await Support.eventually { if case .opened = model.phase { true } else { false } })
+        #expect(model.phase == .opened(model.made ?? ""))
         session.stop()
     }
 
-    @Test func aStartTheServerDidNotTakeSaysWhyAndIsAskedAgainUnderTheSameName() async {
+    @Test func anUnconfirmedStartIsAskedAgainUnderTheSameClientID() async {
         let wire = Flaky(DemoServer(goldens: Support.goldens))
         let (session, _) = await Support.session(flaky: wire)
         let model = NewThreadModel(session: session, channel: Support.app)
         session.store.open(channel: Support.app)
         #expect(await Support.eventually { session.store.members[Support.app] != nil })
         wire.fail(true)
-        model.start("Write the notes", title: nil, agent: nil)
+        model.start("Write the notes")
         let client = model.started
-        #expect(await Support.eventually { if case .failed = model.phase { true } else { false } })
+        #expect(await Support.eventually { if case .failed(_, maybeTaken: true) = model.phase { true } else { false } })
         wire.fail(false)
         model.again()
         #expect(model.started == client)
-        #expect(await Support.eventually { if case .opened = model.phase { true } else { false } })
+        #expect(await Support.eventually { model.made != nil })
+        session.stop()
+    }
+
+    @Test func aRefusedStartGivesItsWordsBackAndTheSameWordsAskAgainUnderTheSameClientID() async {
+        let (session, _) = await Support.session(flaky: Flaky(DemoServer(goldens: Support.goldens, scripts: [ThreadStartRefusals()])))
+        let model = NewThreadModel(session: session, channel: Support.app)
+        session.store.open(channel: Support.app)
+        #expect(await Support.eventually { session.store.members[Support.app] != nil })
+        model.start("Write the notes")
+        let client = model.started
+        #expect(await Support.eventually { if case .failed(_, maybeTaken: false) = model.phase { true } else { false } })
+        guard case let .failed(words, _) = model.phase else { return }
+        #expect(words == "That person or agent is not available here.")
+        #expect(model.spec.canPost && !model.busy, "the person may write again")
+        let drafts = SessionDrafts(defaults: nil) { nil }
+        let key = SessionDrafts.newThread(in: Support.app)
+        #expect(model.giveBack(to: drafts, key: key))
+        #expect(drafts.draft(for: key) == "Write the notes")
+        #expect(!model.giveBack(to: drafts, key: key), "words written since are not overwritten")
+        model.start("Write the notes")
+        #expect(model.started == client)
         session.stop()
     }
 
@@ -63,7 +91,7 @@ struct NewThreadTests {
         let model = NewThreadModel(session: session, channel: Support.app)
         session.store.open(channel: Support.app)
         wire.fail(true)
-        model.start("Write the notes", title: nil, agent: nil)
+        model.start("Write the notes")
         #expect(await Support.eventually { if case .failed = model.phase { true } else { false } })
         model.discard()
         #expect(model.phase == .writing && model.started == nil)
@@ -78,6 +106,37 @@ struct NewThreadTests {
         #expect(model.agents.map(\.id).sorted() == ["claude-code", "codex"])
         session.stop()
     }
+
+    /// The demo's first channel answers with Claude Code by default.
+    @Test func theDefaultAnswersUntilAnotherAgentIsAskedForAndTheEmptyPageSaysWho() async {
+        let (session, _) = await Support.session()
+        let model = NewThreadModel(session: session, channel: nil)
+        #expect(model.lede.title == NewThreadWords.start && model.lede.words == NewThreadWords.chooseChannel)
+        model.choose(Support.app)
+        #expect(await Support.eventually { model.membersRead })
+        #expect(model.defaultAgent?.id == "claude-code" && model.answering?.id == "claude-code" && model.agent == nil)
+        #expect(model.lede.title == "Start a thread in # app")
+        #expect(model.lede.words == "Claude Code answers unless you mention someone else.")
+        model.choose(agent: "codex")
+        #expect(model.agent == "codex" && model.answering?.id == "codex")
+        model.choose(agent: "claude-code")
+        #expect(model.agent == nil, "the default asked for is the default")
+        model.choose(agent: "nobody-here")
+        #expect(model.agent == nil)
+        session.stop()
+    }
+
+    @Test func anotherChannelLetsTheAgentAskedForGo() async {
+        let (session, _) = await Support.session()
+        let model = NewThreadModel(session: session, channel: Support.app)
+        session.store.open(channel: Support.app)
+        #expect(await Support.eventually { model.membersRead })
+        model.choose(agent: "codex")
+        let other = session.store.me?.channels.first { $0.id != Support.app }?.id ?? ""
+        model.choose(other)
+        #expect(model.channel == other && model.agent == nil)
+        session.stop()
+    }
 }
 
 @MainActor
@@ -86,7 +145,8 @@ struct NewThreadChannelTests {
         let (session, _) = await Support.session()
         let model = NewThreadModel(session: session, channel: "not-a-channel-of-the-person")
         #expect(model.channelGone && !model.spec.canPost && model.spec.notice != nil)
-        model.start("Write the notes", title: nil, agent: nil)
+        #expect(model.unsendable == model.spec.notice)
+        model.start("Write the notes")
         #expect(model.started == nil && model.phase == .writing)
         let held = NewThreadModel(session: session, channel: Support.app)
         #expect(!held.channelGone && held.spec.canPost)
@@ -100,18 +160,17 @@ struct NewThreadChannelTests {
         session.store.open(channel: Support.app)
         #expect(await Support.eventually { session.store.members[Support.app] != nil })
         wire.fail(true)
-        model.start("Write the notes", title: nil, agent: nil)
+        model.start("Write the notes")
         let client = model.started
         #expect(await Support.eventually { if case .failed = model.phase { true } else { false } })
         model.again()
         #expect(await Support.eventually { if case .failed = model.phase { true } else { false } })
         #expect(model.started == client)
-        // Let go, written again: a start of its own, under a new name.
-        model.discard()
-        model.start("Write the notes", title: nil, agent: nil)
+        // Written again: a start of its own, under a new name.
+        model.start("Write the notes again")
         #expect(model.started != nil && model.started != client)
         wire.fail(false)
-        #expect(await Support.eventually { if case .opened = model.phase { true } else { false } })
+        #expect(await Support.eventually { model.made != nil })
         session.stop()
     }
 }
