@@ -216,12 +216,10 @@ struct NewSessionSheet: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .listRowBackground(Color(look.surfacePop))
+                .pickRow(on: look.surfacePop)
                 .accessibilityIdentifier("terminals-computer-" + group.id)
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Color(look.surfacePop))
+            .pickList(on: look.surfacePop)
             .navigationTitle("New terminal on")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { SheetClose("Cancel") { dismiss() } }

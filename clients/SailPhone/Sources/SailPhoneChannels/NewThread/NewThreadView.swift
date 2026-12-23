@@ -176,10 +176,17 @@ private struct ChannelPicker: View {
                 let channels = (store.me?.channels ?? []).filter { query.isEmpty || $0.name.localizedStandardContains(query) }
                 List(channels) { channel in
                     Button { choose(channel.id) } label: {
-                        Text("# " + channel.name).sailText(.label).foregroundStyle(Color(look.text)).frame(minHeight: Look.Size.bar, alignment: .leading)
+                        HStack(spacing: Look.Space.s) {
+                            Text("#").sailText(.label).foregroundStyle(Color(look.textSecondary)).accessibilityHidden(true)
+                            Text(channel.name).sailText(.label).foregroundStyle(Color(look.text)).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .pickRow(on: look.surface)
                 }
-                .listStyle(.plain)
+                .pickList(on: look.surface)
                 .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
             }
             .navigationTitle("Choose a channel")
