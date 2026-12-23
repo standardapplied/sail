@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Optional;
 
 /** Thread creation and private-thread opening backing {@link ThreadStore}. */
-final class ThreadCreation {
+public final class ThreadCreation {
 
   /** A thread whose first message, {@code seq} 1, is its newest. */
   private static final String INSERT_THREAD_SQL =
@@ -25,12 +25,40 @@ final class ThreadCreation {
   private static final String FIND_THREAD_BY_CLIENT_ID_SQL =
       """
       SELECT t.id, t.title, t.visibility, first.text, first.mentions, first.target_agents,
-             t.cross_channel_scope
+             t.cross_channel_scope, first.refs_json
       FROM threads t
       JOIN messages first ON first.thread_id = t.id AND first.seq = 1
       WHERE t.channel_id = ?1 AND t.owner_id = ?2 AND t.client_id = ?3""";
 
   private ThreadCreation() {}
+
+  public static Created<ThreadStore.Thread> createThread(
+      ThreadStore threads,
+      String personId,
+      String channelId,
+      String clientId,
+      String title,
+      String text,
+      ThreadStore.Visibility visibility,
+      List<String> mentions,
+      String agent,
+      boolean crossChannelScope,
+      List<MessageRefs.Ref> refs) {
+    return createThread(
+        threads.db,
+        threads.streamLog,
+        threads.access,
+        personId,
+        channelId,
+        clientId,
+        title,
+        text,
+        visibility,
+        mentions,
+        agent,
+        crossChannelScope,
+        refs);
+  }
 
   static Created<ThreadStore.Thread> createThread(
       Sqlite db,
@@ -72,6 +100,36 @@ final class ThreadCreation {
       List<String> mentions,
       String agent,
       boolean crossChannelScope) {
+    return createThread(
+        db,
+        streamLog,
+        access,
+        personId,
+        channelId,
+        clientId,
+        title,
+        text,
+        visibility,
+        mentions,
+        agent,
+        crossChannelScope,
+        List.of());
+  }
+
+  static Created<ThreadStore.Thread> createThread(
+      Sqlite db,
+      StreamLog streamLog,
+      MessagingAccess access,
+      String personId,
+      String channelId,
+      String clientId,
+      String title,
+      String text,
+      ThreadStore.Visibility visibility,
+      List<String> mentions,
+      String agent,
+      boolean crossChannelScope,
+      List<MessageRefs.Ref> refs) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     MessagingLimits.requireClientId(clientId);
@@ -83,6 +141,7 @@ final class ThreadCreation {
           "Cross-channel agent access requires a restricted thread.");
     }
     var cleanMentions = Mentions.clean(mentions);
+    var cleanRefs = MessageRefs.clean(refs);
     if (agent != null && !ChannelAgents.NONE.equals(agent)) {
       MessagingLimits.requirePersonId(agent, "Agent id");
     }
@@ -102,7 +161,8 @@ final class ThreadCreation {
                             && ThreadStore.Visibility.of(row.text(2)).orElseThrow() == vis
                             && Mentions.decode(row.text(4)).equals(cleanMentions)
                             && Mentions.decode(row.text(5)).equals(expectedAgents)
-                            && (row.integer(6) != 0) == crossChannelScope;
+                            && (row.integer(6) != 0) == crossChannelScope
+                            && MessageRefs.decode(row.text(7)).equals(cleanRefs);
                     return same ? row.text(0) : "";
                   },
                   channelId,
@@ -180,7 +240,8 @@ final class ThreadCreation {
                   now,
                   false,
                   text,
-                  cleanMentions);
+                  cleanMentions,
+                  cleanRefs);
           db.execute(
               INSERT_THREAD_SQL,
               threadId,
@@ -219,7 +280,8 @@ final class ThreadCreation {
               false,
               text,
               cleanMentions,
-              initialAgents);
+              initialAgents,
+              cleanRefs);
           return new Created<>(draft.withActivity(activity), true, streamLog.position());
         });
   }

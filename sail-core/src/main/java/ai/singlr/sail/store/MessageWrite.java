@@ -64,7 +64,8 @@ final class MessageWrite {
         message.seconds(),
         message.detail(),
         Mentions.encode(targetAgents),
-        message.directed() == null ? null : (message.directed() ? 1 : 0));
+        message.directed() == null ? null : (message.directed() ? 1 : 0),
+        MessageRefs.encode(message.refs()));
     if (message.kind() != ThreadMessages.MessageKind.NOTE) {
       InboxItems.replied(db, streamLog, message.threadId(), message.authorId(), message.at());
     }

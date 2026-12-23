@@ -538,6 +538,7 @@ public final class MessagingObjects {
     if (!message.mentions().isEmpty()) {
       map.put("mentions", message.mentions());
     }
+    ThreadRowWire.putMessageRefs(map, message);
     if (Boolean.FALSE.equals(message.directed())) {
       map.put("directed", false);
     }

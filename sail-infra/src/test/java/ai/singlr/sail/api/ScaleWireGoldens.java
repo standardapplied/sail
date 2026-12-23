@@ -348,6 +348,81 @@ final class ScaleWireGoldens {
     }
   }
 
+  /**
+   * Appended at the tail of {@link WireGoldensTest} for R2 structured thing mentions ({@code refs}
+   * on thread creation and message posts) so earlier {@code wire-next/} recordings stay untouched.
+   */
+  static void recordStructuredRefs(
+      Path dir, WireGoldensTest.Recorder recorder, String adaPin, String bobPin) throws Exception {
+    Files.createDirectories(dir);
+    try (var bench =
+            new ThreadBench(
+                dir,
+                duration -> {
+                  throw new InterruptedException("golden flushes words synchronously");
+                });
+        var http = new ThreadHttp(bench, TurnWireGoldens.door())) {
+      recorder.pinId(
+          new DatabaseCatalog(bench.stores.db()).id(), "00000000000000000000000000000001");
+      recorder.pinId(bench.samId, adaPin);
+      recorder.pinId(bench.adaId, bobPin);
+      var sam = http.tokenFor("sam");
+      var opsCh = bench.acmeChannel.id();
+      recorder.canonicalId(opsCh);
+
+      var createBody =
+          Map.<String, Object>of(
+              "client_id",
+              "r2-golden-thread",
+              "title",
+              "Review Q1 model",
+              "text",
+              "Please review the Q1 model and rollout spec.",
+              "visibility",
+              "channel",
+              "agent",
+              "none",
+              "refs",
+              List.of(
+                  Map.of("kind", "file", "id", "src/App.java", "label", "App.java"),
+                  Map.of("kind", "skill", "id", "office-tools", "label", "Office Tools")));
+      var created =
+          recorder.record(
+              http::send,
+              "message-refs-create-thread",
+              "POST",
+              "/v1/channels/" + opsCh + "/threads",
+              sam,
+              createBody);
+      var threadId = created.get("id").toString();
+      recorder.canonicalId(threadId);
+      recorder.record(
+          http::send,
+          "message-refs-post",
+          "POST",
+          "/v1/threads/" + threadId + "/messages",
+          sam,
+          Map.of(
+              "client_id",
+              "r2-golden-post",
+              "text",
+              "Cross-check against the baseline thread.",
+              "when",
+              "after_this_step",
+              "refs",
+              List.of(
+                  Map.of("kind", "thread", "id", threadId, "label", "Review Q1 model"),
+                  Map.of("kind", "artifact", "id", "art_q1_model", "label", "q1-model.xlsx"))));
+      recorder.record(
+          http::send,
+          "message-refs-list",
+          "GET",
+          "/v1/threads/" + threadId + "/messages",
+          sam,
+          null);
+    }
+  }
+
   private static void pinBase64Cursor(
       WireGoldensTest.Recorder recorder, String token, List<String> uuids) {
     var decoded = new String(Base64.getUrlDecoder().decode(token), StandardCharsets.US_ASCII);

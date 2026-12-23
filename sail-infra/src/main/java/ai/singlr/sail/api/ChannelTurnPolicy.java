@@ -20,6 +20,7 @@ import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.runner.RunnerRegistry;
 import ai.singlr.sail.runner.RunnerRpc;
 import ai.singlr.sail.store.ChatStore;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.RunnerStore;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.ThreadMessages;
@@ -28,6 +29,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeoutException;
@@ -170,8 +172,21 @@ final class ChannelTurnPolicy implements TurnPolicy {
           "Could not wake " + routine.name() + ": " + budgetRefusal.get());
       return true;
     }
-    var prompt = ThreadWorkspaces.batch(waiting.messages());
+    var container =
+        waiting.computer() != null
+                && waiting.computer().state() == ComputerStore.State.RUNNING
+                && !waiting.computer().shared()
+            ? PortalsAndDocs.containerName(waiting.computer())
+            : null;
+    var prompt = formatBatch(waiting, waiting.messages(), container);
     return lifecycle.onCompanyAgentMentioned(routine, waiting, handedTo, prompt);
+  }
+
+  @Override
+  public String formatBatch(
+      TurnStore.Waiting waiting, List<TurnStore.WaitingMessage> handed, String container) {
+    return ReferenceExpander.formatForPolicy(
+        db, shell, runners, registry, waiting, handed, container);
   }
 
   @Override

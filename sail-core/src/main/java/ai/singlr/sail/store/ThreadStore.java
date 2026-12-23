@@ -456,9 +456,9 @@ public final class ThreadStore {
           + MessagingAccess.unread("?2", "channel_members.read_through")
           + " ORDER BY t.activity ASC LIMIT 1), ?3) WHERE channel_id = ?1 AND member_id = ?2";
 
-  private final Sqlite db;
-  private final StreamLog streamLog;
-  private final MessagingAccess access;
+  final Sqlite db;
+  final StreamLog streamLog;
+  final MessagingAccess access;
 
   public ThreadStore(Sqlite db, StreamLog streamLog) {
     this.db = Objects.requireNonNull(db, "db");

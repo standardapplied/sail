@@ -26,7 +26,21 @@ public final class TurnStore {
    * no one else has, and their name as it is now.
    */
   public record WaitingMessage(
-      long seq, String authorId, String handle, String authorName, String text) {}
+      long seq,
+      String authorId,
+      String handle,
+      String authorName,
+      String text,
+      List<MessageRefs.Ref> refs) {
+    public WaitingMessage {
+      refs = refs == null ? List.of() : List.copyOf(refs);
+    }
+
+    public WaitingMessage(
+        long seq, String authorId, String handle, String authorName, String text) {
+      this(seq, authorId, handle, authorName, text, List.of());
+    }
+  }
 
   /**
    * A thread's messages waiting for its agent, and what a turn needs to start: {@code computer} is
@@ -174,7 +188,7 @@ public final class TurnStore {
       """
       SELECT m.seq, m.author_id, COALESCE(f.handle, m.author_id),
              COALESCE(NULLIF(f.display_name, ''), f.handle, m.author_id), m.text,
-             m.turn, m.target_agents, m.mentions, m.at
+             m.turn, m.target_agents, m.mentions, m.at, m.refs_json
       FROM messages m
       JOIN threads t ON t.id = m.thread_id
       LEFT JOIN fdes f ON f.id = m.author_id
@@ -960,7 +974,8 @@ public final class TurnStore {
                 row.isNull(5) ? null : row.integer(5),
                 Mentions.decode(row.text(6)),
                 Mentions.decode(row.text(7)),
-                row.instant(8)),
+                row.instant(8),
+                MessageRefs.decode(row.text(9))),
         threadId,
         after,
         upTo,

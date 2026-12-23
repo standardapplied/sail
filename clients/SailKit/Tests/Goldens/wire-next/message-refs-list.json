@@ -1,0 +1,64 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000112/messages"
+  },
+  "response": {
+    "body": {
+      "last_read_seq": 2,
+      "messages": [
+        {
+          "at": "2026-11-27T09:00:00.000Z",
+          "author": "fde_00000000000000000000000000000001",
+          "client_id": "r2-golden-post",
+          "event": 9,
+          "id": "00000000-0000-7000-8000-000000000112.2",
+          "kind": "text",
+          "refs": [
+            {
+              "id": "00000000-0000-7000-8000-000000000112",
+              "kind": "thread",
+              "label": "Review Q1 model"
+            },
+            {
+              "id": "art_q1_model",
+              "kind": "artifact",
+              "label": "q1-model.xlsx"
+            }
+          ],
+          "seq": 2,
+          "text": "Cross-check against the baseline thread.",
+          "thread_id": "00000000-0000-7000-8000-000000000112"
+        },
+        {
+          "at": "2026-11-27T09:00:00.000Z",
+          "author": "fde_00000000000000000000000000000001",
+          "client_id": "r2-golden-thread",
+          "event": 8,
+          "id": "00000000-0000-7000-8000-000000000112.1",
+          "kind": "text",
+          "refs": [
+            {
+              "id": "src/App.java",
+              "kind": "file",
+              "label": "App.java"
+            },
+            {
+              "id": "office-tools",
+              "kind": "skill",
+              "label": "Office Tools"
+            }
+          ],
+          "seq": 1,
+          "text": "Please review the Q1 model and rollout spec.",
+          "thread_id": "00000000-0000-7000-8000-000000000112"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "9"
+    },
+    "status": 200
+  }
+}

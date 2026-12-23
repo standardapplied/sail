@@ -86,4 +86,10 @@ final class ThreadRowWire {
       map.put("changed_files", computer.changedFiles());
     }
   }
+
+  static void putMessageRefs(Map<String, Object> map, ThreadMessages.Message message) {
+    if (!message.refs().isEmpty()) {
+      map.put("refs", MessageRefs.toWire(message.refs()));
+    }
+  }
 }

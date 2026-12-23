@@ -133,6 +133,11 @@ public final class ThreadTurnsOnTheBox {
     Objects.requireNonNull(runnerRegistry, "runnerRegistry");
     Objects.requireNonNull(automation, "automation");
     Objects.requireNonNull(lifecycle, "lifecycle");
+    var documentBackend =
+        shell != null
+            ? new CompositeDocumentBackend(
+                new IncusDocumentBackend(shell), stores.runners(), runnerRegistry)
+            : null;
     var withHook =
         shell != null
             ? machines.withPreTurn(
@@ -140,8 +145,7 @@ public final class ThreadTurnsOnTheBox {
                     new CheckpointStore(db, stores.clock()),
                     new CompositeSnapshotBackend(
                         new SnapshotManager(shell), stores.runners(), runnerRegistry),
-                    new CompositeDocumentBackend(
-                        new IncusDocumentBackend(shell), stores.runners(), runnerRegistry),
+                    documentBackend,
                     stores.clock()))
             : machines;
     var compositeMachines =

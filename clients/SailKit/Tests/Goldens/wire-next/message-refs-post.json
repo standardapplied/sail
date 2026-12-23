@@ -1,0 +1,57 @@
+{
+  "request": {
+    "body": {
+      "client_id": "r2-golden-post",
+      "refs": [
+        {
+          "id": "00000000-0000-7000-8000-000000000112",
+          "kind": "thread",
+          "label": "Review Q1 model"
+        },
+        {
+          "id": "art_q1_model",
+          "kind": "artifact",
+          "label": "q1-model.xlsx"
+        }
+      ],
+      "text": "Cross-check against the baseline thread.",
+      "when": "after_this_step"
+    },
+    "method": "POST",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000112/messages"
+  },
+  "response": {
+    "body": {
+      "at": "2026-11-27T09:00:00.000Z",
+      "author": "fde_00000000000000000000000000000001",
+      "channel": {
+        "id": "00000000-0000-7000-8000-000000000111",
+        "unread": false
+      },
+      "client_id": "r2-golden-post",
+      "event": 9,
+      "id": "00000000-0000-7000-8000-000000000112.2",
+      "kind": "text",
+      "refs": [
+        {
+          "id": "00000000-0000-7000-8000-000000000112",
+          "kind": "thread",
+          "label": "Review Q1 model"
+        },
+        {
+          "id": "art_q1_model",
+          "kind": "artifact",
+          "label": "q1-model.xlsx"
+        }
+      ],
+      "schema_version": 1,
+      "seq": 2,
+      "text": "Cross-check against the baseline thread.",
+      "thread_id": "00000000-0000-7000-8000-000000000112"
+    },
+    "headers": {
+      "seq": "9"
+    },
+    "status": 201
+  }
+}

@@ -18,6 +18,7 @@ import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.ThreadAgents;
+import ai.singlr.sail.store.ThreadCreation;
 import ai.singlr.sail.store.ThreadMessages;
 import ai.singlr.sail.store.ThreadQueue;
 import ai.singlr.sail.store.ThreadStore;
@@ -217,7 +218,8 @@ final class MessagingEndpoints {
         channels.flagged(
             personId,
             () ->
-                threads.createThread(
+                ThreadCreation.createThread(
+                    threads,
                     personId,
                     params.get("channel"),
                     body.clientId(),
@@ -226,7 +228,8 @@ final class MessagingEndpoints {
                     body.visibility(),
                     body.mentions(),
                     body.agent(),
-                    body.crossChannelScope()),
+                    body.crossChannelScope(),
+                    body.refs()),
             made -> made.value().id());
     var result = started.answer();
     turns
@@ -315,7 +318,8 @@ final class MessagingEndpoints {
                     body.clientId(),
                     body.text(),
                     body.when(),
-                    body.mentions()),
+                    body.mentions(),
+                    body.refs()),
             made -> made.value().threadId());
     var result = posted.answer();
     turns.posted(

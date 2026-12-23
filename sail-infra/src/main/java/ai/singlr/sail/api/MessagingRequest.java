@@ -9,6 +9,7 @@ import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.engine.NameValidator;
 import ai.singlr.sail.store.InboxItem;
+import ai.singlr.sail.store.MessageRefs;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadMessages;
@@ -37,13 +38,14 @@ final class MessagingRequest {
           "text",
           "visibility",
           "mentions",
+          "refs",
           "agent",
           "runner_id",
           "cross_channel_scope");
   private static final Set<String> READ_CHANNEL_FIELDS = Set.of("up_to");
   private static final Set<String> READ_THREAD_FIELDS = Set.of("seq");
   private static final Set<String> POST_MESSAGE_FIELDS =
-      Set.of("client_id", "text", "when", "mentions");
+      Set.of("client_id", "text", "when", "mentions", "refs");
   private static final Set<String> DIRECT_FIELDS = Set.of("direct");
   private static final Set<String> ANSWER_ASK_FIELDS =
       Set.of("client_id", "decision", "message", "answers", "edited_text");
@@ -77,6 +79,7 @@ final class MessagingRequest {
       String text,
       ThreadStore.Visibility visibility,
       List<String> mentions,
+      List<MessageRefs.Ref> refs,
       String agent,
       String runnerId,
       boolean crossChannelScope) {}
@@ -89,7 +92,11 @@ final class MessagingRequest {
   record TerminalTicket(String session, boolean open) {}
 
   record PostMessage(
-      String clientId, String text, ThreadMessages.ReplyWhen when, List<String> mentions) {}
+      String clientId,
+      String text,
+      ThreadMessages.ReplyWhen when,
+      List<String> mentions,
+      List<MessageRefs.Ref> refs) {}
 
   record AnswerAsk(String clientId, ChatWire.Reply reply) {}
 
@@ -203,6 +210,7 @@ final class MessagingRequest {
         requireString(body, "text"),
         visibility,
         optionalStringList(body, "mentions"),
+        ReferenceXml.parseRequestRefs(body),
         optionalString(body, "agent"),
         optionalString(body, "runner_id"),
         Boolean.TRUE.equals(crossChannelRaw));
@@ -250,7 +258,12 @@ final class MessagingRequest {
     var when =
         ThreadMessages.ReplyWhen.of(word)
             .orElseThrow(() -> new IllegalArgumentException(INVALID_WHEN));
-    return new PostMessage(clientId, text, when, optionalStringList(body, "mentions"));
+    return new PostMessage(
+        clientId,
+        text,
+        when,
+        optionalStringList(body, "mentions"),
+        ReferenceXml.parseRequestRefs(body));
   }
 
   static AnswerAsk answerAsk(Map<String, Object> body) {
