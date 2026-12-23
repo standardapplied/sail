@@ -55,7 +55,8 @@ public interface WakeExecutor {
       long lastChatItemSeq,
       String replyText,
       boolean direct,
-      boolean performedSideEffect) {
+      boolean performedSideEffect,
+      long steps) {
 
     public WakeOutcome {
       Objects.requireNonNull(result, "result");
@@ -63,6 +64,32 @@ public interface WakeExecutor {
       tokensOut = Math.max(0L, tokensOut);
       costMicroUsd = Math.max(0L, costMicroUsd);
       lastChatItemSeq = Math.max(0L, lastChatItemSeq);
+      steps = Math.max(0L, steps);
+    }
+
+    public WakeOutcome(
+        WakeResult result,
+        String error,
+        long tokensIn,
+        long tokensOut,
+        long costMicroUsd,
+        String taskOutcome,
+        long lastChatItemSeq,
+        String replyText,
+        boolean direct,
+        boolean performedSideEffect) {
+      this(
+          result,
+          error,
+          tokensIn,
+          tokensOut,
+          costMicroUsd,
+          taskOutcome,
+          lastChatItemSeq,
+          replyText,
+          direct,
+          performedSideEffect,
+          0L);
     }
 
     public WakeOutcome(
@@ -85,7 +112,8 @@ public interface WakeExecutor {
           lastChatItemSeq,
           replyText,
           direct,
-          false);
+          false,
+          0L);
     }
 
     public WakeOutcome withPerformedSideEffect(boolean sideEffect) {
@@ -99,7 +127,23 @@ public interface WakeExecutor {
           lastChatItemSeq,
           replyText,
           direct,
-          sideEffect);
+          sideEffect,
+          steps);
+    }
+
+    public WakeOutcome withSteps(long toolSteps) {
+      return new WakeOutcome(
+          result,
+          error,
+          tokensIn,
+          tokensOut,
+          costMicroUsd,
+          taskOutcome,
+          lastChatItemSeq,
+          replyText,
+          direct,
+          performedSideEffect,
+          Math.max(0L, toolSteps));
     }
 
     public WakeOutcome(
@@ -119,7 +163,9 @@ public interface WakeExecutor {
           taskOutcome,
           lastChatItemSeq,
           null,
-          false);
+          false,
+          false,
+          0L);
     }
 
     public static WakeOutcome done() {
@@ -134,6 +180,16 @@ public interface WakeExecutor {
 
     public static WakeOutcome doneDirect(
         long tokensIn, long tokensOut, long costMicroUsd, String taskOutcome, String replyText) {
+      return doneDirect(tokensIn, tokensOut, costMicroUsd, taskOutcome, replyText, 0L);
+    }
+
+    public static WakeOutcome doneDirect(
+        long tokensIn,
+        long tokensOut,
+        long costMicroUsd,
+        String taskOutcome,
+        String replyText,
+        long steps) {
       return new WakeOutcome(
           WakeResult.DONE,
           null,
@@ -143,7 +199,9 @@ public interface WakeExecutor {
           taskOutcome,
           0L,
           replyText,
-          true);
+          true,
+          false,
+          steps);
     }
 
     public static WakeOutcome suspendedOnApproval() {

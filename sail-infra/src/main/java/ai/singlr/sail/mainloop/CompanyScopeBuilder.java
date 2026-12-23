@@ -47,6 +47,8 @@ final class CompanyScopeBuilder {
       }
     }
     var personalAllowed = isPersonalConnectorsAllowed(stores, thread, sessionId, activeRun);
+    var crossChannelAllowed =
+        thread.crossChannelScope() && thread.isPrivateOwnerOnly() && personalAllowed;
     return new CompanyActionScope(
         thread.id(),
         thread.channelId(),
@@ -59,7 +61,8 @@ final class CompanyScopeBuilder {
         agent,
         routineId,
         routineName,
-        personalAllowed);
+        personalAllowed,
+        crossChannelAllowed);
   }
 
   /**

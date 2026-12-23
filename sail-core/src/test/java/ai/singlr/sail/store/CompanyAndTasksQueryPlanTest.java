@@ -63,6 +63,26 @@ class CompanyAndTasksQueryPlanTest {
         "expected member index lookup on channel_members: " + companyAgentsPlan);
     assertFalse(companyAgentsPlan.contains("SCAN "), companyAgentsPlan);
     assertFalse(companyAgentsPlan.contains("TEMP B-TREE"), companyAgentsPlan);
+
+    var routinesPlan = explain(VisibleCompanyAgents.VISIBLE_DETAILS_SQL, "fde_1");
+    assertTrue(
+        routinesPlan.contains("SEARCH m USING INDEX idx_channel_members_member"),
+        "expected member index lookup on channel_members: " + routinesPlan);
+    assertTrue(
+        routinesPlan.contains("SEARCH r USING INDEX idx_routines_channel"),
+        "expected channel index lookup on routines: " + routinesPlan);
+    assertTrue(
+        routinesPlan.contains("SEARCH rr USING INDEX idx_routine_runs_active"),
+        "expected active-run index lookup on routine_runs: " + routinesPlan);
+    assertFalse(routinesPlan.contains("SCAN "), routinesPlan);
+
+    var queuedCandidatesPlan = explain(ThreadQueue.queuedCandidatesSql(2), "t1", 0L, "t2", 0L);
+    assertTrue(
+        queuedCandidatesPlan.contains("SEARCH m USING PRIMARY KEY (thread_id=? AND seq>?)"),
+        "expected per-thread primary-key range seek on messages: " + queuedCandidatesPlan);
+    assertFalse(queuedCandidatesPlan.contains("SCAN m "), queuedCandidatesPlan);
+    assertFalse(queuedCandidatesPlan.contains("SCAN t "), queuedCandidatesPlan);
+    assertFalse(queuedCandidatesPlan.contains("SCAN cm "), queuedCandidatesPlan);
   }
 
   @Test

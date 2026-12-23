@@ -302,6 +302,15 @@ public final class CompanySocketHub implements AutoCloseable {
     return threadLocks.computeIfAbsent(threadId, ignored -> new Object());
   }
 
+  /** Best-effort sweep of stale company socket directories left behind by a prior host crash. */
+  static void sweepStaleSocketsQuietly(Path companySocketsDir) {
+    try {
+      CompanySocketMount.sweepStaleSockets(companySocketsDir);
+    } catch (IOException ignored) {
+      var unused = ignored;
+    }
+  }
+
   static ApprovalPolicy mapPolicy(RoutineTypes.ApprovalPolicy policy) {
     return CompanyScopeBuilder.mapPolicy(policy);
   }

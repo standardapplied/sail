@@ -152,7 +152,8 @@ public final class ThreadStore {
       String parentThreadId,
       int spawnDepth,
       Boolean cloakOverride,
-      RoutineRef routine) {
+      RoutineRef routine,
+      boolean crossChannelScope) {
 
     public Thread {
       agents = agents == null ? List.of() : List.copyOf(agents);
@@ -161,6 +162,17 @@ public final class ThreadStore {
     /** Whether the thread's agent has a turn open: {@code turn} is then its number, else 0. */
     public boolean turnOpen() {
       return turn > 0L;
+    }
+
+    /**
+     * Whether this thread satisfies the Private Confinement Invariant: {@code restricted}
+     * visibility, sole participant equal to its owner, and {@code owner}-only direction.
+     */
+    public boolean isPrivateOwnerOnly() {
+      return visibility == Visibility.RESTRICTED
+          && participants.size() == 1
+          && participants.contains(ownerId)
+          && direct == ThreadAgents.Direct.OWNER;
     }
 
     Thread withParticipants(List<String> updated) {
@@ -189,7 +201,8 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           cloakOverride,
-          routine);
+          routine,
+          crossChannelScope);
     }
 
     Thread withLastReadSeq(long updated) {
@@ -218,7 +231,8 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           cloakOverride,
-          routine);
+          routine,
+          crossChannelScope);
     }
 
     Thread withActivity(long updated) {
@@ -247,7 +261,8 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           cloakOverride,
-          routine);
+          routine,
+          crossChannelScope);
     }
 
     Thread withTask(Task updated) {
@@ -276,7 +291,8 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           cloakOverride,
-          routine);
+          routine,
+          crossChannelScope);
     }
 
     Thread withDone(boolean updated) {
@@ -305,7 +321,8 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           cloakOverride,
-          routine);
+          routine,
+          crossChannelScope);
     }
 
     Thread withCloakOverride(Boolean updated) {
@@ -334,7 +351,8 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           updated,
-          routine);
+          routine,
+          crossChannelScope);
     }
   }
 
@@ -545,6 +563,20 @@ public final class ThreadStore {
       Visibility visibility,
       List<String> mentions,
       String agent) {
+    return createThread(
+        personId, channelId, clientId, title, text, visibility, mentions, agent, false);
+  }
+
+  public Created<Thread> createThread(
+      String personId,
+      String channelId,
+      String clientId,
+      String title,
+      String text,
+      Visibility visibility,
+      List<String> mentions,
+      String agent,
+      boolean crossChannelScope) {
     return ThreadCreation.createThread(
         db,
         streamLog,
@@ -556,7 +588,8 @@ public final class ThreadStore {
         text,
         visibility,
         mentions,
-        agent);
+        agent,
+        crossChannelScope);
   }
 
   public Positioned<Thread> addParticipant(String personId, String threadId, String memberToAddId) {
@@ -717,7 +750,7 @@ public final class ThreadStore {
   }
 
   static ActiveThread mapActiveThread(Sqlite.Row row) {
-    return new ActiveThread(mapThread(row), row.integer(44) != 0);
+    return new ActiveThread(mapThread(row), row.integer(45) != 0);
   }
 
   static Thread mapThread(Sqlite.Row row) {

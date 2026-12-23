@@ -394,12 +394,8 @@ public final class ThreadMessages {
           if (!joiningAgents.isEmpty()) {
             var baseJoinedAt = now.toEpochMilli();
             for (var i = 0; i < joiningAgents.size(); i++) {
-              db.execute(
-                  ThreadAgents.INSERT_THREAD_AGENT_SQL,
-                  threadId,
-                  joiningAgents.get(i),
-                  nextSeq - 1L,
-                  baseJoinedAt + i);
+              ThreadAgents.insertAgent(
+                  db, threadId, joiningAgents.get(i), nextSeq - 1L, baseJoinedAt + i);
             }
           }
           var newActive = directableMentioned.isEmpty() ? null : directableMentioned.getLast();

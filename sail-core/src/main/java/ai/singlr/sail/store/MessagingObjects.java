@@ -216,6 +216,9 @@ public final class MessagingObjects {
     map.put("owner", thread.ownerId());
     map.put("participants", thread.participants());
     map.put("direct", thread.direct().wire());
+    if (thread.crossChannelScope()) {
+      map.put("cross_channel_scope", true);
+    }
     if (thread.agent() != null) {
       map.put("agent", agentObject(thread.agent(), thread.ownerId(), thread.direct()));
     }

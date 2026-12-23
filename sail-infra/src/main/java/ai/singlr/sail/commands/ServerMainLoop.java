@@ -9,8 +9,11 @@ import ai.singlr.sail.api.MessagingRouter;
 import ai.singlr.sail.api.ProactiveTurns;
 import ai.singlr.sail.api.SailApiServer;
 import ai.singlr.sail.api.ThreadTurns;
+import ai.singlr.sail.api.TurnWords;
 import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.helios.HeliosWakeExecutor;
+import ai.singlr.sail.mainloop.MainLoopInputs;
 import ai.singlr.sail.mainloop.MainLoopLifecycle;
 import ai.singlr.sail.mainloop.MainLoopOnTheBox;
 import ai.singlr.sail.mainloop.SessionPreparer;
@@ -47,8 +50,23 @@ final class ServerMainLoop implements AutoCloseable {
     Objects.requireNonNull(shell, "shell");
     var oauthClient =
         automation.connectors() != null ? automation.connectors().oauthClient() : null;
+    HeliosWakeExecutor.WordsStreamFactory wordsStreamFactory =
+        (threadId, agent, turnId) -> {
+          var words = TurnWords.of(messaging, threadId, agent, turnId);
+          return new HeliosWakeExecutor.WordsSink() {
+            @Override
+            public void say(String text) {
+              words.say(text);
+            }
+
+            @Override
+            public void flush() {
+              words.flush();
+            }
+          };
+        };
     var inputs =
-        new MainLoopOnTheBox.Inputs(
+        new MainLoopInputs(
             messaging.db(),
             messaging.streamLog(),
             automation.routines(),
@@ -61,7 +79,8 @@ final class ServerMainLoop implements AutoCloseable {
             wakeSpawnedChild,
             threadId -> messaging.runners().runnerOfThread(threadId).isPresent(),
             oauthClient,
-            documents);
+            documents,
+            wordsStreamFactory);
     return new ServerMainLoop(MainLoopOnTheBox.open(inputs));
   }
 

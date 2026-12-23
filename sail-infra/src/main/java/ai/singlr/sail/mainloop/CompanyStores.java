@@ -11,6 +11,8 @@ import ai.singlr.sail.connector.ConnectorStore;
 import ai.singlr.sail.connector.OAuthAppStore;
 import ai.singlr.sail.connector.OAuthTokenClient;
 import ai.singlr.sail.engine.DocumentBackend;
+import ai.singlr.sail.engine.IncusDocumentBackend;
+import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.store.ArtifactStore;
 import ai.singlr.sail.store.AskStore;
@@ -155,6 +157,17 @@ public record CompanyStores(
    * Opens a {@link CompanyStores} bundle sharing {@code sharedOAuthClient} (when provided) with the
    * HTTP API layer so connector refresh locks and delete-time evictions stay unified.
    */
+  public static CompanyStores open(
+      Sqlite db,
+      StreamLog streamLog,
+      InstantSource clock,
+      OAuthTokenClient sharedOAuthClient,
+      ShellExec shell,
+      DocumentBackend documents) {
+    var docs = documents != null ? documents : new IncusDocumentBackend(shell);
+    return open(db, streamLog, clock, sharedOAuthClient).withDocuments(docs);
+  }
+
   public static CompanyStores open(
       Sqlite db, StreamLog streamLog, InstantSource clock, OAuthTokenClient sharedOAuthClient) {
     Objects.requireNonNull(db, "db");

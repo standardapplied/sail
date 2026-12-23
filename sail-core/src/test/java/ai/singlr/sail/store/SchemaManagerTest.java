@@ -275,7 +275,8 @@ class SchemaManagerTest {
     assertEquals(
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
-            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L),
+            1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
+            1044L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -424,7 +425,8 @@ class SchemaManagerTest {
             Map.entry(1040, "91172b3744ec55a3c201a9580b82910926c3a24d314fb29755b9a082bbc247b6"),
             Map.entry(1041, "0f281c185267c8574b1bbdfc5ad169c0cd4759771c13340a0ced2a6229e8d9c9"),
             Map.entry(1042, "2767208ed82272b7b70effe0615c8cfeabcb80004915c40c1c47bd333004e634"),
-            Map.entry(1043, "fd016209f50cdf9cf7d9282f8b939af36ef0d8c2c9cbd7155a2a2e690f7471bf")),
+            Map.entry(1043, "fd016209f50cdf9cf7d9282f8b939af36ef0d8c2c9cbd7155a2a2e690f7471bf"),
+            Map.entry(1044, "0c89f4fff7130334c5f9401fe3c9f1065c1a49ace4afa2207dcbf495d49c1f51")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1731,6 +1733,46 @@ class SchemaManagerTest {
     assertTrue(
         deletePlan.stream().anyMatch(p -> p.contains("idx_person_devices_credential")),
         "DELETE by credential_hash must use idx_person_devices_credential: " + deletePlan);
+  }
+
+  @Test
+  void aV1043DatabaseMigratesToV1044BackfillingAgentKindAndDefaultingCrossChannelScope() {
+    stageReleaseThrough(1043);
+    db.execute(
+        "INSERT INTO fdes (id, handle, display_name, created_at)"
+            + " VALUES ('fde_ada', 'ada', 'Ada', 1)");
+    db.execute(
+        "INSERT INTO channels (id, name, created_by, client_id, created_at)"
+            + " VALUES ('c1', 'eng', 'fde_ada', 'cl1', 10)");
+    db.execute(
+        "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
+            + " last_seq, last_author_id, last_text, last_at, activity, created_at)"
+            + " VALUES ('t1', 'c1', 'Thread', 'channel', 'fde_ada', 'clt1', 1, 'fde_ada',"
+            + " 'hi', 10, 10, 10)");
+    db.execute(
+        "INSERT INTO thread_agents (thread_id, agent, handed, joined_at)"
+            + " VALUES ('t1', 'claude-code', 0, 1), ('t1', 'rt_finance', 0, 2)");
+
+    new SchemaManager(db).migrate();
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    assertEquals(
+        List.of(0L),
+        db.query("SELECT cross_channel_scope FROM threads WHERE id = 't1'", row -> row.integer(0)));
+    assertEquals(
+        List.of("claude-code:harness", "rt_finance:company_agent"),
+        db.query(
+            "SELECT agent || ':' || agent_kind FROM thread_agents WHERE thread_id = 't1'"
+                + " ORDER BY joined_at ASC",
+            row -> row.text(0)));
+    assertThrows(
+        RuntimeException.class,
+        () -> db.execute("UPDATE threads SET cross_channel_scope = 2 WHERE id = 't1'"));
+    assertThrows(
+        RuntimeException.class,
+        () ->
+            db.execute(
+                "INSERT INTO thread_agents (thread_id, agent, handed, joined_at, agent_kind)"
+                    + " VALUES ('t1', 'codex', 0, 3, 'invalid')"));
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

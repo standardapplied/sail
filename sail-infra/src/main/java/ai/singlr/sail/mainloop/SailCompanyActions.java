@@ -9,9 +9,11 @@ import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.routine.RoutineGrantStore;
 import ai.singlr.sail.store.MessagingLimits;
+import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Task;
 import ai.singlr.sail.store.TaskStore;
 import ai.singlr.sail.store.ThreadMessages;
+import ai.singlr.sail.store.ThreadStore;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -177,17 +179,21 @@ public final class SailCompanyActions {
     var channelId = CompanyReadActions.stringArg(args, "channel_id", scope.channelId());
     var title = MessagingLimits.requireTitle(CompanyReadActions.requireString(args, "title"));
     var prompt = MessagingLimits.requireText(CompanyReadActions.requireString(args, "prompt"));
-    var agent = CompanyReadActions.stringArg(args, "agent", null);
+    var requestedAgent = CompanyReadActions.stringArg(args, "agent", null);
     var runtime = CompanyReadActions.stringArg(args, "runtime", null);
+    var crossChannel = !channelId.equals(scope.channelId());
+    if (crossChannel && !scope.crossChannelAllowed()) {
+      return CompanyReadActions.error("Channel not found or not accessible: " + channelId);
+    }
     if (!CompanyReadActions.isChannelMember(stores, scope.actingPersonId(), channelId)) {
       return CompanyReadActions.error("Channel not found or not accessible: " + channelId);
     }
+    var agent = CompanySpawnPlan.resolveAgent(stores, scope, channelId, requestedAgent);
     if (spawnCount.get() >= scope.maxChildrenPerRun()) {
       return CompanyReadActions.error(
           "Per-run spawn cap (" + scope.maxChildrenPerRun() + ") reached.");
     }
     var canonicalArgs = spawnCanonicalArgs(channelId, title, prompt, agent, runtime);
-    var crossChannel = !channelId.equals(scope.channelId());
     if (needsSpawnApproval(crossChannel)) {
       var approvalKey = approvalKey("spawn_thread", canonicalArgs);
       if (!approvedKeys.remove(approvalKey)) {
@@ -279,8 +285,28 @@ public final class SailCompanyActions {
     var text = MessagingLimits.requireText(CompanyReadActions.requireString(args, "text"));
     var mentions = CompanyReadActions.listStringArg(args, "mentions");
     CompanyApprovals.validateMentions(mentions);
-    var targetThread = stores.threads().thread(scope.actingPersonId(), targetThreadId).value();
+    ThreadStore.Thread targetThread;
+    try {
+      targetThread = stores.threads().thread(scope.actingPersonId(), targetThreadId).value();
+    } catch (MessagingNotFoundException denied) {
+      return CompanyReadActions.error("Thread not found or not accessible: " + targetThreadId);
+    }
     var isOutbound = !ownedThreads.contains(targetThreadId);
+    var isCrossChannel = !targetThread.channelId().equals(scope.channelId());
+    var hasStandingGrant =
+        isOutbound
+            && scope.approvalPolicy() != ApprovalPolicy.ASK_ALL
+            && scope.routineId() != null
+            && stores.grants() != null
+            && stores
+                .grants()
+                .hasGrant(
+                    scope.routineId(),
+                    targetThread.channelId(),
+                    RoutineGrantStore.ACTION_POST_MESSAGE);
+    if (isCrossChannel && !hasStandingGrant && !scope.crossChannelAllowed()) {
+      return CompanyReadActions.error("Thread not found or not accessible: " + targetThreadId);
+    }
     var canonicalArgs = postCanonicalArgs(targetThreadId, text, mentions);
     var approvalKey = approvalKey("post_message", canonicalArgs);
     var textToPost = text;
@@ -298,17 +324,6 @@ public final class SailCompanyActions {
       }
       singleUseAuthorized = true;
     }
-    var hasStandingGrant =
-        isOutbound
-            && scope.approvalPolicy() != ApprovalPolicy.ASK_ALL
-            && scope.routineId() != null
-            && stores.grants() != null
-            && stores
-                .grants()
-                .hasGrant(
-                    scope.routineId(),
-                    targetThread.channelId(),
-                    RoutineGrantStore.ACTION_POST_MESSAGE);
     if (!singleUseAuthorized && !hasStandingGrant && needsThreadMutationApproval(isOutbound)) {
       var snippet = MessagingLimits.truncateChars(text, SNIPPET_MAX_CHARS);
       var targetLabel =
@@ -356,7 +371,15 @@ public final class SailCompanyActions {
     if (needs != null && !MessagingLimits.TASK_NEEDS_NOBODY.equals(needs)) {
       MessagingLimits.requirePersonId(needs, "Needs");
     }
-    var targetThread = stores.threads().thread(scope.actingPersonId(), threadId).value();
+    ThreadStore.Thread targetThread;
+    try {
+      targetThread = stores.threads().thread(scope.actingPersonId(), threadId).value();
+    } catch (MessagingNotFoundException denied) {
+      return CompanyReadActions.error("Thread not found or not accessible: " + threadId);
+    }
+    if (!targetThread.channelId().equals(scope.channelId()) && !scope.crossChannelAllowed()) {
+      return CompanyReadActions.error("Thread not found or not accessible: " + threadId);
+    }
     var isOutbound = !ownedThreads.contains(threadId);
     if (needsThreadMutationApproval(isOutbound)) {
       var canonicalArgs = new LinkedHashMap<String, Object>();

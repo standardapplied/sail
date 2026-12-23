@@ -5,32 +5,14 @@
 
 package ai.singlr.sail.mainloop;
 
-import ai.singlr.sail.connector.OAuthTokenClient;
-import ai.singlr.sail.engine.CompanySocketMount;
-import ai.singlr.sail.engine.DocumentBackend;
-import ai.singlr.sail.engine.IncusDocumentBackend;
-import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.helios.ColdTraceSessionStore;
 import ai.singlr.sail.helios.DualRuntimeWakeExecutor;
 import ai.singlr.sail.helios.HeliosWakeExecutor;
-import ai.singlr.sail.routine.RoutineStore;
-import ai.singlr.sail.routine.RoutineTriggerStore;
-import ai.singlr.sail.store.ChatStore;
-import ai.singlr.sail.store.DatabaseCatalog;
-import ai.singlr.sail.store.Sqlite;
-import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadAgents;
-import ai.singlr.sail.store.TurnStore;
-import ai.singlr.sail.store.WakeStore;
 import ai.singlr.sail.traces.ColdTraceStore;
-import java.io.IOException;
-import java.nio.file.Path;
-import java.time.InstantSource;
 import java.util.Objects;
-import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
-import java.util.function.Predicate;
 
 /**
  * Production main-loop wiring bundle: sweeps stale company sockets on boot, opens {@link
@@ -40,88 +22,14 @@ import java.util.function.Predicate;
  */
 public final class MainLoopOnTheBox implements AutoCloseable {
 
-  /** Input dependencies required to open the live main-loop subsystem. */
-  public record Inputs(
-      Sqlite db,
-      StreamLog streamLog,
-      RoutineStore routines,
-      WakeStore wakes,
-      InstantSource clock,
-      ShellExec shell,
-      Path locksDir,
-      Path companySocketsDir,
-      Path tracesDir,
-      BiConsumer<String, String> wakeSpawnedChild,
-      Predicate<String> isRemoteThread,
-      OAuthTokenClient oauthClient,
-      DocumentBackend documents) {
-
-    public Inputs(
-        Sqlite db,
-        StreamLog streamLog,
-        RoutineStore routines,
-        WakeStore wakes,
-        InstantSource clock,
-        ShellExec shell,
-        Path locksDir,
-        Path companySocketsDir,
-        Path tracesDir,
-        BiConsumer<String, String> wakeSpawnedChild,
-        Predicate<String> isRemoteThread) {
-      this(
-          db,
-          streamLog,
-          routines,
-          wakes,
-          clock,
-          shell,
-          locksDir,
-          companySocketsDir,
-          tracesDir,
-          wakeSpawnedChild,
-          isRemoteThread,
-          null,
-          null);
-    }
-
-    public Inputs(
-        Sqlite db,
-        StreamLog streamLog,
-        RoutineStore routines,
-        WakeStore wakes,
-        InstantSource clock,
-        ShellExec shell,
-        Path locksDir,
-        Path companySocketsDir,
-        Path tracesDir,
-        BiConsumer<String, String> wakeSpawnedChild,
-        Predicate<String> isRemoteThread,
-        OAuthTokenClient oauthClient) {
-      this(
-          db,
-          streamLog,
-          routines,
-          wakes,
-          clock,
-          shell,
-          locksDir,
-          companySocketsDir,
-          tracesDir,
-          wakeSpawnedChild,
-          isRemoteThread,
-          oauthClient,
-          null);
-    }
-  }
-
-  private final Inputs inputs;
+  private final MainLoopInputs inputs;
   private final CompanyStores companyStores;
   private final CompanySocketHub sockets;
   private final MainLoopLifecycle lifecycle;
   private final ColdTraceStore traces;
 
   private MainLoopOnTheBox(
-      Inputs inputs,
+      MainLoopInputs inputs,
       CompanyStores companyStores,
       CompanySocketHub sockets,
       MainLoopLifecycle lifecycle,
@@ -133,15 +41,18 @@ public final class MainLoopOnTheBox implements AutoCloseable {
     this.traces = traces;
   }
 
-  public static MainLoopOnTheBox open(Inputs inputs) {
+  public static MainLoopOnTheBox open(MainLoopInputs inputs) {
     Objects.requireNonNull(inputs, "inputs");
-    sweepQuietly(inputs.companySocketsDir());
+    CompanySocketHub.sweepStaleSocketsQuietly(inputs.companySocketsDir());
     var traces = new ColdTraceStore(inputs.tracesDir(), inputs.clock());
-    var docs =
-        inputs.documents() != null ? inputs.documents() : new IncusDocumentBackend(inputs.shell());
     var companyStores =
-        CompanyStores.open(inputs.db(), inputs.streamLog(), inputs.clock(), inputs.oauthClient())
-            .withDocuments(docs);
+        CompanyStores.open(
+            inputs.db(),
+            inputs.streamLog(),
+            inputs.clock(),
+            inputs.oauthClient(),
+            inputs.shell(),
+            inputs.documents());
     var sockets =
         new CompanySocketHub(
             companyStores,
@@ -178,30 +89,27 @@ public final class MainLoopOnTheBox implements AutoCloseable {
       LiveWakeExecutor.ProactiveDispatcher dispatcher,
       BooleanSupplier isClosing,
       String leaseOwner) {
-    var catalog = new DatabaseCatalog(inputs.db());
     var wakeStores =
-        new WakeStores(
+        WakeStores.open(
+            inputs.db(),
+            inputs.streamLog(),
             inputs.wakes(),
             inputs.routines(),
-            new RoutineTriggerStore(inputs.db(), inputs.clock()),
-            companyStores.threads(),
-            new TurnStore(inputs.db(), inputs.streamLog()),
-            new ChatStore(inputs.db()),
-            catalog,
+            companyStores,
             traces,
-            companyStores.inbox(),
             inputs.clock());
     var precheck = new ContainerPrecheckRunner(inputs.isRemoteThread());
     var harnessExecutor = new LiveWakeExecutor(dispatcher, lifecycle, isClosing);
     var sessionStore = ColdTraceSessionStore.of(traces);
     var heliosExecutor =
         new HeliosWakeExecutor(
-            catalog,
+            wakeStores.catalog(),
             sessionStore,
             lifecycle,
             inputs.clock(),
             isClosing,
-            new ai.singlr.sail.capability.SkillRegistryStore(inputs.db(), inputs.clock()));
+            new ai.singlr.sail.capability.SkillRegistryStore(inputs.db(), inputs.clock()),
+            inputs.wordsStreamFactory());
     var executor = new DualRuntimeWakeExecutor(harnessExecutor, heliosExecutor);
     return new WakeWorker(
         wakeStores,
@@ -218,14 +126,6 @@ public final class MainLoopOnTheBox implements AutoCloseable {
       lifecycle.close();
     } finally {
       traces.close();
-    }
-  }
-
-  private static void sweepQuietly(Path companySocketsDir) {
-    try {
-      CompanySocketMount.sweepStaleSockets(companySocketsDir);
-    } catch (IOException ignored) {
-      var unused = ignored;
     }
   }
 }

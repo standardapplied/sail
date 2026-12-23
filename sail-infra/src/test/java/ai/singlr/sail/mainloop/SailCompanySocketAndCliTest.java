@@ -299,13 +299,13 @@ class SailCompanySocketAndCliTest {
                 "--prompt",
                 "Profile query latency",
                 "--agent",
-                "eng-lead",
+                "claude-code",
                 "--runtime",
                 "helios");
         assertEquals(0, res.exit(), res.out());
         var payload = data(parse(res.out()));
         assertEquals("custom-child-1", payload.get("thread_id"));
-        assertEquals("eng-lead", payload.get("agent"));
+        assertEquals("claude-code", payload.get("agent"));
         assertEquals("helios", payload.get("runtime"));
       }
     }

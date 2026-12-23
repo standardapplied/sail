@@ -101,15 +101,18 @@ final class HeliosOutcomeMapper {
     };
   }
 
+  static boolean isSilentOnNoop(WakeExecutor.WakeContext context) {
+    return Boolean.TRUE.equals(context.payload().get("silent_on_noop"))
+        || (context.routine() != null && context.routine().silentOnNoop());
+  }
+
   static String filterReply(WakeExecutor.WakeContext context, String rawResult) {
     if (Strings.isBlank(rawResult)) {
       return null;
     }
     var trimmed = rawResult.trim();
-    var silent =
-        Boolean.TRUE.equals(context.payload().get("silent_on_noop"))
-            || (context.routine() != null && context.routine().silentOnNoop());
-    if (silent && ("NOOP".equalsIgnoreCase(trimmed) || "SILENT".equalsIgnoreCase(trimmed))) {
+    if (isSilentOnNoop(context)
+        && ("NOOP".equalsIgnoreCase(trimmed) || "SILENT".equalsIgnoreCase(trimmed))) {
       return null;
     }
     return trimmed;

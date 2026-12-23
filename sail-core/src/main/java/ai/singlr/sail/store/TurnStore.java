@@ -647,7 +647,7 @@ public final class TurnStore {
   /**
    * Closes specifically open turn {@code (threadId, turn)} on {@code session} for an in-process
    * runtime (such as Helios) without reading or writing {@code chat_items}: when {@code replyText}
-   * is non-blank, appends one {@code text} message authored by the turn's agent atomically inside
+   * is non-blank or {@code steps > 0}, appends the agent's reply and step summary atomically inside
    * the same transaction as closing the turn row.
    */
   public Optional<Closed> closedDirectTurn(
@@ -656,6 +656,7 @@ public final class TurnStore {
       String expectedWakeId,
       String session,
       String replyText,
+      long steps,
       Usage usage,
       Instant at) {
     MessagingLimits.requireThreadId(threadId);
@@ -673,7 +674,7 @@ public final class TurnStore {
           if (open == null) {
             return Optional.empty();
           }
-          return Optional.of(closeDirectInTx(open, replyText, usage, at));
+          return Optional.of(closeDirectInTx(open, replyText, Math.max(0L, steps), usage, at));
         });
   }
 
@@ -732,7 +733,8 @@ public final class TurnStore {
         row.text(12));
   }
 
-  private Closed closeDirectInTx(ClosingRow open, String replyText, Usage usage, Instant at) {
+  private Closed closeDirectInTx(
+      ClosingRow open, String replyText, long steps, Usage usage, Instant at) {
     var audience =
         StreamLog.Audience.thread(open.channelId(), open.threadId(), open.restrictedTo());
     asks.withdrawOpenInTurn(
@@ -742,7 +744,13 @@ public final class TurnStore {
         audience,
         AskStore.withdrawnSentence(open.agent()),
         at);
-    var wroteVisible = !Strings.isBlank(replyText);
+    var silentCheckOnly =
+        Strings.isBlank(replyText)
+            && steps > 0L
+            && open.wakeId() != null
+            && RoutineWokeNote.isSilentOnNoopWakeInTx(db, open.wakeId());
+    var effectiveSteps = silentCheckOnly ? 0L : steps;
+    var wroteVisible = !Strings.isBlank(replyText) || effectiveSteps > 0L;
     var baseSeq = open.lastSeq();
     if (wroteVisible
         && RoutineWokeNote.ensureInTx(
@@ -759,14 +767,17 @@ public final class TurnStore {
         baseSeq,
         open.since(),
         replyText,
+        effectiveSteps,
         usage,
+        open.billingSource(),
         at);
     db.execute(
         "UPDATE thread_turns SET first_item = COALESCE(first_item, 0), last_item = 0,"
-            + " ended_at = ?1, steps = 0, tokens_in = ?2, tokens_out = ?3,"
-            + " cost_usd = ?4, duration_ms = ?5"
-            + " WHERE thread_id = ?6 AND turn = ?7 AND ended_at IS NULL",
+            + " ended_at = ?1, steps = ?2, tokens_in = ?3, tokens_out = ?4,"
+            + " cost_usd = ?5, duration_ms = ?6"
+            + " WHERE thread_id = ?7 AND turn = ?8 AND ended_at IS NULL",
         at,
+        steps,
         usage == null ? null : usage.tokensIn(),
         usage == null ? null : usage.tokensOut(),
         usage == null ? null : usage.costUsd(),
