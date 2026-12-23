@@ -118,7 +118,8 @@ final class ThreadHierarchy {
                   nextDepth,
                   null,
                   null,
-                  false);
+                  false,
+                  null);
           var audience =
               StreamLog.Audience.thread(
                   channelId,
@@ -244,7 +245,8 @@ final class ThreadHierarchy {
                   0,
                   null,
                   null,
-                  false);
+                  false,
+                  null);
           var audience =
               StreamLog.Audience.thread(
                   channelId,

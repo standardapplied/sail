@@ -265,7 +265,7 @@ public final class TaskBoard {
 
   private static Placed mapCard(Sqlite.Row row) {
     return new Placed(
-        new Card(ThreadStore.mapThread(row), MessagingAccess.parseParticipants(row.text(45))),
-        row.integer(46));
+        new Card(ThreadStore.mapThread(row), MessagingAccess.parseParticipants(row.text(49))),
+        row.integer(50));
   }
 }

@@ -42,11 +42,44 @@ final class ScaleEndpoints {
     if (filter == null) {
       return threads.threads(personId, channelId, before, limit);
     }
-    if (!"active".equals(filter)) {
-      throw new IllegalArgumentException("Filter must be 'active'.");
+    if ("active".equals(filter)) {
+      return ActiveChannelThreads.activeThreads(
+          stores.db(), stores.streamLog(), personId, channelId, before, limit);
     }
-    return ActiveChannelThreads.activeThreads(
-        stores.db(), stores.streamLog(), personId, channelId, before, limit);
+    var needsYou = false;
+    var working = false;
+    var tokens = filter.split(",", -1);
+    for (var token : tokens) {
+      switch (token) {
+        case "needs_you" -> {
+          if (needsYou) {
+            throw new IllegalArgumentException(
+                "Filter must be 'active' or a comma-separated subset of 'needs_you,working'.");
+          }
+          needsYou = true;
+        }
+        case "working" -> {
+          if (working) {
+            throw new IllegalArgumentException(
+                "Filter must be 'active' or a comma-separated subset of 'needs_you,working'.");
+          }
+          working = true;
+        }
+        default ->
+            throw new IllegalArgumentException(
+                "Filter must be 'active' or a comma-separated subset of 'needs_you,working'.");
+      }
+    }
+    return ActiveChannelThreads.filteredThreads(
+        stores.db(),
+        stores.streamLog(),
+        personId,
+        channelId,
+        before,
+        limit,
+        false,
+        needsYou,
+        working);
   }
 
   ApiResponse search(String personId, HttpExchange exchange, Map<String, String> params) {

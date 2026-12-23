@@ -116,7 +116,8 @@ class ThreadComputerTest {
             null,
             null,
             null,
-            null),
+            null,
+            0),
         bench
             .stores
             .threads()

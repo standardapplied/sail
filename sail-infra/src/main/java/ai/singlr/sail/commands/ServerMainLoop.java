@@ -18,6 +18,7 @@ import ai.singlr.sail.mainloop.MainLoopLifecycle;
 import ai.singlr.sail.mainloop.MainLoopOnTheBox;
 import ai.singlr.sail.mainloop.SessionPreparer;
 import ai.singlr.sail.mainloop.WakeWorker;
+import ai.singlr.sail.store.TurnItems;
 import ai.singlr.sail.traces.ColdTraceStore;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -53,6 +54,7 @@ final class ServerMainLoop implements AutoCloseable {
     HeliosWakeExecutor.WordsStreamFactory wordsStreamFactory =
         (threadId, agent, turnId) -> {
           var words = TurnWords.of(messaging, threadId, agent, turnId);
+          var turnSeq = parseTurnSeq(turnId);
           return new HeliosWakeExecutor.WordsSink() {
             @Override
             public void say(String text) {
@@ -62,6 +64,19 @@ final class ServerMainLoop implements AutoCloseable {
             @Override
             public void flush() {
               words.flush();
+            }
+
+            @Override
+            public void doing(String label) {
+              if (turnSeq > 0L) {
+                TurnItems.updateDoingForThread(
+                    messaging.db(),
+                    messaging.streamLog(),
+                    threadId,
+                    turnSeq,
+                    label,
+                    messaging.clock().instant());
+              }
             }
           };
         };
@@ -131,5 +146,21 @@ final class ServerMainLoop implements AutoCloseable {
   @Override
   public void close() {
     delegate.close();
+  }
+
+  private static long parseTurnSeq(String turnId) {
+    if (turnId == null) {
+      return 0L;
+    }
+    var dot = turnId.lastIndexOf('.');
+    if (dot < 0 || dot + 1 >= turnId.length()) {
+      return 0L;
+    }
+    try {
+      var parsed = Long.parseLong(turnId.substring(dot + 1));
+      return parsed > 0L ? parsed : 0L;
+    } catch (NumberFormatException ignored) {
+      return 0L;
+    }
   }
 }

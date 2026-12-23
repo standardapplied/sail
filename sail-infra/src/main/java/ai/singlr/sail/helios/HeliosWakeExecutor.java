@@ -73,11 +73,14 @@ public final class HeliosWakeExecutor implements WakeExecutor {
     ExecutionProvider create(String container, String companySocketPath);
   }
 
-  /** Sink receiving streamed assistant text deltas for one Helios turn. */
+  /** Sink receiving streamed assistant text deltas and step labels for one Helios turn. */
   public interface WordsSink {
     void say(String text);
 
     void flush();
+
+    /** Optional step-level doing label reported on {@code QueryEvent.ToolUse} (N1). */
+    default void doing(String label) {}
   }
 
   /** Seam creating a {@link WordsSink} so focused SSE clients receive live Helios {@code words}. */

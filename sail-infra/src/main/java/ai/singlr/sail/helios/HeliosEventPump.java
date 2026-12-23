@@ -91,8 +91,12 @@ final class HeliosEventPump {
     var released = !silentOnNoop;
     try {
       for (var event : events) {
-        if (event instanceof QueryEvent.ToolUse) {
+        if (event instanceof QueryEvent.ToolUse toolUse) {
           toolSteps.incrementAndGet();
+          var callName = toolUse.call() == null ? null : toolUse.call().name();
+          if (wordsSink != null && callName != null && !callName.isBlank()) {
+            wordsSink.doing(callName);
+          }
         } else if (event instanceof QueryEvent.AssistantText text && wordsSink != null) {
           var delta = text.text();
           if (delta == null || delta.isEmpty()) {

@@ -82,6 +82,109 @@ final class AskDetail {
     return new Parsed(to, requestId, answered, withdrawn);
   }
 
+  /**
+   * Builds a concise single-line summary for {@code thread.ask.summary} (N2): for an approval, its
+   * action and target name; otherwise the ask's question clipped to {@link
+   * MessagingLimits#ASK_SUMMARY_MAX}. Returns {@code null} when blank or unparseable.
+   */
+  @SuppressWarnings("unchecked")
+  static String summarizeAsk(String detailJson) {
+    if (detailJson == null || detailJson.isBlank()) {
+      return null;
+    }
+    Map<String, Object> detail;
+    try {
+      detail = YamlUtil.parseJsonLine(detailJson, MessagingLimits.DETAIL_MAX);
+    } catch (RuntimeException invalid) {
+      return null;
+    }
+    if (!(detail.get("ask") instanceof Map<?, ?> rawAsk)) {
+      return null;
+    }
+    var ask = (Map<String, Object>) rawAsk;
+    var question = stringField(ask, "question");
+    if (ask.get("approval") instanceof Map<?, ?> rawApproval) {
+      var approvalSummary = summarizeApproval((Map<String, Object>) rawApproval, ask, question);
+      if (approvalSummary != null) {
+        return MessagingLimits.clipOneLine(approvalSummary, MessagingLimits.ASK_SUMMARY_MAX);
+      }
+    }
+    return MessagingLimits.clipOneLine(question, MessagingLimits.ASK_SUMMARY_MAX);
+  }
+
+  private static String summarizeApproval(
+      Map<String, Object> approval, Map<String, Object> ask, String question) {
+    var action = stringField(approval, "action");
+    if (action == null) {
+      return question;
+    }
+    var channelName = stringField(approval, "target_channel_name");
+    var threadTitle = stringField(approval, "target_thread_title");
+    return switch (action) {
+      case "post_message" ->
+          targetSuffix("Post to", channelName != null ? "#" + channelName : threadTitle);
+      case "spawn_thread" ->
+          targetSuffix(
+              "Start sub-thread in", channelName != null ? "#" + channelName : threadTitle);
+      case "spawn_plan" ->
+          approval.get("spawn_plan") instanceof List<?> list && !list.isEmpty()
+              ? "Run " + list.size() + "-step delegation plan"
+              : "Run delegation plan";
+      case "task_set" -> targetSuffix("Update task", threadTitle);
+      case "connector_call" -> summarizeConnectorCall(approval);
+      case "artifact_publish" -> {
+        var name = stringField(approval, "title");
+        if (name == null) {
+          name = stringField(approval, "file_path");
+        }
+        yield targetSuffix("Publish", name);
+      }
+      case "mcp_tool" -> {
+        if (question != null) {
+          yield question;
+        }
+        var toolName = nestedString(ask, "request", "detail", "name");
+        yield targetSuffix("Run", toolName);
+      }
+      default -> question != null ? question : action;
+    };
+  }
+
+  private static String summarizeConnectorCall(Map<String, Object> approval) {
+    var tool = stringField(approval, "tool");
+    var connector = stringField(approval, "connector_name");
+    if (connector == null) {
+      connector = stringField(approval, "connector_slug");
+    }
+    if (tool != null && connector != null) {
+      return tool + " on " + connector;
+    }
+    if (tool != null) {
+      return tool;
+    }
+    return connector != null ? "Call " + connector : "Call connector";
+  }
+
+  private static String targetSuffix(String verb, String target) {
+    return target == null ? verb : verb + " " + target;
+  }
+
+  private static String stringField(Map<String, Object> map, String key) {
+    return map.get(key) instanceof String s && !s.isBlank() ? s.strip() : null;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static String nestedString(Map<String, Object> map, String... path) {
+    Object cur = map;
+    for (var key : path) {
+      if (!(cur instanceof Map<?, ?> next)) {
+        return null;
+      }
+      cur = ((Map<String, Object>) next).get(key);
+    }
+    return cur instanceof String s && !s.isBlank() ? s.strip() : null;
+  }
+
   static ThreadMessages.Message withDetail(ThreadMessages.Message message, String detail) {
     return new ThreadMessages.Message(
         message.id(),

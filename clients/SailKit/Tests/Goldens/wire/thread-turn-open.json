@@ -45,6 +45,7 @@
       "title": "Build check",
       "turn": {
         "agent": "claude-code",
+        "doing": "Print probe-ok",
         "next_index": 1,
         "since": "2026-11-27T09:00:00.000Z",
         "turn_id": "00000000-0000-7000-8000-000000000009.1",
@@ -53,7 +54,7 @@
       "visibility": "channel"
     },
     "headers": {
-      "seq": "10"
+      "seq": "11"
     },
     "status": 200
   }

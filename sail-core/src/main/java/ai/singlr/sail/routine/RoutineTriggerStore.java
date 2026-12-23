@@ -20,6 +20,7 @@ import ai.singlr.sail.store.MessagingAccess;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.RoutineDeskThread;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import java.time.Instant;
@@ -176,6 +177,9 @@ public final class RoutineTriggerStore {
           var inserted = loadTriggerInTx(id).orElseThrow();
           StreamLog.foundationChanged(
               db, StreamLog.Audience.channel(routine.channelId()), "routine", routine.id(), now);
+          if (routine.threadId() != null) {
+            RoutineDeskThread.announceChangedInTx(db, routine.threadId(), now);
+          }
           return new Positioned<>(new CreatedTrigger(inserted, rawSecret), StreamLog.position(db));
         });
   }
@@ -254,6 +258,9 @@ public final class RoutineTriggerStore {
           var updated = loadTriggerInTx(current.id()).orElseThrow();
           StreamLog.foundationChanged(
               db, StreamLog.Audience.channel(routine.channelId()), "routine", routine.id(), now);
+          if (routine.threadId() != null) {
+            RoutineDeskThread.announceChangedInTx(db, routine.threadId(), now);
+          }
           return new Positioned<>(updated, StreamLog.position(db));
         });
   }
@@ -272,13 +279,13 @@ public final class RoutineTriggerStore {
           var current =
               loadRoutineTriggerInTx(routine.id(), triggerId)
                   .orElseThrow(MessagingNotFoundException::trigger);
+          var now = clock.instant();
           db.execute("DELETE FROM routine_triggers WHERE id = ?1", current.id());
           StreamLog.foundationChanged(
-              db,
-              StreamLog.Audience.channel(routine.channelId()),
-              "routine",
-              routine.id(),
-              clock.instant());
+              db, StreamLog.Audience.channel(routine.channelId()), "routine", routine.id(), now);
+          if (routine.threadId() != null) {
+            RoutineDeskThread.announceChangedInTx(db, routine.threadId(), now);
+          }
           return StreamLog.position(db);
         });
   }
@@ -320,12 +327,14 @@ public final class RoutineTriggerStore {
                 nextRun,
                 now);
             if (companyPaused || hasActiveRunInTx(trigger.routineId())) {
+              RoutineDeskThread.announceRunUpdateInTx(db, trigger.routineId(), now);
               continue;
             }
             var routine = loadRoutineInTx(trigger.routineId()).orElse(null);
             if (routine == null
                 || !routine.enabled()
                 || RoutineSupport.checkDailyBudgetExceeded(db, routine, now).isPresent()) {
+              RoutineDeskThread.announceRunUpdateInTx(db, trigger.routineId(), now);
               continue;
             }
             db.execute(
@@ -334,6 +343,7 @@ public final class RoutineTriggerStore {
                 now);
             var run =
                 RoutineSupport.insertRunInTx(db, routine.id(), "schedule:" + trigger.id(), now);
+            RoutineDeskThread.announceRunUpdateInTx(db, routine.id(), now);
             var updatedTrigger = loadTriggerInTx(trigger.id()).orElse(trigger);
             claimed.add(new ClaimedTriggerRun(routine, run, updatedTrigger));
           }
@@ -448,6 +458,7 @@ public final class RoutineTriggerStore {
               routine.id(),
               now);
           var run = RoutineSupport.insertRunInTx(db, routine.id(), triggerSource, now);
+          RoutineDeskThread.announceRunUpdateInTx(db, routine.id(), now);
           return Optional.of(new ClaimedTriggerRun(routine, run, trigger));
         });
   }

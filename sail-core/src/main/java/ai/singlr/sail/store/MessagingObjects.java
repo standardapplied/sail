@@ -6,6 +6,7 @@
 package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -229,25 +230,7 @@ public final class MessagingObjects {
               .map(agent -> agentObject(agent, thread.ownerId(), thread.direct()))
               .toList());
     }
-    if (thread.turnOpen()) {
-      var turn = new LinkedHashMap<String, Object>();
-      turn.put("turn_id", thread.id() + "." + thread.turn());
-      turn.put("agent", thread.turnAgent());
-      turn.put("since", DateTimeUtils.format(thread.turnSince()));
-      map.put("turn", turn);
-    }
-    if (thread.ask() != null) {
-      var ask = new LinkedHashMap<String, Object>();
-      ask.put("message", thread.ask().message().format());
-      ask.put("to", thread.ask().to());
-      map.put("ask", ask);
-    }
-    var last = new LinkedHashMap<String, Object>();
-    last.put("seq", thread.last().seq());
-    last.put("author", thread.last().authorId());
-    last.put("text", thread.last().text());
-    last.put("at", DateTimeUtils.format(thread.last().at()));
-    map.put("last", last);
+    ThreadRowWire.putTurnAndAsk(map, thread);
     map.put("activity", thread.activity());
     if (includeLastReadSeq) {
       map.put("last_read_seq", thread.lastReadSeq());
@@ -267,16 +250,19 @@ public final class MessagingObjects {
     if (thread.cloakOverride() != null) {
       map.put("cloak_override", thread.cloakOverride());
     }
-    if (thread.routine() != null) {
-      var routine = new LinkedHashMap<String, Object>();
-      routine.put("id", thread.routine().id());
-      routine.put("slug", thread.routine().slug());
-      routine.put("name", thread.routine().name());
-      map.put("routine", routine);
-    }
+    ThreadRowWire.putRoutine(map, thread);
     map.put("computer", computerObject(thread.computer()));
     map.put("created_at", DateTimeUtils.format(thread.createdAt()));
     return map;
+  }
+
+  /** Attaches non-empty {@code latest_artifact} filename to a child thread object (N5). */
+  public static Map<String, Object> withLatestArtifact(
+      Map<String, Object> thread, String latestArtifact) {
+    if (!Strings.isBlank(latestArtifact)) {
+      thread.put("latest_artifact", latestArtifact);
+    }
+    return thread;
   }
 
   /** Attaches non-zero {@code children_count} and {@code children_running} to a thread object. */
@@ -359,6 +345,7 @@ public final class MessagingObjects {
     if (computer.templateVersion() != null) {
       map.put("template_version", computer.templateVersion());
     }
+    ThreadRowWire.putComputerChangedFiles(map, computer);
     if (computer.templateCurrent() != null) {
       map.put("template_current", computer.templateCurrent());
     }

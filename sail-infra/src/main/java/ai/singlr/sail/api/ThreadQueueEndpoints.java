@@ -88,6 +88,23 @@ final class ThreadQueueEndpoints {
       String personId,
       List<ThreadStore.Thread> list,
       ApiResponse response) {
+    enrichThreads(stores, personId, list, response, false);
+  }
+
+  static void enrichChildList(
+      MessagingRouter.Stores stores,
+      String personId,
+      List<ThreadStore.Thread> list,
+      ApiResponse response) {
+    enrichThreads(stores, personId, list, response, true);
+  }
+
+  private static void enrichThreads(
+      MessagingRouter.Stores stores,
+      String personId,
+      List<ThreadStore.Thread> list,
+      ApiResponse response,
+      boolean includeLatestArtifact) {
     if (list.isEmpty()) {
       return;
     }
@@ -103,7 +120,11 @@ final class ThreadQueueEndpoints {
         openIds.isEmpty()
             ? Map.<String, List<ThreadQueue.Entry>>of()
             : threadQueue.forThreads(openIds);
-    if (stats.isEmpty() && queues.isEmpty()) {
+    var artifacts =
+        includeLatestArtifact
+            ? threadQueue.latestArtifacts(personId, ids)
+            : Map.<String, String>of();
+    if (stats.isEmpty() && queues.isEmpty() && artifacts.isEmpty()) {
       return;
     }
     @SuppressWarnings("unchecked")
@@ -112,6 +133,9 @@ final class ThreadQueueEndpoints {
       var id = (String) item.get("id");
       MessagingObjects.withChildCounts(item, stats.get(id));
       MessagingObjects.withQueue(item, queues.get(id));
+      if (includeLatestArtifact) {
+        MessagingObjects.withLatestArtifact(item, artifacts.get(id));
+      }
     }
   }
 

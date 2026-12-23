@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1044;
+  public static final int CURRENT_VERSION = 1045;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2000,7 +2000,12 @@ public final class SchemaManager {
                   "ALTER TABLE thread_agents ADD COLUMN agent_kind TEXT NOT NULL DEFAULT 'harness'"
                       + " CHECK (agent_kind IN ('harness', 'company_agent'))",
                   "UPDATE thread_agents SET agent_kind = 'company_agent'"
-                      + " WHERE agent NOT IN ('claude-code', 'codex', 'antigravity')")));
+                      + " WHERE agent NOT IN ('claude-code', 'codex', 'antigravity')")),
+          new Migration(
+              1045,
+              List.of(
+                  "ALTER TABLE thread_turns ADD COLUMN doing TEXT",
+                  "ALTER TABLE thread_computers ADD COLUMN changed_files INTEGER")));
 
   private final Sqlite db;
 

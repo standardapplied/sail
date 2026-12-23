@@ -19,6 +19,8 @@ public final class MessagingLimits {
   public static final int TITLE_MAX = 200;
   public static final int TEXT_MAX = 16_000;
   public static final int THREAD_PREVIEW_MAX = 280;
+  public static final int DOING_MAX = 80;
+  public static final int ASK_SUMMARY_MAX = 120;
   public static final Pattern CLIENT_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
   public static final int MEMBERS_MAX = 1_000;
 
@@ -180,6 +182,39 @@ public final class MessagingLimits {
 
   public static String preview(String text) {
     return Strings.clip(text, THREAD_PREVIEW_MAX);
+  }
+
+  /**
+   * Flattens whitespace and control characters into single spaces and clips to {@code maxChars},
+   * returning {@code null} when nothing printable remains.
+   */
+  public static String clipOneLine(String text, int maxChars) {
+    if (text == null || text.isEmpty() || maxChars <= 0) {
+      return null;
+    }
+    var out = new StringBuilder(Math.min(text.length(), maxChars));
+    var needSpace = false;
+    for (var i = 0; i < text.length(); i++) {
+      var ch = text.charAt(i);
+      if (Character.isWhitespace(ch) || Character.isISOControl(ch)) {
+        if (!out.isEmpty()) {
+          needSpace = true;
+        }
+        continue;
+      }
+      if (needSpace) {
+        out.append(' ');
+        needSpace = false;
+      }
+      out.append(ch);
+      if (out.length() > maxChars) {
+        break;
+      }
+    }
+    if (out.isEmpty()) {
+      return null;
+    }
+    return truncateChars(out.toString(), maxChars);
   }
 
   /**

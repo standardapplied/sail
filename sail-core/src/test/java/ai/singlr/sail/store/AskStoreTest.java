@@ -163,7 +163,16 @@ class AskStoreTest {
             StreamLog.EventType.INBOX_ADDED),
         events.stream().map(StreamLog.Event::type).toList());
     assertEquals(
-        Map.of("message", second.id().format(), "to", ada), objectOf(events.get(3)).get("ask"));
+        Map.of(
+            "message",
+            second.id().format(),
+            "to",
+            ada,
+            "by",
+            "claude-code",
+            "summary",
+            "Delete it all?"),
+        objectOf(events.get(3)).get("ask"));
     assertEquals(
         AskStore.withdrawnSentence("claude-code"),
         asks.ask(ada, thread.id(), first.seq()).withdrawn());
@@ -716,7 +725,7 @@ class AskStoreTest {
     var first =
         asks.asked(session, "r1", "One?", List.of("allow", "deny"), SAMPLE_REQUEST, AT)
             .orElseThrow();
-    var firstOpen = new ThreadStore.OpenAsk(first.id(), ada);
+    var firstOpen = new ThreadStore.OpenAsk(first.id(), ada, "claude-code", "One?");
     assertEquals(firstOpen, askOf(thread.id()));
     assertEquals(wire(firstOpen), objectOf(lastThreadChanged()).get("ask"));
 
@@ -733,7 +742,7 @@ class AskStoreTest {
         "c-facts",
         new ChatWire.Reply(ChatWire.Decision.ALLOW, null, List.of()),
         AT);
-    var secondOpen = new ThreadStore.OpenAsk(second.id(), ada);
+    var secondOpen = new ThreadStore.OpenAsk(second.id(), ada, "claude-code", "Two?");
     assertEquals(secondOpen, askOf(thread.id()));
     assertEquals(
         List.of(
@@ -799,7 +808,7 @@ class AskStoreTest {
         asks.asked(session, "r-who", "Run?", List.of("allow", "deny"), SAMPLE_REQUEST, AT)
             .orElseThrow();
 
-    var open = new ThreadStore.OpenAsk(ask.id(), ada);
+    var open = new ThreadStore.OpenAsk(ask.id(), ada, "claude-code", "Run?");
     assertEquals(open, threads.thread(bob, secret.id()).value().ask());
     assertEquals(
         List.of(open),
@@ -844,7 +853,16 @@ class AskStoreTest {
   }
 
   private static Map<String, Object> wire(ThreadStore.OpenAsk ask) {
-    return Map.of("message", ask.message().format(), "to", ask.to());
+    var map = new java.util.LinkedHashMap<String, Object>();
+    map.put("message", ask.message().format());
+    map.put("to", ask.to());
+    if (ask.by() != null) {
+      map.put("by", ask.by());
+    }
+    if (ask.summary() != null) {
+      map.put("summary", ask.summary());
+    }
+    return map;
   }
 
   @SuppressWarnings("unchecked")

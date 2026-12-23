@@ -396,9 +396,9 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     @Test func aThreadReadMidTurnCarriesTheTurnWithItsWordsAndTheIndexOfTheNextFrame() async throws {
         let (_, client) = served(try recorded("thread-turn-open"))
         let (read, cursor) = try await client.read(.thread(turned))
-        #expect(read.turn == .init(turnID: "\(turned).1", agent: "claude-code", since: read.turn?.since ?? .distantPast, words: "done", nextIndex: 1))
+        #expect(read.turn == .init(turnID: "\(turned).1", agent: "claude-code", since: read.turn?.since ?? .distantPast, doing: "Print probe-ok", words: "done", nextIndex: 1))
         #expect(read.computer == .init(kind: .known(.workspace), state: .known(.running), since: recordedSince))
-        #expect(cursor == Cursor(10))
+        #expect(cursor == Cursor(11))
     }
 
     /// Its owner asks the thread which workspace its computer is, and for a ticket to its terminal by the thread alone: the
@@ -406,7 +406,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
     @Test func theOwnerAsksTheThreadForItsComputerAndATerminalTicket() async throws {
         let (_, computerClient) = served(try recorded("thread-computer"))
         let (computer, at) = try await computerClient.read(.threadComputer(turned))
-        #expect(computer.place == ThreadPlace(project: "acme", workspace: "try") && computer.kind == .known(.workspace) && at == Cursor(10))
+        #expect(computer.place == ThreadPlace(project: "acme", workspace: "try") && computer.kind == .known(.workspace) && at == Cursor(11))
         let (_, ticketClient) = served(try recorded("thread-terminal-ticket"))
         let ticket = try await ticketClient.send(try .threadTerminalTicket(turned))
         #expect(ticket.session == "app-shell" && ticket.start == .attach && ticket.place == ThreadPlace(project: "acme", workspace: "try"))
@@ -459,7 +459,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         let (server, client) = served(try recorded("thread-files-ticket"))
         let (ticket, at) = try await client.read(.threadFilesTicket(turned))
         #expect(ticket.place == ThreadPlace(project: "acme", workspace: "try") && ticket.terminal.ticket == "tkt-golden" && ticket.terminal.address == "127.0.0.1:7900")
-        #expect(at == Cursor(10))
+        #expect(at == Cursor(11))
         let request = try #require(await server.requests.first)
         #expect(request.body == nil && request.path == "/v1/threads/\(turned)/files:ticket")
         let refused: [(String, String, ErrorCode, String)] = [
@@ -605,7 +605,7 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
 
     /// A thread says on its own object that an ask is open and whom it asks, in its channel's list and in its own read alike.
     @Test func aThreadWithAnOpenAskSaysWhichAskAndWhomItAsks() async throws {
-        let open = ChannelThread.Ask(message: "\(asked).2", to: ada)
+        let open = ChannelThread.Ask(message: "\(asked).2", to: ada, by: "claude-code", summary: "Write current date into stamp.txt")
         let (_, listing) = served(try recorded("channel-threads-ask"))
         let page = try await listing.send(.threads(channel: agents, limit: 50))
         #expect(page.threads.map(\.id) == [asked, turned] && page.threads.map(\.ask) == [open, nil])
