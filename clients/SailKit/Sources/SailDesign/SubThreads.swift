@@ -30,14 +30,20 @@ public enum SubThreadWords {
     public static func working(for seconds: Double) -> String {
         "Working · \(Ago.span(seconds))"
     }
+
+    /// The phone's head of the block, where its glyphs say the rest: "2 sub-threads · 1 working", the working unsaid at none.
+    public static func compactHead(_ count: Int, working: Int) -> String {
+        working > 0 ? "\(Self.count(count)) · \(working) working" : Self.count(count)
+    }
 }
 
 /// The block in a thread's conversation where its agent started sub-threads (DESIGN-SYSTEM.md section 5, Sub-threads): its head,
 /// how many it lists and how many are running, and a row a sub-thread.
 public struct SpawnFacts: Equatable, Sendable {
     /// A sub-thread's row: its state's glyph, none at rest; its title; its agent's mark, where the app has one for it; what it is
-    /// doing, in a few words, none at rest; and whether Inspect and Take over are offered. One not read yet (`pending`) says its
-    /// title and its agent as the note of its start did, and offers nothing.
+    /// doing, in a few words, none at rest; how long its agent's turn has been open, while one is ("6 min"); and whether Inspect
+    /// and Take over are offered. One not read yet (`pending`) says its title and its agent as the note of its start did, and
+    /// offers nothing.
     public struct Row: Equatable, Sendable, Identifiable {
         public let id: String
         public let title: String
@@ -46,8 +52,13 @@ public struct SpawnFacts: Equatable, Sendable {
         public let said: String
         public let pending: Bool
         public let takesOver: Bool
+        public let span: String?
 
-        public init(id: String, title: String, status: Status? = nil, agent: ProgramMark? = nil, said: String = "", pending: Bool = false, takesOver: Bool = false) {
+        public init(
+            id: String, title: String, status: Status? = nil, agent: ProgramMark? = nil, said: String = "", pending: Bool = false, takesOver: Bool = false,
+            span: String? = nil
+        ) {
+            self.span = span
             self.id = id
             self.title = title
             self.status = status
@@ -60,6 +71,12 @@ public struct SpawnFacts: Equatable, Sendable {
         /// Its words for VoiceOver: its title, its agent's name and what it is doing.
         public var voiced: String {
             [title, agent?.said, said.isEmpty ? status?.said : said].compactMap(\.self).joined(separator: ", ")
+        }
+
+        /// What the phone's row says at its end, where its glyph says the state: how long its agent has worked while it works,
+        /// else what it is doing ("Done", "Needs you").
+        public var short: String {
+            span ?? said
         }
     }
 

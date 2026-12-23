@@ -58,7 +58,7 @@ import Testing
         }
         #expect(block.head == "2 sub-threads · 1 running" && block.running == 1)
         #expect(block.rows == [
-            SpawnFacts.Row(id: childID, title: "Drive steps", status: Status(.working, said: "Working"), agent: Self.claude, said: "Working · 6 min"),
+            SpawnFacts.Row(id: childID, title: "Drive steps", status: Status(.working, said: "Working"), agent: Self.claude, said: "Working · 6 min", span: "6 min"),
             SpawnFacts.Row(id: Self.second, title: "Design spec", status: Status(.done), agent: Self.claude, said: "Done"),
         ])
     }
@@ -75,6 +75,7 @@ import Testing
         stream.write(try frame(of: try recordedChild { ($0["owner"], $0["turn"]) = (recordedBob, nil) }, id: 30))
         await bench.until { bench.store.cursor == Cursor(30) }
         #expect(try rows(bench).map(\.takesOver) == [false, false] && rows(bench).map(\.said) == ["", "Working · 6 min"])
+        #expect(try rows(bench).map(\.span) == [nil, "6 min"], "only a sub-thread whose agent works says how long")
         #expect(try #require(bench.store.threadScreen(now: Self.now)?.lines.last).facts == .spawned(SpawnFacts(rows: try rows(bench), running: 1)))
     }
 

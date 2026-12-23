@@ -69,13 +69,17 @@ public struct ThreadLine: Equatable, Sendable {
     /// The start of the calendar day this line opens, where it is the first of its day in the thread: a screen draws that day's
     /// name (``ThreadWords/day(_:now:calendar:)``) over it. Nil for every other line.
     public let day: Date?
+    /// The divider a note of a routine's wake may be drawn as in place of its quiet line (its facts' words are the note's text,
+    /// as before); nil on every other line.
+    public let divider: WakeDivider?
 
-    public init(key: Key, facts: Facts, comment: Bool = false, names: [String: String] = [:], day: Date? = nil) {
+    public init(key: Key, facts: Facts, comment: Bool = false, names: [String: String] = [:], day: Date? = nil, divider: WakeDivider? = nil) {
         self.key = key
         self.facts = facts
         self.comment = comment
         self.names = names
         self.day = day
+        self.divider = divider
     }
 
     /// The days `days` (each line's own, nil for a line that has none: the unread divider and the agent's open turn, which stay as
@@ -99,7 +103,7 @@ public struct ThreadLine: Equatable, Sendable {
             }
             defer { last = start }
             guard start != last else { return line }
-            return ThreadLine(key: line.key, facts: line.facts, comment: line.comment, names: line.names, day: start)
+            return ThreadLine(key: line.key, facts: line.facts, comment: line.comment, names: line.names, day: start, divider: line.divider)
         }
     }
 }
@@ -121,8 +125,9 @@ extension SessionStore {
         pending.filter { if case let .thread(id, _) = $0.into { id == openThread } else { false } }
     }
 
-    /// The open thread's screen, its times said as of `now`; nil while no thread is open.
-    public func threadScreen(now: Date, calendar: Calendar = .current) -> ThreadScreen? {
+    /// The open thread's screen, its times said as of `now` by `ago` (the Mac's "12 min ago"; the phone's shorter "12 min"); nil
+    /// while no thread is open.
+    public func threadScreen(now: Date, calendar: Calendar = .current, ago: (Double) -> String = Ago.said) -> ThreadScreen? {
         guard let id = openThread else { return nil }
         let me = me?.person.id
         let named = { [self] (member: String) in
@@ -133,7 +138,7 @@ extension SessionStore {
         let working = directs && thread?.turn != nil && writable
         let commentsOnly = thread?.agent != nil && !directs
         return ThreadScreen(
-            id: id, head: head, members: thread.map { members(of: $0, me: me, named: named) }, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: days(of: lines(me: me, named: named, now: now), now: now, calendar: calendar),
+            id: id, head: head, members: thread.map { members(of: $0, me: me, named: named) }, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: days(of: lines(me: me, named: named, now: now, ago: ago), now: now, calendar: calendar),
             older: (messages.first?.seq ?? 1) > 1, newest: messages.last?.seq,
             composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id], commentsOnly: commentsOnly),
             queue: thread.map { queue(of: $0, me: me, named: named) } ?? [], failed: failed[.thread(id)],
@@ -275,13 +280,13 @@ extension SessionStore {
         return ThreadLine.marked(lines, days: days, calendar: calendar)
     }
 
-    private func lines(me: String?, named: (String) -> String, now: Date) -> [ThreadLine] {
+    private func lines(me: String?, named: (String) -> String, now: Date, ago: (Double) -> String) -> [ThreadLine] {
         let agents = Set((thread.flatMap { members[$0.channelID] } ?? []).filter { $0.kind == .known(.agent) }.map(\.id) + [thread?.agent?.id].compactMap(\.self))
         let asked = askIDs
         let channel = thread?.channelID
         var lines: [ThreadLine] = [], said: String?
-        func add(_ key: ThreadLine.Key, _ facts: MessageFacts, comment: Bool = false, names text: String? = nil) {
-            lines.append(ThreadLine(key: key, facts: .message(facts), comment: comment, names: text.map { names(in: $0, of: channel) } ?? [:]))
+        func add(_ key: ThreadLine.Key, _ facts: MessageFacts, comment: Bool = false, names text: String? = nil, divider: WakeDivider? = nil) {
+            lines.append(ThreadLine(key: key, facts: .message(facts), comment: comment, names: text.map { names(in: $0, of: channel) } ?? [:], divider: divider))
         }
         for message in messages {
             if message.seq == unreadFrom { add(.new, .new) }
@@ -294,15 +299,15 @@ extension SessionStore {
             }
             switch message.kind {
             case .known(.steps): add(key, .steps(folded(message)))
-            case .known(.note): add(key, .line(message.text ?? ""))
+            case .known(.note): add(key, .line(message.text ?? ""), divider: message.woke.map { WakeDivider($0, text: message.text ?? "") })
             case .known(.answer):
                 guard let given = message.answer, !asked.contains(given.ask) else { continue }
                 add(key, .line(ThreadWords.answered(by: named(author), given.decision, plan: false, message: given.message, answers: given.answers)))
             case _ where author == me:
-                add(key, .mine(by: named(author), at: Ago.said(now.timeIntervalSince(message.at)), text: text, sending: .sent, grouped: grouped), comment: message.isComment, names: text)
+                add(key, .mine(by: named(author), at: ago(now.timeIntervalSince(message.at)), text: text, sending: .sent, grouped: grouped), comment: message.isComment, names: text)
             default:
                 let by = MessageFacts.Author(named(author), agent: agents.contains(author))
-                add(key, .said(by: by, at: Ago.said(now.timeIntervalSince(message.at)), text: text, grouped: grouped), comment: message.isComment, names: text)
+                add(key, .said(by: by, at: ago(now.timeIntervalSince(message.at)), text: text, grouped: grouped), comment: message.isComment, names: text)
             }
         }
         if let speaking = speakingLine() {
@@ -311,7 +316,7 @@ extension SessionStore {
         }
         for post in outgoing {
             let sending: MessageFacts.Sending = post.failed.map { post.mayBeTaken ? .unconfirmed : .failed(Self.refused($0)) } ?? .pending
-            add(.mine(post.clientID), .mine(by: me.map(named) ?? Self.someone, at: Ago.said((uptime() - post.sent) / .seconds(1)), text: post.text, sending: sending, grouped: me != nil && said == me), names: post.text)
+            add(.mine(post.clientID), .mine(by: me.map(named) ?? Self.someone, at: ago((uptime() - post.sent) / .seconds(1)), text: post.text, sending: sending, grouped: me != nil && said == me), names: post.text)
             said = me
         }
         return spawnBlocks(in: lines, me: me, now: now)
@@ -354,7 +359,10 @@ extension SessionStore {
         let about = ChannelWords.agent(named(message.author), for: named(thread?.owner ?? ask.to)) + " · " + ChatWords.wants(type, kind: request.kind)
         let buttons = ask.to == me ? CardButton.offered(type, always: ask.options.contains(.known(.allowAlways))) : []
         let state = state(of: message.id, ask, plan: type == .plan, named: named)
-        return AskFacts(about: about, body: body, buttons: buttons, state: state, refused: refusals[message.id].flatMap(ChatWords.refusal), answerable: writable)
+        let approval = ask.approval.flatMap { ApprovalFacts($0, channel: thread?.channelID, options: ask.options) }
+        return AskFacts(
+            about: about, body: body, buttons: buttons, state: state, refused: refusals[message.id].flatMap(ChatWords.refusal), answerable: writable, approval: approval
+        )
     }
 
     /// An ask answered by an answer message held, though its own change is not heard yet, is answered.
