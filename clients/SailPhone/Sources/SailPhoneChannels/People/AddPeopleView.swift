@@ -26,19 +26,17 @@ struct AddPeopleView: View {
             List {
                 switch store.addable(to: channel) {
                 case let .success(people)? where people.isEmpty:
-                    Text("Everyone is in this channel.").sailText(.small).foregroundStyle(Color(look.textSecondary)).pickListRow(look)
+                    Text("Everyone is in this channel.").sailText(.small).foregroundStyle(Color(look.textSecondary)).pickRow(on: look.surface)
                 case let .success(people)?:
-                    ForEach(people, id: \.id) { row($0).pickListRow(look) }
+                    ForEach(people, id: \.id) { row($0).pickRow(on: look.surface) }
                 case let .failure(error)?:
-                    Text(error.description).sailText(.small).foregroundStyle(Color(look.error)).pickListRow(look)
-                    if error.mayTryAgain { Button(Said.tryAgain) { store.readCandidates(of: channel) }.sailText(.labelStrong).pickListRow(look) }
+                    Text(error.description).sailText(.small).foregroundStyle(Color(look.error)).pickRow(on: look.surface)
+                    if error.mayTryAgain { Button(Said.tryAgain) { store.readCandidates(of: channel) }.sailText(.labelStrong).pickRow(on: look.surface) }
                 case nil:
-                    ProgressView().frame(maxWidth: .infinity, minHeight: Look.Size.bar).accessibilityLabel("Loading").pickListRow(look)
+                    ProgressView().frame(maxWidth: .infinity, minHeight: Look.Size.bar).accessibilityLabel("Loading").pickRow(on: look.surface)
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Color(look.surface))
+            .pickList(on: look.surface)
         }
         .task(id: channel) { store.readCandidates(of: channel) }
         .onDisappear { store.closeCandidates() }

@@ -51,21 +51,16 @@ struct AddAgentsView: View {
         Watching(session, [.threads, .thread, .connection]) { store in
             let choices = AgentChoices(members: store.members[channel] ?? [], thread: store.held(thread: thread))
             List {
-                Section {
-                    if choices.choices.isEmpty {
-                        Text(choices.allIn ? PeopleWords.everyAgentIn : PeopleWords.noAgents)
-                            .sailText(.small)
-                            .foregroundStyle(Color(look.textSecondary))
-                            .pickListRow(look)
-                    }
-                    ForEach(choices.choices) { choice in row(choice, store: store).pickListRow(look) }
-                } header: {
-                    SheetSectionHead(PeopleWords.agents)
+                SheetSectionHead(PeopleWords.agents).pickRow(on: look.surface)
+                if choices.choices.isEmpty {
+                    Text(choices.allIn ? PeopleWords.everyAgentIn : PeopleWords.noAgents)
+                        .sailText(.small)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .pickRow(on: look.surface)
                 }
+                ForEach(choices.choices) { choice in row(choice, store: store).pickRow(on: look.surface) }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Color(look.surface))
+            .pickList(on: look.surface)
         }
         .onDisappear { session.store.letGoAgentAdds(to: thread) }
         .navigationTitle(PeopleWords.addAgents)
@@ -112,14 +107,5 @@ struct AddAgentsView: View {
         .buttonStyle(CardButtonStyle(kind: .quiet, look: look, outlined: true))
         .disabled(busy)
         .accessibilityLabel(busy ? PeopleWords.adding + " " + choice.name : words + " " + choice.name)
-    }
-}
-
-extension View {
-    /// A row of the sheet's pick lists: no system separator, the sheet's inset, its surface. To be the shared `pickRow(on:)`.
-    func pickListRow(_ look: Look) -> some View {
-        listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 0, leading: Look.Space.l, bottom: 0, trailing: Look.Space.l))
-            .listRowBackground(Color(look.surface))
     }
 }

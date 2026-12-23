@@ -153,9 +153,9 @@ private struct PeopleSheetList: View {
                         SheetSectionHead(PeopleWords.people)
                         TimelineView(.everyMinute) { timeline in
                             LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(Array(roster.people.enumerated()), id: \.element.id) { index, person in
+                                ForEach(roster.people, id: \.id) { person in
                                     let said = person.said(now: timeline.date)
-                                    PeopleRow(face: person.face, name: person.name, said: said, rule: index > 0)
+                                    PeopleRow(face: person.face, name: person.name, said: said)
                                         .accessibilityElement(children: .ignore)
                                         .accessibilityLabel(PeopleWords.spoken(name: person.name, kind: PeopleWords.person, lines: [said]))
                                 }
@@ -166,8 +166,8 @@ private struct PeopleSheetList: View {
                         SheetSectionHead(PeopleWords.agents)
                         TimelineView(.everyMinute) { timeline in
                             LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(Array(roster.agents.enumerated()), id: \.element.id) { index, agent in
-                                    agentRow(agent, rule: index > 0, now: timeline.date)
+                                ForEach(roster.agents, id: \.id) { agent in
+                                    agentRow(agent, now: timeline.date)
                                 }
                             }
                         }
@@ -211,7 +211,7 @@ private struct PeopleSheetList: View {
     /// An agent's row: a tap opens its desk where it keeps one (not the thread the sheet is over); a paused company agent offers
     /// Resume at its end, busy while it is on its way, the server's refusal said under it in its words. To VoiceOver one sentence,
     /// its desk the row's action and Resume a named one.
-    private func agentRow(_ agent: PeopleRoster.Agent, rule: Bool, now: Date) -> some View {
+    private func agentRow(_ agent: PeopleRoster.Agent, now: Date) -> some View {
         let desk = agent.opens(from: here)
         let outcome = resumes[agent.id]
         let busy = outcome == .underWay
@@ -220,7 +220,7 @@ private struct PeopleSheetList: View {
         default: nil
         }
         let said = agent.said(now: now)
-        return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, refusal: refusal, rule: rule, leads: desk != nil && !agent.resumable) {
+        return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, refusal: refusal, leads: desk != nil && !agent.resumable) {
             if agent.resumable { ResumeButton(busy: busy) { resume(agent.id) } }
         }
         .onTapGesture { if let desk { open(desk) } }
@@ -265,7 +265,6 @@ private struct PeopleRow<Offer: View>: View {
     let said: String?
     var why: String?
     var refusal: String?
-    let rule: Bool
     var leads = false
     @ViewBuilder var offer: Offer
     @Environment(\.look) private var look
@@ -298,7 +297,6 @@ private struct PeopleRow<Offer: View>: View {
         }
         .padding(.vertical, Look.Space.xs)
         .frame(minHeight: Look.Size.rowTwoLine)
-        .overlay(alignment: .top) { if rule { Rectangle().fill(Color(look.separator)).frame(height: Look.hairline) } }
         .contentShape(Rectangle())
     }
 
@@ -311,8 +309,8 @@ private struct PeopleRow<Offer: View>: View {
 }
 
 extension PeopleRow where Offer == EmptyView {
-    init(face: PeopleRoster.Face, name: String, said: String?, rule: Bool) {
-        self.init(face: face, name: name, said: said, rule: rule) { EmptyView() }
+    init(face: PeopleRoster.Face, name: String, said: String?) {
+        self.init(face: face, name: name, said: said) { EmptyView() }
     }
 }
 
