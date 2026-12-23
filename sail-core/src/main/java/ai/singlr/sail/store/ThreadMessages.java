@@ -92,10 +92,34 @@ public final class ThreadMessages {
       Long seconds,
       String detail,
       long event,
-      Boolean directed) {
+      Boolean directed,
+      List<MessageRefs.Ref> refs) {
 
     public Message {
       mentions = mentions == null ? List.of() : List.copyOf(mentions);
+      refs = refs == null ? List.of() : List.copyOf(refs);
+    }
+
+    public Message(
+        MessageId id,
+        String clientId,
+        String threadId,
+        long seq,
+        String authorId,
+        Instant at,
+        MessageKind kind,
+        String text,
+        List<String> mentions,
+        ReplyWhen replyWhen,
+        Long turn,
+        Long steps,
+        Long seconds,
+        String detail,
+        long event,
+        Boolean directed) {
+      this(
+          id, clientId, threadId, seq, authorId, at, kind, text, mentions, replyWhen, turn, steps,
+          seconds, detail, event, directed, List.of());
     }
 
     public Message(
@@ -116,14 +140,14 @@ public final class ThreadMessages {
         long event) {
       this(
           id, clientId, threadId, seq, authorId, at, kind, text, mentions, replyWhen, turn, steps,
-          seconds, detail, event, null);
+          seconds, detail, event, null, List.of());
     }
 
     /** This message as its own {@code message.added} tells it, at the stream position it took. */
     Message at(long event) {
       return new Message(
           id, clientId, threadId, seq, authorId, at, kind, text, mentions, replyWhen, turn, steps,
-          seconds, detail, event, directed);
+          seconds, detail, event, directed, refs);
     }
   }
 
@@ -132,7 +156,7 @@ public final class ThreadMessages {
   static final String MESSAGES_FIRST_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, detail, event, directed
+             turn, steps, seconds, detail, event, directed, refs_json
       FROM messages
       WHERE thread_id = ?1
       ORDER BY seq DESC
@@ -141,7 +165,7 @@ public final class ThreadMessages {
   static final String MESSAGES_BEFORE_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, detail, event, directed
+             turn, steps, seconds, detail, event, directed, refs_json
       FROM messages
       WHERE thread_id = ?1 AND seq < ?2
       ORDER BY seq DESC
@@ -150,7 +174,7 @@ public final class ThreadMessages {
   static final String MESSAGES_AFTER_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, detail, event, directed
+             turn, steps, seconds, detail, event, directed, refs_json
       FROM messages
       WHERE thread_id = ?1 AND seq > ?2
       ORDER BY seq ASC
@@ -159,7 +183,7 @@ public final class ThreadMessages {
   static final String MESSAGES_AT_OR_BEFORE_PAGE_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, detail, event, directed
+             turn, steps, seconds, detail, event, directed, refs_json
       FROM messages
       WHERE thread_id = ?1 AND seq <= ?2
       ORDER BY seq DESC
@@ -168,7 +192,7 @@ public final class ThreadMessages {
   static final String FIND_MESSAGE_BY_CLIENT_ID_SQL =
       """
       SELECT thread_id, seq, author_id, kind, text, client_id, reply_when, at, mentions,
-             turn, steps, seconds, detail, event, directed
+             turn, steps, seconds, detail, event, directed, refs_json
       FROM messages
       WHERE thread_id = ?1 AND author_id = ?2 AND client_id = ?3""";
 
@@ -176,8 +200,8 @@ public final class ThreadMessages {
       """
       INSERT INTO messages
           (thread_id, seq, author_id, kind, text, client_id, reply_when, at, event, mentions,
-           turn, steps, seconds, detail, target_agents, directed)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)""";
+           turn, steps, seconds, detail, target_agents, directed, refs_json)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)""";
 
   private static final String NOTE_THREAD_SQL =
       """
@@ -308,6 +332,17 @@ public final class ThreadMessages {
       String text,
       ReplyWhen when,
       List<String> mentions) {
+    return postMessage(personId, threadId, clientId, text, when, mentions, List.of());
+  }
+
+  public Created<Message> postMessage(
+      String personId,
+      String threadId,
+      String clientId,
+      String text,
+      ReplyWhen when,
+      List<String> mentions,
+      List<MessageRefs.Ref> refs) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireThreadId(threadId);
     MessagingLimits.requireClientId(clientId);
@@ -316,6 +351,7 @@ public final class ThreadMessages {
       throw new IllegalArgumentException("Reply when is required.");
     }
     var cleanMentions = Mentions.clean(mentions);
+    var cleanRefs = MessageRefs.clean(refs);
     return db.transaction(
         () -> {
           var threadAccess = access.requireThreadAccess(personId, threadId);
@@ -330,7 +366,8 @@ public final class ThreadMessages {
             var prior = existing.get();
             if (Objects.equals(prior.text(), text)
                 && prior.replyWhen() == when
-                && prior.mentions().equals(cleanMentions)) {
+                && prior.mentions().equals(cleanMentions)
+                && prior.refs().equals(cleanRefs)) {
               return new Created<>(prior, false, streamLog.position());
             }
             throw new MessagingConflictException(
@@ -385,7 +422,8 @@ public final class ThreadMessages {
                   null,
                   null,
                   0L,
-                  directed);
+                  directed,
+                  cleanRefs);
           var audience =
               StreamLog.Audience.thread(
                   threadAccess.channelId(), threadId, threadAccess.restrictedTo());
@@ -485,6 +523,21 @@ public final class ThreadMessages {
       boolean note,
       String text,
       List<String> mentions) {
+    return announceFirstMessage(
+        streamLog, audience, threadId, clientId, authorId, now, note, text, mentions, List.of());
+  }
+
+  static long announceFirstMessage(
+      StreamLog streamLog,
+      StreamLog.Audience audience,
+      String threadId,
+      String clientId,
+      String authorId,
+      Instant now,
+      boolean note,
+      String text,
+      List<String> mentions,
+      List<MessageRefs.Ref> refs) {
     var first =
         new Message(
             new MessageId(threadId, 1L),
@@ -501,7 +554,9 @@ public final class ThreadMessages {
             null,
             null,
             null,
-            0L);
+            0L,
+            null,
+            note ? List.of() : refs);
     return streamLog.appendMoving(
         audience,
         StreamLog.EventType.MESSAGE_ADDED,
@@ -522,6 +577,36 @@ public final class ThreadMessages {
       String text,
       List<String> mentions,
       List<String> targetAgents) {
+    insertFirstMessage(
+        db,
+        streamLog,
+        channelId,
+        threadId,
+        clientId,
+        authorId,
+        now,
+        activity,
+        note,
+        text,
+        mentions,
+        targetAgents,
+        List.of());
+  }
+
+  static void insertFirstMessage(
+      Sqlite db,
+      StreamLog streamLog,
+      String channelId,
+      String threadId,
+      String clientId,
+      String authorId,
+      Instant now,
+      long activity,
+      boolean note,
+      String text,
+      List<String> mentions,
+      List<String> targetAgents,
+      List<MessageRefs.Ref> refs) {
     var kind = note ? MessageKind.NOTE : MessageKind.TEXT;
     db.execute(
         INSERT_MESSAGE_SQL,
@@ -540,7 +625,8 @@ public final class ThreadMessages {
         null,
         null,
         note ? null : Mentions.encode(targetAgents),
-        note || targetAgents.isEmpty() ? null : 1);
+        note || targetAgents.isEmpty() ? null : 1,
+        note ? null : MessageRefs.encode(refs));
     if (!note) {
       var first =
           new Message(
@@ -558,7 +644,9 @@ public final class ThreadMessages {
               null,
               null,
               null,
-              activity);
+              activity,
+              null,
+              refs);
       InboxItems.mentioned(db, streamLog, first, channelId);
     }
   }
@@ -655,6 +743,7 @@ public final class ThreadMessages {
         row.isNull(11) ? null : row.integer(11),
         row.text(12),
         row.integer(13),
-        row.isNull(14) ? null : row.integer(14) != 0);
+        row.isNull(14) ? null : row.integer(14) != 0,
+        MessageRefs.decode(row.text(15)));
   }
 }

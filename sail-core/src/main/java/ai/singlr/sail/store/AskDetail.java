@@ -201,7 +201,9 @@ final class AskDetail {
         message.steps(),
         message.seconds(),
         detail,
-        message.event());
+        message.event(),
+        message.directed(),
+        message.refs());
   }
 
   private static Map<String, Object> parseDetail(String detailJson) {

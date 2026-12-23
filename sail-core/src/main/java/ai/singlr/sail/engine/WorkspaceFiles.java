@@ -11,6 +11,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Stream;
 
 /**
@@ -20,10 +21,43 @@ import java.util.stream.Stream;
  */
 public final class WorkspaceFiles {
 
+  public static final int MAX_PATH_LENGTH = 1024;
+
   /** A file entry with its host path and path relative to the {@code files/} directory. */
   public record FileEntry(Path hostPath, String relativePath) {}
 
   private WorkspaceFiles() {}
+
+  /**
+   * Validates a workspace-relative file path, rejecting traversal, leading slashes, backslashes,
+   * control characters, and Sail/git internal segments ({@code .git}, {@code .sail}, {@code
+   * .sail-thread}) case-insensitively.
+   */
+  public static String requireSafeWorkspacePath(String raw) {
+    if (raw == null
+        || raw.isBlank()
+        || raw.length() > MAX_PATH_LENGTH
+        || raw.startsWith("/")
+        || raw.indexOf('\\') >= 0) {
+      throw new IllegalArgumentException("Invalid relative workspace path.");
+    }
+    for (var i = 0; i < raw.length(); i++) {
+      var ch = raw.charAt(i);
+      if (ch < 0x20 || ch == 0x7f || Character.isISOControl(ch)) {
+        throw new IllegalArgumentException("Workspace path contains control characters.");
+      }
+    }
+    for (var seg : raw.split("/", -1)) {
+      if (seg.isEmpty() || ".".equals(seg) || "..".equals(seg)) {
+        throw new IllegalArgumentException("Workspace path must not traverse directories.");
+      }
+      var lower = seg.toLowerCase(Locale.ROOT);
+      if (".git".equals(lower) || ".sail".equals(lower) || ".sail-thread".equals(lower)) {
+        throw new IllegalArgumentException("Access to internal workspace metadata is refused.");
+      }
+    }
+    return raw;
+  }
 
   public static int mode(Path file) throws IOException {
     return (int) Files.getAttribute(file, "unix:mode") & 0777;

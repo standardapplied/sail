@@ -35,7 +35,21 @@ final class TurnRouting {
       Long turn,
       List<String> targetAgents,
       List<String> mentions,
-      Instant at) {
+      Instant at,
+      List<MessageRefs.Ref> refs) {
+
+    Candidate(
+        long seq,
+        String authorId,
+        String handle,
+        String authorName,
+        String text,
+        Long turn,
+        List<String> targetAgents,
+        List<String> mentions,
+        Instant at) {
+      this(seq, authorId, handle, authorName, text, turn, targetAgents, mentions, at, List.of());
+    }
 
     TurnStore.WaitingMessage asWaiting(boolean agentReply) {
       return new TurnStore.WaitingMessage(
@@ -43,7 +57,8 @@ final class TurnRouting {
           authorId,
           agentReply ? authorId : handle,
           agentReply ? Harnesses.displayName(authorId) : authorName,
-          text);
+          text,
+          agentReply ? List.of() : refs);
     }
   }
 
