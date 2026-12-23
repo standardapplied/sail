@@ -154,7 +154,11 @@ private let instants: [String: [String]] = ["inbox-snoozed": ["until"]]
 
 /// The keys of an answer this client does not keep, by the golden's name: a claim's token, as a person's claim is theirs by who they
 /// are and the app writes to it without one.
-private let unkept: [String: [String]] = ["task-claimed": ["claim_token"], "task-claim-retried": ["claim_token"]]
+private let unkept: [String: [String]] = [
+    "company-agents": ["company_agents"],
+    "task-claimed": ["claim_token"],
+    "task-claim-retried": ["claim_token"],
+]
 
 /// The keys of each object of a list an answer holds that this client does not keep, by the golden's name: what Configure does not
 /// say of a routine, a skill, an integration or a runner (WIRE.md 4o, 4p).
