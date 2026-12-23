@@ -6,7 +6,8 @@ import SailDesign
 /// What the open thread's pane draws: its header and the state it says, nil until the thread is read; who is in it; its lines, oldest first, each
 /// as its component's facts; whether older messages are left to read; the newest message held, which reading to the end marks read;
 /// what its composer offers, and over it the agents that wait behind the open turn, in the order they will run; the failure of the
-/// last read of it; the connection; and the computer its owner's Terminal and Files are in, for its owner alone.
+/// last read of it; the connection; the computer its owner's Terminal and Files are in, for its owner alone; and, on a routine's desk,
+/// the quiet checks since its newest loud run in words, which stand at the tail of its lines (WIRE.md 4zh, O1).
 public struct ThreadScreen: Equatable, Sendable {
     public let id: String
     public let head: ThreadHeaderFacts?
@@ -20,6 +21,7 @@ public struct ThreadScreen: Equatable, Sendable {
     public let failed: SailError?
     public let connection: SessionStore.Connection
     public let computer: ThreadComputerFacts?
+    public let quiet: String?
 }
 
 /// A thread's computer as its owner's Terminal and Files say it: where it stands, why it failed when its owner's read of it has said
@@ -138,11 +140,12 @@ extension SessionStore {
         let working = directs && thread?.turn != nil && writable
         let commentsOnly = thread?.agent != nil && !directs
         return ThreadScreen(
-            id: id, head: head, members: thread.map { members(of: $0, me: me, named: named) }, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: days(of: lines(me: me, named: named, now: now, ago: ago), now: now, calendar: calendar),
+            id: id, head: head, members: thread.map { members(of: $0, me: me, named: named) }, state: thread.map { state(of: $0, named: named) } ?? .quiet, lines: days(of: lines(me: me, named: named, now: now, calendar: calendar, ago: ago), now: now, calendar: calendar),
             older: (messages.first?.seq ?? 1) > 1, newest: messages.last?.seq,
             composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id], commentsOnly: commentsOnly, stopping: interrupting.contains(id)),
             queue: thread.map { queue(of: $0, me: me, named: named) } ?? [], failed: failed[.thread(id)],
-            connection: connection, computer: thread.flatMap { computer(of: $0, me: me) }
+            connection: connection, computer: thread.flatMap { computer(of: $0, me: me) },
+            quiet: thread?.routine?.quietBefore.map { RoutineWords.quiet($0, now: now, calendar: calendar) }
         )
     }
 
@@ -294,7 +297,7 @@ extension SessionStore {
         return ThreadLine.marked(lines, days: days, calendar: calendar)
     }
 
-    private func lines(me: String?, named: (String) -> String, now: Date, ago: (Double) -> String) -> [ThreadLine] {
+    private func lines(me: String?, named: (String) -> String, now: Date, calendar: Calendar, ago: (Double) -> String) -> [ThreadLine] {
         let agents = Set((thread.flatMap { members[$0.channelID] } ?? []).filter { $0.kind == .known(.agent) }.map(\.id) + [thread?.agent?.id].compactMap(\.self))
         let asked = askIDs
         let channel = thread?.channelID
@@ -313,7 +316,9 @@ extension SessionStore {
             }
             switch message.kind {
             case .known(.steps): add(key, .steps(folded(message)))
-            case .known(.note): add(key, .line(message.text ?? ""), divider: message.woke.map { WakeDivider($0, text: message.text ?? "") })
+            case .known(.note): add(key, .line(text), divider: message.woke.map { woke in
+                WakeDivider(woke, text: text, quiet: woke.quietBefore.map { RoutineWords.quiet($0, now: now, calendar: calendar) })
+            })
             case .known(.answer):
                 guard let given = message.answer, !asked.contains(given.ask) else { continue }
                 add(key, .line(ThreadWords.answered(by: named(author), given.decision, plan: false, message: given.message, answers: given.answers)))

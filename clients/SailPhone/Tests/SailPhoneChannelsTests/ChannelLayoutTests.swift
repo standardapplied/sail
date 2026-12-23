@@ -263,4 +263,18 @@ struct ChannelPageReadTests {
         #expect(desk.mark == .pinned && desk.detail?.hasPrefix("Checked at ") == true && desk.detail?.hasSuffix(", nothing to report") == true)
         quiet.stop()
     }
+
+    /// A desk whose routine checked quietly more than once since its last loud run folds them into its one line (WIRE.md 4zh, O1).
+    @Test func aDesksRowFoldsTheQuietChecksSinceItsLastLoudRun() async throws {
+        let wire = Flaky(DemoServer(goldens: Support.goldens, deskAtRest: true, quietFolds: true))
+        let (session, _) = await Support.session(flaky: wire)
+        session.store.open(channel: Support.app, active: true)
+        #expect(await Support.eventually { session.store.channelScreen(Support.app, now: Date())?.rows != nil })
+        let now = Date()
+        let layout = ChannelLayout(session.store.channelScreen(Support.app, now: now)?.rows ?? [], more: false, now: now)
+        guard case let .thread(desk)? = layout.items(earlierOpen: false).first else { Issue.record("no desk"); return }
+        let since = try #require(session.store.threads[Support.app]?.first { $0.id == DemoThreads.Known.chiefOfStaff }?.routine?.quietBefore?.since)
+        #expect(desk.mark == .pinned && desk.detail == "2 quiet checks since " + since.formatted(Date.FormatStyle().hour().minute()))
+        session.stop()
+    }
 }

@@ -8,6 +8,7 @@ import SwiftUI
 public struct ChatThreadView: View {
     private let thread: String
     private let lines: [ThreadLine]
+    private let quiet: String?
     private let speaking: ThreadLine?
     private let working: String?
     private let older: Bool
@@ -26,13 +27,14 @@ public struct ChatThreadView: View {
     @Environment(\.look) private var look
 
     public init(
-        thread: String, lines: [ThreadLine], speaking: ThreadLine? = nil, working: String? = nil, older: Bool = false, olderFailed: String? = nil, activity: ActivityLine? = nil,
+        thread: String, lines: [ThreadLine], quiet: String? = nil, speaking: ThreadLine? = nil, working: String? = nil, older: Bool = false, olderFailed: String? = nil, activity: ActivityLine? = nil,
         composer: ComposerFacts, mentions: MentionSource = .none, drafts: ComposerDrafts = .none, actions: ChatActions = ChatActions(),
         opening: ConversationView.Opening = .latest, autofocus: Bool = false, loadOlder: @escaping () -> Void = {}, atEnd: @escaping (Bool) -> Void = { _ in },
         send: @escaping (String) -> Void, stop: @escaping () -> Void = {}
     ) {
         self.thread = thread
         self.lines = lines
+        self.quiet = quiet
         self.speaking = speaking
         self.working = working
         self.older = older
@@ -51,7 +53,7 @@ public struct ChatThreadView: View {
     }
 
     public var body: some View {
-        ConversationView(lines: lines, speaking: speaking, working: working, older: older, olderFailed: olderFailed, loadOlder: loadOlder, actions: actions, opening: opening, atEnd: atEnd)
+        ConversationView(lines: lines, quiet: quiet, speaking: speaking, working: working, older: older, olderFailed: olderFailed, loadOlder: loadOlder, actions: actions, opening: opening, atEnd: atEnd)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ComposerView(thread: thread, facts: composer, mentions: mentions, drafts: drafts, autofocus: autofocus, send: send, stop: stop) {
                     // Inside the composer's inset, so the conversation's bottom follows the line as it does the composer.

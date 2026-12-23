@@ -26,6 +26,7 @@ import SailPhoneTerminalsDemo
 ///     -fake-stream                an agent says words in the first thread's open turn, as it streams
 ///     -desk-quiet, -desk-idle     the first channel's routine desk (thread:00000000-0000-7000-8000-000000000707) at rest after a
 ///                                 quiet run, its ask answered
+///     -desk-folded                that desk at rest folding six quiet checks before its wake and two since
 ///     -fake-recents               the demo's drawer lists places the person last opened (with -fake)
 ///     -home-scrolled              Home starts at the end of its list, for a frame of the last row over the tab bar
 ///     -drawer                     opens with the drawer out (a compact width)
@@ -54,6 +55,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var streamsWords = false
     /// `-desk-quiet` or `-desk-idle`: the first channel's routine desk is at rest after a quiet run, its ask answered.
     public var deskAtRest = false
+    /// `-desk-folded`: that desk at rest folds six quiet checks before its wake, and two since.
+    public var quietFolds = false
     /// `-inbox-refuses`: the demo server refuses every answer to an ask and every resume.
     public var refuses = false
     /// The state of the demo's Terminals list.
@@ -79,6 +82,9 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-chat-lines": chatLines = arguments.next().flatMap(Int.init) ?? 0
             case "-fake-stream": streamsWords = true
             case "-desk-quiet", "-desk-idle": deskAtRest = true
+            case "-desk-folded":
+                deskAtRest = true
+                quietFolds = true
             case "-place": place(arguments.next())
             case "-inbox-tab": app.inbox.tab = arguments.next().flatMap(InboxTab.init(rawValue:)) ?? .open
             case "-inbox-open": app.inbox.opensFirst = true
@@ -138,7 +144,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox), scripts: [TerminalsScript(mode: terminals)] + (refuses ? [InboxRefusals()] : []),
-            chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, device: Device.current()
+            chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, device: Device.current()
         ).environment
     }
 

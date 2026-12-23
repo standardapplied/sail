@@ -25,13 +25,13 @@ import Testing
         return Self.calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
     }
 
-    private func desk(_ status: String?, at run: Date? = nil, next: Date? = nil) -> ChannelThread.Desk {
+    private func desk(_ status: String?, at run: Date? = nil, next: Date? = nil, quiet: ChannelThread.Desk.QuietBefore? = nil) -> ChannelThread.Desk {
         let last = status.map { ChannelThread.Desk.Run(status: Open(rawValue: $0), at: run ?? at(hours: -3.5)) }
-        return ChannelThread.Desk(id: "r", slug: "s", name: "Chief of Staff", lastRun: last, nextRunAt: next)
+        return ChannelThread.Desk(id: "r", slug: "s", name: "Chief of Staff", lastRun: last, nextRunAt: next, quietBefore: quiet)
     }
 
-    private func said(_ status: String?, at run: Date? = nil, next: Date? = nil) -> String? {
-        RoutineWords.state(of: desk(status, at: run, next: next), now: Self.now, calendar: Self.calendar)
+    private func said(_ status: String?, at run: Date? = nil, next: Date? = nil, quiet: ChannelThread.Desk.QuietBefore? = nil) -> String? {
+        RoutineWords.state(of: desk(status, at: run, next: next, quiet: quiet), now: Self.now, calendar: Self.calendar)
     }
 
     private func line(_ status: String?, at run: Date? = nil, next: Date? = nil) -> String {
@@ -134,5 +134,42 @@ import Testing
         #expect(line("skipped_precheck") == "Idle")
         #expect(line(nil, next: at(hours: 2)) == "Idle · next check at 14:00")
         #expect(line("a_status_to_come", next: at(hours: -1)) == "Idle")
+    }
+
+    // MARK: Quiet checks folded (WIRE.md 4zh, O1)
+
+    private func quiet(_ count: Int, since: Date, calendar: Calendar = Self.calendar) -> String {
+        RoutineWords.quiet(.init(count: count, since: since), now: Self.now, calendar: calendar)
+    }
+
+    @Test func quietChecksSayHowManySinceWhen() {
+        #expect(quiet(1, since: at(days: 0, 9, 15)) == "1 quiet check since 09:15")
+        #expect(quiet(3, since: at(days: -1, 18, 0)) == "3 quiet checks since yesterday")
+        #expect(quiet(6, since: at(days: -5, 14, 0)) == "6 quiet checks since Friday")
+        #expect(quiet(6, since: at(days: -6, 14, 0)) == "6 quiet checks since Thursday")
+        #expect(quiet(40, since: at(days: -12, 8, 30)) == "40 quiet checks since 20 Nov")
+    }
+
+    /// A since today is said by the clock of the person's locale.
+    @Test func aQuietSinceTodayIsReadAsThePersonsLocaleReadsIt() {
+        var american = Self.calendar
+        american.locale = Locale(identifier: "en_US")
+        let said = quiet(2, since: at(days: 0, 9, 15), calendar: american)
+        #expect(said.hasPrefix("2 quiet checks since 9:15") && said.hasSuffix("AM"), "\(said)")
+    }
+
+    /// The pinned row folds the quiet checks into its line where the latest run was one of them and there were more than it alone.
+    @Test func aPinnedRowFoldsTheQuietChecksSinceTheLastLoudRunIntoItsLine() {
+        #expect(said("noop", next: at(hours: 2), quiet: .init(count: 6, since: at(days: -5, 14, 0))) == "6 quiet checks since Friday")
+        #expect(said("skipped_precheck", quiet: .init(count: 2, since: at(days: 0, 8, 0))) == "2 quiet checks since 08:00")
+        #expect(said("noop", quiet: .init(count: 1, since: at(hours: -3.5))) == "Checked at 08:30, nothing to report", "the latest alone is said as itself")
+        #expect(said("running", quiet: .init(count: 3, since: at(days: -1, 9, 0))) == "Checking now", "a run under way says so")
+        #expect(said("waiting_approval", quiet: .init(count: 3, since: at(days: -1, 9, 0))) == "Waiting on approval")
+    }
+
+    /// The thread's line stays at rest: the transcript says the quiet checks.
+    @Test func aDesksLineAtRestDoesNotSayTheQuietChecks() {
+        let folded = desk("noop", next: at(hours: 2), quiet: .init(count: 6, since: at(days: -5, 14, 0)))
+        #expect(RoutineWords.line(of: folded, now: Self.now, calendar: Self.calendar) == "Idle · next check at 14:00")
     }
 }

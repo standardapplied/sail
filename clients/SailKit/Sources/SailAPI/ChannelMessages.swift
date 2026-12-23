@@ -41,6 +41,9 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     /// On the note of a routine's wake (``Woke/reason``): what woke it, and that trigger's own words; nil on any other message.
     public let triggerKind: Open<Woke.Trigger>?
     public let triggerLabel: String?
+    /// On the note of a routine's wake: the quiet checks between the routine's previous loud run and this wake, absent where there
+    /// were none (WIRE.md section 4zh, O1).
+    public let quietBefore: ChannelThread.Desk.QuietBefore?
 
     public init(
         id: String, clientID: ClientID? = nil, threadID: String, seq: Int, author: String, at: Date, kind: Open<Kind>,
@@ -72,16 +75,17 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         childAgent = spawned?.agent
         triggerKind = woke?.trigger
         triggerLabel = woke?.label
+        quietBefore = woke?.quietBefore
     }
 
     /// What woke the routine whose run this `note` opens (`reason: "routine_woke"`, WIRE.md section 4v, K3f); nil for any other message.
     public var woke: Woke? {
         guard kind == .known(.note), reason == Woke.reason else { return nil }
-        return Woke(trigger: triggerKind, label: triggerLabel)
+        return Woke(trigger: triggerKind, label: triggerLabel, quietBefore: quietBefore)
     }
 
     /// A routine's wake as its note says it: the kind of trigger that woke it and that trigger's label ("weekdays 08:30"), where
-    /// the note carries them.
+    /// the note carries them, and the quiet checks folded before it.
     public struct Woke: Equatable, Sendable {
         /// What the note's `reason` says.
         public static let reason = "routine_woke"
@@ -93,10 +97,12 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
 
         public let trigger: Open<Trigger>?
         public let label: String?
+        public let quietBefore: ChannelThread.Desk.QuietBefore?
 
-        public init(trigger: Open<Trigger>?, label: String? = nil) {
+        public init(trigger: Open<Trigger>?, label: String? = nil, quietBefore: ChannelThread.Desk.QuietBefore? = nil) {
             self.trigger = trigger
             self.label = label
+            self.quietBefore = quietBefore
         }
     }
 
@@ -224,6 +230,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         case childAgent = "child_agent"
         case triggerKind = "trigger_kind"
         case triggerLabel = "trigger_label"
+        case quietBefore = "quiet_before"
         case turnID = "turn_id"
         case clientID = "client_id"
         case threadID = "thread_id"
