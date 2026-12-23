@@ -118,7 +118,7 @@ struct NewThreadChannelTests {
 
 struct ChannelPageTests {
     private func page(rows: [ThreadRowFacts]?, failed: SailError? = nil, more: Bool = false) -> ChannelPage {
-        ChannelPage(rows: rows, failed: failed, more: more, people: 3, name: "sail")
+        ChannelPage(rows: rows, failed: failed, next: more ? "page" : nil, people: 3, name: "sail")
     }
 
     @Test func aChannelNotReadIsLoadingAndOneThatFailedSaysWhy() {
@@ -131,6 +131,18 @@ struct ChannelPageTests {
     @Test func aChannelWithNoThreadsIsEmptyUnlessOlderOnesAreLeftToRead() {
         #expect(page(rows: []).phase == .empty)
         #expect(page(rows: [], more: true).phase == .rows)
+    }
+
+    /// A next page whose rows were all held already draws nothing new, yet the spinner under Earlier asks the page after it: what
+    /// it asks by moved on. A failed page asks nothing more until the person tries again.
+    @Test func aPageThatDrawsNothingNewStillMovesThePagingOnAndAFailureStopsIt() {
+        let row = ThreadRowFacts(key: .thread("t"), row: .init(title: "T", time: "", detail: ""))
+        let before = ChannelPage(rows: [row], failed: nil, next: "MjU", people: 3, name: "sail")
+        let after = ChannelPage(rows: [row], failed: nil, next: "NTA", people: 3, name: "sail")
+        #expect(before.layout.items(earlierOpen: true) == after.layout.items(earlierOpen: true))
+        #expect(before.paging == "MjU" && after.paging == "NTA")
+        #expect(ChannelPage(rows: [row], failed: .unreachable("down"), next: "NTA", people: 3, name: "sail").paging == nil)
+        #expect(ChannelPage(rows: [row], failed: nil, next: nil, people: 3, name: "sail").paging == nil)
     }
 
     @Test func aFailedLaterPageKeepsTheRowsAndSaysSo() {

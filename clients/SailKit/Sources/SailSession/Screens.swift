@@ -82,8 +82,14 @@ public struct ChannelScreen: Equatable, Sendable {
     public let rows: [ThreadRowFacts]?
     public let failed: SailError?
     public let people: Int
-    public let more: Bool
+    /// The token of the list's next page, which changes with each page read; none after its last.
+    public let next: String?
     public let connection: SessionStore.Connection
+
+    /// Older pages are left to read.
+    public var more: Bool {
+        next != nil
+    }
 }
 
 /// A thread's row in its channel's list.
@@ -225,7 +231,7 @@ extension SessionStore {
             starting + threads.map { row(of: $0, now: now) }
         }
         let people = members[id]?.filter { $0.kind == .known(.person) && !$0.left }.count ?? 0
-        return ChannelScreen(name: channel.name, rows: rows, failed: failed[.channel(id)], people: people, more: next[id] != nil, connection: connection)
+        return ChannelScreen(name: channel.name, rows: rows, failed: failed[.channel(id)], people: people, next: next[id], connection: connection)
     }
 }
 

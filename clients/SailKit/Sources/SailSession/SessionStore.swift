@@ -270,6 +270,9 @@ public final class SessionStore {
     public static let page = 50
     /// What a read of a list's active threads is asked under beside a read of its next page, so neither holds back the other.
     static let activePage = "active"
+    /// The most pages of a list's active threads one read asks for: 500 threads at once for the person, past which the rest are
+    /// held as the plain pages under Earlier reach them, like any other thread of the list.
+    static let activePages = 10
 
     let client: SailClient
     let boardPage: Int
@@ -280,11 +283,20 @@ public final class SessionStore {
     /// last told them. One cursor for all, as the server tells them together.
     var inboxOpenAt: Cursor?
     var listsAt: [String: Cursor] = [:]
-    /// The channels a screen sorts by what their threads ask of the person, whose active threads are held wherever they stand
-    /// (``open(channel:active:)``).
-    var activeLists: Set<String> = []
+    /// The channel a screen shows now sorted by what its threads ask of the person, whose active threads are read to join its list
+    /// (``open(channel:active:)``), until the screen goes away (``unsort(channel:)``).
+    var sorting: String?
+    /// The lists that hold every thread active for the person, however far down it stands: their active threads joined them
+    /// (``joinActive(of:)``), and each that comes to ask something of them since is read alone and joins too. Let go when the list
+    /// is read again in place of what was held, which holds its plain first page only.
+    var activeJoined: Set<String> = []
+    /// The rows of each list held only as its active threads joined it, below its plain pages: the next of those pages takes them
+    /// in as its own when it lists them.
+    var activeOnly: [String: Set<String>] = [:]
     /// The token of each held list's next page; none after its last.
     var next: [String: String] = [:]
+    /// The threads whose open turn the person asked to stop and the server has not answered yet: asked once at a time.
+    public internal(set) var interrupting: Set<String> = []
     var threadAt: Cursor?
     /// The cursor each thread's sub-threads are held at, and the token of their next page; none after their last.
     var childrenAt: [String: Cursor] = [:]
@@ -400,15 +412,22 @@ public final class SessionStore {
 
     /// A screen shows the channel: its threads and members are read unless they are held at a cursor. Read again after a break
     /// meanwhile, the read that answers first holds them, and the other's failure after that says nothing. A screen that sorts the
-    /// threads by what they ask of the person (`active`) has every thread active for them held too, from then on, wherever it
-    /// stands in the list (``readChannel(_:)``).
+    /// threads by what they ask of the person (`active`) has every thread active for them join the list once it is held, wherever
+    /// it stands (``joinActive(of:)``), in place of the channel sorted before; its list is drawn from its first page without
+    /// waiting for them.
     public func open(channel id: String, active: Bool = false) {
         guard asks else { return }
-        let sorts = active && activeLists.insert(id).inserted
+        if active { sorting = id }
         openChannel = id
         onChange(.threads)
         readList(of: id)
-        if sorts { joinActive(of: id) }
+        joinActive(of: id)
+    }
+
+    /// The screen that sorted channel `id` went away: its active threads are read no more, by a read of the list or a reconnect,
+    /// and one on its way is let go. Those joined stay held, and kept true, as long as the list is.
+    public func unsort(channel id: String) {
+        if sorting == id { sorting = nil }
     }
 
     /// A screen lists the threads of `ids` beside the open channel's: each read as an opened one is, unless it is held at a cursor,
@@ -427,6 +446,7 @@ public final class SessionStore {
         opens[.channel(id), default: 0] += 1
         fetch(.channel(id), { [self] () async throws(SailError) in try await readChannel(id) }, still: { [self] in listsAt[id] == nil }) { [self] read, at in
             hold(read.0, read.1, of: id, at: at)
+            joinActive(of: id)
         }
     }
 
@@ -469,6 +489,7 @@ public final class SessionStore {
     /// next, the open Environment's, or the open thread's (the page before the oldest held when it is held at a cursor and has one, or
     /// else the thread, opened again where it was let go).
     public func retry(_ scope: Scope) {
+        if case let .channel(id) = scope { joinActive(of: id) }
         guard failed[scope] != nil else { return }
         switch scope {
         case .me where waiting != nil: reconnectNow()
@@ -607,6 +628,9 @@ public final class SessionStore {
     func letGo(channel id: String) {
         (threads[id], members[id], next[id], listsAt[id], readTo[id]) = (nil, nil, nil, nil, nil)
         failed[.channel(id)] = nil
+        unsort(channel: id)
+        activeJoined.remove(id)
+        activeOnly[id] = nil
     }
 
     /// The open thread `id` let go because the server no longer has it for the person (it was removed, its channel was, or a read of
@@ -643,27 +667,26 @@ public final class SessionStore {
         try await read(.thread(id), then: .messages(thread: id, limit: Self.page), while: { [self] in openThread == id })
     }
 
-    /// Channel `id`'s first page of threads and its members; for a list a screen sorts by what it asks of the person
-    /// (``activeLists``), with every thread active for them (WIRE.md section 4x, `filter=active`, read to its last page) among the
-    /// page's rows, each once, so a thread that needs them or has a turn open is held however far down the list it stands. The
-    /// page's `next` is the whole list's: a later page holds no row twice (``more(channel:)``). True at the oldest of the reads.
+    /// Channel `id`'s first page of threads and its members, true at the older of the two reads.
     func readChannel(_ id: String) async throws(SailError) -> ((ThreadPage, MemberList), Cursor) {
-        let ((page, members), at) = try await read(.threads(channel: id, limit: Self.page), then: .members(channel: id))
-        guard activeLists.contains(id) else { return ((page, members), at) }
-        guard !Task.isCancelled else { throw .unreachable("cancelled") }
-        let (active, then) = try await readActive(id)
-        var held = Set(page.threads.map(\.id))
-        let joining = active.filter { held.insert($0.id).inserted }
-        return ((ThreadPage(threads: page.threads + joining, next: page.next), members), min(at, then))
+        try await read(.threads(channel: id, limit: Self.page), then: .members(channel: id))
     }
 
-    /// Channel `id`'s threads active for the person, from the page after `token` to the last, true at the oldest of their cursors.
-    func readActive(_ id: String, before token: String? = nil) async throws(SailError) -> ([ChannelThread], Cursor) {
-        let (page, at) = try await client.read(.activeThreads(channel: id, before: token, limit: Self.page))
-        guard let next = page.next else { return (page.threads, at) }
-        guard !Task.isCancelled else { throw .unreachable("cancelled") }
-        let (rest, then) = try await readActive(id, before: next)
-        return (page.threads + rest, min(at, then))
+    /// Channel `id`'s threads active for the person (WIRE.md section 4x, `filter=active`), page after page to the last, true at the
+    /// oldest of their cursors. Paging stops at a `next` it has asked already and after ``activePages`` pages, holding what it read;
+    /// it ends, unanswered, once channel `id` is no longer the one sorted (``sorting``).
+    func readActive(_ id: String) async throws(SailError) -> ([ChannelThread], Cursor) {
+        var (page, at) = try await client.read(.activeThreads(channel: id, limit: Self.page))
+        var (rows, asked) = (page.threads, Set<String>())
+        for _ in 1 ..< Self.activePages {
+            guard let next = page.next, asked.insert(next).inserted else { break }
+            guard !Task.isCancelled, sorting == id else { throw .unreachable("cancelled") }
+            let then: Cursor
+            (page, then) = try await client.read(.activeThreads(channel: id, before: next, limit: Self.page))
+            rows += page.threads
+            at = min(at, then)
+        }
+        return (rows, at)
     }
 
     /// Two reads, true together at the older of their cursors; the second is not asked once the task is cancelled or `wanted` no
@@ -682,6 +705,8 @@ public final class SessionStore {
     /// that failed before says nothing.
     func hold(_ page: ThreadPage, _ list: MemberList, of channel: String, at: Cursor) {
         failed[.channel(channel)] = nil
+        activeJoined.remove(channel)
+        activeOnly[channel] = nil
         let held = threads[channel] ?? []
         let placed = listsAt[channel] == nil ? [] : held.filter { answered(.list($0.id), after: at) }
         let read = page.threads.filter { row in !placed.contains { $0.id == row.id } }.map { $0.read(upTo: readTo[channel]) }

@@ -25,14 +25,19 @@ struct ChannelPage: Equatable {
     let phase: Phase
     /// A read of a further page failed: said under the rows, with the way to ask again.
     let pageFailed: Bool
+    /// The next page to ask while the spinner under Earlier stands: it moves on with every page read, so a page that draws nothing
+    /// new (its rows held already, or landing in other groups) asks the next at once; none after a failure, which waits on the
+    /// person's Try again.
+    let paging: String?
 
-    init(rows: [ThreadRowFacts]?, failed: SailError?, more: Bool, people: Int, name: String, now: Date = Date()) {
+    init(rows: [ThreadRowFacts]?, failed: SailError?, next: String?, people: Int, name: String, now: Date = Date()) {
         self.name = name
         self.rows = rows ?? []
+        more = next != nil
         layout = ChannelLayout(self.rows, more: more, now: now)
-        self.more = more
         self.people = people
         pageFailed = rows != nil && failed != nil
+        paging = pageFailed ? nil : next
         switch (rows, failed) {
         case (nil, let error?): phase = .failed(error.description, again: error.mayTryAgain)
         case (nil, nil): phase = .loading
@@ -41,7 +46,7 @@ struct ChannelPage: Equatable {
     }
 
     init(_ screen: ChannelScreen?, name: String, now: Date = Date()) {
-        self.init(rows: screen?.rows, failed: screen?.failed, more: screen?.more ?? false, people: screen?.people ?? 0, name: name, now: now)
+        self.init(rows: screen?.rows, failed: screen?.failed, next: screen?.next, people: screen?.people ?? 0, name: name, now: now)
     }
 }
 
@@ -87,6 +92,7 @@ public struct ChannelScreenView: View {
             }, onCancel: { composing = false })
         }
         .task(id: channel.id) { session.store.open(channel: channel.id, active: true) }
+        .onDisappear { session.store.unsort(channel: channel.id) }
         .accessibilityIdentifier("channel-screen")
     }
 
@@ -114,7 +120,7 @@ public struct ChannelScreenView: View {
                 } else if page.more, earlierOpen {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
-                        .onAppear { session.store.more(channel: channel.id) }
+                        .task(id: page.paging) { session.store.more(channel: channel.id) }
                 }
             }
             .padding(.bottom, Look.Space.xl)

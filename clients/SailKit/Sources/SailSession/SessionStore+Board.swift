@@ -126,7 +126,7 @@ extension SessionStore {
     /// that thread (a list's row, the open thread, the board's card) and is not newer. A card moves to its task's new place, and is let
     /// go when that is past the boundary; a task whose card is not held and whose place is now within the pages read is read alone for
     /// its card; one of a thread held nowhere makes no row, but in a list sorted by what its threads ask of the person
-    /// (``activeLists``), where a task that now waits on them reads its thread alone to join the list.
+    /// (``keepsActive(_:)``), where a task that now waits on them reads its thread alone to join the list.
     func apply(task change: Change) throws(SailError) -> Changed {
         let told = try change.object(ChannelThread.BoardTask.self)
         let people = change.type == "task.changed" ? try change.object(TaskPeople.self).people : nil
@@ -136,7 +136,7 @@ extension SessionStore {
         if let list = threads[channel], list.contains(where: { $0.id == id }), fresh(&listsAt[channel], change.id, .list(id)) {
             threads[channel] = list.map { $0.id == id ? $0.tasked(task) : $0 }
             changed.insert(.threads)
-        } else if activeLists.contains(channel), let me = me?.person.id, task?.waitsOn == me, parents[id] == nil, fresh(&listsAt[channel], change.id) {
+        } else if keepsActive(channel), let me = me?.person.id, task?.waitsOn == me, parents[id] == nil, fresh(&listsAt[channel], change.id) {
             read(row: id, of: channel, adds: true)
         }
         if alter(child: id, at: change.id, { $0.tasked(task) }) { changed.insert(.children) }

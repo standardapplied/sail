@@ -61,7 +61,9 @@ extension SessionStore {
         for channel in shown {
             let opening = opens[.channel(channel)]
             switch await again(asked, { [self] () async throws(SailError) in try await readChannel(channel) }) {
-            case let .success((read, at))? where unchanged(.channel(channel), since: opening): hold(read.0, read.1, of: channel, at: at)
+            case let .success((read, at))? where unchanged(.channel(channel), since: opening):
+                hold(read.0, read.1, of: channel, at: at)
+                joinActive(of: channel)
             case .failure(.refused)? where unchanged(.channel(channel), since: opening):
                 letGo(channel: channel)
                 if openChannel == channel { openChannel = nil }
@@ -369,7 +371,7 @@ extension SessionStore {
                 if held == nil, thread.lastReadSeq == nil { firstUnheard = (thread.id, cursor) }
                 threads[thread.channelID] = (list.filter { $0.id != thread.id } + [thread.keeping(held, met: me?.person.id)]).sorted(by: Self.newest)
             }
-        } else if !answer, (thread.activity ?? 0) > (list.last?.activity ?? 0) || asks(thread), fresh(&listsAt[thread.channelID], cursor) {
+        } else if !answer, (thread.activity ?? 0) > plainFloor(of: thread.channelID) || asks(thread), fresh(&listsAt[thread.channelID], cursor) {
             read(row: thread.id, of: thread.channelID, adds: true)
         }
         if openThread == thread.id, fresh(&threadAt, cursor, .thread(thread.id), answer: answer) {
@@ -391,9 +393,9 @@ extension SessionStore {
     }
 
     /// Whether `thread`, as an event tells it, now asks something of the person in a list a screen sorts by that
-    /// (``activeLists``): an agent's turn is open, or an ask or its task waits on them. Such a thread is held wherever it stands.
+    /// (``keepsActive(_:)``): an agent's turn is open, or an ask or its task waits on them. Such a thread is held wherever it stands.
     private func asks(_ thread: ChannelThread) -> Bool {
-        guard activeLists.contains(thread.channelID), let me = me?.person.id else { return false }
+        guard keepsActive(thread.channelID), let me = me?.person.id else { return false }
         return thread.turn != nil || thread.ask?.to == me || thread.task?.waitsOn == me
     }
 
