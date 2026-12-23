@@ -29,7 +29,7 @@ struct TouchFontTests {
     @Test("a design size follows Dynamic Type from the phone's scale")
     func scale() {
         let normal = UITraitCollection(preferredContentSizeCategory: .large), big = UITraitCollection(preferredContentSizeCategory: .accessibilityLarge)
-        #expect(abs(TouchScale.scaled(13, traits: normal) - 17) < 0.01)
+        #expect(abs(TouchScale.scaled(13, traits: normal) - 15) < 0.01)
         #expect(TouchScale.scaled(13, traits: big) > TouchScale.scaled(13, traits: normal))
     }
 }

@@ -172,7 +172,7 @@ struct Paragraph: View {
         self.style = style
         self.quiet = quiet
         self.cursor = cursor
-        _size = ScaledMetric(wrappedValue: style.size * TouchScale.growth, relativeTo: .body)
+        _size = ScaledMetric(wrappedValue: TouchScale.points(style.size), relativeTo: .body)
     }
 
     var body: some View {
@@ -348,7 +348,7 @@ extension CodeBlock {
 struct TableBlock: View {
     let table: MessageBlocks.Table
     let names: [String: String]
-    @ScaledMetric(relativeTo: .body) private var size = TextStyle<TextFace.Sans>.small.size * TouchScale.growth
+    @ScaledMetric(relativeTo: .body) private var size = TouchScale.points(TextStyle<TextFace.Sans>.small.size)
     @Environment(\.look) private var look
 
     var body: some View {

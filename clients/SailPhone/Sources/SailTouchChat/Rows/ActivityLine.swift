@@ -53,7 +53,7 @@ public struct ActivityLineView: View {
     private let open: () -> Void
     private let parent: () -> Void
     @Environment(\.look) private var look
-    @ScaledMetric(relativeTo: .body) private var size = TextStyle<TextFace.Sans>.small.size * TouchScale.growth
+    @ScaledMetric(relativeTo: .body) private var size = TouchScale.points(TextStyle<TextFace.Sans>.small.size)
 
     public init(_ line: ActivityLine, open: @escaping () -> Void, parent: @escaping () -> Void = {}) {
         self.line = line

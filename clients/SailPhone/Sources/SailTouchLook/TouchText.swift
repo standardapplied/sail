@@ -3,10 +3,25 @@ import SailDesign
 import SwiftUI
 import UIKit
 
-/// What the design's sizes become on a phone. The design is set for a Mac's pointer (body at 13 pt); a thumb reads 17 pt as body,
-/// the system's own size, so every style is scaled by the one ratio, then follows Dynamic Type from there.
+/// What the design's sizes become on a phone. The design is set for a Mac's pointer (body at 13 pt). A phone does not grow every
+/// size by one ratio (that made titles and detail lines loud, owner 23 Dec): each step of the design has its own phone size, the
+/// steps the system's own ramp has (title 20, headline 17, body 15, detail 13, caption 12), then follows Dynamic Type from there.
 public enum TouchScale {
-    public static let growth = 17.0 / 13.0
+    /// What a measure tied to the body's size (an indent, a marker's gap) grows by.
+    public static let growth = 15.0 / 13.0
+
+    /// The phone's size for a design size: its step's, or grown as the body is where the design has no such step.
+    public static func points(_ design: Double) -> Double {
+        switch design {
+        case 22: 20
+        case 15: 17
+        case 13: 15
+        case 12: 13
+        case 11: 12
+        case 10: 11
+        default: (design * growth).rounded()
+        }
+    }
 }
 
 private struct SailText<Face>: ViewModifier {
@@ -17,7 +32,7 @@ private struct SailText<Face>: ViewModifier {
     init(_ style: TextStyle<Face>, make: @escaping (TextStyle<Face>, Double) -> CTFont) {
         self.style = style
         self.make = make
-        _size = ScaledMetric(wrappedValue: style.size * TouchScale.growth, relativeTo: .body)
+        _size = ScaledMetric(wrappedValue: TouchScale.points(style.size), relativeTo: .body)
     }
 
     func body(content: Content) -> some View {
@@ -30,7 +45,7 @@ private struct SailText<Face>: ViewModifier {
 public extension TouchScale {
     /// A design size as the phone sets it at the Dynamic Type of `traits`: for UIKit text, where `@ScaledMetric` is not.
     static func scaled(_ size: Double, traits: UITraitCollection) -> Double {
-        UIFontMetrics(forTextStyle: .body).scaledValue(for: size * growth, compatibleWith: traits)
+        UIFontMetrics(forTextStyle: .body).scaledValue(for: points(size), compatibleWith: traits)
     }
 }
 

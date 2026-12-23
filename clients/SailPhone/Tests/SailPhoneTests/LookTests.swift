@@ -21,7 +21,7 @@ struct LookTests {
         #expect(Color(tint) == Color(.sRGB, red: 0x33 / 255.0, green: 0x66 / 255.0, blue: 0x99 / 255.0, opacity: 0.5))
     }
 
-    @Test func aStyleGrowsForThePhoneByOneRatio() {
-        #expect(TouchScale.growth * TextStyle<TextFace.Sans>.body.size == 17)
+    @Test func theBodyIsSetAtThePhonesOwnStep() {
+        #expect(TouchScale.points(TextStyle<TextFace.Sans>.body.size) == 15)
     }
 }
