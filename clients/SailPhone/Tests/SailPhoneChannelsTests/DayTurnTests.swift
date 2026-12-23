@@ -22,6 +22,7 @@ struct DayTurnTests {
         #expect(DayTurn.day(after: try at(2026, 12, 2, 23, 59, 59, in: london), calendar: london) == midnight)
         #expect(DayTurn.day(after: midnight, calendar: london) == (try at(2026, 12, 4, 0, in: london)))
         #expect(DayTurn.day(after: try at(2026, 3, 28, 18, in: london), calendar: london) == (try at(2026, 3, 29, 0, in: london)), "the night the clocks go forward")
+        #expect(DayTurn.day(after: try at(2026, 10, 25, 12, in: london), calendar: london) == (try at(2026, 10, 26, 0, in: london)), "a day of 25 hours, the clocks gone back")
     }
 
     /// São Paulo's clocks went from midnight to one on 4 November 2018: that day began at one.
