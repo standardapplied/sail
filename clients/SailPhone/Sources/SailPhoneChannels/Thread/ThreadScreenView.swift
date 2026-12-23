@@ -49,6 +49,7 @@ public struct ThreadScreenView: View {
     private let large: Bool
     /// People and agents opens at its large height: the launch asked for it.
     private let peopleLarge: Bool
+    private let peopleAdding: Bool
     @Environment(\.look) private var look
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.threadIsOnTop) private var onTop
@@ -70,6 +71,7 @@ public struct ThreadScreenView: View {
         _activity = State(initialValue: launch.activity != nil)
         large = launch.activity == .large
         peopleLarge = launch.membersLarge
+        peopleAdding = launch.membersAdding
         autofocus = launch.draft != nil
     }
 
@@ -85,7 +87,7 @@ public struct ThreadScreenView: View {
             .navigationTitle(screen?.head?.title ?? "")
             .toolbar { bar(screen) }
             .sheet(isPresented: $people) {
-                PeopleSheet(session: session, place: .thread(model), large: peopleLarge) { id in
+                PeopleSheet(session: session, place: .thread(model), large: peopleLarge, adding: peopleAdding) { id in
                     people = false
                     shell?.push(.thread(id))
                 }
@@ -141,25 +143,26 @@ public struct ThreadScreenView: View {
 
     @ToolbarContentBuilder
     private func bar(_ screen: ThreadScreen?) -> some ToolbarContent {
+        // One leading column, its two lines' room held from the first frame and its width all the bar leaves it (the pile's room
+        // is held too), so nothing in the head moves when the thread, its channel or its people arrive.
         ToolbarItem(placement: .principal) {
-            VStack(spacing: 0) {
-                Text(screen?.head?.title ?? "")
+            VStack(alignment: .leading, spacing: 0) {
+                Text(screen?.head?.title ?? " ")
                     .sailText(.labelStrong)
                     .foregroundStyle(Color(look.text))
                     .lineLimit(1)
-                if let subtitle = model.subtitle {
-                    Text(subtitle)
-                        .sailText(.small)
-                        .foregroundStyle(Color(look.textSecondary))
-                        .lineLimit(1)
-                }
+                Text(model.subtitle ?? " ")
+                    .sailText(.small)
+                    .foregroundStyle(Color(look.textSecondary))
+                    .lineLimit(1)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { people = true } label: {
-                PeoplePileLabel(pile: PeoplePile(thread: screen?.members ?? ThreadMembers(people: []), members: model.members), roomy: false).equatable()
+                PeoplePileLabel(pile: screen?.members.map { PeoplePile(thread: $0, members: model.members) } ?? .waiting(shown: 2), roomy: false).equatable()
             }
             .tip(ThreadWords.members)
             .accessibilityIdentifier("thread-people")

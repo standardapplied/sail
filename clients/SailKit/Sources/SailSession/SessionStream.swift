@@ -224,8 +224,10 @@ extension SessionStore {
                 let change = try Change(sent)
                 cursor = change.id
                 if reading > 0 { kept.append(change) }
+                let moves = movesTurns(change)
                 let changed = try apply(change)
                 if !changed.isDisjoint(with: [.agents, .routines]) { agentsChanged() }
+                if moves { membersMoved(in: nil) }
                 onChange(changed)
             default: break
             }
@@ -422,7 +424,9 @@ extension SessionStore {
         let channel = member.channelID
         guard let list = members[channel], fresh(&listsAt[channel], cursor, .member(channel, member.id), answer: answer) else { return }
         members[channel] = list.placing(member)
+        memberTold(in: channel)
         settleAdds(to: channel)
+        settleResumes(in: channel)
     }
 
     /// The person read `channel` up to its `read_up_to`, told by its answer or by their own `channel.changed`, at any cursor: every

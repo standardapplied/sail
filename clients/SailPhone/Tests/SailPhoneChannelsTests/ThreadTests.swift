@@ -201,6 +201,7 @@ struct ThreadModelTests {
         #expect(chat.thread == Support.ship && chat.working == "Claude Code" && chat.activity?.said == "Claude Code · Running the terminal suites · Codex is next" && chat.composer.canInterrupt)
         #expect(!chat.lines.contains { $0.key == .speaking })
         #expect(chat.mentions.candidates("").map(\.id).contains("codex") && !chat.mentions.candidates("").map(\.id).contains("fde_00000000000000000000000000000002"))
+        #expect(!chat.mentions.candidates("").map(\.id).contains(DemoThreads.engLead), "a paused company agent is not offered: the server refuses it")
         chat.actions.inspect("child")
         #expect(pushed == ["child"])
         chat.actions.takeOver("other")

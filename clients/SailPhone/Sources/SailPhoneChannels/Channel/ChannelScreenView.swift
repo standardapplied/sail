@@ -71,6 +71,7 @@ public struct ChannelScreenView: View {
 
     /// People and agents opens at its large height: the launch asked for it.
     private let peopleLarge: Bool
+    private let peopleAdding: Bool
 
     public init(session: PhoneSession, channel: Channel, earlierOpen: Bool = false) {
         self.init(session: session, channel: channel, launch: ChannelsLaunch(earlierOpen: earlierOpen))
@@ -82,6 +83,7 @@ public struct ChannelScreenView: View {
         _earlierOpen = State(initialValue: launch.earlierOpen)
         _people = State(initialValue: launch.members)
         peopleLarge = launch.membersLarge
+        peopleAdding = launch.membersAdding
     }
 
     public var body: some View {
@@ -113,7 +115,7 @@ public struct ChannelScreenView: View {
             }, onCancel: { composing = false })
         }
         .sheet(isPresented: $people) {
-            PeopleSheet(session: session, place: .channel(channel.id), large: peopleLarge) { id in
+            PeopleSheet(session: session, place: .channel(channel.id), large: peopleLarge, adding: peopleAdding) { id in
                 people = false
                 shell?.push(.thread(id))
             }
@@ -126,7 +128,7 @@ public struct ChannelScreenView: View {
 
     /// The bar's pile: the channel's members as held; none counted until they are read.
     private static func pile(_ channel: String, in store: SessionStore) -> PeoplePile {
-        PeoplePile(channel: store.members[channel] ?? [], me: store.me?.person.id)
+        store.members[channel].map { PeoplePile(channel: $0, me: store.me?.person.id) } ?? .waiting()
     }
 
     @ViewBuilder

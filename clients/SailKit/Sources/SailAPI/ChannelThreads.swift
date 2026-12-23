@@ -484,6 +484,13 @@ extension Endpoint where Response == ChannelThread {
         Self(.post, Route.thread(id), action: "reopen")
     }
 
+    /// Adds agent `id` to the thread: a harness by its name, a company agent by its routine's id or slug (WIRE.md 4s, 4zf). Only one
+    /// who would direct it may (`403`, in words); a paused or unseen company agent is refused (`422`). Answers the thread, its
+    /// `agents` holding it, and sends one shared `thread.changed`. The body names no client id: sent again, it is the same add.
+    public static func addAgent(_ id: String, thread threadID: String) throws(SailError) -> Self {
+        Self(.post, Route.thread(threadID) + ["agents"], body: try SailJSON.encode(Addition(id: id)))
+    }
+
     public static func addParticipant(_ id: String, thread threadID: String) throws(SailError) -> Self {
         Self(.post, Route.participants(thread: threadID), body: try SailJSON.encode(Addition(id: id)))
     }

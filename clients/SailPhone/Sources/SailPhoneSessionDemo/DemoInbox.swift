@@ -85,7 +85,7 @@ public struct DemoInbox: Sendable {
         ),
         Seed(
             kind: "agent_paused", thread: "Eng Lead", text: "Eng Lead paused after 3 failures: It could not reach GitHub.", channel: 0, minutesAgo: 41, place: .open,
-            paused: InboxItem.Paused(routineID: engLead, routineName: "Eng Lead", failures: 3, reason: "It could not reach GitHub.")
+            paused: InboxItem.Paused(routineID: engLead, routineName: "Eng Lead", failures: 3, reason: DemoThreads.engLeadPaused)
         ),
         Seed(kind: "approval", thread: "Staging migration", text: "Run the migration on staging", channel: 0, minutesAgo: 60, place: .open, options: ["allow", "deny"]),
         Seed(kind: "limit", thread: "Prod Monitor paused", text: "3 failures in a row, last 07:02", channel: 1, minutesAgo: 80, place: .open),
@@ -102,7 +102,7 @@ public struct DemoInbox: Sendable {
 
     /// The words the demo's company agent asks leave to post, and the routines that ask.
     private static let post = "@Jon the Northwind renewal is due Friday and the contract still shows last year's seats."
-    private static let chiefOfStaff = "00000000-0000-7000-8000-000000000072", engLead = "00000000-0000-7000-8000-000000000082"
+    private static let chiefOfStaff = "00000000-0000-7000-8000-000000000072", engLead = DemoThreads.engLead
 
     /// The answer to `GET /v1/inbox` for `done` (the done list) or the active one, from the recorded inbox `recorded` and the
     /// demo's `company`, as of `now`; nil where it fails.
