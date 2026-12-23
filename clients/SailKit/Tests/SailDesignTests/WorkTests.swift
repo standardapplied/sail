@@ -86,7 +86,7 @@ import Testing
     /// thread has no title) after its channel and before until when it is snoozed, its time; its words for VoiceOver its kind's
     /// word too, snoozed or not; a kind this client does not know shows no glyph.
     @Test func anInboxItemsRowSaysItsThreadKindChannelAndSnooze() {
-        #expect(InboxKind.allCases.map(\.said) == ["Question", "Approval", "Limit reached", "Review", "Waiting on you", "Mention"])
+        #expect(InboxKind.allCases.map(\.said) == ["Question", "Approval", "Limit reached", "Review", "Waiting on you", "Mention", "Agent paused"])
         let ask = InboxLine(kind: .ask, thread: "Deploy\nnotes", text: "Claude wants\nto run", channel: "app", snoozed: nil, time: "4 min")
         #expect(ask.status == Status(.question, said: "Question") && ask.title == "Deploy notes" && ask.text == "Claude wants to run" && ask.time == "4 min")
         #expect(ask.place == "# app · Claude wants to run" && ask.said == "Deploy notes · Claude wants to run · # app · Question")

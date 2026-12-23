@@ -160,6 +160,7 @@ public enum StatusGlyph: String, CaseIterable, Sendable {
         case .ask: .question
         case .approval: .approval
         case .limit: .stopped
+        case .agentPaused: .paused
         case .review: .review
         case .waits: .waitsOnYou
         case .mention: .mention

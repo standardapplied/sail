@@ -24,4 +24,24 @@ public enum InboxWords {
     public static let notConfirmed = "Not confirmed", notKnown = "Not known whether the item changed."
     /// What a row offers.
     public static let markDone = "Mark done", reopen = "Reopen", snooze = "Snooze"
+    /// What a row of a company agent the server paused offers.
+    public static let resume = "Resume"
+
+    /// A paused company agent's row's title: "Eng Lead is paused".
+    public static func paused(_ agent: String) -> String {
+        "\(agent) is paused"
+    }
+
+    /// Why a company agent was paused, in its row: how many of its runs failed in a row, then the server's reason; nil where it sent
+    /// neither.
+    public static func failed(_ runs: Int?, reason: String?) -> String? {
+        let failed = runs.map { $0 == 1 ? "A run failed." : "\($0) runs failed in a row." }
+        let parts = [failed, reason.map(TwoLineRow.oneLine).flatMap { $0.isEmpty ? nil : $0 }].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    /// A post's words as its row quotes them.
+    public static func quoted(_ text: String) -> String {
+        "“" + text + "”"
+    }
 }

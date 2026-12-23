@@ -11,6 +11,8 @@ public enum TaskStage: String, CaseIterable, Codable, Sendable {
 /// to review or that waits on them, a mention of them.
 public enum InboxKind: String, CaseIterable, Codable, Sendable {
     case ask, approval, limit, review, waits, mention
+    /// A company agent the server paused after its runs failed in a row (WIRE.md 4v, K3e): it ends when the agent is resumed.
+    case agentPaused = "agent_paused"
 
     /// Whether its person may mark an item of it done. An agent's question or approval is not: it ends only when it is answered in
     /// its thread, and is snoozed until then; the server refuses it done.

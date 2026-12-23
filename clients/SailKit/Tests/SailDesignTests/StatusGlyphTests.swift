@@ -187,7 +187,7 @@ import Testing
     /// A task's stage has its glyph, each its own; an inbox item's kind its glyph, a limit the agent stopped.
     @Test func eachStageAndKindHasItsGlyph() {
         #expect(TaskStage.allCases.map(StatusGlyph.init) == [.ready, .inProgress, .inReview, .done, .dropped])
-        #expect(InboxKind.allCases.map(StatusGlyph.init) == [.question, .approval, .stopped, .review, .waitsOnYou, .mention])
+        #expect(InboxKind.allCases.map(StatusGlyph.init) == [.question, .approval, .stopped, .review, .waitsOnYou, .mention, .paused])
         #expect(Set(InboxKind.allCases.map(StatusGlyph.init)).count == InboxKind.allCases.count)
         #expect(TaskStage.allCases.map(Status.init) == TaskStage.allCases.map { Status(StatusGlyph($0), said: $0.said) })
         #expect(Status(InboxKind.waits) == Status(.waitsOnYou, said: "Waiting on you") && Status(InboxKind.limit) == Status(.stopped, said: "Limit reached"))

@@ -271,6 +271,15 @@ extension Endpoint where Response == Routines {
     }
 }
 
+extension Endpoint where Response == NoContent {
+    /// Resumes routine `id`, paused by the server after its runs failed in a row (WIRE.md 4r and 4v, K3e): its failures are cleared and
+    /// it is on again, its `agent_paused` item ending by its own `inbox.removed`; resumed already, it is answered as it is. Its owner or an
+    /// admin alone may (`403`). The routine it answers is not read: what it changed reaches the app by the stream.
+    public static func resume(routine id: String) -> Self {
+        Self(.post, Route.routines + [id], action: "resume")
+    }
+}
+
 extension Endpoint where Response == Skills {
     public static var skills: Self {
         Self(.get, Route.skills)

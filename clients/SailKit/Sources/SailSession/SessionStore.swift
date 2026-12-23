@@ -219,7 +219,10 @@ public final class SessionStore {
     /// reason while it is read, or when its read failed.
     var whyFailed: (thread: String, since: Date?, reason: String?)?
     /// The person's inbox a screen shows, one of its lists (``openInbox(_:)``).
-    public internal(set) var inbox: Inbox?
+    public internal(set) var inbox: Inbox? {
+        didSet { letGoTaken() }
+    }
+
     /// The person's writes to inbox items not answered yet, or not taken, by item: one an item at a time.
     public internal(set) var inboxWrites: [String: InboxWrite] = [:]
     /// The person's writes to their channels (rename, read, notifications, pin, archive, leave) not answered yet, or not taken, by

@@ -86,6 +86,10 @@ public struct InboxRowFacts: Equatable, Sendable {
     public let snoozes: [Snooze]
     public let pending: Bool
     public let outcome: WriteOutcome?
+    /// What it asks that its row settles itself, said whole: a company agent's ask for leave, or an agent the server paused.
+    public let ask: InboxAsk?
+    /// The write under way, or taken and waiting for the item's end, that settles what it asks: which of its actions is on its way.
+    public let settling: InboxWrite.Kind?
     /// The answers of the ask it is for that its row may give itself (``InboxAnswer/offered(kind:options:)``), while no write of it is under way.
     public var answers: [InboxAnswer] {
         pending ? [] : choices
@@ -95,9 +99,12 @@ public struct InboxRowFacts: Equatable, Sendable {
 
     public init(
         id: String, channel: String, thread: String, kind: InboxKind?, line: InboxLine, snoozed: Bool = false, done: Bool = false, unread: Bool = false,
-        snoozes: [Snooze], pending: Bool = false, outcome: WriteOutcome? = nil, answers: [InboxAnswer] = []
+        snoozes: [Snooze], pending: Bool = false, outcome: WriteOutcome? = nil, answers: [InboxAnswer] = [], ask: InboxAsk? = nil,
+        settling: InboxWrite.Kind? = nil
     ) {
         choices = answers
+        self.ask = ask
+        self.settling = settling
         self.id = id
         self.channel = channel
         self.thread = thread
@@ -358,12 +365,26 @@ public final class InboxPanelModel {
         }
     }
 
-    /// Answer `id` (``InboxAnswer/id``) of item `item`'s ask, from its row: sent as the ask's card sends it, the item leaving the list
-    /// while it is on its way, and back with what became of it where it failed (Ask again or Discard).
+    /// Answer `id` (``InboxAnswer/id``) of item `item`'s ask, from its row: sent as the ask's card sends it, the item staying, nothing
+    /// offered on it, until the server takes it out, and what became of it said where it failed (Ask again or Discard).
     public func answer(_ id: String, on item: String) {
         guard let given = rows.first(where: { $0.id == item })?.answers.first(where: { $0.id == id }) else { return }
-        takenOut.insert(item)
         store?.answer(item: item, with: given.answer)
+    }
+
+    /// What item `item`'s row settles itself (``InboxAsk``) answered with `answer` (Edit first's, the post's words edited) or, for a
+    /// paused agent, resumed: as the store settles it, the item staying until the server takes it out. Nothing while a write of it
+    /// is under way or taken.
+    public func settle(_ does: InboxAskAction.Does, on item: String) {
+        guard let row = rows.first(where: { $0.id == item }), let ask = row.ask, !row.pending else { return }
+        switch (does, ask.asks) {
+        case let (.answer(answer), .approval): store?.answer(item: item, with: answer)
+        case let (.edit(words), .approval(facts)):
+            guard case .post = facts.asks, !words.isEmpty else { return }
+            store?.answer(item: item, with: .allowEdited(words))
+        case (.resume, .paused): store?.resume(item: item)
+        default: return
+        }
     }
 
     public func reopen(_ id: String) {
@@ -440,24 +461,26 @@ public final class InboxPanelModel {
         if listed.isEmpty, !held.more { return .empty }
         let channels = Dictionary(me.channels.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let rows = listed.map { item in
-            row(item, words: store.preview(item.text, in: item.channelID), channel: channels[item.channelID] ?? InboxWords.someChannel, now: now, calendar: calendar, outcome: store.outcome(ofItem: item.id))
+            row(item, in: store, channel: channels[item.channelID] ?? InboxWords.someChannel, now: now, calendar: calendar)
         }
         return .items(tab == .open ? rows.filter { !$0.forReview } + rows.filter(\.forReview) : rows, more: held.more, failed: failed)
     }
 
-    /// `item`'s row in `channel`, saying `words` (its own, a mention in them by name: ``SessionStore/preview(_:in:)``), its times
-    /// said as of `now` (one done, since it was done), its write as `outcome` says.
-    private static func row(_ item: InboxItem, words: String, channel: String, now: Date, calendar: Calendar, outcome: CommandOutcome?) -> InboxRowFacts {
+    /// `item`'s row in `channel`, saying its words as `store` previews them (a mention in them by name: ``SessionStore/preview(_:in:)``),
+    /// its times said as of `now` (one done, since it was done), its write as `store` holds it.
+    private static func row(_ item: InboxItem, in store: SessionStore, channel: String, now: Date, calendar: Calendar) -> InboxRowFacts {
+        let words = store.preview(item.text, in: item.channelID), outcome = store.outcome(ofItem: item.id), write = store.inboxWrites[item.id]
         let snoozed = item.snoozedUntil.map { InboxLine.Snoozed($0, now: now, calendar: calendar) }
         let kind: InboxKind? = if case let .known(kind) = item.kind { kind } else { nil }
         let done = item.state == .known(.done)
         let since = done ? item.doneAt ?? item.at : item.at
         let line = InboxLine(kind: kind, thread: item.threadTitle, text: words, channel: channel, snoozed: snoozed, time: Ago.short(now.timeIntervalSince(since)))
+        let ask = done ? nil : InboxAsk(item, channel: channel)
         return InboxRowFacts(
             id: item.id, channel: item.channelID, thread: item.threadID, kind: kind, line: line, snoozed: item.state == .known(.snoozed), done: done,
             unread: item.unread == true, snoozes: done ? [] : Snooze.allCases.filter { $0 != .nextReply || item.snoozedUntil != .nextReply },
             pending: outcome == .underWay, outcome: outcome.flatMap(WriteOutcome.init),
-            answers: InboxAnswer.offered(kind: kind, options: item.options)
+            answers: ask == nil ? InboxAnswer.offered(kind: kind, options: item.options) : [], ask: ask, settling: outcome == .underWay ? write?.kind : nil
         )
     }
 }
