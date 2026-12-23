@@ -7,7 +7,7 @@ import SwiftUI
 
 /// One item of the Inbox: a flare dot where it needs the person (else its state glyph), its title in bold while its thread holds
 /// something unread, its time, one line under it; a row that settles what its item asks (the Inbox board) says the question, who
-/// asks and where, what is asked in up to three lines, and its actions inline, the primary in flare, the rest under its ⋯. Any other
+/// asks and where, what is asked in up to three lines, and its actions inline, the primary in ink, the rest under its ⋯. Any other
 /// row offers the buttons its kind can be settled with; under a write that failed, what became of it.
 struct InboxRow: View {
     let row: InboxRowLook
@@ -84,7 +84,7 @@ struct InboxRow: View {
     }
 }
 
-/// The actions of a row that settles what its item asks: the primary in flare and the next outlined, side by side, the rest under a
+/// The actions of a row that settles what its item asks: the primary in ink and the next outlined, side by side, the rest under a
 /// ⋯ at the trailing end; the primary on a line of its own where they do not fit. Each is off while one is on its way, and the one on
 /// its way shows a spinner.
 private struct AskActs: View {
@@ -110,7 +110,7 @@ private struct AskActs: View {
         Button { settle(action.does) } label: {
             HStack(spacing: Look.Space.s) {
                 if ask.sending == action {
-                    ProgressView().controlSize(.small).tint(Color(action.primary ? Tint(look.onAccent) : look.text))
+                    ProgressView().controlSize(.small).tint(Color(action.primary ? Tint(look.onInverse) : look.text))
                 }
                 Text(action.title).lineLimit(1).fixedSize()
             }

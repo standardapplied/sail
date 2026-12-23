@@ -177,7 +177,7 @@ public struct AskCardView: View {
             send(action.decision)
         } label: {
             HStack(spacing: Look.Space.s) {
-                if sending { ProgressView().controlSize(.small).tint(Color(action.primary ? Tint(look.onAccent) : look.text)) }
+                if sending { ProgressView().controlSize(.small).tint(Color(action.primary ? Tint(look.onInverse) : look.text)) }
                 Text(action.title).lineLimit(1).fixedSize()
             }
             .frame(maxWidth: .infinity)
@@ -308,7 +308,8 @@ private struct PlannedRow: View {
 }
 
 /// A card's button: 44 tall, its fill by how much it weighs; an outlined one has no fill at rest, a hairline edge and ink words. The
-/// Inbox's rows answer with the same buttons.
+/// Inbox's rows answer with the same buttons. Its primary is turned over to ink, never flare (owner, 23 Dec): cards and rows stack,
+/// and a pane holds one flare fill.
 public struct CardButtonStyle: ButtonStyle {
     let kind: ButtonKind
     let look: Look
@@ -343,7 +344,7 @@ public struct CardButtonStyle: ButtonStyle {
     private var ink: Tint {
         if outlined { return look.text }
         return switch kind {
-        case .primary: Tint(look.onAccent)
+        case .primary: Tint(look.onInverse)
         case .destructivePrimary: Tint(look.onError)
         case .destructive: Tint(look.error)
         case .secondary, .quiet: look.text
@@ -353,7 +354,7 @@ public struct CardButtonStyle: ButtonStyle {
     private func fill(pressed: Bool) -> Tint? {
         if outlined { return pressed ? look.fillPressed : nil }
         return switch kind {
-        case .primary: Tint(pressed ? look.accentPressed : look.accent)
+        case .primary: pressed ? look.textSecondary : Tint(look.inverse)
         case .destructivePrimary: Tint(pressed ? look.errorPressed : look.error)
         case .secondary: pressed ? look.fillPressed : look.fillWell
         case .quiet, .destructive: pressed ? look.fillPressed : nil
