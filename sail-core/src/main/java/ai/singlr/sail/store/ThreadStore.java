@@ -78,7 +78,7 @@ public final class ThreadStore {
   public record LastMessage(long seq, String authorId, String text, Instant at) {}
 
   /** The oldest ask of the thread's open turn that nobody has answered or withdrawn. */
-  public record OpenAsk(MessageId message, String to) {}
+  public record OpenAsk(MessageId message, String to, String by, String summary) {}
 
   /**
    * The computer behind a thread ({@link ComputerStore}): workspace {@code workspace} of {@code
@@ -98,11 +98,28 @@ public final class ThreadStore {
       String templateCurrent,
       String runnerId,
       String runnerName,
-      String runnerKind) {
+      String runnerKind,
+      int changedFiles) {
 
     /** Whether the thread has this computer still: one gone is none. */
     public boolean present() {
       return state != ComputerStore.State.GONE;
+    }
+
+    /** Returns a copy carrying {@code count} changed files since the last checkpoint (N5). */
+    public Computer withChangedFiles(int count) {
+      return new Computer(
+          project,
+          workspace,
+          state,
+          templateVersion,
+          since,
+          shared,
+          templateCurrent,
+          runnerId,
+          runnerName,
+          runnerKind,
+          count < 0 ? 0 : count);
     }
 
     /** The computer columns from {@code first} on, null for a thread that never had one. */
@@ -120,12 +137,19 @@ public final class ThreadStore {
           row.text(first + 6),
           null,
           null,
-          null);
+          null,
+          0);
     }
   }
 
-  /** The routine whose pinned desk thread this is (K3h), null on ordinary threads. */
-  public record RoutineRef(String id, String slug, String name) {}
+  /** The routine whose pinned desk thread this is (K3h, N3), null on ordinary threads. */
+  public record RoutineRef(
+      String id,
+      String slug,
+      String name,
+      String lastRunStatus,
+      Instant lastRunAt,
+      Instant nextRunAt) {}
 
   public record Thread(
       String id,
@@ -152,7 +176,9 @@ public final class ThreadStore {
       String parentThreadId,
       int spawnDepth,
       Boolean cloakOverride,
-      RoutineRef routine) {
+      RoutineRef routine,
+      boolean crossChannelScope,
+      String turnDoing) {
 
     public Thread {
       agents = agents == null ? List.of() : List.copyOf(agents);
@@ -161,6 +187,17 @@ public final class ThreadStore {
     /** Whether the thread's agent has a turn open: {@code turn} is then its number, else 0. */
     public boolean turnOpen() {
       return turn > 0L;
+    }
+
+    /**
+     * Whether this thread satisfies the Private Confinement Invariant: {@code restricted}
+     * visibility, sole participant equal to its owner, and {@code owner}-only direction.
+     */
+    public boolean isPrivateOwnerOnly() {
+      return visibility == Visibility.RESTRICTED
+          && participants.size() == 1
+          && participants.contains(ownerId)
+          && direct == ThreadAgents.Direct.OWNER;
     }
 
     Thread withParticipants(List<String> updated) {
@@ -189,7 +226,9 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           cloakOverride,
-          routine);
+          routine,
+          crossChannelScope,
+          turnDoing);
     }
 
     Thread withLastReadSeq(long updated) {
@@ -218,7 +257,9 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           cloakOverride,
-          routine);
+          routine,
+          crossChannelScope,
+          turnDoing);
     }
 
     Thread withActivity(long updated) {
@@ -247,7 +288,9 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           cloakOverride,
-          routine);
+          routine,
+          crossChannelScope,
+          turnDoing);
     }
 
     Thread withTask(Task updated) {
@@ -276,7 +319,9 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           cloakOverride,
-          routine);
+          routine,
+          crossChannelScope,
+          turnDoing);
     }
 
     Thread withDone(boolean updated) {
@@ -305,7 +350,9 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           cloakOverride,
-          routine);
+          routine,
+          crossChannelScope,
+          turnDoing);
     }
 
     Thread withCloakOverride(Boolean updated) {
@@ -334,7 +381,9 @@ public final class ThreadStore {
           parentThreadId,
           spawnDepth,
           updated,
-          routine);
+          routine,
+          crossChannelScope,
+          turnDoing);
     }
   }
 
@@ -407,9 +456,9 @@ public final class ThreadStore {
           + MessagingAccess.unread("?2", "channel_members.read_through")
           + " ORDER BY t.activity ASC LIMIT 1), ?3) WHERE channel_id = ?1 AND member_id = ?2";
 
-  private final Sqlite db;
-  private final StreamLog streamLog;
-  private final MessagingAccess access;
+  final Sqlite db;
+  final StreamLog streamLog;
+  final MessagingAccess access;
 
   public ThreadStore(Sqlite db, StreamLog streamLog) {
     this.db = Objects.requireNonNull(db, "db");
@@ -545,6 +594,20 @@ public final class ThreadStore {
       Visibility visibility,
       List<String> mentions,
       String agent) {
+    return createThread(
+        personId, channelId, clientId, title, text, visibility, mentions, agent, false);
+  }
+
+  public Created<Thread> createThread(
+      String personId,
+      String channelId,
+      String clientId,
+      String title,
+      String text,
+      Visibility visibility,
+      List<String> mentions,
+      String agent,
+      boolean crossChannelScope) {
     return ThreadCreation.createThread(
         db,
         streamLog,
@@ -556,7 +619,8 @@ public final class ThreadStore {
         text,
         visibility,
         mentions,
-        agent);
+        agent,
+        crossChannelScope);
   }
 
   public Positioned<Thread> addParticipant(String personId, String threadId, String memberToAddId) {
@@ -717,7 +781,7 @@ public final class ThreadStore {
   }
 
   static ActiveThread mapActiveThread(Sqlite.Row row) {
-    return new ActiveThread(mapThread(row), row.integer(44) != 0);
+    return new ActiveThread(mapThread(row), row.integer(49) != 0);
   }
 
   static Thread mapThread(Sqlite.Row row) {

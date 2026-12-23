@@ -100,10 +100,7 @@ final class CompanyConnectorActions {
       filePath = CompanyArtifactActions.requireSafeWorkspacePath(filePath);
     }
     if (artifactId != null) {
-      if (stores.artifacts() == null) {
-        return CompanyReadActions.error("Artifacts are not enabled on this Sail host.");
-      }
-      stores.artifacts().requireVisible(scope.actingPersonId(), artifactId);
+      CompanyArtifactActions.requireAccessibleArtifact(stores, scope, artifactId);
     }
     Map<String, Object> toolArgs = Map.of();
     if (args.containsKey("args") && args.get("args") != null) {

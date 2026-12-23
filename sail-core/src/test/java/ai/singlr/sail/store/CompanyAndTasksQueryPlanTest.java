@@ -63,6 +63,26 @@ class CompanyAndTasksQueryPlanTest {
         "expected member index lookup on channel_members: " + companyAgentsPlan);
     assertFalse(companyAgentsPlan.contains("SCAN "), companyAgentsPlan);
     assertFalse(companyAgentsPlan.contains("TEMP B-TREE"), companyAgentsPlan);
+
+    var routinesPlan = explain(VisibleCompanyAgents.VISIBLE_DETAILS_SQL, "fde_1");
+    assertTrue(
+        routinesPlan.contains("SEARCH m USING INDEX idx_channel_members_member"),
+        "expected member index lookup on channel_members: " + routinesPlan);
+    assertTrue(
+        routinesPlan.contains("SEARCH r USING INDEX idx_routines_channel"),
+        "expected channel index lookup on routines: " + routinesPlan);
+    assertTrue(
+        routinesPlan.contains("SEARCH rr USING INDEX idx_routine_runs_active"),
+        "expected active-run index lookup on routine_runs: " + routinesPlan);
+    assertFalse(routinesPlan.contains("SCAN "), routinesPlan);
+
+    var queuedCandidatesPlan = explain(ThreadQueue.queuedCandidatesSql(2), "t1", 0L, "t2", 0L);
+    assertTrue(
+        queuedCandidatesPlan.contains("SEARCH m USING PRIMARY KEY (thread_id=? AND seq>?)"),
+        "expected per-thread primary-key range seek on messages: " + queuedCandidatesPlan);
+    assertFalse(queuedCandidatesPlan.contains("SCAN m "), queuedCandidatesPlan);
+    assertFalse(queuedCandidatesPlan.contains("SCAN t "), queuedCandidatesPlan);
+    assertFalse(queuedCandidatesPlan.contains("SCAN cm "), queuedCandidatesPlan);
   }
 
   @Test
@@ -92,6 +112,54 @@ class CompanyAndTasksQueryPlanTest {
     assertEquals(sortedIds, resolved.stream().map(TaskBoard.PersonName::id).toList());
     // Blank display_name falls back to handle.
     assertEquals("user0", resolved.getLast().name());
+  }
+
+  @Test
+  void latestArtifactsAndRoutineLastRunPlansUseIndexedSeeksWithoutScans() {
+    var artifactsPlan =
+        explain(
+            "WITH targets(thread_id) AS (VALUES (?2), (?3))"
+                + " SELECT t.thread_id,"
+                + " (SELECT COALESCE(NULLIF(a.filename, ''), a.title)"
+                + "  FROM artifacts a"
+                + "  WHERE a.thread_id = t.thread_id"
+                + "    AND (a.scope = 'thread'"
+                + "         OR (a.scope = 'person' AND a.owner_id = ?1)"
+                + "         OR (a.scope = 'channel' AND EXISTS ("
+                + "             SELECT 1 FROM channel_members cm"
+                + "             WHERE cm.channel_id = a.channel_id AND cm.member_id = ?1"
+                + "               AND cm.left_at IS NULL))"
+                + "         OR a.scope = 'company')"
+                + "  ORDER BY a.updated_at DESC, a.id DESC LIMIT 1)"
+                + " FROM targets t",
+            "fde_ada",
+            "00000000-0000-7000-8000-000000000001",
+            "00000000-0000-7000-8000-000000000002");
+    assertTrue(artifactsPlan.contains("idx_artifacts_thread"), artifactsPlan);
+    assertFalse(artifactsPlan.contains("SCAN a"), artifactsPlan);
+    assertFalse(artifactsPlan.contains("USE TEMP B-TREE"), artifactsPlan);
+
+    var runsPlan =
+        explain(
+            "WITH targets(routine_id) AS (VALUES (?1), (?2))"
+                + " SELECT t.routine_id,"
+                + " (SELECT json_object('status', rr.status, 'at', COALESCE(rr.ended_at, rr.started_at))"
+                + "  FROM routine_runs rr"
+                + "  WHERE rr.routine_id = t.routine_id"
+                + "  ORDER BY rr.started_at DESC, rr.id DESC LIMIT 1)"
+                + " FROM targets t",
+            "00000000-0000-7000-8000-000000000001",
+            "00000000-0000-7000-8000-000000000002");
+    assertTrue(runsPlan.contains("idx_routine_runs_routine"), runsPlan);
+    assertFalse(runsPlan.contains("SCAN rr"), runsPlan);
+    assertFalse(runsPlan.contains("USE TEMP B-TREE"), runsPlan);
+
+    var routineRefPlan =
+        explain(MessagingAccess.THREAD_SHARED_SQL, "00000000-0000-7000-8000-000000000001");
+    assertTrue(routineRefPlan.contains("idx_routines_thread"), routineRefPlan);
+    assertTrue(routineRefPlan.contains("idx_routine_triggers_routine"), routineRefPlan);
+    assertTrue(routineRefPlan.contains("idx_routine_runs_routine"), routineRefPlan);
+    assertFalse(routineRefPlan.contains("USE TEMP B-TREE"), routineRefPlan);
   }
 
   private String explain(String sql, Object... params) {

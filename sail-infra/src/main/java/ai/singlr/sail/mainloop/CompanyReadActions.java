@@ -8,6 +8,7 @@ package ai.singlr.sail.mainloop;
 import ai.singlr.sail.store.InboxStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.Task;
+import ai.singlr.sail.store.ThreadStore;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -32,6 +33,7 @@ final class CompanyReadActions {
     var me = stores.channels().me(scope.actingPersonId()).value();
     var items =
         me.channels().stream()
+            .filter(ch -> scope.crossChannelAllowed() || scope.channelId().equals(ch.id()))
             .map(
                 ch -> {
                   var m = new LinkedHashMap<String, Object>();
@@ -52,8 +54,16 @@ final class CompanyReadActions {
   static Map<String, Object> listThreads(
       CompanyStores stores, CompanyActionScope scope, Map<String, Object> args) {
     var channelId = stringArg(args, "channel_id", scope.channelId());
+    if (!scope.crossChannelAllowed() && !channelId.equals(scope.channelId())) {
+      return error("Channel not found or not accessible: " + channelId);
+    }
     var limit = clampLimit(intArg(args, "limit", DEFAULT_THREADS_LIMIT));
-    var page = stores.threads().threads(scope.actingPersonId(), channelId, null, limit).value();
+    ThreadStore.ThreadPage page;
+    try {
+      page = stores.threads().threads(scope.actingPersonId(), channelId, null, limit).value();
+    } catch (MessagingNotFoundException denied) {
+      return error("Channel not found or not accessible: " + channelId);
+    }
     var items =
         page.threads().stream()
             .map(
@@ -81,7 +91,15 @@ final class CompanyReadActions {
       CompanyStores stores, CompanyActionScope scope, Map<String, Object> args) {
     var threadId = requireString(args, "thread_id");
     var limit = clampLimit(intArg(args, "limit", DEFAULT_MESSAGES_LIMIT));
-    var thread = stores.threads().thread(scope.actingPersonId(), threadId).value();
+    ThreadStore.Thread thread;
+    try {
+      thread = stores.threads().thread(scope.actingPersonId(), threadId).value();
+    } catch (MessagingNotFoundException denied) {
+      return error("Thread not found or not accessible: " + threadId);
+    }
+    if (!scope.crossChannelAllowed() && !thread.channelId().equals(scope.channelId())) {
+      return error("Thread not found or not accessible: " + threadId);
+    }
     var page = stores.messages().messages(scope.actingPersonId(), threadId, null, limit).value();
     var items =
         page.messages().reversed().stream()
@@ -128,7 +146,13 @@ final class CompanyReadActions {
             : Task.Stage.of(stageRaw.toLowerCase(Locale.ROOT))
                 .orElseThrow(() -> new IllegalArgumentException("Unknown stage: " + stageRaw));
     var limit = clampLimit(intArg(args, "limit", DEFAULT_TASKS_LIMIT));
-    var page = stores.taskBoard().tasks(scope.actingPersonId(), null, limit, mine).value();
+    var page =
+        scope.crossChannelAllowed()
+            ? stores.taskBoard().tasks(scope.actingPersonId(), null, limit, mine).value()
+            : stores
+                .taskBoard()
+                .channelTasks(scope.actingPersonId(), scope.channelId(), limit, mine)
+                .value();
     var items =
         page.cards().stream()
             .filter(card -> stageFilter == null || card.thread().task().stage() == stageFilter)
@@ -152,6 +176,9 @@ final class CompanyReadActions {
 
   static Map<String, Object> listInbox(
       CompanyStores stores, CompanyActionScope scope, Map<String, Object> args) {
+    if (!scope.personalConnectorsAllowed()) {
+      return error("Inbox is only accessible on owner-driven turns.");
+    }
     var state = stringArg(args, "state", "active").toLowerCase(Locale.ROOT);
     var filter =
         switch (state) {
@@ -162,7 +189,13 @@ final class CompanyReadActions {
                   "Unknown inbox state: " + state + " (expected 'active' or 'done')");
         };
     var limit = clampLimit(intArg(args, "limit", DEFAULT_INBOX_LIMIT));
-    var page = stores.inbox().page(scope.actingPersonId(), filter, null, limit).value();
+    var page =
+        scope.crossChannelAllowed()
+            ? stores.inbox().page(scope.actingPersonId(), filter, null, limit).value()
+            : stores
+                .inbox()
+                .pageInChannel(scope.actingPersonId(), scope.channelId(), filter, limit)
+                .value();
     var items =
         page.items().stream()
             .map(

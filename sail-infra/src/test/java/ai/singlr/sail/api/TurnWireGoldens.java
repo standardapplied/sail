@@ -146,6 +146,10 @@ final class TurnWireGoldens {
         bench.chat.says(INIT, TEXT_STARTS, TEXT, CALLS, RETURNS);
         bench.turns.tap().ending(session);
 
+        var doingFrame = live.nextFrame(WAIT);
+        assertEquals("thread.changed", doingFrame.json().get("type"));
+        recorder.recordFrame("stream-thread-changed-turn-doing", doingFrame);
+
         var wordsFrame = live.nextFrame(WAIT);
         assertEquals("words", wordsFrame.event());
         recorder.recordFrame("stream-words", wordsFrame);

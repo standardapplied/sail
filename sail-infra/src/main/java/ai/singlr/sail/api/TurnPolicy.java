@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.store.TurnStore;
+import java.util.List;
 
 /**
  * Policy seam for thread agent turns: checks channel pause state, materializes channel skills and
@@ -75,6 +76,15 @@ interface TurnPolicy {
    */
   default boolean dispatchCompanyAgentTurn(TurnStore.Waiting waiting, long handedTo) {
     return false;
+  }
+
+  /**
+   * Formats waiting messages into the prompt handed to an agent turn, expanding any attached R2
+   * structured references off SQLite write locks.
+   */
+  default String formatBatch(
+      TurnStore.Waiting waiting, List<TurnStore.WaitingMessage> messages, String container) {
+    return ThreadWorkspaces.batch(messages);
   }
 
   default boolean prepareTurn(String channelId, String container, String harness, boolean force) {

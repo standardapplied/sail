@@ -173,6 +173,7 @@ class RouteGateSweepTest {
               "POST /v1/threads/{thread}/queue/{agent}:run-now membership decides, of a credential that may write",
               "DELETE /v1/threads/{thread}/queue/{agent} membership decides, of a credential that may write",
               "PUT /v1/threads/{thread}/direct membership decides, of a credential that may write",
+              "PUT /v1/threads/{thread}/scope membership decides, of a credential that may write",
               "PUT /v1/threads/{thread}/cloak membership decides, of a credential that may write",
               "GET /v1/threads/{thread}/children the caller's own membership decides",
               "PUT /v1/threads/{thread}/task membership decides, of a credential that may write",

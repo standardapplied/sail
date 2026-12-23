@@ -10,6 +10,8 @@ import ai.singlr.sail.routine.RoutineTriggerStore;
 import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.DatabaseCatalog;
 import ai.singlr.sail.store.InboxStore;
+import ai.singlr.sail.store.Sqlite;
+import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadStore;
 import ai.singlr.sail.store.TurnStore;
 import ai.singlr.sail.store.WakeStore;
@@ -50,5 +52,26 @@ public record WakeStores(
     Objects.requireNonNull(chats, "chats");
     Objects.requireNonNull(catalog, "catalog");
     Objects.requireNonNull(clock, "clock");
+  }
+
+  static WakeStores open(
+      Sqlite db,
+      StreamLog streamLog,
+      WakeStore wakes,
+      RoutineStore routines,
+      CompanyStores companyStores,
+      ColdTraceStore traces,
+      InstantSource clock) {
+    return new WakeStores(
+        wakes,
+        routines,
+        new RoutineTriggerStore(db, clock),
+        companyStores.threads(),
+        new TurnStore(db, streamLog),
+        new ChatStore(db),
+        new DatabaseCatalog(db),
+        traces,
+        companyStores.inbox(),
+        clock);
   }
 }

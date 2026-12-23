@@ -2,7 +2,7 @@
   "data": {
     "channel_id": "00000000-0000-7000-8000-000000000008",
     "object": {
-      "activity": 26,
+      "activity": 27,
       "agent": {
         "direct": "owner",
         "direct_effective": "owner",
@@ -18,7 +18,9 @@
         }
       ],
       "ask": {
+        "by": "claude-code",
         "message": "00000000-0000-7000-8000-000000000014.2",
+        "summary": "Write current date into stamp.txt",
         "to": "fde_00000000000000000000000000000001"
       },
       "channel_id": "00000000-0000-7000-8000-000000000008",
@@ -54,5 +56,5 @@
     "type": "thread.changed"
   },
   "event": "change",
-  "id": 27
+  "id": 28
 }

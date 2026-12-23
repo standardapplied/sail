@@ -103,6 +103,26 @@ public final class InboxStore {
           + DONE_ORDER
           + " LIMIT ?5";
 
+  static final String FIRST_PAGE_CHANNEL_SQL =
+      "SELECT "
+          + InboxItems.selectColumns()
+          + " FROM inbox_items i "
+          + InboxItems.SEEN
+          + " AND i.channel_id = ?2 AND i.state != 'done' "
+          + ACTIVE_ORDER
+          + " LIMIT ?3";
+
+  static final String DONE_FIRST_PAGE_CHANNEL_SQL =
+      "SELECT "
+          + InboxItems.selectColumns()
+          + " FROM inbox_items i "
+          + InboxItems.SEEN
+          + " AND i.channel_id = ?2 AND i.state = 'done' AND i.done_at >= ?3 "
+          + DONE_ORDER
+          + " LIMIT ?4";
+
+  static final String CHANNEL_COUNTS_SQL = InboxItems.COUNTS_SQL + " AND i.channel_id = ?2";
+
   static final String ITEM_SQL =
       "SELECT "
           + InboxItems.selectColumns()
@@ -216,6 +236,47 @@ public final class InboxStore {
 
   public Positioned<InboxPage> page(String personId, String beforeToken, Integer limit) {
     return page(personId, Filter.ACTIVE, beforeToken, limit);
+  }
+
+  /**
+   * Reads up to {@code limit} visible inbox items scoped strictly to {@code channelId} (filtering
+   * in SQL before {@code LIMIT}) together with exact channel-scoped {@code open} and {@code
+   * needsYou} counts.
+   */
+  public Positioned<InboxPage> pageInChannel(
+      String personId, String channelId, Filter filter, Integer limit) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    MessagingLimits.requireChannelId(channelId);
+    Objects.requireNonNull(filter, "filter");
+    var pageLimit = MessagingLimits.requirePageLimit(limit);
+    var cutoff = doneCutoff(now());
+    return db.read(
+        () -> {
+          var position = streamLog.position();
+          var rows =
+              switch (filter) {
+                case ACTIVE ->
+                    db.query(
+                        FIRST_PAGE_CHANNEL_SQL, InboxItems::map, personId, channelId, pageLimit);
+                case DONE ->
+                    db.query(
+                        DONE_FIRST_PAGE_CHANNEL_SQL,
+                        InboxItems::map,
+                        personId,
+                        channelId,
+                        cutoff,
+                        pageLimit);
+              };
+          var counts =
+              db.queryOne(
+                      CHANNEL_COUNTS_SQL,
+                      row -> new InboxItems.Counts(row.integer(0), row.integer(1)),
+                      personId,
+                      channelId)
+                  .orElse(InboxItems.Counts.ZERO);
+          return new Positioned<>(
+              new InboxPage(rows, Optional.empty(), counts.open(), counts.needsYou()), position);
+        });
   }
 
   public Positioned<InboxPage> page(

@@ -9,12 +9,16 @@ import ai.singlr.sail.api.MessagingRouter;
 import ai.singlr.sail.api.ProactiveTurns;
 import ai.singlr.sail.api.SailApiServer;
 import ai.singlr.sail.api.ThreadTurns;
+import ai.singlr.sail.api.TurnWords;
 import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.helios.HeliosWakeExecutor;
+import ai.singlr.sail.mainloop.MainLoopInputs;
 import ai.singlr.sail.mainloop.MainLoopLifecycle;
 import ai.singlr.sail.mainloop.MainLoopOnTheBox;
 import ai.singlr.sail.mainloop.SessionPreparer;
 import ai.singlr.sail.mainloop.WakeWorker;
+import ai.singlr.sail.store.TurnItems;
 import ai.singlr.sail.traces.ColdTraceStore;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -47,8 +51,37 @@ final class ServerMainLoop implements AutoCloseable {
     Objects.requireNonNull(shell, "shell");
     var oauthClient =
         automation.connectors() != null ? automation.connectors().oauthClient() : null;
+    HeliosWakeExecutor.WordsStreamFactory wordsStreamFactory =
+        (threadId, agent, turnId) -> {
+          var words = TurnWords.of(messaging, threadId, agent, turnId);
+          var turnSeq = parseTurnSeq(turnId);
+          return new HeliosWakeExecutor.WordsSink() {
+            @Override
+            public void say(String text) {
+              words.say(text);
+            }
+
+            @Override
+            public void flush() {
+              words.flush();
+            }
+
+            @Override
+            public void doing(String label) {
+              if (turnSeq > 0L) {
+                TurnItems.updateDoingForThread(
+                    messaging.db(),
+                    messaging.streamLog(),
+                    threadId,
+                    turnSeq,
+                    label,
+                    messaging.clock().instant());
+              }
+            }
+          };
+        };
     var inputs =
-        new MainLoopOnTheBox.Inputs(
+        new MainLoopInputs(
             messaging.db(),
             messaging.streamLog(),
             automation.routines(),
@@ -61,7 +94,8 @@ final class ServerMainLoop implements AutoCloseable {
             wakeSpawnedChild,
             threadId -> messaging.runners().runnerOfThread(threadId).isPresent(),
             oauthClient,
-            documents);
+            documents,
+            wordsStreamFactory);
     return new ServerMainLoop(MainLoopOnTheBox.open(inputs));
   }
 
@@ -112,5 +146,21 @@ final class ServerMainLoop implements AutoCloseable {
   @Override
   public void close() {
     delegate.close();
+  }
+
+  private static long parseTurnSeq(String turnId) {
+    if (turnId == null) {
+      return 0L;
+    }
+    var dot = turnId.lastIndexOf('.');
+    if (dot < 0 || dot + 1 >= turnId.length()) {
+      return 0L;
+    }
+    try {
+      var parsed = Long.parseLong(turnId.substring(dot + 1));
+      return parsed > 0L ? parsed : 0L;
+    } catch (NumberFormatException ignored) {
+      return 0L;
+    }
   }
 }

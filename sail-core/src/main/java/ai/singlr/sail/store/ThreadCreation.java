@@ -13,23 +13,52 @@ import java.util.List;
 import java.util.Optional;
 
 /** Thread creation and private-thread opening backing {@link ThreadStore}. */
-final class ThreadCreation {
+public final class ThreadCreation {
 
   /** A thread whose first message, {@code seq} 1, is its newest. */
   private static final String INSERT_THREAD_SQL =
       "INSERT INTO threads (id, channel_id, title, visibility, owner_id, client_id,"
           + " last_seq, last_author_id, last_text, last_at, activity, created_at,"
-          + " agent, direct, agent_handed)"
-          + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0)";
+          + " agent, direct, agent_handed, cross_channel_scope)"
+          + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0, ?14)";
 
   private static final String FIND_THREAD_BY_CLIENT_ID_SQL =
       """
-      SELECT t.id, t.title, t.visibility, first.text, first.mentions, first.target_agents
+      SELECT t.id, t.title, t.visibility, first.text, first.mentions, first.target_agents,
+             t.cross_channel_scope, first.refs_json
       FROM threads t
       JOIN messages first ON first.thread_id = t.id AND first.seq = 1
       WHERE t.channel_id = ?1 AND t.owner_id = ?2 AND t.client_id = ?3""";
 
   private ThreadCreation() {}
+
+  public static Created<ThreadStore.Thread> createThread(
+      ThreadStore threads,
+      String personId,
+      String channelId,
+      String clientId,
+      String title,
+      String text,
+      ThreadStore.Visibility visibility,
+      List<String> mentions,
+      String agent,
+      boolean crossChannelScope,
+      List<MessageRefs.Ref> refs) {
+    return createThread(
+        threads.db,
+        threads.streamLog,
+        threads.access,
+        personId,
+        channelId,
+        clientId,
+        title,
+        text,
+        visibility,
+        mentions,
+        agent,
+        crossChannelScope,
+        refs);
+  }
 
   static Created<ThreadStore.Thread> createThread(
       Sqlite db,
@@ -43,13 +72,76 @@ final class ThreadCreation {
       ThreadStore.Visibility visibility,
       List<String> mentions,
       String agent) {
+    return createThread(
+        db,
+        streamLog,
+        access,
+        personId,
+        channelId,
+        clientId,
+        title,
+        text,
+        visibility,
+        mentions,
+        agent,
+        false);
+  }
+
+  static Created<ThreadStore.Thread> createThread(
+      Sqlite db,
+      StreamLog streamLog,
+      MessagingAccess access,
+      String personId,
+      String channelId,
+      String clientId,
+      String title,
+      String text,
+      ThreadStore.Visibility visibility,
+      List<String> mentions,
+      String agent,
+      boolean crossChannelScope) {
+    return createThread(
+        db,
+        streamLog,
+        access,
+        personId,
+        channelId,
+        clientId,
+        title,
+        text,
+        visibility,
+        mentions,
+        agent,
+        crossChannelScope,
+        List.of());
+  }
+
+  static Created<ThreadStore.Thread> createThread(
+      Sqlite db,
+      StreamLog streamLog,
+      MessagingAccess access,
+      String personId,
+      String channelId,
+      String clientId,
+      String title,
+      String text,
+      ThreadStore.Visibility visibility,
+      List<String> mentions,
+      String agent,
+      boolean crossChannelScope,
+      List<MessageRefs.Ref> refs) {
     MessagingLimits.requirePersonId(personId, "Person id");
     MessagingLimits.requireChannelId(channelId);
     MessagingLimits.requireClientId(clientId);
     var cleanTitle = MessagingLimits.requireTitle(title);
     MessagingLimits.requireText(text);
     var vis = visibility == null ? ThreadStore.Visibility.CHANNEL : visibility;
+    if (crossChannelScope && vis != ThreadStore.Visibility.RESTRICTED) {
+      throw new MessagingConflictException(
+          "Cross-channel agent access requires a restricted thread.");
+    }
     var cleanMentions = Mentions.clean(mentions);
+    var cleanRefs = MessageRefs.clean(refs);
     if (agent != null && !ChannelAgents.NONE.equals(agent)) {
       MessagingLimits.requirePersonId(agent, "Agent id");
     }
@@ -68,7 +160,9 @@ final class ThreadCreation {
                             && row.text(3).equals(text)
                             && ThreadStore.Visibility.of(row.text(2)).orElseThrow() == vis
                             && Mentions.decode(row.text(4)).equals(cleanMentions)
-                            && Mentions.decode(row.text(5)).equals(expectedAgents);
+                            && Mentions.decode(row.text(5)).equals(expectedAgents)
+                            && (row.integer(6) != 0) == crossChannelScope
+                            && MessageRefs.decode(row.text(7)).equals(cleanRefs);
                     return same ? row.text(0) : "";
                   },
                   channelId,
@@ -122,6 +216,8 @@ final class ThreadCreation {
                   null,
                   0,
                   null,
+                  null,
+                  crossChannelScope,
                   null);
           var audience =
               StreamLog.Audience.thread(
@@ -144,7 +240,8 @@ final class ThreadCreation {
                   now,
                   false,
                   text,
-                  cleanMentions);
+                  cleanMentions,
+                  cleanRefs);
           db.execute(
               INSERT_THREAD_SQL,
               threadId,
@@ -159,14 +256,11 @@ final class ThreadCreation {
               activity,
               now,
               activeAgent,
-              ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
+              ThreadAgents.Direct.OF_A_NEW_THREAD.wire(),
+              crossChannelScope ? 1 : 0);
           for (var i = 0; i < initialAgents.size(); i++) {
-            db.execute(
-                ThreadAgents.INSERT_THREAD_AGENT_SQL,
-                threadId,
-                initialAgents.get(i),
-                0L,
-                now.toEpochMilli() + i);
+            ThreadAgents.insertAgent(
+                db, threadId, initialAgents.get(i), 0L, now.toEpochMilli() + i);
           }
           db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, personId, added);
           db.execute(
@@ -186,7 +280,8 @@ final class ThreadCreation {
               false,
               text,
               cleanMentions,
-              initialAgents);
+              initialAgents,
+              cleanRefs);
           return new Created<>(draft.withActivity(activity), true, streamLog.position());
         });
   }
@@ -229,6 +324,8 @@ final class ThreadCreation {
             null,
             0,
             null,
+            null,
+            false,
             null);
     var audience = StreamLog.Audience.thread(channelId, threadId, participants);
     var added =
@@ -263,7 +360,8 @@ final class ThreadCreation {
         activity,
         now,
         null,
-        ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
+        ThreadAgents.Direct.OF_A_NEW_THREAD.wire(),
+        0);
     db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, ownerId, added);
     ThreadMessages.insertFirstMessage(
         db,

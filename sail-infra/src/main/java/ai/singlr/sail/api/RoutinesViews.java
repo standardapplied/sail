@@ -133,11 +133,7 @@ final class RoutinesViews {
   static ApiResponse listSummaryResponse(List<RoutineSummaries.Summary> summaries) {
     var body = new LinkedHashMap<String, Object>();
     body.put(WireSchema.FIELD, WireSchema.VERSION);
-    body.put(
-        "routines",
-        summaries.stream()
-            .map(s -> routineMap(s.routine(), s.triggers(), s.dailySpentCents()))
-            .toList());
+    body.put("routines", summaries.stream().map(RoutinesViews::summaryMap).toList());
     return ApiResponse.ok(body);
   }
 
@@ -191,6 +187,22 @@ final class RoutinesViews {
     return map;
   }
 
+  private static Map<String, Object> summaryMap(RoutineSummaries.Summary summary) {
+    var map = routineMap(summary.routine(), summary.triggers(), summary.dailySpentCents());
+    map.put(
+        "next_run_at",
+        summary.effectiveNextRunAt() == null
+            ? null
+            : DateTimeUtils.format(summary.effectiveNextRunAt()));
+    if (summary.lastRun() != null) {
+      var lastRun = new LinkedHashMap<String, Object>();
+      lastRun.put("status", summary.lastRun().status());
+      lastRun.put("at", DateTimeUtils.format(summary.lastRun().at()));
+      map.put("last_run", lastRun);
+    }
+    return map;
+  }
+
   static Map<String, Object> routineMap(
       Routine r, List<RoutineTrigger> triggers, long dailySpentCents) {
     var map = routineMap(r);
@@ -222,7 +234,9 @@ final class RoutinesViews {
     map.put("thread_id", r.threadId());
     map.put("budget_cents", r.budgetCents());
     map.put("approval_policy", r.approvalPolicy().wire());
-    map.put("next_run_at", r.nextRunAt() == null ? null : DateTimeUtils.format(r.nextRunAt()));
+    map.put(
+        "next_run_at",
+        !r.enabled() || r.nextRunAt() == null ? null : DateTimeUtils.format(r.nextRunAt()));
     map.put("last_run_at", r.lastRunAt() == null ? null : DateTimeUtils.format(r.lastRunAt()));
     map.put("created_by", r.createdBy());
     map.put("created_at", DateTimeUtils.format(r.createdAt()));

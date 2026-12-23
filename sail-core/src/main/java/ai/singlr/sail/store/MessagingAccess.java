@@ -166,9 +166,38 @@ public final class MessagingAccess {
                     LIMIT 1)"""
           .formatted(AskDetail.open("o"));
 
-  /** The columns of {@link #OPEN_ASK}'s ask: its seq and whom it asks. */
+  /** The columns of {@link #OPEN_ASK}'s ask: its seq, target, asking agent, and detail JSON. */
   private static final String OPEN_ASK_COLUMNS =
       "a.seq AS open_ask, json_extract(a.detail, '$.ask.to') AS open_ask_to";
+
+  /**
+   * Correlated desk-routine summary for a thread: id/slug/name plus effective {@code next_run_at}
+   * (while enabled) and latest run {@code (status, at)} via {@code idx_routines_thread}, {@code
+   * idx_routine_triggers_routine}, and {@code idx_routine_runs_routine} (K3h, N3).
+   */
+  private static final String ROUTINE_REF_SQL =
+      """
+      (SELECT json_object(
+           'id', rt.id,
+           'slug', rt.slug,
+           'name', rt.name,
+           'next_run_at', CASE WHEN rt.enabled != 0 THEN rt.next_run_at END,
+           'trigger_next_run_at', CASE WHEN rt.enabled != 0 THEN
+               (SELECT MIN(tr.next_run_at)
+                FROM routine_triggers tr
+                WHERE tr.routine_id = rt.id AND tr.enabled != 0
+                  AND tr.kind = 'schedule' AND tr.next_run_at IS NOT NULL)
+           END,
+           'last_run', json(
+               (SELECT json_object('status', rr.status, 'at', COALESCE(rr.ended_at, rr.started_at))
+                FROM routine_runs rr
+                WHERE rr.routine_id = rt.id
+                ORDER BY rr.started_at DESC, rr.id DESC
+                LIMIT 1)))
+       FROM routines rt
+       WHERE rt.thread_id = t.id
+       ORDER BY rt.created_at ASC, rt.id ASC
+       LIMIT 1)""";
 
   /**
    * The threads the person {@code ?2} names sees among those {@code where} picks, each as {@code
@@ -224,7 +253,7 @@ public final class MessagingAccess {
 
   /**
    * The running threads seen by {@code ?2}: caller's own starting/running computers plus visible
-   * threads with an open agent turn, mapped through {@link ThreadStore#mapThread} with column 43
+   * threads with an open agent turn, mapped through {@link ThreadStore#mapThread} with column 45
    * carrying {@code channels.agents_paused}.
    */
   static String runningSeen() {
@@ -257,7 +286,7 @@ public final class MessagingAccess {
   /**
    * The tasks the person {@code ?2} names sees on a channel's board, driving from {@code
    * thread_tasks} through {@code idx_thread_tasks_board} and carrying the same columns as {@link
-   * #threadsSeen} plus column 43 ({@code task_blocked_by}) and column 44 ({@code
+   * #threadsSeen} plus column 45 ({@code task_blocked_by}) and column 46 ({@code
    * task_board_order}), so {@link ThreadStore#mapThread} maps both under the one {@link #VISIBLE}
    * predicate.
    */
@@ -312,7 +341,8 @@ public final class MessagingAccess {
                s.task_stage, s.task_stage_at, s.task_accountable, s.task_needs, s.task_claimant,
                s.task_claimed_at, s.task_limit_cents, s.task_limit_seconds, s.task_waits_for,
                s.agents, s.done, s.parent_thread_id, s.spawn_depth, s.cloak_override,
-               s.routine_ref, s.runner_ref%s
+               s.routine_ref, s.runner_ref, s.cross_channel_scope,
+               s.open_turn_doing, s.open_ask_by, s.open_ask_detail, s.computer_changed_files%s
         FROM (SELECT t.id, t.client_id, t.channel_id, t.title, t.visibility, t.owner_id,
                      t.last_seq, t.last_author_id, t.last_text, t.last_at, t.activity,
                      t.created_at,
@@ -347,12 +377,10 @@ public final class MessagingAccess {
                       WHERE ta.thread_id = t.id) AS agents,
                      (r.done_at IS NOT NULL) AS done,
                      t.parent_thread_id, t.spawn_depth, t.cloak_override,
-                     (SELECT json_object('id', rt.id, 'slug', rt.slug, 'name', rt.name)
-                      FROM routines rt
-                      WHERE rt.thread_id = t.id
-                      ORDER BY rt.created_at ASC, rt.id ASC
-                      LIMIT 1) AS routine_ref,
-                     %s AS runner_ref%s
+                     %s AS routine_ref,
+                     %s AS runner_ref, t.cross_channel_scope,
+                     u.doing AS open_turn_doing, a.author_id AS open_ask_by,
+                     a.detail AS open_ask_detail, h.changed_files AS computer_changed_files%s
               %s
               %s
               WHERE %s AND %s
@@ -361,6 +389,7 @@ public final class MessagingAccess {
             extraOuter,
             OPEN_ASK_COLUMNS,
             TemplateCurrent.COLUMN,
+            ROUTINE_REF_SQL,
             TemplateCurrent.RUNNER_REF_SQL,
             extraInner,
             fromClause,
@@ -487,12 +516,10 @@ public final class MessagingAccess {
               WHERE ta.thread_id = t.id),
              0 AS done,
              t.parent_thread_id, t.spawn_depth, t.cloak_override,
-             (SELECT json_object('id', rt.id, 'slug', rt.slug, 'name', rt.name)
-              FROM routines rt
-              WHERE rt.thread_id = t.id
-              ORDER BY rt.created_at ASC, rt.id ASC
-              LIMIT 1),
-             %s
+             %s,
+             %s,
+             t.cross_channel_scope,
+             u.doing, a.author_id, a.detail, h.changed_files
       FROM threads t
       LEFT JOIN thread_turns u
         ON u.thread_id = t.id AND u.ended_at IS NULL
@@ -506,6 +533,7 @@ public final class MessagingAccess {
           .formatted(
               OPEN_ASK_COLUMNS,
               TemplateCurrent.COLUMN,
+              ROUTINE_REF_SQL,
               TemplateCurrent.RUNNER_REF_SQL,
               TemplateCurrent.OF_A_COMPUTER,
               OPEN_ASK);

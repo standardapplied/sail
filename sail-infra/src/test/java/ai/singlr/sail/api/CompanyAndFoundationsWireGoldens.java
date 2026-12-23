@@ -500,4 +500,56 @@ final class CompanyAndFoundationsWireGoldens {
           null);
     }
   }
+
+  /**
+   * Records a standalone {@code wire-next/} golden for a private confined thread exposing {@code
+   * cross_channel_scope: true} via {@code PUT /v1/threads/{t}/scope} (R3).
+   */
+  static void recordCrossChannelScope(WireGoldensTest.Recorder recorder, String adaPin)
+      throws Exception {
+    var clock = new ManualClock(START, Duration.ofDays(7));
+    try (var fixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(), new StreamHub(StreamHub.Limits.DEFAULT), clock)) {
+      fixture.skipDefaultRoutineSeed();
+      var ada = fixture.addPinnedPerson(adaPin, "ada", "Ada Lovelace", "admin");
+      var chId =
+          YamlUtil.parseMap(
+                  fixture
+                      .send(
+                          "POST",
+                          "/v1/channels",
+                          ada.token(),
+                          Map.of("client_id", "ch-r3-scope", "name", "exec"))
+                      .body())
+              .get("id")
+              .toString();
+      var threadId =
+          YamlUtil.parseMap(
+                  fixture
+                      .send(
+                          "POST",
+                          "/v1/channels/" + chId + "/threads",
+                          ada.token(),
+                          Map.of(
+                              "client_id",
+                              "thr-r3-scope-1",
+                              "title",
+                              "Weekly Executive Brief",
+                              "text",
+                              "Summarize open blockers across all channels.",
+                              "visibility",
+                              "restricted"))
+                      .body())
+              .get("id")
+              .toString();
+      recorder.record(
+          fixture::send,
+          "thread-cross-channel-scope",
+          "PUT",
+          "/v1/threads/" + threadId + "/scope",
+          ada.token(),
+          Map.of("cross_channel_scope", true));
+    }
+  }
 }

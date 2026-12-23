@@ -50,7 +50,7 @@ final class MentionExpander {
           replaced.equals(msg.text())
               ? msg
               : new TurnStore.WaitingMessage(
-                  msg.seq(), msg.authorId(), msg.handle(), msg.authorName(), replaced));
+                  msg.seq(), msg.authorId(), msg.handle(), msg.authorName(), replaced, msg.refs()));
     }
     return List.copyOf(expanded);
   }

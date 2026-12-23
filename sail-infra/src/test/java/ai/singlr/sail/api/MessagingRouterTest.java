@@ -1068,6 +1068,32 @@ class MessagingRouterTest {
     assertEquals(
         typingBefore, fixture.stores().streamLog().position(), "typing writes zero stream events");
     asked.add("POST /v1/threads/{thread}/typing");
+    var privateForScope =
+        YamlUtil.parseMap(
+                fixture
+                    .send(
+                        "POST",
+                        channel + "/threads",
+                        ada.token(),
+                        Map.of(
+                            "client_id",
+                            "th-private-scope",
+                            "title",
+                            "Private scope",
+                            "text",
+                            "Owner only.",
+                            "visibility",
+                            "restricted"))
+                    .body())
+            .get("id")
+            .toString();
+    positioned(
+        asked,
+        "PUT",
+        "/v1/threads/{thread}/scope",
+        "/v1/threads/" + privateForScope + "/scope",
+        ada,
+        Map.of("cross_channel_scope", true));
     positioned(
         asked,
         "PUT",

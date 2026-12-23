@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1043;
+  public static final int CURRENT_VERSION = 1046;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -1991,7 +1991,22 @@ public final class SchemaManager {
               List.of(
                   "ALTER TABLE person_devices ADD COLUMN credential_hash TEXT",
                   "CREATE INDEX IF NOT EXISTS idx_person_devices_credential"
-                      + " ON person_devices(credential_hash)")));
+                      + " ON person_devices(credential_hash)")),
+          new Migration(
+              1044,
+              List.of(
+                  "ALTER TABLE threads ADD COLUMN cross_channel_scope INTEGER NOT NULL DEFAULT 0"
+                      + " CHECK (cross_channel_scope IN (0, 1))",
+                  "ALTER TABLE thread_agents ADD COLUMN agent_kind TEXT NOT NULL DEFAULT 'harness'"
+                      + " CHECK (agent_kind IN ('harness', 'company_agent'))",
+                  "UPDATE thread_agents SET agent_kind = 'company_agent'"
+                      + " WHERE agent NOT IN ('claude-code', 'codex', 'antigravity')")),
+          new Migration(
+              1045,
+              List.of(
+                  "ALTER TABLE thread_turns ADD COLUMN doing TEXT",
+                  "ALTER TABLE thread_computers ADD COLUMN changed_files INTEGER")),
+          new Migration(1046, List.of("ALTER TABLE messages ADD COLUMN refs_json TEXT")));
 
   private final Sqlite db;
 

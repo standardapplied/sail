@@ -236,6 +236,10 @@ public final class ChannelStore {
     this.serverId = ChannelMe.serverId(db);
   }
 
+  public Sqlite db() {
+    return db;
+  }
+
   public String serverId() {
     return serverId;
   }

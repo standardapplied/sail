@@ -78,6 +78,25 @@ public final class ActiveChannelThreads {
       String channelId,
       String beforeToken,
       Integer limit) {
+    return filteredThreads(
+        db, streamLog, personId, channelId, beforeToken, limit, true, true, true);
+  }
+
+  /**
+   * Lists visible root threads in {@code channelId} for {@code personId} matching any combination
+   * of unread, needs-you (open ask or task needing caller), and working (open agent turn), newest
+   * {@code activity} first, paged via {@link PageToken#encode(long)} (K5d, N4).
+   */
+  public static Positioned<ThreadStore.ThreadPage> filteredThreads(
+      Sqlite db,
+      StreamLog streamLog,
+      String personId,
+      String channelId,
+      String beforeToken,
+      Integer limit,
+      boolean includeUnread,
+      boolean includeNeedsYou,
+      boolean includeWorking) {
     Objects.requireNonNull(db, "db");
     Objects.requireNonNull(streamLog, "streamLog");
     MessagingLimits.requirePersonId(personId, "Person id");
@@ -89,20 +108,26 @@ public final class ActiveChannelThreads {
           new MessagingAccess(db).requireChannelMember(personId, channelId);
           var position = streamLog.position();
           var ids = new LinkedHashSet<String>();
-          ids.addAll(
-              beforeActivity == null
-                  ? db.query(
-                      UNREAD_FIRST_SQL, row -> row.text(0), channelId, personId, pageLimit + 1)
-                  : db.query(
-                      UNREAD_BEFORE_SQL,
-                      row -> row.text(0),
-                      channelId,
-                      personId,
-                      beforeActivity,
-                      pageLimit + 1));
-          ids.addAll(db.query(OPEN_ASK_SQL, row -> row.text(0), channelId, personId));
-          ids.addAll(db.query(TASK_NEEDS_SQL, row -> row.text(0), channelId, personId));
-          ids.addAll(db.query(OPEN_TURN_SQL, row -> row.text(0), channelId, personId));
+          if (includeUnread) {
+            ids.addAll(
+                beforeActivity == null
+                    ? db.query(
+                        UNREAD_FIRST_SQL, row -> row.text(0), channelId, personId, pageLimit + 1)
+                    : db.query(
+                        UNREAD_BEFORE_SQL,
+                        row -> row.text(0),
+                        channelId,
+                        personId,
+                        beforeActivity,
+                        pageLimit + 1));
+          }
+          if (includeNeedsYou) {
+            ids.addAll(db.query(OPEN_ASK_SQL, row -> row.text(0), channelId, personId));
+            ids.addAll(db.query(TASK_NEEDS_SQL, row -> row.text(0), channelId, personId));
+          }
+          if (includeWorking) {
+            ids.addAll(db.query(OPEN_TURN_SQL, row -> row.text(0), channelId, personId));
+          }
           if (ids.isEmpty()) {
             return new Positioned<>(
                 new ThreadStore.ThreadPage(List.of(), Optional.empty()), position);

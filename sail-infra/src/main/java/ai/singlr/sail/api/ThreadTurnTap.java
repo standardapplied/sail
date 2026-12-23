@@ -9,6 +9,7 @@ import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.store.AskStore;
 import ai.singlr.sail.store.ThreadStore;
+import ai.singlr.sail.store.TurnItems;
 import ai.singlr.sail.store.TurnStore;
 import java.time.Instant;
 import java.util.Collections;
@@ -97,7 +98,8 @@ final class ThreadTurnTap implements ChatLog.Tap {
     return sessionAgents.containsKey(session)
         && (entry instanceof ChatItem.Request
             || entry instanceof ChatItem.Withdrawn
-            || entry instanceof ChatWire.Answered);
+            || entry instanceof ChatWire.Answered
+            || (entry instanceof ChatItem.Tool tool && tool.under() == null));
   }
 
   @Override
@@ -106,6 +108,15 @@ final class ThreadTurnTap implements ChatLog.Tap {
       switch (entry) {
         case ChatItem.Request request -> handleRequest(session, request);
         case ChatItem.Withdrawn withdrawn -> withdrawn(session, withdrawn.id());
+        case ChatItem.Tool tool -> {
+          var label =
+              tool.words() != null && !tool.words().isBlank()
+                  ? tool.words()
+                  : tool.kind() == null
+                      ? null
+                      : tool.kind().name().toLowerCase(java.util.Locale.ROOT);
+          TurnItems.updateDoing(stores.db(), stores.streamLog(), session, label, clock.get());
+        }
         default -> asks.record(clock.get());
       }
     }

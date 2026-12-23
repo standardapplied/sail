@@ -239,7 +239,7 @@ public final class ComputerStore {
           template_version = excluded.template_version, reason = NULL,
           ended_verb = NULL, ended_reason = NULL, shared = excluded.shared,
           since = excluded.since, attempt = thread_computers.attempt + 1, kept_told = NULL,
-          runner_id = excluded.runner_id
+          runner_id = excluded.runner_id, changed_files = NULL
       RETURNING attempt,
                 CASE WHEN runner_id IS NULL THEN NULL
                      ELSE COALESCE(
@@ -251,7 +251,7 @@ public final class ComputerStore {
   private static final String ROW_SQL =
       """
       SELECT h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             %s, t.owner_id, h.attempt, t.title, %s
+             %s, t.owner_id, h.attempt, t.title, %s, h.changed_files
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
@@ -267,7 +267,8 @@ public final class ComputerStore {
       SET state = ?3, since = ?4, reason = ?5, ended_verb = NULL, ended_reason = NULL,
           template_version = COALESCE(?6, template_version),
           kept_told = CASE WHEN ?3 IN ('starting', 'running') THEN NULL ELSE kept_told END,
-          runner_id = CASE WHEN ?3 = 'gone' THEN NULL ELSE runner_id END
+          runner_id = CASE WHEN ?3 = 'gone' THEN NULL ELSE runner_id END,
+          changed_files = CASE WHEN ?3 = 'gone' THEN NULL ELSE changed_files END
       WHERE thread_id = ?1 AND state = ?2 AND (?7 IS NULL OR attempt = ?7)""";
 
   private static final String RECORD_ENDED_SQL =
@@ -324,7 +325,7 @@ public final class ComputerStore {
   private static final String OF_A_CHANNEL_SQL =
       """
       SELECT h.thread_id, h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             %s, t.channel_id, t.visibility, %s, %s
+             %s, t.channel_id, t.visibility, %s, %s, h.changed_files
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       %s
@@ -452,7 +453,8 @@ public final class ComputerStore {
                       current,
                       null,
                       null,
-                      null),
+                      null,
+                      0),
                   begunRow.runnerJson());
           tell(threadId, computer, now);
           CountsChanged.announceForComputerChange(db, streamLog, threadId, now);
@@ -690,6 +692,31 @@ public final class ComputerStore {
   }
 
   /**
+   * Updates the cached changed-files count since the last checkpoint on {@code threadId}'s present
+   * computer (N5), emitting {@code computer.changed} only when the value actually moves (never
+   * touching {@code last_seq} or {@code activity}).
+   */
+  public boolean setChangedFiles(String threadId, Integer changedFiles) {
+    MessagingLimits.requireThreadId(threadId);
+    var normalized = changedFiles == null ? null : Math.max(0, changedFiles);
+    var now = clock.instant();
+    return db.transaction(
+        () -> {
+          db.execute(
+              "UPDATE thread_computers SET changed_files = ?2"
+                  + " WHERE thread_id = ?1 AND state <> 'gone' AND changed_files IS NOT ?2",
+              threadId,
+              normalized);
+          if (db.changes() == 0) {
+            return false;
+          }
+          db.queryOne(ROW_SQL, ComputerStore::mapRowComputer, threadId)
+              .ifPresent(computer -> tell(threadId, computer, now));
+          return true;
+        });
+  }
+
+  /**
    * Channel {@code channelId}'s template has another current version (V5 rule 16), in the caller's
    * transaction: each computer of its own a thread of the channel has says it, so each is told
    * again at {@code at} ({@code computer.changed}), in one read of them all.
@@ -701,7 +728,11 @@ public final class ComputerStore {
             row ->
                 new Moved(
                     audience(row, 8, row.text(0)),
-                    TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 1), row.text(11))),
+                    withChangedFiles(
+                        TemplateCurrent.withRunnerJson(
+                            ThreadStore.Computer.map(row, 1), row.text(11)),
+                        row,
+                        12)),
             channelId)
         .forEach(
             moved ->
@@ -730,7 +761,13 @@ public final class ComputerStore {
   }
 
   private static ThreadStore.Computer mapRowComputer(Sqlite.Row row) {
-    return TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 0), row.text(10));
+    return withChangedFiles(
+        TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 0), row.text(10)), row, 11);
+  }
+
+  private static ThreadStore.Computer withChangedFiles(
+      ThreadStore.Computer base, Sqlite.Row row, int col) {
+    return base == null || row.isNull(col) ? base : base.withChangedFiles((int) row.integer(col));
   }
 
   private static Tended mapTended(Sqlite.Row row) {

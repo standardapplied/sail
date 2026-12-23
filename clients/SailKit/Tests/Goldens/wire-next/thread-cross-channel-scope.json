@@ -1,0 +1,42 @@
+{
+  "request": {
+    "body": {
+      "cross_channel_scope": true
+    },
+    "method": "PUT",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000105/scope"
+  },
+  "response": {
+    "body": {
+      "activity": 3,
+      "channel_id": "00000000-0000-7000-8000-000000000106",
+      "client_id": "thr-r3-scope-1",
+      "computer": {
+        "kind": "none",
+        "state": "none"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "cross_channel_scope": true,
+      "direct": "owner",
+      "id": "00000000-0000-7000-8000-000000000105",
+      "last": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "author": "fde_00000000000000000000000000000001",
+        "seq": 1,
+        "text": "Summarize open blockers across all channels."
+      },
+      "last_read_seq": 1,
+      "owner": "fde_00000000000000000000000000000001",
+      "participants": [
+        "fde_00000000000000000000000000000001"
+      ],
+      "schema_version": 1,
+      "title": "Weekly Executive Brief",
+      "visibility": "restricted"
+    },
+    "headers": {
+      "seq": "4"
+    },
+    "status": 200
+  }
+}

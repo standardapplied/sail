@@ -42,6 +42,7 @@
       "routine": {
         "id": "00000000-0000-7000-8000-000000000072",
         "name": "Chief of Staff",
+        "next_run_at": "2026-11-30T08:30:00.000Z",
         "slug": "deal-chief"
       },
       "schema_version": 1,

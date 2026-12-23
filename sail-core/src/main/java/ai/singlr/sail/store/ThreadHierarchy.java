@@ -75,7 +75,7 @@ final class ThreadHierarchy {
           var initialAgents =
               agent != null || resolveDefaultAgent
                   ? ChannelAgents.resolveInitialAgents(
-                      db, channelId, targetAccess.defaultAgent(), List.of(), agent)
+                      db, creatorId, channelId, targetAccess.defaultAgent(), List.of(), agent)
                   : List.<String>of();
           if (resolveDefaultAgent && initialAgents.isEmpty()) {
             throw new IllegalArgumentException(
@@ -117,6 +117,8 @@ final class ThreadHierarchy {
                   parentThreadId,
                   nextDepth,
                   null,
+                  null,
+                  false,
                   null);
           var audience =
               StreamLog.Audience.thread(
@@ -145,12 +147,8 @@ final class ThreadHierarchy {
               parentThreadId,
               nextDepth);
           for (var i = 0; i < initialAgents.size(); i++) {
-            db.execute(
-                ThreadAgents.INSERT_THREAD_AGENT_SQL,
-                threadId,
-                initialAgents.get(i),
-                0L,
-                now.toEpochMilli() + i);
+            ThreadAgents.insertAgent(
+                db, threadId, initialAgents.get(i), 0L, now.toEpochMilli() + i);
           }
           for (var participant : participants) {
             db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, participant, activity);
@@ -215,7 +213,7 @@ final class ThreadHierarchy {
           var channelAccess = access.requireChannelMember(personId, channelId);
           var initialAgents =
               ChannelAgents.resolveInitialAgents(
-                  db, channelId, channelAccess.defaultAgent(), List.of(), agent);
+                  db, personId, channelId, channelAccess.defaultAgent(), List.of(), agent);
           var activeAgent = initialAgents.isEmpty() ? null : initialAgents.getLast();
           var threadId = Ids.newId().toString();
           var now = DateTimeUtils.now();
@@ -246,6 +244,8 @@ final class ThreadHierarchy {
                   null,
                   0,
                   null,
+                  null,
+                  false,
                   null);
           var audience =
               StreamLog.Audience.thread(
@@ -272,12 +272,8 @@ final class ThreadHierarchy {
               activeAgent,
               ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
           for (var i = 0; i < initialAgents.size(); i++) {
-            db.execute(
-                ThreadAgents.INSERT_THREAD_AGENT_SQL,
-                threadId,
-                initialAgents.get(i),
-                0L,
-                now.toEpochMilli() + i);
+            ThreadAgents.insertAgent(
+                db, threadId, initialAgents.get(i), 0L, now.toEpochMilli() + i);
           }
           db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, personId, activity);
           return draft.withActivity(activity);

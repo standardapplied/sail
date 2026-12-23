@@ -943,8 +943,8 @@ class ThreadStoreTest {
     var taskNeedsAda = new Task(Task.Stage.IN_REVIEW, now, ada, ada, null, null, List.of(), null);
     var taskNeedsBob = new Task(Task.Stage.READY, now, ada, bob, null, null, List.of(), null);
     var threadId = "00000000-0000-7000-8000-000000000001";
-    var askAda = new ThreadStore.OpenAsk(new MessageId(threadId, 2L), ada);
-    var askBob = new ThreadStore.OpenAsk(new MessageId(threadId, 2L), bob);
+    var askAda = new ThreadStore.OpenAsk(new MessageId(threadId, 2L), ada, null, null);
+    var askBob = new ThreadStore.OpenAsk(new MessageId(threadId, 2L), bob, null, null);
 
     java.util.function.Function<Object[], ThreadStore.Thread> make =
         args ->
@@ -973,6 +973,8 @@ class ThreadStoreTest {
                 null,
                 0,
                 null,
+                null,
+                false,
                 null);
 
     // Base states

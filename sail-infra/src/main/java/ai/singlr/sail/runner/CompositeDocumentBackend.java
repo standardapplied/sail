@@ -222,6 +222,15 @@ public final class CompositeDocumentBackend implements DocumentBackend {
     };
   }
 
+  @Override
+  public Optional<Integer> changedFileCount(String containerName) {
+    var assigned = runners.findAssignedByContainer(containerName);
+    if (assigned.isEmpty()) {
+      return local.changedFileCount(containerName);
+    }
+    return Optional.empty();
+  }
+
   private Map<String, Object> call(
       RunnerStore.AssignedContainer target, String method, Map<String, Object> params)
       throws IOException, InterruptedException, TimeoutException {

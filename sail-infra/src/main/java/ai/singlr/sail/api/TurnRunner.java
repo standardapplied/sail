@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.harness.Harnesses;
+import ai.singlr.sail.store.ComputerStore;
 import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.Positioned;
@@ -172,9 +173,14 @@ final class TurnRunner {
     tap.policy()
         .onTurnStarting(
             threadId, target.session(), computer.project() + "-" + computer.workspace());
+    var container =
+        computer != null && computer.state() == ComputerStore.State.RUNNING
+            ? PortalsAndDocs.containerName(computer)
+            : null;
     try {
-      seam.say(target.session(), ThreadWorkspaces.batch(claimed.handed()), clientId);
-    } catch (ApiException | IllegalArgumentException refused) {
+      var prompt = tap.policy().formatBatch(waiting, claimed.handed(), container);
+      seam.say(target.session(), prompt, clientId);
+    } catch (ApiException | IllegalArgumentException | IllegalStateException refused) {
       if (!seam.sent(target.session(), clientId) && turnStore.unclaim(threadId, claimed.turn())) {
         stores.messages().note(threadId, waiting.agent(), refused.getMessage());
         tap.policy().onTurnFailed(threadId, target.session(), refused.getMessage());

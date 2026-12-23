@@ -1366,7 +1366,8 @@ class FastPortalsEngineTest {
                         null,
                         null,
                         null,
-                        null)));
+                        null,
+                        0)));
         assertFalse(realComputerPayload.contains("\"project\""));
         bundle.evictContainer("acme-ws1");
         bundle.evictContainer(null);

@@ -38,7 +38,7 @@ public final class RoutineDeskThread {
       String routineName,
       Instant now) {
     Objects.requireNonNull(db, "db");
-    var routine = new ThreadStore.RoutineRef(routineId, routineSlug, routineName);
+    var routine = new ThreadStore.RoutineRef(routineId, routineSlug, routineName, null, null, null);
     var streamLog = new StreamLog(db, db.streamListener());
     var cleanTitle = MessagingLimits.requireTitle(routine.name());
     var offered = ChannelAgents.offered(db, channelId);
@@ -72,7 +72,9 @@ public final class RoutineDeskThread {
             null,
             0,
             null,
-            routine);
+            routine,
+            false,
+            null);
     var audience = StreamLog.Audience.thread(channelId, threadId, null);
     var activity =
         streamLog.appendMoving(
@@ -94,12 +96,7 @@ public final class RoutineDeskThread {
         activeAgent,
         ThreadAgents.Direct.OF_A_NEW_THREAD.wire());
     for (var i = 0; i < initialAgents.size(); i++) {
-      db.execute(
-          ThreadAgents.INSERT_THREAD_AGENT_SQL,
-          threadId,
-          initialAgents.get(i),
-          0L,
-          now.toEpochMilli() + i);
+      ThreadAgents.insertAgent(db, threadId, initialAgents.get(i), 0L, now.toEpochMilli() + i);
     }
     db.execute(ThreadStore.INSERT_PARTICIPANT_SQL, threadId, ownerId, activity);
     return threadId;
@@ -191,6 +188,50 @@ public final class RoutineDeskThread {
   }
 
   /**
+   * Announces a routine run or schedule change inside the caller's write transaction (N3): emits
+   * {@code thread.changed} on the routine's desk thread (if any, without touching {@code last_seq}
+   * or {@code activity} so the thread is never marked unread) and emits {@code foundations.changed}
+   * for the routine's channel.
+   */
+  public static void announceRunUpdateInTx(Sqlite db, String routineId, Instant now) {
+    if (Strings.isBlank(routineId)) {
+      return;
+    }
+    var row =
+        db.queryOne(
+                "SELECT channel_id, thread_id FROM routines WHERE id = ?1",
+                r -> new String[] {r.text(0), r.text(1)},
+                routineId)
+            .orElse(null);
+    if (row == null) {
+      return;
+    }
+    if (!Strings.isBlank(row[1])) {
+      announceChangedInTx(db, row[1], now);
+    }
+    if (!Strings.isBlank(row[0])) {
+      StreamLog.foundationChanged(
+          db, StreamLog.Audience.channel(row[0]), "routine", routineId, now);
+    }
+  }
+
+  /** Looks up the routine owning {@code runId} and announces its run update inside the tx (N3). */
+  public static void announceRunUpdateForRunInTx(Sqlite db, String runId, Instant now) {
+    db.queryOne("SELECT routine_id FROM routine_runs WHERE id = ?1", row -> row.text(0), runId)
+        .ifPresent(routineId -> announceRunUpdateInTx(db, routineId, now));
+  }
+
+  /** Looks up the newest run bound to {@code threadId} and announces its update in tx (N3). */
+  public static void announceRunUpdateForThreadInTx(Sqlite db, String threadId, Instant now) {
+    db.queryOne(
+            "SELECT routine_id FROM routine_runs WHERE thread_id = ?1"
+                + " ORDER BY started_at DESC LIMIT 1",
+            row -> row.text(0),
+            threadId)
+        .ifPresent(routineId -> announceRunUpdateInTx(db, routineId, now));
+  }
+
+  /**
    * Parses the correlated {@code routine_ref} JSON column into a {@link ThreadStore.RoutineRef}.
    */
   static ThreadStore.RoutineRef parseRoutineRef(String json) {
@@ -201,13 +242,51 @@ public final class RoutineDeskThread {
     var id = map.get("id") instanceof String s ? s : null;
     var slug = map.get("slug") instanceof String s ? s : null;
     var name = map.get("name") instanceof String s ? s : null;
-    return id != null && slug != null && name != null
-        ? new ThreadStore.RoutineRef(id, slug, name)
-        : null;
+    if (id == null || slug == null || name == null) {
+      return null;
+    }
+    var nextRunAt =
+        earliestInstant(
+            parseEpochMillis(map.get("next_run_at")),
+            parseEpochMillis(map.get("trigger_next_run_at")));
+    String lastRunStatus = null;
+    Instant lastRunAt = null;
+    if (map.get("last_run") instanceof java.util.Map<?, ?> rawRun) {
+      var status = rawRun.get("status") instanceof String s && !s.isBlank() ? s : null;
+      var at = parseEpochMillis(rawRun.get("at"));
+      if (status != null && at != null) {
+        lastRunStatus = status;
+        lastRunAt = at;
+      }
+    }
+    return new ThreadStore.RoutineRef(id, slug, name, lastRunStatus, lastRunAt, nextRunAt);
+  }
+
+  private static Instant parseEpochMillis(Object raw) {
+    if (raw instanceof Number number) {
+      return Instant.ofEpochMilli(number.longValue());
+    }
+    return null;
+  }
+
+  private static Instant earliestInstant(Instant first, Instant second) {
+    if (first == null) {
+      return second;
+    }
+    if (second == null) {
+      return first;
+    }
+    return first.isBefore(second) ? first : second;
   }
 
   /** Maps one joined thread query row into {@link ThreadStore.Thread}. */
   static ThreadStore.Thread mapThread(Sqlite.Row row) {
+    var baseComputer =
+        TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 21), row.text(43));
+    var computer =
+        baseComputer == null || row.isNull(48)
+            ? baseComputer
+            : baseComputer.withChangedFiles((int) row.integer(48));
     return new ThreadStore.Thread(
         row.text(0),
         row.text(1),
@@ -224,8 +303,12 @@ public final class RoutineDeskThread {
         row.instant(18),
         row.isNull(19)
             ? null
-            : new ThreadStore.OpenAsk(new MessageId(row.text(0), row.integer(19)), row.text(20)),
-        TemplateCurrent.withRunnerJson(ThreadStore.Computer.map(row, 21), row.text(43)),
+            : new ThreadStore.OpenAsk(
+                new MessageId(row.text(0), row.integer(19)),
+                row.text(20),
+                row.text(46),
+                AskDetail.summarizeAsk(row.text(47))),
+        computer,
         Task.map(row, 28),
         new ThreadStore.LastMessage(row.integer(6), row.text(7), row.text(8), row.instant(9)),
         row.integer(13),
@@ -235,6 +318,8 @@ public final class RoutineDeskThread {
         row.text(39),
         (int) row.integer(40),
         row.isNull(41) ? null : row.integer(41) != 0,
-        parseRoutineRef(row.text(42)));
+        parseRoutineRef(row.text(42)),
+        row.integer(44) != 0,
+        row.text(45));
   }
 }

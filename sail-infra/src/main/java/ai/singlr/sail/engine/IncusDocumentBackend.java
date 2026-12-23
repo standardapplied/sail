@@ -372,6 +372,42 @@ public final class IncusDocumentBackend implements DocumentBackend {
     }
   }
 
+  @Override
+  public Optional<Integer> changedFileCount(String containerName) {
+    try {
+      var result =
+          shell.exec(
+              ContainerExec.asDevUser(
+                  containerName,
+                  List.of(
+                      "git",
+                      "-C",
+                      ContainerExec.DEV_WORKSPACE,
+                      "status",
+                      "--porcelain=v1",
+                      "--untracked-files=all")));
+      if (!result.ok()) {
+        return Optional.empty();
+      }
+      var stdout = result.stdout();
+      if (stdout == null || stdout.isBlank()) {
+        return Optional.of(0);
+      }
+      var count = 0;
+      for (var line : stdout.split("\\R")) {
+        if (!line.isBlank()) {
+          count++;
+        }
+      }
+      return Optional.of(count);
+    } catch (IOException | TimeoutException ignored) {
+      return Optional.empty();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return Optional.empty();
+    }
+  }
+
   private static void requireSafeRelativePath(String relativePath) {
     if (relativePath == null
         || relativePath.isEmpty()

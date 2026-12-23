@@ -11,6 +11,7 @@ import ai.singlr.sail.connector.ConnectorTypes;
 import ai.singlr.sail.engine.DocumentBackend;
 import ai.singlr.sail.store.ArtifactKinds;
 import ai.singlr.sail.store.ArtifactStore;
+import ai.singlr.sail.store.MessagingNotFoundException;
 import java.util.Map;
 
 /**
@@ -183,6 +184,26 @@ final class CompanyArtifactActions {
     }
   }
 
+  static ArtifactStore.Artifact requireAccessibleArtifact(
+      CompanyStores stores, CompanyActionScope scope, String artifactId) {
+    if (stores.artifacts() == null) {
+      throw new IllegalStateException("Artifacts are not enabled on this Sail host.");
+    }
+    ArtifactStore.Artifact artifact;
+    try {
+      artifact = stores.artifacts().requireVisible(scope.actingPersonId(), artifactId).value();
+    } catch (MessagingNotFoundException denied) {
+      throw new IllegalArgumentException(
+          "Artifact not found or not accessible: " + artifactId, denied);
+    }
+    if (!scope.crossChannelAllowed()
+        && artifact.scope() != ArtifactKinds.Scope.COMPANY
+        && !scope.channelId().equals(artifact.channelId())) {
+      throw new IllegalArgumentException("Artifact not found or not accessible: " + artifactId);
+    }
+    return artifact;
+  }
+
   private static ConnectorTypes.CallResult callWithArtifact(
       CompanyStores stores,
       CompanyActionScope scope,
@@ -190,10 +211,7 @@ final class CompanyArtifactActions {
       String tool,
       Map<String, Object> toolArgs,
       String artifactId) {
-    if (stores.artifacts() == null) {
-      throw new IllegalStateException("Artifacts are not enabled on this Sail host.");
-    }
-    var artifact = stores.artifacts().requireVisible(scope.actingPersonId(), artifactId).value();
+    var artifact = requireAccessibleArtifact(stores, scope, artifactId);
     try (var content = stores.artifacts().blobs().open(artifact.contentHash())) {
       var source =
           new ConnectorRouter.UploadSource(content, artifact.sizeBytes(), artifact.mimeType());

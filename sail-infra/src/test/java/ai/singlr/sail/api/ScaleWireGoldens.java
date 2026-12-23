@@ -204,6 +204,225 @@ final class ScaleWireGoldens {
     }
   }
 
+  /**
+   * Appended at the tail of {@link WireGoldensTest} so N4/N5 canonical UUID allocations never shift
+   * earlier {@code wire-next/} recordings.
+   */
+  static void recordPhoneRows(
+      Path dir, WireGoldensTest.Recorder recorder, String adaPin, String bobPin) throws Exception {
+    Files.createDirectories(dir);
+    try (var bench =
+            new ThreadBench(
+                dir,
+                duration -> {
+                  throw new InterruptedException("golden flushes words synchronously");
+                });
+        var http = new ThreadHttp(bench, TurnWireGoldens.door())) {
+      recorder.pinId(
+          new DatabaseCatalog(bench.stores.db()).id(), "00000000000000000000000000000001");
+      recorder.pinId(bench.samId, adaPin);
+      recorder.pinId(bench.adaId, bobPin);
+      var sam = http.tokenFor("sam");
+      var ada = http.tokenFor("ada");
+      var opsCh = bench.acmeChannel.id();
+      recorder.canonicalId(opsCh);
+      http.send("POST", "/v1/channels/" + opsCh + "/members", sam, Map.of("id", bench.adaId));
+
+      var tActive =
+          YamlUtil.parseMap(
+                  http.send(
+                          "POST",
+                          "/v1/channels/" + opsCh + "/threads",
+                          sam,
+                          Map.of(
+                              "client_id",
+                              "n4-active",
+                              "title",
+                              "Northwind rollout",
+                              "text",
+                              "Deploying Northwind rollout.",
+                              "visibility",
+                              "channel",
+                              "agent",
+                              "none"))
+                      .body())
+              .get("id")
+              .toString();
+      recorder.canonicalId(tActive);
+      var session = ai.singlr.sail.common.Ids.newId().toString();
+      bench.stores.db().execute("UPDATE threads SET agent = 'claude-code' WHERE id = ?1", tActive);
+      bench
+          .stores
+          .db()
+          .execute(
+              "INSERT OR IGNORE INTO thread_agents (thread_id, agent, handed, joined_at, agent_kind)"
+                  + " VALUES (?1, 'claude-code', 0, 1, 'harness')",
+              tActive);
+      new ChatStore(bench.stores.db())
+          .open(
+              new ChatStore.Chat(
+                  session,
+                  bench.samId,
+                  "acme",
+                  "main",
+                  "claude-code",
+                  "default",
+                  false,
+                  null,
+                  false,
+                  false,
+                  0L,
+                  bench.stores.clock().instant(),
+                  null,
+                  tActive));
+      assertTrue(bench.turnStore.claim(tActive, "claude-code", session, 0L, 1L).isPresent());
+
+      // N4: GET /v1/channels/{c}/threads?filter=needs_you,working (excludes unread-only threads)
+      var tUnreadOnly =
+          YamlUtil.parseMap(
+                  http.send(
+                          "POST",
+                          "/v1/channels/" + opsCh + "/threads",
+                          sam,
+                          Map.of(
+                              "client_id",
+                              "n4-unread-only",
+                              "title",
+                              "Unread FYI",
+                              "text",
+                              "Unread note with no open turn or ask.",
+                              "visibility",
+                              "channel",
+                              "agent",
+                              "none"))
+                      .body())
+              .get("id")
+              .toString();
+      recorder.canonicalId(tUnreadOnly);
+      recorder.record(
+          http::send,
+          "channel-threads-needs-you-working",
+          "GET",
+          "/v1/channels/" + opsCh + "/threads?filter=needs_you,working",
+          ada,
+          null);
+
+      // N5: GET /v1/threads/{t}/children carrying latest_artifact + thread with
+      // computer.changed_files
+      var child = bench.stores.threads().createChild(opsCh, tActive, "Write spec", bench.adaId);
+      recorder.canonicalId(child.id());
+      bench
+          .stores
+          .db()
+          .execute(
+              "INSERT INTO artifacts"
+                  + " (id, scope, channel_id, thread_id, owner_id, kind, title, filename,"
+                  + "  mime_type, content_hash, size_bytes, created_by, created_at, updated_at)"
+                  + " VALUES (?1, 'thread', ?2, ?3, ?4, 'doc', 'Spec', 'spec.md',"
+                  + "  'text/markdown', '0000000000000000000000000000000000000000000000000000000000000000',"
+                  + "  12, ?4, ?5, ?5)",
+              ai.singlr.sail.common.Ids.newId().toString(),
+              opsCh,
+              child.id(),
+              bench.adaId,
+              bench.stores.clock().instant());
+      recorder.record(
+          http::send,
+          "thread-children-latest-artifact",
+          "GET",
+          "/v1/threads/" + tActive + "/children?limit=50",
+          ada,
+          null);
+
+      bench
+          .stores
+          .db()
+          .execute(
+              "INSERT OR IGNORE INTO channel_environments (channel_id, project) VALUES (?1, 'acme')",
+              opsCh);
+      bench.stores.computers().begin(bench.samId, tActive, List.of("t-active-ws"), 4, true);
+      bench.stores.computers().ran(tActive, 1L, "v1");
+      bench.stores.computers().setChangedFiles(tActive, 3);
+      recorder.record(
+          http::send, "thread-computer-changed-files", "GET", "/v1/threads/" + tActive, ada, null);
+    }
+  }
+
+  /**
+   * Appended at the tail of {@link WireGoldensTest} for R2 structured thing mentions ({@code refs}
+   * on thread creation and message posts) so earlier {@code wire-next/} recordings stay untouched.
+   */
+  static void recordStructuredRefs(
+      Path dir, WireGoldensTest.Recorder recorder, String adaPin, String bobPin) throws Exception {
+    Files.createDirectories(dir);
+    try (var bench =
+            new ThreadBench(
+                dir,
+                duration -> {
+                  throw new InterruptedException("golden flushes words synchronously");
+                });
+        var http = new ThreadHttp(bench, TurnWireGoldens.door())) {
+      recorder.pinId(
+          new DatabaseCatalog(bench.stores.db()).id(), "00000000000000000000000000000001");
+      recorder.pinId(bench.samId, adaPin);
+      recorder.pinId(bench.adaId, bobPin);
+      var sam = http.tokenFor("sam");
+      var opsCh = bench.acmeChannel.id();
+      recorder.canonicalId(opsCh);
+
+      var createBody =
+          Map.<String, Object>of(
+              "client_id",
+              "r2-golden-thread",
+              "title",
+              "Review Q1 model",
+              "text",
+              "Please review the Q1 model and rollout spec.",
+              "visibility",
+              "channel",
+              "agent",
+              "none",
+              "refs",
+              List.of(
+                  Map.of("kind", "file", "id", "src/App.java", "label", "App.java"),
+                  Map.of("kind", "skill", "id", "office-tools", "label", "Office Tools")));
+      var created =
+          recorder.record(
+              http::send,
+              "message-refs-create-thread",
+              "POST",
+              "/v1/channels/" + opsCh + "/threads",
+              sam,
+              createBody);
+      var threadId = created.get("id").toString();
+      recorder.canonicalId(threadId);
+      recorder.record(
+          http::send,
+          "message-refs-post",
+          "POST",
+          "/v1/threads/" + threadId + "/messages",
+          sam,
+          Map.of(
+              "client_id",
+              "r2-golden-post",
+              "text",
+              "Cross-check against the baseline thread.",
+              "when",
+              "after_this_step",
+              "refs",
+              List.of(
+                  Map.of("kind", "thread", "id", threadId, "label", "Review Q1 model"),
+                  Map.of("kind", "artifact", "id", "art_q1_model", "label", "q1-model.xlsx"))));
+      recorder.record(
+          http::send,
+          "message-refs-list",
+          "GET",
+          "/v1/threads/" + threadId + "/messages",
+          sam,
+          null);
+    }
+  }
+
   private static void pinBase64Cursor(
       WireGoldensTest.Recorder recorder, String token, List<String> uuids) {
     var decoded = new String(Base64.getUrlDecoder().decode(token), StandardCharsets.US_ASCII);

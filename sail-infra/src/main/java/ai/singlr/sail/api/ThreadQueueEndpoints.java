@@ -8,6 +8,7 @@ package ai.singlr.sail.api;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingObjects;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadQueue;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
@@ -21,12 +22,25 @@ final class ThreadQueueEndpoints {
 
   private static final Set<String> CLIENT_ID_FIELDS = Set.of("client_id");
 
+  private final ThreadAgents agents;
   private final ThreadQueue queue;
   private final MessagingRouter.Turns turns;
 
   ThreadQueueEndpoints(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
+    this.agents = stores.agents();
     this.queue = new ThreadQueue(stores.db(), stores.streamLog());
     this.turns = turns;
+  }
+
+  ApiResponse setCrossChannelScope(
+      String personId, HttpExchange exchange, Map<String, String> params) throws IOException {
+    var body = JsonBody.readMap(exchange);
+    MessagingRequest.rejectUnknown(body, Set.of("cross_channel_scope"));
+    if (!(body.get("cross_channel_scope") instanceof Boolean enabled)) {
+      throw new IllegalArgumentException("cross_channel_scope must be true or false.");
+    }
+    return MessagingViews.thread(
+        agents.setCrossChannelScope(personId, params.get("thread"), enabled));
   }
 
   ApiResponse runNow(String personId, HttpExchange exchange, Map<String, String> params)
@@ -74,6 +88,23 @@ final class ThreadQueueEndpoints {
       String personId,
       List<ThreadStore.Thread> list,
       ApiResponse response) {
+    enrichThreads(stores, personId, list, response, false);
+  }
+
+  static void enrichChildList(
+      MessagingRouter.Stores stores,
+      String personId,
+      List<ThreadStore.Thread> list,
+      ApiResponse response) {
+    enrichThreads(stores, personId, list, response, true);
+  }
+
+  private static void enrichThreads(
+      MessagingRouter.Stores stores,
+      String personId,
+      List<ThreadStore.Thread> list,
+      ApiResponse response,
+      boolean includeLatestArtifact) {
     if (list.isEmpty()) {
       return;
     }
@@ -89,7 +120,11 @@ final class ThreadQueueEndpoints {
         openIds.isEmpty()
             ? Map.<String, List<ThreadQueue.Entry>>of()
             : threadQueue.forThreads(openIds);
-    if (stats.isEmpty() && queues.isEmpty()) {
+    var artifacts =
+        includeLatestArtifact
+            ? threadQueue.latestArtifacts(personId, ids)
+            : Map.<String, String>of();
+    if (stats.isEmpty() && queues.isEmpty() && artifacts.isEmpty()) {
       return;
     }
     @SuppressWarnings("unchecked")
@@ -98,6 +133,9 @@ final class ThreadQueueEndpoints {
       var id = (String) item.get("id");
       MessagingObjects.withChildCounts(item, stats.get(id));
       MessagingObjects.withQueue(item, queues.get(id));
+      if (includeLatestArtifact) {
+        MessagingObjects.withLatestArtifact(item, artifacts.get(id));
+      }
     }
   }
 

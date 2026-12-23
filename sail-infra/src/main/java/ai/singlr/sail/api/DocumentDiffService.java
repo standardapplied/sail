@@ -129,6 +129,7 @@ final class DocumentDiffService {
     var running =
         PortalsAndDocs.requireRunning(stores, turns, personId, threadId, NOT_OWNER, NOT_RUNNING);
     var listed = readListing(running.container());
+    PortalsAndDocs.refreshChangedFiles(stores, threadId, backend, running.container());
     var docs = listed.stream().map(DocumentDiffService::fileToMap).toList();
     var body = new LinkedHashMap<String, Object>();
     body.put("documents", docs);

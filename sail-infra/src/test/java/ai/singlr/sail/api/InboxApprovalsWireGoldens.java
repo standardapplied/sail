@@ -184,7 +184,9 @@ final class InboxApprovalsWireGoldens {
               Set.of(deskThreadId),
               "claude-code",
               routineId,
-              "Chief of Staff");
+              "Chief of Staff",
+              true,
+              true);
       var actions = new SailCompanyActions(companyStores, scope);
 
       // K3a + K3f: outbound post_message approval + routine_woke note.
@@ -278,7 +280,9 @@ final class InboxApprovalsWireGoldens {
               Set.of(deskThreadId),
               "claude-code",
               routineId,
-              "Chief of Staff");
+              "Chief of Staff",
+              true,
+              true);
       var planGated =
           new SailCompanyActions(companyStores, blueprintScope)
               .execute(

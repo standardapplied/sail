@@ -260,7 +260,17 @@ class ThreadAsksTest {
       var askId = objectOf(askFrame).get("id").toString();
       var opened = samDev1.nextFrame(WAIT);
       assertEquals("thread.changed", opened.json().get("type"));
-      assertEquals(Map.of("message", askId, "to", bench.samId), mapOf(objectOf(opened), "ask"));
+      assertEquals(
+          Map.of(
+              "message",
+              askId,
+              "to",
+              bench.samId,
+              "by",
+              "claude-code",
+              "summary",
+              "Write current date into stamp.txt"),
+          mapOf(objectOf(opened), "ask"));
       assertEquals(opened.json(), samDev2.nextFrame(WAIT).json());
       assertEquals(opened.json(), tomDev.nextFrame(WAIT).json());
       var asked = samDev1.nextFrame(WAIT);

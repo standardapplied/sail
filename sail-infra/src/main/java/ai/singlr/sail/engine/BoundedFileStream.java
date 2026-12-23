@@ -11,7 +11,6 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -22,7 +21,6 @@ import java.util.Objects;
 public final class BoundedFileStream {
 
   private static final int MAX_HEADER_BYTES = 4096;
-  private static final int MAX_PATH_LENGTH = 1024;
 
   private BoundedFileStream() {}
 
@@ -32,29 +30,7 @@ public final class BoundedFileStream {
    * .sail-thread}) case-insensitively.
    */
   public static String requireSafeWorkspacePath(String raw) {
-    if (raw == null
-        || raw.isBlank()
-        || raw.length() > MAX_PATH_LENGTH
-        || raw.startsWith("/")
-        || raw.indexOf('\\') >= 0) {
-      throw new IllegalArgumentException("Invalid relative workspace path.");
-    }
-    for (var i = 0; i < raw.length(); i++) {
-      var ch = raw.charAt(i);
-      if (ch < 0x20 || ch == 0x7f) {
-        throw new IllegalArgumentException("Workspace path contains control characters.");
-      }
-    }
-    for (var seg : raw.split("/", -1)) {
-      if (seg.isEmpty() || ".".equals(seg) || "..".equals(seg)) {
-        throw new IllegalArgumentException("Workspace path must not traverse directories.");
-      }
-      var lower = seg.toLowerCase(Locale.ROOT);
-      if (".git".equals(lower) || ".sail".equals(lower) || ".sail-thread".equals(lower)) {
-        throw new IllegalArgumentException("Access to internal workspace metadata is refused.");
-      }
-    }
-    return raw;
+    return WorkspaceFiles.requireSafeWorkspacePath(raw);
   }
 
   /**
