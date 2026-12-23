@@ -4,13 +4,13 @@ import SwiftUI
 
 /// An agent's mark: its letters in the mono face inside the outline the design draws round every agent, so a person's disc and an
 /// agent's square tell them apart in a row.
-struct AgentMark: View {
+public struct AgentMark: View {
     let letters: String
     var side = Look.Size.avatar
     @Environment(\.look) private var look
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
-    var body: some View {
+    public var body: some View {
         let side = side * scale
         Text(letters)
             .font(Font(TouchFont.mono(.key.weighted(.semibold), size: side * 0.4)))
@@ -26,12 +26,18 @@ struct AgentMark: View {
         return String(word.prefix(1)).uppercased() + String(word.dropFirst().prefix(1)).lowercased()
     }
 
-    init(name: String, side: Double = Look.Size.avatar) {
+    public init(name: String, side: Double = Look.Size.avatar) {
         letters = Self.letters(for: name)
         self.side = side
     }
 
-    init(mark: ProgramMark, side: Double = Look.Size.avatar) {
+    /// A mark of letters given whole: a company agent's initials, "CS".
+    public init(letters: String, side: Double = Look.Size.avatar) {
+        self.letters = letters
+        self.side = side
+    }
+
+    public init(mark: ProgramMark, side: Double = Look.Size.avatar) {
         switch mark.family {
         case .claudeCode: letters = "Cl"
         case .codex: letters = "Cx"
@@ -43,13 +49,18 @@ struct AgentMark: View {
 }
 
 /// A person's disc: their initials on the strong well, in the secondary ink.
-struct PersonDisc: View {
+public struct PersonDisc: View {
     let name: String
     var side = Look.Size.avatar
     @Environment(\.look) private var look
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
-    var body: some View {
+    public init(name: String, side: Double = Look.Size.avatar) {
+        self.name = name
+        self.side = side
+    }
+
+    public var body: some View {
         let side = side * scale, mark = look.avatarInitials
         Text(Self.initials(name))
             .font(Font(TouchFont.sans(.labelStrong, size: side * 0.38)))
@@ -59,7 +70,7 @@ struct PersonDisc: View {
             .accessibilityHidden(true)
     }
 
-    static func initials(_ name: String) -> String {
+    public static func initials(_ name: String) -> String {
         String(name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first)).uppercased()
     }
 }

@@ -7,7 +7,8 @@ import SailSession
 import SailTouchLook
 import SwiftUI
 
-/// A thread: its title and, under it, its channel (a sub-thread's parent), with People and agents and More beside them in the bar;
+/// A thread: its title and, under it, its channel (a sub-thread's parent), with the pile of its people and agents (which opens People
+/// and agents) and More beside them in the bar;
 /// the conversation (its lines, oldest first, pinned to the newest, older ones read as the person reaches them), the one line that
 /// says what is happening in it, which opens "In this thread", and the composer. The sub-threads block and the sheet open a
 /// sub-thread over this one, a page pushed on the shell's path (the system's back goes to this thread again); a sub-thread's line
@@ -40,6 +41,8 @@ public struct ThreadScreenView: View {
     private let autofocus: Bool
     /// "In this thread" opens at its large height: the launch asked for it.
     private let large: Bool
+    /// People and agents opens at its large height: the launch asked for it.
+    private let peopleLarge: Bool
     @Environment(\.look) private var look
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.threadIsOnTop) private var onTop
@@ -60,6 +63,7 @@ public struct ThreadScreenView: View {
         _people = State(initialValue: launch.members)
         _activity = State(initialValue: launch.activity != nil)
         large = launch.activity == .large
+        peopleLarge = launch.membersLarge
         autofocus = launch.draft != nil
     }
 
@@ -73,7 +77,12 @@ public struct ThreadScreenView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(screen?.head?.title ?? "")
             .toolbar { bar(screen) }
-            .sheet(isPresented: $people) { MembersSheet(session: session, thread: thread) }
+            .sheet(isPresented: $people) {
+                PeopleSheet(session: session, place: .thread(model), large: peopleLarge) { id in
+                    people = false
+                    shell?.push(.thread(id))
+                }
+            }
             .sheet(isPresented: $activity) {
                 ThreadActivitySheet(session: session, model: model, large: large) { child in
                     activity = false
@@ -135,9 +144,11 @@ public struct ThreadScreenView: View {
             .accessibilityAddTraits(.isHeader)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { people = true } label: { Image(systemName: "person.2").barSymbol() }
-                .tip("People and agents")
-                .accessibilityIdentifier("thread-people")
+            Button { people = true } label: {
+                PeoplePileLabel(pile: PeoplePile(thread: screen?.members ?? ThreadMembers(people: []), members: model.members), roomy: false).equatable()
+            }
+            .tip(ThreadWords.members)
+            .accessibilityIdentifier("thread-people")
             Menu {
                 let done = model.held?.done == true
                 Button(done ? PanelWords.reopen : PanelWords.markDone, systemImage: done ? "arrow.uturn.backward" : "checkmark") { model.mark(done: !done) }

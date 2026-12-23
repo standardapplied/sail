@@ -60,7 +60,8 @@ import Testing
             ThreadQueueRow(agent: "antigravity", words: "Then Antigravity: “@Codex review when ready”", offers: [.runNow, .remove]),
         ])
         #expect(try Self.screen(bench).members?.agents == [
-            .init(name: "Claude Code", state: .working), .init(name: "Codex", state: .next), .init(name: "Antigravity", state: .queued),
+            .init(id: "claude-code", name: "Claude Code", state: .working), .init(id: "codex", name: "Codex", state: .next),
+            .init(id: "antigravity", name: "Antigravity", state: .queued),
         ])
         #expect(try Self.screen(bench).members?.agents.map(\.said) == [ThreadWords.working, ThreadWords.next, ThreadWords.queued])
     }
@@ -71,7 +72,7 @@ import Testing
             (thread["turn"], thread["queue"]) = (nil, nil)
         }
         #expect(try Self.screen(bench).queue.isEmpty)
-        #expect(try Self.screen(bench).members?.agents == [.init(name: "Claude Code")] && Self.screen(bench).members?.agents.first?.said == nil)
+        #expect(try Self.screen(bench).members?.agents == [.init(id: "claude-code", name: "Claude Code")] && Self.screen(bench).members?.agents.first?.said == nil)
     }
 
     /// Who is offered what follows who directs each agent, the composer's own rule: someone who directs none is offered nothing,

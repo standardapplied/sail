@@ -40,12 +40,64 @@ public struct CompanyPerson: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// The agents the company offers in the channels the caller sees (`GET /v1/company/agents`, WIRE.md 4n, I11), by harness.
+/// The agents the company offers in the channels the caller sees (`GET /v1/company/agents`, WIRE.md 4n, I11), by harness; and the
+/// company's own agents, its routines in those channels, by name (4ze), none when it has none.
 public struct CompanyAgents: Codable, Equatable, Sendable {
     public let agents: [CompanyAgent]
+    public let companyAgents: [CompanyRoutineAgent]?
 
-    public init(agents: [CompanyAgent]) {
+    public init(agents: [CompanyAgent], companyAgents: [CompanyRoutineAgent]? = nil) {
         self.agents = agents
+        self.companyAgents = companyAgents
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case agents
+        case companyAgents = "company_agents"
+    }
+}
+
+/// One of the company's own agents (a routine, WIRE.md 4ze): its id, which a channel's members name it by (`kind: "company_agent"`),
+/// its slug and name, the channel it lives in, what runs it, whether it is on, and what it is doing now: idle, working (a run of it is
+/// open), or paused (after failed runs, or by a person); when it last ran.
+public struct CompanyRoutineAgent: Codable, Equatable, Sendable, Identifiable {
+    public enum Status: String, Sendable {
+        case idle, working, paused
+    }
+
+    public let id: String
+    public let slug: String
+    public let name: String
+    public let description: String?
+    public let channelID: String
+    public let runtimeKind: String
+    /// Its harness; none where Sail's own runtime runs it.
+    public let harness: String?
+    public let enabled: Bool
+    public let status: Open<Status>
+    public let lastRunAt: Date?
+
+    public init(
+        id: String, slug: String, name: String, description: String? = nil, channelID: String, runtimeKind: String = "harness", harness: String? = nil,
+        enabled: Bool = true, status: Open<Status> = .known(.idle), lastRunAt: Date? = nil
+    ) {
+        self.id = id
+        self.slug = slug
+        self.name = name
+        self.description = description
+        self.channelID = channelID
+        self.runtimeKind = runtimeKind
+        self.harness = harness
+        self.enabled = enabled
+        self.status = status
+        self.lastRunAt = lastRunAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, slug, name, description, harness, enabled, status
+        case channelID = "channel_id"
+        case runtimeKind = "runtime_kind"
+        case lastRunAt = "last_run_at"
     }
 }
 

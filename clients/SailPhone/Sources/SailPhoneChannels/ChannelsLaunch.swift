@@ -2,8 +2,10 @@
 public struct ChannelsLaunch: Equatable, Sendable {
     /// Home starts at the end of its list.
     public var homeScrolled: Bool
-    /// A thread opens with its people's sheet up.
+    /// A channel's page or a thread opens with People and agents up.
     public var members: Bool
+    /// People and agents opens at its large height.
+    public var membersLarge: Bool
     /// A thread opens with this text in its composer, focused.
     public var draft: String?
     /// A channel's page opens with its Earlier threads shown.
@@ -15,9 +17,12 @@ public struct ChannelsLaunch: Equatable, Sendable {
         case medium, large
     }
 
-    public init(homeScrolled: Bool = false, members: Bool = false, draft: String? = nil, earlierOpen: Bool = false, activity: Activity? = nil) {
+    public init(
+        homeScrolled: Bool = false, members: Bool = false, membersLarge: Bool = false, draft: String? = nil, earlierOpen: Bool = false, activity: Activity? = nil
+    ) {
         self.homeScrolled = homeScrolled
         self.members = members
+        self.membersLarge = membersLarge
         self.draft = draft
         self.earlierOpen = earlierOpen
         self.activity = activity

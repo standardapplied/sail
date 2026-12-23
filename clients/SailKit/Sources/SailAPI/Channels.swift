@@ -146,8 +146,9 @@ public enum ChannelName {
     }
 }
 
-/// A person or an agent in a channel. One who left stays listed, `left`, so the author of an old
-/// message can be named.
+/// A person or an agent in a channel: an agent the channel offers by its harness, or one of the company's own (a routine that can be
+/// mentioned, WIRE.md 4w "Mentionable Company Agents"), by the routine's id. One who left stays listed, `left`, so the author of an
+/// old message can be named.
 public struct Member: Codable, Equatable, Sendable {
     public let channelID: String
     public let kind: Open<Kind>
@@ -177,6 +178,7 @@ public struct Member: Codable, Equatable, Sendable {
 
     public enum Kind: String, CaseIterable, Sendable {
         case person, agent
+        case companyAgent = "company_agent"
     }
 
     public enum Harness: String, CaseIterable, Sendable {

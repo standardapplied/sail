@@ -17,7 +17,9 @@ import SailAPI
 /// - The step each working agent is on (`turn.doing`, N1), and what each ask of the person asks and who asks it (`ask.summary`,
 ///   `ask.by`, N2).
 /// - The working thread's computer running with files changed, and the newest file its done sub-thread made.
-/// - A channel's members with two agents, and a thread's messages, its sub-threads' and its notes of their start.
+/// - A channel's members with two agents and the company's own Chief of Staff, whose desk wakes it next at 14:00; the agents' list
+///   with the person signed in to Claude Code and out of Codex; and a thread's messages, its sub-threads' and its notes of their
+///   start.
 ///
 /// A route not named here is answered as before (the goldens). The messages the person posts and the threads they start are answered
 /// as the server answers them, with the new message or thread.
@@ -114,6 +116,7 @@ public struct DemoThreads: Sendable {
             switch (request.method, parts[1], parts.count) {
             case (.get, "channels", 4) where parts[3] == "threads": return try ok(channelThreads(parts[2], query: query))
             case (.get, "channels", 4) where parts[3] == "members": return try ok(MemberList(members: members(of: parts[2])))
+            case (.get, "company", 3) where parts[2] == "agents": return try ok(companyAgents())
             case (.get, "channels", 4) where parts[3] == "candidates":
                 return try ok(CandidateList(candidates: Self.candidates))
             case (.post, "channels", 4) where parts[3] == "members":
@@ -262,7 +265,25 @@ public struct DemoThreads: Sendable {
             Member(channelID: channel, kind: .known(.person), id: Self.bob, name: "Ada Lovelace", handle: "ada", left: false),
             Member(channelID: channel, kind: .known(.agent), id: Self.claude, name: "Claude Code", handle: "claude-code", left: false, forPerson: Self.me, harness: .known(.claudeCode), asksFirst: false),
             Member(channelID: channel, kind: .known(.agent), id: Self.codex, name: "Codex", handle: "codex", left: false, forPerson: Self.me, harness: .known(.codex), asksFirst: false),
+            Member(channelID: channel, kind: .known(.companyAgent), id: Self.chief, name: "Chief of Staff", handle: "chief-of-staff", left: false, harness: .known(.claudeCode), asksFirst: true),
         ]
+    }
+
+    /// The company's own agent the first channel keeps a desk for: its routine's id.
+    static let chief = id(708)
+
+    /// The agents' list: the person signed in to Claude Code and out of Codex, and the Chief of Staff idle between its runs.
+    func companyAgents() -> CompanyAgents {
+        let channel = DemoCompany.recordedChannel
+        return CompanyAgents(
+            agents: [
+                CompanyAgent(id: Self.claude, name: "Claude Code", harness: Self.claude, asksFirst: false, channels: [channel], signedIn: true, authSource: .known(.subscription)),
+                CompanyAgent(id: Self.codex, name: "Codex", harness: Self.codex, asksFirst: false, channels: [channel], signedIn: false),
+            ],
+            companyAgents: [
+                CompanyRoutineAgent(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", channelID: channel, harness: Self.claude, status: .known(.idle), lastRunAt: now().addingTimeInterval(-60)),
+            ]
+        )
     }
 
     /// Every thread of the company, newest activity first inside its channel.
@@ -301,12 +322,12 @@ public struct DemoThreads: Sendable {
         if deskAtRest {
             add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Not now", author: me, extra: Spec(
                 seq: 5, agents: [claude],
-                desk: .init(id: id(708), slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: "noop", at: checked), nextRunAt: next)
+                desk: .init(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: "noop", at: checked), nextRunAt: next)
             ))
         } else {
             add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Start 3 sub-threads?", author: claude, read: false, extra: Spec(
                 seq: 4, agents: [claude], ask: me, asks: "Start 3 sub-threads",
-                desk: .init(id: id(708), slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: "waiting_approval", at: checked), nextRunAt: next)
+                desk: .init(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: "waiting_approval", at: checked), nextRunAt: next)
             ))
         }
         add(id(703), app, "ZFS pool resize", minutes: 95, text: "Resilver finished overnight; no errors.")
