@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1046;
+  public static final int CURRENT_VERSION = 1047;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2006,7 +2006,12 @@ public final class SchemaManager {
               List.of(
                   "ALTER TABLE thread_turns ADD COLUMN doing TEXT",
                   "ALTER TABLE thread_computers ADD COLUMN changed_files INTEGER")),
-          new Migration(1046, List.of("ALTER TABLE messages ADD COLUMN refs_json TEXT")));
+          new Migration(1046, List.of("ALTER TABLE messages ADD COLUMN refs_json TEXT")),
+          new Migration(
+              1047,
+              List.of(
+                  "ALTER TABLE fdes ADD COLUMN last_active_at INTEGER",
+                  "ALTER TABLE routine_runs ADD COLUMN woke_at INTEGER")));
 
   private final Sqlite db;
 

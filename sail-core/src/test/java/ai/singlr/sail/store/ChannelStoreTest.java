@@ -202,7 +202,7 @@ class ChannelStoreTest {
     assertTrue(addedResult.created());
     var added = addedResult.value();
     assertEquals(
-        new ChannelStore.Member(
+        ChannelMembership.basicMember(
             channel.id(), ChannelStore.MemberKind.PERSON, bob, "bob", "bob", false, null),
         added);
     assertEquals(beforeAdd + 2, eventCount());
@@ -233,7 +233,7 @@ class ChannelStoreTest {
     var membersAfterRemove = channels.members(ada, channel.id()).value();
     var expectedMembers =
         Stream.of(
-                new ChannelStore.Member(
+                ChannelMembership.basicMember(
                     channel.id(),
                     ChannelStore.MemberKind.PERSON,
                     ada,
@@ -241,7 +241,7 @@ class ChannelStoreTest {
                     "ada",
                     false,
                     null),
-                new ChannelStore.Member(
+                ChannelMembership.basicMember(
                     channel.id(), ChannelStore.MemberKind.PERSON, bob, "bob", "bob", true, null))
             .sorted(Comparator.comparing(ChannelStore.Member::id))
             .toList();
@@ -637,9 +637,9 @@ class ChannelStoreTest {
     var appMembers = channels.members(ada, app.id()).value();
     assertEquals(
         List.of(
-            new ChannelStore.Member(
+            ChannelMembership.basicMember(
                 app.id(), ChannelStore.MemberKind.PERSON, ada, "Ada Lovelace", "ada", false, null),
-            new ChannelStore.Member(
+            ChannelMembership.basicMember(
                 app.id(),
                 ChannelStore.MemberKind.AGENT,
                 "codex",
@@ -647,7 +647,7 @@ class ChannelStoreTest {
                 "codex",
                 false,
                 "codex"),
-            new ChannelStore.Member(
+            ChannelMembership.basicMember(
                 app.id(),
                 ChannelStore.MemberKind.AGENT,
                 "claude-code",
@@ -655,7 +655,7 @@ class ChannelStoreTest {
                 "claude-code",
                 false,
                 "claude-code"),
-            new ChannelStore.Member(
+            ChannelMembership.basicMember(
                 app.id(),
                 ChannelStore.MemberKind.AGENT,
                 "antigravity",
@@ -666,7 +666,7 @@ class ChannelStoreTest {
         appMembers);
     assertEquals(
         List.of(
-            new ChannelStore.Member(
+            ChannelMembership.basicMember(
                 plain.id(),
                 ChannelStore.MemberKind.PERSON,
                 ada,
@@ -677,7 +677,7 @@ class ChannelStoreTest {
         channels.members(ada, plain.id()).value());
     assertEquals(
         List.of(
-            new ChannelStore.Member(
+            ChannelMembership.basicMember(
                 broken.id(),
                 ChannelStore.MemberKind.PERSON,
                 ada,

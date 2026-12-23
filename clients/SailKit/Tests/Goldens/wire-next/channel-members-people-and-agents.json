@@ -1,0 +1,82 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000114/members"
+  },
+  "response": {
+    "body": {
+      "members": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000114",
+          "handle": "ada",
+          "id": "fde_00000000000000000000000000000001",
+          "kind": "person",
+          "last_active_at": "2026-11-11T09:00:00.000Z",
+          "left": false,
+          "name": "Ada Lovelace"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000114",
+          "handle": "bob",
+          "id": "fde_00000000000000000000000000000002",
+          "kind": "person",
+          "left": false,
+          "name": "Bob"
+        },
+        {
+          "asks_first": true,
+          "channel_id": "00000000-0000-7000-8000-000000000114",
+          "handle": "claude-code",
+          "harness": "claude-code",
+          "id": "claude-code",
+          "kind": "agent",
+          "left": false,
+          "name": "Claude Code",
+          "working_threads": 1
+        },
+        {
+          "asks_first": false,
+          "channel_id": "00000000-0000-7000-8000-000000000114",
+          "handle": "codex",
+          "harness": "codex",
+          "id": "codex",
+          "kind": "agent",
+          "left": false,
+          "name": "Codex CLI"
+        },
+        {
+          "asks_first": true,
+          "channel_id": "00000000-0000-7000-8000-000000000114",
+          "handle": "deal-chief",
+          "harness": "claude-code",
+          "id": "00000000-0000-7000-8000-000000000115",
+          "kind": "company_agent",
+          "left": false,
+          "name": "Chief of Staff",
+          "next_run_at": "2026-11-11T14:00:00.000Z",
+          "status": "idle",
+          "thread_id": "00000000-0000-7000-8000-000000000113"
+        },
+        {
+          "asks_first": true,
+          "channel_id": "00000000-0000-7000-8000-000000000114",
+          "consecutive_failures": 3,
+          "handle": "eng-lead",
+          "harness": "claude-code",
+          "id": "00000000-0000-7000-8000-000000000117",
+          "kind": "company_agent",
+          "left": false,
+          "name": "Eng Lead",
+          "paused_reason": "Container failed to start",
+          "status": "paused",
+          "thread_id": "00000000-0000-7000-8000-000000000118"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "29"
+    },
+    "status": 200
+  }
+}

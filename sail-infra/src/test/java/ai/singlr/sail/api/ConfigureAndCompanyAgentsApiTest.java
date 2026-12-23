@@ -500,8 +500,8 @@ class ConfigureAndCompanyAgentsApiTest {
                 .get("id")
                 .toString();
 
-        // K4e: GET /v1/channels/{salesCh}/members lists Revenue Counsel (from visible #ops),
-        // excludes paused-bot and secret-bot!
+        // K4e + O2: GET /v1/channels/{salesCh}/members lists Revenue Counsel (active) and
+        // paused-bot (status="paused") from visible #ops, while strictly excluding secret-bot!
         var membersResp = http.send("GET", "/v1/channels/" + salesCh + "/members", sam, null);
         assertEquals(200, membersResp.statusCode(), membersResp.body());
         var members =
@@ -517,7 +517,13 @@ class ConfigureAndCompanyAgentsApiTest {
         assertEquals("revenue-counsel", revMember.get("handle"));
         assertNull(revMember.get("harness"), "helios company agent omits harness field");
         assertEquals(Boolean.TRUE, revMember.get("asks_first"));
-        assertTrue(companyMembers.stream().noneMatch(m -> pausedId.equals(m.get("id"))));
+        assertEquals("idle", revMember.get("status"));
+        var pausedMember =
+            companyMembers.stream()
+                .filter(m -> pausedId.equals(m.get("id")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("paused", pausedMember.get("status"));
         assertTrue(companyMembers.stream().noneMatch(m -> privateId.equals(m.get("id"))));
 
         // Create a thread in #sales with no initial agent.

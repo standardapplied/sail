@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/company/agents"
+  },
+  "response": {
+    "body": {
+      "agents": [
+        {
+          "asks_first": true,
+          "channels": [
+            "00000000-0000-7000-8000-000000000114"
+          ],
+          "harness": "claude-code",
+          "id": "claude-code",
+          "name": "Claude Code",
+          "signed_in": false
+        },
+        {
+          "asks_first": false,
+          "channels": [
+            "00000000-0000-7000-8000-000000000114"
+          ],
+          "harness": "codex",
+          "id": "codex",
+          "name": "Codex CLI",
+          "signed_in": false
+        }
+      ],
+      "company_agents": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000114",
+          "description": "Monitors deals and open tasks.",
+          "enabled": true,
+          "harness": "claude-code",
+          "id": "00000000-0000-7000-8000-000000000115",
+          "last_run_at": "2026-11-11T09:03:00.656Z",
+          "name": "Chief of Staff",
+          "next_run_at": "2026-11-11T14:00:00.000Z",
+          "runtime_kind": "harness",
+          "slug": "deal-chief",
+          "status": "idle",
+          "thread_id": "00000000-0000-7000-8000-000000000113"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000114",
+          "consecutive_failures": 3,
+          "description": "Watches CI and release pipelines.",
+          "enabled": false,
+          "harness": "claude-code",
+          "id": "00000000-0000-7000-8000-000000000117",
+          "name": "Eng Lead",
+          "paused_reason": "Container failed to start",
+          "runtime_kind": "harness",
+          "slug": "eng-lead",
+          "status": "paused",
+          "thread_id": "00000000-0000-7000-8000-000000000118"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "29"
+    },
+    "status": 200
+  }
+}

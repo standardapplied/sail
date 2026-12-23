@@ -109,9 +109,12 @@ final class ChannelAgents {
     return Stream.concat(existing.stream(), Stream.of(added)).sorted().toList();
   }
 
-  /** Channel {@code channelId}'s people, offered harnesses, and visible Company Agents (K4e). */
+  /**
+   * Channel {@code channelId}'s people, offered harnesses, and visible Company Agents (K4e, O2–O4).
+   */
   static List<ChannelStore.Member> members(
       Sqlite db, String personId, String channelId, List<ChannelStore.Member> people) {
+    var workingThreads = VisibleCompanyAgents.openTurnsByAgent(db, channelId, personId);
     var agents =
         offered(db, channelId).stream()
             .map(
@@ -123,8 +126,16 @@ final class ChannelAgents {
                         Harnesses.displayName(agent),
                         agent,
                         false,
-                        agent));
-    var companyAgents = VisibleCompanyAgents.members(db, personId, channelId).stream();
+                        agent,
+                        null,
+                        null,
+                        0,
+                        null,
+                        null,
+                        workingThreads.getOrDefault(agent, 0),
+                        null));
+    var companyAgents =
+        VisibleCompanyAgents.members(db, personId, channelId, workingThreads).stream();
     return Stream.concat(Stream.concat(people.stream(), agents), companyAgents).toList();
   }
 

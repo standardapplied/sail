@@ -715,7 +715,7 @@ class StreamLogTest {
             .findFirst()
             .orElseThrow();
     assertEquals(
-        new ChannelStore.Member(
+        ChannelMembership.basicMember(
             alpha, ChannelStore.MemberKind.PERSON, bob, "Bob", null, true, null),
         listed);
 

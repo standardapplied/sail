@@ -78,7 +78,43 @@ final class ThreadRowWire {
     if (routine.nextRunAt() != null) {
       map.put("next_run_at", DateTimeUtils.format(routine.nextRunAt()));
     }
+    if (routine.quietBeforeCount() > 0 && routine.quietBeforeSince() != null) {
+      var quiet = new LinkedHashMap<String, Object>();
+      quiet.put("count", routine.quietBeforeCount());
+      quiet.put("since", DateTimeUtils.format(routine.quietBeforeSince()));
+      map.put("quiet_before", quiet);
+    }
     return map;
+  }
+
+  /** Attaches O2–O5 optional member metadata (status, pause, desk, schedule, working, presence). */
+  static void putMemberMeta(Map<String, Object> map, ChannelStore.Member member) {
+    if (member.kind() == ChannelStore.MemberKind.PERSON) {
+      if (!member.left() && member.lastActiveAt() != null) {
+        map.put("last_active_at", member.lastActiveAt());
+      }
+      return;
+    }
+    if (member.kind() == ChannelStore.MemberKind.COMPANY_AGENT) {
+      if (member.status() != null && !member.status().isBlank()) {
+        map.put("status", member.status());
+      }
+      if (member.pausedReason() != null && !member.pausedReason().isBlank()) {
+        map.put("paused_reason", member.pausedReason());
+      }
+      if (member.consecutiveFailures() > 0) {
+        map.put("consecutive_failures", member.consecutiveFailures());
+      }
+      if (member.threadId() != null && !member.threadId().isBlank()) {
+        map.put("thread_id", member.threadId());
+      }
+      if (member.nextRunAt() != null && !member.nextRunAt().isBlank()) {
+        map.put("next_run_at", member.nextRunAt());
+      }
+    }
+    if (member.workingThreads() > 0) {
+      map.put("working_threads", member.workingThreads());
+    }
   }
 
   static void putComputerChangedFiles(Map<String, Object> map, ThreadStore.Computer computer) {

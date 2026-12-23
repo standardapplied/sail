@@ -142,14 +142,16 @@ public final class ThreadStore {
     }
   }
 
-  /** The routine whose pinned desk thread this is (K3h, N3), null on ordinary threads. */
+  /** The routine whose pinned desk thread this is (K3h, N3, O1), null on ordinary threads. */
   public record RoutineRef(
       String id,
       String slug,
       String name,
       String lastRunStatus,
       Instant lastRunAt,
-      Instant nextRunAt) {}
+      Instant nextRunAt,
+      int quietBeforeCount,
+      Instant quietBeforeSince) {}
 
   public record Thread(
       String id,

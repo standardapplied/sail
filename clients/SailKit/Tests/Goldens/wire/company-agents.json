@@ -36,6 +36,7 @@
           "harness": "claude-code",
           "id": "00000000-0000-7000-8000-000000000055",
           "name": "Chief of Staff",
+          "next_run_at": "2026-11-12T08:00:00.000Z",
           "runtime_kind": "harness",
           "slug": "chief-of-staff",
           "status": "idle"

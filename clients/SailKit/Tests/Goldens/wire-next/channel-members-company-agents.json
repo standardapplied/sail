@@ -32,7 +32,9 @@
           "id": "00000000-0000-7000-8000-000000000084",
           "kind": "company_agent",
           "left": false,
-          "name": "Chief of Staff"
+          "name": "Chief of Staff",
+          "next_run_at": "2026-11-30T08:00:00.000Z",
+          "status": "idle"
         }
       ],
       "schema_version": 1

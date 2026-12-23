@@ -55,14 +55,14 @@ public final class DefaultCompanyTemplate {
   private static final String DEFAULT_COMPUTERS_SQL =
       """
       SELECT h.thread_id, h.project, h.workspace, h.state, h.template_version, h.since, h.shared,
-             dt.template_current, t.channel_id, t.visibility, %s
+             dt.template_current, t.channel_id, t.visibility, %s, %s, h.changed_files
       FROM thread_computers h
       JOIN threads t ON t.id = h.thread_id
       LEFT JOIN channel_environments e ON e.channel_id = t.channel_id
       JOIN default_template dt ON dt.id = 1 AND dt.project = h.project
       WHERE e.channel_id IS NULL AND h.shared = 0 AND h.state <> 'gone'
       ORDER BY h.thread_id"""
-          .formatted(MessagingAccess.RESTRICTED_PARTICIPANTS_SQL);
+          .formatted(MessagingAccess.RESTRICTED_PARTICIPANTS_SQL, TemplateCurrent.RUNNER_REF_SQL);
 
   static final String WAITING_THREADS_SQL =
       """
@@ -209,15 +209,23 @@ public final class DefaultCompanyTemplate {
           record Moved(StreamLog.Audience audience, ThreadStore.Computer computer) {}
           db.query(
                   DEFAULT_COMPUTERS_SQL,
-                  row ->
-                      new Moved(
-                          StreamLog.Audience.thread(
-                              row.text(8),
-                              row.text(0),
-                              ThreadStore.Visibility.RESTRICTED.wire().equals(row.text(9))
-                                  ? MessagingAccess.parseParticipants(row.text(10))
-                                  : null),
-                          ThreadStore.Computer.map(row, 1)))
+                  row -> {
+                    var base =
+                        TemplateCurrent.withRunnerJson(
+                            ThreadStore.Computer.map(row, 1), row.text(11));
+                    var computer =
+                        base == null || row.isNull(12)
+                            ? base
+                            : base.withChangedFiles((int) row.integer(12));
+                    return new Moved(
+                        StreamLog.Audience.thread(
+                            row.text(8),
+                            row.text(0),
+                            ThreadStore.Visibility.RESTRICTED.wire().equals(row.text(9))
+                                ? MessagingAccess.parseParticipants(row.text(10))
+                                : null),
+                        computer);
+                  })
               .forEach(
                   moved ->
                       streamLog.append(
