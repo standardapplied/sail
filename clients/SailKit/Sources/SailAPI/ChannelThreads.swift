@@ -47,13 +47,16 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
     /// How many sub-threads of its own the caller may see, and how many of those have an agent's turn open; each nil for none.
     public let childrenCount: Int?
     public let childrenRunning: Int?
+    /// The routine whose desk this thread is (WIRE.md section 4v, "Desk Thread Binding"), present only while one is bound to it.
+    public let routine: Desk?
 
     public init(
         id: String, clientID: ClientID? = nil, channelID: String, title: String, visibility: Open<Visibility>, owner: String,
         participants: [String], last: Last, activity: Int? = nil, lastReadSeq: Int?, computer: Computer, createdAt: Date,
         direct: Open<Agent.Direct>? = nil, agent: Agent? = nil, agents: [Agent]? = nil, channel: ChannelUnread? = nil,
         turn: Turn? = nil, ask: Ask? = nil, task: BoardTask? = nil, done: Bool? = nil,
-        queue: [Queued]? = nil, parentThreadID: String? = nil, spawnDepth: Int? = nil, childrenCount: Int? = nil, childrenRunning: Int? = nil
+        queue: [Queued]? = nil, parentThreadID: String? = nil, spawnDepth: Int? = nil, childrenCount: Int? = nil, childrenRunning: Int? = nil,
+        routine: Desk? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -80,6 +83,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         self.spawnDepth = spawnDepth
         self.childrenCount = childrenCount
         self.childrenRunning = childrenRunning
+        self.routine = routine
     }
 
     /// Whether the caller has not read the newest message. A thread with no mark of theirs counts
@@ -133,6 +137,19 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         private enum CodingKeys: String, CodingKey {
             case agent, message, author, at
             case textPreview = "text_preview"
+        }
+    }
+
+    /// The routine a desk thread is bound to: its id, its slug and the name its desk is shown by.
+    public struct Desk: Codable, Equatable, Sendable {
+        public let id: String
+        public let slug: String
+        public let name: String
+
+        public init(id: String, slug: String, name: String) {
+            self.id = id
+            self.slug = slug
+            self.name = name
         }
     }
 
@@ -296,7 +313,7 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, visibility, owner, participants, last, activity, computer, direct, agent, agents, channel, turn, ask, task, done
-        case queue
+        case queue, routine
         case clientID = "client_id"
         case channelID = "channel_id"
         case lastReadSeq = "last_read_seq"
@@ -361,6 +378,12 @@ extension Endpoint where Response == ThreadPage {
     /// A page of `channel`'s threads: the newest, or those after the page that gave `before`.
     public static func threads(channel id: String, before: String? = nil, limit: Int? = nil) -> Self {
         Self(.get, Route.threads(channel: id), query: [("before", before), ("limit", limit.map(String.init))])
+    }
+
+    /// A page of `channel`'s threads that are active for the caller (WIRE.md section 4x, "Active Thread Filter"): unread, an ask
+    /// open to them, a task that needs them, or an agent's turn open; the newest activity first, paged as the whole list is.
+    public static func activeThreads(channel id: String, before: String? = nil, limit: Int? = nil) -> Self {
+        Self(.get, Route.threads(channel: id), query: [("filter", "active"), ("before", before), ("limit", limit.map(String.init))])
     }
 
     /// A page of thread `id`'s sub-threads the caller may see: the newest made, or those after the page that gave `before`.

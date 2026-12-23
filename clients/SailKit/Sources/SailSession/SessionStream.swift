@@ -352,9 +352,10 @@ extension SessionStore {
     /// thread, which moves it up), is on no page after those held: it is read alone and joins the list as a thread a message
     /// moved up does (``read(row:of:adds:)``). One at or below that position is left to the page that lists it; a list held to its
     /// last page, an empty one too, holds every thread of its channel the person may see, so one it does not hold stands above
-    /// its lowest position and is read. The bound: one read of a thread at a time, and one for each time such an event is
-    /// applied to the list, which is once, or twice for an event heard while a read of the list was on its way, applied again
-    /// to that read's answer; a read that fails or is refused is asked again by nothing else. A thread added, told with the
+    /// its lowest position and is read; so is one below it that now asks something of the person in a list sorted by that
+    /// (``asks(_:)``), as that list's read of the active threads would have held it. The bound: one read of a thread at a time,
+    /// and one for each time such an event is applied to the list, which is once, or twice for an event heard while a read of the
+    /// list was on its way, applied again to that read's answer; a read that fails or is refused is asked again by nothing else. A thread added, told with the
     /// person's own mark and not their channel and left unread by that mark, says their channel holds something unread. A
     /// sub-thread is no row of its channel's list: it is placed among its parent's (``place(child:of:at:adds:answer:)``).
     func place(_ thread: ChannelThread, at cursor: Cursor, adds: Bool = false, answer: Bool = false) {
@@ -368,7 +369,7 @@ extension SessionStore {
                 if held == nil, thread.lastReadSeq == nil { firstUnheard = (thread.id, cursor) }
                 threads[thread.channelID] = (list.filter { $0.id != thread.id } + [thread.keeping(held, met: me?.person.id)]).sorted(by: Self.newest)
             }
-        } else if !answer, (thread.activity ?? 0) > (list.last?.activity ?? 0), fresh(&listsAt[thread.channelID], cursor) {
+        } else if !answer, (thread.activity ?? 0) > (list.last?.activity ?? 0) || asks(thread), fresh(&listsAt[thread.channelID], cursor) {
             read(row: thread.id, of: thread.channelID, adds: true)
         }
         if openThread == thread.id, fresh(&threadAt, cursor, .thread(thread.id), answer: answer) {
@@ -387,6 +388,13 @@ extension SessionStore {
             place(held.marked(unread))
         }
         placeCard(thread, at: cursor, answer: answer)
+    }
+
+    /// Whether `thread`, as an event tells it, now asks something of the person in a list a screen sorts by that
+    /// (``activeLists``): an agent's turn is open, or an ask or its task waits on them. Such a thread is held wherever it stands.
+    private func asks(_ thread: ChannelThread) -> Bool {
+        guard activeLists.contains(thread.channelID), let me = me?.person.id else { return false }
+        return thread.turn != nil || thread.ask?.to == me || thread.task?.waitsOn == me
     }
 
     /// A thread taken away. One told to the person alone says their channel's `unread`; one told to everyone does not, so the person

@@ -19,13 +19,33 @@ extension SessionStore {
             .channel(id), page: token, { [client] () async throws(SailError) in try await client.read(.threads(channel: id, before: token, limit: Self.page)) },
             still: { [self] in listsAt[id] != nil && next[id] == token }
         ) { [self] page, at in
-            let held = threads[id] ?? []
-            let read = page.threads.filter { row in !held.contains { $0.id == row.id } }.map { $0.read(upTo: readTo[id]) }
-            threads[id] = (held + read).sorted(by: Self.newest)
-            reread(read, of: id, at: at)
+            join(page.threads, of: id, at: at)
             next[id] = page.next
-            listsAt[id] = min(listsAt[id] ?? at, at)
         }
+    }
+
+    /// The threads of channel `id` active for the person join a list held before a screen asked for them sorted
+    /// (``open(channel:active:)``), as a next page joins it; a failure says nothing, and the next read of the list holds them.
+    func joinActive(of id: String) {
+        guard listsAt[id] != nil else { return }
+        fetch(
+            .channel(id), page: Self.activePage, failure: { _ in }, { [self] () async throws(SailError) in try await readActive(id) },
+            still: { [self] in listsAt[id] != nil }
+        ) { [self] threads, at in
+            join(threads, of: id, at: at)
+        }
+    }
+
+    /// `rows` read at `at` join channel `id`'s list, each one it does not hold: the list is then held at the older of its cursor and
+    /// theirs, and the events after that are applied to every row (a row it held is not changed by one again, as every event
+    /// replaces what it names).
+    private func join(_ rows: [ChannelThread], of id: String, at: Cursor) {
+        let held = threads[id] ?? []
+        let ids = Set(held.map(\.id))
+        let read = rows.filter { !ids.contains($0.id) }.map { $0.read(upTo: readTo[id]) }
+        threads[id] = (held + read).sorted(by: Self.newest)
+        reread(read, of: id, at: at)
+        listsAt[id] = min(listsAt[id] ?? at, at)
     }
 
     /// The page of the open thread's messages before the oldest held joins them, unless message 1 is held, or the last page asked

@@ -34,8 +34,20 @@ extension SessionStore {
         let done = write.map { $0.failed == nil ? $0.done : thread.done == true } ?? (thread.done == true)
         return ThreadRowFacts(
             key: .thread(thread.id), row: row, done: done, marking: outcome(ofDone: thread.id), children: thread.childrenCount ?? 0,
-            agent: child ? ProgramMark.of(agent: thread.agent?.id) : nil
+            agent: child ? ProgramMark.of(agent: thread.agent?.id) : nil, lead: lead(of: thread, state), desk: thread.routine?.name, at: thread.last.seq > 0 ? thread.last.at : nil
         )
+    }
+
+    /// What `thread`, in `state`, asks of the person now: needs them, by the one agent it has; or working, by its turn's agent.
+    private func lead(of thread: ChannelThread, _ state: ThreadState) -> ThreadRowFacts.Lead? {
+        let named = { [self] (member: String) in name(of: member, in: thread.channelID) }
+        switch state {
+        case .needsYou:
+            let only = thread.agents.map { $0.count == 1 ? $0.first : nil } ?? thread.agent
+            return .needsYou(by: thread.ask == nil ? nil : only.flatMap { named($0.id) })
+        case .working: return .working(by: thread.turn.flatMap { named($0.agent) })
+        case .quiet, .waiting, .paused, .done: return nil
+        }
     }
 
     /// The glyph a sub-thread leads with: its state's or its task's, as any thread's (``Status/init(_:stage:)``); else, marked

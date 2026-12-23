@@ -109,6 +109,14 @@ public struct ThreadRowFacts: Equatable, Sendable {
         case askAgain, discard
     }
 
+    /// What a thread asks of the person now, which a channel's list sorts it by: it needs them (``ThreadState/needsYou``), with
+    /// the agent that asks where the thread has only the one; or its agent's turn is open and nothing ranks above it
+    /// (``ThreadState/working``), with that agent. Each named as the channel names it; nil where its members do not name it.
+    public enum Lead: Equatable, Sendable {
+        case needsYou(by: String?)
+        case working(by: String?)
+    }
+
     public let key: Key
     public let row: TwoLineRow
     public let offer: Offer?
@@ -120,9 +128,17 @@ public struct ThreadRowFacts: Equatable, Sendable {
     public let children: Int
     /// A sub-thread's agent's mark, where the app has one for it; nil on a channel's own thread.
     public let agent: ProgramMark?
+    /// What it asks of the person now; nil when nothing.
+    public let lead: Lead?
+    /// The name of the routine whose desk it is (`thread.routine`); nil for any other thread.
+    public let desk: String?
+    /// When its newest message came; nil for a thread not started yet, and for one that holds no message (a routine's desk before its
+    /// first run).
+    public let at: Date?
 
     public init(
-        key: Key, row: TwoLineRow, offer: Offer? = nil, done: Bool = false, marking: CommandOutcome? = nil, children: Int = 0, agent: ProgramMark? = nil
+        key: Key, row: TwoLineRow, offer: Offer? = nil, done: Bool = false, marking: CommandOutcome? = nil, children: Int = 0, agent: ProgramMark? = nil,
+        lead: Lead? = nil, desk: String? = nil, at: Date? = nil
     ) {
         self.key = key
         self.row = row
@@ -131,6 +147,9 @@ public struct ThreadRowFacts: Equatable, Sendable {
         self.marking = marking
         self.children = children
         self.agent = agent
+        self.lead = lead
+        self.desk = desk
+        self.at = at
     }
 
     public var id: String {

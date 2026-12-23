@@ -268,6 +268,8 @@ public final class SessionStore {
     static let resendCeiling = Duration.seconds(300)
     /// The page a list asks for: WIRE.md's default, said as the recorded examples ask it.
     public static let page = 50
+    /// What a read of a list's active threads is asked under beside a read of its next page, so neither holds back the other.
+    static let activePage = "active"
 
     let client: SailClient
     let boardPage: Int
@@ -278,6 +280,9 @@ public final class SessionStore {
     /// last told them. One cursor for all, as the server tells them together.
     var inboxOpenAt: Cursor?
     var listsAt: [String: Cursor] = [:]
+    /// The channels a screen sorts by what their threads ask of the person, whose active threads are held wherever they stand
+    /// (``open(channel:active:)``).
+    var activeLists: Set<String> = []
     /// The token of each held list's next page; none after its last.
     var next: [String: String] = [:]
     var threadAt: Cursor?
@@ -394,12 +399,16 @@ public final class SessionStore {
     }
 
     /// A screen shows the channel: its threads and members are read unless they are held at a cursor. Read again after a break
-    /// meanwhile, the read that answers first holds them, and the other's failure after that says nothing.
-    public func open(channel id: String) {
+    /// meanwhile, the read that answers first holds them, and the other's failure after that says nothing. A screen that sorts the
+    /// threads by what they ask of the person (`active`) has every thread active for them held too, from then on, wherever it
+    /// stands in the list (``readChannel(_:)``).
+    public func open(channel id: String, active: Bool = false) {
         guard asks else { return }
+        let sorts = active && activeLists.insert(id).inserted
         openChannel = id
         onChange(.threads)
         readList(of: id)
+        if sorts { joinActive(of: id) }
     }
 
     /// A screen lists the threads of `ids` beside the open channel's: each read as an opened one is, unless it is held at a cursor,
@@ -634,8 +643,27 @@ public final class SessionStore {
         try await read(.thread(id), then: .messages(thread: id, limit: Self.page), while: { [self] in openThread == id })
     }
 
+    /// Channel `id`'s first page of threads and its members; for a list a screen sorts by what it asks of the person
+    /// (``activeLists``), with every thread active for them (WIRE.md section 4x, `filter=active`, read to its last page) among the
+    /// page's rows, each once, so a thread that needs them or has a turn open is held however far down the list it stands. The
+    /// page's `next` is the whole list's: a later page holds no row twice (``more(channel:)``). True at the oldest of the reads.
     func readChannel(_ id: String) async throws(SailError) -> ((ThreadPage, MemberList), Cursor) {
-        try await read(.threads(channel: id, limit: Self.page), then: .members(channel: id))
+        let ((page, members), at) = try await read(.threads(channel: id, limit: Self.page), then: .members(channel: id))
+        guard activeLists.contains(id) else { return ((page, members), at) }
+        guard !Task.isCancelled else { throw .unreachable("cancelled") }
+        let (active, then) = try await readActive(id)
+        var held = Set(page.threads.map(\.id))
+        let joining = active.filter { held.insert($0.id).inserted }
+        return ((ThreadPage(threads: page.threads + joining, next: page.next), members), min(at, then))
+    }
+
+    /// Channel `id`'s threads active for the person, from the page after `token` to the last, true at the oldest of their cursors.
+    func readActive(_ id: String, before token: String? = nil) async throws(SailError) -> ([ChannelThread], Cursor) {
+        let (page, at) = try await client.read(.activeThreads(channel: id, before: token, limit: Self.page))
+        guard let next = page.next else { return (page.threads, at) }
+        guard !Task.isCancelled else { throw .unreachable("cancelled") }
+        let (rest, then) = try await readActive(id, before: next)
+        return (page.threads + rest, min(at, then))
     }
 
     /// Two reads, true together at the older of their cursors; the second is not asked once the task is cancelled or `wanted` no
