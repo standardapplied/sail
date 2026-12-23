@@ -1,0 +1,76 @@
+import SailDesign
+import SailTouchLook
+import SwiftUI
+
+/// A group's head on a channel's page: its name in the small style at full weight and, where it counts, how many threads it holds,
+/// in quiet ink, a section's air above it. A header to VoiceOver.
+struct ChannelGroupHead: View, Equatable {
+    let group: ChannelLayout.Group
+    let count: Int?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
+            Text(group.title).sailText(.small.weighted(.semibold))
+            if let count { Text("\(count)").sailText(.small.weighted(.medium)) }
+        }
+        .foregroundStyle(Color(look.textSecondary))
+        .padding(.horizontal, Look.Space.xl)
+        .padding(.top, Look.Space.l)
+        .padding(.bottom, Look.Space.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(count.map { "\(group.title), \($0)" } ?? group.title)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    nonisolated static func == (lhs: ChannelGroupHead, rhs: ChannelGroupHead) -> Bool {
+        lhs.group == rhs.group && lhs.count == rhs.count
+    }
+}
+
+/// The fold at the foot of Recent: a chevron in the marks' slot that turns down while it is open, Earlier, and how many threads it
+/// holds where the page knows (every page read); never a guess. One element, a button, that says whether it is open.
+struct EarlierRow: View, Equatable {
+    let count: Int?
+    let open: Bool
+    let toggle: () -> Void
+    @Environment(\.look) private var look
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var slot = ChannelRowMeasure.markSlot
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: Look.Space.m) {
+                Image(systemName: Symbol.chevronTrailing.rawValue)
+                    .sailSymbol(.s, weight: .medium)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                    .animation(reduceMotion ? nil : .easeOut(duration: Look.Timing.chevron), value: open)
+                    .frame(width: slot)
+                HStack(alignment: .firstTextBaseline, spacing: Look.Space.s) {
+                    Text("Earlier").sailText(.body)
+                    if let words { Text(words).sailText(.micro) }
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Color(look.textSecondary))
+            .padding(.horizontal, Look.Space.xl)
+            .frame(minHeight: Look.Size.bar)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["Earlier", words].compactMap(\.self).joined(separator: ", "))
+        .accessibilityValue(open ? "Shown" : "Folded")
+        .accessibilityHint(open ? "Folds the older threads" : "Shows the older threads")
+        .accessibilityIdentifier("channel-earlier")
+    }
+
+    private var words: String? {
+        count.map { $0 == 1 ? "1 thread" : "\($0) threads" }
+    }
+
+    nonisolated static func == (lhs: EarlierRow, rhs: EarlierRow) -> Bool {
+        lhs.count == rhs.count && lhs.open == rhs.open
+    }
+}

@@ -8,7 +8,8 @@ import SailAPI
 /// - Per channel, a handful of threads in the states a drawer is worth seeing in: working, needing the person, unread, done, quiet;
 ///   in the first channel 60, read in two pages, for scrolling and for Show more; one channel with none.
 /// - A thread with two sub-threads (one working, one done), two agents, a queued agent and an open turn.
-/// - A thread with an open approval asked of the person.
+/// - A thread with an open approval asked of the person; a routine's desk thread (`thread.routine`), and a thread whose agent works
+///   on a page past the first, which only the active filter (`filter=active`) finds at once.
 /// - A channel's members with two agents, and a thread's messages, its sub-threads' and its notes of their start.
 ///
 /// A route not named here is answered as before (the goldens). The messages the person posts and the threads they start are answered
@@ -140,8 +141,12 @@ public struct DemoThreads: Sendable {
         return HTTPResponse(status: status, headers: ["content-type": "application/json", "seq": later ? String((Int(seq) ?? 0) + 1_000) : seq], body: try JSONSerialization.data(withJSONObject: object))
     }
 
+    /// A page of `channel`'s threads, or with `filter=active` of those active for the person, as the server pages both (WIRE.md 4x).
     private func channelThreads(_ channel: String, query: String) throws -> ThreadPage {
-        let threads = all.filter { $0.channelID == channel && $0.parentThreadID == nil }
+        let active = query.split(separator: "&").contains("filter=active")
+        let threads = all.filter { $0.channelID == channel && $0.parentThreadID == nil }.filter { thread in
+            !active || thread.isUnread || thread.ask?.to == Self.me || thread.task?.waitsOn == Self.me || thread.turn != nil
+        }
         let pageSize = 50
         let from = query.split(separator: "&").first { $0.hasPrefix("before=") }.flatMap { Int($0.dropFirst("before=".count)) } ?? 0
         let page = Array(threads.dropFirst(from).prefix(pageSize))
@@ -240,18 +245,24 @@ public struct DemoThreads: Sendable {
                 turn: extra.working.map { .init(turnID: "\(id).turn", agent: $0, since: at, words: extra.words, nextIndex: streamed + 1) },
                 ask: extra.ask.map { .init(message: "\(id).\(extra.seq)", to: $0) }, done: extra.done ? true : nil,
                 queue: extra.queue.map { [.init(agent: $0, message: "\(id).2", author: me, textPreview: "review the change", at: at)] },
-                parentThreadID: extra.parent, spawnDepth: extra.parent == nil ? nil : 1, childrenCount: extra.children, childrenRunning: extra.running
+                parentThreadID: extra.parent, spawnDepth: extra.parent == nil ? nil : 1, childrenCount: extra.children, childrenRunning: extra.running,
+                routine: extra.desk
             ))
         }
         add(Known.shipHeader, app, "Ship terminal header", minutes: 2, text: "The header has the three icons now. I split the proof and the spec into two sub-threads.", author: claude,
             extra: Spec(seq: 4, agents: [claude, codex], working: claude, words: "Running the terminal suites now. " + Self.streamWords.prefix(streamed).joined(), queue: codex, children: 2, running: 1))
         add(Known.release, app, "Release 0.84.18", minutes: 9, text: "Release notes are ready. I need your approval to tag and publish.", author: claude, read: false,
             extra: Spec(seq: 3, agents: [claude], ask: me))
+        add(id(706), app, "Flaky resize test", minutes: 55, text: "Fixed on main; the retry is gone.", read: false)
+        add(id(707), app, "Chief of Staff", minutes: 180, text: "Morning brief: one release waits on you; nothing else changed overnight.", author: claude,
+            extra: Spec(agents: [claude], desk: .init(id: id(708), slug: "chief-of-staff", name: "Chief of Staff")))
         add(id(703), app, "ZFS pool resize", minutes: 95, text: "Resilver finished overnight; no errors.")
         add(id(704), app, "Launch checklist", minutes: 190, text: "Tests are green.", author: me)
         for number in 0 ..< 56 {
             add(id(800 + number), app, "Weekly sync notes, week \(56 - number)", minutes: 300 + Double(number) * 720, text: "Notes added to the doc.")
         }
+        add(id(705), app, "Nightly perf sweep", minutes: 40, text: "Starting the sweep on the three boxes.", author: codex,
+            extra: Spec(agents: [codex], working: codex, words: "Comparing the sweep with last night's"))
         add(Known.driveSteps, app, "Drive steps", minutes: 6, text: "Running the terminal suites.", author: claude,
             extra: Spec(seq: 2, agents: [claude], working: claude, words: "Driving the steps", parent: Known.shipHeader))
         add(Known.designSpec, app, "Update the design spec", minutes: 30, text: "The spec now lists the three header icons.", author: codex,
@@ -302,6 +313,8 @@ public struct DemoThreads: Sendable {
         var parent: String?
         var children: Int?
         var running: Int?
+        /// The routine whose desk it is.
+        var desk: ChannelThread.Desk?
     }
 
     /// A line of the long thread: of the kinds a conversation has, a heading, a list, code and a long paragraph among the plain ones.
@@ -396,7 +409,7 @@ extension ChannelThread {
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants, last: last,
             activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent, agents: agents,
             channel: .init(id: channelID, unread: unread), turn: turn, ask: ask, task: task, done: done, queue: queue, parentThreadID: parentThreadID,
-            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning
+            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine
         )
     }
 
@@ -406,7 +419,7 @@ extension ChannelThread {
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants, last: last,
             activity: activity, lastReadSeq: seq, computer: computer, createdAt: createdAt, direct: direct, agent: agent, agents: agents,
             channel: .init(id: channelID, unread: false), turn: turn, ask: ask, task: task, done: done, queue: queue, parentThreadID: parentThreadID,
-            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning
+            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine
         )
     }
 }

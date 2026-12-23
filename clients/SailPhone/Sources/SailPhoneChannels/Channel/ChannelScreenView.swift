@@ -7,7 +7,8 @@ import SailTouchLook
 import SwiftUI
 
 /// What a channel's page is made of, apart from how it draws: its rows (those the person started and the server has not answered
-/// first, then newest activity first), whether older are left to read, why a read failed, and how many people are in it.
+/// first, then newest activity first) laid out in their groups (``ChannelLayout``), whether older are left to read, why a read
+/// failed, and how many people are in it.
 struct ChannelPage: Equatable {
     enum Phase: Equatable {
         case loading
@@ -18,15 +19,17 @@ struct ChannelPage: Equatable {
 
     let name: String
     let rows: [ThreadRowFacts]
+    let layout: ChannelLayout
     let more: Bool
     let people: Int
     let phase: Phase
     /// A read of a further page failed: said under the rows, with the way to ask again.
     let pageFailed: Bool
 
-    init(rows: [ThreadRowFacts]?, failed: SailError?, more: Bool, people: Int, name: String) {
+    init(rows: [ThreadRowFacts]?, failed: SailError?, more: Bool, people: Int, name: String, now: Date = Date()) {
         self.name = name
         self.rows = rows ?? []
+        layout = ChannelLayout(self.rows, more: more, now: now)
         self.more = more
         self.people = people
         pageFailed = rows != nil && failed != nil
@@ -37,24 +40,29 @@ struct ChannelPage: Equatable {
         }
     }
 
-    init(_ screen: ChannelScreen?, name: String) {
-        self.init(rows: screen?.rows, failed: screen?.failed, more: screen?.more ?? false, people: screen?.people ?? 0, name: name)
+    init(_ screen: ChannelScreen?, name: String, now: Date = Date()) {
+        self.init(rows: screen?.rows, failed: screen?.failed, more: screen?.more ?? false, people: screen?.people ?? 0, name: name, now: now)
     }
 }
 
-/// A channel's page, where its name is chosen in the drawer: its threads as rows (the same state glyphs as the drawer's), the
-/// newest activity first, older ones read as the person reaches the end, and the pencil that starts a new thread in it. A row opens
-/// the thread over the page, pushed on the shell's path.
+/// A channel's page, where its name is chosen in the drawer: a routine's desk pinned first, then its threads in the groups of what they
+/// ask of the person (Needs you, Working, Recent), the read ones of before folded behind Earlier, which opens them in place and reads
+/// older ones as the person reaches the end; and the pencil that starts a new thread in it. A thread that moves between groups moves
+/// calmly, and the line the person is reading stays where it is. A row opens the thread over the page, pushed on the shell's path.
 public struct ChannelScreenView: View {
     let session: PhoneSession
     let channel: Channel
     @State private var composing = false
+    @State private var earlierOpen = false
+    @State private var anchor: String?
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(session: PhoneSession, channel: Channel) {
+    public init(session: PhoneSession, channel: Channel, earlierOpen: Bool = false) {
         self.session = session
         self.channel = channel
+        _earlierOpen = State(initialValue: earlierOpen)
     }
 
     public var body: some View {
@@ -78,7 +86,7 @@ public struct ChannelScreenView: View {
                 shell?.push(.thread(id))
             }, onCancel: { composing = false })
         }
-        .task(id: channel.id) { session.store.open(channel: channel.id) }
+        .task(id: channel.id) { session.store.open(channel: channel.id, active: true) }
         .accessibilityIdentifier("channel-screen")
     }
 
@@ -97,35 +105,49 @@ public struct ChannelScreenView: View {
     }
 
     private func list(_ page: ChannelPage) -> some View {
-        ScrollView {
+        let items = page.layout.items(earlierOpen: earlierOpen)
+        return ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(page.rows, id: \.id) { facts in
-                    row(facts)
-                    Rectangle().fill(Color(look.separator)).frame(height: Look.hairline).padding(.leading, Look.Space.l)
-                }
+                ForEach(items) { item($0) }
                 if page.pageFailed {
                     footer(PanelWords.readFailed, action: Said.tryAgain)
-                } else if page.more {
+                } else if page.more, earlierOpen {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: Look.Size.bar)
                         .onAppear { session.store.more(channel: channel.id) }
                 }
             }
+            .padding(.bottom, Look.Space.xl)
+            .scrollTargetLayout()
+            .animation(reduceMotion ? nil : .easeInOut(duration: Look.Timing.fold), value: items)
         }
+        .scrollPosition(id: $anchor, anchor: .top)
         .refreshable { session.store.retry(.channel(channel.id)) }
     }
 
     @ViewBuilder
-    private func row(_ facts: ThreadRowFacts) -> some View {
-        switch facts.key {
+    private func item(_ item: ChannelLayout.Item) -> some View {
+        switch item {
+        case let .head(group, count):
+            ChannelGroupHead(group: group, count: count).equatable()
+        case let .thread(line):
+            row(line)
+        case let .earlier(count, open):
+            EarlierRow(count: count, open: open) { earlierOpen.toggle() }.equatable()
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ line: ChannelThreadLine) -> some View {
+        switch line.facts.key {
         case let .thread(id):
-            Button { shell?.push(.thread(id)) } label: { ThreadListRow(facts: facts).equatable() }
+            Button { shell?.push(.thread(id)) } label: { ThreadListRow(line: line).equatable() }
                 .buttonStyle(.plain)
         case let .starting(client):
-            ThreadListRow(facts: facts).equatable()
+            ThreadListRow(line: line).equatable()
                 .opacity(Look.dim)
                 .contextMenu {
-                    if facts.offer == .askAgain { Button("Ask again", systemImage: "arrow.clockwise") { session.store.retry(client) } }
+                    if line.facts.offer == .askAgain { Button("Ask again", systemImage: "arrow.clockwise") { session.store.retry(client) } }
                     Button("Discard", systemImage: "trash", role: .destructive) { session.store.discard(client) }
                 }
         }

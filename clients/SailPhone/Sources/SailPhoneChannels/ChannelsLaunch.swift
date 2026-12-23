@@ -6,10 +6,13 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var members: Bool
     /// A thread opens with this text in its composer, focused.
     public var draft: String?
+    /// A channel's page opens with its Earlier threads shown.
+    public var earlierOpen: Bool
 
-    public init(homeScrolled: Bool = false, members: Bool = false, draft: String? = nil) {
+    public init(homeScrolled: Bool = false, members: Bool = false, draft: String? = nil, earlierOpen: Bool = false) {
         self.homeScrolled = homeScrolled
         self.members = members
         self.draft = draft
+        self.earlierOpen = earlierOpen
     }
 }

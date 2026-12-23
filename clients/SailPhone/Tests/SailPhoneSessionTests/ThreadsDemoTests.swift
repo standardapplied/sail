@@ -16,13 +16,21 @@ struct ThreadsDemoTests {
         return try #require(JSONSerialization.jsonObject(with: answer.body) as? [String: Any])
     }
 
-    @Test func theFirstChannelHoldsSixtyThreadsInTwoPages() async throws {
+    @Test func theFirstChannelHoldsSixtyThreeThreadsInTwoPages() async throws {
         let first = try await get("/v1/channels/\(DemoCompany.recordedChannel)/threads?limit=50")
         let threads = try #require(first["threads"] as? [[String: Any]])
         #expect(threads.count == 50 && first["next"] as? String == "50")
         let second = try await get("/v1/channels/\(DemoCompany.recordedChannel)/threads?limit=50&before=50")
         let inboxHere = DemoInbox.threads.filter { $0.channel == 0 }.count
-        #expect((second["threads"] as? [[String: Any]])?.count == 10 + inboxHere && second["next"] == nil)
+        #expect((second["threads"] as? [[String: Any]])?.count == 13 + inboxHere && second["next"] == nil)
+    }
+
+    /// The active filter (WIRE.md 4x) holds only what is unread, asks the person, or has a turn open: here the thread working on the
+    /// second page among them.
+    @Test func theFirstChannelsActiveThreadsReachPastItsFirstPage() async throws {
+        let active = try await get("/v1/channels/\(DemoCompany.recordedChannel)/threads?filter=active&limit=50")
+        let titles = try #require((active["threads"] as? [[String: Any]])?.compactMap { $0["title"] as? String })
+        #expect(titles.contains("Nightly perf sweep") && titles.contains("Release 0.84.18") && !titles.contains("ZFS pool resize"))
     }
 
     @Test func eachOtherChannelHoldsItsOwnThreadsAndOneNone() async throws {

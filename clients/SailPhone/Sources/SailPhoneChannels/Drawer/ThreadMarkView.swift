@@ -2,8 +2,8 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// What leads a thread's row, in the drawer and in a channel's list: the flare dot where it needs the person, a state's glyph, or
-/// the quiet ring of a thread with none.
+/// What leads a thread's row, in the drawer and in a channel's list: the flare dot where it needs the person, a state's glyph, the
+/// quiet ring of a thread with none, or the pin of a routine's desk.
 struct ThreadMarkView: View {
     let mark: ThreadMark
     @Environment(\.look) private var look
@@ -18,6 +18,8 @@ struct ThreadMarkView: View {
                 StatusGlyphView(glyph: glyph)
             case .idle:
                 Circle().stroke(Color(look.separatorStrong), lineWidth: 1.5).frame(width: 12 * scale, height: 12 * scale)
+            case .pinned:
+                Image(systemName: Symbol.pin.rawValue).font(TouchFont.symbol(points: TouchFont.SymbolSize.m.rawValue * scale)).foregroundStyle(Color(look.textSecondary))
             }
         }
         .frame(width: StatusGlyph.side * scale, height: StatusGlyph.side * scale)

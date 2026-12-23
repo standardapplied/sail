@@ -65,6 +65,8 @@ enum ThreadMark: Equatable {
     case glyph(StatusGlyph)
     /// None: a quiet ring, so titles stand on one line.
     case idle
+    /// A routine's desk at rest, pinned above its channel's groups: the pin.
+    case pinned
 
     init(_ facts: ThreadRowFacts) {
         switch facts.row.status?.glyph {
