@@ -1,0 +1,67 @@
+import Foundation
+import SailAPI
+import SailDesign
+import Testing
+
+/// What a routine's desk says of where its routine stands (WIRE.md 4zf, N3; the run statuses of 4v), as of a Wednesday at 12:00 in
+/// London.
+@Suite struct RoutineWordsTests {
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/London") ?? .gmt
+        calendar.locale = Locale(identifier: "en_GB")
+        return calendar
+    }()
+
+    /// Wednesday 2 December 2026, 12:00 in London.
+    private static let now = Date(timeIntervalSince1970: 1_796_212_800)
+
+    private func at(hours: Double) -> Date {
+        Self.now.addingTimeInterval(hours * 3600)
+    }
+
+    private func said(_ status: String?, at run: Date? = nil, next: Date? = nil) -> String? {
+        let last = status.map { ChannelThread.Desk.Run(status: $0, at: run ?? at(hours: -3.5)) }
+        return RoutineWords.state(of: ChannelThread.Desk(id: "r", slug: "s", name: "Chief of Staff", lastRun: last, nextRunAt: next), now: Self.now, calendar: Self.calendar)
+    }
+
+    @Test func aQuietRunSaysWhenItCheckedAndThatNothingCameOfItThoughItRunsAgain() {
+        #expect(said("noop") == "Checked at 08:30, nothing to report")
+        #expect(said("skipped_precheck", next: at(hours: 2)) == "Checked at 08:30, nothing to report")
+    }
+
+    @Test func aRoutineAtRestSaysWhenItNextChecks() {
+        #expect(said(nil, next: at(hours: 2)) == "Next check at 14:00")
+        #expect(said("completed", next: at(hours: 2)) == "Next check at 14:00")
+        #expect(said("completed", next: at(hours: 20.5)) == "Next check tomorrow at 08:30")
+        #expect(said(nil, next: at(hours: 24 * 5)) == "Next check on Monday at 12:00")
+        #expect(said(nil, next: at(hours: 24 * 9)) == "Next check on 11 Dec")
+    }
+
+    @Test func aRunUnderWayOrWaitingSaysSo() {
+        #expect(said("queued", next: at(hours: 2)) == "Checking now")
+        #expect(said("running") == "Checking now")
+        #expect(said("waiting_approval") == "Waiting on approval")
+    }
+
+    @Test func aRunThatEndedBadlySaysHowAndWhenThoughItRunsAgain() {
+        #expect(said("failed", next: at(hours: 2)) == "Last check failed at 08:30")
+        #expect(said("budget_exceeded", at: at(hours: -24)) == "Stopped yesterday at 12:00, daily spend reached")
+        #expect(said("cancelled") == "Last check cancelled at 08:30")
+    }
+
+    /// A disabled routine has no next run: a finished one says when it checked, and nothing known says nothing.
+    @Test func aRoutineWithNoNextRunSaysItsLastFinishedCheckOrNothing() {
+        #expect(said("completed") == "Checked at 08:30")
+        #expect(said(nil) == nil)
+        #expect(said("a_status_to_come") == nil)
+        #expect(said("a_status_to_come", next: at(hours: 2)) == "Next check at 14:00")
+    }
+
+    /// The recorded desk (`wire-next/routine-desk-thread.json`): no run yet, its next on Monday 30 November at 08:30 UTC, said on
+    /// the Friday before.
+    @Test func theRecordedDeskSaysWhenItNextChecks() {
+        let desk = ChannelThread.Desk(id: "r", slug: "deal-chief", name: "Chief of Staff", nextRunAt: Date(timeIntervalSince1970: 1_796_027_400))
+        #expect(RoutineWords.state(of: desk, now: Date(timeIntervalSince1970: 1_795_780_800), calendar: Self.calendar) == "Next check on Monday at 08:30")
+    }
+}

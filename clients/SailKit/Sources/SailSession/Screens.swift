@@ -116,11 +116,13 @@ public struct ThreadRowFacts: Equatable, Sendable {
     }
 
     /// What a thread asks of the person now, which a channel's list sorts it by: it needs them (``ThreadState/needsYou``), with
-    /// the agent that asks where the thread has only the one; or its agent's turn is open and nothing ranks above it
-    /// (``ThreadState/working``), with that agent. Each named as the channel names it; nil where its members do not name it.
+    /// the agent that asks (the ask's own `by`, else the thread's one agent) and what it asks (the ask's `summary`, WIRE.md 4zf N2);
+    /// or its agent's turn is open and nothing ranks above it (``ThreadState/working``), with that agent and the step it is on (the
+    /// turn's `doing`, N1). Each agent named as the channel names it; nil where its members do not name it, and words nil where
+    /// the server sends none.
     public enum Lead: Equatable, Sendable {
-        case needsYou(by: String?)
-        case working(by: String?)
+        case needsYou(by: String?, asks: String? = nil)
+        case working(by: String?, doing: String? = nil)
     }
 
     public let key: Key
@@ -136,15 +138,15 @@ public struct ThreadRowFacts: Equatable, Sendable {
     public let agent: ProgramMark?
     /// What it asks of the person now; nil when nothing.
     public let lead: Lead?
-    /// The name of the routine whose desk it is (`thread.routine`); nil for any other thread.
-    public let desk: String?
+    /// The routine whose desk it is (`thread.routine`), with its latest run and when it next runs; nil for any other thread.
+    public let routine: ChannelThread.Desk?
     /// When its newest message came; nil for a thread not started yet, and for one that holds no message (a routine's desk before its
     /// first run).
     public let at: Date?
 
     public init(
         key: Key, row: TwoLineRow, offer: Offer? = nil, done: Bool = false, marking: CommandOutcome? = nil, children: Int = 0, agent: ProgramMark? = nil,
-        lead: Lead? = nil, desk: String? = nil, at: Date? = nil
+        lead: Lead? = nil, routine: ChannelThread.Desk? = nil, at: Date? = nil
     ) {
         self.key = key
         self.row = row
@@ -154,12 +156,17 @@ public struct ThreadRowFacts: Equatable, Sendable {
         self.children = children
         self.agent = agent
         self.lead = lead
-        self.desk = desk
+        self.routine = routine
         self.at = at
     }
 
     public var id: String {
         key.id
+    }
+
+    /// The name of the routine whose desk it is; nil for any other thread.
+    public var desk: String? {
+        routine?.name
     }
 }
 
