@@ -13,6 +13,8 @@ import SwiftUI
 struct ThreadChat {
     let thread: String
     let lines: [ThreadLine]
+    /// On a routine's desk, its quiet checks since its newest loud run, in words, said after the lines.
+    let quiet: String?
     /// The agent's open turn so far, read apart because its words change every frame: reading it in a view's body is what redraws
     /// that body for them.
     let speaking: () -> ThreadLine?
@@ -53,7 +55,7 @@ private struct Speaking: View {
 
     var body: some View {
         ChatThreadView(
-            thread: chat.thread, lines: chat.lines, speaking: chat.speaking(), working: chat.working, older: chat.older, olderFailed: chat.olderFailed, activity: chat.activity,
+            thread: chat.thread, lines: chat.lines, quiet: chat.quiet, speaking: chat.speaking(), working: chat.working, older: chat.older, olderFailed: chat.olderFailed, activity: chat.activity,
             composer: chat.composer, mentions: chat.mentions, drafts: chat.drafts, actions: chat.actions, autofocus: autofocus, loadOlder: chat.loadOlder, atEnd: chat.atEnd,
             send: chat.send, stop: chat.stop
         )

@@ -13,7 +13,7 @@ import SailAPI
 /// - Folded work under an agent's words, whose steps open from a page of tool calls.
 /// - A routine's desk thread (`thread.routine`) in the first channel, woken on schedule and asking to start sub-threads, or at
 ///   rest after a quiet run, its ask answered (`-desk-quiet`, `-desk-idle`), with its latest run and its next, at 14:00 (WIRE.md
-///   4zf, N3); and a thread woken by an event, asking to post in another channel's thread, with the standing grant offered.
+///   4zf, N3); at rest, it may fold six quiet checks before its wake, from five days back, and two since (`-desk-folded`, 4zh, O1); and a thread woken by an event, asking to post in another channel's thread, with the standing grant offered.
 /// - The step each working agent is on (`turn.doing`, N1), and what each ask of the person asks and who asks it (`ask.summary`,
 ///   `ask.by`, N2).
 /// - The working thread's computer running with files changed, and the newest file its done sub-thread made.
@@ -57,11 +57,14 @@ public struct DemoThreads: Sendable {
     private let streamed: Int
     /// The routine's desk is at rest after a quiet run, its ask answered (`-desk-quiet`, `-desk-idle`).
     private let deskAtRest: Bool
+    /// The desk at rest folds quiet checks before its wake and since (`-desk-folded`).
+    private let quietFolds: Bool
 
     init(
         company: DemoCompany, seq: String, now: @escaping @Sendable () -> Date, started: [ChannelThread] = [], answered: Set<String> = [], chatLines: Int = 0, streamed: Int = 0,
-        deskAtRest: Bool = false
+        deskAtRest: Bool = false, quietFolds: Bool = false
     ) {
+        self.quietFolds = quietFolds
         self.streamed = streamed
         self.deskAtRest = deskAtRest
         self.company = company
@@ -320,9 +323,14 @@ public struct DemoThreads: Sendable {
         add(id(716), app, "Flaky resize test", minutes: 55, text: "Fixed on main; the retry is gone.", read: false)
         let checked = base.addingTimeInterval(-25 * 60), next = Self.nextCheck(after: base)
         if deskAtRest {
+            // Folded, its newest quiet checks came after its wake, three minutes ago: the latest half a minute ago.
+            let quiet = quietFolds ? ChannelThread.Desk.QuietBefore(count: 2, since: base.addingTimeInterval(-60)) : nil
             add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Not now", author: me, extra: Spec(
                 seq: 5, agents: [claude],
-                desk: .init(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: .known(.noop), at: checked), nextRunAt: next)
+                desk: .init(
+                    id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: .known(.noop), at: quietFolds ? base.addingTimeInterval(-30) : checked),
+                    nextRunAt: next, quietBefore: quiet
+                )
             ))
         } else {
             add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Start 3 sub-threads?", author: claude, read: false, extra: Spec(
@@ -455,10 +463,10 @@ public struct DemoThreads: Sendable {
                 billingSource: .known(.subscription), event: seq
             )
         }
-        func woke(_ seq: Int, _ trigger: ChannelMessage.Woke.Trigger, _ label: String, _ minutes: Double) -> ChannelMessage {
+        func woke(_ seq: Int, _ trigger: ChannelMessage.Woke.Trigger, _ label: String, _ minutes: Double, quiet: ChannelThread.Desk.QuietBefore? = nil) -> ChannelMessage {
             ChannelMessage(
                 id: "\(thread).\(seq)", threadID: thread, seq: seq, author: Self.claude, at: at(minutes), kind: .known(.note), text: "Woke on \(trigger.rawValue), \(label)",
-                event: seq, woke: .init(trigger: .known(trigger), label: label)
+                event: seq, woke: .init(trigger: .known(trigger), label: label, quietBefore: quiet)
             )
         }
         func approval(_ seq: Int, _ approval: Approval, options: [ChatDecision], _ minutes: Double, answered: ChannelMessage.Ask.Answered? = nil) -> ChannelMessage {
@@ -490,7 +498,7 @@ public struct DemoThreads: Sendable {
                 .init(channelID: design, channelName: "design", title: "Chase the October invoice", agent: Self.claude),
             ])
             let opened: [ChannelMessage] = [
-                woke(1, .schedule, "weekdays 08:30", 3),
+                woke(1, .schedule, "weekdays 08:30", 3, quiet: deskAtRest && quietFolds ? .init(count: 6, since: at(5 * 24 * 60)) : nil),
                 text(2, Self.claude, "Morning. The release notes have most of the fixes in. Two things could use you today, and one I can chase on my own.", 2),
                 steps(3, count: 12, seconds: 40, 2),
             ]

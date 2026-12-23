@@ -222,7 +222,7 @@ final class ThreadModel {
         let working = screen.members?.agents.first { $0.state == .working }?.name
         let queueing = screen.composer.sendOrQueue
         return ThreadChat(
-            thread: id, lines: screen.lines.filter { $0.key != .speaking }, speaking: { [session] in
+            thread: id, lines: screen.lines.filter { $0.key != .speaking }, quiet: screen.quiet, speaking: { [session] in
                 session.watch(.spoken)
                 return session.store.speakingLine()
             }, working: working, older: screen.older, olderFailed: Self.olderFailure(screen.failed), activity: self.activity(for: screen), composer: ComposerFacts(composerSpec(for: screen)), mentions: mentions(),

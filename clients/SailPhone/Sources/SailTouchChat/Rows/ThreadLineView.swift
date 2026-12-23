@@ -22,7 +22,7 @@ public enum ChatCounters {
 }
 
 /// One line of the conversation by what it is of: a message, a routine's wake as a quiet divider (joined with the day's name where
-/// it opens a day), an ask's card, or the sub-threads an agent started. Equatable on the line alone (the actions are the same every
+/// it opens a day, under the quiet checks folded before it), an ask's card, or the sub-threads an agent started. Equatable on the line alone (the actions are the same every
 /// draw), so a line is drawn again only when its facts change.
 public struct ThreadLineView: View, Equatable {
     private let line: ThreadLine
@@ -41,7 +41,12 @@ public struct ThreadLineView: View, Equatable {
         let _ = ChatCounters.line()
         switch line.facts {
         case .message where line.divider != nil:
-            if let divider = line.divider { DateSeparator(Self.words(of: divider, day: line.day)) }
+            if let divider = line.divider {
+                VStack(spacing: Look.Space.l) {
+                    if let quiet = divider.quiet { QuietChecksLine(quiet) }
+                    DateSeparator(Self.words(of: divider, day: line.day))
+                }
+            }
         case let .message(facts):
             MessageRowView(facts, comment: line.comment, names: line.names, tryAgain: { actions.tryAgain(line.key) }, toggleSteps: { actions.toggleSteps(line.key) })
         case let .ask(facts):

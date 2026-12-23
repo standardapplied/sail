@@ -615,14 +615,18 @@ public enum MessageFacts: Equatable, Sendable {
 /// line: what woke it with that trigger's label, "Woke on schedule · weekdays 08:30", "Woke on a new thread in # sales", "Woke on
 /// request · Uday"; the note's own `text` where it names no label or a trigger this client does not know, and the trigger's words
 /// alone where it has no text either. On the first line of a day it joins that day's name, short enough to stay one line: a
-/// schedule's or a request's label is left out ("Today · woke on schedule"), an event's, which is what woke it, kept.
+/// schedule's or a request's label is left out ("Today · woke on schedule"), an event's, which is what woke it, kept. Where the
+/// routine checked quietly before this wake, one quiet line stands over it, "6 quiet checks since Friday" (WIRE.md 4zh, O1).
 public struct WakeDivider: Equatable, Sendable {
     /// Its words standing alone.
     public let words: String
+    /// The quiet checks folded before the wake, in words (``RoutineWords/quiet(_:now:calendar:)``); nil where there were none.
+    public let quiet: String?
     /// Its words after a day's name: its own phrase lower-cased at its start, the note's text as it came.
     private let joined: String
 
-    public init(_ woke: ChannelMessage.Woke, text: String) {
+    public init(_ woke: ChannelMessage.Woke, text: String, quiet: String? = nil) {
+        self.quiet = quiet
         let label = woke.label.flatMap { $0.isEmpty ? nil : $0 }
         let own: (alone: String, short: String)? = switch (woke.trigger, label) {
         case let (.known(.schedule)?, label?): ("Woke on schedule · \(label)", "Woke on schedule")

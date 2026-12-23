@@ -39,6 +39,9 @@ struct DemoLaunchTests {
         let launch = DemoLaunch(arguments: ["-fake", "-chat-lines", "5000", "-fake-stream"])
         #expect(launch.chatLines == 5_000 && launch.streamsWords && !launch.deskAtRest)
         #expect(DemoLaunch(arguments: ["-fake", "-desk-quiet"]).deskAtRest && DemoLaunch(arguments: ["-fake", "-desk-idle"]).deskAtRest)
+        #expect(!DemoLaunch(arguments: ["-fake", "-desk-quiet"]).quietFolds)
+        let folded = DemoLaunch(arguments: ["-fake", "-desk-folded"])
+        #expect(folded.deskAtRest && folded.quietFolds)
     }
 
     @Test func aTerminalPlaceOpensTerminalsAtThatTerminal() {

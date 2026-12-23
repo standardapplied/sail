@@ -6,12 +6,15 @@ import SwiftUI
 /// A thread's conversation: its lines, oldest first, in a lazily laid out scroll view that opens at the newest, follows new lines
 /// and the agent's words as they arrive while the person is at the bottom, and lets go once they scroll up (a button then jumps
 /// to the latest, saying how many lines came). Reaching the top asks for older lines, and the place the person was reading stays.
+/// On a routine's desk, the quiet checks since its newest loud run stand after the lines, one calm line that is no line of its own:
+/// it changing neither counts as one arrived nor moves the person, but stays in view while they are at the bottom.
 ///
 /// A `List` and not a `LazyVStack`: both draw only the rows on screen, but a `LazyVStack` that opens at its end had realised every
 /// row to find it. Measured in the simulator with 5,000 lines of every kind, the first row drew after about 0.9 s and the app held
 /// 780 MB; the `List` (a collection view, which keeps the rows' heights apart from their views) drew after 0.1 s at 200 MB.
 public struct ConversationView: View {
     private let lines: [ThreadLine]
+    private let quiet: String?
     private let speaking: ThreadLine?
     private let working: String?
     private let older: Bool
@@ -36,15 +39,17 @@ public struct ConversationView: View {
     }
 
     /// `atEnd` is told whether the newest line is in sight: true once the conversation is open and at its end, false once the person scrolls up.
+    /// `quiet` is a desk's quiet checks since its newest loud run, in words, said after the lines.
     /// `speaking` is the agent's open turn so far, apart from `lines` because its words change every frame; `working` is the name of an
     /// agent whose turn is open with nothing said yet; `older` says there are lines before the first, which `loadOlder` reads, and
     /// `olderFailed` why the last of those reads did not come, said at the top with Try again.
     public init(
-        lines: [ThreadLine], speaking: ThreadLine? = nil, working: String? = nil, older: Bool = false, olderFailed: String? = nil, loadOlder: @escaping () -> Void = {},
+        lines: [ThreadLine], quiet: String? = nil, speaking: ThreadLine? = nil, working: String? = nil, older: Bool = false, olderFailed: String? = nil, loadOlder: @escaping () -> Void = {},
         actions: ChatActions = ChatActions(), opening: Opening = .latest, atEnd: @escaping (Bool) -> Void = { _ in }
     ) {
         self.atEnd = atEnd
         self.lines = lines
+        self.quiet = quiet
         self.speaking = speaking
         self.working = working
         self.older = older
@@ -71,6 +76,11 @@ public struct ConversationView: View {
             }
             ForEach(lines, id: \.key) { line in
                 row(line)
+            }
+            if let quiet {
+                QuietChecksLine(quiet)
+                    .rowStyle(top: ConversationMeasure.gap)
+                    .id(Tail.quiet)
             }
             if let speaking { row(speaking) }
             if let working, speaking == nil {
@@ -110,6 +120,7 @@ public struct ConversationView: View {
         .onChange(of: pin.following && opened, initial: true) { _, inSight in atEnd(inSight) }
         .onChange(of: lines.last?.key) { old, _ in follow(arrivedAfter: old, proxy) }
         .onChange(of: speaking) { _, _ in follow(proxy) }
+        .onChange(of: quiet) { _, _ in follow(proxy) }
         .onChange(of: lines.first?.key) { old, new in keepPlace(from: old, to: new, proxy) }
         .overlay(alignment: .bottomTrailing) {
             if !pin.following {
@@ -151,9 +162,16 @@ public struct ConversationView: View {
         scrollToEnd(proxy)
     }
 
-    /// To the newest line's foot: by its id, which a list finds however many rows are above it (an edge it only estimates).
+    /// To the newest line's foot, or the quiet checks' under it: by its id, which a list finds however many rows are above it (an
+    /// edge it only estimates).
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
-        if let key = (speaking?.key ?? lines.last?.key) { proxy.scrollTo(key, anchor: .bottom) }
+        if let key = speaking?.key {
+            proxy.scrollTo(key, anchor: .bottom)
+        } else if quiet != nil {
+            proxy.scrollTo(Tail.quiet, anchor: .bottom)
+        } else if let key = lines.last?.key {
+            proxy.scrollTo(key, anchor: .bottom)
+        }
     }
 
     private func askForOlder() {
@@ -173,6 +191,11 @@ public struct ConversationView: View {
         guard let old = OlderAnchor.keep(first: old, in: lines.map(\.key)) else { return }
         proxy.scrollTo(old, anchor: .top)
     }
+}
+
+/// The rows after the lines that are none of them, by their ids.
+private enum Tail: Hashable {
+    case quiet
 }
 
 /// The button that jumps to the newest line, with how many came while the person was reading above.

@@ -294,6 +294,19 @@ struct ThreadActivityModelTests {
         session.stop()
     }
 
+    /// Quiet checks folded before the desk's wake stand over its divider; those since its newest loud run at the conversation's tail,
+    /// while its line stays idle (WIRE.md 4zh, O1).
+    @Test func aRoutinesDeskSaysTheQuietChecksItFolded() async throws {
+        let (session, model) = await opened(DemoThreads.Known.chiefOfStaff, server: DemoServer(goldens: Support.goldens, deskAtRest: true, quietFolds: true))
+        let screen = try #require(model.screen())
+        let chat = model.chat(for: screen) { _ in }
+        let wake = try #require(chat.lines.first { $0.divider != nil })
+        #expect(wake.divider?.quiet?.hasPrefix("6 quiet checks since ") == true)
+        #expect(chat.quiet?.hasPrefix("2 quiet checks since ") == true)
+        #expect(model.activity(for: screen)?.said.hasPrefix("Idle") == true)
+        session.stop()
+    }
+
     @Test func aThreadWithAnAskButNothingUnderWayHasNoLine() async throws {
         let (session, model) = await opened(Support.release)
         #expect(model.activity(for: try #require(model.screen())) == nil)
