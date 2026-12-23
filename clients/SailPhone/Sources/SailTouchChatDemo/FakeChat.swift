@@ -120,8 +120,8 @@ public enum FakeChat {
         return lines
     }
 
-    /// The queued agent under the conversation.
-    public static let queue = [ThreadQueueRow(agent: "Codex", words: "review the change", offers: [.runNow, .remove])]
+    /// The line under the conversation: the agent working, and the queued one after it.
+    public static let activity = ActivityLine(mark: .working, strong: "Claude Code", trail: " is working · Codex is next")
 
     /// `count` short lines of every kind, for measuring a long thread: the same facts, a different id each.
     public static func long(_ count: Int) -> [ThreadLine] {

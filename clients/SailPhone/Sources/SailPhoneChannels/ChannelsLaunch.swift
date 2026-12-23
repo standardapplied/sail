@@ -6,10 +6,17 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var members: Bool
     /// A thread opens with this text in its composer, focused.
     public var draft: String?
+    /// A thread opens with "In this thread" up, at its medium height or at its large one.
+    public var activity: Activity?
 
-    public init(homeScrolled: Bool = false, members: Bool = false, draft: String? = nil) {
+    public enum Activity: Equatable, Sendable {
+        case medium, large
+    }
+
+    public init(homeScrolled: Bool = false, members: Bool = false, draft: String? = nil, activity: Activity? = nil) {
         self.homeScrolled = homeScrolled
         self.members = members
         self.draft = draft
+        self.activity = activity
     }
 }

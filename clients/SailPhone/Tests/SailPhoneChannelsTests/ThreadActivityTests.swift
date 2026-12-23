@@ -1,0 +1,258 @@
+import Foundation
+import SailAPI
+import SailChat
+import SailDesign
+import SailSession
+import SailTouchChat
+import Testing
+@testable import SailPhoneChannels
+@testable import SailPhoneSession
+@testable import SailPhoneSessionDemo
+
+struct ActivityLineTests {
+    private static let names = ["claude-code": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"]
+
+    private func line(turn: String? = nil, queued: [String] = [], running: Int = 0, parent: ThreadActivity.Parent? = nil, more: Bool = false) -> ActivityLine? {
+        ThreadActivity.line(of: ThreadActivity.Facts(turn: turn, queued: queued, running: running, parent: parent, more: more) { Self.names[$0] ?? $0 })
+    }
+
+    @Test func anOpenTurnSaysWhoIsWorkingInTheStrongInk() throws {
+        let line = try #require(line(turn: "claude-code"))
+        #expect(line == ActivityLine(mark: .working, strong: "Claude Code", trail: " is working"))
+        #expect(line.said == "Claude Code is working")
+        #expect(line.opens && !line.steered)
+    }
+
+    @Test func anOpenTurnSaysWhoIsNextBehindItOrHowMany() {
+        #expect(line(turn: "claude-code", queued: ["codex"])?.said == "Claude Code is working · Codex is next")
+        #expect(line(turn: "claude-code", queued: ["codex", "antigravity"])?.said == "Claude Code is working · 2 next")
+        #expect(line(turn: "claude-code", queued: ["codex", "antigravity", "x"])?.said == "Claude Code is working · 3 next")
+    }
+
+    @Test func aQueueWithNoTurnSaysWhoIsNext() {
+        #expect(line(queued: ["codex", "antigravity"]) == ActivityLine(mark: .waiting, strong: "Codex", trail: " is next"))
+    }
+
+    @Test func subThreadsWorkingAreCountedOnlyWhileNoTurnIsOpenHere() {
+        #expect(line(running: 2) == ActivityLine(mark: .working, lead: "2 sub-threads working"))
+        #expect(line(running: 1)?.said == "1 sub-thread working")
+        #expect(line(turn: "codex", running: 2)?.said == "Codex is working")
+        #expect(line(queued: ["codex"], running: 2)?.said == "Codex is next")
+    }
+
+    @Test func aThreadWhereNothingIsHappeningHasNoLine() {
+        #expect(line() == nil)
+    }
+
+    @Test func anAgentTheChannelDoesNotNameIsSaidByItsProgramOrAsAnAgent() {
+        #expect(ThreadActivity.agentName("codex", member: "Codex CLI") == "Codex CLI")
+        #expect(ThreadActivity.agentName("codex", member: nil) == ProgramMark.of(agent: "codex")?.said)
+        #expect(ThreadActivity.agentName("rtn_0001", member: nil) == "An agent")
+    }
+
+    @Test func aSubThreadSaysWhatItWasSteeredFromAndOpensTheSheetOnlyForMoreThanItsTurn() {
+        let working = line(turn: "claude-code", queued: ["codex"], running: 1, parent: .init(title: "Ship terminal header"))
+        #expect(working == ActivityLine(mark: .working, lead: "Steered from ", strong: "Ship terminal header", steered: true, opens: false))
+        #expect(line(parent: .init(title: "Ship terminal header"), more: true)?.mark == .steered)
+        #expect(line(parent: .init(title: "Ship terminal header"), more: true)?.opens == true)
+        #expect(line(parent: .init(title: nil))?.said == "Steered from its parent thread")
+    }
+}
+
+struct ActivitySheetTests {
+    private static let since = Date(timeIntervalSince1970: 1_000_000)
+
+    private func thread(turn: String? = nil, queued: [String] = [], computer: ChannelThread.Computer = .init(kind: .known(.none), state: .known(.none))) -> ChannelThread {
+        let agents = ["claude-code", "codex"].map { ChannelThread.Agent(id: $0, forPerson: "me", direct: .known(.owner), directEffective: .known(.owner)) }
+        return ChannelThread(
+            id: "t", channelID: "c", title: "T", visibility: .known(.channel), owner: "me", participants: ["me"], last: .init(seq: 1, author: "me", text: "x", at: Self.since),
+            lastReadSeq: 1, computer: computer, createdAt: Self.since, agent: agents.first, agents: agents,
+            turn: turn.map { .init(turnID: "t.turn", agent: $0, since: Self.since, words: nil, nextIndex: nil) },
+            queue: queued.isEmpty ? nil : queued.map { .init(agent: $0, message: "t.2", author: "me", textPreview: "review <@x> change", at: Self.since) }
+        )
+    }
+
+    private func child(_ id: String, agent: String, working: Bool) -> ChannelThread {
+        let agents = [ChannelThread.Agent(id: agent, forPerson: "me", direct: .known(.owner), directEffective: .known(.owner))]
+        return ChannelThread(
+            id: id, channelID: "c", title: id, visibility: .known(.channel), owner: "me", participants: ["me"], last: .init(seq: 1, author: "me", text: "x", at: Self.since),
+            lastReadSeq: 1, computer: .init(kind: .known(.none), state: .known(.none)), createdAt: Self.since, agent: agents.first, agents: agents,
+            turn: working ? .init(turnID: "\(id).turn", agent: agent, since: Self.since, words: nil, nextIndex: nil) : nil, parentThreadID: "t"
+        )
+    }
+
+    private func sheet(_ facts: ThreadActivity.SheetFacts) -> ActivitySheetFacts {
+        var facts = facts
+        facts.name = { ["claude-code": "Claude Code", "codex": "Codex"][$0] ?? $0 }
+        return ThreadActivity.sheet(of: facts)
+    }
+
+    @Test func aQuietThreadsSheetHasNoSections() {
+        #expect(sheet(.init(thread: thread())).sections.isEmpty)
+    }
+
+    @Test func eachSectionIsDrawnOnlyWhereItHasSomething() {
+        let row = ThreadQueueRow(agent: "codex", words: "Codex is next", offers: [.runNow, .remove])
+        let working = sheet(.init(thread: thread(turn: "claude-code", queued: ["codex"]), stops: true, queue: [row]))
+        #expect(working.sections == [.now, .next])
+        let running = sheet(.init(thread: thread(), children: [(child("a", agent: "codex", working: true), Status(.working, said: "Working"))]))
+        #expect(running.sections == [.children])
+        let failed = sheet(.init(thread: thread(), childrenFailed: .unreachable("the network is down")))
+        #expect(failed.sections == [.children] && failed.childrenFailed == SailError.unreachable("the network is down").description)
+        let computer = sheet(.init(thread: thread(computer: .init(kind: .known(.workspace), state: .known(.running)))))
+        #expect(computer.sections == [.computer] && computer.computer == .init(title: "Cloud computer", state: "Running"))
+    }
+
+    @Test func theOpenTurnSaysWhoAndSinceWhenAndStopIsOfferedOnlyToWhoMayDirectIt() throws {
+        let directs = try #require(sheet(.init(thread: thread(turn: "claude-code"), stops: true)).now)
+        #expect(directs == .init(agent: "Claude Code", mark: ProgramMark.of(agent: "claude-code"), since: Self.since, stops: true))
+        #expect(sheet(.init(thread: thread(turn: "claude-code"), stops: false)).now?.stops == false)
+        #expect(ActivitySheetWords.working(for: 6 * 60 + 5) == "Working · 6 min")
+    }
+
+    @Test func aRefusedStopIsSaidInTheServersWords() {
+        let refusal = SailError.refused(Refusal(code: .known(.forbidden), message: "Only this thread's owner directs its agent. Ask them to stop it, or start a thread of your own."))
+        let facts = sheet(.init(thread: thread(turn: "claude-code"), stops: true, refused: refusal))
+        #expect(facts.now?.refused == "Only this thread's owner directs its agent. Ask them to stop it, or start a thread of your own.")
+    }
+
+    @Test func eachQueuedAgentIsInRunOrderWithItsWordsAndWhatThePersonMayDoWithIt() {
+        let rows = [
+            ThreadQueueRow(agent: "codex", words: "Codex is next", offers: [.runNow, .remove], underWay: .runNow, free: true, failed: nil),
+            ThreadQueueRow(agent: "claude-code", words: "Then Claude Code", offers: [], free: false, failed: "Refused"),
+        ]
+        let facts = sheet(.init(thread: thread(queued: ["codex", "claude-code"]), queue: rows, preview: { $0.replacingOccurrences(of: "<@x>", with: "@Ada") }))
+        #expect(facts.next == [
+            .init(id: "codex", name: "Codex", mark: ProgramMark.of(agent: "codex"), words: "review @Ada change", offers: [.runNow, .remove], underWay: .runNow),
+            .init(id: "claude-code", name: "Claude Code", mark: ProgramMark.of(agent: "claude-code"), words: "review @Ada change", free: false, failed: "Refused"),
+        ])
+        #expect(facts.next[0].quoted == "“review @Ada change”")
+    }
+
+    @Test func aSubThreadSaysItsAgentAndHowLongItHasWorkedOrItsState() {
+        let facts = sheet(.init(thread: thread(), children: [
+            (child("a", agent: "claude-code", working: true), Status(.working, said: "Working")),
+            (child("b", agent: "codex", working: false), Status(.done, said: "Done")),
+            (child("c", agent: "codex", working: false), nil),
+        ]))
+        #expect(facts.children.map(\.glyph) == [.working, .done, nil])
+        #expect(facts.children[0].detail(now: Self.since.addingTimeInterval(6 * 60)) == "Claude Code · working for 6 min")
+        #expect(facts.children[1].detail(now: Self.since) == "Codex · done")
+        #expect(facts.children[2].detail(now: Self.since) == "Codex")
+    }
+
+    @Test func aComputerIsSaidInPlainWordsAndNoneOrAnUnknownKindIsNotSaid() {
+        #expect(ThreadActivity.computer(of: .init(kind: .known(.none), state: .known(.none))) == nil)
+        #expect(ThreadActivity.computer(of: .init(kind: .unknown("pod"), state: .known(.running))) == nil)
+        #expect(ThreadActivity.computer(of: .init(kind: .known(.workspace), state: .known(.starting)))?.state == "Starting")
+        #expect(ThreadActivity.computer(of: .init(kind: .known(.workspace), state: .known(.failed)))?.state == ThreadWords.couldNotStart)
+        #expect(ThreadActivity.computer(of: .init(kind: .known(.mac), state: .known(.stopped))) == .init(title: "Personal Mac", state: "Stopped"))
+    }
+}
+
+struct SubThreadComposerTests {
+    private func channel() -> Channel {
+        Channel(id: "c", name: "sail", agentsPaused: false, defaultAgent: nil, unread: false)
+    }
+
+    private func thread(parent: String?) -> ChannelThread {
+        let agents = [ChannelThread.Agent(id: "claude-code", forPerson: "me", direct: .known(.owner), directEffective: .known(.owner))]
+        return ChannelThread(
+            id: "t", channelID: "c", title: "T", visibility: .known(.channel), owner: "me", participants: ["me"], last: .init(seq: 1, author: "me", text: "x", at: Date()),
+            lastReadSeq: 1, computer: .init(kind: .known(.none), state: .known(.none)), createdAt: Date(), agent: agents.first, agents: agents, parentThreadID: parent
+        )
+    }
+
+    private let members = [Member(channelID: "c", kind: .known(.agent), id: "claude-code", name: "Claude Code", left: false, asksFirst: false)]
+
+    @Test func writingInASubThreadWhoseAgentHearsThePersonTakesItOver() {
+        #expect(ThreadComposerSpec.takesOver(thread: thread(parent: "p"), channel: channel(), members: members, commentsOnly: false))
+        let spec = ThreadComposerSpec(placeholder: ThreadComposerSpec.takeOver, canPost: true, sendOrQueue: false, canInterrupt: false, notice: nil, takesOver: true)
+        #expect(ComposerFacts(spec).placeholder == "Message to take over" && ComposerFacts(spec).label == "Message to take over")
+    }
+
+    @Test func aCommentOrAThreadOfTheChannelsOwnTakesNothingOver() {
+        #expect(!ThreadComposerSpec.takesOver(thread: thread(parent: "p"), channel: channel(), members: members, commentsOnly: true))
+        #expect(!ThreadComposerSpec.takesOver(thread: thread(parent: nil), channel: channel(), members: members, commentsOnly: false))
+        #expect(!ThreadComposerSpec.takesOver(thread: thread(parent: "p"), channel: channel(), members: [], commentsOnly: false))
+        #expect(!ThreadComposerSpec.takesOver(thread: nil, channel: channel(), members: members, commentsOnly: false))
+    }
+}
+
+@MainActor
+struct ThreadActivityModelTests {
+    private func opened(_ id: String = Support.ship, server: DemoServer? = nil) async -> (PhoneSession, ThreadModel) {
+        let (session, _) = await Support.session(flaky: server.map(Flaky.init))
+        let model = ThreadModel(session: session, id: id)
+        model.open()
+        _ = await Support.eventually { model.screen() != nil }
+        model.openChannel()
+        _ = await Support.eventually { !model.members.isEmpty }
+        return (session, model)
+    }
+
+    @Test func theWorkingThreadsLineAndSheetAreWhatTheStoreHolds() async throws {
+        let (session, model) = await opened()
+        let screen = try #require(model.screen())
+        #expect(model.activity(for: screen)?.said == "Claude Code is working · Codex is next")
+        #expect(model.subtitle == "# app")
+        let sheet = try #require(model.sheet(for: screen))
+        #expect(sheet.now?.agent == "Claude Code" && sheet.now?.stops == true)
+        #expect(sheet.next.map(\.name) == ["Codex"] && sheet.next[0].words == "review the change")
+        #expect(await Support.eventually { model.screen().flatMap { model.sheet(for: $0) }?.children.count == 2 })
+        let chat = model.chat(for: screen) { _ in }
+        #expect(chat.activity == model.activity(for: screen))
+        session.stop()
+    }
+
+    @Test func aThreadWithAnAskButNothingUnderWayHasNoLine() async throws {
+        let (session, model) = await opened(Support.release)
+        #expect(model.activity(for: try #require(model.screen())) == nil)
+        session.stop()
+    }
+
+    @Test func aSubThreadNamesItsParentUnderItsTitleAndOnItsLine() async throws {
+        let (session, model) = await opened(DemoThreads.Known.driveSteps)
+        #expect(await Support.eventually { model.subtitle == "Ship terminal header" })
+        let screen = try #require(model.screen())
+        #expect(model.activity(for: screen) == ActivityLine(mark: .working, lead: "Steered from ", strong: "Ship terminal header", steered: true, opens: false))
+        #expect(model.composerSpec(for: screen).shown == "Message to take over")
+        session.stop()
+    }
+
+    @Test func runNowAndRemoveAreEachAskedOnceUnderOneClientIdUntilTheServerAnswers() async throws {
+        let server = DemoServer(goldens: Support.goldens)
+        let (session, model) = await opened(server: server)
+        let actions = model.sheetActions { _ in }
+        actions.queue("codex", .runNow)
+        actions.queue("codex", .runNow)
+        actions.queue("codex", .remove)
+        #expect(await Support.eventually { model.screen()?.queue.first?.failed != nil })
+        actions.queue("codex", .runNow)
+        #expect(await Support.eventually { session.store.queueWrites.values.first?.failed != nil })
+        let asked = await server.asked.filter { $0.path.contains("/queue/") }
+        #expect(asked.map(\.method) == [.post, .post])
+        #expect(asked.allSatisfy { $0.path == "/v1/threads/\(Support.ship)/queue/codex:run-now" })
+        let ids = asked.map { request in request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["client_id"] as? String }
+        #expect(ids[0] != nil && ids[0] == ids[1])
+        session.stop()
+    }
+
+    @Test func removeFromQueueAsksTheServersRemoval() async throws {
+        let server = DemoServer(goldens: Support.goldens)
+        let (session, model) = await opened(server: server)
+        model.sheetActions { _ in }.queue("codex", .remove)
+        #expect(await Support.eventually { model.screen()?.queue.first?.failed != nil })
+        let asked = await server.asked.filter { $0.path.contains("/queue/") }
+        #expect(asked.count == 1 && asked[0].method == .delete && asked[0].path.hasPrefix("/v1/threads/\(Support.ship)/queue/codex"))
+        session.stop()
+    }
+
+    @Test func aSubThreadPressedInTheSheetIsOpened() async {
+        let (session, model) = await opened()
+        var opened: [String] = []
+        model.sheetActions { opened.append($0) }.open(DemoThreads.Known.driveSteps)
+        #expect(opened == [DemoThreads.Known.driveSteps])
+        session.stop()
+    }
+}

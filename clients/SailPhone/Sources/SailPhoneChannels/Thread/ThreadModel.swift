@@ -8,8 +8,9 @@ import SailPhoneSession
 import SailSession
 
 /// What a thread screen does with the store, and no more: opens the thread and its channel, reads the screen the store shows of it,
-/// and says what the person does (post, retry, answer, stop, queue, older, read) as the store's own calls. It decides nothing the
-/// store decides: a post is refused by the store while the thread is not writable, and the screen shows what the store then says.
+/// and says what the person does (post, retry, answer, stop, queue, older, read) as the store's own calls; and what is happening in
+/// it, the line over its composer and the sheet that line opens (``ThreadActivity``). It decides nothing the store decides: a post
+/// is refused by the store while the thread is not writable, and the screen shows what the store then says.
 ///
 /// One thread is open in the store at a time: opening one lets go of the one before. So a thread screen asks for its thread when it
 /// becomes the one on top (``open()``), and after that only while the store holds no thread at all (``wantsThread(onTop:)``), as
@@ -118,10 +119,58 @@ final class ThreadModel {
         store.me?.person.id
     }
 
-    /// The parent a sub-thread was started from, by its id.
-    var parent: (id: String, title: String)? {
+    /// The parent a sub-thread was started from, by its id, and its title where the store holds it.
+    var parent: (id: String, title: String?)? {
         guard let id = held?.parentThreadID else { return nil }
-        return (id, store.held(thread: id).map { ThreadWords.title($0.title) } ?? "Parent thread")
+        return (id, store.held(thread: id).map { ThreadWords.title($0.title) })
+    }
+
+    /// What the bar says under the title: a sub-thread's parent, else its channel; the channel where the parent is not held, and
+    /// the parent's word where neither is.
+    var subtitle: String? {
+        let channel = channel.map { "# " + $0.name }
+        guard let parent else { return channel }
+        return parent.title ?? channel ?? SubThreadWords.parent
+    }
+
+    /// Agent `id` as the person reads it in this thread.
+    func name(of id: String) -> String {
+        ThreadActivity.agentName(id, member: held.flatMap { store.name(of: id, in: $0.channelID) })
+    }
+
+    /// The line over the composer of `screen`, none while nothing is happening.
+    func activity(for screen: ThreadScreen) -> ActivityLine? {
+        guard let thread = held else { return nil }
+        let sheet = sheet(for: screen)
+        return ThreadActivity.line(of: ThreadActivity.Facts(
+            turn: thread.turn?.agent, queued: (thread.queue ?? []).map(\.agent), running: thread.childrenRunning ?? 0,
+            parent: parent.map { ThreadActivity.Parent(title: $0.title) },
+            more: sheet.map { !$0.next.isEmpty || !$0.children.isEmpty || $0.computer != nil } ?? false, name: name(of:)
+        ))
+    }
+
+    /// The sheet of what is happening in the thread, from `screen` (the open one's) and the sub-threads the store holds of it, which
+    /// the conversation's notes of their start read; none while the store holds no such thread.
+    func sheet(for screen: ThreadScreen) -> ActivitySheetFacts? {
+        guard let thread = held else { return nil }
+        let statuses = Dictionary(store.childRows(of: id, now: now()).rows?.map { ($0.key.id, $0.row.status) } ?? [], uniquingKeysWith: { first, _ in first })
+        let children = (store.children[id] ?? []).map { (thread: $0, status: statuses[$0.id] ?? nil) }
+        return ThreadActivity.sheet(of: ThreadActivity.SheetFacts(
+            thread: thread, stops: screen.composer.canInterrupt, refused: screen.composer.refused, queue: screen.queue, children: children, moreChildren: store.moreChildren(leftOf: id),
+            childrenFailed: store.failed[.children(id)], name: name(of:),
+            preview: { [store] words in TwoLineRow.oneLine(store.preview(words, in: thread.channelID)) }
+        ))
+    }
+
+    /// What the sheet's presses do: the store's own calls.
+    func sheetActions(open: @escaping @MainActor (String) -> Void) -> ActivitySheetActions {
+        var actions = ActivitySheetActions()
+        actions.stop = { [weak self] in self?.stop() }
+        actions.queue = { [store] agent, offer in store.queue(offer, agent: agent) }
+        actions.open = open
+        actions.more = { [store, id] in store.moreChildren(of: id) }
+        actions.retryChildren = { [store, id] in store.retry(.children(id)) }
+        return actions
     }
 
     func composerSpec(for screen: ThreadScreen) -> ThreadComposerSpec {
@@ -135,7 +184,12 @@ final class ThreadModel {
     }
 
     /// Everything the conversation view is given for `screen`.
-    func chat(for screen: ThreadScreen, atEnd: @escaping @MainActor (Bool) -> Void = { _ in }, push: @escaping @MainActor (String) -> Void) -> ThreadChat {
+    /// `activity` opens the sheet of what is happening, `parent` goes to the thread a sub-thread was started from, `push` opens a
+    /// sub-thread.
+    func chat(
+        for screen: ThreadScreen, atEnd: @escaping @MainActor (Bool) -> Void = { _ in }, activity: @escaping @MainActor () -> Void = {}, parent: @escaping @MainActor () -> Void = {},
+        push: @escaping @MainActor (String) -> Void
+    ) -> ThreadChat {
         let store = store
         var actions = ChatActions()
         actions.answer = { key, answer in
@@ -153,25 +207,15 @@ final class ThreadModel {
             store.interrupt(thread: child)
             push(child)
         }
-        // The kit's queue rows say an agent by its name and the words it will answer; the store's, by id and the whole sentence.
-        let channel = held?.channelID
-        var agents: [String: String] = [:]
-        let queue = screen.queue.map { row -> ThreadQueueRow in
-            let name = channel.flatMap { store.name(of: row.agent, in: $0) } ?? row.agent
-            let preview = held?.queue?.first { $0.agent == row.agent }.map { queued in
-                TwoLineRow.oneLine(channel.map { store.preview(queued.textPreview, in: $0) } ?? queued.textPreview)
-            }
-            agents[name] = row.agent
-            return ThreadQueueRow(agent: name, words: preview ?? row.words, offers: row.offers, underWay: row.underWay, free: row.free, failed: row.failed)
-        }
-        actions.queue = { row, offer in store.queue(offer, agent: agents[row.agent] ?? row.agent) }
+        actions.activity = activity
+        actions.parent = parent
         let working = screen.members?.agents.first { $0.state == .working }?.name
         let queueing = screen.composer.sendOrQueue
         return ThreadChat(
             thread: id, lines: screen.lines.filter { $0.key != .speaking }, speaking: { [session] in
                 session.watch(.spoken)
                 return session.store.speakingLine()
-            }, working: working, older: screen.older, olderFailed: Self.olderFailure(screen.failed), queue: queue, composer: ComposerFacts(composerSpec(for: screen)), mentions: mentions(),
+            }, working: working, older: screen.older, olderFailed: Self.olderFailure(screen.failed), activity: self.activity(for: screen), composer: ComposerFacts(composerSpec(for: screen)), mentions: mentions(),
             drafts: ComposerDrafts(drafts), actions: actions, loadOlder: { [id] in if store.failed[.thread(id)] != nil { store.retry(.thread(id)) } else { store.older() } }, send: { [weak self] text in self?.send(text, queueing: queueing) },
             stop: { store.interrupt() }, atEnd: atEnd
         )

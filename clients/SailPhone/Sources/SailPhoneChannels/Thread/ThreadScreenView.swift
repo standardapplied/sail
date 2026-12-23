@@ -7,10 +7,11 @@ import SailSession
 import SailTouchLook
 import SwiftUI
 
-/// A thread: its title and, beside it, People and agents and More in the bar; the conversation (its lines, oldest first, pinned to the
-/// newest, older ones read as the person reaches them), the agents queued behind the open turn and the composer. The sub-threads
-/// block opens a sub-thread over this one, a page pushed on the shell's path (the system's back goes to this thread again); a
-/// sub-thread opened on its own says what it was started from, and goes there.
+/// A thread: its title and, under it, its channel (a sub-thread's parent), with People and agents and More beside them in the bar;
+/// the conversation (its lines, oldest first, pinned to the newest, older ones read as the person reaches them), the one line that
+/// says what is happening in it, which opens "In this thread", and the composer. The sub-threads block and the sheet open a
+/// sub-thread over this one, a page pushed on the shell's path (the system's back goes to this thread again); a sub-thread's line
+/// says what it was started from and goes there.
 ///
 /// It reads the store narrowly: the thread, its messages, its channel and its sub-threads redraw it; an agent's words
 /// (`spoken`, every 50 ms) redraw the one line that shows them and nothing else, and no other screen or the drawer.
@@ -33,12 +34,17 @@ public struct ThreadScreenView: View {
     @State private var atEnd = false
     /// The people's sheet, up from the first where the launch asks for it.
     @State private var people: Bool
+    /// "In this thread", up from the first where the launch asks for it.
+    @State private var activity: Bool
     /// The composer is focused from the first: the launch put a draft in it.
     private let autofocus: Bool
+    /// "In this thread" opens at its large height: the launch asked for it.
+    private let large: Bool
     @Environment(\.look) private var look
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.threadIsOnTop) private var onTop
     @Environment(\.phoneShell) private var shell
+    @Environment(\.dismiss) private var dismiss
 
     public init(session: PhoneSession, thread: String) {
         self.init(session: session, thread: thread, fromParent: false)
@@ -52,6 +58,8 @@ public struct ThreadScreenView: View {
         if let draft = launch.draft { model.drafts.keep(draft, for: thread, persist: false) }
         _model = State(initialValue: model)
         _people = State(initialValue: launch.members)
+        _activity = State(initialValue: launch.activity != nil)
+        large = launch.activity == .large
         autofocus = launch.draft != nil
     }
 
@@ -66,6 +74,12 @@ public struct ThreadScreenView: View {
             .navigationTitle(screen?.head?.title ?? "")
             .toolbar { bar(screen) }
             .sheet(isPresented: $people) { MembersSheet(session: session, thread: thread) }
+            .sheet(isPresented: $activity) {
+                ThreadActivitySheet(session: session, model: model, large: large) { child in
+                    activity = false
+                    shell?.push(.subthread(child))
+                }
+            }
             // The thread is asked for as this screen becomes the one on top (a screen coming back to the top of its path does not always
             // appear again), and again while it is on top and the store holds none: the store lets a thread go by itself. Never
             // because the store is on another thread, which is a screen over this one, or one alone on top of its own path.
@@ -82,10 +96,10 @@ public struct ThreadScreenView: View {
     @ViewBuilder
     private func content(_ screen: ThreadScreen?) -> some View {
         if let screen {
-            VStack(spacing: 0) {
-                if !fromParent, let parent = model.parent { ParentStrip(title: parent.title) { shell?.push(.thread(parent.id)) } }
-                ThreadChatView(chat: model.chat(for: screen, atEnd: { atEnd = $0 }) { shell?.push(.subthread($0)) }, autofocus: autofocus)
-            }
+            ThreadChatView(
+                chat: model.chat(for: screen, atEnd: { atEnd = $0 }, activity: { activity = true }, parent: toParent) { shell?.push(.subthread($0)) },
+                autofocus: autofocus
+            )
         } else {
             switch model.lack {
             case .reading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Loading")
@@ -96,6 +110,12 @@ public struct ThreadScreenView: View {
         }
     }
 
+    /// To the thread this sub-thread was started from: back, where it was opened from there; else that thread, pushed.
+    private func toParent() {
+        guard let parent = model.parent else { return }
+        if fromParent { dismiss() } else { shell?.push(.thread(parent.id)) }
+    }
+
     @ToolbarContentBuilder
     private func bar(_ screen: ThreadScreen?) -> some ToolbarContent {
         ToolbarItem(placement: .principal) {
@@ -104,8 +124,8 @@ public struct ThreadScreenView: View {
                     .sailText(.labelStrong)
                     .foregroundStyle(Color(look.text))
                     .lineLimit(1)
-                if let channel = model.channel {
-                    Text("# " + channel.name)
+                if let subtitle = model.subtitle {
+                    Text(subtitle)
                         .sailText(.small)
                         .foregroundStyle(Color(look.textSecondary))
                         .lineLimit(1)
@@ -129,40 +149,6 @@ public struct ThreadScreenView: View {
                 .tip(ThreadWords.more)
                 .accessibilityIdentifier("thread-more")
         }
-    }
-}
-
-/// Where a sub-thread opened on its own says what it was started from: a quiet strip under the bar that goes to the parent.
-private struct ParentStrip: View {
-    let title: String
-    let open: () -> Void
-    @Environment(\.look) private var look
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: Look.Space.s) {
-                Image(systemName: "arrow.turn.up.left")
-                    .sailSymbol(.s, weight: .medium)
-                Text("Started from")
-                    .sailText(.small)
-                Text(title)
-                    .sailText(.small.weighted(.semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").sailSymbol(.xs, weight: .medium)
-            }
-            .foregroundStyle(Color(look.textSecondary))
-            .padding(.horizontal, Look.Space.l)
-            .frame(minHeight: Look.Size.bar)
-            .frame(maxWidth: .infinity)
-            .background(Color(look.surface))
-            .overlay(alignment: .bottom) { Rectangle().fill(Color(look.separator)).frame(height: Look.hairline) }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Started from \(title)")
-        .accessibilityHint("Opens the parent thread")
-        .accessibilityIdentifier("thread-parent")
     }
 }
 

@@ -21,7 +21,8 @@ struct ThreadChat {
     let older: Bool
     /// Why the last read of older messages failed, said at the top with Try again.
     let olderFailed: String?
-    let queue: [ThreadQueueRow]
+    /// The line over the composer, none while nothing is happening.
+    let activity: ActivityLine?
     let composer: ComposerFacts
     let mentions: MentionSource
     let drafts: ComposerDrafts
@@ -33,8 +34,9 @@ struct ThreadChat {
     let atEnd: @MainActor (Bool) -> Void
 }
 
-/// The kit's conversation and composer over a thread: the lines, the queued agents, the composer with its `@` list. The agent's words
-/// are read in the inner view alone, so each frame of them redraws that view and the speaking line, not the screen that holds it.
+/// The kit's conversation and composer over a thread: the lines, the line that says what is happening, the composer with its `@`
+/// list. The agent's words are read in the inner view alone, so each frame of them redraws that view and the speaking line, not the
+/// screen that holds it.
 struct ThreadChatView: View {
     let chat: ThreadChat
     /// The composer is focused as the thread shows.
@@ -51,7 +53,7 @@ private struct Speaking: View {
 
     var body: some View {
         ChatThreadView(
-            thread: chat.thread, lines: chat.lines, speaking: chat.speaking(), working: chat.working, older: chat.older, olderFailed: chat.olderFailed, queue: chat.queue,
+            thread: chat.thread, lines: chat.lines, speaking: chat.speaking(), working: chat.working, older: chat.older, olderFailed: chat.olderFailed, activity: chat.activity,
             composer: chat.composer, mentions: chat.mentions, drafts: chat.drafts, actions: chat.actions, autofocus: autofocus, loadOlder: chat.loadOlder, atEnd: chat.atEnd,
             send: chat.send, stop: chat.stop
         )
@@ -60,7 +62,7 @@ private struct Speaking: View {
 
 extension ComposerFacts {
     init(_ spec: ThreadComposerSpec) {
-        self.init(placeholder: ThreadWords.compactMessage, label: spec.placeholder, canPost: spec.canPost, canInterrupt: spec.canInterrupt, notice: spec.notice)
+        self.init(placeholder: spec.shown, label: spec.placeholder, canPost: spec.canPost, canInterrupt: spec.canInterrupt, notice: spec.notice)
     }
 }
 
