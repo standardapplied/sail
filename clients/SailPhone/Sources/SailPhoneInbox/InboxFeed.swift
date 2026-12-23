@@ -40,7 +40,8 @@ final class InboxFeed {
     @ObservationIgnored private(set) var draws = 0
     @ObservationIgnored private let session: PhoneSession
     @ObservationIgnored private var subscription: Subscription?
-    @ObservationIgnored private var refreshing = false
+    /// A pull to refresh waits for its read.
+    @ObservationIgnored private(set) var refreshing = false
     /// The pull to refresh waiting for its read, resumed once the read lands or fails, or the pull is cancelled.
     @ObservationIgnored private var refresh: CheckedContinuation<Void, Never>?
     @ObservationIgnored private var launch: InboxLaunch?

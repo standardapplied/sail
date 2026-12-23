@@ -9,7 +9,7 @@ import Testing
 @testable import SailPhoneSessionDemo
 
 @MainActor
-struct InboxTests {
+@Suite(.timeLimit(.minutes(1))) struct InboxTests {
     private let thread = InboxThread(item: "i1", channel: "c1", thread: "t1")
     private let other = InboxThread(item: "i2", channel: "c1", thread: "t2")
 
@@ -49,9 +49,28 @@ struct InboxTests {
     private func started() async -> PhoneSession {
         let session = session()
         session.start()
-        let end = ContinuousClock.now + .seconds(10)
-        while session.store.me == nil, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        await Self.until(session) { session.store.me != nil }
         return session
+    }
+
+    /// Waits, with no clock, until `holds` after a change the session tells (at once where it holds already); the suite's time
+    /// limit bounds it. A feed started before it has drawn the change by then, as it subscribed first.
+    static func until(_ session: PhoneSession, _ holds: @escaping @MainActor () -> Bool) async {
+        guard !holds() else { return }
+        let waiting = Waiting()
+        await withCheckedContinuation { (held: CheckedContinuation<Void, Never>) in
+            waiting.subscription = session.subscribe(to: SessionStore.Changed(rawValue: ~0)) { _ in
+                guard let subscription = waiting.subscription, holds() else { return }
+                subscription.cancel()
+                waiting.subscription = nil
+                held.resume()
+            }
+        }
+    }
+
+    /// The subscription a wait holds until what it waits for holds.
+    private final class Waiting {
+        var subscription: Subscription?
     }
 
     @Test func aFeedThatNeverStartedLeavesTheInboxTheStoreHolds() async {
@@ -75,22 +94,21 @@ struct InboxTests {
         #expect(first === second && made == 1)
     }
 
+    /// The pull waits on a read that never lands (the store is not started); cancelled, it leaves.
     @Test func aPullToRefreshCancelledWhileItsReadIsPendingLeavesAtOnce() async {
         let feed = InboxFeed(session: session())
-        let start = ContinuousClock.now
         let pull = Task { await feed.refresh() }
-        try? await Task.sleep(for: .milliseconds(50))
+        while !feed.refreshing { await Task.yield() }
         pull.cancel()
         await pull.value
-        #expect(ContinuousClock.now - start < .seconds(2))
+        #expect(!feed.refreshing)
     }
 
     @Test func aPullToRefreshEndsWhenTheNewReadLands() async {
         let session = await started()
         let feed = InboxFeed(session: session)
         feed.start()
-        let end = ContinuousClock.now + .seconds(10)
-        while feed.panel.rows.isEmpty, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        await Self.until(session) { !feed.panel.rows.isEmpty }
         let rows = feed.panel.rows.count
         #expect(rows > 0)
         await feed.refresh()
@@ -216,8 +234,7 @@ struct InboxTests {
         let session = await started()
         let feed = InboxFeed(session: session)
         feed.start()
-        let end = ContinuousClock.now + .seconds(10)
-        while feed.panel.rows.isEmpty, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        await Self.until(session) { !feed.panel.rows.isEmpty }
         let asks = feed.panel.rows.compactMap(\.ask)
         #expect(asks.map(\.question) == ["Post in # sales?", "Start 3 sub-threads?", "Eng Lead is paused"])
         #expect(asks.map(\.words) == [
@@ -229,7 +246,7 @@ struct InboxTests {
         feed.settle(.answer(.deny(nil)), on: plan.id)
         guard case let .answer(answer, ask, thread, _)? = session.store.inboxWrites[plan.id]?.kind else { Issue.record("no answer on its way"); return }
         #expect(answer == .allow && ask == "\(plan.thread).2" && thread == plan.thread, "the second press sent nothing in place of the first")
-        while session.store.inboxWrites[plan.id]?.taken != true, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        await Self.until(session) { session.store.inboxWrites[plan.id]?.taken == true }
         let after = try #require(feed.panel.rows.first { $0.id == plan.id })
         #expect(after.pending && InboxRowLook(after).ask?.open == false && InboxRowLook(after).ask?.sending?.title == "Start")
     }
@@ -240,8 +257,7 @@ struct InboxTests {
         session.start()
         let feed = InboxFeed(session: session, launch: InboxLaunch(pressesFirst: true, editsFirst: true))
         feed.start()
-        let end = ContinuousClock.now + .seconds(10)
-        while feed.panel.rows.first?.outcome == nil, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        await Self.until(session) { feed.panel.rows.first?.outcome != nil }
         let first = try #require(feed.panel.rows.first)
         #expect(first.outcome == .refused("Sam answered this already.") && InboxRowLook(first).ask?.open == true)
         #expect(feed.editing == InboxFeed.Editing(
