@@ -63,6 +63,8 @@ public struct ChannelScreenView: View {
     @State private var people = false
     @State private var earlierOpen = false
     @State private var anchor: String?
+    /// The day the rows' times are said on, moved on as it turns (``DayTurn``).
+    @State private var day = DayTurn.today()
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -83,6 +85,7 @@ public struct ChannelScreenView: View {
     }
 
     public var body: some View {
+        let _ = day
         Watching(session, [.threads, .me, .connection]) { store in
             let page = ChannelPage(store.channelScreen(channel.id, now: Date()), name: channel.name)
             content(page)
@@ -115,6 +118,7 @@ public struct ChannelScreenView: View {
                 shell?.push(.thread(id))
             }
         }
+        .turnsWithTheDay($day)
         .task(id: channel.id) { session.store.open(channel: channel.id, active: true) }
         .onDisappear { session.store.unsort(channel: channel.id) }
         .accessibilityIdentifier("channel-screen")

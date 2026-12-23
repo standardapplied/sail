@@ -41,6 +41,8 @@ public struct ThreadScreenView: View {
     @State private var activity: Bool
     /// Edit first, over an ask's post: the screen's, so the ask's card leaving the lazy list does not put it away.
     @State private var editing: EditFirst?
+    /// The day the conversation's days and the activity line's times are said on, moved on as it turns (``DayTurn``).
+    @State private var day = DayTurn.today()
     /// The composer is focused from the first: the launch put a draft in it.
     private let autofocus: Bool
     /// "In this thread" opens at its large height: the launch asked for it.
@@ -73,6 +75,7 @@ public struct ThreadScreenView: View {
 
     public var body: some View {
         let _ = session.watch(Self.kinds)
+        let _ = day
         let live = model.screen()
         // The store holds one thread open: while a sub-thread is on top, this one is drawn as it was (so its place is not lost) and,
         // having no live screen, is not marked read.
@@ -108,6 +111,7 @@ public struct ThreadScreenView: View {
             .onChange(of: Reading(atEnd: atEnd, newest: live?.newest, active: scenePhase == .active)) { _, reading in
                 if reading.atEnd, reading.active, let live { model.markRead(live) }
             }
+            .turnsWithTheDay($day)
             .remembered(Recent(kind: .thread, place: thread, title: screen?.head?.title ?? "", subtitle: model.channel.map { "# " + $0.name } ?? ""))
             .accessibilityIdentifier("thread-screen")
     }
