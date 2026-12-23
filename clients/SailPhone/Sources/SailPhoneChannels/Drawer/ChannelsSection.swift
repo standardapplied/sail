@@ -39,7 +39,10 @@ public struct ChannelsSection: View {
         .task(id: ObjectIdentifier(session)) { begin() }
     }
 
+    /// The section's feed for this session: kept while the session is the same (the section comes back from under a page with its
+    /// folds and its taps as they were), made anew for another.
     private func begin() {
+        if let feed, feed.serves(session) { return feed.start() }
         feed?.stop()
         let made = ChannelsFeed(session: session, destination: shell.homeSelection) { [shell] in shell.select($0) }
         feed = made

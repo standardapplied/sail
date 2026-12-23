@@ -18,6 +18,20 @@ struct FeedTests {
         var value: PhoneDestination?
     }
 
+    /// Found on the owner's iPhone, 23 Dec: Home came back from under a thread with a new feed, its lines were kept as equal, and
+    /// they tapped the old feed's panel, which opened nothing.
+    @Test func aLineOfAnotherPanelIsAnotherLineSoItsTapsReachThePanelShown() async throws {
+        let (session, _) = await Support.session()
+        let first = feed(session), second = feed(session)
+        first.start()
+        #expect(await Support.eventually { first.panel.lines.contains { $0.id == Support.ship } })
+        let row = try #require(DrawerRow.rows(of: first.panel.lines, needing: first.panel.needing, expanded: first.panel.isExpanded, at: .home).first)
+        #expect(DrawerLine(row: row, panel: first.panel) == DrawerLine(row: row, panel: first.panel))
+        #expect(DrawerLine(row: row, panel: first.panel) != DrawerLine(row: row, panel: second.panel))
+        #expect(first.serves(session))
+        session.stop()
+    }
+
     @Test func theSectionIsFedFromTheStoreAndShowsThreadsUnderChannelsOpen() async {
         let (session, _) = await Support.session()
         let feed = feed(session)

@@ -67,6 +67,11 @@ public final class ChannelsFeed {
         ticker?.cancel()
     }
 
+    /// Whether this feed reads `session`.
+    func serves(_ session: PhoneSession) -> Bool {
+        self.session === session
+    }
+
     /// Starts listening and shows what the store holds now. Once; ``stop()`` ends it.
     public func start() {
         guard subscription == nil else { return }

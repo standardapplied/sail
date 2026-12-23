@@ -5,14 +5,15 @@ import SailSession
 import SailTouchLook
 import SwiftUI
 
-/// One line of the section: a channel, a thread, or a quiet note. Equatable on its row alone (the panel it acts on is not part of
-/// what it draws), so a redraw of the section draws again only the lines whose row changed.
+/// One line of the section: a channel, a thread, or a quiet note. Equatable on its row and on which panel it
+/// acts on, so a redraw of the section draws again only the lines whose row changed, and every line when the panel is another.
 struct DrawerLine: View, Equatable {
     let row: DrawerRow
     let panel: ChannelsPanelModel
 
     nonisolated static func == (lhs: DrawerLine, rhs: DrawerLine) -> Bool {
-        lhs.row == rhs.row
+        // The panel is part of what a line is: it carries the line's taps, and a line kept from a panel no longer shown taps nothing.
+        lhs.row == rhs.row && lhs.panel === rhs.panel
     }
 
     var body: some View {
