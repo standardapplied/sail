@@ -115,6 +115,11 @@ final class ThreadModel {
         held.flatMap { store.members[$0.channelID] } ?? []
     }
 
+    /// Who is in the thread, as its screen says it, read from the thread the store holds without laying out its screen.
+    var people: ThreadMembers? {
+        held.map { store.members(of: $0) }
+    }
+
     var me: String? {
         store.me?.person.id
     }

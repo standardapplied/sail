@@ -64,6 +64,8 @@ import Testing
             .init(id: "antigravity", name: "Antigravity", state: .queued),
         ])
         #expect(try Self.screen(bench).members?.agents.map(\.said) == [ThreadWords.working, ThreadWords.next, ThreadWords.queued])
+        let held = try #require(bench.store.thread)
+        #expect(try bench.store.members(of: held) == Self.screen(bench).members, "who is in it, read without laying out its lines")
     }
 
     @Test func aThreadWithNoQueueHasNoRowAndItsIdleAgentSaysNothing() async throws {

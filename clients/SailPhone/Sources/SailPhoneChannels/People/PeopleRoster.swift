@@ -80,10 +80,11 @@ struct PeopleRoster: Equatable {
         let people = present.filter { $0.kind == .known(.person) }
         let others = people.filter { $0.id != me }.sorted(by: Self.byName)
         self.people = (people.filter { $0.id == me } + others).map { Person(id: $0.id, name: $0.name, you: $0.id == me, detail: nil) }
+        let said = Said(agents)
         self.agents = present.filter(Self.isAgent).sorted(by: Self.byName).map { member in
             Self.agent(
                 id: member.id, name: member.name, company: member.kind == .known(.companyAgent), harness: member.harness?.rawValue, inThread: nil, desks: desks,
-                agents: agents, now: now
+                said: said, now: now
             )
         }
     }
@@ -95,16 +96,18 @@ struct PeopleRoster: Equatable {
         people = thread.people.enumerated().map { index, person in
             Person(id: person.id ?? "person-\(index)", name: person.name, you: person.you, detail: person.said)
         }
+        let said = Said(agents)
+        let held = Dictionary(members.filter(Self.isAgent).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.agents = thread.agents.enumerated().map { index, agent in
             let id = agent.id ?? "agent-\(index)"
-            let member = members.first { $0.id == id && Self.isAgent($0) }
+            let member = held[id]
             let state: State? = switch agent.state {
             case .working?: .working
             case .next?: .next
             case .queued?: .queued
             case nil: nil
             }
-            return Self.agent(id: id, name: agent.name, company: member?.kind == .known(.companyAgent), harness: member?.harness?.rawValue, inThread: state, desks: desks, agents: agents, now: now)
+            return Self.agent(id: id, name: agent.name, company: member?.kind == .known(.companyAgent), harness: member?.harness?.rawValue, inThread: state, desks: desks, said: said, now: now)
         }
     }
 
@@ -132,16 +135,28 @@ struct PeopleRoster: Equatable {
         one.name.localizedStandardCompare(other.name) == .orderedAscending
     }
 
+    /// What the agents' list says, by whom it is of, read once for a roster: each company agent by its id, each harness by its
+    /// program (the first where two name one).
+    private struct Said {
+        let company: [String: CompanyRoutineAgent]
+        let harnesses: [String: CompanyAgent]
+
+        init(_ agents: CompanyAgents?) {
+            company = Dictionary((agents?.companyAgents ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            harnesses = Dictionary((agents?.agents ?? []).map { ($0.harness, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
     /// An agent, a company's own or a harness, with the one thing said of it: what the thread says first; else, of a company agent,
     /// its run open or its pause, then its desk's next run while that is ahead; of a harness, that the person is signed out of it.
     private static func agent(
-        id: String, name: String, company: Bool, harness: String?, inThread: State?, desks: [String: Desk], agents: CompanyAgents?, now: Date
+        id: String, name: String, company: Bool, harness: String?, inThread: State?, desks: [String: Desk], said: Said, now: Date
     ) -> Agent {
         let desk = company ? desks[id] : nil
         let face: Face = company ? .companyAgent(name) : .agent(name, harness: harness ?? id)
         let state: State? = inThread ?? {
-            guard company else { return agents?.agents.first { $0.harness == (harness ?? id) }?.signedIn == false ? .signedOut : nil }
-            switch agents?.companyAgents?.first(where: { $0.id == id })?.status {
+            guard company else { return said.harnesses[harness ?? id]?.signedIn == false ? .signedOut : nil }
+            switch said.company[id]?.status {
             case .known(.working)?: return .working
             case .known(.paused)?: return .paused
             default: return desk?.nextRunAt.flatMap { $0 > now ? .nextCheck($0) : nil }

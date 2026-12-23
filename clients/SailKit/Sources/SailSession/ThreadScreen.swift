@@ -132,9 +132,7 @@ extension SessionStore {
     public func threadScreen(now: Date, calendar: Calendar = .current, ago: (Double) -> String = Ago.said) -> ThreadScreen? {
         guard let id = openThread else { return nil }
         let me = me?.person.id
-        let named = { [self] (member: String) in
-            thread.flatMap { name(of: member, in: $0.channelID) } ?? (member == me ? self.me?.person.name : nil) ?? Self.someone
-        }
+        let named = named(in: thread?.channelID)
         let head = thread.map { ThreadHeaderFacts(title: ThreadWords.title($0.title), restricted: $0.visibility == .known(.restricted), parts: ThreadPart.offered(owner: $0.owner == me)) }
         let directs = thread.map { $0.directed(by: me, agent: $0.agent) } ?? false
         let working = directs && thread?.turn != nil && writable
@@ -165,6 +163,20 @@ extension SessionStore {
                 agent: queued.agent, words: ThreadWords.queued(name, first: index == 0, answering: words), offers: offers,
                 underWay: write.flatMap { $0.failed == nil ? $0.offer : nil }, free: writable, failed: failed
             )
+        }
+    }
+
+    /// Who is in `thread`, held open or not, as its screen says it (``ThreadScreen/members``): read from the thread and its channel's
+    /// members alone, never its lines.
+    public func members(of thread: ChannelThread) -> ThreadMembers {
+        members(of: thread, me: me?.person.id, named: named(in: thread.channelID))
+    }
+
+    /// A member as the threads of `channel` name them: by the channel's members, the person by their own name, else someone.
+    private func named(in channel: String?) -> (String) -> String {
+        let me = me?.person
+        return { [self] member in
+            channel.flatMap { name(of: member, in: $0) } ?? (member == me?.id ? me?.name : nil) ?? Self.someone
         }
     }
 

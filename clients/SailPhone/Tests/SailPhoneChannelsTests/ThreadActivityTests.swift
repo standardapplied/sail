@@ -270,6 +270,7 @@ struct ThreadActivityModelTests {
         #expect(children.first { $0.id == DemoThreads.Known.driveSteps }?.deliverable == nil)
         let chat = model.chat(for: screen) { _ in }
         #expect(chat.activity == model.activity(for: screen))
+        #expect(model.people == screen.members, "who is in it, read without laying out the screen")
         session.stop()
     }
 

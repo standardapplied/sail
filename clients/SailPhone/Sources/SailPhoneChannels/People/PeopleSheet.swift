@@ -69,7 +69,7 @@ struct PeopleSheet: View {
             guard let members = store.members[id] else { return nil }
             return PeopleRoster(channel: members, me: store.me?.person.id, desks: PeopleRoster.desks(in: store.threads[id] ?? []), agents: agents)
         case let .thread(model):
-            guard let members = model.screen()?.members, let channel = model.held?.channelID else { return nil }
+            guard let members = model.people, let channel = model.held?.channelID else { return nil }
             return PeopleRoster(thread: members, members: model.members, desks: PeopleRoster.desks(in: store.threads[channel] ?? []), agents: agents)
         }
     }
