@@ -7,6 +7,7 @@ package ai.singlr.sail.store;
 
 import ai.singlr.sail.common.DateTimeUtils;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +40,11 @@ public final class VisibleCompanyAgents {
       String harness,
       boolean enabled,
       String status,
-      Instant lastRunAt) {
+      Instant lastRunAt,
+      String threadId,
+      Instant nextRunAt,
+      String pausedReason,
+      int consecutiveFailures) {
 
     public Map<String, Object> toWire() {
       var map = new LinkedHashMap<String, Object>();
@@ -58,6 +63,18 @@ public final class VisibleCompanyAgents {
       map.put("status", status);
       if (lastRunAt != null) {
         map.put("last_run_at", DateTimeUtils.format(lastRunAt));
+      }
+      if (threadId != null && !threadId.isBlank()) {
+        map.put("thread_id", threadId);
+      }
+      if (enabled && nextRunAt != null) {
+        map.put("next_run_at", DateTimeUtils.format(nextRunAt));
+      }
+      if (pausedReason != null && !pausedReason.isBlank()) {
+        map.put("paused_reason", pausedReason);
+      }
+      if (consecutiveFailures > 0) {
+        map.put("consecutive_failures", consecutiveFailures);
       }
       return map;
     }
@@ -78,7 +95,17 @@ public final class VisibleCompanyAgents {
              EXISTS (
                  SELECT 1 FROM routine_runs rr
                  WHERE rr.routine_id = r.id
-                   AND rr.status IN ('queued', 'running', 'waiting_approval')) AS active_run
+                   AND rr.status IN ('queued', 'running', 'waiting_approval')) AS active_run,
+             r.thread_id,
+             CASE WHEN r.enabled != 0 THEN r.next_run_at END AS next_run_at,
+             CASE WHEN r.enabled != 0 THEN
+                 (SELECT MIN(tr.next_run_at)
+                  FROM routine_triggers tr
+                  WHERE tr.routine_id = r.id AND tr.enabled != 0
+                    AND tr.kind = 'schedule' AND tr.next_run_at IS NOT NULL)
+             END AS trigger_next_run_at,
+             r.paused_reason,
+             r.consecutive_failures
       FROM channel_members m
       JOIN channels c
         ON c.id = m.channel_id AND c.archived_at IS NULL
@@ -87,16 +114,18 @@ public final class VisibleCompanyAgents {
       WHERE m.member_id = ?1 AND m.left_at IS NULL
       ORDER BY r.name ASC, r.id ASC""";
 
-  private static final String VISIBLE_ENABLED_SQL =
+  static final String OPEN_TURNS_IN_CHANNEL_SQL =
       """
-      SELECT r.id, r.slug, r.name, r.channel_id, r.agent, r.runtime_kind, r.enabled
-      FROM channel_members m
-      JOIN channels c
-        ON c.id = m.channel_id AND c.archived_at IS NULL
-      JOIN routines r
-        ON r.channel_id = m.channel_id AND r.enabled = 1
-      WHERE m.member_id = ?1 AND m.left_at IS NULL
-      ORDER BY r.name ASC, r.id ASC""";
+      SELECT u.agent, rt.id
+      FROM thread_turns u
+      JOIN threads t ON t.id = u.thread_id
+      LEFT JOIN routines rt ON rt.thread_id = t.id
+      WHERE u.ended_at IS NULL AND u.thread_id > ''
+        AND t.channel_id = ?1
+        AND (t.visibility = 'channel'
+             OR EXISTS (
+                 SELECT 1 FROM thread_participants p
+                 WHERE p.thread_id = t.id AND p.member_id = ?2))""";
 
   private static final String FIND_VISIBLE_SQL =
       """
@@ -142,6 +171,12 @@ public final class VisibleCompanyAgents {
           var activeRun = row.integer(9) != 0;
           var status = !enabled ? "paused" : (activeRun ? "working" : "idle");
           var lastRunAt = row.isNull(8) ? null : row.instant(8);
+          var threadId = row.text(10);
+          var nextRunAt =
+              earliest(
+                  row.isNull(11) ? null : row.instant(11), row.isNull(12) ? null : row.instant(12));
+          var pausedReason = row.text(13);
+          var consecutiveFailures = (int) row.integer(14);
           return new Detail(
               row.text(0),
               row.text(1),
@@ -152,30 +187,71 @@ public final class VisibleCompanyAgents {
               harness,
               enabled,
               status,
-              lastRunAt);
+              lastRunAt,
+              threadId,
+              enabled ? nextRunAt : null,
+              pausedReason,
+              Math.max(0, consecutiveFailures));
         },
         personId);
   }
 
+  /** Counts open turns per harness and desk routine visible to {@code personId} in a channel. */
+  static Map<String, Integer> openTurnsByAgent(Sqlite db, String channelId, String personId) {
+    var counts = new HashMap<String, Integer>();
+    db.query(
+            OPEN_TURNS_IN_CHANNEL_SQL,
+            row -> new String[] {row.text(0), row.text(1)},
+            channelId,
+            personId)
+        .forEach(
+            pair -> {
+              if (pair[0] != null) {
+                counts.merge(pair[0], 1, Integer::sum);
+              }
+              if (pair[1] != null && !pair[1].equals(pair[0])) {
+                counts.merge(pair[1], 1, Integer::sum);
+              }
+            });
+    return counts;
+  }
+
   /**
-   * Enabled Company Agents visible to {@code personId}, surfaced as mentionable channel members.
+   * Enabled and paused Company Agents visible to {@code personId}, surfaced as channel members
+   * carrying status, pause details, desk {@code thread_id}, effective {@code next_run_at}, and open
+   * working thread counts in {@code channelId} (K4e, O2–O4).
    */
-  static List<ChannelStore.Member> members(Sqlite db, String personId, String channelId) {
-    return db.query(
-        VISIBLE_ENABLED_SQL,
-        row -> {
-          var runtime = row.text(5);
-          var harness = "helios".equalsIgnoreCase(runtime) ? null : row.text(4);
-          return new ChannelStore.Member(
-              channelId,
-              ChannelStore.MemberKind.COMPANY_AGENT,
-              row.text(0),
-              row.text(2),
-              row.text(1),
-              false,
-              harness);
-        },
-        personId);
+  static List<ChannelStore.Member> members(
+      Sqlite db, String personId, String channelId, Map<String, Integer> workingThreads) {
+    return listVisibleDetails(db, personId).stream()
+        .map(
+            detail ->
+                new ChannelStore.Member(
+                    channelId,
+                    ChannelStore.MemberKind.COMPANY_AGENT,
+                    detail.id(),
+                    detail.name(),
+                    detail.slug(),
+                    false,
+                    detail.harness(),
+                    detail.status(),
+                    detail.pausedReason(),
+                    detail.consecutiveFailures(),
+                    detail.threadId(),
+                    detail.nextRunAt() == null ? null : DateTimeUtils.format(detail.nextRunAt()),
+                    workingThreads.getOrDefault(detail.id(), 0),
+                    null))
+        .toList();
+  }
+
+  private static Instant earliest(Instant first, Instant second) {
+    if (first == null) {
+      return second;
+    }
+    if (second == null) {
+      return first;
+    }
+    return first.isBefore(second) ? first : second;
   }
 
   /** Finds a routine by id or slug inside a read snapshot if visible to {@code personId}. */

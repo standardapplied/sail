@@ -28,7 +28,8 @@ final class ChannelMembership {
   static final String LIST_MEMBERS_SQL =
       """
       SELECT m.channel_id, m.kind, m.member_id,
-             COALESCE(NULLIF(f.display_name, ''), f.handle, m.name), m.left_at, f.handle
+             COALESCE(NULLIF(f.display_name, ''), f.handle, m.name), m.left_at, f.handle,
+             f.last_active_at
       FROM channel_members m
       LEFT JOIN fdes f ON f.id = m.member_id
       WHERE m.channel_id = ?1
@@ -55,18 +56,41 @@ final class ChannelMembership {
           var people =
               db.query(
                   LIST_MEMBERS_SQL,
-                  row ->
-                      new ChannelStore.Member(
-                          row.text(0),
-                          ChannelStore.MemberKind.of(row.text(1)).orElseThrow(),
-                          row.text(2),
-                          row.text(3),
-                          row.text(5),
-                          !row.isNull(4),
-                          null),
+                  row -> {
+                    var left = !row.isNull(4);
+                    var lastActiveAt =
+                        left || row.isNull(6) ? null : DateTimeUtils.format(row.instant(6));
+                    return new ChannelStore.Member(
+                        row.text(0),
+                        ChannelStore.MemberKind.of(row.text(1)).orElseThrow(),
+                        row.text(2),
+                        row.text(3),
+                        row.text(5),
+                        left,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        null,
+                        0,
+                        lastActiveAt);
+                  },
                   channelId);
           return new Positioned<>(ChannelAgents.members(db, personId, channelId, people), position);
         });
+  }
+
+  static ChannelStore.Member basicMember(
+      String channelId,
+      ChannelStore.MemberKind kind,
+      String id,
+      String name,
+      String handle,
+      boolean left,
+      String harness) {
+    return new ChannelStore.Member(
+        channelId, kind, id, name, handle, left, harness, null, null, 0, null, null, 0, null);
   }
 
   static Created<ChannelStore.Member> admit(
@@ -81,7 +105,7 @@ final class ChannelMembership {
     var existing = memberRow(db, channelId, target.id());
     if (existing.isPresent() && !existing.get().left()) {
       return new Created<>(
-          new ChannelStore.Member(
+          basicMember(
               channelId,
               existing.get().kind(),
               target.id(),
@@ -94,7 +118,7 @@ final class ChannelMembership {
     }
     MessagingLimits.requireMemberCapacity(activeMembers(db, channelId));
     var member =
-        new ChannelStore.Member(
+        basicMember(
             channelId,
             ChannelStore.MemberKind.PERSON,
             target.id(),
@@ -184,7 +208,7 @@ final class ChannelMembership {
               memberToRemoveId,
               channelId);
           var leftMember =
-              new ChannelStore.Member(
+              basicMember(
                   channelId,
                   existing.get().kind(),
                   memberToRemoveId,
@@ -295,7 +319,7 @@ final class ChannelMembership {
     db.query(
             ACTIVE_MEMBERSHIPS_SQL,
             row ->
-                new ChannelStore.Member(
+                basicMember(
                     row.text(0),
                     ChannelStore.MemberKind.of(row.text(1)).orElseThrow(),
                     personId,
@@ -363,7 +387,7 @@ final class ChannelMembership {
             + " LEFT JOIN fdes f ON f.id = m.member_id"
             + " WHERE m.channel_id = ?1 AND m.member_id = ?2",
         row ->
-            new ChannelStore.Member(
+            basicMember(
                 channelId,
                 ChannelStore.MemberKind.of(row.text(0)).orElseThrow(),
                 memberId,

@@ -146,14 +146,26 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    /// The routine a desk thread is bound to: its id, its slug and the name its desk is shown by, with its latest run and when it
-    /// next runs (`nextRunAt` is absent while the routine is disabled).
+    /// The routine a desk thread is bound to: its id, its slug and the name its desk is shown by, with its latest run, when it
+    /// next runs (`nextRunAt` is absent while the routine is disabled), and quiet checks since the newest loud wake.
     public struct Desk: Codable, Equatable, Sendable {
         public let id: String
         public let slug: String
         public let name: String
         public let lastRun: Run?
         public let nextRunAt: Date?
+        public let quietBefore: QuietBefore?
+
+        /// Quiet checks (`noop`, `skipped_precheck`) folded since the previous loud wake (O1).
+        public struct QuietBefore: Codable, Equatable, Sendable {
+            public let count: Int
+            public let since: Date
+
+            public init(count: Int, since: Date) {
+                self.count = count
+                self.since = since
+            }
+        }
 
         /// A routine's latest run: its status as the server names it and when it ended, or started if it has not.
         public struct Run: Codable, Equatable, Sendable {
@@ -173,18 +185,20 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
             }
         }
 
-        public init(id: String, slug: String, name: String, lastRun: Run? = nil, nextRunAt: Date? = nil) {
+        public init(id: String, slug: String, name: String, lastRun: Run? = nil, nextRunAt: Date? = nil, quietBefore: QuietBefore? = nil) {
             self.id = id
             self.slug = slug
             self.name = name
             self.lastRun = lastRun
             self.nextRunAt = nextRunAt
+            self.quietBefore = quietBefore
         }
 
         private enum CodingKeys: String, CodingKey {
             case id, slug, name
             case lastRun = "last_run"
             case nextRunAt = "next_run_at"
+            case quietBefore = "quiet_before"
         }
     }
 

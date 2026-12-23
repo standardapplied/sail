@@ -1,0 +1,17 @@
+{
+  "data": {
+    "channel_id": "00000000-0000-7000-8000-000000000114",
+    "object": {
+      "changed_files": 3,
+      "kind": "workspace",
+      "since": "2026-11-11T09:00:00.656Z",
+      "state": "running",
+      "template_version": "v1"
+    },
+    "schema_version": 1,
+    "thread_id": "00000000-0000-7000-8000-000000000120",
+    "type": "computer.changed"
+  },
+  "event": "change",
+  "id": 33
+}

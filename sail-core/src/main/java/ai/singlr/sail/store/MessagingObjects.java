@@ -134,6 +134,7 @@ public final class MessagingObjects {
       }
       map.put("asks_first", true);
     }
+    ThreadRowWire.putMemberMeta(map, member);
     map.put("left", member.left());
     return map;
   }

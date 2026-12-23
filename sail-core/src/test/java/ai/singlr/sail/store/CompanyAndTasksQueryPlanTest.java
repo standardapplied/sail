@@ -159,7 +159,20 @@ class CompanyAndTasksQueryPlanTest {
     assertTrue(routineRefPlan.contains("idx_routines_thread"), routineRefPlan);
     assertTrue(routineRefPlan.contains("idx_routine_triggers_routine"), routineRefPlan);
     assertTrue(routineRefPlan.contains("idx_routine_runs_routine"), routineRefPlan);
+    assertFalse(routineRefPlan.contains("SCAN routine_runs"), routineRefPlan);
+    assertFalse(routineRefPlan.contains("SCAN q"), routineRefPlan);
+    assertFalse(routineRefPlan.contains("SCAN l"), routineRefPlan);
     assertFalse(routineRefPlan.contains("USE TEMP B-TREE"), routineRefPlan);
+
+    var openTurnsPlan =
+        explain(
+            VisibleCompanyAgents.OPEN_TURNS_IN_CHANNEL_SQL,
+            "00000000-0000-7000-8000-000000000001",
+            "fde_ada");
+    assertTrue(openTurnsPlan.contains("idx_thread_turns_open"), openTurnsPlan);
+    assertTrue(openTurnsPlan.contains("idx_routines_thread"), openTurnsPlan);
+    assertFalse(openTurnsPlan.contains("SCAN thread_turns"), openTurnsPlan);
+    assertFalse(openTurnsPlan.contains("USE TEMP B-TREE"), openTurnsPlan);
   }
 
   private String explain(String sql, Object... params) {

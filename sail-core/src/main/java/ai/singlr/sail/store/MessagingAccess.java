@@ -172,8 +172,9 @@ public final class MessagingAccess {
 
   /**
    * Correlated desk-routine summary for a thread: id/slug/name plus effective {@code next_run_at}
-   * (while enabled) and latest run {@code (status, at)} via {@code idx_routines_thread}, {@code
-   * idx_routine_triggers_routine}, and {@code idx_routine_runs_routine} (K3h, N3).
+   * (while enabled), latest run {@code (status, at)}, and quiet checks since the newest loud wake
+   * via {@code idx_routines_thread}, {@code idx_routine_triggers_routine}, and {@code
+   * idx_routine_runs_routine} (K3h, N3, O1).
    */
   private static final String ROUTINE_REF_SQL =
       """
@@ -193,7 +194,42 @@ public final class MessagingAccess {
                 FROM routine_runs rr
                 WHERE rr.routine_id = rt.id
                 ORDER BY rr.started_at DESC, rr.id DESC
-                LIMIT 1)))
+                LIMIT 1)),
+           'quiet_before', json(
+               (SELECT CASE WHEN COUNT(*) > 0
+                            THEN json_object(
+                                'count', COUNT(*), 'since', MIN(COALESCE(q.ended_at, q.started_at)))
+                       END
+                FROM routine_runs q
+                WHERE q.routine_id = rt.id
+                  AND q.status IN ('noop', 'skipped_precheck')
+                  AND q.started_at >= COALESCE(
+                      (SELECT l.started_at
+                       FROM routine_runs l
+                       WHERE l.routine_id = rt.id
+                         AND (l.status IN ('completed', 'failed', 'budget_exceeded')
+                              OR l.woke_at IS NOT NULL)
+                       ORDER BY l.started_at DESC, l.id DESC
+                       LIMIT 1),
+                      -1)
+                  AND (q.started_at > COALESCE(
+                           (SELECT l.started_at
+                            FROM routine_runs l
+                            WHERE l.routine_id = rt.id
+                              AND (l.status IN ('completed', 'failed', 'budget_exceeded')
+                                   OR l.woke_at IS NOT NULL)
+                            ORDER BY l.started_at DESC, l.id DESC
+                            LIMIT 1),
+                           -1)
+                       OR q.id > COALESCE(
+                           (SELECT l.id
+                            FROM routine_runs l
+                            WHERE l.routine_id = rt.id
+                              AND (l.status IN ('completed', 'failed', 'budget_exceeded')
+                                   OR l.woke_at IS NOT NULL)
+                            ORDER BY l.started_at DESC, l.id DESC
+                            LIMIT 1),
+                           '')))))
        FROM routines rt
        WHERE rt.thread_id = t.id
        ORDER BY rt.created_at ASC, rt.id ASC

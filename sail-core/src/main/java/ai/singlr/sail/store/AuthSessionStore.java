@@ -28,6 +28,11 @@ public final class AuthSessionStore {
     this.db = db;
   }
 
+  /** Backing SQLite handle for this session store. */
+  public Sqlite db() {
+    return db;
+  }
+
   /** A newly minted session; {@code token} is shown once and never stored in the clear. */
   public record CreatedSession(String token, String fdeId, Instant expiresAt) {}
 

@@ -76,10 +76,15 @@ public struct CompanyRoutineAgent: Codable, Equatable, Sendable, Identifiable {
     public let enabled: Bool
     public let status: Open<Status>
     public let lastRunAt: Date?
+    public let threadID: String?
+    public let nextRunAt: Date?
+    public let pausedReason: String?
+    public let consecutiveFailures: Int?
 
     public init(
         id: String, slug: String, name: String, description: String? = nil, channelID: String, runtimeKind: String = "harness", harness: String? = nil,
-        enabled: Bool = true, status: Open<Status> = .known(.idle), lastRunAt: Date? = nil
+        enabled: Bool = true, status: Open<Status> = .known(.idle), lastRunAt: Date? = nil,
+        threadID: String? = nil, nextRunAt: Date? = nil, pausedReason: String? = nil, consecutiveFailures: Int? = nil
     ) {
         self.id = id
         self.slug = slug
@@ -91,6 +96,10 @@ public struct CompanyRoutineAgent: Codable, Equatable, Sendable, Identifiable {
         self.enabled = enabled
         self.status = status
         self.lastRunAt = lastRunAt
+        self.threadID = threadID
+        self.nextRunAt = nextRunAt
+        self.pausedReason = pausedReason
+        self.consecutiveFailures = consecutiveFailures
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -98,6 +107,10 @@ public struct CompanyRoutineAgent: Codable, Equatable, Sendable, Identifiable {
         case channelID = "channel_id"
         case runtimeKind = "runtime_kind"
         case lastRunAt = "last_run_at"
+        case threadID = "thread_id"
+        case nextRunAt = "next_run_at"
+        case pausedReason = "paused_reason"
+        case consecutiveFailures = "consecutive_failures"
     }
 }
 
