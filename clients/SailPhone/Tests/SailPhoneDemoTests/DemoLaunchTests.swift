@@ -58,6 +58,7 @@ struct DemoLaunchTests {
         let launch = DemoLaunch(arguments: ["-fake", "-home-scrolled", "-members", "-draft", "@cl"])
         #expect(launch.app.channels == ChannelsLaunch(homeScrolled: true, members: true, draft: "@cl"))
         #expect(DemoLaunch(arguments: ["-fake", "-channel-earlier"]).app.channels == ChannelsLaunch(earlierOpen: true))
+        #expect(DemoLaunch(arguments: ["-fake", "-members-large"]).app.channels == ChannelsLaunch(members: true, membersLarge: true))
     }
 
     @Test func recentsAreTheDemosAndOnlyOnTheRecordedWire() {

@@ -15,7 +15,7 @@ public enum ChannelsPhone {
     public static func destinations(shell: PhoneShellModel, launch: ChannelsLaunch = ChannelsLaunch()) -> LiveScreens.Destinations {
         var destinations = LiveScreens.Destinations()
         destinations.home = { context in AnyView(HomeScreen(shell: shell, session: context.session, atEnd: launch.homeScrolled)) }
-        destinations.channel = { channel, context in AnyView(ChannelScreenView(session: context.session, channel: channel, earlierOpen: launch.earlierOpen)) }
+        destinations.channel = { channel, context in AnyView(ChannelScreenView(session: context.session, channel: channel, launch: launch)) }
         destinations.thread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: false, launch: launch)) }
         destinations.subthread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: true, launch: launch)) }
         destinations.newThread = { channel, context in

@@ -54,20 +54,32 @@ struct ChannelPage: Equatable {
 /// ask of the person (Needs you, Working, Recent), the read ones of before folded behind Earlier, which opens them in place and reads
 /// older ones as the person reaches the end; and the pencil that starts a new thread in it. A thread that moves between groups moves
 /// calmly, and the line the person is reading stays where it is. A row opens the thread over the page, pushed on the shell's path.
+/// The pile of its people and agents in the bar opens People and agents.
 public struct ChannelScreenView: View {
     let session: PhoneSession
     let channel: Channel
     @State private var composing = false
+    /// People and agents is up.
+    @State private var people = false
     @State private var earlierOpen = false
     @State private var anchor: String?
     @Environment(\.look) private var look
     @Environment(\.phoneShell) private var shell
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// People and agents opens at its large height: the launch asked for it.
+    private let peopleLarge: Bool
+
     public init(session: PhoneSession, channel: Channel, earlierOpen: Bool = false) {
+        self.init(session: session, channel: channel, launch: ChannelsLaunch(earlierOpen: earlierOpen))
+    }
+
+    init(session: PhoneSession, channel: Channel, launch: ChannelsLaunch) {
         self.session = session
         self.channel = channel
-        _earlierOpen = State(initialValue: earlierOpen)
+        _earlierOpen = State(initialValue: launch.earlierOpen)
+        _people = State(initialValue: launch.members)
+        peopleLarge = launch.membersLarge
     }
 
     public var body: some View {
@@ -80,6 +92,12 @@ public struct ChannelScreenView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button { people = true } label: { Watching(session, [.threads, .me]) { PeoplePileLabel(pile: Self.pile(channel.id, in: $0)).equatable() } }
+                    .tip(PeopleWords.title)
+                    .accessibilityIdentifier("channel-people")
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) {
                 Button { composing = true } label: { Image(systemName: "square.and.pencil").barSymbol() }
                     .tip("New thread")
                     .accessibilityIdentifier("channel-new-thread")
@@ -91,9 +109,20 @@ public struct ChannelScreenView: View {
                 shell?.push(.thread(id))
             }, onCancel: { composing = false })
         }
+        .sheet(isPresented: $people) {
+            PeopleSheet(session: session, place: .channel(channel.id), large: peopleLarge) { id in
+                people = false
+                shell?.push(.thread(id))
+            }
+        }
         .task(id: channel.id) { session.store.open(channel: channel.id, active: true) }
         .onDisappear { session.store.unsort(channel: channel.id) }
         .accessibilityIdentifier("channel-screen")
+    }
+
+    /// The bar's pile: the channel's members as held; none counted until they are read.
+    private static func pile(_ channel: String, in store: SessionStore) -> PeoplePile {
+        PeoplePile(channel: store.members[channel] ?? [], me: store.me?.person.id)
     }
 
     @ViewBuilder

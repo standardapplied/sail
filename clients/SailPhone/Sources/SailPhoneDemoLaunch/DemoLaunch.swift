@@ -29,7 +29,8 @@ import SailPhoneTerminalsDemo
 ///     -drawer                     opens with the drawer out (a compact width)
 ///     -inbox-tab open|snoozed|done   the Inbox's list chosen
 ///     -inbox-open                 the Inbox's first row's thread opened, once the rows arrive
-///     -members                    a thread opens with its people's sheet up
+///     -members                    a channel's page or a thread opens with People and agents up
+///     -members-large              ... at its large height
 ///     -channel-earlier            a channel's page opens with its Earlier threads shown
 ///     -activity medium|large      a thread opens with "In this thread" up, at that height
 ///     -draft TEXT                 a thread opens with TEXT in its composer, focused, for a frame of the `@` list
@@ -72,6 +73,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-inbox-tab": app.inbox.tab = arguments.next().flatMap(InboxTab.init(rawValue:)) ?? .open
             case "-inbox-open": app.inbox.opensFirst = true
             case "-members": app.channels.members = true
+            case "-members-large": (app.channels.members, app.channels.membersLarge) = (true, true)
             case "-channel-earlier": app.channels.earlierOpen = true
             case "-activity": app.channels.activity = arguments.next() == "large" ? .large : .medium
             case "-draft": app.channels.draft = arguments.next()

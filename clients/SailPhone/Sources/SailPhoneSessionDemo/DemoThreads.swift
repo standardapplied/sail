@@ -13,7 +13,9 @@ import SailAPI
 /// - Folded work under an agent's words, whose steps open from a page of tool calls.
 /// - A routine's desk thread (`thread.routine`) in the first channel, woken on schedule and asking to start sub-threads; and a
 ///   thread woken by an event, asking to post in another channel's thread, with the standing grant offered.
-/// - A channel's members with two agents, and a thread's messages, its sub-threads' and its notes of their start.
+/// - A channel's members with two agents and the company's own Chief of Staff, whose desk wakes it next this afternoon; the agents'
+///   list with the person signed in to Claude Code and out of Codex; and a thread's messages, its sub-threads' and its notes of
+///   their start.
 ///
 /// A route not named here is answered as before (the goldens). The messages the person posts and the threads they start are answered
 /// as the server answers them, with the new message or thread.
@@ -104,6 +106,7 @@ public struct DemoThreads: Sendable {
             switch (request.method, parts[1], parts.count) {
             case (.get, "channels", 4) where parts[3] == "threads": return try ok(channelThreads(parts[2], query: query))
             case (.get, "channels", 4) where parts[3] == "members": return try ok(MemberList(members: members(of: parts[2])))
+            case (.get, "company", 3) where parts[2] == "agents": return try ok(companyAgents())
             case (.get, "channels", 4) where parts[3] == "candidates":
                 return try ok(CandidateList(candidates: Self.candidates))
             case (.post, "channels", 4) where parts[3] == "members":
@@ -252,7 +255,31 @@ public struct DemoThreads: Sendable {
             Member(channelID: channel, kind: .known(.person), id: Self.bob, name: "Ada Lovelace", handle: "ada", left: false),
             Member(channelID: channel, kind: .known(.agent), id: Self.claude, name: "Claude Code", handle: "claude-code", left: false, forPerson: Self.me, harness: .known(.claudeCode), asksFirst: false),
             Member(channelID: channel, kind: .known(.agent), id: Self.codex, name: "Codex", handle: "codex", left: false, forPerson: Self.me, harness: .known(.codex), asksFirst: false),
+            Member(channelID: channel, kind: .known(.companyAgent), id: Self.chief, name: "Chief of Staff", handle: "chief-of-staff", left: false, harness: .known(.claudeCode), asksFirst: true),
         ]
+    }
+
+    /// The company's own agent the first channel keeps a desk for: its routine's id.
+    static let chief = id(708)
+
+    /// The agents' list: the person signed in to Claude Code and out of Codex, and the Chief of Staff idle between its runs.
+    func companyAgents() -> CompanyAgents {
+        let channel = DemoCompany.recordedChannel
+        return CompanyAgents(
+            agents: [
+                CompanyAgent(id: Self.claude, name: "Claude Code", harness: Self.claude, asksFirst: false, channels: [channel], signedIn: true, authSource: .known(.subscription)),
+                CompanyAgent(id: Self.codex, name: "Codex", harness: Self.codex, asksFirst: false, channels: [channel], signedIn: false),
+            ],
+            companyAgents: [
+                CompanyRoutineAgent(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", channelID: channel, harness: Self.claude, status: .known(.idle), lastRunAt: now().addingTimeInterval(-60)),
+            ]
+        )
+    }
+
+    /// When the Chief of Staff next runs: on the hour, two hours on from the hour `now` is in.
+    static func nextCheck(after now: Date) -> Date {
+        let hour = Calendar.current.dateInterval(of: .hour, for: now)?.start ?? now
+        return hour.addingTimeInterval(2 * 3600)
     }
 
     /// Every thread of the company, newest activity first inside its channel.
@@ -285,7 +312,7 @@ public struct DemoThreads: Sendable {
             extra: Spec(seq: 3, agents: [claude], ask: me))
         add(id(716), app, "Flaky resize test", minutes: 55, text: "Fixed on main; the retry is gone.", read: false)
         add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Start 3 sub-threads?", author: claude, read: false,
-            extra: Spec(seq: 4, agents: [claude], ask: me, desk: .init(id: id(708), slug: "chief-of-staff", name: "Chief of Staff")))
+            extra: Spec(seq: 4, agents: [claude], ask: me, desk: .init(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", nextRunAt: Self.nextCheck(after: base))))
         add(id(703), app, "ZFS pool resize", minutes: 95, text: "Resilver finished overnight; no errors.")
         add(id(704), app, "Launch checklist", minutes: 190, text: "Tests are green.", author: me)
         for number in 0 ..< 56 {

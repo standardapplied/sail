@@ -354,12 +354,15 @@ public enum ThreadDrawers {
 /// working, the one that runs after it next, and each that waits behind that one queued.
 public struct ThreadMembers: Equatable, Sendable {
     public struct Person: Equatable, Sendable {
+        /// Their id, as the thread names them.
+        public let id: String?
         public let name: String
         public let you: Bool
         /// Whether their replies direct the thread's agents; nil while it has none, where nothing is said.
         public let directs: Bool?
 
-        public init(name: String, you: Bool = false, directs: Bool? = nil) {
+        public init(id: String? = nil, name: String, you: Bool = false, directs: Bool? = nil) {
+            self.id = id
             self.name = name
             self.you = you
             self.directs = directs
@@ -377,11 +380,14 @@ public struct ThreadMembers: Equatable, Sendable {
             case working, next, queued
         }
 
+        /// Its id, as the thread names it: a harness's, or a company agent's routine's.
+        public let id: String?
         public let name: String
         /// Nil, idle: nothing is said.
         public let state: State?
 
-        public init(name: String, state: State? = nil) {
+        public init(id: String? = nil, name: String, state: State? = nil) {
+            self.id = id
             self.name = name
             self.state = state
         }

@@ -260,7 +260,7 @@ import Testing
         try await Self.openQueued(bench)
         let pane = bench.view.pane, row = ThreadQueueRow(agent: "codex", words: "Codex CLI is next: “@Codex CLI review when ready”", offers: [.runNow, .remove])
         #expect(pane.queue.rows == [row] && !pane.queue.isHidden)
-        #expect(pane.header?.members?.agents == [.init(name: "Claude Code", state: .working), .init(name: "Codex CLI", state: .next)])
+        #expect(pane.header?.members?.agents == [.init(id: "claude-code", name: "Claude Code", state: .working), .init(id: "codex", name: "Codex CLI", state: .next)])
         let box = pane.composer.box.convert(pane.composer.box.bounds, to: pane)
         #expect(pane.queue.frame.minX == box.minX && pane.queue.frame.width == box.width, "the rows are not in the composer's column: \(pane.queue.frame) over \(box)")
         #expect(abs(Double(pane.queue.frame.height) - ThreadQueueMeasure.row - ThreadQueueMeasure.foot) < 0.01)

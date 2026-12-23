@@ -178,8 +178,8 @@ extension SessionStore {
         let everyone = thread.agent?.directEffective == .known(.participants)
         let directs = { (id: String) -> Bool? in agents.isEmpty ? nil : id == thread.owner || everyone }
         let others = thread.participants.filter { $0 != me }.map { (id: $0, name: named($0)) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        let people = thread.participants.filter { $0 == me }.map { ThreadMembers.Person(name: named($0), you: true, directs: directs($0)) }
-            + others.map { ThreadMembers.Person(name: $0.name, directs: directs($0.id)) }
+        let people = thread.participants.filter { $0 == me }.map { ThreadMembers.Person(id: $0, name: named($0), you: true, directs: directs($0)) }
+            + others.map { ThreadMembers.Person(id: $0.id, name: $0.name, directs: directs($0.id)) }
         let waiting = (thread.queue ?? []).map(\.agent)
         return ThreadMembers(people: people, agents: agents.map { agent in
             let state: ThreadMembers.Agent.State? = if thread.turn?.agent == agent.id {
@@ -189,7 +189,7 @@ extension SessionStore {
             } else {
                 nil
             }
-            return ThreadMembers.Agent(name: named(agent.id), state: state)
+            return ThreadMembers.Agent(id: agent.id, name: named(agent.id), state: state)
         })
     }
 

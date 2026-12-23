@@ -240,6 +240,11 @@ public final class SessionStore {
     public internal(set) var candidates: (channel: String, list: Roster)?
     /// How many reads of them were asked: only the last one's answer is held.
     var candidatesAsked = 0
+    /// The agents the person's channels offer and the company's own, with what each is doing and whether the person is signed in to
+    /// each harness, held only while a screen shows them (``readAgents()``).
+    public internal(set) var companyAgents: AgentsRead?
+    /// How many reads of them were asked: only the last one's answer is held.
+    var agentsAsked = 0
     /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
     public internal(set) var pending: [Outgoing] = []
     /// The decision of each ask whose answer is on its way.
