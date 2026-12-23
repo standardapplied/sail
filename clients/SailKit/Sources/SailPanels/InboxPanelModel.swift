@@ -384,7 +384,13 @@ public final class InboxPanelModel {
     @discardableResult
     public func settle(_ does: InboxAskAction.Does, on item: String, ended: (@MainActor (String?) -> Void)? = nil) -> Bool {
         guard let store, let row = rows.first(where: { $0.id == item }), let ask = row.ask, !row.pending else { return false }
-        let told: (@MainActor (SailError?) -> Void)? = ended.map { ended in { failure in ended(failure.map { ChatWords.refusal($0) ?? $0.description }) } }
+        var told: (@MainActor (SailError?) -> Void)?
+        if let ended {
+            told = { (failure: SailError?) in
+                let why: String? = failure.map { ChatWords.refusal($0) ?? $0.description }
+                ended(why)
+            }
+        }
         switch (does, ask.asks) {
         case let (.answer(answer), .approval): return store.answer(item: item, with: answer, ended: told)
         case let (.edit(words), .approval(facts)):
