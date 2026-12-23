@@ -125,7 +125,7 @@ extension SessionStore {
                     taken(id)
                     inboxAnswered.removeValue(forKey: id)?(nil)
                 case let .resume(routine):
-                    _ = try await answered(.resume(routine: routine))
+                    try await resumed(routine: routine, in: inbox?.items.first { $0.id == id }?.channelID)
                     taken(id)
                 case .snooze, .done, .reopen:
                     let (counted, at) = try await answered(try Self.endpoint(of: write.kind, on: id))

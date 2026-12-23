@@ -8,7 +8,7 @@ import SwiftUI
 /// Add people, pushed in People and agents: the people of the company who are not in the channel, each with Add, read once as it
 /// shows and let go as it goes (WIRE.md 4f). An add is one request: Add stands off while it is on its way, the server's refusal is
 /// said in its words with Try again, and an add whose answer never came offers Ask again under the same name. Agents are not added
-/// here: a channel's agents are the harnesses its Environment offers, and a thread takes one by its `@` in the composer.
+/// here: a channel's agents are the harnesses its Environment offers, and a thread takes one on its own page (``AddAgentsView``).
 struct AddPeopleView: View {
     let session: PhoneSession
     let channel: String
@@ -26,14 +26,14 @@ struct AddPeopleView: View {
             List {
                 switch store.addable(to: channel) {
                 case let .success(people)? where people.isEmpty:
-                    Text("Everyone is in this channel.").sailText(.small).foregroundStyle(Color(look.textSecondary))
+                    Text("Everyone is in this channel.").sailText(.small).foregroundStyle(Color(look.textSecondary)).pickListRow(look)
                 case let .success(people)?:
-                    ForEach(people, id: \.id) { row($0) }
+                    ForEach(people, id: \.id) { row($0).pickListRow(look) }
                 case let .failure(error)?:
-                    Text(error.description).sailText(.small).foregroundStyle(Color(look.error))
-                    if error.mayTryAgain { Button(Said.tryAgain) { store.readCandidates(of: channel) }.sailText(.labelStrong) }
+                    Text(error.description).sailText(.small).foregroundStyle(Color(look.error)).pickListRow(look)
+                    if error.mayTryAgain { Button(Said.tryAgain) { store.readCandidates(of: channel) }.sailText(.labelStrong).pickListRow(look) }
                 case nil:
-                    ProgressView().frame(maxWidth: .infinity, minHeight: Look.Size.bar).accessibilityLabel("Loading")
+                    ProgressView().frame(maxWidth: .infinity, minHeight: Look.Size.bar).accessibilityLabel("Loading").pickListRow(look)
                 }
             }
             .listStyle(.plain)
@@ -83,7 +83,6 @@ struct AddPeopleView: View {
             }
         }
         .frame(minHeight: Look.Size.rowTwoLine)
-        .listRowBackground(Color(look.surface))
     }
 }
 

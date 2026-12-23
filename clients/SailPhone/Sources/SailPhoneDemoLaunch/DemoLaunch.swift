@@ -93,6 +93,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-inbox-refuses": refuses = true
             case "-members": app.channels.members = true
             case "-members-large": (app.channels.members, app.channels.membersLarge) = (true, true)
+            case "-members-add": (app.channels.members, app.channels.membersLarge, app.channels.membersAdding) = (true, true, true)
             case "-channel-earlier": app.channels.earlierOpen = true
             case "-activity": app.channels.activity = arguments.next() == "large" ? .large : .medium
             case "-draft": app.channels.draft = arguments.next()

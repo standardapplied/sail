@@ -253,6 +253,19 @@ public final class SessionStore {
     var agentsAsked = 0
     /// A read of them is on its way, and something was heard since it was asked that asks one more after it.
     var agentsReading = false, agentsStale = false
+    /// The channel whose members a screen keeps live (``watchMembers(of:)``): read again as the stream says its open turns moved.
+    public internal(set) var watchedMembers: String?
+    /// How many reads again of them were asked: only the last one's answer is held. One is due (waiting out ``membersFloor`` or on its
+    /// way), it is on its way, and something was heard since it went that asks one more after it.
+    var membersAsked = 0, membersDue = false, membersSent = false, membersStale = false
+    /// When the last read again of them went, on the store's clock.
+    var membersReadAt: Duration?
+    /// How many members the stream told of the watched channel: a read again that a member's own event overtook is not held.
+    var membersTold = 0
+    /// The person's adds of agents to threads not answered yet, or failed, by thread and agent: one an agent of a thread at a time.
+    public internal(set) var agentAdds: [AgentAdd.Key: AgentAdd] = [:]
+    /// The person's resumes of paused company agents, by routine, until the server answers and the members held say it resumed.
+    public internal(set) var routineResumes: [String: RoutineResume] = [:]
     /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
     public internal(set) var pending: [Outgoing] = []
     /// The decision of each ask whose answer is on its way.
@@ -420,6 +433,8 @@ public final class SessionStore {
         inboxAnswered = [:]
         (channelWrites, threadDoneWrites) = ([:], [:])
         queueWrites = [:]
+        (routineResumes, agentAdds) = ([:], [:])
+        letGoMembersRead()
         (computerEnds, computerLook) = ([:], nil)
         set(.stopped)
     }
@@ -728,7 +743,9 @@ public final class SessionStore {
         threads[channel] = (placed + read).sorted(by: Self.newest)
         members[channel] = (listsAt[channel] == nil ? [] : members[channel] ?? []).filter { answered(.member(channel, $0.id), after: at) }
             .reduce(list.members) { $0.placing($1) }
+        memberTold(in: channel)
         settleAdds(to: channel)
+        settleResumes(in: channel)
         next[channel] = page.next
         listsAt[channel] = at
         pending.removeAll { outgoing in page.threads.contains { $0.clientID == outgoing.clientID } }

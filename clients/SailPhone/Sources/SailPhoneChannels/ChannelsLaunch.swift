@@ -6,6 +6,8 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var members: Bool
     /// People and agents opens at its large height.
     public var membersLarge: Bool
+    /// People and agents opens on the first page its foot offers: Add people from a channel, Add agents from a thread.
+    public var membersAdding: Bool
     /// A thread opens with this text in its composer, focused.
     public var draft: String?
     /// A channel's page opens with its Earlier threads shown.
@@ -18,11 +20,12 @@ public struct ChannelsLaunch: Equatable, Sendable {
     }
 
     public init(
-        homeScrolled: Bool = false, members: Bool = false, membersLarge: Bool = false, draft: String? = nil, earlierOpen: Bool = false, activity: Activity? = nil
+        homeScrolled: Bool = false, members: Bool = false, membersLarge: Bool = false, membersAdding: Bool = false, draft: String? = nil, earlierOpen: Bool = false, activity: Activity? = nil
     ) {
         self.homeScrolled = homeScrolled
         self.members = members
         self.membersLarge = membersLarge
+        self.membersAdding = membersAdding
         self.draft = draft
         self.earlierOpen = earlierOpen
         self.activity = activity

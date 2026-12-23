@@ -4,12 +4,12 @@ import SailDesign
 import SailSession
 
 /// Who is in a channel or a thread, as People and agents says it: the people, the person first and said to be them, then the others
-/// by name; then the agents, each with the one line of what it is doing that the server says of it, and where it leads when it has a
-/// desk in this channel. Pure over what the store already holds (the channel's members, the threads it holds of the channel, and the
-/// agents' list while the sheet shows), so drawing it reads nothing.
+/// by name, each with when they were last active; then the agents, each with the one line of what it is doing that the server says
+/// of it (and why, where it is paused), and where it leads when it has a desk. Pure over what the store already holds (the channel's
+/// members, the threads it holds of the channel, and the agents' list while the sheet shows), so drawing it reads nothing.
 ///
-/// Only what the wire says is said: no presence of a person (no server sends one), no count of an agent's threads, no reason it
-/// paused, and no Sign in or Resume, which this app cannot do yet.
+/// Only what the wire says is said (WIRE.md 4zh): a member's own word (`status`, `working_threads`, `next_run_at`, `thread_id`,
+/// `last_active_at`) first, then the agents' list and the desks held. No Sign in, which this app cannot do yet.
 struct PeopleRoster: Equatable {
     /// How a member is drawn: a person's disc, a harness agent's square with its program's letters, or a company agent's square with
     /// its name's initials.
@@ -25,23 +25,27 @@ struct PeopleRoster: Equatable {
         let you: Bool
         /// What is said under their name past "You": whether their replies direct the thread's agents, in a thread that has some.
         let detail: String?
+        /// When the server last saw them, to the minute and at most every five (`last_active_at`); never said of the person.
+        var lastActiveAt: Date?
 
         var face: Face {
             .person(name)
         }
 
-        /// The line under their name: "You", what they do in the thread, both, or nothing.
-        var said: String? {
-            let words = [you ? PeopleWords.you : nil, detail].compactMap(\.self)
+        /// The line under their name as of `now`: "You", or when they were last active; then what they do in the thread; or nothing.
+        func said(now: Date) -> String? {
+            let words = [you ? PeopleWords.you : lastActiveAt.map { PeopleWords.active($0, now: now) }, detail].compactMap(\.self)
             return words.isEmpty ? nil : words.joined(separator: " · ")
         }
     }
 
     /// What an agent is doing, as the server says it: its turn in this thread is open, it runs next or later behind it; it works
-    /// somewhere (a company agent's run is open); the person is signed out of its harness; it is paused; or its desk wakes it next at
-    /// a time.
+    /// somewhere (a company agent's run is open), in so many of the channel's threads; the person is signed out of its harness; it is
+    /// paused, and why; or its desk wakes it next at a time.
     enum State: Equatable {
-        case working, next, queued, signedOut, paused
+        case working, next, queued, signedOut
+        case workingIn(Int)
+        case paused(why: String?)
         case nextCheck(Date)
     }
 
@@ -50,12 +54,25 @@ struct PeopleRoster: Equatable {
         let name: String
         let face: Face
         let state: State?
-        /// The desk thread it keeps in this channel, where the channel holds it: what a tap opens.
+        /// The desk thread it keeps, where the server or the threads held name one: what a tap opens.
         let desk: String?
+        /// A company agent the server paused: its row offers Resume, which the server refuses to one who may not (the Inbox's rule).
+        var resumable = false
 
         /// The line under its name as of `now`; nil when the server says nothing of it.
         func said(now: Date, calendar: Calendar = .current) -> String? {
             state.map { PeopleWords.state($0, now: now, calendar: calendar) }
+        }
+
+        /// The thread a tap on its row opens, from a sheet over thread `here`: its desk, the "See why" of a paused agent, unless the
+        /// sheet is over that thread already; nil where its row leads nowhere.
+        func opens(from here: String?) -> String? {
+            desk == here ? nil : desk
+        }
+
+        /// Why it is paused, on the line under that; nil unless the server says.
+        var why: String? {
+            if case let .paused(why)? = state { why } else { nil }
         }
     }
 
@@ -79,13 +96,10 @@ struct PeopleRoster: Equatable {
         let present = members.filter { !$0.left }
         let people = present.filter { $0.kind == .known(.person) }
         let others = people.filter { $0.id != me }.sorted(by: Self.byName)
-        self.people = (people.filter { $0.id == me } + others).map { Person(id: $0.id, name: $0.name, you: $0.id == me, detail: nil) }
+        self.people = (people.filter { $0.id == me } + others).map { Person(id: $0.id, name: $0.name, you: $0.id == me, detail: nil, lastActiveAt: $0.lastActiveAt) }
         let said = Said(agents)
         self.agents = present.filter(Self.isAgent).sorted(by: Self.byName).map { member in
-            Self.agent(
-                id: member.id, name: member.name, company: member.kind == .known(.companyAgent), harness: member.harness?.rawValue, inThread: nil, desks: desks,
-                said: said, now: now
-            )
+            Self.agent(id: member.id, name: member.name, member: member, inThread: nil, desks: desks, said: said, now: now)
         }
     }
 
@@ -93,21 +107,21 @@ struct PeopleRoster: Equatable {
     /// agent takes part), then its agents in the thread's order, each said as the thread has it (working, next, queued) and
     /// otherwise as the channel's members, its desks and the agents' list say it.
     init(thread: ThreadMembers, members: [Member], desks: [String: Desk] = [:], agents: CompanyAgents? = nil, now: Date = Date()) {
+        let held = Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         people = thread.people.enumerated().map { index, person in
-            Person(id: person.id ?? "person-\(index)", name: person.name, you: person.you, detail: person.said)
+            Person(id: person.id ?? "person-\(index)", name: person.name, you: person.you, detail: person.said, lastActiveAt: person.id.flatMap { held[$0]?.lastActiveAt })
         }
         let said = Said(agents)
-        let held = Dictionary(members.filter(Self.isAgent).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.agents = thread.agents.enumerated().map { index, agent in
             let id = agent.id ?? "agent-\(index)"
-            let member = held[id]
+            let member = held[id].flatMap { Self.isAgent($0) ? $0 : nil }
             let state: State? = switch agent.state {
             case .working?: .working
             case .next?: .next
             case .queued?: .queued
             case nil: nil
             }
-            return Self.agent(id: id, name: agent.name, company: member?.kind == .known(.companyAgent), harness: member?.harness?.rawValue, inThread: state, desks: desks, said: said, now: now)
+            return Self.agent(id: id, name: agent.name, member: member, inThread: state, desks: desks, said: said, now: now)
         }
     }
 
@@ -148,21 +162,31 @@ struct PeopleRoster: Equatable {
     }
 
     /// An agent, a company's own or a harness, with the one thing said of it: what the thread says first; else, of a company agent,
-    /// its run open or its pause, then its desk's next run while that is ahead; of a harness, that the person is signed out of it.
-    private static func agent(
-        id: String, name: String, company: Bool, harness: String?, inThread: State?, desks: [String: Desk], said: Said, now: Date
-    ) -> Agent {
+    /// its pause and why, its run open (in so many threads), then its next check while that is ahead; of a harness, the threads it
+    /// works in, or that the person is signed out of it. Its member's own word wins over the agents' list and the desks held.
+    private static func agent(id: String, name: String, member: Member?, inThread: State?, desks: [String: Desk], said: Said, now: Date) -> Agent {
+        let company = member?.kind == .known(.companyAgent)
+        let harness = member?.harness?.rawValue
+        let listed = company ? said.company[id] : nil
         let desk = company ? desks[id] : nil
         let face: Face = company ? .companyAgent(name) : .agent(name, harness: harness ?? id)
+        let status = member?.status ?? listed?.status
+        let working = member?.workingThreads.flatMap { $0 > 0 ? State.workingIn($0) : nil }
+        let paused = company && status == .known(.paused)
         let state: State? = inThread ?? {
-            guard company else { return said.harnesses[harness ?? id]?.signedIn == false ? .signedOut : nil }
-            switch said.company[id]?.status {
-            case .known(.working)?: return .working
-            case .known(.paused)?: return .paused
-            default: return desk?.nextRunAt.flatMap { $0 > now ? .nextCheck($0) : nil }
+            guard company else { return working ?? (said.harnesses[harness ?? id]?.signedIn == false ? .signedOut : nil) }
+            if paused {
+                return .paused(why: PeopleWords.paused(
+                    reason: member?.pausedReason ?? listed?.pausedReason, failures: member?.consecutiveFailures ?? listed?.consecutiveFailures
+                ))
             }
+            if let working { return working }
+            if status == .known(.working) { return .working }
+            let next = member?.nextRunAt ?? listed?.nextRunAt ?? desk?.nextRunAt
+            return next.flatMap { $0 > now ? .nextCheck($0) : nil }
         }()
-        return Agent(id: id, name: name, face: face, state: state, desk: desk?.thread)
+        let thread = company ? member?.threadID ?? listed?.threadID ?? desk?.thread : nil
+        return Agent(id: id, name: name, face: face, state: state, desk: thread, resumable: paused)
     }
 }
 
@@ -170,9 +194,20 @@ struct PeopleRoster: Equatable {
 enum PeopleWords {
     static let title = ThreadWords.members
     static let people = "People", agents = "Agents", you = "You"
-    static let addPeople = "Add people", addToChannel = "Add to the channel"
+    static let addPeople = "Add people", addAgents = "Add agents"
+    /// Every agent of the channel takes part in the thread already; none of the channel's agents to add.
+    static let everyAgentIn = "Every agent here is already in this thread.", noAgents = "This channel has no agents to add."
+    static let add = "Add", adding = "Adding", tryAgain = "Try again", askAgain = "Ask again"
+
+    /// From a thread, the row to its channel's Add people: "Add people to # app"; "Add people to the channel" where its name is not held.
+    static func addPeople(to channel: String?) -> String {
+        channel.map { "Add people to # " + $0 } ?? "Add people to the channel"
+    }
     static let working = ThreadWords.working, next = ThreadWords.next, queued = ThreadWords.queued
-    static let signedOut = "Signed out", paused = "Paused"
+    static let signedOut = "Signed out", paused = "Paused", resume = "Resume", activeNow = "Active now"
+    /// How long a person is said to be active now after the server last saw them: the server marks a person seen at most this often
+    /// (WIRE.md 4zh, O5: `PersonPresence.TOUCH_INTERVAL`), so anyone it saw within it may be here still.
+    static let activeNowWithin: TimeInterval = 5 * 60
     /// Said under Agents when the agents' list could not be read: what they are doing is not said.
     static let agentsUnread = "Sail can’t say what the agents are doing."
 
@@ -181,10 +216,12 @@ enum PeopleWords {
         "\(title), \(count)"
     }
 
-    /// An agent's line: "Working", "Signed out", "Next check at 14:00", "Next check tomorrow at 08:00" (``RoutineWords``).
+    /// An agent's line: "Working", "Working in 2 threads", "Signed out", "Paused", "Next check at 14:00", "Next check tomorrow at
+    /// 08:00" (``RoutineWords``, as the channel's desk row and the thread's line say it).
     static func state(_ state: PeopleRoster.State, now: Date, calendar: Calendar) -> String {
         switch state {
         case .working: working
+        case let .workingIn(threads): threads == 1 ? "Working in 1 thread" : "Working in \(threads) threads"
         case .next: next
         case .queued: queued
         case .signedOut: signedOut
@@ -192,4 +229,25 @@ enum PeopleWords {
         case let .nextCheck(at): RoutineWords.nextCheck(at, now: now, calendar: calendar)
         }
     }
+
+    /// Why a company agent is paused: the server's reason, on one line; else how many of its runs failed in a row; nil where it
+    /// says neither.
+    static func paused(reason: String?, failures: Int?) -> String? {
+        if let reason = reason.map({ TwoLineRow.oneLine($0).trimmingCharacters(in: .whitespaces) }), !reason.isEmpty { return reason }
+        guard let failures, failures > 0 else { return nil }
+        return failures == 1 ? "A run failed" : "\(failures) runs failed in a row"
+    }
+
+    /// When a person was last active, as of `now`: "Active now" within ``activeNowWithin``, else "Active 2 h ago" (``Ago``).
+    static func active(_ at: Date, now: Date) -> String {
+        let seconds = now.timeIntervalSince(at)
+        return seconds <= activeNowWithin ? activeNow : "Active " + Ago.said(seconds)
+    }
+
+    /// A row to VoiceOver, as one sentence: "Eng Lead, agent, Paused, Container failed to start".
+    static func spoken(name: String, kind: String, lines: [String?]) -> String {
+        ([name, kind] + lines.compactMap(\.self)).joined(separator: ", ")
+    }
+
+    static let person = "person", agent = "agent", opensDesk = "Opens its desk"
 }

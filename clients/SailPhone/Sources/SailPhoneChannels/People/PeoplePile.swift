@@ -6,16 +6,29 @@ import SwiftUI
 
 /// The pile in a channel's or a thread's bar: up to three faces of who is in it, the person first, then the other people, then the
 /// agents, and how many are in it, everyone People and agents lists. Made in one pass over what the store holds, so a channel of
-/// hundreds of members costs no more than walking them once, and nothing is read for it.
+/// hundreds of members costs no more than walking them once, and nothing is read for it. Its room in the bar is the same before
+/// and after who is in it is known (``waiting(shown:)``), so nothing in the bar moves when the members arrive.
 struct PeoplePile: Equatable {
     static let shown = 3
 
     let faces: [PeopleRoster.Face]
     let count: Int
+    /// How many faces its room holds, drawn or not.
+    let shown: Int
+    /// Who is in it is known; else its room is held with blank faces and no count.
+    var known = true
 
     init(faces: [PeopleRoster.Face], count: Int, shown: Int = Self.shown) {
         self.faces = Array(faces.prefix(shown))
         self.count = count
+        self.shown = shown
+    }
+
+    /// The pile before who is in it is read: its room, and nothing in it.
+    static func waiting(shown: Int = Self.shown) -> Self {
+        var pile = Self(faces: [], count: 0, shown: shown)
+        pile.known = false
+        return pile
     }
 
     /// A channel's: its members that have not left, of a kind this app knows.
@@ -87,6 +100,14 @@ struct PeoplePileLabel: View, Equatable {
     }
 }
 
+/// The room a pile's faces take in the bar.
+enum PileFacesRoom {
+    /// The width of `shown` faces side by side, touching.
+    static func room(_ shown: Int) -> Double {
+        Double(shown) * Look.Size.tileS - Double(max(shown - 1, 0)) * Look.hairline
+    }
+}
+
 private struct PileFaces: View {
     let pile: PeoplePile
     let roomy: Bool
@@ -95,21 +116,39 @@ private struct PileFaces: View {
     var body: some View {
         HStack(spacing: Look.Space.s) {
             // Touching, not stacked: the bar's glass draws what it holds in its own vibrant ink, so a ring filled in the page's
-            // ink would show as a blot in the dark.
+            // ink would show as a blot in the dark. Its room is its full count of faces, fewer drawn at its trailing end.
             HStack(spacing: -Look.hairline) {
-                ForEach(Array(pile.faces.enumerated()), id: \.offset) { _, face in
-                    PeopleFaceView(face: face, side: Look.Size.tileS)
+                if pile.known {
+                    ForEach(Array(pile.faces.enumerated()), id: \.offset) { _, face in
+                        PeopleFaceView(face: face, side: Look.Size.tileS)
+                    }
+                } else {
+                    ForEach(0 ..< pile.shown, id: \.self) { _ in
+                        Circle().fill(Color(look.fillWell)).frame(width: Look.Size.tileS, height: Look.Size.tileS)
+                    }
                 }
             }
-            Text(String(pile.count))
+            .frame(width: PileFacesRoom.room(pile.shown), alignment: .trailing)
+            // Two digits' room whatever the count, so a count that grows or arrives moves nothing.
+            Text(Self.roomy)
                 .sailText(.labelStrong)
-                .foregroundStyle(Color(look.textSecondary))
                 .monospacedDigit()
+                .hidden()
+                .overlay(alignment: .leading) {
+                    Text(pile.known ? String(pile.count) : "")
+                        .sailText(.labelStrong)
+                        .foregroundStyle(Color(look.textSecondary))
+                        .monospacedDigit()
+                        .fixedSize()
+                }
         }
         .padding(.horizontal, roomy ? Look.Space.xs : 0)
         .frame(minHeight: Look.Size.bar)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(PeopleWords.pile(pile.count))
+        .accessibilityLabel(pile.known ? PeopleWords.pile(pile.count) : PeopleWords.title)
     }
+
+    private static let roomy = "00"
+
 }

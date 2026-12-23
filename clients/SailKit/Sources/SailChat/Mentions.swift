@@ -149,9 +149,10 @@ public enum Mentions {
         return (full ? matching.filter { pick in named.contains { $0.id == pick.id } } : matching, full)
     }
 
-    /// The members a channel's list offers: its people but `me` and those who left, then its agents, as the members list orders them.
+    /// The members a channel's list offers: its people but `me` and those who left, then its agents, as the members list orders them;
+    /// not a company agent the server paused, which it lists among the members but refuses to be mentioned (WIRE.md 4zh, O2).
     public static func candidates(_ members: [Member], me: String?) -> [Pick] {
-        members.filter { !$0.left && $0.id != me }.map { Pick(id: $0.id, name: $0.name, agent: $0.kind == .known(.agent)) }
+        members.filter { !$0.left && $0.id != me && $0.status != .known(.paused) }.map { Pick(id: $0.id, name: $0.name, agent: $0.kind == .known(.agent)) }
     }
 
     private static let at = unichar(("@" as UnicodeScalar).value)

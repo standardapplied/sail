@@ -42,6 +42,23 @@ import Testing
         #expect(try await SailClient(transport: RecordedServer([later]), token: "tok").send(.companyAgents).companyAgents?.first?.status == .unknown("sleeping"))
     }
 
+    /// An agent added to a thread from People and agents: the request as recorded, a harness by its name and a company agent by its
+    /// slug, each answered with the thread that now holds it.
+    @Test func anAgentIsAddedToAThreadAsRecorded() async throws {
+        for (name, id, thread, held) in [
+            ("thread-agent-added", "claude-code", "00000000-0000-7000-8000-000000000007", "claude-code"),
+            ("thread-company-agent-added", "chief-of-staff", "00000000-0000-7000-8000-000000000088", "00000000-0000-7000-8000-000000000084"),
+        ] {
+            let exchange = try Exchange(name, in: "wire-next")
+            let server = RecordedServer([exchange])
+            let answered = try await SailClient(transport: server, token: "tok").send(.addAgent(id, thread: thread))
+            let request = try #require(await server.requests.first)
+            #expect(request.method.rawValue == exchange.method && request.path == exchange.path)
+            #expect(try JSONSerialization.jsonObject(with: request.body ?? Data()) as? NSDictionary == JSONSerialization.jsonObject(with: exchange.requestBody ?? Data()) as? NSDictionary)
+            #expect(answered.id == thread && answered.agents?.contains { $0.id == held } == true, "a slug is answered by its routine's id")
+        }
+    }
+
     @Test func aServerWithNoCompanyAgentsListsNone() async throws {
         let body = try await SailClient(transport: RecordedServer([try Exchange("company-agents-signed-in", in: "wire-next")]), token: "tok").send(.companyAgents)
         #expect(body.companyAgents == nil && body.agents.map(\.signedIn) == [false, true, true])

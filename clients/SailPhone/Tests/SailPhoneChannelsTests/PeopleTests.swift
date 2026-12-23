@@ -6,9 +6,10 @@ import Testing
 @testable import SailPhoneChannels
 @testable import SailPhoneSessionDemo
 
-/// People and agents: who a channel or a thread holds, the person first; each agent's one line, only what the server says of it
-/// (its turn here, its run, its pause, the person signed out of its harness, its desk's next run); where an agent leads; and the pile
-/// in the bar, counted as the sheet lists, read from the server's recorded examples where they say it.
+/// People and agents: who a channel or a thread holds, the person first, each other person with when they were last active; each
+/// agent's one line, only what the server says of it (its turn here, the threads it works in, its run, its pause and why, the person
+/// signed out of its harness, its next check); where an agent leads and which offers Resume; and the pile in the bar, counted as the
+/// sheet lists, read from the server's recorded examples where they say it.
 @MainActor
 struct PeopleTests {
     private let me = "fde-me", channel = "c"
@@ -46,7 +47,7 @@ struct PeopleTests {
     @Test func aChannelListsThePersonFirstThenPeopleByNameThenAgentsByNameAndNoOneWhoLeft() {
         let roster = PeopleRoster(channel: members, me: me)
         #expect(roster.people.map(\.name) == ["Uday", "Ada Lovelace", "Zed"])
-        #expect(roster.people.map(\.said) == [PeopleWords.you, nil, nil], "no presence is said: no server sends one")
+        #expect(roster.people.map { $0.said(now: now) } == [PeopleWords.you, nil, nil], "no presence is said where the server sends none")
         #expect(roster.agents.map(\.name) == ["Chief of Staff", "Claude Code", "Codex"])
         #expect(roster.agents.map(\.face) == [.companyAgent("Chief of Staff"), .agent("Claude Code", harness: "claude-code"), .agent("Codex", harness: "codex")])
         #expect(roster.count == 6, "a member of a kind this app does not know is neither listed nor counted")
@@ -83,7 +84,8 @@ struct PeopleTests {
         let working = PeopleRoster(channel: members, me: me, desks: desks, agents: list(status: .known(.working)), now: now)
         #expect(working.agents.first?.said(now: now, calendar: calendar) == "Working")
         let paused = PeopleRoster(channel: members, me: me, desks: desks, agents: list(status: .known(.paused)), now: now)
-        #expect(paused.agents.first?.said(now: now, calendar: calendar) == "Paused")
+        #expect(paused.agents.first?.said(now: now, calendar: calendar) == "Paused" && paused.agents.first?.why == nil)
+        #expect(paused.agents.first?.resumable == true && paused.agents.dropFirst().allSatisfy { !$0.resumable })
         let later = PeopleRoster(channel: members, me: me, desks: desks, agents: list(status: .unknown("sleeping")), now: now)
         #expect(later.agents.first?.state == .nextCheck(at), "a status this app does not know says nothing over the desk")
     }
@@ -102,10 +104,96 @@ struct PeopleTests {
         #expect(PeopleWords.state(.nextCheck(later), now: now, calendar: calendar) == "Next check on Saturday at 00:53")
     }
 
-    @Test func noAgentOffersSignInOrResume() {
-        // The phone cannot sign in to a harness nor resume a routine yet: a state is words alone, and only a desk leads anywhere.
-        let roster = PeopleRoster(channel: members, me: me, agents: list(status: .known(.paused)), now: now)
-        #expect(roster.agents.allSatisfy { $0.desk == nil })
+    // MARK: What the members say (WIRE.md 4zh)
+
+    private func chief(_ change: (inout Member) -> Void = { _ in }) -> Member {
+        var member = company("r-chief", "Chief of Staff")
+        change(&member)
+        return member
+    }
+
+    private func with(
+        _ member: Member, status: CompanyRoutineAgent.Status? = nil, reason: String? = nil, failures: Int? = nil, thread: String? = nil,
+        next: Date? = nil, working: Int? = nil, active: Date? = nil
+    ) -> Member {
+        Member(
+            channelID: member.channelID, kind: member.kind, id: member.id, name: member.name, left: member.left, harness: member.harness,
+            status: status.map(Open.known), pausedReason: reason, consecutiveFailures: failures, threadID: thread, nextRunAt: next,
+            workingThreads: working, lastActiveAt: active
+        )
+    }
+
+    @Test func aPausedCompanyAgentSaysWhyByTheServersReasonElseItsFailuresAndOffersResume() {
+        let said = { (member: Member) -> (String?, String?, Bool) in
+            let agent = PeopleRoster(channel: [member], me: me, now: now).agents[0]
+            return (agent.said(now: now, calendar: calendar), agent.why, agent.resumable)
+        }
+        let paused = company("r-eng", "Eng Lead")
+        #expect(said(with(paused, status: .paused, reason: "Container failed\nto start", failures: 3)) == ("Paused", "Container failed to start", true))
+        #expect(said(with(paused, status: .paused, reason: "  ", failures: 3)) == ("Paused", "3 runs failed in a row", true))
+        #expect(said(with(paused, status: .paused, failures: 1)) == ("Paused", "A run failed", true))
+        #expect(said(with(paused, status: .paused)) == ("Paused", nil, true))
+        #expect(said(with(paused, status: .idle)) == (nil, nil, false))
+    }
+
+    @Test func anAgentSaysTheThreadsItWorksInOneOrMany() {
+        let one = PeopleRoster(channel: [with(harness("claude-code", "Claude Code"), working: 1)], me: me, now: now).agents[0]
+        #expect(one.said(now: now, calendar: calendar) == "Working in 1 thread")
+        let two = PeopleRoster(channel: [with(chief(), status: .working, working: 2)], me: me, now: now).agents[0]
+        #expect(two.said(now: now, calendar: calendar) == "Working in 2 threads")
+        let counted = PeopleRoster(channel: [with(chief(), status: .working)], me: me, now: now).agents[0]
+        #expect(counted.said(now: now, calendar: calendar) == "Working", "working with no count says no count")
+        let signedOut = CompanyAgents(agents: [CompanyAgent(id: "codex", name: "Codex", harness: "codex", asksFirst: false, channels: [channel], signedIn: false)])
+        #expect(PeopleRoster(channel: [with(harness("codex", "Codex"), working: 0)], me: me, agents: signedOut, now: now).agents[0].state == .signedOut, "none: nothing of work said")
+    }
+
+    @Test func anIdleCompanyAgentSaysItsNextCheckAsTheChannelsRowDoesAndItsOwnWordWinsOverTheDesksHeld() {
+        let at = now.addingTimeInterval(2 * 3600), held = now.addingTimeInterval(5 * 3600)
+        let desks = ["r-chief": PeopleRoster.Desk(thread: "t-held", nextRunAt: held)]
+        let agent = PeopleRoster(channel: [with(chief(), status: .idle, thread: "t-desk", next: at)], me: me, desks: desks, now: now).agents[0]
+        #expect(agent.said(now: now, calendar: calendar) == RoutineWords.nextCheck(at, now: now, calendar: calendar))
+        #expect(agent.said(now: now, calendar: calendar) == "Next check at 02:53" && agent.desk == "t-desk")
+        let past = PeopleRoster(channel: [with(chief(), status: .idle, next: now)], me: me, now: now).agents[0]
+        #expect(past.state == nil, "a next check not ahead says nothing")
+    }
+
+    @Test func aCompanyAgentsRowOpensItsDeskThreadUnlessTheSheetIsOverItAndARowWithNoDeskLeadsNowhere() {
+        let roster = PeopleRoster(channel: [with(chief(), status: .paused, thread: "t-desk"), harness("codex", "Codex")], me: me, now: now)
+        #expect(roster.agents[0].opens(from: nil) == "t-desk" && roster.agents[0].opens(from: "t-other") == "t-desk")
+        #expect(roster.agents[0].opens(from: "t-desk") == nil)
+        #expect(roster.agents[1].opens(from: nil) == nil)
+        let harnessWithThread = PeopleRoster(channel: [with(harness("claude-code", "Claude Code"), thread: "t-x")], me: me, now: now)
+        #expect(harnessWithThread.agents[0].opens(from: nil) == nil, "only a company agent keeps a desk")
+    }
+
+    // MARK: A person's presence
+
+    @Test func aPersonIsActiveNowWithinTheServersFiveMinutesElseSaidAgo() {
+        let edge = PeopleWords.activeNowWithin
+        #expect(edge == 300)
+        let said = { (ago: TimeInterval) -> String? in
+            PeopleRoster(channel: [with(person("fde-ada", "Ada"), active: now.addingTimeInterval(-ago))], me: me, now: now).people[0].said(now: now)
+        }
+        #expect(said(0) == "Active now")
+        #expect(said(edge) == "Active now")
+        #expect(said(edge + 1) == "Active 5 min ago")
+        #expect(said(2 * 3600 + 59) == "Active 2 h ago")
+        #expect(said(-90) == "Active now", "a clock put ahead is now")
+        #expect(PeopleRoster(channel: [person("fde-ada", "Ada")], me: me, now: now).people[0].said(now: now) == nil)
+        let you = PeopleRoster(channel: [with(person(me, "Uday"), active: now.addingTimeInterval(-3600))], me: me, now: now)
+        #expect(you.people[0].said(now: now) == PeopleWords.you, "the person is not told when they were active")
+    }
+
+    @Test func aThreadsPeopleSayWhenTheyWereActiveFromTheChannelsMembers() {
+        let thread = ThreadMembers(people: [.init(id: me, name: "Uday", you: true), .init(id: "fde-ada", name: "Ada Lovelace", directs: false)])
+        let members = [with(person("fde-ada", "Ada Lovelace"), active: now.addingTimeInterval(-120))]
+        let roster = PeopleRoster(thread: thread, members: members, now: now)
+        #expect(roster.people.map { $0.said(now: now) } == [PeopleWords.you, "Active now · " + ThreadWords.comments])
+    }
+
+    @Test func aRowIsSpokenAsOneSentence() {
+        #expect(PeopleWords.spoken(name: "Eng Lead", kind: PeopleWords.agent, lines: ["Paused", "Container failed to start", nil]) == "Eng Lead, agent, Paused, Container failed to start")
+        #expect(PeopleWords.spoken(name: "Ada", kind: PeopleWords.person, lines: [nil]) == "Ada, person")
     }
 
     // MARK: A thread
@@ -117,7 +205,7 @@ struct PeopleTests {
         )
         let agents = CompanyAgents(agents: [CompanyAgent(id: "codex", name: "Codex", harness: "codex", asksFirst: false, channels: [], signedIn: false)])
         let roster = PeopleRoster(thread: thread, members: members, desks: ["r-chief": .init(thread: "t-desk", nextRunAt: nil)], agents: agents, now: now)
-        #expect(roster.people.map(\.said) == ["You · " + ThreadWords.directs, ThreadWords.comments])
+        #expect(roster.people.map { $0.said(now: now) } == ["You · " + ThreadWords.directs, ThreadWords.comments])
         #expect(roster.agents.map(\.name) == ["Codex", "Chief of Staff", "Claude Code"])
         #expect(roster.agents.map(\.state) == [.working, .next, nil], "the thread's own word wins over the person signed out")
         #expect(roster.agents.map(\.face) == [.agent("Codex", harness: "codex"), .companyAgent("Chief of Staff"), .agent("Claude Code", harness: "claude-code")])
@@ -141,11 +229,50 @@ struct PeopleTests {
             people: [.init(id: me, name: "Uday", you: true), .init(id: "fde-ada", name: "Ada Lovelace")],
             agents: [.init(id: "r-chief", name: "Chief of Staff"), .init(id: "claude-code", name: "Claude Code")]
         )
-        #expect(PeoplePile(thread: thread, members: members) == PeoplePile(faces: [.person("Uday"), .companyAgent("Chief of Staff")], count: 4))
+        #expect(PeoplePile(thread: thread, members: members) == PeoplePile(faces: [.person("Uday"), .companyAgent("Chief of Staff")], count: 4, shown: 2))
         let four = PeoplePile(thread: thread, members: members, shown: 4)
         #expect(four.faces == [.person("Uday"), .companyAgent("Chief of Staff"), .agent("Claude Code", harness: "claude-code"), .person("Ada Lovelace")])
         let alone = ThreadMembers(people: [.init(id: "fde-ada", name: "Ada Lovelace")])
         #expect(PeoplePile(thread: alone, members: members).faces == [.person("Ada Lovelace")], "one who reads a thread they are not in sees its people")
+    }
+
+    @Test func aPileWaitingForItsMembersHoldsItsRoomAndSaysNoCount() {
+        let waiting = PeoplePile.waiting()
+        #expect(!waiting.known && waiting.faces.isEmpty && waiting.shown == 3)
+        #expect(PeoplePile(channel: members, me: me).known && PeoplePile(channel: members, me: me).shown == waiting.shown, "the same room, known or not")
+        #expect(PeoplePile.waiting(shown: 2).shown == 2)
+        #expect(PileFacesRoom.room(3) > PileFacesRoom.room(2) && PileFacesRoom.room(0) == 0)
+    }
+
+    // MARK: Adding to a thread
+
+    private func thread(agents: [String]) -> ChannelThread {
+        ChannelThread(
+            id: "t", channelID: channel, title: "T", visibility: .known(.channel), owner: me, participants: [me],
+            last: .init(seq: 1, author: me, text: "", at: now), activity: 1, lastReadSeq: 1, computer: .init(kind: .known(.none), state: .known(.none)),
+            createdAt: now, direct: .known(.owner), agent: agents.first.map { .init(id: $0, forPerson: me, direct: .known(.owner), directEffective: .known(.owner)) },
+            agents: agents.map { .init(id: $0, forPerson: me, direct: .known(.owner), directEffective: .known(.owner)) }
+        )
+    }
+
+    @Test func aThreadOffersTheChannelsAgentsNotInItByNameAPausedOneListedNotOffered() {
+        let paused = with(company("r-eng", "Eng Lead"), status: .paused)
+        let choices = AgentChoices(members: members + [paused], thread: thread(agents: ["claude-code"]))
+        #expect(choices.choices.map(\.name) == ["Chief of Staff", "Codex", "Eng Lead"] && !choices.allIn)
+        #expect(choices.choices.map(\.paused) == [false, false, true])
+        #expect(choices.choices.map(\.face) == [.companyAgent("Chief of Staff"), .agent("Codex", harness: "codex"), .companyAgent("Eng Lead")])
+        let full = AgentChoices(members: members, thread: thread(agents: ["claude-code", "codex", "r-chief"]))
+        #expect(full.choices.isEmpty && full.allIn)
+        let none = AgentChoices(members: [person(me, "Uday")], thread: thread(agents: []))
+        #expect(none.choices.isEmpty && !none.allIn)
+    }
+
+    @Test func aThreadsFootOffersItsAgentsAndApartItsChannelsPeopleAChannelsOnlyItsPeople() {
+        #expect(AddPeoplePage.offered(channel: "c", named: "app", thread: nil).map(\.words) == ["Add people"])
+        let fromThread = AddPeoplePage.offered(channel: "c", named: "app", thread: "t")
+        #expect(fromThread.map(\.words) == ["Add agents", "Add people to # app"] && fromThread.map(\.thread) == ["t", nil])
+        #expect(AddPeoplePage.offered(channel: "c", named: nil, thread: "t").last?.words == "Add people to the channel")
+        #expect(AddPeoplePage.offered(channel: nil, named: nil, thread: "t").isEmpty)
     }
 
     @Test func aCompanyAgentsLettersAreItsCapitalisedWordsInitials() {
@@ -161,6 +288,19 @@ struct PeopleTests {
         #expect(pile.count == 1_100 && pile.faces.count == 3 && pile.faces.first == .person("Person 500"))
     }
 
+    /// Hundreds of members, each saying what the server says of it, make the roster in one pass each: their order and what each says.
+    @Test func aRosterOfHundredsSaysEachAsTheServerDoes() {
+        let people = (0 ..< 800).map { with(person("fde-\($0)", "Person \($0)"), active: $0.isMultiple(of: 2) ? now.addingTimeInterval(-Double($0)) : nil) }
+        let agents = (0 ..< 300).map { index in
+            with(company("r-\(index)", "Agent \(index)"), status: index.isMultiple(of: 3) ? .paused : .idle, failures: 3, thread: "t-\(index)", working: index % 5)
+        }
+        let roster = PeopleRoster(channel: people + agents, me: "fde-500", now: now)
+        #expect(roster.count == 1_100 && roster.people.first?.you == true)
+        #expect(roster.people.filter { $0.said(now: now) == "Active now" }.count == 151, "within five minutes, the person aside")
+        #expect(roster.agents.filter(\.resumable).count == 100 && roster.agents.allSatisfy { $0.desk != nil })
+        #expect(roster.agents.first { $0.id == "r-1" }?.state == .workingIn(1) && roster.agents.first { $0.id == "r-3" }?.why == "3 runs failed in a row")
+    }
+
     // MARK: The wire
 
     /// Read as the client reads them (the wire's instants are ISO-8601, which a bare decoder does not read).
@@ -171,9 +311,26 @@ struct PeopleTests {
         #expect(roster.people.map(\.name) == ["Sam"] && roster.people.first?.you == true)
         #expect(roster.agents.map(\.name) == ["Chief of Staff", "Claude Code"])
         #expect(roster.agents.map(\.face) == [.companyAgent("Chief of Staff"), .agent("Claude Code", harness: "claude-code")])
-        #expect(roster.agents.map(\.state) == [nil, nil], "Claude Code is signed in; the Chief of Staff's desk is not held")
+        let next = try #require(members.first { $0.kind == .known(.companyAgent) }?.nextRunAt)
+        #expect(roster.agents.map(\.state) == [.nextCheck(next), nil], "Claude Code is signed in; the Chief of Staff says its next check")
         let wire = try Endpoint<CompanyAgents>.companyAgents.decode(HTTPResponse(status: 200, body: Support.goldens.exchange("company-agents").body))
-        #expect(PeopleRoster(channel: members, me: nil, agents: wire, now: now).agents.map(\.state) == [nil, .signedOut])
+        #expect(PeopleRoster(channel: members, me: nil, agents: wire, now: now).agents.map(\.state) == [.nextCheck(next), .signedOut])
+    }
+
+    /// The server's recorded people and agents (WIRE.md 4zh): presence, a count of threads, a next check with its desk, a pause
+    /// with its reason and its desk.
+    @Test func theRecordedPeopleAndAgentsSayWhatTheServerSays() throws {
+        let body = try Support.goldens.exchange("channel-members-people-and-agents", in: "wire-next").body
+        let members = try Endpoint<MemberList>.members(channel: "c").decode(HTTPResponse(status: 200, body: body)).members
+        let at = try #require(members.first?.lastActiveAt)
+        let roster = PeopleRoster(channel: members, me: "fde_00000000000000000000000000000002", now: at.addingTimeInterval(60))
+        let at10 = at.addingTimeInterval(60)
+        #expect(roster.people.map { $0.said(now: at10) } == [PeopleWords.you, "Active now"])
+        #expect(roster.agents.map(\.name) == ["Chief of Staff", "Claude Code", "Codex CLI", "Eng Lead"])
+        #expect(roster.agents.map { $0.said(now: at10, calendar: calendar) } == ["Next check at 14:00", "Working in 1 thread", nil, "Paused"])
+        #expect(roster.agents.map(\.why) == [nil, nil, nil, "Container failed to start"])
+        #expect(roster.agents.map(\.resumable) == [false, false, false, true])
+        #expect(roster.agents.map { $0.opens(from: nil) } == ["00000000-0000-7000-8000-000000000113", nil, nil, "00000000-0000-7000-8000-000000000118"])
     }
 
     @Test func aDeskIsFoundAmongTheThreadsHeldByItsRoutine() async {

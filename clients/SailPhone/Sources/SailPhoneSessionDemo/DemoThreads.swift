@@ -262,18 +262,33 @@ public struct DemoThreads: Sendable {
         Candidate(id: "fde_00000000000000000000000000000004", name: "Linus Pauling", handle: "linus"),
     ]
 
+    /// A channel's members as People and agents shows them (WIRE.md 4zh): Ada active eight minutes ago, Claude Code working in two
+    /// threads, the Chief of Staff idle until its next check with its desk, and Eng Lead paused after its runs failed.
     func members(of channel: String) -> [Member] {
-        [
-            Member(channelID: channel, kind: .known(.person), id: Self.me, name: "Uday", handle: "uday", left: false),
-            Member(channelID: channel, kind: .known(.person), id: Self.bob, name: "Ada Lovelace", handle: "ada", left: false),
-            Member(channelID: channel, kind: .known(.agent), id: Self.claude, name: "Claude Code", handle: "claude-code", left: false, forPerson: Self.me, harness: .known(.claudeCode), asksFirst: false),
+        let base = now()
+        return [
+            Member(channelID: channel, kind: .known(.person), id: Self.me, name: "Uday", handle: "uday", left: false, lastActiveAt: base),
+            Member(channelID: channel, kind: .known(.person), id: Self.bob, name: "Ada Lovelace", handle: "ada", left: false, lastActiveAt: base.addingTimeInterval(-8 * 60)),
+            Member(
+                channelID: channel, kind: .known(.agent), id: Self.claude, name: "Claude Code", handle: "claude-code", left: false, forPerson: Self.me, harness: .known(.claudeCode),
+                asksFirst: false, workingThreads: 2
+            ),
             Member(channelID: channel, kind: .known(.agent), id: Self.codex, name: "Codex", handle: "codex", left: false, forPerson: Self.me, harness: .known(.codex), asksFirst: false),
-            Member(channelID: channel, kind: .known(.companyAgent), id: Self.chief, name: "Chief of Staff", handle: "chief-of-staff", left: false, harness: .known(.claudeCode), asksFirst: true),
+            Member(
+                channelID: channel, kind: .known(.companyAgent), id: Self.chief, name: "Chief of Staff", handle: "chief-of-staff", left: false, harness: .known(.claudeCode),
+                asksFirst: true, status: .known(.idle), threadID: Known.chiefOfStaff, nextRunAt: Self.nextCheck(after: base)
+            ),
+            Member(
+                channelID: channel, kind: .known(.companyAgent), id: Self.engLead, name: "Eng Lead", handle: "eng-lead", left: false, harness: .known(.claudeCode),
+                asksFirst: true, status: .known(.paused), pausedReason: Self.engLeadPaused, consecutiveFailures: 3
+            ),
         ]
     }
 
     /// The company's own agent the first channel keeps a desk for: its routine's id.
     static let chief = id(708)
+    /// The company's own agent the server paused after its runs failed, which the Inbox asks to resume too; and why.
+    static let engLead = "00000000-0000-7000-8000-000000000082", engLeadPaused = "It could not reach GitHub."
 
     /// The agents' list: the person signed in to Claude Code and out of Codex, and the Chief of Staff idle between its runs.
     func companyAgents() -> CompanyAgents {
@@ -285,6 +300,10 @@ public struct DemoThreads: Sendable {
             ],
             companyAgents: [
                 CompanyRoutineAgent(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", channelID: channel, harness: Self.claude, status: .known(.idle), lastRunAt: now().addingTimeInterval(-60)),
+                CompanyRoutineAgent(
+                    id: Self.engLead, slug: "eng-lead", name: "Eng Lead", channelID: channel, harness: Self.claude, enabled: false, status: .known(.paused),
+                    pausedReason: Self.engLeadPaused, consecutiveFailures: 3
+                ),
             ]
         )
     }
