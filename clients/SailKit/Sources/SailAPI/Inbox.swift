@@ -3,8 +3,9 @@ import Foundation
 /// An item of the caller's inbox (`inbox_item`): something that asks them, made and ended by the server alone, which they snooze or
 /// mark done. It names its thread and its channel for the app to open, and `message` the message it is about where there is one (an
 /// agent's ask, the newest mention); `text` is a preview cut at 280 Unicode scalars, the whole being in the thread; `options` are the
-/// decisions an approval offers. `at` is when it was made, or for a mention when its newest message was posted. `snoozedUntil` is
-/// present exactly while it is snoozed.
+/// decisions an approval offers, and `approval` what a company agent asks leave for (WIRE.md 4v, K3a). An `agent_paused` item names
+/// the company agent the server paused (`routine`, K3e). `at` is when it was made, or for a mention when its newest message was
+/// posted. `snoozedUntil` is present exactly while it is snoozed.
 public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
     /// Whether an item is open, and counted in the person's `inbox_open`, snoozed, or marked done.
     public enum State: String, CaseIterable, Codable, Sendable {
@@ -79,6 +80,22 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
+    /// The company agent an `agent_paused` item is about: its routine, its name, how many of its runs failed in a row, and why it was
+    /// paused, each where the server sent it.
+    public struct Paused: Equatable, Sendable {
+        public let routineID: String
+        public let routineName: String?
+        public let failures: Int?
+        public let reason: String?
+
+        public init(routineID: String, routineName: String? = nil, failures: Int? = nil, reason: String? = nil) {
+            self.routineID = routineID
+            self.routineName = routineName
+            self.failures = failures
+            self.reason = reason
+        }
+    }
+
     public let id: String
     public let kind: Open<InboxKind>
     public let threadID: String
@@ -92,11 +109,13 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
     public let doneAt: Date?
     public let threadTitle: String?
     public let unread: Bool?
+    public let approval: Approval?
+    public let paused: Paused?
 
     public init(
         id: String, kind: Open<InboxKind>, threadID: String, channelID: String, message: String? = nil, text: String,
         options: [Open<ChatDecision>]? = nil, at: Date, state: Open<State>, snoozedUntil: Until? = nil,
-        doneAt: Date? = nil, threadTitle: String? = nil, unread: Bool? = nil
+        doneAt: Date? = nil, threadTitle: String? = nil, unread: Bool? = nil, approval: Approval? = nil, paused: Paused? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -111,15 +130,67 @@ public struct InboxItem: Codable, Equatable, Sendable, Identifiable {
         self.doneAt = doneAt
         self.threadTitle = threadTitle
         self.unread = unread
+        self.approval = approval
+        self.paused = paused
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, message, text, options, at, state, unread
+        case id, kind, message, text, options, at, state, unread, approval
         case threadID = "thread_id"
         case channelID = "channel_id"
         case snoozedUntil = "snoozed_until"
         case doneAt = "done_at"
         case threadTitle = "thread_title"
+        case routineID = "routine_id"
+        case routineName = "routine_name"
+        case failures = "consecutive_failures"
+        case reason = "paused_reason"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let item = try decoder.container(keyedBy: CodingKeys.self)
+        id = try item.decode(String.self, forKey: .id)
+        kind = try item.decode(Open<InboxKind>.self, forKey: .kind)
+        threadID = try item.decode(String.self, forKey: .threadID)
+        channelID = try item.decode(String.self, forKey: .channelID)
+        message = try item.decodeIfPresent(String.self, forKey: .message)
+        text = try item.decode(String.self, forKey: .text)
+        options = try item.decodeIfPresent([Open<ChatDecision>].self, forKey: .options)
+        at = try item.decode(Date.self, forKey: .at)
+        state = try item.decode(Open<State>.self, forKey: .state)
+        snoozedUntil = try item.decodeIfPresent(Until.self, forKey: .snoozedUntil)
+        doneAt = try item.decodeIfPresent(Date.self, forKey: .doneAt)
+        threadTitle = try item.decodeIfPresent(String.self, forKey: .threadTitle)
+        unread = try item.decodeIfPresent(Bool.self, forKey: .unread)
+        approval = try item.decodeIfPresent(Approval.self, forKey: .approval)
+        paused = try item.decodeIfPresent(String.self, forKey: .routineID).map { routine in
+            Paused(
+                routineID: routine, routineName: try item.decodeIfPresent(String.self, forKey: .routineName),
+                failures: try item.decodeIfPresent(Int.self, forKey: .failures), reason: try item.decodeIfPresent(String.self, forKey: .reason)
+            )
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var item = encoder.container(keyedBy: CodingKeys.self)
+        try item.encode(id, forKey: .id)
+        try item.encode(kind, forKey: .kind)
+        try item.encode(threadID, forKey: .threadID)
+        try item.encode(channelID, forKey: .channelID)
+        try item.encodeIfPresent(message, forKey: .message)
+        try item.encode(text, forKey: .text)
+        try item.encodeIfPresent(options, forKey: .options)
+        try item.encode(at, forKey: .at)
+        try item.encode(state, forKey: .state)
+        try item.encodeIfPresent(snoozedUntil, forKey: .snoozedUntil)
+        try item.encodeIfPresent(doneAt, forKey: .doneAt)
+        try item.encodeIfPresent(threadTitle, forKey: .threadTitle)
+        try item.encodeIfPresent(unread, forKey: .unread)
+        try item.encodeIfPresent(approval, forKey: .approval)
+        try item.encodeIfPresent(paused?.routineID, forKey: .routineID)
+        try item.encodeIfPresent(paused?.routineName, forKey: .routineName)
+        try item.encodeIfPresent(paused?.failures, forKey: .failures)
+        try item.encodeIfPresent(paused?.reason, forKey: .reason)
     }
 
     private enum OpenKey: String, CodingKey {

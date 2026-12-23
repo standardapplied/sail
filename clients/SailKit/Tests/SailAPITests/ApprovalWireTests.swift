@@ -56,11 +56,41 @@ import Testing
     }
 
     /// An answer that allows always, or that edits the draft first, is read as an answer of its decision; the edited text itself is not
-    /// read (the card does not offer Edit first).
+    /// read back (what was posted comes as the post's own message).
     @Test(arguments: [("ask-answered-allow-always", ChatDecision.allowAlways), ("ask-answered-edited-text", .allow)])
     func anAnswerToAnApprovalIsReadByItsDecision(name: String, decision: ChatDecision) throws {
         let message = try decode(ChannelMessage.self, try body(name))
         #expect(message.kind == .known(.answer) && message.answer?.decision == .known(decision))
+    }
+
+    /// An approval item carries its approval whole beside its decisions; a paused agent's item names its routine, how many of its runs
+    /// failed and why; neither carries the other's, and each is written back as the server sent it.
+    @Test func anInboxItemCarriesItsApprovalOrThePausedAgent() throws {
+        let page = try decode(InboxPage.self, try body("inbox-approval-post-message"))
+        let post = try #require(page.items.first)
+        #expect(post.approval == (try inboxApproval("inbox-approval-post-message")) && post.paused == nil)
+        let paused = try decode(InboxPage.self, try body("inbox-agent-paused"))
+        let agent = try #require(paused.items.first)
+        #expect(agent.kind == .known(.agentPaused) && agent.approval == nil)
+        #expect(agent.paused == InboxItem.Paused(routineID: "00000000-0000-7000-8000-000000000072", routineName: "Chief of Staff", failures: 3, reason: "Container failed to start"))
+        #expect(paused.items[1].approval?.action == .known(.spawnPlan) && paused.items[1].paused == nil)
+        for item in page.items + paused.items {
+            #expect(try decode(InboxItem.self, try JSONSerialization.jsonObject(with: SailJSON.encode(item))) == item)
+        }
+    }
+
+    /// Edit first's answer is the recorded request: allow, with the person's words as `edited_text`.
+    @Test func anEditedAnswerIsTheRecordedRequest() throws {
+        let exchange = try Goldens.object("wire-next/ask-answered-edited-text.json")
+        let recorded = try #require((exchange["request"] as? [String: Any])?["body"] as? [String: AnyHashable])
+        let answer = ChatAnswer.allowEdited("Northwind legal redlines are ready for sign-off.")
+        let request = try Endpoint.answer(ask: "00000000-0000-7000-8000-000000000070.2", thread: "00000000-0000-7000-8000-000000000070", clientID: ClientID(rawValue: "ans-k3-edit"), with: answer).request
+        #expect(try JSONSerialization.jsonObject(with: request.body ?? Data()) as? [String: AnyHashable] == recorded && answer.decision == .allow)
+    }
+
+    @Test func aPausedAgentIsResumedByItsRoutine() {
+        let request = Endpoint.resume(routine: "00000000-0000-7000-8000-000000000072").request
+        #expect(request.method == .post && request.path == "/v1/routines/00000000-0000-7000-8000-000000000072:resume" && request.body == nil)
     }
 
     @Test func anActionThisClientDoesNotKnowIsKeptByItsWordAndAWakeAndAnApprovalSurviveTheirOwnEncoding() throws {

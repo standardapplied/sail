@@ -96,18 +96,51 @@ import Testing
         return (bench, stream)
     }
 
-    /// An ask is answered from its row with no thread open: the item leaves at once, the answer is the ask's own, and the answer takes it out.
-    @Test func anAskAnsweredFromItsRowLeavesAtOnceAndItsAnswerTakesItOut() async throws {
-        let (bench, _) = try await approval()
+    /// An ask is answered from its row with no thread open, as its card answers it: the item stays, nothing more sent for it however
+    /// often it is pressed, while the answer is on its way and once it is taken, until its own `inbox.removed` takes it out.
+    @Test func anAskAnsweredFromItsRowStaysUntilItsOwnEventTakesItOutAndIsSentOnce() async throws {
+        let (bench, stream) = try await approval()
         bench.store.answer(item: approvalItem, with: .allow)
         let answer = try await bench.asked("POST /v1/threads/00000000-0000-7000-8000-000000000014/messages/00000000-0000-7000-8000-000000000014%2E2:answer")
         #expect(try object(answer.request.body)["decision"] as? String == "allow")
-        #expect(bench.store.outcome(ofItem: approvalItem) == .underWay && bench.store.inboxItems()?.isEmpty == true)
+        #expect(bench.store.outcome(ofItem: approvalItem) == .underWay && bench.store.inboxItems()?.map(\.id) == [approvalItem])
+        bench.store.answer(item: approvalItem, with: .allow)
         bench.store.answer(item: approvalItem, with: .deny(nil))
         let id = try #require(try object(answer.request.body)["client_id"] as? String)
         answer.answer(try Wire.answer("ask-answered", in: "wire-next", seq: 25) { $0["client_id"] = id })
+        await bench.until { bench.store.inboxWrites[approvalItem]?.taken == true }
+        #expect(bench.store.outcome(ofItem: approvalItem) == .underWay && bench.store.inboxItems()?.map(\.id) == [approvalItem])
+        bench.store.answer(item: approvalItem, with: .allow)
+        #expect(bench.desk.asked.count == 0, "pressed again, on its way or taken, nothing more is sent")
+        stream.write(try inboxRemoved(approvalItem, open: 0, at: 26))
         await bench.until { bench.store.inboxWrites.isEmpty }
-        #expect(items(bench).isEmpty && bench.desk.asked.count == 0)
+        #expect(items(bench).isEmpty && bench.store.inboxItems()?.isEmpty == true && inboxOpen(bench) == 0)
+    }
+
+    /// The item's own `inbox.removed`, heard before the answer: the answer then lets the write go, and the item stays out.
+    @Test func anAnswerHeardAfterItsItemsOwnEventLetsTheWriteGo() async throws {
+        let (bench, stream) = try await approval()
+        bench.store.answer(item: approvalItem, with: .allow)
+        let answer = try await bench.asked("POST /v1/threads/00000000-0000-7000-8000-000000000014/messages/00000000-0000-7000-8000-000000000014%2E2:answer")
+        stream.write(try inboxRemoved(approvalItem, open: 0, at: 24))
+        await bench.until { items(bench).isEmpty }
+        #expect(bench.store.inboxWrites[approvalItem] != nil, "on its way, the write waits for its answer")
+        let id = try #require(try object(answer.request.body)["client_id"] as? String)
+        answer.answer(try Wire.answer("ask-answered", in: "wire-next", seq: 25) { $0["client_id"] = id })
+        await bench.until { bench.store.inboxWrites.isEmpty }
+        #expect(bench.store.inboxItems()?.isEmpty == true)
+    }
+
+    /// Edit first's answer is the recorded one: the decision to allow with the person's words as `edited_text`, under its client id.
+    @Test func anEditedAnswerIsSentAsRecorded() async throws {
+        let (bench, _) = try await approval()
+        let recorded = try Exchange("ask-answered-edited-text", in: "wire-next")
+        let words = "Northwind legal redlines are ready for sign-off."
+        bench.store.answer(item: approvalItem, with: .allowEdited(words))
+        let answer = try await bench.asked("POST /v1/threads/00000000-0000-7000-8000-000000000014/messages/00000000-0000-7000-8000-000000000014%2E2:answer")
+        var expected = try object(recorded.requestBody)
+        expected["client_id"] = try object(answer.request.body)["client_id"]
+        #expect(try object(answer.request.body) == expected)
     }
 
     /// A refused answer is said in the server's words and the item is back as it was, to be discarded or asked again under its client id.
@@ -123,17 +156,44 @@ import Testing
         #expect(bench.store.outcome(ofItem: approvalItem) == nil)
     }
 
-    /// An event older than the answer, heard after it, does not put the answered item back: the answer's cursor is its floor.
-    @Test func anOlderEventHeardAfterAnAnswerFromARowDoesNotPutTheItemBack() async throws {
-        let (bench, stream) = try await approval()
-        bench.store.answer(item: approvalItem, with: .allow)
-        let answer = try await bench.asked("POST /v1/threads/00000000-0000-7000-8000-000000000014/messages/00000000-0000-7000-8000-000000000014%2E2:answer")
-        let id = try #require(try object(answer.request.body)["client_id"] as? String)
-        answer.answer(try Wire.answer("ask-answered", in: "wire-next", seq: 25) { $0["client_id"] = id })
+    /// The recorded company agent the server paused, in Sam's inbox.
+    private let pausedItem = "00000000-0000-7000-8000-000000000081"
+
+    private func paused() async throws -> (bench: Bench, stream: StreamDesk.Opened) {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.openInbox()
+        try await bench.asked("GET /v1/inbox?limit=50").answer(try Wire.answer("inbox-agent-paused", in: "wire-next", seq: 11))
+        await bench.until { bench.store.inbox?.isRead == true }
+        return (bench, stream)
+    }
+
+    /// Resume from a paused agent's row resumes its routine: the item stays, sent once, until its own `inbox.removed` takes it out.
+    @Test func aPausedAgentResumedFromItsRowStaysUntilItsOwnEventTakesItOut() async throws {
+        let (bench, stream) = try await paused()
+        bench.store.resume(item: pausedItem)
+        let resume = try await bench.asked("POST /v1/routines/00000000-0000-7000-8000-000000000072:resume")
+        #expect(resume.request.body == nil && bench.store.outcome(ofItem: pausedItem) == .underWay)
+        bench.store.resume(item: pausedItem)
+        resume.answer(HTTPResponse(status: 200, headers: ["seq": "30"], body: Data(#"{"schema_version":1}"#.utf8)))
+        await bench.until { bench.store.inboxWrites[pausedItem]?.taken == true }
+        #expect(bench.store.inboxItems()?.contains { $0.id == pausedItem } == true && bench.desk.asked.count == 0)
+        stream.write(try inboxRemoved(pausedItem, open: 1, at: 31))
         await bench.until { bench.store.inboxWrites.isEmpty }
-        stream.write(try Wire.frame("inbox-added-approval", id: 20))
-        await bench.until { bench.store.cursor == Cursor(20) }
-        #expect(items(bench).isEmpty && bench.store.inboxItems()?.isEmpty == true)
+        #expect(bench.store.inboxItems()?.contains { $0.id == pausedItem } == false)
+    }
+
+    /// A resume the server refuses is said in its words, and may be asked again; an item that names no paused agent sends nothing.
+    @Test func aRefusedResumeIsSaidAndAnItemWithNoPausedAgentSendsNothing() async throws {
+        let (bench, _) = try await paused()
+        bench.store.resume(item: "00000000-0000-7000-8000-000000000080")
+        #expect(bench.store.inboxWrites.isEmpty)
+        bench.store.resume(item: pausedItem)
+        try await bench.asked("POST /v1/routines/00000000-0000-7000-8000-000000000072:resume").answer(try Wire.answer("refusal-inbox-not-yours", seq: 0))
+        await bench.until { bench.store.outcome(ofItem: pausedItem) != .underWay }
+        #expect(bench.store.outcome(ofItem: pausedItem) == .refused("That item is not in your inbox."))
+        bench.store.resume(item: pausedItem)
+        _ = try await bench.asked("POST /v1/routines/00000000-0000-7000-8000-000000000072:resume")
     }
 
     /// The same answer pressed again on a row whose answer failed is the same request: sent under the client id it had.

@@ -20,6 +20,8 @@ public enum ApprovalWords {
     /// A plan's answers, and a post's.
     public static let start = "Start", notNow = "Not now"
     public static let approveAndSend = "Approve and send", deny = "Deny"
+    /// A post's answer that opens its words to edit before they are sent, and the sheet's Send and Cancel.
+    public static let editFirst = "Edit first", send = "Send", cancel = "Cancel"
 
     /// The standing grant offered beside a post's answers: its routine posts to `channel` from now on without asking.
     public static func alwaysAllow(in channel: String) -> String {

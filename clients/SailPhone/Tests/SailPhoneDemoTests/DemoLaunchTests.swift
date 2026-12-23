@@ -53,6 +53,8 @@ struct DemoLaunchTests {
         let launch = DemoLaunch(arguments: ["-fake", "-inbox-tab", "done", "-inbox-open", "-fake-inbox", "empty"])
         #expect(launch.app.inbox == InboxLaunch(tab: .done, opensFirst: true) && launch.inbox == .empty)
         #expect(DemoLaunch(arguments: []).app.inbox == DemoLaunch(arguments: ["-inbox-tab", "nonsense"]).app.inbox)
+        let acting = DemoLaunch(arguments: ["-fake", "-inbox-press", "-inbox-edit", "-inbox-refuses"])
+        #expect(acting.app.inbox == InboxLaunch(pressesFirst: true, editsFirst: true) && acting.refuses && !DemoLaunch(arguments: []).refuses)
     }
 
     @Test func theLaunchAsksTheChannelsScreensForTheirStates() {

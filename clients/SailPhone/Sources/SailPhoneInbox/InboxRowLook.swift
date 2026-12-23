@@ -2,7 +2,8 @@ import SailDesign
 import SailPanels
 
 /// What a row of the Inbox says and offers, as the phone draws it: the model's ``InboxRowFacts`` read once into the words and acts a
-/// row view shows, so the view holds no rule of its own.
+/// row view shows, so the view holds no rule of its own. A row that settles what its item asks (``InboxAsk``) says it as the board
+/// does: the question, who asks and where, what is asked, and its actions inline.
 struct InboxRowLook: Equatable {
     let id: String
     let title: String
@@ -25,7 +26,23 @@ struct InboxRowLook: Equatable {
     let acts: [InboxAct]
     /// What became of a write of it that failed, to say under it.
     let note: Note?
+    /// What it asks that the row settles itself, with its actions; nil for a row that says its item in its line.
+    let ask: Ask?
     let voice: String
+
+    /// A row that settles what its item asks: its question in the title, who asks and where under it, what is asked in up to three
+    /// lines, then its actions, the primary first, the rest under its ⋯; each off while one is on its way, which shows on its own.
+    struct Ask: Equatable {
+        let question: String
+        let byline: String
+        let words: String
+        let main: [InboxAskAction]
+        let more: [InboxAskAction]
+        /// The action on its way, or taken and waiting for the item to leave.
+        let sending: InboxAskAction?
+        /// Whether its actions may be pressed: none is on its way or taken.
+        let open: Bool
+    }
 
     struct Swipe: Equatable {
         let firm: InboxAct?
@@ -60,11 +77,18 @@ struct InboxRowLook: Equatable {
         status = facts.line.status
         unread = facts.unread
         pending = facts.pending
-        asks = [.ask, .approval, .waits].contains(facts.kind)
+        asks = [.ask, .approval, .waits, .agentPaused].contains(facts.kind)
         acts = facts.acts
         answers = facts.answers
         swipe = Swipe(firm: acts.first { $0.snooze == nil }, snoozes: acts.filter { $0.snooze != nil })
         inline = [.waits, .limit].contains(facts.kind) ? acts.filter { $0.snooze == nil } : []
+        ask = facts.ask.map { ask in
+            let actions = ask.actions
+            return Ask(
+                question: ask.question, byline: ask.byline, words: ask.words, main: actions.main, more: actions.more,
+                sending: (actions.main + actions.more).first { $0.sends(facts.settling) }, open: !facts.pending
+            )
+        }
         voice = facts.voice
         note = switch facts.outcome {
         case let .refused(words)?: .refused(words)

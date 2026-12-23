@@ -430,7 +430,8 @@ public struct DemoThreads: Sendable {
         let answered = ChannelMessage.Ask.Answered(by: Self.me, decision: .known(.allow), answer: "\(seed.id).3")
         let card = ChannelMessage(
             id: ask, threadID: seed.id, seq: 2, author: Self.claude, at: at(seed.minutesAgo), kind: .known(.ask),
-            ask: .init(to: Self.me, requestID: "req-\(seed.id)", question: seed.text, options: options, request: request, answered: settled ? answered : nil), event: 2
+            ask: .init(to: Self.me, requestID: "req-\(seed.id)", question: seed.text, options: options, request: request, answered: settled ? answered : nil, approval: seed.approval),
+            event: 2
         )
         guard settled else { return [first, card] }
         let reply = ChannelMessage(id: "\(seed.id).3", threadID: seed.id, seq: 3, author: Self.me, at: at(seed.minutesAgo - 1), kind: .known(.answer), answer: .init(ask: ask, decision: .known(.allow)), event: 3)

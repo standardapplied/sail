@@ -94,14 +94,16 @@ public struct Inbox: Equatable, Sendable {
 
     /// The items as a screen draws them while `writes` are on their way, each shown as it will be once the server takes it: an item
     /// being marked done or reopened left out of the list it leaves, one being snoozed in its place among the snoozed, or let go when
-    /// that is past the pages read. A write that failed shows its item as the server last told it.
+    /// that is past the pages read. An item being answered or resumed stays where it is until the server's own event takes it out. A
+    /// write that failed shows its item as the server last told it.
     func shown(with writes: [String: InboxWrite]) -> [InboxItem] {
         var shown = self
         for write in writes.values where write.failed == nil {
             guard let item = items.first(where: { $0.id == write.item }) else { continue }
             switch write.kind {
-            case .done, .reopen, .answer: shown.remove(item.id)
+            case .done, .reopen: shown.remove(item.id)
             case let .snooze(until): shown.place(item.snoozed(until))
+            case .answer, .resume: break
             }
         }
         return shown.items
@@ -113,7 +115,7 @@ extension InboxItem {
     func snoozed(_ until: Until) -> InboxItem {
         InboxItem(
             id: id, kind: kind, threadID: threadID, channelID: channelID, message: message, text: text, options: options, at: at,
-            state: .known(.snoozed), snoozedUntil: until, threadTitle: threadTitle, unread: unread
+            state: .known(.snoozed), snoozedUntil: until, threadTitle: threadTitle, unread: unread, approval: approval, paused: paused
         )
     }
 }

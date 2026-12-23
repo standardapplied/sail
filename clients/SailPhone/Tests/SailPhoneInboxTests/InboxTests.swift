@@ -169,6 +169,86 @@ struct InboxTests {
         #expect(InboxRowLook(facts(.review)).note == nil)
     }
 
+    // MARK: Rows that settle what they ask
+
+    private func post(pending: Bool = false, outcome: WriteOutcome? = nil, settling: InboxWrite.Kind? = nil) throws -> InboxRowFacts {
+        let approval = Approval(
+            action: .known(.postMessage), routineName: "Chief of Staff", targetChannelName: "sales", text: "Friday works.",
+            alwaysAllowScope: .init(kind: "channel_outbound_post", channelName: "sales")
+        )
+        let item = InboxItem(
+            id: "i", kind: .known(.approval), threadID: "t", channelID: "c", message: "t.2", text: "Post?", options: [.known(.allow), .known(.allowAlways), .known(.deny)],
+            at: Date(timeIntervalSince1970: 0), state: .known(.open), threadTitle: "Northwind renewal", approval: approval
+        )
+        let ask = try #require(InboxAsk(item, channel: "app"))
+        return InboxRowFacts(
+            id: "i", channel: "c", thread: "t", kind: .approval, line: InboxLine(kind: .approval, thread: "Northwind renewal", text: "Post?", channel: "app", snoozed: nil, time: "09:13"),
+            unread: true, snoozes: Snooze.allCases, pending: pending, outcome: outcome, ask: ask, settling: settling
+        )
+    }
+
+    @Test func aRowThatSettlesItsAskSaysTheQuestionWhoAndWhatAndOffersItsActions() throws {
+        let row = InboxRowLook(try post())
+        let ask = try #require(row.ask)
+        #expect(ask.question == "Post in # sales?" && ask.byline == "Chief of Staff · Northwind renewal" && ask.words == "“Friday works.”")
+        #expect(ask.main.map(\.title) == ["Approve and send", "Edit first"] && ask.main.map(\.primary) == [true, false])
+        #expect(ask.more.map(\.title) == ["Deny", "Always allow in # sales"])
+        #expect(ask.open && ask.sending == nil && row.asks && row.answers.isEmpty && row.inline.isEmpty)
+        #expect(row.voice == "Post in # sales?, Chief of Staff · Northwind renewal, “Friday works.”, new, 09:13")
+        #expect(InboxRowLook(facts(.agentPaused)).asks)
+    }
+
+    /// On its way, and once taken until the item leaves, every action is off and the one sent shows it; refused, they are on again
+    /// and the server's words are said under the row.
+    @Test func aRowsActionsAreOffWhileOneIsOnItsWayAndOnAgainOnceRefused() throws {
+        let sending = InboxRowLook(try post(pending: true, settling: .answer(.allowAlways, ask: "t.2", thread: "t", clientID: ClientID())))
+        #expect(sending.ask?.open == false && sending.ask?.sending?.title == "Always allow in # sales")
+        #expect(sending.voice.hasSuffix(", pending, new, 09:13"))
+        let edited = InboxRowLook(try post(pending: true, settling: .answer(.allowEdited("Friday."), ask: "t.2", thread: "t", clientID: ClientID())))
+        #expect(edited.ask?.sending?.title == "Edit first")
+        let refused = InboxRowLook(try post(outcome: .refused("This ask was already answered.")))
+        #expect(refused.ask?.open == true && refused.ask?.sending == nil && refused.note == .refused("This ask was already answered."))
+    }
+
+    /// The demo's inbox, read through the session: a post, a plan and a paused agent settle themselves; an action pressed twice is
+    /// sent once, and its row stays, its actions off, until the server takes the item out.
+    @Test func theDemosAsksSettleThemselvesAndAnActionPressedTwiceIsSentOnce() async throws {
+        let session = await started()
+        let feed = InboxFeed(session: session)
+        feed.start()
+        let end = ContinuousClock.now + .seconds(10)
+        while feed.panel.rows.isEmpty, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        let asks = feed.panel.rows.compactMap(\.ask)
+        #expect(asks.map(\.question) == ["Post in # sales?", "Start 3 sub-threads?", "Eng Lead is paused"])
+        #expect(asks.map(\.words) == [
+            "“@Jon the Northwind renewal is due Friday and the contract still shows last year's seats.”", "CTO questions, Insurance checks, October invoice",
+            "3 runs failed in a row. It could not reach GitHub.",
+        ])
+        let plan = try #require(feed.panel.rows.first { $0.ask?.question == "Start 3 sub-threads?" })
+        feed.settle(.answer(.allow), on: plan.id)
+        feed.settle(.answer(.deny(nil)), on: plan.id)
+        guard case let .answer(answer, ask, thread, _)? = session.store.inboxWrites[plan.id]?.kind else { Issue.record("no answer on its way"); return }
+        #expect(answer == .allow && ask == "\(plan.thread).2" && thread == plan.thread, "the second press sent nothing in place of the first")
+        while session.store.inboxWrites[plan.id]?.taken != true, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        let after = try #require(feed.panel.rows.first { $0.id == plan.id })
+        #expect(after.pending && InboxRowLook(after).ask?.open == false && InboxRowLook(after).ask?.sending?.title == "Start")
+    }
+
+    /// A refusal is said on the row in the server's words, its actions on again; Edit first opens the post's words over the list.
+    @Test func aRefusedActionIsSaidOnItsRowAndEditFirstOpensThePostsWords() async throws {
+        let session = PhoneSession(client: SailClient(transport: DemoServer(goldens: Goldens.root, scripts: [InboxRefusals()]), token: "demo"))
+        session.start()
+        let feed = InboxFeed(session: session, launch: InboxLaunch(pressesFirst: true, editsFirst: true))
+        feed.start()
+        let end = ContinuousClock.now + .seconds(10)
+        while feed.panel.rows.first?.outcome == nil, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+        let first = try #require(feed.panel.rows.first)
+        #expect(first.outcome == .refused("Sam answered this already.") && InboxRowLook(first).ask?.open == true)
+        #expect(feed.editing == InboxFeed.Editing(
+            row: first.id, question: "Post in # sales?", draft: "@Jon the Northwind renewal is due Friday and the contract still shows last year's seats."
+        ))
+    }
+
     @Test func aSectionsCountIsLeftOutWhileMorePagesAreLeft() {
         let panel = InboxPanelModel()
         panel.show(.items([facts(.ask), facts(.review)], more: true, failed: nil), count: 2)

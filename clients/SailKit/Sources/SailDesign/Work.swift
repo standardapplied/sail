@@ -227,6 +227,7 @@ extension InboxKind {
         case .review: "Review"
         case .waits: "Waiting on you"
         case .mention: "Mention"
+        case .agentPaused: "Agent paused"
         }
     }
 }
