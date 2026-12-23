@@ -163,15 +163,16 @@ struct PeopleTests {
 
     // MARK: The wire
 
+    /// Read as the client reads them (the wire's instants are ISO-8601, which a bare decoder does not read).
     @Test func theRecordedMembersAndAgentsListMakeTheRoster() throws {
-        let members = try JSONDecoder().decode(MemberList.self, from: Support.goldens.exchange("channel-members-company-agents", in: "wire-next").body).members
-        let agents = try JSONDecoder().decode(CompanyAgents.self, from: Support.goldens.exchange("company-agents-signed-in", in: "wire-next").body)
+        let members = try Endpoint<MemberList>.members(channel: "c").decode(HTTPResponse(status: 200, body: Support.goldens.exchange("channel-members-company-agents", in: "wire-next").body)).members
+        let agents = try Endpoint<CompanyAgents>.companyAgents.decode(HTTPResponse(status: 200, body: Support.goldens.exchange("company-agents-signed-in", in: "wire-next").body))
         let roster = PeopleRoster(channel: members, me: "fde_00000000000000000000000000000001", agents: agents, now: now)
         #expect(roster.people.map(\.name) == ["Sam"] && roster.people.first?.you == true)
         #expect(roster.agents.map(\.name) == ["Chief of Staff", "Claude Code"])
         #expect(roster.agents.map(\.face) == [.companyAgent("Chief of Staff"), .agent("Claude Code", harness: "claude-code")])
         #expect(roster.agents.map(\.state) == [nil, nil], "Claude Code is signed in; the Chief of Staff's desk is not held")
-        let wire = try JSONDecoder().decode(CompanyAgents.self, from: Support.goldens.exchange("company-agents").body)
+        let wire = try Endpoint<CompanyAgents>.companyAgents.decode(HTTPResponse(status: 200, body: Support.goldens.exchange("company-agents").body))
         #expect(PeopleRoster(channel: members, me: nil, agents: wire, now: now).agents.map(\.state) == [nil, .signedOut])
     }
 
