@@ -6,7 +6,8 @@ import Testing
 
 /// People and agents kept live: a channel's members, while a screen watches them, are read again once as it shows and as the stream
 /// says the channel's open turns moved; coalesced, a burst one read and no two closer than the floor; never unwatched, never for
-/// another channel. A paused company agent resumed from its row: under way, then taken until the members say it resumed; a refusal
+/// another channel; the screen that watched last owns the watch. A paused company agent resumed from its row: under way until its
+/// own answer, which places its member resumed; a refusal
 /// said in the server's words; an answer that never comes sends nothing more.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct SessionLiveMembersTests {
@@ -33,7 +34,7 @@ import Testing
     /// Opened and watched, its first read again answered as the members were.
     private func watched() async throws -> (Bench, StreamDesk.Opened) {
         let (bench, stream) = try await opened()
-        bench.store.watchMembers(of: channelID)
+        _ = bench.store.watchMembers(of: channelID)
         try await bench.asked(membersLine).answer(try members(seq: 0))
         await bench.until { !bench.store.membersDue }
         return (bench, stream)
@@ -87,8 +88,8 @@ import Testing
     @Test func watchingReadsTheMembersOnceNowAndHoldsWhatTheyNowSay() async throws {
         let (bench, _) = try await opened()
         #expect(bench.store.members[channelID]?.first { $0.id == "claude-code" }?.workingThreads == 1)
-        bench.store.watchMembers(of: channelID)
-        bench.store.watchMembers(of: channelID)
+        _ = bench.store.watchMembers(of: channelID)
+        _ = bench.store.watchMembers(of: channelID)
         try await bench.asked(membersLine).answer(try members(seq: 1) { member in
             if member["id"] as? String == "claude-code" { member["working_threads"] = 2 }
         })
@@ -125,11 +126,39 @@ import Testing
         await bench.until { bench.store.running == 1 }
         #expect(bench.desk.asked.count == 0, "a turn as held, another channel's, a thread's words: no read")
 
-        bench.store.unwatchMembers(of: channelID)
+        bench.store.unwatchMembers(bench.store.membersWatcher)
         stream.write(try turn("t.1", at: 8), try Wire.frame("counts-changed", in: "wire-next", id: 9))
         await bench.until { bench.store.cursor == Cursor(9) }
         await bench.until { bench.store.running == 1 }
         #expect(bench.desk.asked.count == 0 && bench.store.watchedMembers == nil, "not watched, nothing is read")
+    }
+
+    /// Two sheets of one channel, the second shown before the first is gone: the first's unwatch, late, ends nothing.
+    @Test func aLateUnwatchOfAnEarlierScreenEndsNoWatch() async throws {
+        let (bench, stream) = try await opened()
+        let first = bench.store.watchMembers(of: channelID)
+        let second = bench.store.watchMembers(of: channelID)
+        try await bench.asked(membersLine).answer(try members(seq: 0))
+        await bench.until { !bench.store.membersDue }
+        bench.store.unwatchMembers(first)
+        #expect(bench.store.watchedMembers == channelID)
+        bench.clock.advance(by: SessionStore.membersFloor)
+        stream.write(try turn("t.1", at: 5))
+        _ = try await bench.asked(membersLine)
+        bench.store.unwatchMembers(second)
+        #expect(bench.store.watchedMembers == nil)
+    }
+
+    /// A company agent's run or pause is told on its home channel by `foundations.changed`, which may be another than the one
+    /// watched: the watched members are read again for it.
+    @Test func aRoutineChangedReadsTheWatchedMembersAgain() async throws {
+        let (bench, stream) = try await watched()
+        bench.clock.advance(by: SessionStore.membersFloor)
+        stream.write(try Wire.frame("foundations-changed", id: 5) { data in
+            data["object"] = ["kind": "routine", "id": "r1"]
+            data["channel_id"] = elsewhere
+        })
+        _ = try await bench.asked(membersLine)
     }
 
     @Test func thePersonsCountsMovingReadsTheWatchedMembersAgain() async throws {
@@ -170,7 +199,7 @@ import Testing
 
     // MARK: Resume
 
-    @Test func aResumedAgentIsUnderWayThenTakenUntilItsMembersSayItResumed() async throws {
+    @Test func aResumedAgentIsUnderWayUntilItsAnswerWhichPlacesItResumedAndTheMembersAreReadAgain() async throws {
         let (bench, _) = try await watched()
         bench.clock.advance(by: SessionStore.membersFloor)
         bench.store.resume(routine: engLead, in: channelID)
@@ -179,10 +208,12 @@ import Testing
         bench.store.resume(routine: engLead, in: channelID)
         resume.answer(try Wire.answer("routine-resumed", in: "wire-next", seq: 32))
         let read = try await bench.asked(membersLine)
-        #expect(bench.store.routineResumes[engLead]?.taken == true && bench.store.outcome(ofResume: engLead) == .underWay, "taken, it waits for the members")
-        read.answer(try members(seq: 32, resumed))
-        await bench.until { bench.store.routineResumes.isEmpty }
-        #expect(status(bench, of: engLead) == .known(.idle))
+        #expect(bench.store.routineResumes.isEmpty && bench.store.outcome(ofResume: engLead) == nil, "its own answer ends it")
+        let member = bench.store.members[channelID]?.first { $0.id == engLead }
+        #expect(member?.status == .known(.idle) && member?.pausedReason == nil && member?.consecutiveFailures == nil, "as the answer says")
+        read.reply(.failure(.unreachable("gone")))
+        await bench.until { !bench.store.membersDue }
+        #expect(status(bench, of: engLead) == .known(.idle) && bench.store.outcome(ofResume: engLead) == nil, "a read again that fails pins nothing")
         await bench.until { bench.store.running == 1 }
         #expect(bench.desk.asked.count == 0, "pressed twice, sent once")
     }
@@ -207,11 +238,23 @@ import Testing
         for _ in 0 ..< 3 { bench.store.resume(routine: engLead, in: channelID) }
         await bench.until { bench.store.running == 2 }
         #expect(bench.desk.asked.count == 0 && bench.store.outcome(ofResume: engLead) == .underWay)
-        bench.store.unwatchMembers(of: channelID)
-        #expect(bench.store.outcome(ofResume: engLead) == .underWay, "one on its way is not let go with the screen")
         resume.reply(.failure(.unreachable("lost")))
         await bench.until { bench.store.outcome(ofResume: engLead) != .underWay }
         guard case .unconfirmed? = bench.store.outcome(ofResume: engLead) else { Issue.record("not said unconfirmed"); return }
+        bench.store.unwatchMembers(bench.store.membersWatcher)
+        #expect(bench.store.outcome(ofResume: engLead) == nil, "its screen gone, the failure goes with it")
+    }
+
+    /// A resume whose answer, a failure, lands after its screen went is let go: the sheet opened again starts clean.
+    @Test func aResumeFailureThatLandsWithNoScreenIsLetGo() async throws {
+        let (bench, _) = try await watched()
+        bench.store.resume(routine: engLead, in: channelID)
+        let resume = try await bench.asked(resumeLine)
+        bench.store.unwatchMembers(bench.store.membersWatcher)
+        #expect(bench.store.outcome(ofResume: engLead) == .underWay, "one on its way is not let go with the screen")
+        resume.reply(.failure(.unreachable("lost")))
+        await bench.until { bench.store.routineResumes.isEmpty }
+        #expect(bench.store.outcome(ofResume: engLead) == nil)
     }
 
     @Test func theInboxsResumeIsTheSameRequestAndReadsTheWatchedMembersAgain() async throws {

@@ -27,6 +27,8 @@ struct PeopleSheet: View {
     private let adding: Bool
     @State private var detent: PresentationDetent
     @State private var path: [AddPeoplePage] = []
+    /// Its watch of the channel's members, which it alone ends.
+    @State private var watch: Int?
     @Environment(\.look) private var look
 
     init(session: PhoneSession, place: PeoplePlace, large: Bool = false, adding: Bool = false, open: @escaping @MainActor (String) -> Void) {
@@ -66,12 +68,12 @@ struct PeopleSheet: View {
         }
         .task(id: channel) {
             session.store.readCompanyAgents()
-            if let channel { session.store.watchMembers(of: channel) }
+            if let channel { watch = session.store.watchMembers(of: channel) }
             if adding, path.isEmpty, let first = AddPeoplePage.offered(channel: channel, named: channelName(session.store), thread: here).first { path = [first] }
         }
         .onDisappear {
             session.store.closeCompanyAgents()
-            if let channel { session.store.unwatchMembers(of: channel) }
+            if let watch { session.store.unwatchMembers(watch) }
         }
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)

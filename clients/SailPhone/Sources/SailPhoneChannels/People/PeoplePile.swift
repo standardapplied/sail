@@ -129,18 +129,16 @@ private struct PileFaces: View {
                 }
             }
             .frame(width: PileFacesRoom.room(pile.shown), alignment: .trailing)
-            // Two digits' room whatever the count, so a count that grows or arrives moves nothing.
-            Text(Self.roomy)
-                .sailText(.labelStrong)
-                .monospacedDigit()
-                .hidden()
-                .overlay(alignment: .leading) {
-                    Text(pile.known ? String(pile.count) : "")
-                        .sailText(.labelStrong)
-                        .foregroundStyle(Color(look.textSecondary))
-                        .monospacedDigit()
-                        .fixedSize()
-                }
+            // The count's own width, digits of one width: two digits' room at least, so a count that arrives or grows to 99 moves
+            // nothing, and "99+" at most.
+            ZStack(alignment: .leading) {
+                Text(Self.roomy).hidden()
+                Text(pile.known ? PeopleWords.pileCount(pile.count) : "")
+                    .foregroundStyle(Color(look.textSecondary))
+            }
+            .sailText(.labelStrong)
+            .monospacedDigit()
+            .fixedSize()
         }
         .padding(.horizontal, roomy ? Look.Space.xs : 0)
         .frame(minHeight: Look.Size.bar)
@@ -150,5 +148,4 @@ private struct PileFaces: View {
     }
 
     private static let roomy = "00"
-
 }

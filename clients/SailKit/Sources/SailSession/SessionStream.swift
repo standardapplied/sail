@@ -224,10 +224,10 @@ extension SessionStore {
                 let change = try Change(sent)
                 cursor = change.id
                 if reading > 0 { kept.append(change) }
-                let moves = movesTurns(change)
+                turnsMoved = false
                 let changed = try apply(change)
                 if !changed.isDisjoint(with: [.agents, .routines]) { agentsChanged() }
-                if moves { membersMoved(in: nil) }
+                if turnsMoved || movesMembers(change.type, changed) { membersMoved(in: nil) }
                 onChange(changed)
             default: break
             }
@@ -285,8 +285,13 @@ extension SessionStore {
             forget(channel: id)
             return Changed.held.union(.agents)
         case "thread.added", "thread.changed", "thread.read":
-            place(try change.object(ChannelThread.self), at: change.id, adds: change.type == "thread.added")
-        case "thread.removed": remove(try change.object(ChannelThread.self), at: change.id)
+            let thread = try change.object(ChannelThread.self)
+            turnMoved(thread, removed: false)
+            place(thread, at: change.id, adds: change.type == "thread.added")
+        case "thread.removed":
+            let thread = try change.object(ChannelThread.self)
+            turnMoved(thread, removed: true)
+            remove(thread, at: change.id)
         case "message.added", "message.changed":
             place(try change.object(ChannelMessage.self), in: change.channelID, at: change.id, added: change.type == "message.added")
         case "member.added", "member.changed":
@@ -426,7 +431,6 @@ extension SessionStore {
         members[channel] = list.placing(member)
         memberTold(in: channel)
         settleAdds(to: channel)
-        settleResumes(in: channel)
     }
 
     /// The person read `channel` up to its `read_up_to`, told by its answer or by their own `channel.changed`, at any cursor: every

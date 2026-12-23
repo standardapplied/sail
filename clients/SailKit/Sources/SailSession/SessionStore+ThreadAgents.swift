@@ -2,7 +2,8 @@ import SailAPI
 import SailChat
 
 /// The person's add of an agent to a thread (`POST /v1/threads/{t}/agents`, WIRE.md 4s, 4zf), from People and agents, kept until the
-/// server answers it, or, failed, until it is asked again or its screen lets it go. One that failed in words made nothing
+/// server answers it, or, failed, until it is asked again or its screen lets it go; a failure that lands while no screen shows its
+/// thread is let go as it lands. One that failed in words made nothing
 /// (``SailError/tookNothing``); any other failure may follow an add the server did (`mayBeTaken`). The request names no client id:
 /// asked again, it is the same add, which the server takes once. Taken, it is let go: the thread its answer places holds the agent.
 public struct AgentAdd: Equatable, Sendable {
@@ -42,6 +43,10 @@ extension SessionStore {
                 onChange([.threads, .thread])
             } catch {
                 guard !Task.isCancelled, !ends(error), var failing = agentAdds[key] else { return }
+                guard agentAddsShown == thread else {
+                    agentAdds[key] = nil
+                    return onChange(.thread)
+                }
                 failing.failed = error
                 failing.mayBeTaken = error.tookNothing ? failing.mayBeTaken : true
                 agentAdds[key] = failing
@@ -58,8 +63,21 @@ extension SessionStore {
         return add.mayBeTaken ? .unconfirmed(words) : .refused(words)
     }
 
-    /// The screen that adds agents to `thread` goes: each add of it that failed is let go; one on its way is answered as any is.
+    /// The screen that adds agents to `thread` shows: it starts clean, each add of it that failed before let go; one on its way is
+    /// shown so. A failure is said only on the screen that shows its thread.
+    public func showAgentAdds(to thread: String) {
+        agentAddsShown = thread
+        letGoFailedAdds(to: thread)
+    }
+
+    /// The screen that adds agents to `thread` goes: each add of it that failed is let go, and one on its way that fails later is let
+    /// go as it lands; one the server takes places its thread as any answer does.
     public func letGoAgentAdds(to thread: String) {
+        if agentAddsShown == thread { agentAddsShown = nil }
+        letGoFailedAdds(to: thread)
+    }
+
+    private func letGoFailedAdds(to thread: String) {
         let before = agentAdds.count
         agentAdds = agentAdds.filter { $0.key.thread != thread || $0.value.failed == nil }
         if agentAdds.count != before { onChange(.thread) }

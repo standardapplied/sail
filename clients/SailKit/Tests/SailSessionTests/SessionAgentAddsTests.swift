@@ -17,6 +17,7 @@ import Testing
         let bench = Bench()
         _ = try await bench.launch()
         try await bench.open(channel: channelID)
+        bench.store.showAgentAdds(to: threadID)
         return bench
     }
 
@@ -71,6 +72,29 @@ import Testing
         #expect(again.request.body == first.request.body)
         again.answer(try added(seq: 7))
         await bench.until { bench.store.agentAdds.isEmpty }
+    }
+
+    /// Add tapped, the page closed, the request then fails: the failure is let go as it lands, and the page opened again starts
+    /// clean, with Add, not Ask again.
+    @Test func aFailureThatLandsAfterItsPageWentIsLetGoAndThePageStartsClean() async throws {
+        let bench = try await opened()
+        bench.store.addAgent("codex", to: threadID)
+        let add = try await bench.asked(line)
+        bench.store.letGoAgentAdds(to: threadID)
+        #expect(bench.store.outcome(ofAdding: "codex", to: threadID) == .underWay, "one on its way is not let go with the page")
+        add.reply(.failure(.unreachable("lost")))
+        await bench.until { bench.store.agentAdds.isEmpty }
+        bench.store.showAgentAdds(to: threadID)
+        #expect(bench.store.outcome(ofAdding: "codex", to: threadID) == nil)
+    }
+
+    @Test func aPageOpenedAgainStartsCleanOfAFailureShownBefore() async throws {
+        let bench = try await opened()
+        bench.store.addAgent("codex", to: threadID)
+        try await bench.asked(line).reply(.failure(.unreachable("lost")))
+        await bench.until { bench.store.agentAdds.values.contains { $0.failed != nil } }
+        bench.store.showAgentAdds(to: threadID)
+        #expect(bench.store.agentAdds.isEmpty)
     }
 
     @Test func aFailedAddIsLetGoWithItsScreen() async throws {

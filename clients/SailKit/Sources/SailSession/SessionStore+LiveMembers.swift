@@ -3,45 +3,53 @@ import SailAPI
 /// A channel's members kept live while a screen shows them (People and agents): what each agent works on (`working_threads`), a
 /// company agent's state and next check, and when each person was last active move with no event of the member's own, so the members
 /// are read again as the stream says the channel's open turns moved (WIRE.md 4zh, O4): a `thread.*` of the channel whose turn opened,
-/// closed or changed hands, or the person's `counts.changed`. One channel at a time, and only while it is watched; the reads are
+/// closed or changed hands, the person's `counts.changed`, or a `foundations.changed` of a routine or of the agents offered. One channel at a time, and only while it is watched; the reads are
 /// coalesced: a burst of events is one read, never one an event, and no two go closer than ``membersFloor``.
 extension SessionStore {
     /// The least time between two reads again of the members watched: what a burst of turns opening and closing costs at most.
     public static let membersFloor: Duration = .seconds(2)
 
     /// A screen shows the members of `channel` and keeps them live: they are read again once now (no event says when a person was
-    /// last active) and as the stream says the channel's open turns moved, until ``unwatchMembers(of:)``. Members not held are not
-    /// read; another channel watched before is let go.
-    public func watchMembers(of channel: String) {
-        guard watchedMembers != channel else { return }
-        letGoMembersRead()
-        watchedMembers = channel
+    /// last active) and as the stream says the channel's open turns or its company agents moved, until ``unwatchMembers(_:)`` is
+    /// given the token this returns. The screen that watched last owns the watch: an earlier screen's unwatch, late, ends nothing.
+    /// Members not held are not read; another channel watched before is let go.
+    public func watchMembers(of channel: String) -> Int {
+        membersWatches += 1
+        membersWatcher = membersWatches
+        if watchedMembers != channel {
+            letGoMembersRead()
+            watchedMembers = channel
+        }
         membersMoved(in: channel)
+        return membersWatcher
     }
 
-    /// No screen shows the members of `channel` any more: nothing more is read for them, a read on its way is not held, and each
-    /// resume of its agents that waits on nothing more from the server (taken, or failed) is let go.
-    public func unwatchMembers(of channel: String) {
-        guard watchedMembers == channel else { return }
+    /// The screen that `watch` was given to no longer shows the members: unless a later screen watches them now, nothing more is read
+    /// for them and a read on its way is not held.
+    public func unwatchMembers(_ watch: Int) {
+        guard watch == membersWatcher, let channel = watchedMembers else { return }
         letGoMembersRead()
         watchedMembers = nil
-        let waiting = routineResumes.filter { $0.value.channel == channel && ($0.value.taken || $0.value.failed != nil) }.map(\.key)
-        guard !waiting.isEmpty else { return }
-        for routine in waiting { routineResumes[routine] = nil }
+        letGoResumes(in: channel)
         onChange(.threads)
     }
 
-    /// Whether `change`, about to be applied, moves the open turns of the channel watched: a thread of it whose turn opened, closed
-    /// or is another, as held; a thread not held whose turn may have; or the person's counts. Nothing is decoded unless one is watched.
-    func movesTurns(_ change: Change) -> Bool {
-        guard let watched = watchedMembers else { return false }
-        if change.type == "counts.changed" { return true }
-        guard change.channelID == watched, ["thread.added", "thread.changed", "thread.removed"].contains(change.type),
-              let thread = try? change.object(ChannelThread.self)
-        else { return false }
-        guard let held = held(thread: thread.id) else { return true }
-        let now = change.type == "thread.removed" ? nil : thread.turn
-        return held.turn?.turnID != now?.turnID
+    /// Notes, while a change is applied, whether `thread` (as the event tells it) moves the open turns of the channel watched: its
+    /// turn opened, closed or is another than the one held, or it is not held. Only the watched channel's own threads are looked at,
+    /// and nothing is done for another channel's.
+    func turnMoved(_ thread: ChannelThread, removed: Bool) {
+        guard let watched = watchedMembers, thread.channelID == watched, !turnsMoved else { return }
+        let held = self.thread?.id == thread.id ? self.thread : threads[watched]?.first { $0.id == thread.id }
+            ?? parents[thread.id].flatMap { children[$0]?.first { $0.id == thread.id } }
+        guard let held else { turnsMoved = true; return }
+        turnsMoved = held.turn?.turnID != (removed ? nil : thread.turn)?.turnID
+    }
+
+    /// Whether a change of `type` that touched `changed` may move the members watched with no thread of their channel: the person's
+    /// counts of running work (`counts.changed`, WIRE.md 4zh), or a company agent's routine or a channel's offered agents
+    /// (`foundations.changed`, which a run that starts, ends, fails or pauses sends on its home channel, which may be another).
+    func movesMembers(_ type: String, _ changed: Changed) -> Bool {
+        watchedMembers != nil && (type == "counts.changed" || !changed.isDisjoint(with: [.routines, .agents]))
     }
 
     /// The members of `channel` may have moved: read again where it is the one watched and they are held, coalesced. One due (waiting
@@ -100,7 +108,6 @@ extension SessionStore {
         guard let held = members[channel], listsAt[channel] != nil else { return }
         members[channel] = held.filter { answered(.member(channel, $0.id), after: at) }.reduce(list.members) { $0.placing($1) }
         settleAdds(to: channel)
-        settleResumes(in: channel)
         onChange(.threads)
     }
 }

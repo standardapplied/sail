@@ -182,8 +182,8 @@ struct PeopleRoster: Equatable {
             }
             if let working { return working }
             if status == .known(.working) { return .working }
-            let next = member?.nextRunAt ?? listed?.nextRunAt ?? desk?.nextRunAt
-            return next.flatMap { $0 > now ? .nextCheck($0) : nil }
+            let next = [member?.nextRunAt, listed?.nextRunAt, desk?.nextRunAt].compactMap(\.self).filter { $0 > now }.min()
+            return next.map(State.nextCheck)
         }()
         let thread = company ? member?.threadID ?? listed?.threadID ?? desk?.thread : nil
         return Agent(id: id, name: name, face: face, state: state, desk: thread, resumable: paused)
@@ -205,9 +205,10 @@ enum PeopleWords {
     }
     static let working = ThreadWords.working, next = ThreadWords.next, queued = ThreadWords.queued
     static let signedOut = "Signed out", paused = "Paused", resume = "Resume", activeNow = "Active now"
-    /// How long a person is said to be active now after the server last saw them: the server marks a person seen at most this often
-    /// (WIRE.md 4zh, O5: `PersonPresence.TOUCH_INTERVAL`), so anyone it saw within it may be here still.
-    static let activeNowWithin: TimeInterval = 5 * 60
+    /// How long a person is said to be active now after the server last saw them: it marks a person seen at most every 5 minutes
+    /// (WIRE.md 4zh, O5: `PersonPresence.TOUCH_INTERVAL`) and truncates the time to the minute, losing up to 1 more; so one active
+    /// all along may read up to 5:59 old.
+    static let activeNowWithin: TimeInterval = (5 + 1) * 60
     /// Said under Agents when the agents' list could not be read: what they are doing is not said.
     static let agentsUnread = "Sail can’t say what the agents are doing."
 
@@ -236,6 +237,12 @@ enum PeopleWords {
         if let reason = reason.map({ TwoLineRow.oneLine($0).trimmingCharacters(in: .whitespaces) }), !reason.isEmpty { return reason }
         guard let failures, failures > 0 else { return nil }
         return failures == 1 ? "A run failed" : "\(failures) runs failed in a row"
+    }
+
+    /// The count shown in a pile: the true count to 99, then "99+", so its room in the bar is bounded. VoiceOver is told the true
+    /// count (``pile(_:)``).
+    static func pileCount(_ count: Int) -> String {
+        count > 99 ? "99+" : String(count)
     }
 
     /// When a person was last active, as of `now`: "Active now" within ``activeNowWithin``, else "Active 2 h ago" (``Ago``).

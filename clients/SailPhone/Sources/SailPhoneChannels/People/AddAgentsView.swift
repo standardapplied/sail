@@ -62,6 +62,7 @@ struct AddAgentsView: View {
             }
             .pickList(on: look.surface)
         }
+        .onAppear { session.store.showAgentAdds(to: thread) }
         .onDisappear { session.store.letGoAgentAdds(to: thread) }
         .navigationTitle(PeopleWords.addAgents)
         .navigationBarTitleDisplayMode(.inline)

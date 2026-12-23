@@ -255,6 +255,10 @@ public final class SessionStore {
     var agentsReading = false, agentsStale = false
     /// The channel whose members a screen keeps live (``watchMembers(of:)``): read again as the stream says its open turns moved.
     public internal(set) var watchedMembers: String?
+    /// The screen that watches them now, by the token ``watchMembers(of:)`` gave it, and how many tokens were given.
+    var membersWatcher = 0, membersWatches = 0
+    /// While a change from the stream is applied: whether it moved the open turns of the channel watched (``turnMoved(_:removed:)``).
+    var turnsMoved = false
     /// How many reads again of them were asked: only the last one's answer is held. One is due (waiting out ``membersFloor`` or on its
     /// way), it is on its way, and something was heard since it went that asks one more after it.
     var membersAsked = 0, membersDue = false, membersSent = false, membersStale = false
@@ -264,6 +268,8 @@ public final class SessionStore {
     var membersTold = 0
     /// The person's adds of agents to threads not answered yet, or failed, by thread and agent: one an agent of a thread at a time.
     public internal(set) var agentAdds: [AgentAdd.Key: AgentAdd] = [:]
+    /// The thread whose Add agents shows: a failure of an add to another thread is let go as it lands.
+    var agentAddsShown: String?
     /// The person's resumes of paused company agents, by routine, until the server answers and the members held say it resumed.
     public internal(set) var routineResumes: [String: RoutineResume] = [:]
     /// Every post, new thread, new channel and added person not answered yet, in the order made, whichever thread or channel shows.
@@ -745,7 +751,6 @@ public final class SessionStore {
             .reduce(list.members) { $0.placing($1) }
         memberTold(in: channel)
         settleAdds(to: channel)
-        settleResumes(in: channel)
         next[channel] = page.next
         listsAt[channel] = at
         pending.removeAll { outgoing in page.threads.contains { $0.clientID == outgoing.clientID } }

@@ -157,6 +157,16 @@ struct PeopleTests {
         #expect(past.state == nil, "a next check not ahead says nothing")
     }
 
+    @Test func theNextCheckIsTheEarliestStillAheadWhereverItIsSaid() {
+        let past = now.addingTimeInterval(-60), later = now.addingTimeInterval(3600), latest = now.addingTimeInterval(7200)
+        let desks = ["r-chief": PeopleRoster.Desk(thread: "t", nextRunAt: latest)]
+        let listed = CompanyAgents(agents: [], companyAgents: [CompanyRoutineAgent(id: "r-chief", slug: "c", name: "Chief of Staff", channelID: channel, nextRunAt: later)])
+        let agent = PeopleRoster(channel: [with(chief(), status: .idle, next: past)], me: me, desks: desks, agents: listed, now: now).agents[0]
+        #expect(agent.state == .nextCheck(later), "a member's next run already past hides none ahead")
+        let none = PeopleRoster(channel: [with(chief(), status: .idle, next: past)], me: me, now: now).agents[0]
+        #expect(none.state == nil)
+    }
+
     @Test func aCompanyAgentsRowOpensItsDeskThreadUnlessTheSheetIsOverItAndARowWithNoDeskLeadsNowhere() {
         let roster = PeopleRoster(channel: [with(chief(), status: .paused, thread: "t-desk"), harness("codex", "Codex")], me: me, now: now)
         #expect(roster.agents[0].opens(from: nil) == "t-desk" && roster.agents[0].opens(from: "t-other") == "t-desk")
@@ -168,15 +178,16 @@ struct PeopleTests {
 
     // MARK: A person's presence
 
-    @Test func aPersonIsActiveNowWithinTheServersFiveMinutesElseSaidAgo() {
+    @Test func aPersonIsActiveNowWithinTheServersSixMinutesElseSaidAgo() {
         let edge = PeopleWords.activeNowWithin
-        #expect(edge == 300)
+        #expect(edge == 360, "five minutes between the server's touches, and the minute its truncation loses")
         let said = { (ago: TimeInterval) -> String? in
             PeopleRoster(channel: [with(person("fde-ada", "Ada"), active: now.addingTimeInterval(-ago))], me: me, now: now).people[0].said(now: now)
         }
         #expect(said(0) == "Active now")
+        #expect(said(5 * 60 + 59) == "Active now", "one active all along reads up to 5:59 old")
         #expect(said(edge) == "Active now")
-        #expect(said(edge + 1) == "Active 5 min ago")
+        #expect(said(edge + 1) == "Active 6 min ago")
         #expect(said(2 * 3600 + 59) == "Active 2 h ago")
         #expect(said(-90) == "Active now", "a clock put ahead is now")
         #expect(PeopleRoster(channel: [person("fde-ada", "Ada")], me: me, now: now).people[0].said(now: now) == nil)
@@ -222,6 +233,8 @@ struct PeopleTests {
         #expect(few.faces == [.person("Uday"), .agent("Codex", harness: "codex")] && few.count == 2)
         #expect(PeoplePile(channel: [], me: me) == PeoplePile(faces: [], count: 0))
         #expect(PeopleWords.pile(5) == "People and agents, 5")
+        #expect([0, 9, 99, 100, 128, 1_100].map(PeopleWords.pileCount) == ["0", "9", "99", "99+", "99+", "99+"])
+        #expect(PeopleWords.pile(128) == "People and agents, 128", "VoiceOver is told the true count")
     }
 
     @Test func aThreadsPileShowsThePersonThenItsAgentsThenOthersTwoAtMostBesideMore() {
@@ -275,6 +288,11 @@ struct PeopleTests {
         #expect(AddPeoplePage.offered(channel: nil, named: nil, thread: "t").isEmpty)
     }
 
+    @Test func theDemosChannelOfManyMembersCountsPastTwoDigits() {
+        let pile = PeoplePile(channel: ManyMembers.members(of: channel), me: DemoThreads.me)
+        #expect(pile.count == ManyMembers.count && PeopleWords.pileCount(pile.count) == "99+" && pile.faces.first == .person("Uday"))
+    }
+
     @Test func aCompanyAgentsLettersAreItsCapitalisedWordsInitials() {
         #expect(PeopleRoster.initials(of: "Chief of Staff") == "CS")
         #expect(PeopleRoster.initials(of: "Eng Lead") == "EL")
@@ -296,7 +314,7 @@ struct PeopleTests {
         }
         let roster = PeopleRoster(channel: people + agents, me: "fde-500", now: now)
         #expect(roster.count == 1_100 && roster.people.first?.you == true)
-        #expect(roster.people.filter { $0.said(now: now) == "Active now" }.count == 151, "within five minutes, the person aside")
+        #expect(roster.people.filter { $0.said(now: now) == "Active now" }.count == 181, "within six minutes")
         #expect(roster.agents.filter(\.resumable).count == 100 && roster.agents.allSatisfy { $0.desk != nil })
         #expect(roster.agents.first { $0.id == "r-1" }?.state == .workingIn(1) && roster.agents.first { $0.id == "r-3" }?.why == "3 runs failed in a row")
     }

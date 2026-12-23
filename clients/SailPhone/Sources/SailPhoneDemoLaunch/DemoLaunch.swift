@@ -34,6 +34,7 @@ import SailPhoneTerminalsDemo
 ///     -inbox-open                 the Inbox's first row's thread opened, once the rows arrive
 ///     -inbox-press                the Inbox's first row that settles what it asks has its primary pressed, once the rows arrive
 ///     -inbox-edit                 the Inbox's first post to approve has its words open to edit first, once the rows arrive
+///     -members-many               every channel holds 128 members, for a pile whose count passes two digits
 ///     -inbox-refuses              the demo server refuses every answer to an ask and every resume, in the recorded refusal's words
 ///     -members                    a channel's page or a thread opens with People and agents up
 ///     -members-large              ... at its large height
@@ -59,6 +60,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var quietFolds = false
     /// `-inbox-refuses`: the demo server refuses every answer to an ask and every resume.
     public var refuses = false
+    /// `-members-many`: every channel holds 128 members.
+    public var manyMembers = false
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
     /// What the app is asked to open with.
@@ -91,6 +94,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-inbox-press": app.inbox.pressesFirst = true
             case "-inbox-edit": app.inbox.editsFirst = true
             case "-inbox-refuses": refuses = true
+            case "-members-many": manyMembers = true
             case "-members": app.channels.members = true
             case "-members-large": (app.channels.members, app.channels.membersLarge) = (true, true)
             case "-members-add": (app.channels.members, app.channels.membersLarge, app.channels.membersAdding) = (true, true, true)
@@ -144,7 +148,7 @@ public struct DemoLaunch: Equatable, Sendable {
             fatalError("-fake needs the recorded goldens in the app's resources: build the demo app with BUNDLE_DEMO=1 ci/bundle")
         }
         return PhoneEnvironment.demo(
-            goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox), scripts: [TerminalsScript(mode: terminals)] + (refuses ? [InboxRefusals()] : []),
+            goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox), scripts: [TerminalsScript(mode: terminals)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, device: Device.current()
         ).environment
     }
