@@ -104,20 +104,16 @@ private struct PeopleSheetList: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Text(PeopleWords.title)
-                    .sailText(.panelTitle)
-                    .foregroundStyle(Color(look.text))
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, Look.Space.l)
+                SheetTitle(PeopleWords.title)
                 if let roster {
                     if !roster.people.isEmpty {
-                        head(PeopleWords.people)
+                        SheetSectionHead(PeopleWords.people)
                         ForEach(Array(roster.people.enumerated()), id: \.element.id) { index, person in
                             PeopleRow(face: person.face, name: person.name, said: person.said, rule: index > 0)
                         }
                     }
                     if !roster.agents.isEmpty || agentsFailed != nil {
-                        head(PeopleWords.agents)
+                        SheetSectionHead(PeopleWords.agents)
                         TimelineView(.everyMinute) { timeline in
                             LazyVStack(alignment: .leading, spacing: 0) {
                                 ForEach(Array(roster.agents.enumerated()), id: \.element.id) { index, agent in
@@ -173,15 +169,6 @@ private struct PeopleSheetList: View {
         } else {
             row.accessibilityIdentifier("members-agent-\(agent.id)")
         }
-    }
-
-    private func head(_ words: String) -> some View {
-        Text(words)
-            .sailText(.small.weighted(.semibold))
-            .foregroundStyle(Color(look.textSecondary))
-            .padding(.top, Look.Space.l)
-            .padding(.bottom, Look.Space.xs)
-            .accessibilityAddTraits(.isHeader)
     }
 
     private func failed(_ error: SailError) -> some View {

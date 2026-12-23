@@ -198,11 +198,7 @@ public struct ActivitySheetView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(ActivitySheetWords.title)
-                    .sailText(.panelTitle)
-                    .foregroundStyle(Color(look.text))
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, Look.Space.l)
+                SheetTitle(ActivitySheetWords.title)
                 if facts.sections.isEmpty {
                     Text(ActivitySheetWords.quiet)
                         .sailText(.small)
@@ -211,12 +207,12 @@ public struct ActivitySheetView: View {
                 }
                 ForEach(facts.sections, id: \.self) { section in
                     switch section {
-                    case .now: if let now = facts.now { head(ActivitySheetWords.now); NowRow(working: now, stop: actions.stop) }
+                    case .now: if let now = facts.now { SheetSectionHead(ActivitySheetWords.now); NowRow(working: now, stop: actions.stop) }
                     case .next:
-                        head(ActivitySheetWords.next)
+                        SheetSectionHead(ActivitySheetWords.next)
                         ForEach(facts.next) { waiting in WaitingRow(waiting: waiting) { actions.queue(waiting.id, $0) } }
                     case .children: children
-                    case .computer: if let computer = facts.computer { head(ActivitySheetWords.computer); ComputerRow(computer: computer) }
+                    case .computer: if let computer = facts.computer { SheetSectionHead(ActivitySheetWords.computer); ComputerRow(computer: computer) }
                     }
                 }
             }
@@ -227,18 +223,9 @@ public struct ActivitySheetView: View {
         .accessibilityIdentifier("thread-activity-sheet")
     }
 
-    private func head(_ words: String) -> some View {
-        Text(words)
-            .sailText(.small.weighted(.semibold))
-            .foregroundStyle(Color(look.textSecondary))
-            .padding(.top, ActivitySheetMeasure.sectionAbove)
-            .padding(.bottom, Look.Space.xs)
-            .accessibilityAddTraits(.isHeader)
-    }
-
     @ViewBuilder
     private var children: some View {
-        head(ActivitySheetWords.children)
+        SheetSectionHead(ActivitySheetWords.children)
         ForEach(Array(facts.children.enumerated()), id: \.element.id) { index, child in
             if index > 0 { Rectangle().fill(Color(look.separator)).frame(height: Look.hairline) }
             ChildRow(child: child) { actions.open(child.id) }
