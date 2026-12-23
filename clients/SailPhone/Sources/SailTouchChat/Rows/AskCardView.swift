@@ -263,7 +263,8 @@ struct AskActions: Equatable {
     }
 }
 
-/// A thread a plan would start: its open ring, its title, its channel where it is another one, and its agent's mark.
+/// A thread a plan would start: its open ring, its title with its channel under it where it is another one (the row grows, the
+/// title keeps its width), and its agent's mark.
 private struct PlannedRow: View {
     let planned: ApprovalFacts.Planned
     @Environment(\.look) private var look
@@ -271,18 +272,22 @@ private struct PlannedRow: View {
     var body: some View {
         HStack(spacing: AskCardLook.rowGap) {
             StatusGlyphView(glyph: .ready, side: AskCardLook.ring)
-            Text(planned.title)
-                .sailText(.body.weighted(.medium))
-                .foregroundStyle(Color(look.text))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let channel = planned.channel {
-                Text(ApprovalWords.channel(channel))
-                    .sailText(MessageRowMeasure.line)
-                    .foregroundStyle(Color(look.textTertiary))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(planned.title)
+                    .sailText(.body.weighted(.medium))
+                    .foregroundStyle(Color(look.text))
                     .lineLimit(1)
-                    .fixedSize()
+                    .truncationMode(.tail)
+                if let channel = planned.channel {
+                    Text(ApprovalWords.channel(channel))
+                        .sailText(MessageRowMeasure.line)
+                        .foregroundStyle(Color(look.textTertiary))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, planned.channel == nil ? 0 : Look.Space.xs)
             if let agent = planned.agent { AgentMark(mark: agent, side: AskCardLook.mark) }
         }
         .frame(minHeight: AskCardLook.row)

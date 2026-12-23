@@ -1,6 +1,7 @@
 import Foundation
 import SailAPI
 import SailDesign
+import SailPhoneSessionDemo
 import SailSession
 import Testing
 @testable import SailPhoneChannels
@@ -166,7 +167,7 @@ struct ChannelPageReadTests {
     @Test func aThreadWorkingPastTheFirstPageIsInWorkingBeforeThatPageIsRead() async {
         let (session, _) = await Support.session()
         session.store.open(channel: Support.app, active: true)
-        #expect(await Support.eventually { session.store.channelScreen(Support.app, now: Date())?.rows != nil })
+        #expect(await Support.eventually { session.store.channelScreen(Support.app, now: Date())?.rows?.contains { $0.id == Self.sweep } == true })
         let screen = session.store.channelScreen(Support.app, now: Date())
         let layout = ChannelLayout(screen?.rows ?? [], more: screen?.more ?? false, now: Date())
         #expect(screen?.more == true)
@@ -174,6 +175,21 @@ struct ChannelPageReadTests {
         #expect(layout.working.first { $0.id == Self.sweep }?.lead == .working(by: "Codex"))
         #expect(layout.needsYou.map(\.id).contains(Support.release))
         #expect(layout.pinned.map(\.desk) == ["Chief of Staff"])
+        session.stop()
+    }
+
+    /// The channel's one Chief of Staff thread is its desk, pinned, which asks the person to start sub-threads: it says it needs
+    /// them on its own row, and stands in Needs you no second time.
+    @Test func theDeskThatAsksThePersonIsPinnedOnceAndSaysItNeedsThem() async throws {
+        let (session, _) = await Support.session()
+        session.store.open(channel: Support.app, active: true)
+        #expect(await Support.eventually { session.store.channelScreen(Support.app, now: Date())?.rows != nil })
+        let screen = session.store.channelScreen(Support.app, now: Date())
+        let layout = ChannelLayout(screen?.rows ?? [], more: screen?.more ?? false, now: Date())
+        #expect(layout.pinned.map(\.id) == [DemoThreads.Known.chiefOfStaff])
+        #expect(layout.pinned.first?.lead == .needsYou(by: "Claude Code"))
+        #expect(!layout.needsYou.map(\.id).contains(DemoThreads.Known.chiefOfStaff))
+        #expect(screen?.rows?.count { $0.row.title == "Chief of Staff" } == 1)
         session.stop()
     }
 }

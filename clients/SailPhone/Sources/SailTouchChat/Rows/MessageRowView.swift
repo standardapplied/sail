@@ -209,6 +209,8 @@ struct StepsRow: View {
     }
 }
 
+/// One step of an open fold on one line: its words first, then what it acted on, cut at its tail to the room left, and its meta
+/// ("Failed"), which is never cut.
 private struct StepLine: View {
     let step: MessageFacts.Step
     @Environment(\.look) private var look
@@ -219,18 +221,21 @@ private struct StepLine: View {
                 .sailText(MessageRowMeasure.line)
                 .foregroundStyle(step.failed ? Color(look.error) : Color(look.textSecondary))
                 .lineLimit(1)
-                .layoutPriority(1)
+                .layoutPriority(2)
             if !step.target.isEmpty {
                 Text(step.target)
                     .sailMono(.key)
                     .foregroundStyle(Color(look.textTertiary))
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
             }
             if !step.meta.isEmpty {
                 Text(step.meta)
                     .sailText(MessageRowMeasure.line)
                     .foregroundStyle(Color(look.textTertiary))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .layoutPriority(3)
             }
         }
     }
@@ -271,8 +276,8 @@ public struct NewDivider: View {
     }
 }
 
-/// A day's name between its messages: "Today", "Yesterday", a date; centred between two hairlines, the words on one line where
-/// they fit and the hairlines giving way to them.
+/// A day's name between its messages: "Today", "Yesterday", a date, or a wake joined with it; centred between two hairlines on one
+/// line always, the hairlines giving way to the words and the words cut at their tail where they still do not fit.
 public struct DateSeparator: View {
     private let words: String
     @Environment(\.look) private var look
@@ -287,8 +292,8 @@ public struct DateSeparator: View {
             Text(words)
                 .sailText(.small.weighted(.medium))
                 .foregroundStyle(Color(look.textTertiary))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
+                .truncationMode(.tail)
                 .layoutPriority(1)
             Rectangle().fill(Color(look.separator)).frame(minWidth: Look.Space.l, maxWidth: .infinity).frame(height: Look.hairline)
         }

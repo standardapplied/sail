@@ -80,7 +80,7 @@ struct RowsTests {
     @Test func aWakeThatOpensADayJoinsItsName() {
         let today = Self.calendar.startOfDay(for: Self.now)
         let line = wake(.schedule, "weekdays 08:30", day: today)
-        #expect(line.divider.map { ThreadLineView.words(of: $0, day: line.day, now: Self.now, calendar: Self.calendar) } == "Today · woke on schedule · weekdays 08:30")
+        #expect(line.divider.map { ThreadLineView.words(of: $0, day: line.day, now: Self.now, calendar: Self.calendar) } == "Today · woke on schedule")
         #expect(ThreadLineView(line).saysDay, "the screen draws no day's name over it")
         let said = ThreadLine(key: .message("t.2"), facts: .message(.line("Started sub-thread: Drive")), day: today)
         #expect(!ThreadLineView(said).saysDay, "any other note stays its quiet line under the day")

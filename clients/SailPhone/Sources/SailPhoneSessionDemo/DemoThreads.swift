@@ -8,11 +8,11 @@ import SailAPI
 /// - Per channel, a handful of threads in the states a drawer is worth seeing in: working, needing the person, unread, done, quiet;
 ///   in the first channel 60, read in two pages, for scrolling and for Show more; one channel with none.
 /// - A thread with two sub-threads (one working, one done), two agents, a queued agent and an open turn.
-/// - A thread with an open approval asked of the person; a routine's desk thread (`thread.routine`), and a thread whose agent works
-///   on a page past the first, which only the active filter (`filter=active`) finds at once.
+/// - A thread with an open approval asked of the person, and a thread whose agent works on a page past the first, which only the
+///   active filter (`filter=active`) finds at once.
 /// - Folded work under an agent's words, whose steps open from a page of tool calls.
-/// - A routine's home thread woken on schedule, asking to start sub-threads; and one woken by an event, asking to post in another
-///   channel's thread, with the standing grant offered.
+/// - A routine's desk thread (`thread.routine`) in the first channel, woken on schedule and asking to start sub-threads; and a
+///   thread woken by an event, asking to post in another channel's thread, with the standing grant offered.
 /// - A channel's members with two agents, and a thread's messages, its sub-threads' and its notes of their start.
 ///
 /// A route not named here is answered as before (the goldens). The messages the person posts and the threads they start are answered
@@ -30,7 +30,7 @@ public struct DemoThreads: Sendable {
         public static let release = id(702)
         public static let driveSteps = id(711)
         public static let designSpec = id(712)
-        public static let chiefOfStaff = id(705)
+        public static let chiefOfStaff = id(707)
         public static let outreach = id(706)
     }
 
@@ -284,8 +284,8 @@ public struct DemoThreads: Sendable {
         add(Known.release, app, "Release 0.84.18", minutes: 9, text: "Release notes are ready. I need your approval to tag and publish.", author: claude, read: false,
             extra: Spec(seq: 3, agents: [claude], ask: me))
         add(id(716), app, "Flaky resize test", minutes: 55, text: "Fixed on main; the retry is gone.", read: false)
-        add(id(707), app, "Chief of Staff", minutes: 180, text: "Morning brief: one release waits on you; nothing else changed overnight.", author: claude,
-            extra: Spec(agents: [claude], desk: .init(id: id(708), slug: "chief-of-staff", name: "Chief of Staff")))
+        add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Start 3 sub-threads?", author: claude, read: false,
+            extra: Spec(seq: 4, agents: [claude], ask: me, desk: .init(id: id(708), slug: "chief-of-staff", name: "Chief of Staff")))
         add(id(703), app, "ZFS pool resize", minutes: 95, text: "Resilver finished overnight; no errors.")
         add(id(704), app, "Launch checklist", minutes: 190, text: "Tests are green.", author: me)
         for number in 0 ..< 56 {
@@ -303,7 +303,6 @@ public struct DemoThreads: Sendable {
         add(id(741), design, "Icon set review", minutes: 140, text: "Stroke weights match now.")
         add(id(742), design, "Dark mode tokens", minutes: 45, text: "Contrast checked on the panel.", read: false)
         add(id(751), notes, "0.84.18 notes", minutes: 300, text: "Draft is in the doc.")
-        add(Known.chiefOfStaff, notes, "Chief of Staff", minutes: 1, text: "Start 3 sub-threads?", author: claude, read: false, extra: Spec(seq: 4, agents: [claude], ask: me))
         add(Known.outreach, notes, "Icon set sign-off", minutes: 3, text: "Reply in Icon set review?", author: claude, read: false, extra: Spec(seq: 3, agents: [claude], ask: me))
         add(id(761), lab, "Paused experiment", minutes: 1500, text: "Waiting on the new rig.")
         // Each inbox item's thread, which says what its row says; an ask the person answered is answered in it.
@@ -433,7 +432,7 @@ public struct DemoThreads: Sendable {
                 steps(3, count: 12, seconds: 40, 2),
                 approval(4, Approval(action: .known(.spawnPlan), agent: Self.claude, routineName: "Chief of Staff", spawnPlan: [
                     .init(channelID: notes, channelName: "release-notes", title: "Answer the CTO questions", agent: Self.claude),
-                    .init(channelID: notes, channelName: "release-notes", title: "Test the insurance checks", agent: Self.codex),
+                    .init(channelID: DemoCompany.recordedChannel, channelName: "app", title: "Test the insurance checks", agent: Self.codex),
                     .init(channelID: design, channelName: "design", title: "Chase the October invoice", agent: Self.claude),
                 ]), options: [.allow, .deny], 1),
             ]
