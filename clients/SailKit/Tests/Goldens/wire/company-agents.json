@@ -28,6 +28,19 @@
           "signed_in": false
         }
       ],
+      "company_agents": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000053",
+          "description": "Weekday morning operational briefing covering open tasks, pending approvals, and active threads.",
+          "enabled": true,
+          "harness": "claude-code",
+          "id": "00000000-0000-7000-8000-000000000055",
+          "name": "Chief of Staff",
+          "runtime_kind": "harness",
+          "slug": "chief-of-staff",
+          "status": "idle"
+        }
+      ],
       "schema_version": 1
     },
     "headers": {
