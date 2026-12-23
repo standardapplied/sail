@@ -66,7 +66,7 @@ private let top = "00000000-0000-7000-8000-000000000004"
         await bench.until { bench.store.threads[channelID] != nil }
         let desk = try #require(bench.store.channelScreen(channelID, now: Date())?.rows?.first?.routine)
         #expect(desk.name == "Chief of Staff" && desk.nextRunAt == Date(timeIntervalSince1970: 1_796_027_400))
-        #expect(desk.lastRun == ChannelThread.Desk.Run(status: "noop", at: Date(timeIntervalSince1970: 1_795_768_200)))
+        #expect(desk.lastRun == ChannelThread.Desk.Run(status: .known(.noop), at: Date(timeIntervalSince1970: 1_795_768_200)))
     }
 }
 

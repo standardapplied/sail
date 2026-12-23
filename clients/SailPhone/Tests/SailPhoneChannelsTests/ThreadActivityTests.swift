@@ -50,6 +50,25 @@ struct ActivityLineTests {
         #expect(line(desk: .init(said: "Idle"))?.said == "Idle")
     }
 
+    /// The desk's line says what its channel's pinned row says of a last run that failed, hit the day's spend or waits on approval;
+    /// at rest, that it is idle and when it next checks.
+    @Test func aRoutinesDeskSaysWhatItsPinnedRowSaysUnlessItIsAtRest() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/London") ?? .gmt
+        calendar.locale = Locale(identifier: "en_GB")
+        let now = Date(timeIntervalSince1970: 1_796_212_800)
+        let checked = now.addingTimeInterval(-3.5 * 3600), next = now.addingTimeInterval(2 * 3600)
+        func said(_ status: ChannelThread.Desk.Run.Status) -> String? {
+            let routine = ChannelThread.Desk(id: "r", slug: "s", name: "Chief of Staff", lastRun: .init(status: .known(status), at: checked), nextRunAt: next)
+            return line(desk: ThreadActivity.Desk(of: routine, now: now, calendar: calendar))?.said
+        }
+        #expect(said(.failed) == "Last check failed at 08:30")
+        #expect(said(.budgetExceeded) == "Stopped at 08:30, daily spend reached")
+        #expect(said(.waitingApproval) == "Waiting on approval")
+        #expect(said(.noop) == "Idle · next check at 14:00")
+        #expect(said(.completed) == "Idle · next check at 14:00")
+    }
+
     @Test func aRoutinesDeskIsIdleOnlyWhileNothingIsUnderWayOrAskedInIt() {
         let desk = ThreadActivity.Desk(said: "Idle · next check at 14:00")
         #expect(line(turn: "claude-code", desk: desk)?.said == "Claude Code is working")

@@ -73,7 +73,7 @@ struct ChannelLayoutTests {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         calendar.locale = Locale(identifier: "en_GB")
-        let quiet = ChannelThread.Desk.Run(status: "noop", at: now.addingTimeInterval(-3600))
+        let quiet = ChannelThread.Desk.Run(status: .known(.noop), at: now.addingTimeInterval(-3600))
         func desk(_ row: ThreadRowFacts) -> ChannelThreadLine? {
             guard case let .thread(line)? = ChannelLayout([row], more: false, now: now, calendar: calendar).items(earlierOpen: false).first else { return nil }
             return line

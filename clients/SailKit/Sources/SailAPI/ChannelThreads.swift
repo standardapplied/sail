@@ -157,10 +157,17 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
 
         /// A routine's latest run: its status as the server names it and when it ended, or started if it has not.
         public struct Run: Codable, Equatable, Sendable {
-            public let status: String
+            /// Where a run of a routine stands (`routine_runs.status`, WIRE.md 4v and 4zf N3): waiting to start or under way, waiting on
+            /// a person's approval, ended quiet (`noop`, `skipped_precheck`), finished, failed, stopped at the day's spend, or cancelled.
+            public enum Status: String, Sendable {
+                case queued, running, completed, noop, failed, cancelled
+                case waitingApproval = "waiting_approval", skippedPrecheck = "skipped_precheck", budgetExceeded = "budget_exceeded"
+            }
+
+            public let status: Open<Status>
             public let at: Date
 
-            public init(status: String, at: Date) {
+            public init(status: Open<Status>, at: Date) {
                 self.status = status
                 self.at = at
             }

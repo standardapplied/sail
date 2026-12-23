@@ -25,7 +25,7 @@ enum ThreadActivity {
         var more = false
         /// An agent's ask is open (`thread.ask`): its card says it in the conversation.
         var asks = false
-        /// The thread is a routine's desk (`thread.routine`).
+        /// The thread is a routine's desk (`thread.routine`), as its line says it.
         var desk: Desk?
         var name: (String) -> String = { $0 }
     }
@@ -34,7 +34,8 @@ enum ThreadActivity {
         let title: String?
     }
 
-    /// A routine's desk at rest, as its line says it: "Idle · next check at 14:00" (``RoutineWords``).
+    /// A routine's desk, as its line says it (``RoutineWords/line(of:now:calendar:)``): at rest "Idle · next check at 14:00", else
+    /// what its channel's pinned row says of its last run, "Last check failed at 08:30".
     struct Desk: Equatable {
         let said: String
     }
@@ -44,7 +45,8 @@ enum ThreadActivity {
 
     /// The line over the composer, most important first: a sub-thread says what it was started from; else an agent's open turn,
     /// the step it is on or that it is working, and who is next behind it; else who is next; else how many sub-threads are
-    /// working; else, on a routine's desk with no ask open, that it is idle and when it next checks; else nothing (no line at all).
+    /// working; else, on a routine's desk with no ask open, what its desk says (idle and when it next checks, at rest); else nothing
+    /// (no line at all).
     static func line(of facts: Facts) -> ActivityLine? {
         if let parent = facts.parent {
             return ActivityLine(mark: facts.turn == nil ? .steered : .working, lead: "Steered from ", strong: parent.title ?? unknownParent, steered: true, opens: facts.more)
@@ -142,5 +144,12 @@ enum ThreadActivity {
     /// An agent's name: as its channel's members give it, else its program's, else that it is an agent.
     static func agentName(_ id: String, member: String?) -> String {
         member ?? ProgramMark.of(agent: id)?.said ?? "An agent"
+    }
+}
+
+extension ThreadActivity.Desk {
+    /// `routine`'s line as of `now`, read by `calendar`.
+    init(of routine: ChannelThread.Desk, now: Date, calendar: Calendar) {
+        said = RoutineWords.line(of: routine, now: now, calendar: calendar)
     }
 }

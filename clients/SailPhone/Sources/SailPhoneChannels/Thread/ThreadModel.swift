@@ -146,7 +146,7 @@ final class ThreadModel {
             turn: thread.turn?.agent, doing: thread.turn?.doing, queued: (thread.queue ?? []).map(\.agent), running: thread.childrenRunning ?? 0,
             parent: parent.map { ThreadActivity.Parent(title: $0.title) },
             more: sheet.map { !$0.next.isEmpty || !$0.children.isEmpty || $0.computer != nil } ?? false, asks: thread.ask != nil,
-            desk: thread.routine.map { ThreadActivity.Desk(said: RoutineWords.idle(next: $0.nextRunAt, now: now(), calendar: .current)) }, name: name(of:)
+            desk: thread.routine.map { ThreadActivity.Desk(of: $0, now: now(), calendar: .current) }, name: name(of:)
         ))
     }
 

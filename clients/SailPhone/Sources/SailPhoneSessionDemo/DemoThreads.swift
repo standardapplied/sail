@@ -322,12 +322,12 @@ public struct DemoThreads: Sendable {
         if deskAtRest {
             add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Not now", author: me, extra: Spec(
                 seq: 5, agents: [claude],
-                desk: .init(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: "noop", at: checked), nextRunAt: next)
+                desk: .init(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: .known(.noop), at: checked), nextRunAt: next)
             ))
         } else {
             add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Start 3 sub-threads?", author: claude, read: false, extra: Spec(
                 seq: 4, agents: [claude], ask: me, asks: "Start 3 sub-threads",
-                desk: .init(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: "waiting_approval", at: checked), nextRunAt: next)
+                desk: .init(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: .known(.waitingApproval), at: checked), nextRunAt: next)
             ))
         }
         add(id(703), app, "ZFS pool resize", minutes: 95, text: "Resilver finished overnight; no errors.")
