@@ -11,8 +11,11 @@ import SailAPI
 /// - A thread with an open approval asked of the person, and a thread whose agent works on a page past the first, which only the
 ///   active filter (`filter=active`) finds at once.
 /// - Folded work under an agent's words, whose steps open from a page of tool calls.
-/// - A routine's desk thread (`thread.routine`) in the first channel, woken on schedule and asking to start sub-threads; and a
-///   thread woken by an event, asking to post in another channel's thread, with the standing grant offered.
+/// - A routine's desk thread (`thread.routine`) in the first channel, woken on schedule and asking to start sub-threads, or at
+///   rest after a quiet run (`-desk-quiet`), with its latest run and its next (WIRE.md 4zf, N3); and a thread woken by an event,
+///   asking to post in another channel's thread, with the standing grant offered.
+/// - The step each working agent is on (`turn.doing`, N1), and what each ask of the person asks and who asks it (`ask.summary`,
+///   `ask.by`, N2).
 /// - A channel's members with two agents, and a thread's messages, its sub-threads' and its notes of their start.
 ///
 /// A route not named here is answered as before (the goldens). The messages the person posts and the threads they start are answered
@@ -49,9 +52,15 @@ public struct DemoThreads: Sendable {
     private let chatLines: Int
     /// How many of ``streamWords`` the open turn of the first thread has said so far.
     private let streamed: Int
+    /// The routine's desk is at rest after a quiet run, asking nothing (`-desk-quiet`).
+    private let deskQuiet: Bool
 
-    init(company: DemoCompany, seq: String, now: @escaping @Sendable () -> Date, started: [ChannelThread] = [], answered: Set<String> = [], chatLines: Int = 0, streamed: Int = 0) {
+    init(
+        company: DemoCompany, seq: String, now: @escaping @Sendable () -> Date, started: [ChannelThread] = [], answered: Set<String> = [], chatLines: Int = 0, streamed: Int = 0,
+        deskQuiet: Bool = false
+    ) {
         self.streamed = streamed
+        self.deskQuiet = deskQuiet
         self.company = company
         self.seq = seq
         self.now = now
@@ -272,38 +281,51 @@ public struct DemoThreads: Sendable {
                 id: id, channelID: channel, title: title, visibility: .known(.channel), owner: me, participants: [me, bob], last: .init(seq: extra.seq, author: author, text: text, at: at),
                 activity: activity, lastReadSeq: read ? extra.seq : extra.seq - 1, computer: .init(kind: .known(.none), state: .known(.none)), createdAt: at.addingTimeInterval(-3600),
                 direct: .known(.owner), agent: agent, agents: extra.agents.isEmpty ? nil : extra.agents.map { ChannelThread.Agent(id: $0, forPerson: me, direct: .known(.owner), directEffective: .known(.owner)) },
-                turn: extra.working.map { .init(turnID: "\(id).turn", agent: $0, since: at, words: extra.words, nextIndex: streamed + 1) },
-                ask: extra.ask.map { .init(message: "\(id).\(extra.seq)", to: $0) }, done: extra.done ? true : nil,
+                turn: extra.working.map { .init(turnID: "\(id).turn", agent: $0, since: at, doing: extra.doing, words: extra.words, nextIndex: streamed + 1) },
+                ask: extra.ask.map { .init(message: "\(id).\(extra.seq)", to: $0, by: extra.agents.first, summary: extra.asks) }, done: extra.done ? true : nil,
                 queue: extra.queue.map { [.init(agent: $0, message: "\(id).2", author: me, textPreview: "review the change", at: at)] },
                 parentThreadID: extra.parent, spawnDepth: extra.parent == nil ? nil : 1, childrenCount: extra.children, childrenRunning: extra.running,
                 routine: extra.desk
             ))
         }
         add(Known.shipHeader, app, "Ship terminal header", minutes: 2, text: "The header has the three icons now. I split the proof and the spec into two sub-threads.", author: claude,
-            extra: Spec(seq: 5, agents: [claude, codex], working: claude, words: "Running the terminal suites now. " + Self.streamWords.prefix(streamed).joined(), queue: codex, children: 2, running: 1))
+            extra: Spec(
+                seq: 5, agents: [claude, codex], working: claude, doing: "Running the terminal suites",
+                words: "Running the terminal suites now. " + Self.streamWords.prefix(streamed).joined(), queue: codex, children: 2, running: 1
+            ))
         add(Known.release, app, "Release 0.84.18", minutes: 9, text: "Release notes are ready. I need your approval to tag and publish.", author: claude, read: false,
-            extra: Spec(seq: 3, agents: [claude], ask: me))
+            extra: Spec(seq: 3, agents: [claude], ask: me, asks: "Tag and publish 0.84.18"))
         add(id(716), app, "Flaky resize test", minutes: 55, text: "Fixed on main; the retry is gone.", read: false)
-        add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Start 3 sub-threads?", author: claude, read: false,
-            extra: Spec(seq: 4, agents: [claude], ask: me, desk: .init(id: id(708), slug: "chief-of-staff", name: "Chief of Staff")))
+        let checked = base.addingTimeInterval(-25 * 60), next = base.addingTimeInterval(4 * 3600)
+        if deskQuiet {
+            add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 180, text: "Morning briefing is in the doc.", author: claude, extra: Spec(
+                seq: 4, agents: [claude],
+                desk: .init(id: id(708), slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: "noop", at: checked), nextRunAt: next)
+            ))
+        } else {
+            add(Known.chiefOfStaff, app, "Chief of Staff", minutes: 1, text: "Start 3 sub-threads?", author: claude, read: false, extra: Spec(
+                seq: 4, agents: [claude], ask: me, asks: "Start 3 sub-threads",
+                desk: .init(id: id(708), slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: "waiting_approval", at: checked), nextRunAt: next)
+            ))
+        }
         add(id(703), app, "ZFS pool resize", minutes: 95, text: "Resilver finished overnight; no errors.")
         add(id(704), app, "Launch checklist", minutes: 190, text: "Tests are green.", author: me)
         for number in 0 ..< 56 {
             add(id(800 + number), app, "Weekly sync notes, week \(56 - number)", minutes: 300 + Double(number) * 720, text: "Notes added to the doc.")
         }
         add(id(715), app, "Nightly perf sweep", minutes: 40, text: "Starting the sweep on the three boxes.", author: codex,
-            extra: Spec(agents: [codex], working: codex, words: "Comparing the sweep with last night's"))
+            extra: Spec(agents: [codex], working: codex, doing: "Comparing the sweep with last night's", words: "Comparing the sweep with last night's"))
         add(Known.driveSteps, app, "Drive steps", minutes: 6, text: "Running the terminal suites.", author: claude,
             extra: Spec(seq: 2, agents: [claude], working: claude, words: "Driving the steps", parent: Known.shipHeader))
         add(Known.designSpec, app, "Update the design spec", minutes: 30, text: "The spec now lists the three header icons.", author: codex,
             extra: Spec(seq: 2, agents: [codex], done: true, parent: Known.shipHeader))
-        add(id(731), infra, "Disk alerts on node 4", minutes: 4, text: "Looking at the smart data.", author: codex, extra: Spec(seq: 3, agents: [codex], working: codex, words: "Reading smart data"))
+        add(id(731), infra, "Disk alerts on node 4", minutes: 4, text: "Looking at the smart data.", author: codex, extra: Spec(seq: 3, agents: [codex], working: codex, doing: "Reading the drive's health data", words: "Reading smart data"))
         add(id(732), infra, "Rotate the API keys", minutes: 55, text: "Keys rotated in staging.", read: false)
         add(id(733), infra, "Backups", minutes: 600, text: "Last night’s backup verified.")
         add(id(741), design, "Icon set review", minutes: 140, text: "Stroke weights match now.")
         add(id(742), design, "Dark mode tokens", minutes: 45, text: "Contrast checked on the panel.", read: false)
         add(id(751), notes, "0.84.18 notes", minutes: 300, text: "Draft is in the doc.")
-        add(Known.outreach, notes, "Icon set sign-off", minutes: 3, text: "Reply in Icon set review?", author: claude, read: false, extra: Spec(seq: 3, agents: [claude], ask: me))
+        add(Known.outreach, notes, "Icon set sign-off", minutes: 3, text: "Reply in Icon set review?", author: claude, read: false, extra: Spec(seq: 3, agents: [claude], ask: me, asks: "Reply in Icon set review"))
         add(id(761), lab, "Paused experiment", minutes: 1500, text: "Waiting on the new rig.")
         // Each inbox item's thread, which says what its row says; an ask the person answered is answered in it.
         let channels = [DemoCompany.recordedChannel] + company.channels.indices.map { DemoCompany.id($0) }
@@ -337,8 +359,12 @@ public struct DemoThreads: Sendable {
         var seq = 2
         var agents: [String] = []
         var working: String?
+        /// The step its agent's open turn is on.
+        var doing: String?
         var words: String?
         var ask: String?
+        /// What its ask of the person asks.
+        var asks: String?
         var queue: String?
         var done = false
         var parent: String?

@@ -1,10 +1,12 @@
 import Foundation
+import SailDesign
 import SailSession
 
 /// How a channel's page lays its threads out, from what it holds and nothing else: a pure function of its rows, run once each time
 /// they change and never while the page scrolls.
 ///
-/// - A routine's desk (``ThreadRowFacts/desk``) is pinned above everything, whatever it asks; it says that on its own row.
+/// - A routine's desk (``ThreadRowFacts/desk``) is pinned above everything, whatever it asks; it says that on its own row, and at
+///   rest where its routine stands (``RoutineWords``), said as of the layout's `now`.
 /// - Then the groups, in order, each drawn only when it holds something, each thread in exactly one: **Needs you** (an ask or a task
 ///   waits on the person; it wins over a turn), **Working** (an agent's turn is open and nothing ranks above it), and **Recent**,
 ///   everything else, the threads the person is starting first, then newest activity first.
@@ -49,6 +51,8 @@ struct ChannelLayout: Equatable {
     static let recentDays = 7.0
 
     let pinned: [ThreadRowFacts]
+    /// Where each pinned desk's routine stands, in words, by the desk's id; none where nothing of it is known.
+    let routines: [String: String]
     let needsYou: [ThreadRowFacts]
     let working: [ThreadRowFacts]
     let recent: [ThreadRowFacts]
@@ -57,9 +61,9 @@ struct ChannelLayout: Equatable {
     /// Older pages are left to read: they stand behind Earlier too, so it shows no count.
     let more: Bool
 
-    /// `rows` as a channel's page holds them (the threads being started first, then newest activity first), as of `now`, with
-    /// whether older pages are left to read.
-    init(_ rows: [ThreadRowFacts], more: Bool, now: Date) {
+    /// `rows` as a channel's page holds them (the threads being started first, then newest activity first), as of `now` read by
+    /// `calendar`, with whether older pages are left to read.
+    init(_ rows: [ThreadRowFacts], more: Bool, now: Date, calendar: Calendar = .current) {
         var pinned: [ThreadRowFacts] = [], needsYou: [ThreadRowFacts] = [], working: [ThreadRowFacts] = []
         var recent: [ThreadRowFacts] = [], earlier: [ThreadRowFacts] = []
         let since = now.addingTimeInterval(-Self.recentDays * 86_400)
@@ -78,6 +82,9 @@ struct ChannelLayout: Equatable {
             }
         }
         (self.pinned, self.needsYou, self.working, self.recent, self.earlier, self.more) = (pinned, needsYou, working, recent, earlier, more)
+        routines = pinned.reduce(into: [:]) { words, desk in
+            words[desk.id] = desk.routine.flatMap { RoutineWords.state(of: $0, now: now, calendar: calendar) }
+        }
     }
 
     /// Whether Earlier stands at Recent's foot.
@@ -87,7 +94,7 @@ struct ChannelLayout: Equatable {
 
     /// The page's lines, top to bottom, with Earlier open or not: a group with nothing in it has no head.
     func items(earlierOpen open: Bool) -> [Item] {
-        var items = pinned.map { Item.thread(ChannelThreadLine($0, in: nil)) }
+        var items = pinned.map { Item.thread(ChannelThreadLine($0, in: nil, routine: routines[$0.id])) }
         for (group, rows) in [(Group.needsYou, needsYou), (.working, working)] where !rows.isEmpty {
             items.append(.head(group, count: rows.count))
             items += rows.map { .thread(ChannelThreadLine($0, in: group)) }

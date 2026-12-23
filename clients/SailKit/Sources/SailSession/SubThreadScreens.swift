@@ -34,18 +34,21 @@ extension SessionStore {
         let done = write.map { $0.failed == nil ? $0.done : thread.done == true } ?? (thread.done == true)
         return ThreadRowFacts(
             key: .thread(thread.id), row: row, done: done, marking: outcome(ofDone: thread.id), children: thread.childrenCount ?? 0,
-            agent: child ? ProgramMark.of(agent: thread.agent?.id) : nil, lead: lead(of: thread, state), desk: thread.routine?.name, at: thread.last.seq > 0 ? thread.last.at : nil
+            agent: child ? ProgramMark.of(agent: thread.agent?.id) : nil, lead: lead(of: thread, state), routine: thread.routine, at: thread.last.seq > 0 ? thread.last.at : nil
         )
     }
 
-    /// What `thread`, in `state`, asks of the person now: needs them, by the one agent it has; or working, by its turn's agent.
+    /// What `thread`, in `state`, asks of the person now: needs them, by the agent its ask names (else the one agent it has), with
+    /// what it asks where it asks the person; or working, by its turn's agent, with the step it is on.
     private func lead(of thread: ChannelThread, _ state: ThreadState) -> ThreadRowFacts.Lead? {
         let named = { [self] (member: String) in name(of: member, in: thread.channelID) }
         switch state {
         case .needsYou:
+            guard let ask = thread.ask else { return .needsYou(by: nil) }
             let only = thread.agents.map { $0.count == 1 ? $0.first : nil } ?? thread.agent
-            return .needsYou(by: thread.ask == nil ? nil : only.flatMap { named($0.id) })
-        case .working: return .working(by: thread.turn.flatMap { named($0.agent) })
+            let by = ask.by.flatMap(named) ?? only.flatMap { named($0.id) }
+            return .needsYou(by: by, asks: ask.to == me?.person.id ? ask.summary : nil)
+        case .working: return .working(by: thread.turn.flatMap { named($0.agent) }, doing: thread.turn?.doing)
         case .quiet, .waiting, .paused, .done: return nil
         }
     }

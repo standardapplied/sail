@@ -13,7 +13,7 @@ struct ChannelLayoutTests {
 
     private func thread(
         _ id: String, lead: ThreadRowFacts.Lead? = nil, new: Bool = false, hours: Double? = 1, desk: String? = nil, children: Int = 0,
-        status: StatusGlyph? = nil
+        status: StatusGlyph? = nil, run: ChannelThread.Desk.Run? = nil, next: Date? = nil
     ) -> ThreadRowFacts {
         let said: Status? = switch lead {
         case .needsYou?: Status(.needsYou, said: "Needs you")
@@ -22,7 +22,8 @@ struct ChannelLayoutTests {
         }
         return ThreadRowFacts(
             key: .thread(id), row: TwoLineRow(title: "Title " + id, time: "1 h", detail: "Ada: words of " + id, new: new, status: said, keepsGlyphSlot: true),
-            children: children, lead: lead, desk: desk, at: hours.map { now.addingTimeInterval(-$0 * 3600) }
+            children: children, lead: lead, routine: desk.map { ChannelThread.Desk(id: "r", slug: "chief", name: $0, lastRun: run, nextRunAt: next) },
+            at: hours.map { now.addingTimeInterval(-$0 * 3600) }
         )
     }
 
@@ -64,6 +65,27 @@ struct ChannelLayoutTests {
         #expect(line.said == "Pinned, Chief of Staff, Ada: words of d, 1 h")
         let empty = ChannelThreadLine(thread("d", hours: nil, desk: "Chief of Staff"), in: nil)
         #expect(empty.detail == nil)
+    }
+
+    /// A desk at rest says where its routine stands, in place of its last line once read; something new written there is said
+    /// first. Asking or working, it says that instead.
+    @Test func aDeskAtRestSaysWhereItsRoutineStandsUnlessSomethingNewWasWritten() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let quiet = ChannelThread.Desk.Run(status: "noop", at: now.addingTimeInterval(-3600))
+        func desk(_ row: ThreadRowFacts) -> ChannelThreadLine? {
+            guard case let .thread(line)? = ChannelLayout([row], more: false, now: now, calendar: calendar).items(earlierOpen: false).first else { return nil }
+            return line
+        }
+        let checked = desk(thread("d", desk: "Chief of Staff", run: quiet, next: now.addingTimeInterval(7200)))
+        #expect(checked?.detail == "Checked at 07:00, nothing to report" && checked?.said == "Pinned, Chief of Staff, Checked at 07:00, nothing to report, 1 h")
+        #expect(desk(thread("d", hours: nil, desk: "Chief of Staff", next: now.addingTimeInterval(7200)))?.detail == "Next check at 10:00")
+        #expect(desk(thread("d", new: true, desk: "Chief of Staff", run: quiet))?.detail == "Ada: words of d")
+        #expect(desk(thread("d", new: true, hours: nil, desk: "Chief of Staff", run: quiet))?.detail == "Checked at 07:00, nothing to report")
+        let asking = desk(thread("d", lead: .needsYou(by: "Claude Code", asks: "Start 3 sub-threads"), desk: "Chief of Staff", run: quiet))
+        #expect(asking?.detail == "Claude Code · Start 3 sub-threads" && asking?.mark == .needsYou)
+        #expect(desk(thread("d", lead: .working(by: "Claude Code", doing: "Reading the inbox"), desk: "Chief of Staff", run: quiet))?.detail == "Claude Code · Reading the inbox")
+        #expect(ChannelLayout([thread("r")], more: false, now: now).routines.isEmpty)
     }
 
     @Test func aThreadBeingStartedStandsInRecentFirstAndNeverFolds() {
@@ -150,6 +172,30 @@ struct ChannelLayoutTests {
         #expect(ChannelThreadLine(thread("u", new: true), in: .recent).strong && !ChannelThreadLine(thread("r"), in: .recent).strong)
     }
 
+    /// The server's words for an ask of the person and a working agent's step lead its line, after the agent that asks or works;
+    /// without them it says what it did before.
+    @Test func aRowSaysWhatItsAskAsksAndTheStepItsAgentIsOnAfterWho() {
+        let asks = ThreadRowFacts.Lead.needsYou(by: "Claude Code", asks: "Write current date into stamp.txt")
+        #expect(ChannelThreadLine(thread("n", lead: asks), in: .needsYou).detail == "Claude Code · Write current date into stamp.txt")
+        #expect(ChannelThreadLine(thread("n", lead: .needsYou(by: nil, asks: "Tag and publish")), in: .needsYou).detail == "Tag and publish")
+        #expect(ChannelThreadLine(thread("w", lead: .working(by: "Codex", doing: "Print probe-ok")), in: .working).detail == "Codex · Print probe-ok")
+        #expect(ChannelThreadLine(thread("w", lead: .working(by: nil, doing: "Print probe-ok")), in: .working).detail == "Print probe-ok")
+        #expect(ChannelThreadLine(thread("w", lead: .working(by: "Codex", doing: "Print probe-ok")), in: .working).said == "Working, Title w, Codex · Print probe-ok, 1 h")
+    }
+
+    /// A step that changes changes its row's line alone: the row keeps its id and its place, and every other row is equal to
+    /// what it was, so the list draws again only that one.
+    @Test func aStepThatChangesRedrawsItsRowAloneInItsPlace() {
+        let rows = { (doing: String) in
+            [thread("n", lead: .needsYou(by: nil)), thread("w1", lead: .working(by: "Codex", doing: doing)), thread("w2", lead: .working(by: "Codex")), thread("r")]
+        }
+        let before = ChannelLayout(rows("Reading the logs"), more: false, now: now).items(earlierOpen: false)
+        let after = ChannelLayout(rows("Running the tests"), more: false, now: now).items(earlierOpen: false)
+        #expect(ids(before) == ids(after))
+        let changed = zip(before, after).filter { $0 != $1 }.map(\.0.id)
+        #expect(changed == ["w1"])
+    }
+
     @Test func voiceOverReadsTheStateTheTitleTheLineAndTheTimeAsOne() {
         let working = ChannelThreadLine(thread("w", lead: .working(by: "Codex"), children: 2), in: .working)
         #expect(working.said == "Working, Title w, Codex is working, 2 sub-threads, 1 h")
@@ -172,7 +218,7 @@ struct ChannelPageReadTests {
         let layout = ChannelLayout(screen?.rows ?? [], more: screen?.more ?? false, now: Date())
         #expect(screen?.more == true)
         #expect(layout.working.map(\.id).contains(Self.sweep))
-        #expect(layout.working.first { $0.id == Self.sweep }?.lead == .working(by: "Codex"))
+        #expect(layout.working.first { $0.id == Self.sweep }?.lead == .working(by: "Codex", doing: "Comparing the sweep with last night's"))
         #expect(layout.needsYou.map(\.id).contains(Support.release))
         #expect(layout.pinned.map(\.desk) == ["Chief of Staff"])
         session.stop()
@@ -187,9 +233,33 @@ struct ChannelPageReadTests {
         let screen = session.store.channelScreen(Support.app, now: Date())
         let layout = ChannelLayout(screen?.rows ?? [], more: screen?.more ?? false, now: Date())
         #expect(layout.pinned.map(\.id) == [DemoThreads.Known.chiefOfStaff])
-        #expect(layout.pinned.first?.lead == .needsYou(by: "Claude Code"))
+        #expect(layout.pinned.first?.lead == .needsYou(by: "Claude Code", asks: "Start 3 sub-threads"))
         #expect(!layout.needsYou.map(\.id).contains(DemoThreads.Known.chiefOfStaff))
         #expect(screen?.rows?.count { $0.row.title == "Chief of Staff" } == 1)
         session.stop()
+    }
+
+    /// Read through the real store, each kind of row says the server's facts: the working agent's step, what the ask asks and
+    /// who asks it, and a desk at rest where its routine stands.
+    @Test func eachRowSaysTheServersFactsAsTheStoreReadsThem() async throws {
+        let (session, _) = await Support.session()
+        session.store.open(channel: Support.app, active: true)
+        #expect(await Support.eventually { session.store.channelScreen(Support.app, now: Date())?.rows?.contains { $0.id == Self.sweep } == true })
+        let now = Date()
+        let layout = ChannelLayout(session.store.channelScreen(Support.app, now: now)?.rows ?? [], more: true, now: now)
+        let lines = layout.items(earlierOpen: false).compactMap { item -> ChannelThreadLine? in if case let .thread(line) = item { line } else { nil } }
+        #expect(lines.first { $0.id == DemoThreads.Known.shipHeader }?.detail == "Claude Code · Running the terminal suites")
+        #expect(lines.first { $0.id == Support.release }?.detail == "Claude Code · Tag and publish 0.84.18")
+        #expect(lines.first { $0.id == DemoThreads.Known.chiefOfStaff }?.detail == "Claude Code · Start 3 sub-threads")
+        session.stop()
+
+        let wire = Flaky(DemoServer(goldens: Support.goldens, deskQuiet: true))
+        let (quiet, _) = await Support.session(flaky: wire)
+        quiet.store.open(channel: Support.app, active: true)
+        #expect(await Support.eventually { quiet.store.channelScreen(Support.app, now: Date())?.rows != nil })
+        let rested = ChannelLayout(quiet.store.channelScreen(Support.app, now: now)?.rows ?? [], more: false, now: now)
+        guard case let .thread(desk)? = rested.items(earlierOpen: false).first else { Issue.record("no desk"); return }
+        #expect(desk.mark == .pinned && desk.detail?.hasPrefix("Checked at ") == true && desk.detail?.hasSuffix(", nothing to report") == true)
+        quiet.stop()
     }
 }
