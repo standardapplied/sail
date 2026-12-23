@@ -15,7 +15,7 @@ public final class PhoneShellModel {
 
     public private(set) var phase: Phase
     public private(set) var tab = PhoneTab.home
-    /// What is presented over the app: Settings, or a new thread.
+    /// What is presented over the app: Settings.
     public private(set) var presented: PhoneDestination?
     /// Whether the drawer is drawn over the page, as a phone's compact width draws it. A regular width has its side column always.
     public private(set) var isDrawerOpen = false
@@ -98,15 +98,13 @@ public final class PhoneShellModel {
 
     /// Whether `destination`, a page of `tab`'s path, is the one on top: the last page of the tab shown. The store holds one open thread,
     /// so the shell is the one place that says which screen owns it. A drawer or Settings over the app does not change it; a new thread
-    /// being written owns the store's one open channel for its `@` list, so while it is up no page is on top, and the one beneath asks
-    /// for its thread and channel again as it goes.
+    /// being written is a page on top like any other, so the page beneath it is not.
     public func isOnTop(_ destination: PhoneDestination, in tab: PhoneTab) -> Bool {
-        if case .newThread? = presented { return false }
-        return tab == self.tab && path(of: tab).last == destination
+        tab == self.tab && path(of: tab).last == destination
     }
 
-    /// The thread whose page is drawn and uncovered: the page on top, while nothing is presented over the app (Settings, a new thread
-    /// being written, which also owns the open channel's place, see ``isOnTop(_:in:)``). The drawer does not cover the page's words.
+    /// The thread whose page is drawn and uncovered: the page on top, while Settings is not presented over the app. The drawer does not
+    /// cover the page's words.
     /// Whether the app is in front is not the shell's to say.
     public var visibleThread: String? {
         presented == nil ? selection.thread : nil
@@ -152,8 +150,8 @@ public final class PhoneShellModel {
     // MARK: Going somewhere
 
     /// Goes to `destination`, which puts the drawer away: a place chosen is a place to look at. A tab's root shows that tab at its
-    /// root; a thread, a channel or a terminal is the only page over its tab (a page pushed over another one is ``push(_:)``'s);
-    /// Settings and a new thread are presented. Nothing happens for a place that is not there (a channel the person is not in) or
+    /// root; a thread, a channel, a new thread or a terminal is the only page over its tab (a page pushed over another one is
+    /// ``push(_:)``'s); Settings is presented. Nothing happens for a place that is not there (a channel the person is not in) or
     /// while signed out.
     public func select(_ destination: PhoneDestination) {
         guard exists(destination) else { return }
@@ -162,16 +160,16 @@ public final class PhoneShellModel {
             presented = destination
             return
         }
-        // A page chosen is a page to look at: whatever was presented over the app (a new thread just started) goes.
+        // A page chosen is a page to look at: whatever was presented over the app goes.
         presented = nil
         settledFrom = nil
         switch destination {
         case .home, .inbox, .terminals:
             // A root chosen that is not the tab shown shows that tab as it was, as a tab chosen does; the tab shown comes back to its root.
             if destination.tab == tab { setPath([], of: tab) } else { selectTab(destination.tab) }
-        case .channel, .thread, .subthread: show(.home, over: [destination])
+        case .channel, .thread, .subthread, .newThread: show(.home, over: [destination])
         case .terminal: show(.terminals, over: [destination])
-        case .account, .newThread: break
+        case .account: break
         }
     }
 
@@ -206,6 +204,19 @@ public final class PhoneShellModel {
     public func show(_ destination: PhoneDestination, on tab: PhoneTab) {
         guard exists(destination) else { return }
         setPath([destination], of: tab)
+    }
+
+    /// Puts `new` in the place of `old` where `old` is the page on top of the tab shown: a new thread becomes the thread it started,
+    /// so Back from the thread goes where Back from the new thread would have. Nothing happens where `old` is not on top (the person
+    /// went back meanwhile) or `new` is not there.
+    public func replace(_ old: PhoneDestination, with new: PhoneDestination) {
+        guard exists(new), !new.isPresented else { return }
+        var path = path(of: tab)
+        guard path.last == old else { return }
+        path.removeLast()
+        path.removeAll { $0 == new }
+        path.append(new)
+        setPath(path, of: tab)
     }
 
     /// Takes `destination` off the tab shown if it is the page on top: a page whose subject is gone goes back by itself.

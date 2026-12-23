@@ -37,7 +37,7 @@ public struct PhoneShell<Screens: PhoneScreens>: View {
     }
 }
 
-/// A page presented over the app: in a bar of its own, with the one button that puts it away.
+/// Settings presented over the app: in a bar of its own, with the one button that puts it away.
 private struct Presented<Screens: PhoneScreens>: View {
     let model: PhoneShellModel
     let me: Me
@@ -49,7 +49,7 @@ private struct Presented<Screens: PhoneScreens>: View {
             screens.screen(for: destination, me: me)
                 .navigationTitle(destination.title)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { SheetClose(destination == .account ? "Close" : "Cancel", id: "presented-dismiss") { model.dismissPresented() } }
+                .toolbar { SheetClose("Close", id: "presented-dismiss") { model.dismissPresented() } }
         }
         .environment(\.phoneShell, model)
         .sailLook()

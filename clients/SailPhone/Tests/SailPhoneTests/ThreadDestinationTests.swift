@@ -17,16 +17,46 @@ struct ThreadDestinationTests {
         #expect(model.selection == .channel("c-sail"))
     }
 
-    @Test func aNewThreadIsPresentedInAChannelThePersonIsInOrInNoneAndLeavesThePageAsItWas() {
+    @Test func aNewThreadIsAPageOfHomeInAChannelThePersonIsInOrInNone() {
         let model = model()
         model.select(.thread("t-1"))
         model.select(.newThread(channel: nil))
-        #expect(model.presented == .newThread(channel: nil))
-        #expect(model.selection == .thread("t-1"))
+        #expect(model.presented == nil)
+        #expect(model.tab == .home && model.path(of: .home) == [.newThread(channel: nil)])
         model.select(.newThread(channel: "c-infra"))
-        #expect(model.presented == .newThread(channel: "c-infra"))
+        #expect(model.path(of: .home) == [.newThread(channel: "c-infra")])
         model.select(.newThread(channel: "not-mine"))
-        #expect(model.presented == .newThread(channel: "c-infra"))
+        #expect(model.path(of: .home) == [.newThread(channel: "c-infra")])
+    }
+
+    @Test func aNewThreadFromAChannelIsPushedOverItAndItsBackGoesThere() {
+        let model = model()
+        model.select(.channel("c-infra"))
+        model.push(.newThread(channel: "c-infra"))
+        #expect(model.presented == nil)
+        #expect(model.path(of: .home) == [.channel("c-infra"), .newThread(channel: "c-infra")])
+        #expect(model.isOnTop(.newThread(channel: "c-infra"), in: .home))
+        #expect(!model.isOnTop(.channel("c-infra"), in: .home))
+    }
+
+    @Test func aStartedThreadTakesTheNewThreadsPlaceSoBackGoesWhereThePersonWasBefore() {
+        let model = model()
+        model.select(.channel("c-infra"))
+        model.push(.newThread(channel: "c-infra"))
+        model.replace(.newThread(channel: "c-infra"), with: .thread("t-new"))
+        #expect(model.path(of: .home) == [.channel("c-infra"), .thread("t-new")])
+        #expect(model.visibleThread == "t-new")
+        model.pop(.thread("t-new"))
+        #expect(model.selection == .channel("c-infra"))
+    }
+
+    @Test func aNewThreadNoLongerOnTopIsNotReplaced() {
+        let model = model()
+        model.select(.channel("c-infra"))
+        model.push(.newThread(channel: "c-infra"))
+        model.pop(.newThread(channel: "c-infra"))
+        model.replace(.newThread(channel: "c-infra"), with: .thread("t-new"))
+        #expect(model.path(of: .home) == [.channel("c-infra")])
     }
 
     @Test func choosingAThreadPutsTheDrawerAway() {

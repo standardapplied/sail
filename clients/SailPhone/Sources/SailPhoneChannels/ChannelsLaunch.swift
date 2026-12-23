@@ -14,6 +14,10 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var earlierOpen: Bool
     /// A thread opens with "In this thread" up, at its medium height or at its large one.
     public var activity: Activity?
+    /// A new thread opens with a chip's sheet up: `channel` or `agent`.
+    public var newThreadChoosing: String?
+    /// A new thread sends these words as soon as its channel's members are read.
+    public var newThreadSends: String?
 
     public enum Activity: Equatable, Sendable {
         case medium, large

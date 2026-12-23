@@ -19,7 +19,12 @@ public enum ChannelsPhone {
         destinations.thread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: false, launch: launch)) }
         destinations.subthread = { id, context in AnyView(ThreadScreenView(session: context.session, thread: id, fromParent: true, launch: launch)) }
         destinations.newThread = { channel, context in
-            AnyView(NewThreadView(session: context.session, channel: channel) { shell.select(.thread($0)) })
+            AnyView(NewThreadView(session: context.session, channel: channel, choosing: launch.newThreadChoosing, sends: launch.newThreadSends) { id in
+                // The page becomes the thread where it stands: no push, no pop, Back from it where Back from the new thread went.
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { shell.replace(.newThread(channel: channel), with: .thread(id)) }
+            })
         }
         destinations.channels = { shell, context in AnyView(ChannelsSection(shell: shell, session: context.session)) }
         return destinations

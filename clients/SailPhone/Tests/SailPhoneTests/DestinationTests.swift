@@ -21,9 +21,9 @@ struct DestinationTests {
         #expect(PhoneTab.home.symbol == .home)
     }
 
-    @Test func onlySettingsAndANewThreadArePresented() {
-        let presented: [PhoneDestination] = [.account, .newThread(channel: nil)]
-        let pages: [PhoneDestination] = [.home, .inbox, .terminals, .channel("c"), .thread("t"), .subthread("t"), .terminal("x")]
+    @Test func onlySettingsIsPresented() {
+        let presented: [PhoneDestination] = [.account]
+        let pages: [PhoneDestination] = [.home, .inbox, .terminals, .channel("c"), .thread("t"), .subthread("t"), .terminal("x"), .newThread(channel: nil)]
         #expect(presented.allSatisfy { $0.isPresented })
         #expect(!pages.contains { $0.isPresented })
     }
