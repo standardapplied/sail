@@ -109,10 +109,11 @@ extension SessionStore {
     private func spawnRow(_ child: ChannelThread, me: String?, now: Date) -> SpawnFacts.Row {
         let state = state(of: child) { [self] in name(of: $0, in: child.channelID) ?? Self.someone }
         let status = status(ofChild: child, state)
-        let said = if state == .working, let turn = child.turn { SubThreadWords.working(for: now.timeIntervalSince(turn.since)) } else { status?.said ?? "" }
+        let worked = state == .working ? child.turn.map { now.timeIntervalSince($0.since) } : nil
+        let said = worked.map(SubThreadWords.working(for:)) ?? status?.said ?? ""
         return SpawnFacts.Row(
             id: child.id, title: ThreadWords.title(child.title), status: status, agent: ProgramMark.of(agent: child.agent?.id), said: said,
-            takesOver: asks && child.owner == me && child.turn != nil
+            takesOver: asks && child.owner == me && child.turn != nil, span: worked.map(Ago.span)
         )
     }
 }

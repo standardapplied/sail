@@ -21,8 +21,9 @@ public enum ChatCounters {
     }
 }
 
-/// One line of the conversation by what it is of: a message, an ask's card, or the sub-threads an agent started. Equatable on the
-/// line alone (the actions are the same every draw), so a line is drawn again only when its facts change.
+/// One line of the conversation by what it is of: a message, a routine's wake as a quiet divider (joined with the day's name where
+/// it opens a day), an ask's card, or the sub-threads an agent started. Equatable on the line alone (the actions are the same every
+/// draw), so a line is drawn again only when its facts change.
 public struct ThreadLineView: View, Equatable {
     private let line: ThreadLine
     private let actions: ChatActions
@@ -39,6 +40,8 @@ public struct ThreadLineView: View, Equatable {
     public var body: some View {
         let _ = ChatCounters.line()
         switch line.facts {
+        case .message where line.divider != nil:
+            if let divider = line.divider { DateSeparator(Self.words(of: divider, day: line.day)) }
         case let .message(facts):
             MessageRowView(facts, comment: line.comment, names: line.names, tryAgain: { actions.tryAgain(line.key) }, toggleSteps: { actions.toggleSteps(line.key) })
         case let .ask(facts):
@@ -48,8 +51,23 @@ public struct ThreadLineView: View, Equatable {
         }
     }
 
-    /// How far this line stands under the one before it.
+    /// How far this line stands under the one before it: an agent's folded work stands right under the words it did, its line's own
+    /// height giving it room.
     public var above: Double {
-        if case let .message(facts) = line.facts { MessageRowMeasure.above(facts) } else { ConversationMeasure.gap }
+        switch line.facts {
+        case .message(.steps) where line.divider == nil: 0
+        case let .message(facts) where line.divider == nil: MessageRowMeasure.above(facts)
+        default: ConversationMeasure.gap
+        }
+    }
+
+    /// Whether this line says its own day's name: a divider that opens its day says it in its own words, not over them.
+    public var saysDay: Bool {
+        line.divider != nil
+    }
+
+    /// A divider's words: its own, or after the name of the day it opens.
+    static func words(of divider: WakeDivider, day: Date?, now: Date = .now, calendar: Calendar = .current) -> String {
+        day.map { divider.after(day: ThreadWords.day($0, now: now, calendar: calendar)) } ?? divider.words
     }
 }

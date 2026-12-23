@@ -46,6 +46,12 @@ public enum ThreadWords {
         "Worked for \(Ago.span(seconds)), \(steps) \(steps == 1 ? "step" : "steps")"
     }
 
+    /// An agent's folded work on the phone's one line: "14 steps · 2 min"; the time unsaid where the turn took none.
+    public static func folded(steps: Int, seconds: Double) -> String {
+        let counted = "\(steps) \(steps == 1 ? "step" : "steps")"
+        return seconds.rounded(.down) >= 1 ? counted + " · " + Ago.span(seconds) : counted
+    }
+
     /// A day's name where a conversation turns to it: "Today", "Yesterday", the weekday and date within this year, the year too
     /// before it. `start` is the day's first moment in `calendar`.
     public static func day(_ start: Date, now: Date, calendar: Calendar) -> String {
@@ -596,6 +602,37 @@ public enum MessageFacts: Equatable, Sendable {
         case let .said(_, _, _, grouped), let .speaking(_, _, grouped), let .mine(_, _, _, _, grouped): grouped
         case .steps, .line, .new: false
         }
+    }
+}
+
+/// The quiet divider a routine's wake is drawn as (WIRE.md section 4v, K3f), centred between hairlines as a day's name is: what woke
+/// it with that trigger's label, "Woke on schedule · weekdays 08:30", "Woke on a new thread in # sales", "Woke on request · Uday";
+/// the note's own `text` where it names no label or a trigger this client does not know, and the trigger's words alone where it has
+/// no text either. On the first line of a day it joins that day's name in one line: "Today · woke on schedule · weekdays 08:30".
+public struct WakeDivider: Equatable, Sendable {
+    /// Its words standing alone.
+    public let words: String
+    /// Its words after a day's name: its own phrase lower-cased at its start, the note's text as it came.
+    private let joined: String
+
+    public init(_ woke: ChannelMessage.Woke, text: String) {
+        let label = woke.label.flatMap { $0.isEmpty ? nil : $0 }
+        let own: String? = switch (woke.trigger, label) {
+        case let (.known(.schedule)?, label?): "Woke on schedule · \(label)"
+        case let (.known(.event)?, label?): "Woke on \(label)"
+        case let (.known(.manual)?, label?): "Woke on request · \(label)"
+        case (.known(.schedule)?, nil) where text.isEmpty: "Woke on schedule"
+        case (.known(.manual)?, nil) where text.isEmpty: "Woke on request"
+        case (_, _) where text.isEmpty: "Woke"
+        default: nil
+        }
+        words = own ?? text
+        joined = own.map { $0.prefix(1).lowercased() + $0.dropFirst() } ?? text
+    }
+
+    /// Its words after `day`, the name of the day it opens.
+    public func after(day: String) -> String {
+        day + " · " + joined
     }
 }
 

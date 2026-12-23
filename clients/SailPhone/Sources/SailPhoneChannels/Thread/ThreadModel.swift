@@ -81,7 +81,7 @@ final class ThreadModel {
 
     /// The screen of this thread, none while another is open in the store or it is not read.
     func screen() -> ThreadScreen? {
-        guard store.openThread == id, let screen = store.threadScreen(now: now(), calendar: .current), screen.head != nil else { return nil }
+        guard store.openThread == id, let screen = store.threadScreen(now: now(), calendar: .current, ago: Ago.short), screen.head != nil else { return nil }
         return screen
     }
 

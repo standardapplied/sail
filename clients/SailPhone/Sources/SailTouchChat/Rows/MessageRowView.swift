@@ -2,8 +2,8 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// One message of the conversation as its facts say it: its author's disc or agent's mark, their name, an Agent tag, the time and
-/// the words under them; a message that follows one of the same author's stands nearer it, with none of that. Pure: it draws what
+/// One message of the conversation as its facts say it: its author's disc or agent's mark (the outlined square says agent, so no tag
+/// does), their name, the time and the words under them; a message that follows one of the same author's stands nearer it, with none of that. Pure: it draws what
 /// it is given.
 public struct MessageRowView: View, Equatable {
     private let facts: MessageFacts
@@ -91,8 +91,7 @@ private struct Said<Words: View>: View {
                 .sailText(MessageRowMeasure.author)
                 .foregroundStyle(Color(look.text))
                 .lineLimit(1)
-            if agent { Tag(text: "Agent") }
-            if comment { Tag(text: "Comment").accessibilityHint(ThreadWords.comment) }
+            if comment { Tag(text: "Comment") }
             if working {
                 StatusGlyphView(glyph: .working, side: 14)
             } else if let time {
@@ -101,6 +100,27 @@ private struct Said<Words: View>: View {
                     .foregroundStyle(Color(look.textTertiary))
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(HeadSpeech.said(name: name, agent: agent, comment: comment, time: time, working: working))
+        .accessibilityHint(comment ? ThreadWords.comment : "")
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// What VoiceOver says of a message's head, as one: its author, that it is an agent (the mark says so to the eye), that it is a
+/// comment, and when it was said or that the agent is working: "Claude Code, agent, 12 min ago".
+enum HeadSpeech {
+    static let agent = "agent", working = "working", comment = "Comment"
+
+    static func said(name: String, agent: Bool, comment: Bool, time: String?, working: Bool = false) -> String {
+        let when = working ? Self.working : time.map(ago)
+        return [name, agent ? Self.agent : nil, comment ? Self.comment : nil, when].compactMap(\.self).joined(separator: ", ")
+    }
+
+    /// A short age ("12 min", "40 s") said as one ("12 min ago"); "now" and a clock's time as they are.
+    private static func ago(_ time: String) -> String {
+        guard let unit = time.split(separator: " ").last, ["s", "min", "h", "d"].contains(unit) else { return time }
+        return time + " ago"
     }
 }
 
@@ -124,23 +144,28 @@ private struct Refusal: View {
     }
 }
 
-/// An agent's folded work: one line that opens its steps under it.
-private struct StepsRow: View {
+/// An agent's folded work: one quiet line in its message's text column, "› 14 steps · 2 min", that opens its steps under it in place
+/// and folds them again. Folded, it lays out nothing more than that line; open, at most ``shown`` steps, and says how many more.
+struct StepsRow: View {
+    /// The most steps an open fold lays out: past them it says how many it leaves out.
+    static let shown = 100
+
     let steps: MessageFacts.Steps
     let toggle: () -> Void
     @Environment(\.look) private var look
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var indent = MessageRowMeasure.avatar + MessageRowMeasure.avatarGap
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
-                HStack(spacing: ConversationMeasure.fold.indent - ConversationMeasure.fold.chevron) {
+                HStack(spacing: ConversationMeasure.markerGap) {
                     Image(systemName: Symbol.chevronTrailing.rawValue)
-                        .font(TouchFont.symbol(points: ConversationMeasure.fold.chevron, weight: .semibold))
+                        .sailSymbol(.xs, weight: .medium)
                         .rotationEffect(.degrees(steps.open ? 90 : 0))
-                        .frame(width: ConversationMeasure.fold.chevron)
-                    Text(steps.said)
+                    Text(ThreadWords.folded(steps: steps.count, seconds: steps.worked))
                         .sailText(MessageRowMeasure.line)
+                        .lineLimit(1)
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(Color(look.textTertiary))
@@ -148,19 +173,39 @@ private struct StepsRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(ThreadWords.folded(steps: steps.count, seconds: steps.worked))
             .accessibilityValue(steps.open ? "Open" : "Folded")
-            if steps.open {
+            .accessibilityHint(steps.open ? "Folds its steps" : "Shows its steps")
+            .accessibilityIdentifier("steps-fold")
+            if Self.laidOut(steps) > 0 {
                 VStack(alignment: .leading, spacing: Look.Space.s) {
-                    ForEach(steps.lines.indices, id: \.self) { index in
+                    ForEach(0 ..< Self.laidOut(steps), id: \.self) { index in
                         StepLine(step: steps.lines[index])
                     }
+                    if steps.lines.count > Self.shown {
+                        Text(Self.more(steps.lines.count - Self.shown))
+                            .sailText(MessageRowMeasure.line)
+                            .foregroundStyle(Color(look.textTertiary))
+                    }
                 }
-                .padding(.leading, ConversationMeasure.fold.indent)
+                .padding(.leading, ConversationMeasure.fold.indent + ConversationMeasure.markerGap)
                 .padding(.bottom, Look.Space.s)
+                .transition(.opacity)
             }
         }
-        .padding(.leading, indent - ConversationMeasure.fold.indent)
-        .animation(.snappy(duration: Look.Timing.fold), value: steps.open)
+        .padding(.leading, indent)
+        .animation(reduceMotion ? .easeInOut(duration: Look.Timing.fold) : .snappy(duration: Look.Timing.fold), value: steps.open)
+        .animation(reduceMotion ? nil : .snappy(duration: Look.Timing.fold), value: steps.lines.count)
+    }
+
+    /// How many steps a fold lays out: none folded, at most ``shown`` open.
+    static func laidOut(_ steps: MessageFacts.Steps) -> Int {
+        steps.open ? min(steps.lines.count, shown) : 0
+    }
+
+    /// The steps an open fold leaves out: "and 40 more".
+    static func more(_ count: Int) -> String {
+        "and \(count) more"
     }
 }
 
@@ -173,6 +218,8 @@ private struct StepLine: View {
             Text(step.words)
                 .sailText(MessageRowMeasure.line)
                 .foregroundStyle(step.failed ? Color(look.error) : Color(look.textSecondary))
+                .lineLimit(1)
+                .layoutPriority(1)
             if !step.target.isEmpty {
                 Text(step.target)
                     .sailMono(.key)
@@ -224,7 +271,8 @@ public struct NewDivider: View {
     }
 }
 
-/// A day's name between its messages: "Today", "Yesterday", a date; centred between two hairlines.
+/// A day's name between its messages: "Today", "Yesterday", a date; centred between two hairlines, the words on one line where
+/// they fit and the hairlines giving way to them.
 public struct DateSeparator: View {
     private let words: String
     @Environment(\.look) private var look
@@ -235,11 +283,14 @@ public struct DateSeparator: View {
 
     public var body: some View {
         HStack(spacing: Look.Space.m) {
-            Rectangle().fill(Color(look.separator)).frame(height: Look.hairline)
+            Rectangle().fill(Color(look.separator)).frame(minWidth: Look.Space.l, maxWidth: .infinity).frame(height: Look.hairline)
             Text(words)
                 .sailText(.small.weighted(.medium))
                 .foregroundStyle(Color(look.textTertiary))
-            Rectangle().fill(Color(look.separator)).frame(height: Look.hairline)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            Rectangle().fill(Color(look.separator)).frame(minWidth: Look.Space.l, maxWidth: .infinity).frame(height: Look.hairline)
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)

@@ -331,7 +331,8 @@ public enum BoardCardMeasure {
 /// An agent's ask as its card says it: who asks for whom and what for, what it asks, the buttons
 /// its answer may press (none for anyone but whom it asks), where it stands, why the server did
 /// not take this Mac's last answer, and whether an answer can be sent now (not while its thread is
-/// being read): its buttons and choices take no press until it can.
+/// being read): its buttons and choices take no press until it can. A company agent's ask for leave that a card can say whole
+/// carries it as well (``ApprovalFacts``), which a screen may draw in place of its words; its buttons stay the ask's.
 public struct AskFacts: Equatable, Sendable {
     public let about: String
     public let body: AskBody
@@ -339,19 +340,23 @@ public struct AskFacts: Equatable, Sendable {
     public let state: AskState
     public let refused: String?
     public let answerable: Bool
+    public let approval: ApprovalFacts?
 
-    public init(about: String, body: AskBody, buttons: [CardButton], state: AskState, refused: String? = nil, answerable: Bool = true) {
+    public init(
+        about: String, body: AskBody, buttons: [CardButton], state: AskState, refused: String? = nil, answerable: Bool = true, approval: ApprovalFacts? = nil
+    ) {
         self.about = about
         self.body = body
         self.buttons = buttons
         self.state = state
         self.refused = refused
         self.answerable = answerable
+        self.approval = approval
     }
 
     /// The same ask, standing as `state` says.
     public func standing(_ state: AskState) -> Self {
-        Self(about: about, body: body, buttons: buttons, state: state, refused: refused, answerable: answerable)
+        Self(about: about, body: body, buttons: buttons, state: state, refused: refused, answerable: answerable, approval: approval)
     }
 
     /// The same ask as `other`'s card asks it: who, what and the buttons alike, whatever it stands at.

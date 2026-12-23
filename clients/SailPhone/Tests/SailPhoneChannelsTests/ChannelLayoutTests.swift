@@ -161,7 +161,7 @@ struct ChannelLayoutTests {
 /// Working before that page is read, and the desk is pinned.
 @MainActor
 struct ChannelPageReadTests {
-    private static let sweep = "00000000-0000-7000-8000-000000000705"
+    private static let sweep = "00000000-0000-7000-8000-000000000715"
 
     @Test func aThreadWorkingPastTheFirstPageIsInWorkingBeforeThatPageIsRead() async {
         let (session, _) = await Support.session()

@@ -38,12 +38,15 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     public let childThreadID: String?
     public let childTitle: String?
     public let childAgent: String?
+    /// On the note of a routine's wake (``Woke/reason``): what woke it, and that trigger's own words; nil on any other message.
+    public let triggerKind: Open<Woke.Trigger>?
+    public let triggerLabel: String?
 
     public init(
         id: String, clientID: ClientID? = nil, threadID: String, seq: Int, author: String, at: Date, kind: Open<Kind>,
         text: String? = nil, mentions: [String]? = nil, turnID: String? = nil, steps: Steps? = nil,
         billingSource: Open<BillingSource>? = nil, costCents: Int? = nil, clipped: Bool? = nil, ask: Ask? = nil,
-        answer: Answer? = nil, directed: Bool? = nil, event: Int = 0, spawned: Spawned? = nil
+        answer: Answer? = nil, directed: Bool? = nil, event: Int = 0, spawned: Spawned? = nil, woke: Woke? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -63,10 +66,38 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         self.answer = answer
         self.directed = directed
         self.event = event
-        reason = spawned.map { _ in Spawned.reason }
+        reason = spawned.map { _ in Spawned.reason } ?? woke.map { _ in Woke.reason }
         childThreadID = spawned?.thread
         childTitle = spawned?.title
         childAgent = spawned?.agent
+        triggerKind = woke?.trigger
+        triggerLabel = woke?.label
+    }
+
+    /// What woke the routine whose run this `note` opens (`reason: "routine_woke"`, WIRE.md section 4v, K3f); nil for any other message.
+    public var woke: Woke? {
+        guard kind == .known(.note), reason == Woke.reason else { return nil }
+        return Woke(trigger: triggerKind, label: triggerLabel)
+    }
+
+    /// A routine's wake as its note says it: the kind of trigger that woke it and that trigger's label ("weekdays 08:30"), where
+    /// the note carries them.
+    public struct Woke: Equatable, Sendable {
+        /// What the note's `reason` says.
+        public static let reason = "routine_woke"
+
+        /// The kinds of trigger that wake a routine.
+        public enum Trigger: String, CaseIterable, Sendable {
+            case schedule, event, manual
+        }
+
+        public let trigger: Open<Trigger>?
+        public let label: String?
+
+        public init(trigger: Open<Trigger>?, label: String? = nil) {
+            self.trigger = trigger
+            self.label = label
+        }
     }
 
     /// The sub-thread a `note` says an agent started from this thread, written in the same transaction as the sub-thread; nil
@@ -125,10 +156,12 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         public let request: JSONValue
         public let answered: Answered?
         public let withdrawn: String?
+        /// What a company agent asks leave to do, where the ask is one of theirs (WIRE.md section 4v, K3a); absent otherwise.
+        public let approval: Approval?
 
         public init(
             to: String, requestID: String, question: String, options: [Open<ChatDecision>], request: JSONValue,
-            answered: Answered? = nil, withdrawn: String? = nil
+            answered: Answered? = nil, withdrawn: String? = nil, approval: Approval? = nil
         ) {
             self.to = to
             self.requestID = requestID
@@ -137,6 +170,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
             self.request = request
             self.answered = answered
             self.withdrawn = withdrawn
+            self.approval = approval
         }
 
         /// Who answered the ask, what they decided, and the `answer` message that says so.
@@ -157,7 +191,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case to, question, options, request, answered, withdrawn
+            case to, question, options, request, answered, withdrawn, approval
             case requestID = "request_id"
         }
     }
@@ -188,6 +222,8 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         case childThreadID = "child_thread_id"
         case childTitle = "child_title"
         case childAgent = "child_agent"
+        case triggerKind = "trigger_kind"
+        case triggerLabel = "trigger_label"
         case turnID = "turn_id"
         case clientID = "client_id"
         case threadID = "thread_id"
