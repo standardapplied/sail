@@ -76,6 +76,70 @@ public final class ThreadQueue {
     return ThreadHierarchy.childStats(db, personId, parentIds);
   }
 
+  /**
+   * Batched lookup of the newest visible artifact display name ({@code filename} or {@code title})
+   * per child thread for {@code personId} via {@code idx_artifacts_thread} (N5), chunked at {@value
+   * #BATCH_SIZE}. Never exposes another person's {@code person}-scoped artifact or an unauthorized
+   * {@code channel}-scoped artifact.
+   */
+  public Map<String, String> latestArtifacts(String personId, Collection<String> threadIds) {
+    MessagingLimits.requirePersonId(personId, "Person id");
+    if (threadIds == null || threadIds.isEmpty()) {
+      return Map.of();
+    }
+    var unique = new LinkedHashSet<String>(threadIds.size());
+    for (var id : threadIds) {
+      MessagingLimits.requireThreadId(id);
+      unique.add(id);
+    }
+    var ids = List.copyOf(unique);
+    return db.read(
+        () -> {
+          var result = new LinkedHashMap<String, String>();
+          for (var start = 0; start < ids.size(); start += BATCH_SIZE) {
+            var chunk = ids.subList(start, Math.min(start + BATCH_SIZE, ids.size()));
+            var values = new StringBuilder();
+            var params = new Object[chunk.size() + 1];
+            params[0] = personId;
+            for (var i = 0; i < chunk.size(); i++) {
+              if (i > 0) {
+                values.append(", ");
+              }
+              values.append("(?").append(i + 2).append(')');
+              params[i + 1] = chunk.get(i);
+            }
+            var sql =
+                "WITH targets(thread_id) AS (VALUES "
+                    + values
+                    + ") SELECT t.thread_id,"
+                    + " (SELECT COALESCE(NULLIF(a.filename, ''), a.title)"
+                    + "  FROM artifacts a"
+                    + "  WHERE a.thread_id = t.thread_id"
+                    + "    AND (a.scope = 'thread'"
+                    + "         OR (a.scope = 'person' AND a.owner_id = ?1)"
+                    + "         OR (a.scope = 'channel' AND EXISTS ("
+                    + "             SELECT 1 FROM channel_members cm"
+                    + "             WHERE cm.channel_id = a.channel_id AND cm.member_id = ?1"
+                    + "               AND cm.left_at IS NULL))"
+                    + "         OR a.scope = 'company')"
+                    + "  ORDER BY a.updated_at DESC, a.id DESC"
+                    + "  LIMIT 1)"
+                    + " FROM targets t";
+            db.query(
+                sql,
+                row -> {
+                  var name = row.text(1);
+                  if (name != null && !name.isBlank()) {
+                    result.put(row.text(0), name);
+                  }
+                  return Boolean.TRUE;
+                },
+                params);
+          }
+          return Map.copyOf(result);
+        });
+  }
+
   /** Batched queue lookup for a page of threads (zero per-row queries when no agent lags). */
   public Map<String, List<Entry>> forThreads(Collection<String> threadIds) {
     return forThreads(db, access, threadIds);

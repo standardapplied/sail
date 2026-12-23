@@ -442,11 +442,15 @@ public final class RoutineStore {
           if (detachedOldThreadId != null) {
             RoutineDeskThread.announceChangedInTx(db, detachedOldThreadId, now);
           }
-          if (updated.threadId() != null
-              && updated.threadId().equals(current.threadId())
-              && (!Objects.equals(name, current.name())
-                  || !Objects.equals(ownerId, current.ownerId()))) {
-            RoutineDeskThread.syncMetadataInTx(db, updated.threadId(), name, ownerId, now);
+          if (updated.threadId() != null && updated.threadId().equals(current.threadId())) {
+            if (!Objects.equals(name, current.name())
+                || !Objects.equals(ownerId, current.ownerId())) {
+              RoutineDeskThread.syncMetadataInTx(db, updated.threadId(), name, ownerId, now);
+            } else if (updated.enabled() != current.enabled()
+                || !Objects.equals(updated.nextRunAt(), current.nextRunAt())
+                || updated.triggerKind() != current.triggerKind()) {
+              RoutineDeskThread.announceChangedInTx(db, updated.threadId(), now);
+            }
           }
           return new Positioned<>(updated, StreamLog.position(db));
         });
@@ -570,6 +574,7 @@ public final class RoutineStore {
                   routine.id(),
                   nextRun,
                   now);
+              RoutineDeskThread.announceRunUpdateInTx(db, routine.id(), now);
               continue;
             }
             db.execute(
@@ -579,6 +584,7 @@ public final class RoutineStore {
                 now,
                 nextRun);
             var run = RoutineSupport.insertRunInTx(db, routine.id(), "schedule", now);
+            RoutineDeskThread.announceRunUpdateInTx(db, routine.id(), now);
             var updated =
                 db.queryOne(
                         "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -631,6 +637,7 @@ public final class RoutineStore {
               routineId,
               now);
           var run = RoutineSupport.insertRunInTx(db, routineId, triggerSource, now);
+          RoutineDeskThread.announceRunUpdateInTx(db, routineId, now);
           var updated =
               db.queryOne(
                       "SELECT " + ROUTINE_COLS + " FROM routines r WHERE r.id = ?1",
@@ -661,22 +668,32 @@ public final class RoutineStore {
 
   /** Transitions an active run for {@code threadId} to {@code waiting_approval}. */
   public void markWaitingApproval(String threadId) {
+    var now = clock.instant();
     db.transaction(
-        () ->
-            db.execute(
-                "UPDATE routine_runs SET status = 'waiting_approval'"
-                    + " WHERE thread_id = ?1 AND status = 'running'",
-                threadId));
+        () -> {
+          db.execute(
+              "UPDATE routine_runs SET status = 'waiting_approval'"
+                  + " WHERE thread_id = ?1 AND status = 'running'",
+              threadId);
+          if (db.changes() > 0) {
+            RoutineDeskThread.announceRunUpdateForThreadInTx(db, threadId, now);
+          }
+        });
   }
 
   /** Transitions a {@code waiting_approval} run for {@code threadId} back to {@code running}. */
   public void markResumed(String threadId) {
+    var now = clock.instant();
     db.transaction(
-        () ->
-            db.execute(
-                "UPDATE routine_runs SET status = 'running'"
-                    + " WHERE thread_id = ?1 AND status = 'waiting_approval'",
-                threadId));
+        () -> {
+          db.execute(
+              "UPDATE routine_runs SET status = 'running'"
+                  + " WHERE thread_id = ?1 AND status = 'waiting_approval'",
+              threadId);
+          if (db.changes() > 0) {
+            RoutineDeskThread.announceRunUpdateForThreadInTx(db, threadId, now);
+          }
+        });
   }
 
   /** Finishes a run with a terminal status, cost, optional summary, and optional error. */
@@ -688,17 +705,21 @@ public final class RoutineStore {
       String error,
       Instant endedAt) {
     db.transaction(
-        () ->
-            db.execute(
-                "UPDATE routine_runs"
-                    + " SET status = ?2, cost_cents = ?3, summary = ?4, error = ?5, ended_at = ?6"
-                    + " WHERE id = ?1",
-                runId,
-                status.wire(),
-                Math.max(0L, costCents),
-                summary,
-                error,
-                endedAt));
+        () -> {
+          db.execute(
+              "UPDATE routine_runs"
+                  + " SET status = ?2, cost_cents = ?3, summary = ?4, error = ?5, ended_at = ?6"
+                  + " WHERE id = ?1",
+              runId,
+              status.wire(),
+              Math.max(0L, costCents),
+              summary,
+              error,
+              endedAt);
+          if (db.changes() > 0) {
+            RoutineDeskThread.announceRunUpdateForRunInTx(db, runId, endedAt);
+          }
+        });
   }
 
   /**
@@ -724,7 +745,11 @@ public final class RoutineStore {
               summary,
               error,
               endedAt);
-          return db.changes() > 0;
+          if (db.changes() > 0) {
+            RoutineDeskThread.announceRunUpdateForRunInTx(db, runId, endedAt);
+            return true;
+          }
+          return false;
         });
   }
 
@@ -769,16 +794,20 @@ public final class RoutineStore {
     }
     var message = Strings.isBlank(reason) ? "Agent turn failed to start." : reason;
     db.transaction(
-        () ->
-            db.execute(
-                """
-                UPDATE routine_runs
-                SET status = 'failed', error = ?2, ended_at = ?3
-                WHERE thread_id = ?1
-                  AND status IN ('queued', 'running', 'waiting_approval')""",
-                threadId,
-                message,
-                endedAt));
+        () -> {
+          db.execute(
+              """
+              UPDATE routine_runs
+              SET status = 'failed', error = ?2, ended_at = ?3
+              WHERE thread_id = ?1
+                AND status IN ('queued', 'running', 'waiting_approval')""",
+              threadId,
+              message,
+              endedAt);
+          if (db.changes() > 0) {
+            RoutineDeskThread.announceRunUpdateForThreadInTx(db, threadId, endedAt);
+          }
+        });
   }
 
   /** Looks up the active routine run (if any) bound to {@code threadId}. */
@@ -878,6 +907,7 @@ public final class RoutineStore {
                 "Budget cap of " + current.budgetCents() + " cents exceeded.",
                 endedAt,
                 effectiveBilling);
+            RoutineDeskThread.announceRunUpdateInTx(db, current.routineId(), endedAt);
             return Optional.of(current.budgetCents());
           }
           var finalStatus = (!wroteVisible && silentOnNoop) ? RunStatus.NOOP : RunStatus.COMPLETED;
@@ -893,6 +923,7 @@ public final class RoutineStore {
           db.execute(
               "UPDATE routines SET consecutive_failures = 0, paused_reason = NULL WHERE id = ?1",
               current.routineId());
+          RoutineDeskThread.announceRunUpdateInTx(db, current.routineId(), endedAt);
           return Optional.empty();
         });
   }
@@ -938,6 +969,9 @@ public final class RoutineStore {
                   .orElseThrow();
           StreamLog.foundationChanged(
               db, StreamLog.Audience.channel(updated.channelId()), "routine", updated.id(), now);
+          if (updated.threadId() != null) {
+            RoutineDeskThread.announceChangedInTx(db, updated.threadId(), now);
+          }
           InboxStore.resolveAgentPausedInTx(db, updated.id(), now);
           return new Positioned<>(updated, StreamLog.position(db));
         });
@@ -1056,6 +1090,9 @@ public final class RoutineStore {
           if (shouldAutoPause) {
             StreamLog.foundationChanged(
                 db, StreamLog.Audience.channel(updated.channelId()), "routine", updated.id(), now);
+            if (updated.threadId() != null) {
+              RoutineDeskThread.announceChangedInTx(db, updated.threadId(), now);
+            }
           }
           return Optional.of(new HardFailureResult(nextFailures, shouldAutoPause, updated));
         });

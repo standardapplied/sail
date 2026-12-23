@@ -203,6 +203,14 @@ public final class PortalsAndDocs {
     return new RunningComputer(computer, containerName(computer), owned.seq());
   }
 
+  /** Updates the cached {@code computer.changed_files} counter when the backend reports one. */
+  static void refreshChangedFiles(
+      MessagingRouter.Stores stores, String threadId, DocumentBackend backend, String container) {
+    backend
+        .changedFileCount(container)
+        .ifPresent(count -> stores.computers().setChangedFiles(threadId, count));
+  }
+
   static String containerName(ThreadStore.Computer computer) {
     return containerName(computer.project(), computer.workspace());
   }

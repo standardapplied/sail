@@ -19,6 +19,10 @@
           "enabled": true,
           "has_webhook_secret": false,
           "id": "00000000-0000-7000-8000-000000000084",
+          "last_run": {
+            "at": "2026-11-27T09:00:00.000Z",
+            "status": "completed"
+          },
           "last_run_at": "2026-11-27T09:00:00.000Z",
           "name": "Chief of Staff",
           "next_run_at": "2026-11-30T08:00:00.000Z",
@@ -58,7 +62,7 @@
       "schema_version": 1
     },
     "headers": {
-      "seq": "9"
+      "seq": "11"
     },
     "status": 200
   }

@@ -20,6 +20,7 @@ import ai.singlr.sail.routine.RoutineTypes.RuntimeKind;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
 import ai.singlr.sail.store.MessagingRefusedException;
+import ai.singlr.sail.store.RoutineDeskThread;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.WakeStore;
 import java.nio.charset.StandardCharsets;
@@ -225,12 +226,8 @@ final class RoutineSupport {
   static void reconcileStaleRunsInTx(Sqlite db, Instant now) {
     var ttlCutoff = now.minus(RUN_SAFETY_TTL);
     var graceCutoff = now.minus(ORPHAN_GRACE);
-    db.execute(
+    var staleWhere =
         """
-        UPDATE routine_runs
-        SET status = 'failed',
-            error = 'Routine run timed out or orphaned without an active turn.',
-            ended_at = ?1
         WHERE status IN ('queued', 'running', 'waiting_approval')
           AND (
             (status IN ('queued', 'running') AND started_at <= ?2)
@@ -255,10 +252,31 @@ final class RoutineSupport {
                              WHERE m.thread_id = routine_runs.thread_id
                                AND m.kind = 'text'
                                AND m.seq > ta.handed))))
-          )""",
+          )""";
+    var affected =
+        db.query(
+            "SELECT DISTINCT routine_id FROM routine_runs " + staleWhere,
+            row -> row.text(0),
+            now,
+            ttlCutoff,
+            graceCutoff);
+    if (affected.isEmpty()) {
+      return;
+    }
+    db.execute(
+        """
+        UPDATE routine_runs
+        SET status = 'failed',
+            error = 'Routine run timed out or orphaned without an active turn.',
+            ended_at = ?1
+        """
+            + staleWhere,
         now,
         ttlCutoff,
         graceCutoff);
+    for (var routineId : affected) {
+      RoutineDeskThread.announceRunUpdateInTx(db, routineId, now);
+    }
   }
 
   static RoutineRun insertRunInTx(

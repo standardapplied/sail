@@ -78,7 +78,7 @@ public final class ThreadStore {
   public record LastMessage(long seq, String authorId, String text, Instant at) {}
 
   /** The oldest ask of the thread's open turn that nobody has answered or withdrawn. */
-  public record OpenAsk(MessageId message, String to) {}
+  public record OpenAsk(MessageId message, String to, String by, String summary) {}
 
   /**
    * The computer behind a thread ({@link ComputerStore}): workspace {@code workspace} of {@code
@@ -98,11 +98,28 @@ public final class ThreadStore {
       String templateCurrent,
       String runnerId,
       String runnerName,
-      String runnerKind) {
+      String runnerKind,
+      int changedFiles) {
 
     /** Whether the thread has this computer still: one gone is none. */
     public boolean present() {
       return state != ComputerStore.State.GONE;
+    }
+
+    /** Returns a copy carrying {@code count} changed files since the last checkpoint (N5). */
+    public Computer withChangedFiles(int count) {
+      return new Computer(
+          project,
+          workspace,
+          state,
+          templateVersion,
+          since,
+          shared,
+          templateCurrent,
+          runnerId,
+          runnerName,
+          runnerKind,
+          count < 0 ? 0 : count);
     }
 
     /** The computer columns from {@code first} on, null for a thread that never had one. */
@@ -120,12 +137,19 @@ public final class ThreadStore {
           row.text(first + 6),
           null,
           null,
-          null);
+          null,
+          0);
     }
   }
 
-  /** The routine whose pinned desk thread this is (K3h), null on ordinary threads. */
-  public record RoutineRef(String id, String slug, String name) {}
+  /** The routine whose pinned desk thread this is (K3h, N3), null on ordinary threads. */
+  public record RoutineRef(
+      String id,
+      String slug,
+      String name,
+      String lastRunStatus,
+      Instant lastRunAt,
+      Instant nextRunAt) {}
 
   public record Thread(
       String id,
@@ -153,7 +177,8 @@ public final class ThreadStore {
       int spawnDepth,
       Boolean cloakOverride,
       RoutineRef routine,
-      boolean crossChannelScope) {
+      boolean crossChannelScope,
+      String turnDoing) {
 
     public Thread {
       agents = agents == null ? List.of() : List.copyOf(agents);
@@ -202,7 +227,8 @@ public final class ThreadStore {
           spawnDepth,
           cloakOverride,
           routine,
-          crossChannelScope);
+          crossChannelScope,
+          turnDoing);
     }
 
     Thread withLastReadSeq(long updated) {
@@ -232,7 +258,8 @@ public final class ThreadStore {
           spawnDepth,
           cloakOverride,
           routine,
-          crossChannelScope);
+          crossChannelScope,
+          turnDoing);
     }
 
     Thread withActivity(long updated) {
@@ -262,7 +289,8 @@ public final class ThreadStore {
           spawnDepth,
           cloakOverride,
           routine,
-          crossChannelScope);
+          crossChannelScope,
+          turnDoing);
     }
 
     Thread withTask(Task updated) {
@@ -292,7 +320,8 @@ public final class ThreadStore {
           spawnDepth,
           cloakOverride,
           routine,
-          crossChannelScope);
+          crossChannelScope,
+          turnDoing);
     }
 
     Thread withDone(boolean updated) {
@@ -322,7 +351,8 @@ public final class ThreadStore {
           spawnDepth,
           cloakOverride,
           routine,
-          crossChannelScope);
+          crossChannelScope,
+          turnDoing);
     }
 
     Thread withCloakOverride(Boolean updated) {
@@ -352,7 +382,8 @@ public final class ThreadStore {
           spawnDepth,
           updated,
           routine,
-          crossChannelScope);
+          crossChannelScope,
+          turnDoing);
     }
   }
 
@@ -750,7 +781,7 @@ public final class ThreadStore {
   }
 
   static ActiveThread mapActiveThread(Sqlite.Row row) {
-    return new ActiveThread(mapThread(row), row.integer(45) != 0);
+    return new ActiveThread(mapThread(row), row.integer(49) != 0);
   }
 
   static Thread mapThread(Sqlite.Row row) {

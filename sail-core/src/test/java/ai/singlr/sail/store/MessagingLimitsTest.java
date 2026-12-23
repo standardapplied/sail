@@ -439,7 +439,8 @@ class MessagingLimitsTest {
             0,
             null,
             null,
-            false);
+            false,
+            null);
     var encodedThread =
         YamlUtil.parseMap(YamlUtil.dumpJson(MessagingObjects.threadObject(threadNoClient, false)));
     assertEquals(false, encodedThread.containsKey("client_id"));
@@ -467,7 +468,7 @@ class MessagingLimitsTest {
             2L,
             "codex",
             at,
-            new ThreadStore.OpenAsk(new MessageId(codexThreadId, 3L), "fde_a"),
+            new ThreadStore.OpenAsk(new MessageId(codexThreadId, 3L), "fde_a", null, null),
             new ThreadStore.Computer(
                 "acme",
                 "t-00000009",
@@ -478,7 +479,8 @@ class MessagingLimitsTest {
                 null,
                 null,
                 null,
-                null),
+                null,
+                0),
             null,
             new ThreadStore.LastMessage(1L, "fde_a", "hi", at),
             1L,
@@ -489,7 +491,8 @@ class MessagingLimitsTest {
             0,
             null,
             null,
-            false);
+            false,
+            null);
     var codexMap = MessagingObjects.threadObject(threadWithCodex, true);
     var codexKeys = List.copyOf(codexMap.keySet());
     assertEquals(
@@ -573,7 +576,8 @@ class MessagingLimitsTest {
             "v5",
             null,
             null,
-            null);
+            null,
+            0);
     assertEquals(
         List.of("kind", "state", "template_version", "template_current", "since"),
         List.copyOf(MessagingObjects.computerObject(behind).keySet()));
@@ -606,14 +610,15 @@ class MessagingLimitsTest {
             "v5",
             null,
             null,
-            null);
+            null,
+            0);
     assertEquals(
         Map.of("kind", "none", "state", "none"),
         MessagingObjects.computerObject(gone),
         "a computer that is gone is none");
     var shared =
         new ThreadStore.Computer(
-            "acme", "try", ComputerStore.State.STOPPED, null, at, true, null, null, null, null);
+            "acme", "try", ComputerStore.State.STOPPED, null, at, true, null, null, null, null, 0);
     assertEquals(
         Map.of("kind", "workspace", "state", "stopped", "since", DateTimeUtils.format(at)),
         MessagingObjects.computerObject(shared),

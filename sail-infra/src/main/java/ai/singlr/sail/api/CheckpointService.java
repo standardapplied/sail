@@ -109,6 +109,7 @@ final class CheckpointService {
                   label,
                   null,
                   personId));
+          stores.computers().setChangedFiles(threadId, 0);
         });
     return MessagingViews.at(
         ApiResponse.created(Map.of("checkpoint", created.get().toMap())),
@@ -190,6 +191,7 @@ final class CheckpointService {
             container, threadId, CheckpointStore.Kind.PRE_RESTORE, safetyLabel, null, personId);
     ops.restoreOrRollback(container, threadId, target.snapshotName(), safety);
     ops.prunePreRestore(container, threadId);
+    stores.computers().setChangedFiles(threadId, 0);
     stores
         .messages()
         .note(

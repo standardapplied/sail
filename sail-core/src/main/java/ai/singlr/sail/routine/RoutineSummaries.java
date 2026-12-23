@@ -6,12 +6,14 @@
 package ai.singlr.sail.routine;
 
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.routine.RoutineTypes.Routine;
 import ai.singlr.sail.routine.RoutineTypes.RoutineTrigger;
 import ai.singlr.sail.routine.RoutineTypes.RunStatus;
 import ai.singlr.sail.store.DailySpend;
 import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.RoutineDeskThread;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import java.time.Instant;
@@ -30,8 +32,21 @@ public final class RoutineSummaries {
 
   private static final int TRIGGER_BATCH_SIZE = 200;
 
-  /** Routine paired with its attached multi-triggers and UTC-day API spend (K4a, K4b). */
-  public record Summary(Routine routine, List<RoutineTrigger> triggers, long dailySpentCents) {}
+  /** Latest run summary on a routine list row (N3). */
+  public record LastRun(String status, Instant at) {}
+
+  /** Routine paired with its triggers, UTC-day API spend, and latest run (K4a, K4b, N3). */
+  public record Summary(
+      Routine routine,
+      List<RoutineTrigger> triggers,
+      long dailySpentCents,
+      LastRun lastRun,
+      Instant effectiveNextRunAt) {
+
+    public Summary(Routine routine, List<RoutineTrigger> triggers, long dailySpentCents) {
+      this(routine, triggers, dailySpentCents, null, routine.nextRunAt());
+    }
+  }
 
   private RoutineSummaries() {}
 
@@ -62,14 +77,19 @@ public final class RoutineSummaries {
           var ids = list.stream().map(Routine::id).toList();
           var triggersByRoutine = listTriggersByRoutineIdsInTx(db, ids);
           var spentByRoutine = DailySpend.dailySpentByRoutineInTx(db, now);
+          var latestRunByRoutine = latestRunsByRoutineIdsInTx(db, ids);
           var summaries =
               list.stream()
                   .map(
-                      r ->
-                          new Summary(
-                              r,
-                              triggersByRoutine.getOrDefault(r.id(), List.of()),
-                              spentByRoutine.getOrDefault(r.id(), 0L)))
+                      r -> {
+                        var triggers = triggersByRoutine.getOrDefault(r.id(), List.of());
+                        return new Summary(
+                            r,
+                            triggers,
+                            spentByRoutine.getOrDefault(r.id(), 0L),
+                            latestRunByRoutine.get(r.id()),
+                            effectiveNextRunAt(r, triggers));
+                      })
                   .toList();
           return new Positioned<>(summaries, position);
         });
@@ -111,24 +131,84 @@ public final class RoutineSummaries {
     var effectiveCost = "subscription".equals(billingSource) ? 0L : Math.max(0L, costCents);
     var runId = Ids.newId().toString();
     routines.db.transaction(
-        () ->
-            routines.db.execute(
-                """
-                INSERT INTO routine_runs (
-                    id, routine_id, trigger_source, thread_id, status, cost_cents, summary, error,
-                    started_at, ended_at, billing_source)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)""",
-                runId,
-                routineId,
-                "mention:" + threadId,
-                threadId,
-                status.wire(),
-                effectiveCost,
-                summary,
-                error,
-                startedAt,
-                endedAt,
-                billingSource));
+        () -> {
+          routines.db.execute(
+              """
+              INSERT INTO routine_runs (
+                  id, routine_id, trigger_source, thread_id, status, cost_cents, summary, error,
+                  started_at, ended_at, billing_source)
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)""",
+              runId,
+              routineId,
+              "mention:" + threadId,
+              threadId,
+              status.wire(),
+              effectiveCost,
+              summary,
+              error,
+              startedAt,
+              endedAt,
+              billingSource);
+          RoutineDeskThread.announceRunUpdateInTx(routines.db, routineId, endedAt);
+        });
+  }
+
+  private static Instant effectiveNextRunAt(Routine routine, List<RoutineTrigger> triggers) {
+    if (!routine.enabled()) {
+      return null;
+    }
+    var earliest = routine.nextRunAt();
+    for (var trigger : triggers) {
+      if (!trigger.enabled() || trigger.nextRunAt() == null) {
+        continue;
+      }
+      if (earliest == null || trigger.nextRunAt().isBefore(earliest)) {
+        earliest = trigger.nextRunAt();
+      }
+    }
+    return earliest;
+  }
+
+  private static Map<String, LastRun> latestRunsByRoutineIdsInTx(
+      Sqlite db, List<String> routineIds) {
+    var result = new LinkedHashMap<String, LastRun>();
+    for (var start = 0; start < routineIds.size(); start += TRIGGER_BATCH_SIZE) {
+      var chunk =
+          routineIds.subList(start, Math.min(start + TRIGGER_BATCH_SIZE, routineIds.size()));
+      var values = new StringBuilder();
+      for (var i = 0; i < chunk.size(); i++) {
+        if (i > 0) {
+          values.append(", ");
+        }
+        values.append("(?").append(i + 1).append(')');
+      }
+      var sql =
+          "WITH targets(routine_id) AS (VALUES "
+              + values
+              + ") SELECT t.routine_id,"
+              + " (SELECT json_object('status', rr.status, 'at', COALESCE(rr.ended_at, rr.started_at))"
+              + "  FROM routine_runs rr"
+              + "  WHERE rr.routine_id = t.routine_id"
+              + "  ORDER BY rr.started_at DESC, rr.id DESC LIMIT 1)"
+              + " FROM targets t";
+      db.query(
+          sql,
+          row -> {
+            var json = row.text(1);
+            if (json != null && !json.isBlank()) {
+              var parsed = YamlUtil.parseJsonLine(json, MessagingLimits.DETAIL_MAX);
+              var status = parsed.get("status") instanceof String s && !s.isBlank() ? s : null;
+              var at =
+                  parsed.get("at") instanceof Number n ? Instant.ofEpochMilli(n.longValue()) : null;
+              if (status != null && at != null) {
+                result.put(row.text(0), new LastRun(status, at));
+              }
+            }
+            return Boolean.TRUE;
+          },
+          chunk.toArray(new Object[0]));
+    }
+    return Map.copyOf(result);
   }
 
   private static Map<String, List<RoutineTrigger>> listTriggersByRoutineIdsInTx(

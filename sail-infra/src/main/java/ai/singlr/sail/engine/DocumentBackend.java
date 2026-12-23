@@ -78,4 +78,12 @@ public interface DocumentBackend {
       throws IOException, InterruptedException, TimeoutException;
 
   Optional<String> gitHead(String containerName);
+
+  /**
+   * Counts modified, staged, or untracked files in {@code containerName}'s workspace (N5). Returns
+   * empty when the workspace is not a git repo or cannot be inspected cheaply.
+   */
+  default Optional<Integer> changedFileCount(String containerName) {
+    return Optional.empty();
+  }
 }

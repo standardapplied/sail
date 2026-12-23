@@ -95,19 +95,21 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         public let turnID: String
         public let agent: String
         public let since: Date
+        public let doing: String?
         public let words: String?
         public let nextIndex: Int?
 
-        public init(turnID: String, agent: String, since: Date, words: String? = nil, nextIndex: Int? = nil) {
+        public init(turnID: String, agent: String, since: Date, doing: String? = nil, words: String? = nil, nextIndex: Int? = nil) {
             self.turnID = turnID
             self.agent = agent
             self.since = since
+            self.doing = doing
             self.words = words
             self.nextIndex = nextIndex
         }
 
         private enum CodingKeys: String, CodingKey {
-            case agent, since, words
+            case agent, since, doing, words
             case turnID = "turn_id"
             case nextIndex = "next_index"
         }
@@ -136,14 +138,19 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    /// An open ask of the thread's agent: `message` is the ask's message id, `to` the person it asks.
+    /// An open ask of the thread's agent: `message` is the ask's message id, `to` the person it asks, `by` the asking agent, and
+    /// `summary` a short single-line description of what it asks.
     public struct Ask: Codable, Equatable, Sendable {
         public let message: String
         public let to: String
+        public let by: String?
+        public let summary: String?
 
-        public init(message: String, to: String) {
+        public init(message: String, to: String, by: String? = nil, summary: String? = nil) {
             self.message = message
             self.to = to
+            self.by = by
+            self.summary = summary
         }
     }
 

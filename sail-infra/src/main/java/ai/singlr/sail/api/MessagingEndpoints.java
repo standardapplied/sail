@@ -190,7 +190,7 @@ final class MessagingEndpoints {
             MessagingRequest.before(query),
             MessagingRequest.limit(query));
     var response = MessagingViews.threads(positioned);
-    ThreadQueueEndpoints.enrichThreadList(stores, personId, positioned.value().threads(), response);
+    ThreadQueueEndpoints.enrichChildList(stores, personId, positioned.value().threads(), response);
     return response;
   }
 

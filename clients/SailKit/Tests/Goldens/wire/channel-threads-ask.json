@@ -8,7 +8,7 @@
       "schema_version": 1,
       "threads": [
         {
-          "activity": 26,
+          "activity": 27,
           "agent": {
             "direct": "owner",
             "direct_effective": "owner",
@@ -24,7 +24,9 @@
             }
           ],
           "ask": {
+            "by": "claude-code",
             "message": "00000000-0000-7000-8000-000000000014.2",
+            "summary": "Write current date into stamp.txt",
             "to": "fde_00000000000000000000000000000001"
           },
           "channel_id": "00000000-0000-7000-8000-000000000008",
@@ -57,7 +59,7 @@
           "visibility": "channel"
         },
         {
-          "activity": 19,
+          "activity": 20,
           "agent": {
             "direct": "owner",
             "direct_effective": "owner",
@@ -99,7 +101,7 @@
       ]
     },
     "headers": {
-      "seq": "29"
+      "seq": "30"
     },
     "status": 200
   }

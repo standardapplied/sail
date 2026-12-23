@@ -25,7 +25,7 @@ import java.util.Map;
  * MessagingLimits#AGENT_TEXT_MAX}, the tool step count, and any {@code told}, {@code failed} or
  * {@code signed_out} notices in logged order.
  */
-final class TurnItems {
+public final class TurnItems {
 
   static final String TEXT_KIND = ChatWire.kind(ChatItem.Text.class);
   static final String TOOL_KIND = ChatWire.kind(ChatItem.Tool.class);
@@ -41,6 +41,73 @@ final class TurnItems {
   private record Joined(String text, boolean clipped) {}
 
   private TurnItems() {}
+
+  /**
+   * Updates the short single-line {@code doing} status of the open turn bound to {@code session}
+   * (N1), emitting {@code thread.changed} only when the clipped label actually changes (never per
+   * streamed word and never marking the thread unread).
+   */
+  public static void updateDoing(
+      Sqlite db, StreamLog streamLog, String session, String rawDoing, Instant at) {
+    if (Strings.isBlank(session)) {
+      return;
+    }
+    var doing = MessagingLimits.clipOneLine(rawDoing, MessagingLimits.DOING_MAX);
+    if (doing == null) {
+      return;
+    }
+    java.util.Objects.requireNonNull(at, "at");
+    db.transaction(
+        () -> {
+          var threadId =
+              db.queryOne(
+                      "SELECT thread_id FROM thread_turns"
+                          + " WHERE session = ?1 AND ended_at IS NULL LIMIT 1",
+                      row -> row.text(0),
+                      session)
+                  .orElse(null);
+          if (threadId == null) {
+            return;
+          }
+          db.execute(
+              "UPDATE thread_turns SET doing = ?2"
+                  + " WHERE thread_id = ?1 AND ended_at IS NULL AND COALESCE(doing, '') <> ?2",
+              threadId,
+              doing);
+          if (db.changes() > 0) {
+            TurnStore.announceThreadChanged(db, streamLog, threadId, at);
+          }
+        });
+  }
+
+  /**
+   * Updates the short single-line {@code doing} status of an explicit open turn ({@code threadId},
+   * {@code turn}) such as an in-process Helios turn (N1), emitting {@code thread.changed} only when
+   * the label changes.
+   */
+  public static void updateDoingForThread(
+      Sqlite db, StreamLog streamLog, String threadId, long turn, String rawDoing, Instant at) {
+    MessagingLimits.requireThreadId(threadId);
+    MessagingLimits.requirePositiveSeq(turn, "Turn");
+    var doing = MessagingLimits.clipOneLine(rawDoing, MessagingLimits.DOING_MAX);
+    if (doing == null) {
+      return;
+    }
+    java.util.Objects.requireNonNull(at, "at");
+    db.transaction(
+        () -> {
+          db.execute(
+              "UPDATE thread_turns SET doing = ?3"
+                  + " WHERE thread_id = ?1 AND turn = ?2 AND ended_at IS NULL"
+                  + "   AND COALESCE(doing, '') <> ?3",
+              threadId,
+              turn,
+              doing);
+          if (db.changes() > 0) {
+            TurnStore.announceThreadChanged(db, streamLog, threadId, at);
+          }
+        });
+  }
 
   static Folded fold(
       ChatStore.Items items, String session, long from, long to, String agent, String ownerName) {

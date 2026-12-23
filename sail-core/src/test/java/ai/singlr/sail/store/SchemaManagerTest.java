@@ -276,7 +276,7 @@ class SchemaManagerTest {
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
-            1044L),
+            1044L, 1045L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -426,7 +426,8 @@ class SchemaManagerTest {
             Map.entry(1041, "0f281c185267c8574b1bbdfc5ad169c0cd4759771c13340a0ced2a6229e8d9c9"),
             Map.entry(1042, "2767208ed82272b7b70effe0615c8cfeabcb80004915c40c1c47bd333004e634"),
             Map.entry(1043, "fd016209f50cdf9cf7d9282f8b939af36ef0d8c2c9cbd7155a2a2e690f7471bf"),
-            Map.entry(1044, "0c89f4fff7130334c5f9401fe3c9f1065c1a49ace4afa2207dcbf495d49c1f51")),
+            Map.entry(1044, "0c89f4fff7130334c5f9401fe3c9f1065c1a49ace4afa2207dcbf495d49c1f51"),
+            Map.entry(1045, "8032012f1c42ac471ea84eee4f3dcef5489b380038d9f63df07cd41ad83b188b")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(

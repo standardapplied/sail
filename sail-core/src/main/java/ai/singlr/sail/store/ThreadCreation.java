@@ -157,7 +157,8 @@ final class ThreadCreation {
                   0,
                   null,
                   null,
-                  crossChannelScope);
+                  crossChannelScope,
+                  null);
           var audience =
               StreamLog.Audience.thread(
                   channelId,
@@ -262,7 +263,8 @@ final class ThreadCreation {
             0,
             null,
             null,
-            false);
+            false,
+            null);
     var audience = StreamLog.Audience.thread(channelId, threadId, participants);
     var added =
         streamLog.appendMoving(
