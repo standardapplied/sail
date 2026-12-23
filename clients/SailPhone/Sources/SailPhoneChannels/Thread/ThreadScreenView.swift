@@ -1,9 +1,11 @@
 import SailAPI
+import SailChat
 import SailDesign
 import SailPanels
 import SailPhoneSession
 import SailPhoneShell
 import SailSession
+import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
@@ -37,6 +39,8 @@ public struct ThreadScreenView: View {
     @State private var people: Bool
     /// "In this thread", up from the first where the launch asks for it.
     @State private var activity: Bool
+    /// Edit first, over an ask's post: the screen's, so the ask's card leaving the lazy list does not put it away.
+    @State private var editing: EditFirst?
     /// The composer is focused from the first: the launch put a draft in it.
     private let autofocus: Bool
     /// "In this thread" opens at its large height: the launch asked for it.
@@ -83,6 +87,12 @@ public struct ThreadScreenView: View {
                     shell?.push(.thread(id))
                 }
             }
+            .sheet(item: $editing) { edit in
+                EditFirstSheet(question: edit.question, draft: edit.draft) { words in
+                    editing = nil
+                    model.answer(edit.key, with: .allowEdited(words))
+                }
+            }
             .sheet(isPresented: $activity) {
                 ThreadActivitySheet(session: session, model: model, large: large) { child in
                     activity = false
@@ -106,7 +116,7 @@ public struct ThreadScreenView: View {
     private func content(_ screen: ThreadScreen?) -> some View {
         if let screen {
             ThreadChatView(
-                chat: model.chat(for: screen, atEnd: { atEnd = $0 }, activity: { activity = true }, parent: toParent) { shell?.push(.subthread($0)) },
+                chat: model.chat(for: screen, atEnd: { atEnd = $0 }, activity: { activity = true }, editFirst: { editing = $0 }, parent: toParent) { shell?.push(.subthread($0)) },
                 autofocus: autofocus
             )
         } else {

@@ -22,6 +22,8 @@ public enum InboxWords {
     public static let showMore = PanelWords.showMore
     /// A write to an item whose answer never came, as a card's says it.
     public static let notConfirmed = "Not confirmed", notKnown = "Not known whether the item changed."
+    /// Why Edit first's words did not go: the item left the inbox while they were edited, or an answer to it is on its way already.
+    public static let editLeft = "This is no longer in your inbox.", editWaits = "An answer to this is already on its way."
     /// What a row offers.
     public static let markDone = "Mark done", reopen = "Reopen", snooze = "Snooze"
     /// What a row of a company agent the server paused offers; the ⋯ of a row's further actions, to VoiceOver.

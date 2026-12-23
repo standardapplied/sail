@@ -45,7 +45,7 @@ public struct ThreadLineView: View, Equatable {
         case let .message(facts):
             MessageRowView(facts, comment: line.comment, names: line.names, tryAgain: { actions.tryAgain(line.key) }, toggleSteps: { actions.toggleSteps(line.key) })
         case let .ask(facts):
-            AskCardView(facts) { actions.answer(line.key, $0) }
+            AskCardView(facts, answer: { actions.answer(line.key, $0) }, editFirst: { actions.editFirst(EditFirst(key: line.key, question: $0, draft: $1)) })
         case let .spawned(facts):
             SpawnBlockView(facts, inspect: actions.inspect, takeOver: actions.takeOver)
         }

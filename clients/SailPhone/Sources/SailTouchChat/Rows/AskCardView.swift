@@ -7,18 +7,20 @@ import SwiftUI
 /// An agent's ask of the person, in its message's text column: a mark of what it asks and its question in the strong line; then what
 /// it asks, the threads a plan would start, the whole words a post would send, or the ask's own words or questions; then its answers
 /// side by side, the one to do in the primary's fill and the rest after it, anything more in a menu. Answered or withdrawn, it is one
-/// quiet line. It holds only the choices made so far; the answer leaves by closure.
+/// quiet line. It holds only the choices made so far; the answer leaves by closure, and Edit first asks its screen for the sheet
+/// (`editFirst`, given the question and the post's words), which a lazy list's row could not keep up.
 public struct AskCardView: View {
     private let facts: AskFacts
     private let answer: (ChatAnswer) -> Void
+    private let editFirst: (_ question: String, _ draft: String) -> Void
     @State private var draft = QuestionDraft()
-    @State private var editing = false
     @Environment(\.look) private var look
     @ScaledMetric(relativeTo: .body) private var indent = MessageRowMeasure.avatar + MessageRowMeasure.avatarGap
 
-    public init(_ facts: AskFacts, answer: @escaping (ChatAnswer) -> Void = { _ in }) {
+    public init(_ facts: AskFacts, answer: @escaping (ChatAnswer) -> Void = { _ in }, editFirst: @escaping (_ question: String, _ draft: String) -> Void = { _, _ in }) {
         self.facts = facts
         self.answer = answer
+        self.editFirst = editFirst
     }
 
     public var body: some View {
@@ -70,9 +72,6 @@ public struct AskCardView: View {
         .overlay(RoundedRectangle(cornerRadius: Look.Corner.chatBox).stroke(Color(look.separatorStrong), lineWidth: Look.hairline))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ask-card")
-        .sheet(isPresented: $editing) {
-            if let post { EditFirstSheet(question: AskCardContent.title(facts), draft: post) { answer(.allowEdited($0)) } }
-        }
     }
 
     /// The words a post would send, which Edit first opens; none for any other ask.
@@ -152,7 +151,7 @@ public struct AskCardView: View {
         }
         if let more, !more.isEmpty || post != nil {
             Menu {
-                if post != nil { Button(ApprovalWords.editFirst) { editing = true }.disabled(!enabled) }
+                if let post { Button(ApprovalWords.editFirst) { editFirst(AskCardContent.title(facts), post) }.disabled(!enabled) }
                 ForEach(more, id: \.decision) { action in
                     Button(action.title) { send(action.decision) }
                         .disabled(!enabled)

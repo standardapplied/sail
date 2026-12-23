@@ -7,6 +7,8 @@ import SailSession
 public struct ChatActions {
     /// An ask's answer, to the ask on the line `key`.
     public var answer: @MainActor (ThreadLine.Key, ChatAnswer) -> Void = { _, _ in }
+    /// Edit first, pressed on the ask on a line: its sheet is the screen's, so a card scrolled out of the lazy list keeps it up.
+    public var editFirst: @MainActor (EditFirst) -> Void = { _ in }
     /// Ask again for the person's own post on the line `key` that was refused or not confirmed.
     public var tryAgain: @MainActor (ThreadLine.Key) -> Void = { _ in }
     /// Open or fold the steps under the agent's folded work on the line `key`.

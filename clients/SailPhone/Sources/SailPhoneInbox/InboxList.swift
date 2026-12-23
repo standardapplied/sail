@@ -65,7 +65,7 @@ struct InboxList: View {
             ForEach(row.swipe.snoozes, id: \.id) { way in Button(way.title) { run(way, on: row.id) } }
         }
         .sheet(item: Binding(get: { feed.editing }, set: { feed.editing = $0 })) { editing in
-            EditFirstSheet(question: editing.question, draft: editing.draft) { words in feed.settle(.edit(words), on: editing.row) }
+            EditFirstSheet(question: editing.question, draft: editing.draft, why: editing.why) { words in feed.send(edited: words, from: editing) }
         }
     }
 

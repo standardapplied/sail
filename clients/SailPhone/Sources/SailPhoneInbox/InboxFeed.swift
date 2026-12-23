@@ -17,14 +17,18 @@ final class InboxFeed {
         case push, split
     }
 
-    /// A post's words open to edit first, for the row it is asked on, under the question it answers.
+    /// A post's words open to edit first, for the row it is asked on, under the question it answers, and why they came back where
+    /// they were sent and did not go.
     struct Editing: Identifiable, Equatable {
         let row: String
         let question: String
         let draft: String
+        var why: String?
+        /// How many times the words came back: each is a sheet of its own, its composer holding them anew.
+        var returned = 0
 
         var id: String {
-            row
+            "\(row).\(returned)"
         }
     }
 
@@ -161,10 +165,29 @@ final class InboxFeed {
         panel.answer(answer.id, on: row)
     }
 
-    /// What a row settles itself sent, Edit first's words among them, as the panel settles it.
+    /// What a row settles itself sent, as the panel settles it.
     func settle(_ does: InboxAskAction.Does, on row: String) {
         acted += 1
         panel.settle(does, on: row)
+    }
+
+    /// Edit first's words sent from `editing`: the sheet is put away and the words kept until the server takes them. Where they
+    /// could not go (the row left, or an answer to it is on its way) or the server refused them, the sheet opens again holding
+    /// them and says why, the server's words where it gave some.
+    func send(edited words: String, from editing: Editing) {
+        acted += 1
+        self.editing = nil
+        let sent = panel.settle(.edit(words), on: editing.row) { [weak self] why in
+            if let why { self?.give(back: words, of: editing, why: why) }
+        }
+        guard !sent else { return }
+        give(back: words, of: editing, why: panel.rows.contains { $0.id == editing.row } ? InboxWords.editWaits : InboxWords.editLeft)
+    }
+
+    /// The sheet open again over `words`, saying `why`; none where the person opened another Edit first since.
+    private func give(back words: String, of editing: Editing, why: String) {
+        guard self.editing == nil else { return }
+        self.editing = Editing(row: editing.row, question: editing.question, draft: words, why: why, returned: editing.returned + 1)
     }
 
     func place(_ placement: Placement) {

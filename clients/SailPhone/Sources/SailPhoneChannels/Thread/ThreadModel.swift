@@ -189,19 +189,23 @@ final class ThreadModel {
         return MentionSource(members: members, me: me, agents: reach?.listed)
     }
 
+    /// The ask on the line `key` answered with `answer`.
+    func answer(_ key: ThreadLine.Key, with answer: ChatAnswer) {
+        guard case let .message(ask) = key else { return }
+        store.answer(ask: ask, with: answer)
+    }
+
     /// Everything the conversation view is given for `screen`.
-    /// `activity` opens the sheet of what is happening, `parent` goes to the thread a sub-thread was started from, `push` opens a
-    /// sub-thread.
+    /// `activity` opens the sheet of what is happening, `editFirst` the screen's Edit first over an ask's post, `parent` goes to the
+    /// thread a sub-thread was started from, `push` opens a sub-thread.
     func chat(
-        for screen: ThreadScreen, atEnd: @escaping @MainActor (Bool) -> Void = { _ in }, activity: @escaping @MainActor () -> Void = {}, parent: @escaping @MainActor () -> Void = {},
-        push: @escaping @MainActor (String) -> Void
+        for screen: ThreadScreen, atEnd: @escaping @MainActor (Bool) -> Void = { _ in }, activity: @escaping @MainActor () -> Void = {},
+        editFirst: @escaping @MainActor (EditFirst) -> Void = { _ in }, parent: @escaping @MainActor () -> Void = {}, push: @escaping @MainActor (String) -> Void
     ) -> ThreadChat {
         let store = store
         var actions = ChatActions()
-        actions.answer = { key, answer in
-            guard case let .message(ask) = key else { return }
-            store.answer(ask: ask, with: answer)
-        }
+        actions.answer = { [weak self] key, answer in self?.answer(key, with: answer) }
+        actions.editFirst = editFirst
         actions.tryAgain = { key in
             if case let .mine(client) = key { store.retry(client) }
         }

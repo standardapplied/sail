@@ -379,16 +379,21 @@ public final class InboxPanelModel {
 
     /// What item `item`'s row settles itself (``InboxAsk``) answered with `answer` (Edit first's, the post's words edited) or, for a
     /// paused agent, resumed: as the store settles it, the item staying until the server takes it out. Nothing while a write of it
-    /// is under way or taken.
-    public func settle(_ does: InboxAskAction.Does, on item: String) {
-        guard let row = rows.first(where: { $0.id == item }), let ask = row.ask, !row.pending else { return }
+    /// is under way or taken, or for a row no longer listed. Whether it was sent; an answer's `ended` is told, once, nil where the
+    /// server took it, else why not in the server's words.
+    @discardableResult
+    public func settle(_ does: InboxAskAction.Does, on item: String, ended: (@MainActor (String?) -> Void)? = nil) -> Bool {
+        guard let store, let row = rows.first(where: { $0.id == item }), let ask = row.ask, !row.pending else { return false }
+        let told = ended.map { ended in { @MainActor (error: SailError?) in ended(error.map { ChatWords.refusal($0) ?? $0.description }) } }
         switch (does, ask.asks) {
-        case let (.answer(answer), .approval): store?.answer(item: item, with: answer)
+        case let (.answer(answer), .approval): return store.answer(item: item, with: answer, ended: told)
         case let (.edit(words), .approval(facts)):
-            guard case .post = facts.asks, !words.isEmpty else { return }
-            store?.answer(item: item, with: .allowEdited(words))
-        case (.resume, .paused): store?.resume(item: item)
-        default: return
+            guard case .post = facts.asks, !words.isEmpty else { return false }
+            return store.answer(item: item, with: .allowEdited(words), ended: told)
+        case (.resume, .paused):
+            store.resume(item: item)
+            return true
+        default: return false
         }
     }
 

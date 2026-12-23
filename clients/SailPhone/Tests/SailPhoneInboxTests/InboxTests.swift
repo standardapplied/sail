@@ -265,6 +265,31 @@ import Testing
         ))
     }
 
+    /// Edit first's words the server refuses come back: the sheet, put away as they went, opens again holding them and says why in
+    /// the server's words.
+    @Test func editedWordsTheServerRefusesComeBackWithItsWhy() async throws {
+        let session = PhoneSession(client: SailClient(transport: DemoServer(goldens: Goldens.root, scripts: [InboxRefusals()]), token: "demo"))
+        session.start()
+        let feed = InboxFeed(session: session)
+        feed.start()
+        await Self.until(session) { feed.panel.rows.contains { $0.ask?.question == "Post in # sales?" } }
+        let post = try #require(feed.panel.rows.first { $0.ask?.question == "Post in # sales?" })
+        let edit = try #require(post.ask?.actions.main.first { if case .edit = $0.does { true } else { false } })
+        feed.act(edit.does, on: post)
+        let editing = try #require(feed.editing)
+        feed.send(edited: "Friday it is.", from: editing)
+        #expect(feed.editing == nil, "put away while the words are on their way")
+        await Self.until(session) { feed.editing != nil }
+        #expect(feed.editing == InboxFeed.Editing(row: post.id, question: "Post in # sales?", draft: "Friday it is.", why: "Sam answered this already.", returned: 1))
+    }
+
+    /// Words for a row no longer listed do not go: the sheet opens again at once holding them, saying the item left.
+    @Test func editedWordsForARowThatLeftComeBackAtOnce() {
+        let feed = InboxFeed(session: session())
+        feed.send(edited: "Friday it is.", from: InboxFeed.Editing(row: "gone", question: "Post in # sales?", draft: "Friday."))
+        #expect(feed.editing == InboxFeed.Editing(row: "gone", question: "Post in # sales?", draft: "Friday it is.", why: InboxWords.editLeft, returned: 1))
+    }
+
     @Test func aSectionsCountIsLeftOutWhileMorePagesAreLeft() {
         let panel = InboxPanelModel()
         panel.show(.items([facts(.ask), facts(.review)], more: true, failed: nil), count: 2)

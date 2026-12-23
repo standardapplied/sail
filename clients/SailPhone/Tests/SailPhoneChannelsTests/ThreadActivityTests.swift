@@ -268,8 +268,11 @@ struct ThreadActivityModelTests {
         let children = try #require(model.screen().flatMap { model.sheet(for: $0) }?.children)
         #expect(children.first { $0.id == DemoThreads.Known.designSpec }?.deliverable == "spec.md")
         #expect(children.first { $0.id == DemoThreads.Known.driveSteps }?.deliverable == nil)
-        let chat = model.chat(for: screen) { _ in }
+        var asked: EditFirst?
+        let chat = model.chat(for: screen, editFirst: { asked = $0 }) { _ in }
         #expect(chat.activity == model.activity(for: screen))
+        chat.actions.editFirst(EditFirst(key: .message("m"), question: "Post in # sales?", draft: "Friday."))
+        #expect(asked?.draft == "Friday.", "Edit first is the screen's sheet, not the card's")
         #expect(model.people == screen.members, "who is in it, read without laying out the screen")
         session.stop()
     }
