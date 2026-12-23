@@ -128,7 +128,7 @@ public struct ConversationView: View {
     private func row(_ line: ThreadLine) -> some View {
         let view = ThreadLineView(line, actions: actions)
         return VStack(alignment: .leading, spacing: 0) {
-            if let day = line.day {
+            if let day = line.day, !view.saysDay {
                 DateSeparator(ThreadWords.day(day, now: .now, calendar: .current))
                     .padding(.bottom, Look.Space.l)
             }

@@ -9,6 +9,9 @@ import SailAPI
 ///   in the first channel 60, read in two pages, for scrolling and for Show more; one channel with none.
 /// - A thread with two sub-threads (one working, one done), two agents, a queued agent and an open turn.
 /// - A thread with an open approval asked of the person.
+/// - Folded work under an agent's words, whose steps open from a page of tool calls.
+/// - A routine's home thread woken on schedule, asking to start sub-threads; and one woken by an event, asking to post in another
+///   channel's thread, with the standing grant offered.
 /// - A channel's members with two agents, and a thread's messages, its sub-threads' and its notes of their start.
 ///
 /// A route not named here is answered as before (the goldens). The messages the person posts and the threads they start are answered
@@ -26,6 +29,8 @@ public struct DemoThreads: Sendable {
         public static let release = id(702)
         public static let driveSteps = id(711)
         public static let designSpec = id(712)
+        public static let chiefOfStaff = id(705)
+        public static let outreach = id(706)
     }
 
     static func id(_ number: Int) -> String {
@@ -112,6 +117,9 @@ public struct DemoThreads: Sendable {
             case (.get, "threads", 4) where parts[3] == "messages":
                 guard thread(parts[2]) != nil else { return nil }
                 return try ok(MessagePage(messages: messages(of: parts[2]), lastReadSeq: thread(parts[2])?.lastReadSeq ?? 0))
+            case (.get, "threads", 5) where parts[3] == "steps":
+                guard thread(parts[2]) != nil else { return nil }
+                return try page(Self.steps(of: parts[4]))
             case (.get, "threads", 4) where parts[3] == "children":
                 let kids = all.filter { $0.parentThreadID == parts[2] }
                 return try ok(ThreadPage(threads: kids))
@@ -138,6 +146,28 @@ public struct DemoThreads: Sendable {
         guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CocoaError(.coderInvalidValue) }
         object["schema_version"] = 1
         return HTTPResponse(status: status, headers: ["content-type": "application/json", "seq": later ? String((Int(seq) ?? 0) + 1_000) : seq], body: try JSONSerialization.data(withJSONObject: object))
+    }
+
+    /// A page that is JSON already (`items` of the chat's own shapes), as the server answers it.
+    private func page(_ object: [String: Any]) throws -> HTTPResponse {
+        var object = object
+        object["schema_version"] = 1
+        return HTTPResponse(status: 200, headers: ["content-type": "application/json", "seq": seq], body: try JSONSerialization.data(withJSONObject: object))
+    }
+
+    /// The tool calls a `steps` message stands for, as its detail's page says them: a few reads and a command, one of them failed.
+    static func steps(of message: String) -> [String: Any] {
+        let reads = ["TerminalHeader.swift", "TerminalHeaderTests.swift", "SplitCommands.swift", "DESIGN-SYSTEM.md", "Symbols.swift"]
+        var items: [[String: Any]] = []
+        func tool(_ kind: String, _ words: String, _ detail: [String: Any], failed: Bool = false) {
+            let id = "toolu-\(message)-\(items.count)"
+            items.append(["type": "tool", "id": id, "kind": kind, "words": words, "detail": detail, "clipped": false, "seq": items.count + 1, "at": "2026-11-27T09:00:00.000Z"])
+            items.append(["type": "tool_done", "id": id, "failed": failed, "clipped": false, "output": failed ? "1 failure" : "", "seq": items.count + 1, "at": "2026-11-27T09:00:00.000Z"])
+        }
+        for path in reads { tool("read", "Read", ["type": "read", "path": path, "clipped": false]) }
+        tool("command", "Ran the terminal suites", ["type": "command", "line": "swift test --filter Terminal", "background": false, "clipped": false], failed: true)
+        tool("command", "Ran them again", ["type": "command", "line": "swift test --filter Terminal", "background": false, "clipped": false])
+        return ["items": items]
     }
 
     private func channelThreads(_ channel: String, query: String) throws -> ThreadPage {
@@ -244,7 +274,7 @@ public struct DemoThreads: Sendable {
             ))
         }
         add(Known.shipHeader, app, "Ship terminal header", minutes: 2, text: "The header has the three icons now. I split the proof and the spec into two sub-threads.", author: claude,
-            extra: Spec(seq: 4, agents: [claude, codex], working: claude, words: "Running the terminal suites now. " + Self.streamWords.prefix(streamed).joined(), queue: codex, children: 2, running: 1))
+            extra: Spec(seq: 5, agents: [claude, codex], working: claude, words: "Running the terminal suites now. " + Self.streamWords.prefix(streamed).joined(), queue: codex, children: 2, running: 1))
         add(Known.release, app, "Release 0.84.18", minutes: 9, text: "Release notes are ready. I need your approval to tag and publish.", author: claude, read: false,
             extra: Spec(seq: 3, agents: [claude], ask: me))
         add(id(703), app, "ZFS pool resize", minutes: 95, text: "Resilver finished overnight; no errors.")
@@ -262,6 +292,8 @@ public struct DemoThreads: Sendable {
         add(id(741), design, "Icon set review", minutes: 140, text: "Stroke weights match now.")
         add(id(742), design, "Dark mode tokens", minutes: 45, text: "Contrast checked on the panel.", read: false)
         add(id(751), notes, "0.84.18 notes", minutes: 300, text: "Draft is in the doc.")
+        add(Known.chiefOfStaff, notes, "Chief of Staff", minutes: 1, text: "Start 3 sub-threads?", author: claude, read: false, extra: Spec(seq: 4, agents: [claude], ask: me))
+        add(Known.outreach, notes, "Icon set sign-off", minutes: 3, text: "Reply in Icon set review?", author: claude, read: false, extra: Spec(seq: 3, agents: [claude], ask: me))
         add(id(761), lab, "Paused experiment", minutes: 1500, text: "Waiting on the new rig.")
         // Each inbox item's thread, which says what its row says; an ask the person answered is answered in it.
         let channels = [DemoCompany.recordedChannel] + company.channels.indices.map { DemoCompany.id($0) }
@@ -348,13 +380,60 @@ public struct DemoThreads: Sendable {
                 event: seq, spawned: .init(thread: child, title: title, agent: agent)
             )
         }
+        func steps(_ seq: Int, count: Int, seconds: Int, _ minutes: Double) -> ChannelMessage {
+            ChannelMessage(
+                id: "\(thread).\(seq)", threadID: thread, seq: seq, author: Self.claude, at: at(minutes), kind: .known(.steps), steps: .init(count: count, seconds: seconds),
+                billingSource: .known(.subscription), event: seq
+            )
+        }
+        func woke(_ seq: Int, _ trigger: ChannelMessage.Woke.Trigger, _ label: String, _ minutes: Double) -> ChannelMessage {
+            ChannelMessage(
+                id: "\(thread).\(seq)", threadID: thread, seq: seq, author: Self.claude, at: at(minutes), kind: .known(.note), text: "Woke on \(trigger.rawValue), \(label)",
+                event: seq, woke: .init(trigger: .known(trigger), label: label)
+            )
+        }
+        func approval(_ seq: Int, _ approval: Approval, options: [ChatDecision], _ minutes: Double) -> ChannelMessage {
+            let words = approval.spawnPlan.map { "Approve spawning \($0.count) child threads?" } ?? "Approve outbound post: \(approval.text ?? "")"
+            let request: JSONValue = .object([
+                "type": .string("permission"), "kind": .string("other"), "id": .string("approval-\(thread)"), "call": .string(""), "words": .string(words),
+                "always": .array([]), "clipped": .bool(false), "detail": .object(["type": .string("other"), "name": .string(approval.action.rawValue), "clipped": .bool(false)]),
+            ])
+            return ChannelMessage(
+                id: "\(thread).\(seq)", threadID: thread, seq: seq, author: Self.claude, at: at(minutes), kind: .known(.ask),
+                ask: .init(to: Self.me, requestID: "approval-\(thread)", question: words, options: options.map(Open.known), request: request, approval: approval), event: seq
+            )
+        }
+        let notes = DemoCompany.id(2), design = DemoCompany.id(1)
         switch thread {
         case Known.shipHeader:
             return [
                 text(1, Self.me, "\(MentionTokensDemo.token(Self.claude)) add Split right, Split down and Close to the terminal header.", 14, mentions: [Self.claude]),
                 text(2, Self.claude, "The header has the three icons now. I split the proof and the spec into two sub-threads.", 12),
-                spawned(3, Known.driveSteps, "Drive steps", Self.claude, 11),
-                spawned(4, Known.designSpec, "Update the design spec", Self.codex, 10),
+                steps(3, count: 7, seconds: 190, 12),
+                spawned(4, Known.driveSteps, "Drive steps", Self.claude, 11),
+                spawned(5, Known.designSpec, "Update the design spec", Self.codex, 10),
+            ]
+        case Known.chiefOfStaff:
+            return [
+                woke(1, .schedule, "weekdays 08:30", 3),
+                text(2, Self.claude, "Morning. The release notes have most of the fixes in. Two things could use you today, and one I can chase on my own.", 2),
+                steps(3, count: 12, seconds: 40, 2),
+                approval(4, Approval(action: .known(.spawnPlan), agent: Self.claude, routineName: "Chief of Staff", spawnPlan: [
+                    .init(channelID: notes, channelName: "release-notes", title: "Answer the CTO questions", agent: Self.claude),
+                    .init(channelID: notes, channelName: "release-notes", title: "Test the insurance checks", agent: Self.codex),
+                    .init(channelID: design, channelName: "design", title: "Chase the October invoice", agent: Self.claude),
+                ]), options: [.allow, .deny], 1),
+            ]
+        case Known.outreach:
+            return [
+                woke(1, .event, "a new reply in # design", 5),
+                text(2, Self.claude, "Ada asked for a sign-off on the icon set. I drafted a reply for her thread.", 4),
+                approval(3, Approval(
+                    action: .known(.postMessage), agent: Self.claude, routineName: "Chief of Staff", targetChannelID: design, targetChannelName: "design",
+                    targetThreadID: Self.id(741), targetThreadTitle: "Icon set review",
+                    text: "Stroke weights match the spec now, and the dark set is in. Could you sign off on the icons before Friday’s build? I will tag the release once you do.",
+                    alwaysAllowScope: .init(kind: "channel_outbound_post", channelID: design, channelName: "design")
+                ), options: [.allow, .allowAlways, .deny], 3),
             ]
         case Known.release:
             let request: JSONValue = .object([
