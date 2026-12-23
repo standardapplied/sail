@@ -164,7 +164,7 @@ private extension Frame {
     var fields: [Field] {
         switch self {
         case let .hello(token): [.string(token)]
-        case let .welcome(hostBootID): [.string(hostBootID)]
+        case let .welcome(hostBootID, reads): [.string(hostBootID)] + (reads.isEmpty ? [] : [.strings(reads)])
         case let .create(create):
             [
                 .string(create.session), .strings(create.command), .string(create.workingDirectory),
@@ -343,7 +343,7 @@ private struct Cursor {
     mutating func frame() throws(TerminalWireError) -> Frame {
         switch try byte() {
         case 9: .hello(token: try string())
-        case 32: .welcome(hostBootID: try string())
+        case 32: .welcome(hostBootID: try string(), reads: try appendedStrings([]))
         case 1: .create(try create())
         case 2:
             .attach(

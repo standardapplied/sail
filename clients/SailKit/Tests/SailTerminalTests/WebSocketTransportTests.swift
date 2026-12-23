@@ -11,7 +11,7 @@ import Testing
 /// The terminal protocol over a binary WebSocket, as a server behind public HTTPS tunnels it (WIRE.md 4zc): the same bytes, in binary
 /// messages, through the system's own WebSocket client against a real loopback WebSocket host.
 @Suite(.timeLimit(.minutes(1))) struct WebSocketTransportTests {
-    private static func admitted(_ url: URL, token: String = "tkt") async throws -> (Connection, String) {
+    private static func admitted(_ url: URL, token: String = "tkt") async throws -> (Connection, Admission) {
         let connection = try await offThread { () throws(TerminalError) in try Connection.connect(to: .webSocket(url: url), timeout: Patience.answer) }
         let boot = try await offThread { () throws(TerminalError) in try connection.admit(token: token) }
         return (connection, boot)
@@ -27,7 +27,7 @@ import Testing
         let peer = try await host.accept()
         #expect(try await peer.welcome(bootID: "boot-7") == "secret-ticket")
         let (connection, boot) = try await client
-        #expect(boot == "boot-7" && peer.onlyBinary)
+        #expect(boot == Admission(hostBootID: "boot-7", reads: []) && peer.onlyBinary)
         connection.close()
     }
 

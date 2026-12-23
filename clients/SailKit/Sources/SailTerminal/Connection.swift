@@ -2,6 +2,14 @@ import Foundation
 import SailTerminalWire
 import Synchronization
 
+/// What the host said in the `Welcome` that admitted a connection.
+package struct Admission: Equatable, Sendable {
+    /// The boot id of the run of the host.
+    package let hostBootID: String
+    /// What the host's build reads, in its names (`Welcome.reads`, WIRE.md 4n); nothing from a host from before it said any.
+    package let reads: Set<String>
+}
+
 /// One connection to a terminal host: connected, then admitted (the magic exchanged both ways, a
 /// `Hello` sent with the connection's token, the host's `Welcome` read). One thread reads it; any
 /// thread writes, a frame at a time, never interleaved; any thread may close it, which ends a
@@ -26,13 +34,13 @@ package final class Connection: Sendable {
         return Connection(socket: socket)
     }
 
-    /// Is admitted with `token`: the boot id of the run of the host that welcomed it. Refused in
+    /// Is admitted with `token`: what the host that welcomed it said, the boot id of its run and what it reads. Refused in
     /// the host's words, or as another protocol when the magic differs. A host may answer and leave
     /// before it reads what this side sends (another protocol's magic; a refusal of who connected,
     /// given before the `Hello`), so a write that found the connection closed is no answer: what
     /// the host wrote is read either way, and the write's failure is said only when the host said
     /// nothing.
-    package func admit(token: String) throws(TerminalError) -> String {
+    package func admit(token: String) throws(TerminalError) -> Admission {
         var unsent = Self.failure { () throws(TerminalError) in try socket.send(Handshake.magic) }
         let peer = try Self.heard(after: unsent) { () throws(TerminalError) in
             try reading.withLock { (reading: inout Reading) throws(TerminalError) in try reading.magic(from: socket) }
@@ -47,7 +55,7 @@ package final class Connection: Sendable {
         if case let .refused(refusal) = answer { throw .refused(refusal) }
         if let unsent { throw unsent }
         switch answer {
-        case let .welcome(hostBootID): return hostBootID
+        case let .welcome(hostBootID, reads): return Admission(hostBootID: hostBootID, reads: Set(reads))
         case nil: throw .closed
         case let other?: throw .protocolViolation("it answered a hello with \(other.name)")
         }

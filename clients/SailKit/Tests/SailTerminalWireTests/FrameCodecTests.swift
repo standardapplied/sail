@@ -51,6 +51,23 @@ import Testing
         #expect(try decoded(try FrameCodec.encode(withNone)) == withNone)
     }
 
+    /// `Welcome.reads` (M7): a host says what it reads after its boot id, and the frame encodes to the bytes the host wrote. A
+    /// host from before it writes none, which reads as nothing and is written as that host writes it, with no list. Bytes after
+    /// the last field this client knows are a later host's, and are ignored.
+    @Test func aWelcomeSaysWhatTheHostReadsAndAnOlderOneSaysNothing() throws {
+        let frames = try Goldens.frames("frames-next/welcome-reads.json")
+        #expect(frames.map(\.name) == ["Welcome"])
+        let wire = try #require(frames.first).wire
+        let said = Frame.welcome(hostBootID: "boot-7", reads: ["presence", "resume", "attach_reads", "resize_mark", "ignore_unknown"])
+        #expect(try decoded(wire) == said)
+        #expect(try FrameCodec.encode(said) == wire)
+        #expect(Frame.hostReadsPresence == "presence")
+        let baseline = try golden("Welcome")
+        #expect(try decoded(baseline) == .welcome(hostBootID: "boot-7", reads: []))
+        #expect(try FrameCodec.encode(.welcome(hostBootID: "boot-7")) == baseline)
+        #expect(try FrameCodec.decode(payload: wire.dropFirst(4) + [0, 0, 0, 0]) == said, "a field appended after reads was not ignored")
+    }
+
     /// Fields are only appended: every frame as a host from before `Program` wrote it decodes as
     /// its type with absent trailing `program` defaulting to `.none`, and `Attach` carrying
     /// `[Frame.readCwd, Frame.readProgram]` round-trips cleanly.

@@ -16,10 +16,16 @@ public enum Frame: Equatable, Sendable {
     /// when this client decodes host-to-client ``program(argv0:argv1:)`` frames.
     public static let readProgram = "program"
 
+    /// Capability name a host says in ``welcome(hostBootID:reads:)`` when it reads ``presence(shown:)`` frames.
+    public static let hostReadsPresence = "presence"
+
     case hello(token: String)
     /// The host's answer to an admitted hello: the boot id of this run of the host, which tells a
-    /// session that died from one the host lost by restarting.
-    case welcome(hostBootID: String)
+    /// session that died from one the host lost by restarting; `reads` names the client-to-host frame
+    /// types, appended fields and `Attach.reads` behaviours the host's build honours (for example
+    /// `Frame.hostReadsPresence`), none from a host from before it said any. A name this client does
+    /// not know is kept and means nothing to it.
+    case welcome(hostBootID: String, reads: [String] = [])
     case create(SessionCreate)
     /// Attaches to `session`, asking for the keyboard when `write`. `client` names this client across
     /// its own reconnects; `takes` says the person asked now, which takes the keyboard from their

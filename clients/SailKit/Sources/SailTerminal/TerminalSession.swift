@@ -593,9 +593,9 @@ public final class TerminalSession: Sendable {
         }
         core.withLock { $0.unpresented = nil }
         defer { core.withLock { if $0.inFlight === connection { $0.inFlight = nil } } }
-        let bootID: String
+        let admission: Admission
         do throws(TerminalError) {
-            bootID = try connection.admit(token: token)
+            admission = try connection.admit(token: token)
         } catch {
             connection.close()
             if case let .refused(refusal) = error, case .runner = door, refusal.code.isEmpty, takeReissue() { return .failed(error) }
@@ -604,10 +604,10 @@ public final class TerminalSession: Sendable {
         core.withLock { $0.reissued = false }
         let restarted = core.withLock { core in
             guard let known = core.state.hostBootID else {
-                core.state.hostBootID = bootID
+                core.state.hostBootID = admission.hostBootID
                 return false
             }
-            return known != bootID
+            return known != admission.hostBootID
         }
         guard !restarted else {
             connection.close()
@@ -657,7 +657,7 @@ public final class TerminalSession: Sendable {
             core.takes = false
             core.accounting = !core.unconfirmed.isEmpty
             core.numbered = false
-            core.presence.attached(saying: attachedShown)
+            core.presence.attached(saying: attachedShown, hostReads: admission.reads)
             return nil
         }
         if let standDown {

@@ -21,7 +21,7 @@ import Testing
 
     /// What a client's admission answers at a host that says `refusal`, or nothing, and closes
     /// before the client's `Hello` is written.
-    private static func admitted(by refusal: HostRefusal?) async throws -> String {
+    private static func admitted(by refusal: HostRefusal?) async throws -> Admission {
         let host = try FakeHost()
         let connection = try Connection.connect(to: host.address, timeout: Patience.answer)
         let peer = try await host.accept()

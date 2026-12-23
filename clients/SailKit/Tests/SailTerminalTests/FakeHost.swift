@@ -92,12 +92,12 @@ final class FakeHost: Sendable {
             }
         }
 
-        /// Answers the client's magic with the host's and its `Hello` with a `Welcome` of `bootID`:
-        /// the token the client presented.
+        /// Answers the client's magic with the host's and its `Hello` with a `Welcome` of `bootID` that says the host reads
+        /// `reads`, nothing as a host from before `Welcome.reads` (M7): the token the client presented.
         @discardableResult
-        func welcome(bootID: String = "boot-1", magic: [UInt8] = Handshake.magic) async throws -> String {
+        func welcome(bootID: String = "boot-1", reads: [String] = [], magic: [UInt8] = Handshake.magic) async throws -> String {
             let token = try await hello(magic: magic)
-            try send(.welcome(hostBootID: bootID))
+            try send(.welcome(hostBootID: bootID, reads: reads))
             return token
         }
 
