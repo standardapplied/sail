@@ -165,17 +165,14 @@ struct SubThreadComposerTests {
 
     private let members = [Member(channelID: "c", kind: .known(.agent), id: "claude-code", name: "Claude Code", left: false, asksFirst: false)]
 
-    @Test func writingInASubThreadWhoseAgentHearsThePersonTakesItOver() {
-        #expect(ThreadComposerSpec.takesOver(thread: thread(parent: "p"), channel: channel(), members: members, commentsOnly: false))
-        let spec = ThreadComposerSpec(placeholder: ThreadComposerSpec.takeOver, canPost: true, sendOrQueue: false, canInterrupt: false, notice: nil, takesOver: true)
-        #expect(ComposerFacts(spec).placeholder == "Message to take over" && ComposerFacts(spec).label == "Message to take over")
-    }
-
-    @Test func aCommentOrAThreadOfTheChannelsOwnTakesNothingOver() {
-        #expect(!ThreadComposerSpec.takesOver(thread: thread(parent: "p"), channel: channel(), members: members, commentsOnly: true))
-        #expect(!ThreadComposerSpec.takesOver(thread: thread(parent: nil), channel: channel(), members: members, commentsOnly: false))
-        #expect(!ThreadComposerSpec.takesOver(thread: thread(parent: "p"), channel: channel(), members: [], commentsOnly: false))
-        #expect(!ThreadComposerSpec.takesOver(thread: nil, channel: channel(), members: members, commentsOnly: false))
+    /// Writing in a sub-thread takes nothing over (WIRE.md: a reply from someone who directs its agent waits behind the open turn,
+    /// or starts one), so its box says what any thread's does: the plain word, and to VoiceOver whom the message goes to.
+    @Test func aSubThreadsBoxSaysWhatAnyThreadsDoes() {
+        for parent in ["p", nil] {
+            let said = ThreadComposerSpec.placeholder(thread: thread(parent: parent), channel: channel(), members: members, me: "me", commentsOnly: false)
+            let facts = ComposerFacts(ThreadComposerSpec(placeholder: said, canPost: true, sendOrQueue: false, canInterrupt: false, notice: nil))
+            #expect(facts.placeholder == ThreadWords.compactMessage && facts.label == ThreadWords.message(agent: "Claude Code"))
+        }
     }
 }
 
@@ -216,7 +213,8 @@ struct ThreadActivityModelTests {
         #expect(await Support.eventually { model.subtitle == "Ship terminal header" })
         let screen = try #require(model.screen())
         #expect(model.activity(for: screen) == ActivityLine(mark: .working, lead: "Steered from ", strong: "Ship terminal header", steered: true, opens: false))
-        #expect(model.composerSpec(for: screen).shown == "Message to take over")
+        let box = ComposerFacts(model.composerSpec(for: screen))
+        #expect(box.placeholder == ThreadWords.compactMessage && box.label == ThreadWords.message(agent: "Claude Code"))
         session.stop()
     }
 
@@ -248,11 +246,16 @@ struct ThreadActivityModelTests {
         session.stop()
     }
 
-    @Test func aSubThreadPressedInTheSheetIsOpened() async {
+    /// The sheet lists the thread's sub-threads by the ids that open them: each one opened is a sub-thread of this thread, which it
+    /// names as its parent.
+    @Test func eachSubThreadInTheSheetOpensASubThreadOfThisOne() async throws {
         let (session, model) = await opened()
-        var opened: [String] = []
-        model.sheetActions { opened.append($0) }.open(DemoThreads.Known.driveSteps)
-        #expect(opened == [DemoThreads.Known.driveSteps])
+        #expect(await Support.eventually { model.screen().flatMap { model.sheet(for: $0) }?.children.count == 2 })
+        let ids = try #require(model.screen().flatMap { model.sheet(for: $0) }).children.map(\.id)
+        #expect(Set(ids) == [DemoThreads.Known.driveSteps, DemoThreads.Known.designSpec])
+        let child = ThreadModel(session: session, id: ids[0])
+        child.open()
+        #expect(await Support.eventually { child.subtitle == "Ship terminal header" })
         session.stop()
     }
 }

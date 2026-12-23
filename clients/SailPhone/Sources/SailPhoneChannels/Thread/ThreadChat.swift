@@ -62,7 +62,7 @@ private struct Speaking: View {
 
 extension ComposerFacts {
     init(_ spec: ThreadComposerSpec) {
-        self.init(placeholder: spec.shown, label: spec.placeholder, canPost: spec.canPost, canInterrupt: spec.canInterrupt, notice: spec.notice)
+        self.init(placeholder: ThreadWords.compactMessage, label: spec.placeholder, canPost: spec.canPost, canInterrupt: spec.canInterrupt, notice: spec.notice)
     }
 }
 
