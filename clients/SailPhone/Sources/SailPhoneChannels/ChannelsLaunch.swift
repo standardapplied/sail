@@ -8,11 +8,18 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var draft: String?
     /// A channel's page opens with its Earlier threads shown.
     public var earlierOpen: Bool
+    /// A thread opens with "In this thread" up, at its medium height or at its large one.
+    public var activity: Activity?
 
-    public init(homeScrolled: Bool = false, members: Bool = false, draft: String? = nil, earlierOpen: Bool = false) {
+    public enum Activity: Equatable, Sendable {
+        case medium, large
+    }
+
+    public init(homeScrolled: Bool = false, members: Bool = false, draft: String? = nil, earlierOpen: Bool = false, activity: Activity? = nil) {
         self.homeScrolled = homeScrolled
         self.members = members
         self.draft = draft
         self.earlierOpen = earlierOpen
+        self.activity = activity
     }
 }

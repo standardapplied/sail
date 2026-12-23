@@ -14,8 +14,9 @@ public struct ChatActions {
     /// Open the sub-thread whose id it is, and take it over.
     public var inspect: @MainActor (String) -> Void = { _ in }
     public var takeOver: @MainActor (String) -> Void = { _ in }
-    /// What a queued agent's row offers: run it now, or remove it.
-    public var queue: @MainActor (ThreadQueueRow, QueueOffer) -> Void = { _, _ in }
+    /// Open what is happening in the thread (the activity line pressed), and go to the thread a sub-thread was started from.
+    public var activity: @MainActor () -> Void = {}
+    public var parent: @MainActor () -> Void = {}
 
     public init() {}
 }

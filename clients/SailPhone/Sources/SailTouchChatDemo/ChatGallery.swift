@@ -65,7 +65,7 @@ public struct ChatGallery: View {
             lines: lines,
             speaking: options.lines == nil ? speaking : nil,
             older: older > 0,
-            queue: options.lines == nil ? FakeChat.queue : [],
+            activity: options.lines == nil ? FakeChat.activity : nil,
             composer: ComposerFacts(placeholder: "Message, or @ someone"),
             mentions: .members(FakeChat.members),
             drafts: ComposerDrafts(load: { _ in draft }, save: { _, words in draft = words }),

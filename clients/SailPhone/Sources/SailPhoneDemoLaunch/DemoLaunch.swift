@@ -31,6 +31,7 @@ import SailPhoneTerminalsDemo
 ///     -inbox-open                 the Inbox's first row's thread opened, once the rows arrive
 ///     -members                    a thread opens with its people's sheet up
 ///     -channel-earlier            a channel's page opens with its Earlier threads shown
+///     -activity medium|large      a thread opens with "In this thread" up, at that height
 ///     -draft TEXT                 a thread opens with TEXT in its composer, focused, for a frame of the `@` list
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
@@ -72,6 +73,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-inbox-open": app.inbox.opensFirst = true
             case "-members": app.channels.members = true
             case "-channel-earlier": app.channels.earlierOpen = true
+            case "-activity": app.channels.activity = arguments.next() == "large" ? .large : .medium
             case "-draft": app.channels.draft = arguments.next()
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true

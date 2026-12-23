@@ -198,7 +198,7 @@ struct ThreadModelTests {
         var pushed: [String] = []
         let screen = try #require(model.screen())
         let chat = model.chat(for: screen) { pushed.append($0) }
-        #expect(chat.thread == Support.ship && chat.working == "Claude Code" && chat.queue.count == 1 && chat.composer.canInterrupt)
+        #expect(chat.thread == Support.ship && chat.working == "Claude Code" && chat.activity?.said == "Claude Code is working · Codex is next" && chat.composer.canInterrupt)
         #expect(!chat.lines.contains { $0.key == .speaking })
         #expect(chat.mentions.candidates("").map(\.id).contains("codex") && !chat.mentions.candidates("").map(\.id).contains("fde_00000000000000000000000000000002"))
         chat.actions.inspect("child")
@@ -213,7 +213,7 @@ struct ThreadModelTests {
         model.open()
         #expect(await Support.eventually { model.screen() != nil })
         #expect(model.parent?.id == Support.ship)
-        #expect(await Support.eventually { model.parent?.title == "Ship terminal header" || model.parent?.title == "Parent thread" })
+        #expect(await Support.eventually { model.parent?.title == "Ship terminal header" || model.parent?.title == nil })
         session.stop()
     }
 
