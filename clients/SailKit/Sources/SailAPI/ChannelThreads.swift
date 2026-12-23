@@ -142,16 +142,38 @@ public struct ChannelThread: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    /// The routine a desk thread is bound to: its id, its slug and the name its desk is shown by.
+    /// The routine a desk thread is bound to: its id, its slug and the name its desk is shown by, with its latest run and when it
+    /// next runs (`nextRunAt` is absent while the routine is disabled).
     public struct Desk: Codable, Equatable, Sendable {
         public let id: String
         public let slug: String
         public let name: String
+        public let lastRun: Run?
+        public let nextRunAt: Date?
 
-        public init(id: String, slug: String, name: String) {
+        /// A routine's latest run: its status as the server names it and when it ended, or started if it has not.
+        public struct Run: Codable, Equatable, Sendable {
+            public let status: String
+            public let at: Date
+
+            public init(status: String, at: Date) {
+                self.status = status
+                self.at = at
+            }
+        }
+
+        public init(id: String, slug: String, name: String, lastRun: Run? = nil, nextRunAt: Date? = nil) {
             self.id = id
             self.slug = slug
             self.name = name
+            self.lastRun = lastRun
+            self.nextRunAt = nextRunAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, slug, name
+            case lastRun = "last_run"
+            case nextRunAt = "next_run_at"
         }
     }
 

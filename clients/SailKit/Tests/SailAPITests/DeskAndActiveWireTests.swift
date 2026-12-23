@@ -12,7 +12,9 @@ import Testing
         let thread = try await SailClient(transport: server, token: "tok").send(.thread("00000000-0000-7000-8000-000000000070"))
         let request = try #require(await server.requests.first)
         #expect(request.method.rawValue == exchange.method && request.path == exchange.path)
-        #expect(thread.routine == ChannelThread.Desk(id: "00000000-0000-7000-8000-000000000072", slug: "deal-chief", name: "Chief of Staff"))
+        let routine = try #require(thread.routine)
+        #expect(routine.id == "00000000-0000-7000-8000-000000000072" && routine.slug == "deal-chief" && routine.name == "Chief of Staff")
+        #expect(routine.lastRun == nil && routine.nextRunAt == Date(timeIntervalSince1970: 1_796_027_400))
         let written = try JSONSerialization.jsonObject(with: SailJSON.encode(thread)) as? NSDictionary
         let recorded = try JSONSerialization.jsonObject(with: exchange.altered(at: ["schema_version"], to: nil).body) as? NSDictionary
         #expect(written == recorded, "the desk thread holds a key this client drops")
