@@ -3640,9 +3640,11 @@ class PtySessionTest {
             SdNotify.NONE);
     PtySession resumed = null;
     try {
-      // Unattached BEL raises bell and persists it.
-      awaitCondition(() -> "bell".equals(session.lastAttention().kind()), "unattached BEL raised");
-      assertTrue(attentionEvents.get() >= 1);
+      // Unattached BEL raises bell, persists it, and dispatches attentionChanged (outside the lock
+      // after lastAttention flips, so await both before reading meta).
+      awaitCondition(
+          () -> "bell".equals(session.lastAttention().kind()) && attentionEvents.get() >= 1,
+          "unattached BEL raised");
       assertEquals("bell", SessionMeta.read(files.meta()).lastAttention().kind());
 
       // Parked attach (shown=false) does not clear unread attention.
