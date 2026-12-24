@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "code": "latecode#latestate"
+    },
+    "method": "POST",
+    "path": "/v1/agents/claude-code/sign-in/sflow_00000000000000000000000000000005/code"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "This sign-in expired after 15 minutes. Start a new sign-in."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

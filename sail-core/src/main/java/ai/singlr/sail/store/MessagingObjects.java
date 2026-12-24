@@ -8,6 +8,7 @@ package ai.singlr.sail.store;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.harness.Harnesses;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -196,6 +197,7 @@ public final class MessagingObjects {
     map.put("harness", agent.harness());
     map.put("asks_first", agent.asksFirst());
     map.put("channels", agent.channels());
+    map.put("sign_in_flow", Harnesses.of(agent.harness()).signIn().flow().wire());
     if (auth != null) {
       map.put("signed_in", auth.signedIn());
       if (Boolean.TRUE.equals(auth.signedIn()) && auth.authSource() != null) {

@@ -102,7 +102,9 @@ final class Codex implements Harness {
         BINARY + " login status",
         1,
         Remedy.of("Sign in in your browser with the code shown here."),
-        List.of("auth.openai.com"));
+        List.of("auth.openai.com"),
+        SignIn.Flow.DEVICE_CODE,
+        "");
   }
 
   @Override

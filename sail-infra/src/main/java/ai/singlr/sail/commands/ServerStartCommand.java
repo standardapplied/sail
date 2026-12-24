@@ -554,5 +554,11 @@ public final class ServerStartCommand implements Runnable {
     public PtyMessage sessions(String credential) throws IOException {
       return SessionClient.sessionsFor(SailPaths.ptySocketPath(), credential);
     }
+
+    @Override
+    public ai.singlr.sail.api.GuidedSignInPty.WireStream openSignInStream(String credential)
+        throws IOException {
+      return SessionClient.openSignInStream(SailPaths.ptySocketPath(), credential);
+    }
   }
 }

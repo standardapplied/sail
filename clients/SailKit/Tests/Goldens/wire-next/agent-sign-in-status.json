@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/agents/codex/sign-in/sflow_00000000000000000000000000000003"
+  },
+  "response": {
+    "body": {
+      "code_required": false,
+      "expires_at": "2026-11-27T09:15:00.000Z",
+      "harness": "codex",
+      "hint": "First turn it on in ChatGPT's security settings.",
+      "id": "sflow_00000000000000000000000000000003",
+      "schema_version": 1,
+      "state": "awaiting_browser",
+      "url": "https://auth.openai.com/codex/device",
+      "user_code": "KELM-Y7DXM"
+    },
+    "headers": {
+      "seq": "8"
+    },
+    "status": 200
+  }
+}

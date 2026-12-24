@@ -50,6 +50,15 @@ public final class TerminalTickets {
     default PtyMessage sessions(String credential) throws IOException {
       throw new IOException("This terminal host lists no sessions here.");
     }
+
+    /**
+     * Opens an authenticated {@code SAILPT10} stream to the local terminal host for {@code
+     * credential}, positioned right before reading {@link PtyMessage.Welcome}. Used by
+     * server-driven guided sign-in ({@link GuidedSignInPty}).
+     */
+    default GuidedSignInPty.WireStream openSignInStream(String credential) throws IOException {
+      throw new IOException("This terminal host does not support server-driven sign-in.");
+    }
   }
 
   private final Host host;
@@ -131,6 +140,14 @@ public final class TerminalTickets {
           throw new ApiException(
               ErrorCode.TERMINAL_UNAVAILABLE, "The terminal host answered no ticket.");
     };
+  }
+
+  /**
+   * Opens an authenticated {@code SAILPT10} stream for {@code credential} on the local terminal
+   * host for server-driven guided sign-in.
+   */
+  GuidedSignInPty.WireStream openSignInStream(String credential) throws IOException {
+    return host.openSignInStream(credential);
   }
 
   /**

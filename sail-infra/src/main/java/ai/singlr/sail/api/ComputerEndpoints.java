@@ -48,6 +48,10 @@ final class ComputerEndpoints {
     this.signIn = new SignInTicketEndpoint(stores, turns, computers, terminal, remoteTerminal);
   }
 
+  ThreadComputers computers() {
+    return computers;
+  }
+
   /**
    * {@code GET /v1/running}: caller's own threads with a starting or running computer, plus visible
    * threads whose agent turn is open, optionally cursor-paged via {@code before} and {@code limit}

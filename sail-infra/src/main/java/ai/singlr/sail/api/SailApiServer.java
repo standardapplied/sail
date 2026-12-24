@@ -274,6 +274,7 @@ public final class SailApiServer implements AutoCloseable {
   private final Optional<Path> listening;
   private final ExecutorService executor;
   private final StreamHandler streamHandler;
+  private final MessagingRouter messagingRouter;
   private final List<RouteTable> tables = new ArrayList<>();
 
   /** A context every listener serves: its path, and its handler. */
@@ -451,6 +452,7 @@ public final class SailApiServer implements AutoCloseable {
               auth,
               rateLimits,
               mounted.apnsTopic());
+      this.messagingRouter = messagingRouter;
       serveMessaging(
           messagingRouter,
           portalsAndDocsRouter,
@@ -470,6 +472,7 @@ public final class SailApiServer implements AutoCloseable {
           apiRouter);
     } else {
       streamHandler = null;
+      messagingRouter = null;
     }
     if (passkeyHandler != null) {
       serve("/v1/auth", passkeyHandler, rateLimits::wrap);
@@ -599,6 +602,9 @@ public final class SailApiServer implements AutoCloseable {
   public void close() {
     if (streamHandler != null) {
       streamHandler.close();
+    }
+    if (messagingRouter != null) {
+      messagingRouter.close();
     }
     rebinding.ifPresent(PeriodicPass::close);
     server.stop(0);

@@ -1,0 +1,23 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/agents/claude-code/sign-in"
+  },
+  "response": {
+    "body": {
+      "code_hint": "Paste the code from Claude, including the # in the middle.",
+      "code_required": true,
+      "expires_at": "2026-11-27T09:15:00.000Z",
+      "harness": "claude-code",
+      "id": "sflow_00000000000000000000000000000001",
+      "schema_version": 1,
+      "state": "awaiting_code",
+      "url": "https://claude.ai/oauth/authorize?code=true&client_id=golden&state=p6claude"
+    },
+    "headers": {
+      "seq": "8"
+    },
+    "status": 201
+  }
+}

@@ -132,6 +132,12 @@ public struct CompanyAgent: Codable, Equatable, Sendable, Identifiable {
         case apiKey = "api_key"
     }
 
+    public enum SignInFlow: String, Sendable {
+        case pasteCode = "paste_code"
+        case deviceCode = "device_code"
+        case terminal
+    }
+
     public let id: String
     public let name: String
     public let harness: String
@@ -139,10 +145,11 @@ public struct CompanyAgent: Codable, Equatable, Sendable, Identifiable {
     public let channels: [String]
     public let signedIn: Bool?
     public let authSource: Open<AuthSource>?
+    public let signInFlow: Open<SignInFlow>?
 
     public init(
         id: String, name: String, harness: String, asksFirst: Bool, channels: [String],
-        signedIn: Bool? = nil, authSource: Open<AuthSource>? = nil
+        signedIn: Bool? = nil, authSource: Open<AuthSource>? = nil, signInFlow: Open<SignInFlow>? = nil
     ) {
         self.id = id
         self.name = name
@@ -151,6 +158,7 @@ public struct CompanyAgent: Codable, Equatable, Sendable, Identifiable {
         self.channels = channels
         self.signedIn = signedIn
         self.authSource = authSource
+        self.signInFlow = signInFlow
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -158,6 +166,7 @@ public struct CompanyAgent: Codable, Equatable, Sendable, Identifiable {
         case asksFirst = "asks_first"
         case signedIn = "signed_in"
         case authSource = "auth_source"
+        case signInFlow = "sign_in_flow"
     }
 }
 

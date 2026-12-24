@@ -873,7 +873,9 @@ class HarnessGoldenTest {
             "claude auth status",
             1,
             Remedy.of("Sign in in your browser, then paste the code here."),
-            List.of("claude.com", "platform.claude.com")),
+            List.of("claude.com", "claude.ai", "platform.claude.com"),
+            SignIn.Flow.PASTE_CODE,
+            "Paste the code from Claude, including the # in the middle."),
         CLAUDE_CODE.signIn());
     assertEquals(
         new SignIn(
@@ -884,7 +886,9 @@ class HarnessGoldenTest {
             "codex login status",
             1,
             Remedy.of("Sign in in your browser with the code shown here."),
-            List.of("auth.openai.com")),
+            List.of("auth.openai.com"),
+            SignIn.Flow.DEVICE_CODE,
+            ""),
         CODEX.signIn());
   }
 
@@ -951,7 +955,9 @@ class HarnessGoldenTest {
             "agy models",
             1,
             Remedy.of("Sign in in your browser, then paste the code here."),
-            List.of("accounts.google.com")),
+            List.of("accounts.google.com"),
+            SignIn.Flow.PASTE_CODE,
+            "Paste the authorization code or callback URL from Google."),
         ANTIGRAVITY.signIn());
     assertEquals(
         List.of(

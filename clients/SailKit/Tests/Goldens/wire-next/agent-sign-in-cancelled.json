@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/agents/codex/sign-in/sflow_00000000000000000000000000000003"
+  },
+  "response": {
+    "headers": {
+      "seq": "8"
+    },
+    "status": 204
+  }
+}

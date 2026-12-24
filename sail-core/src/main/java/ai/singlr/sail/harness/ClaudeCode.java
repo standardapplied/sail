@@ -89,7 +89,9 @@ final class ClaudeCode implements Harness {
         BINARY + " auth status",
         1,
         Remedy.of("Sign in in your browser, then paste the code here."),
-        List.of("claude.com", "platform.claude.com"));
+        List.of("claude.com", "claude.ai", "platform.claude.com"),
+        SignIn.Flow.PASTE_CODE,
+        "Paste the code from Claude, including the # in the middle.");
   }
 
   @Override

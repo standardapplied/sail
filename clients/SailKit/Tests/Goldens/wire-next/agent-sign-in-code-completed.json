@@ -1,0 +1,22 @@
+{
+  "request": {
+    "body": {
+      "code": "validcode#validstate"
+    },
+    "method": "POST",
+    "path": "/v1/agents/claude-code/sign-in/sflow_00000000000000000000000000000001/code"
+  },
+  "response": {
+    "body": {
+      "code_required": true,
+      "harness": "claude-code",
+      "id": "sflow_00000000000000000000000000000001",
+      "schema_version": 1,
+      "state": "completed"
+    },
+    "headers": {
+      "seq": "8"
+    },
+    "status": 200
+  }
+}

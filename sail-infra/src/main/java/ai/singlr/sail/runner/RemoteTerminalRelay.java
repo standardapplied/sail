@@ -153,6 +153,34 @@ public final class RemoteTerminalRelay {
   }
 
   /**
+   * Opens a direct in-process {@code SAILPT10} stream over {@link RunnerStreamMux} to {@code
+   * runnerId}'s embedded {@link RunnerPtyHost} without traversing an external TCP socket. The
+   * returned stream is positioned right before {@code PtyMessage.Welcome}.
+   */
+  public RunnerStreamMux.MultiplexedStream openDirectStream(
+      String runnerId,
+      String handle,
+      String action,
+      String project,
+      String workspace,
+      String session)
+      throws IOException {
+    if (!registry.isOnline(runnerId)) {
+      throw new IOException("Remote runner is currently offline.");
+    }
+    var header = new LinkedHashMap<String, Object>();
+    header.put("kind", "pty");
+    header.put("handle", handle);
+    header.put("action", action);
+    header.put("project", project);
+    header.put("workspace", workspace);
+    if (session != null && !session.isBlank()) {
+      header.put("session", session);
+    }
+    return registry.openStream(runnerId, header, STREAM_OPEN_TIMEOUT);
+  }
+
+  /**
    * Handles a raw {@code SAILPT10} TCP connection demuxed by {@link RunnerTunnelDoor} after seeing
    * the 4-byte {@code "SAIL"} prefix. Redeems the single-use ticket and bridges bytes to the target
    * runner's embedded {@link RunnerPtyHost}.

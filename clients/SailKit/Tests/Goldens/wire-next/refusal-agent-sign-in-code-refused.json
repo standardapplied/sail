@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "code": "badcode#badstate"
+    },
+    "method": "POST",
+    "path": "/v1/agents/claude-code/sign-in/sflow_00000000000000000000000000000002/code"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "Couldn't log in: That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}
