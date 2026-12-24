@@ -38,7 +38,7 @@ final class MessagingRoutes {
             stores.streamLog(),
             stores.runners(),
             !(turns.computers() instanceof NoComputers));
-    var menu = new ChannelMenuEndpoints(stores.channels(), stores.threads(), turns);
+    var menu = new ChannelMenuEndpoints(stores, turns);
     var computer = new ComputerEndpoints(stores, turns, terminal, remoteTerminal);
     var task = new TaskEndpoints(stores.tasks(), stores.board());
     var inbox = new InboxEndpoints(stores.inbox());
@@ -114,6 +114,7 @@ final class MessagingRoutes {
         route(POST, THREAD + ":interrupt", writes, endpoints::interrupt),
         route(POST, THREAD + "/typing", writes, scale::typing),
         route(GET, THREAD, membership, endpoints::thread),
+        route(PATCH, THREAD, writes, menu::updateThread),
         route(GET, THREAD + "/messages", membership, endpoints::messages),
         route(POST, THREAD + "/messages", writes, endpoints::postMessage),
         route(POST, THREAD + "/messages/{message}:answer", writes, endpoints::answerAsk),

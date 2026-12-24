@@ -187,6 +187,7 @@ class RouteGateSweepTest {
               "POST /v1/threads/{thread}:interrupt membership decides, of a credential that may write",
               "POST /v1/threads/{thread}/typing membership decides, of a credential that may write",
               "GET /v1/threads/{thread} the caller's own membership decides",
+              "PATCH /v1/threads/{thread} membership decides, of a credential that may write",
               "GET /v1/threads/{thread}/messages the caller's own membership decides",
               "POST /v1/threads/{thread}/messages membership decides, of a credential that may write",
               "POST /v1/threads/{thread}/messages/{message}:answer membership decides, of a credential that may write",

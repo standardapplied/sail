@@ -1101,6 +1101,13 @@ class MessagingRouterTest {
         thread + "/cloak",
         ada,
         Map.of("cloak_override", true));
+    positioned(
+        asked,
+        "PATCH",
+        "/v1/threads/{thread}",
+        thread,
+        ada,
+        Map.of("title", "Renamed thread", "client_id", "rename-seq-check"));
     positioned(asked, "GET", "/v1/threads/{thread}/children", thread + "/children", ada, null);
 
     var noAsk =

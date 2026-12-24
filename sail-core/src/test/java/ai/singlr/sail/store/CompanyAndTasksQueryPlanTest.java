@@ -173,6 +173,12 @@ class CompanyAndTasksQueryPlanTest {
     assertTrue(openTurnsPlan.contains("idx_routines_thread"), openTurnsPlan);
     assertFalse(openTurnsPlan.contains("SCAN thread_turns"), openTurnsPlan);
     assertFalse(openTurnsPlan.contains("USE TEMP B-TREE"), openTurnsPlan);
+
+    var inboxThreadPlan =
+        explain(ThreadRename.ACTIVE_INBOX_FOR_THREAD_SQL, "00000000-0000-7000-8000-000000000001");
+    assertTrue(inboxThreadPlan.contains("idx_inbox_items_thread"), inboxThreadPlan);
+    assertFalse(inboxThreadPlan.contains("SCAN inbox_items"), inboxThreadPlan);
+    assertFalse(inboxThreadPlan.contains("USE TEMP B-TREE"), inboxThreadPlan);
   }
 
   private String explain(String sql, Object... params) {

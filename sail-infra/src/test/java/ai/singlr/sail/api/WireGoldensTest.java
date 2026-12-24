@@ -248,6 +248,7 @@ class WireGoldensTest {
       ScaleWireGoldens.recordStructuredRefs(
           turnDir.resolve("structured-refs-r2"), recorder, ADA_ID, BOB_ID);
       PeopleAgentsQuietWireGoldens.record(recorder, ADA_ID, BOB_ID);
+      ThreadRenameWireGoldens.record(recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

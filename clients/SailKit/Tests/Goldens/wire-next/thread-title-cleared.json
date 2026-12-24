@@ -1,0 +1,42 @@
+{
+  "request": {
+    "body": {
+      "client_id": "rename-2",
+      "title": null
+    },
+    "method": "PATCH",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000121"
+  },
+  "response": {
+    "body": {
+      "activity": 5,
+      "channel_id": "00000000-0000-7000-8000-000000000122",
+      "client_id": "th-p1-golden",
+      "computer": {
+        "kind": "none",
+        "state": "none"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "direct": "owner",
+      "id": "00000000-0000-7000-8000-000000000121",
+      "last": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "author": "fde_00000000000000000000000000000001",
+        "seq": 1,
+        "text": "Ready to ship."
+      },
+      "last_read_seq": 1,
+      "owner": "fde_00000000000000000000000000000001",
+      "participants": [
+        "fde_00000000000000000000000000000001"
+      ],
+      "schema_version": 1,
+      "title": "",
+      "visibility": "channel"
+    },
+    "headers": {
+      "seq": "7"
+    },
+    "status": 200
+  }
+}

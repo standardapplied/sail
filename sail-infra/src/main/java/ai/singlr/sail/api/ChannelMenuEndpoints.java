@@ -6,31 +6,39 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.store.ChannelStore;
+import ai.singlr.sail.store.MessagingLimits;
 import ai.singlr.sail.store.MessagingObjects;
+import ai.singlr.sail.store.Positioned;
+import ai.singlr.sail.store.ThreadQueue;
+import ai.singlr.sail.store.ThreadRename;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * Channel menu and person-level thread-done endpoints: channel notification preferences, pinning,
- * archiving, leaving, and thread done/reopen.
+ * archiving, leaving, and thread done/reopen/rename.
  */
 final class ChannelMenuEndpoints {
 
   private static final Set<String> CHANNEL_NOTIFICATIONS_FIELDS = Set.of("level");
   private static final Set<String> CHANNEL_PIN_FIELDS = Set.of("pinned");
+  private static final Set<String> UPDATE_THREAD_FIELDS = Set.of("title", "client_id");
   private static final String INVALID_NOTIFICATIONS =
       "level must be \"all\", \"needs_you\" or \"none\".";
 
+  private final MessagingRouter.Stores stores;
   private final ChannelStore channels;
   private final ThreadStore threads;
   private final MessagingRouter.Turns turns;
 
-  ChannelMenuEndpoints(ChannelStore channels, ThreadStore threads, MessagingRouter.Turns turns) {
-    this.channels = channels;
-    this.threads = threads;
+  ChannelMenuEndpoints(MessagingRouter.Stores stores, MessagingRouter.Turns turns) {
+    this.stores = stores;
+    this.channels = stores.channels();
+    this.threads = stores.threads();
     this.turns = turns;
   }
 
@@ -82,6 +90,45 @@ final class ChannelMenuEndpoints {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     MessagingRequest.requireEmpty(JsonBody.readMap(exchange));
     return MessagingViews.thread(threads.reopenThread(personId, params.get("thread")));
+  }
+
+  ApiResponse updateThread(String personId, HttpExchange exchange, Map<String, String> params)
+      throws IOException {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var title = parseUpdateThread(JsonBody.readMap(exchange));
+    return renderThreadDetail(
+        stores,
+        turns,
+        personId,
+        ThreadRename.rename(threads, personId, params.get("thread"), title));
+  }
+
+  static ApiResponse renderThreadDetail(
+      MessagingRouter.Stores stores,
+      MessagingRouter.Turns turns,
+      String personId,
+      Positioned<ThreadStore.ThreadDetail> positioned) {
+    var thread = positioned.value().thread();
+    var id = thread.id();
+    var body = MessagingObjects.threadDetailObject(positioned.value());
+    var threadQueue = new ThreadQueue(stores.db(), stores.streamLog());
+    MessagingObjects.withChildCounts(body, threadQueue.childStats(personId, List.of(id)).get(id));
+    if (thread.turnOpen() && !thread.agents().isEmpty()) {
+      MessagingObjects.withQueue(body, threadQueue.forThread(id));
+    }
+    return MessagingViews.threadDetail(body, turns.turnOf(thread), positioned.seq());
+  }
+
+  private static String parseUpdateThread(Map<String, Object> body) {
+    MessagingRequest.rejectUnknown(body, UPDATE_THREAD_FIELDS);
+    if (!body.containsKey("title")) {
+      throw new IllegalArgumentException("title is required.");
+    }
+    var clientId = MessagingRequest.optionalString(body, "client_id");
+    if (clientId != null) {
+      MessagingLimits.requireClientId(clientId);
+    }
+    return MessagingRequest.optionalString(body, "title");
   }
 
   private static ChannelStore.Notifications parseNotifications(Map<String, Object> body) {

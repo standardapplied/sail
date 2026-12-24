@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "client_id": "rename-3",
+      "title": "Bob rename"
+    },
+    "method": "PATCH",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000121"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "field_errors": [],
+        "message": "Only the thread's owner, channel creator, or an admin can rename this thread."
+      },
+      "schema_version": 1
+    },
+    "status": 403
+  }
+}

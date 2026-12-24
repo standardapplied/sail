@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "client_id": "rename-5",
+      "title": "Custom desk"
+    },
+    "method": "PATCH",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000123"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "This thread is a company agent's desk: rename the agent to change its title."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

@@ -265,7 +265,11 @@ class N1ToN5PhoneThreadRowsTest {
   @SuppressWarnings("unchecked")
   void n3RoutineLastRunAndNextRunAtAppearOnDeskThreadAndRoutinesListWithoutMarkingUnread()
       throws Exception {
-    try (var fixture = MessagingServerFixture.start()) {
+    try (var fixture =
+        MessagingServerFixture.start(
+            new RateLimitGate(),
+            new StreamHub(StreamHub.Limits.DEFAULT),
+            new ManualClock(START, Duration.ofDays(7)))) {
       fixture.skipDefaultRoutineSeed();
       var ada = fixture.addPerson("ada", "Ada", "admin");
       var channelId =
