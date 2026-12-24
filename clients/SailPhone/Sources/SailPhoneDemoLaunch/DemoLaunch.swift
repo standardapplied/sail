@@ -19,6 +19,9 @@ import SailTouchChat
 ///     -fake-health ok|hangs|down|notSail   how the demo server answers its health check (default ok)
 ///     -address TEXT               the server address typed in the sign-in's field
 ///     -continue                   presses Continue once the sign-in shows (with -address)
+///     -welcome NAME               the sign-in shows in a state as its steps would leave it (with -fake-signed-out): back,
+///                                 back-signing, back-refused, back-cancelled, back-ended, back-created, enroll, enroll-creating,
+///                                 enroll-confirming, enroll-refused, enroll-cancelled, change, connecting (``DemoWelcome``)
 ///     -place NAME                 opens at home, inbox, terminals, terminal:ID (a terminal's screen, by its row's id or its session's
 ///                                 name), account, channel:NAME, thread:ID, thread:ID/SUB (a sub-thread over its thread), newthread
 ///                                 or newthread:CHANNEL
@@ -104,6 +107,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake-health": health = arguments.next().flatMap(DemoServer.Health.init(rawValue:)) ?? .ok
             case "-address": app.phone.address = arguments.next()
             case "-continue": app.phone.pressContinue = true
+            case "-welcome": app.phone.welcome = arguments.next().flatMap { DemoWelcome.state($0, on: .iPhone(.faceID)) }
             case "-drawer": app.phone.drawer = true
             case "-fake-recents": recents = true
             case "-home-scrolled": app.channels.homeScrolled = true

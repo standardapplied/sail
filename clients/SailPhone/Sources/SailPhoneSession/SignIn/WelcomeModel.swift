@@ -7,7 +7,8 @@ import SailAPI
 @MainActor @Observable
 public final class WelcomeModel {
     public private(set) var welcome: Welcome
-    /// The server address as typed, and the enrollment ticket as pasted, which is cleared as the enrollment begins.
+    /// The server address as typed (on a first run Sail's own, ``Account/defaultServer``, to type over), and the enrollment ticket
+    /// as pasted, which is cleared as the enrollment begins.
     public var address = ""
     public var ticket = ""
     /// Goes up when the field the screen asks of the person should take the keys again.
@@ -18,7 +19,13 @@ public final class WelcomeModel {
     init(flow: WelcomeFlow) {
         self.flow = flow
         welcome = flow.welcome
+        if welcome.screen == .address { address = startingAddress }
         flow.onChange = { [weak self] claim in self?.changed(claim: claim) }
+    }
+
+    /// What the address field starts with: the server this device reached last, as a person types it, else Sail's own.
+    private var startingAddress: String {
+        welcome.typed.isEmpty ? Account.defaultServer : welcome.typed
     }
 
     /// A step is under way: the screen holds still and says which.
@@ -73,7 +80,13 @@ public final class WelcomeModel {
 
     func reset() {
         flow.reset()
-        if welcome.screen == .address { address = welcome.typed }
+        if welcome.screen == .address { address = startingAddress }
+    }
+
+    /// A frame's state, drawn as the steps would leave it: on the address, the server it names in the field.
+    func show(_ state: Welcome) {
+        flow.show(state)
+        if state.screen == .address, state.plane != nil { address = state.typed }
     }
 
     func checked(_ answer: Result<SignedIn?, AccountRefusal>, endedOn: Date?) {

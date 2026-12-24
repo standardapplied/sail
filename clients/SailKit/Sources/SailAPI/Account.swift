@@ -78,6 +78,9 @@ public struct SignedIn: Equatable, Sendable {
 /// than Sail's is refused before the authenticator is asked.
 public struct Account: Sendable {
     public static let relyingParty = "sail.standardapplied.com"
+    /// The server a first run's address field starts with, as a person types it: Sail's own, reached over https like any bare
+    /// host. A self-hoster types theirs over it.
+    public static let defaultServer = "sail.standardapplied.com"
     /// The name a passkey made on `device` is given.
     public static func passkeyLabel(on device: Device) -> String {
         "Sail for \(device.name)"

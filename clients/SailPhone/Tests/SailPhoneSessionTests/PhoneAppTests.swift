@@ -75,7 +75,42 @@ struct PhoneAppTests {
         await app.launchApp()
         #expect(app.phase == .welcome)
         #expect(app.welcome.welcome.screen == .address)
+        #expect(app.welcome.address == Account.defaultServer)
+        #expect(app.welcome.canContinue)
+    }
+
+    @Test func aFirstRunReachesSailsOwnServerOverHTTPS() throws {
+        let plane = try ControlPlane(address: Account.defaultServer)
+        #expect(plane.description == "https://sail.standardapplied.com")
+        #expect(plane.named == Account.defaultServer)
+    }
+
+    @Test func aClearedAddressShowsThePlaceholderAndCannotContinue() async {
+        let app = app(signedOut: true)
+        await app.launchApp()
+        app.welcome.address = ""
         #expect(!app.welcome.canContinue)
+        #expect(WelcomeWords.placeholder(.address) == "sail.example.com")
+    }
+
+    @Test func aReturningDeviceShowsItsOwnServerAndChangePutsItInTheField() async {
+        let app = app()
+        await app.launchApp()
+        #expect(await Support.eventually { app.shell.me != nil })
+        _ = app.signOut()
+        #expect(app.welcome.welcome.screen == .back)
+        #expect(app.welcome.welcome.host == DemoServer.host)
+        app.welcome.change()
+        #expect(app.welcome.welcome.screen == .address)
+        #expect(app.welcome.address == DemoServer.host)
+    }
+
+    @Test func aLaunchedWelcomeStateIsShownAsTheStepsWouldLeaveIt() async throws {
+        let change = try #require(DemoWelcome.state("change", on: .iPhone(.faceID)))
+        let app = app(signedOut: true, PhoneLaunch(welcome: change))
+        await app.launchApp()
+        #expect(app.welcome.welcome.screen == .address)
+        #expect(app.welcome.address == DemoServer.host)
     }
 
     @Test func anAddressIsReachedThenAPasskeySignsIn() async {
