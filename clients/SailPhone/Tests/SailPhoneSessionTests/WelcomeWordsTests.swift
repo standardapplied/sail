@@ -68,7 +68,7 @@ struct WelcomeWordsTests {
     @Test func everyFrameStateIsTheScreenItNames() throws {
         let screens: [String: Welcome.Screen] = [
             "back": .back, "back-signing": .back, "back-refused": .back, "back-cancelled": .back, "back-ended": .back, "back-created": .back,
-            "enroll": .ticket, "enroll-creating": .ticket, "enroll-confirming": .ticket, "enroll-refused": .ticket, "enroll-cancelled": .ticket,
+            "enroll": .ticket, "enroll-creating": .ticket, "enroll-confirming": .ticket, "enroll-refused": .ticket, "enroll-cancelled": .ticket, "enroll-already-held": .ticket,
             "change": .address, "connecting": .address,
         ]
         for (name, screen) in screens {

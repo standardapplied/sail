@@ -3,7 +3,7 @@ import SailAPI
 
 /// The sign-in's states for the simulator's frames (`-welcome NAME`), each as the steps would leave it, at the demo's server: Welcome
 /// back (`back`, `back-signing`, `back-refused`, `back-cancelled`, `back-ended`, `back-created`), Enroll (`enroll`,
-/// `enroll-creating`, `enroll-confirming`, `enroll-refused`, `enroll-cancelled`), Change (`change`) and Continue under way
+/// `enroll-creating`, `enroll-confirming`, `enroll-refused`, `enroll-cancelled`, `enroll-already-held`), Change (`change`) and Continue under way
 /// (`connecting`, with `-address`). Nothing here is a credential: the demo's passkey asks nothing and no ticket is ever typed.
 public enum DemoWelcome {
     public static func state(_ name: String, on device: Device) -> Welcome? {
@@ -44,6 +44,10 @@ public enum DemoWelcome {
         case "enroll-cancelled":
             enroll.began(.creating)
             enroll.refused(AccountRefusal(.cancelled, signingIn: false, at: plane))
+            return enroll
+        case "enroll-already-held":
+            enroll.began(.creating)
+            enroll.refused(AccountRefusal(.alreadyHeld, signingIn: false, at: plane))
             return enroll
         case "change":
             back.change()

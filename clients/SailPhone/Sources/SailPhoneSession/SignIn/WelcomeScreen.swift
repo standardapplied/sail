@@ -65,7 +65,7 @@ public struct WelcomeScreen: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if let lede = WelcomeWords.lede(welcome.screen) {
+            if let lede = model.holdsPasskey ? WelcomeWords.alreadyHeld(on: welcome.device) : WelcomeWords.lede(welcome.screen) {
                 Text(lede)
                     .sailText(.body)
                     .foregroundStyle(Color(look.textSecondary))
@@ -88,13 +88,13 @@ public struct WelcomeScreen: View {
             if let banner = welcome.banner {
                 Notice(words: banner, symbol: "info.circle").padding(.bottom, Look.Space.m)
             }
-            if welcome.screen != .back, welcome.field != nil {
+            if welcome.screen != .back, welcome.field != nil, !model.holdsPasskey {
                 entry
                 status(alignment: .leading)
             }
             primary.padding(.top, Look.Space.m)
             if welcome.screen == .back { status(alignment: .center) }
-            if let other = WelcomeWords.other(welcome.screen, on: welcome.device) {
+            if !model.holdsPasskey, let other = WelcomeWords.other(welcome.screen, on: welcome.device) {
                 otherLine(other).padding(.top, Look.Space.xs)
             }
         }
@@ -196,7 +196,7 @@ public struct WelcomeScreen: View {
         Button { model.primary() } label: {
             HStack(spacing: Look.Space.s) {
                 if model.isBusy { ProgressView().controlSize(.small).tint(Color(look.onInverse)) }
-                Text(welcome.busyWord ?? WelcomeWords.primary(welcome.screen)).lineLimit(1)
+                Text(welcome.busyWord ?? (model.holdsPasskey ? WelcomeWords.signIn : WelcomeWords.primary(welcome.screen))).lineLimit(1)
             }
             .frame(maxWidth: .infinity)
         }

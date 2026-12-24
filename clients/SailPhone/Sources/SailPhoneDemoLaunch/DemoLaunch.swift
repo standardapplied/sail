@@ -21,7 +21,7 @@ import SailTouchChat
 ///     -continue                   presses Continue once the sign-in shows (with -address)
 ///     -welcome NAME               the sign-in shows in a state as its steps would leave it (with -fake-signed-out): back,
 ///                                 back-signing, back-refused, back-cancelled, back-ended, back-created, enroll, enroll-creating,
-///                                 enroll-confirming, enroll-refused, enroll-cancelled, change, connecting (``DemoWelcome``)
+///                                 enroll-confirming, enroll-refused, enroll-cancelled, enroll-already-held, change, connecting (``DemoWelcome``)
 ///     -place NAME                 opens at home, inbox, terminals, terminal:ID (a terminal's screen, by its row's id or its session's
 ///                                 name), account, channel:NAME, thread:ID, thread:ID/SUB (a sub-thread over its thread), newthread
 ///                                 or newthread:CHANNEL

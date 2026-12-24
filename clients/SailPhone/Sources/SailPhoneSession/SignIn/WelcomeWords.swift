@@ -13,6 +13,12 @@ enum WelcomeWords {
         }
     }
 
+    /// What Enroll says where this device already holds the person's passkey, in place of its sentence: no refusal, the one way on
+    /// is to sign in.
+    static func alreadyHeld(on device: Device) -> String {
+        "\(device.thisAtStart) already has your passkey."
+    }
+
     /// The field's placeholder: the address as one is spelled, or what is pasted.
     static func placeholder(_ screen: Welcome.Screen) -> String {
         screen == .ticket ? "Ticket" : Welcome.addressField.placeholder

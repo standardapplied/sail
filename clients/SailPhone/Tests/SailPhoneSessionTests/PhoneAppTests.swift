@@ -105,6 +105,23 @@ struct PhoneAppTests {
         #expect(app.welcome.address == DemoServer.host)
     }
 
+    @Test func enrollThatFindsThePasskeyAlreadyHeldOffersSignInAsItsPrimary() async throws {
+        let held = try #require(DemoWelcome.state("enroll-already-held", on: .iPhone(.faceID)))
+        let passkeys = DemoPasskeys()
+        let app = app(signedOut: true, PhoneLaunch(welcome: held), passkeys: passkeys)
+        await app.launchApp()
+        #expect(app.welcome.welcome.screen == .ticket)
+        #expect(app.welcome.holdsPasskey)
+        #expect(app.welcome.ticket.isEmpty)
+        #expect(app.welcome.canContinue)
+        #expect(WelcomeWords.alreadyHeld(on: .iPhone(.faceID)) == "This iPhone already has your passkey.")
+        app.welcome.primary()
+        #expect(app.welcome.welcome.stage == .signingIn)
+        #expect(!app.welcome.holdsPasskey)
+        #expect(await Support.eventually { app.phase == .signedIn })
+        #expect(passkeys.asked == 1)
+    }
+
     @Test func aLaunchedWelcomeStateIsShownAsTheStepsWouldLeaveIt() async throws {
         let change = try #require(DemoWelcome.state("change", on: .iPhone(.faceID)))
         let app = app(signedOut: true, PhoneLaunch(welcome: change))

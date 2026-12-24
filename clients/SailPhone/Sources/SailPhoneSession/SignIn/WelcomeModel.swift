@@ -33,22 +33,29 @@ public final class WelcomeModel {
         welcome.stage != nil
     }
 
+    /// Enroll ended because this device already holds the person's passkey: nothing is left to paste, and the primary signs in.
+    public var holdsPasskey: Bool {
+        welcome.screen == .ticket && welcome.stage == nil && welcome.refusal?.reason == .alreadyHeld
+    }
+
     /// Whether the primary can be pressed: a field that asks for text has some, and no step is under way.
     public var canContinue: Bool {
         guard !isBusy else { return false }
         let filled = { (text: String) in !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return switch welcome.screen {
         case .address: filled(address)
-        case .ticket: filled(ticket)
+        case .ticket: holdsPasskey || filled(ticket)
         case .back: true
         }
     }
 
-    /// The primary: Continue, Create passkey or Sign in with passkey, by the screen.
+    /// The primary: Continue, Create passkey or Sign in with passkey, by the screen; on Enroll that found the passkey already held,
+    /// the quiet line's Sign in.
     public func primary() {
         guard canContinue else { return }
         switch welcome.screen {
         case .address: continueTapped()
+        case .ticket where holdsPasskey: other()
         case .ticket:
             flow.createPasskey { [self] in
                 defer { ticket = "" }
