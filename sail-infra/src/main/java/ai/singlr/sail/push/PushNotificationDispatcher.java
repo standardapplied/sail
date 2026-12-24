@@ -147,7 +147,7 @@ public final class PushNotificationDispatcher implements AutoCloseable {
 
   /** Fast non-blocking callback hooked into {@code StreamHub.setOnAppended}. */
   public void onStreamEvent(StreamLog.Event event, StreamLog.Audience audience) {
-    if (event == null || audience == null) {
+    if (event == null || audience == null || event.silent()) {
       return;
     }
     var type = event.type();

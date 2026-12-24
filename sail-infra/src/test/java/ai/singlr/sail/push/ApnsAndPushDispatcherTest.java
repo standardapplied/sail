@@ -11,9 +11,12 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.api.MessagingRouter;
 import ai.singlr.sail.config.ApnsConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.pty.PtyMessage;
+import ai.singlr.sail.routine.RoutineStore;
+import ai.singlr.sail.routine.RoutineTypes;
 import ai.singlr.sail.store.ChannelStore;
 import ai.singlr.sail.store.DeviceStore;
 import ai.singlr.sail.store.FdeStore;
@@ -22,6 +25,8 @@ import ai.singlr.sail.store.InboxStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
+import ai.singlr.sail.store.TaskStore;
+import ai.singlr.sail.store.ThreadRename;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -703,6 +708,144 @@ class ApnsAndPushDispatcherTest {
         assertEquals(10, sent.size());
         assertEquals("background", sent.get(9).pushType());
         assertEquals(0L, ((Map<?, ?>) sent.get(9).payload().get("aps")).get("badge"));
+      }
+    }
+  }
+
+  @Test
+  void threadRenameRefreshesInboxStreamWithoutReAlertingOrWithdrawingSnoozedApnsPushes() {
+    try (var db = Sqlite.openMemory()) {
+      new SchemaManager(db).migrate();
+      var stores = MessagingRouter.Stores.open(db);
+      var clock = stores.clock();
+      var now = clock.instant();
+      var observedEvents = new CopyOnWriteArrayList<StreamLog.Event>();
+      var sent = new CopyOnWriteArrayList<PushSender.Message>();
+      var owner = stores.fdes().add("owen", "Owen", "owen@example.com", "admin").id();
+      var ada = stores.fdes().add("ada", "Ada", "ada@example.com", "member").id();
+      stores
+          .devices()
+          .upsert(ada, "iphone-ada", "ios", TOKEN_1, "production", "sh.standardapplied.sail");
+
+      var ch = stores.channels().createChannel(owner, "c-rename-push", "ops").value();
+      stores.channels().addMember(owner, ch.id(), ada);
+      var thr =
+          stores
+              .threads()
+              .createThread(
+                  owner,
+                  ch.id(),
+                  "th-rename-push",
+                  "Initial title",
+                  "@ada please check",
+                  ThreadStore.Visibility.CHANNEL,
+                  List.of(ada))
+              .value();
+      // Add a second active needs_you item (task wait) and snooze Ada's mention item so we verify
+      // BOTH an open needs_you item and a snoozed needs_you item during rename.
+      stores.tasks().put(owner, thr.id(), new TaskStore.Change(null, null, ada, null, null, null));
+      var mentionItem =
+          stores.inbox().page(ada, null, 20).value().items().stream()
+              .filter(it -> it.kind() == InboxItem.Kind.MENTION)
+              .findFirst()
+              .orElseThrow();
+      stores.inbox().snooze(ada, mentionItem.id(), new InboxItem.Until(now.plusSeconds(3600)));
+
+      // Also create a routine desk thread with an open mention for Ada to cover desk renames.
+      var routines = new RoutineStore(db, clock);
+      var deskRoutine =
+          routines
+              .create(
+                  owner,
+                  new RoutineTypes.CreateSpec(
+                      "push-chief",
+                      "Push Chief",
+                      "Daily check",
+                      true,
+                      RoutineTypes.TriggerKind.SCHEDULE,
+                      "0 8 * * 1-5",
+                      "UTC",
+                      ch.id(),
+                      owner,
+                      "claude-code",
+                      "Check.",
+                      RoutineTypes.ThreadMode.REUSE_THREAD,
+                      500L,
+                      RoutineTypes.ApprovalPolicy.ASK_OUTBOUND,
+                      null,
+                      true,
+                      RoutineTypes.RuntimeKind.HARNESS,
+                      null,
+                      RoutineTypes.CloakMode.INHERIT,
+                      null,
+                      0L),
+                  true)
+              .value()
+              .routine();
+      stores.inbox().postAlert(ada, deskRoutine.threadId(), "Desk needs attention");
+
+      try (var dispatcher =
+          new PushNotificationDispatcher(
+              stores.devices(),
+              stores.inbox(),
+              (device, message) -> {
+                sent.add(message);
+                return PushSender.Outcome.DELIVERED;
+              },
+              (p, t) -> false,
+              (p, t) -> Optional.of(List.of()),
+              Runnable::run)) {
+        stores
+            .hub()
+            .setOnAppended(
+                (event, audience) -> {
+                  observedEvents.add(event);
+                  dispatcher.onStreamEvent(event, audience);
+                });
+
+        // Renaming the thread emits silent inbox.changed for both open + snoozed items on the
+        // stream, with ZERO APNs alerts and ZERO spurious snoozed withdrawals.
+        ThreadRename.rename(stores.threads(), owner, thr.id(), "Renamed launch");
+        var inboxChanged =
+            observedEvents.stream()
+                .filter(e -> e.type() == StreamLog.EventType.INBOX_CHANGED)
+                .toList();
+        assertEquals(2, inboxChanged.size());
+        assertTrue(inboxChanged.stream().allMatch(StreamLog.Event::silent));
+        assertTrue(sent.isEmpty(), "thread rename must not re-alert or withdraw APNs pushes");
+
+        // Renaming the routine desk thread also refreshes inbox silently with ZERO APNs pushes.
+        observedEvents.clear();
+        routines.update(
+            owner,
+            deskRoutine.id(),
+            new RoutineTypes.UpdateSpec(
+                "Push Chief v2",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null),
+            true);
+        var deskInboxChanged =
+            observedEvents.stream()
+                .filter(e -> e.type() == StreamLog.EventType.INBOX_CHANGED)
+                .toList();
+        assertEquals(1, deskInboxChanged.size());
+        assertTrue(deskInboxChanged.getFirst().silent());
+        assertTrue(sent.isEmpty(), "routine desk rename must not re-alert APNs pushes");
+
+        // Real state transitions (e.g., reopening the snoozed mention) MUST still trigger APNs.
+        stores.inbox().reopen(ada, mentionItem.id());
+        assertEquals(1, sent.size());
+        assertEquals("alert", sent.getFirst().pushType());
       }
     }
   }

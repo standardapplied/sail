@@ -276,7 +276,7 @@ class SchemaManagerTest {
         List.of(
             1020L, 1021L, 1022L, 1023L, 1024L, 1025L, 1026L, 1027L, 1028L, 1029L, 1030L, 1031L,
             1032L, 1033L, 1034L, 1035L, 1036L, 1037L, 1038L, 1039L, 1040L, 1041L, 1042L, 1043L,
-            1044L, 1045L, 1046L, 1047L),
+            1044L, 1045L, 1046L, 1047L, 1048L),
         db.query("SELECT version FROM schema_version ORDER BY version", row -> row.integer(0)));
     assertEquals(
         List.of("app"),
@@ -429,7 +429,8 @@ class SchemaManagerTest {
             Map.entry(1044, "0c89f4fff7130334c5f9401fe3c9f1065c1a49ace4afa2207dcbf495d49c1f51"),
             Map.entry(1045, "8032012f1c42ac471ea84eee4f3dcef5489b380038d9f63df07cd41ad83b188b"),
             Map.entry(1046, "a6c6956b2862b6cbce2efdce22cfaeda6b1c410f38dbeb32109d0f0ed921d394"),
-            Map.entry(1047, "451c7a652ffd8c39aa4a0ff8a8cfa3c3201c649c1c998d1692ec971ba99cc7d2")),
+            Map.entry(1047, "451c7a652ffd8c39aa4a0ff8a8cfa3c3201c649c1c998d1692ec971ba99cc7d2"),
+            Map.entry(1048, "257249cc460927031fe3d1141aa1daa85bece0e11b2c68469ac84f46fe161151")),
         SchemaManager.MIGRATIONS.stream()
             .collect(
                 Collectors.toMap(
@@ -1783,11 +1784,25 @@ class SchemaManagerTest {
     stageReleaseThrough(1046);
     new SchemaManager(db).migrate();
 
-    assertEquals(1047, new SchemaManager(db).currentVersion());
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
     var fdeCols = db.query("PRAGMA table_info(fdes)", row -> row.text(1));
     assertTrue(fdeCols.contains("last_active_at"), "fdes.last_active_at present: " + fdeCols);
     var runCols = db.query("PRAGMA table_info(routine_runs)", row -> row.text(1));
     assertTrue(runCols.contains("woke_at"), "routine_runs.woke_at present: " + runCols);
+  }
+
+  @Test
+  void migration1048AddsActiveInboxThreadIndex() {
+    stageReleaseThrough(1047);
+    new SchemaManager(db).migrate();
+
+    assertEquals(SchemaManager.CURRENT_VERSION, new SchemaManager(db).currentVersion());
+    var indexes =
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'inbox_items'",
+            row -> row.text(0));
+    assertTrue(
+        indexes.contains("idx_inbox_items_thread"), "idx_inbox_items_thread present: " + indexes);
   }
 
   /** The database a release made: the baseline plus migrations through {@code version}, stamped. */

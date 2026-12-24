@@ -23,6 +23,7 @@ import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.ThreadMessages;
+import ai.singlr.sail.store.ThreadRename;
 import ai.singlr.sail.store.ThreadStore;
 import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
@@ -179,6 +180,17 @@ class TerminalAttentionServiceTest {
         stores.notifyTerminalSessionsChanged(ada, thread.id());
         exec.submit(() -> {}).get(5, TimeUnit.SECONDS);
         assertTrue(emitted.isEmpty(), "unchanged count must not emit duplicate badge.changed");
+
+        // Renaming the thread emits silent inbox.changed -> must NOT trigger badge reconciliation
+        // or query local terminal sessions.
+        var callsBeforeRename = listCalls.get();
+        ThreadRename.rename(stores.threads(), ada, thread.id(), "Deploy v2");
+        exec.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        assertEquals(
+            callsBeforeRename,
+            listCalls.get(),
+            "silent thread-rename inbox refresh must not invoke terminal badge reconciliation");
+        assertTrue(emitted.isEmpty(), "thread rename must not emit badge.changed");
 
         // Transient local host failure (Optional.empty()) MUST NOT emit a falsely lowered
         // badge.changed when inbox is unchanged, MUST NOT poison lastEmitted, and

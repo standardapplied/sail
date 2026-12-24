@@ -49,7 +49,7 @@ public final class SchemaManager {
    * The version this release stamps and opens. It lies beyond every version a release before v1
    * stamped, so no older database is ever read as this one.
    */
-  public static final int CURRENT_VERSION = 1047;
+  public static final int CURRENT_VERSION = 1048;
 
   /** The version {@link #BASELINE} is: the schema a fresh database is built up from. */
   public static final int BASELINE_VERSION = 1008;
@@ -2011,7 +2011,12 @@ public final class SchemaManager {
               1047,
               List.of(
                   "ALTER TABLE fdes ADD COLUMN last_active_at INTEGER",
-                  "ALTER TABLE routine_runs ADD COLUMN woke_at INTEGER")));
+                  "ALTER TABLE routine_runs ADD COLUMN woke_at INTEGER")),
+          new Migration(
+              1048,
+              List.of(
+                  "CREATE INDEX IF NOT EXISTS idx_inbox_items_thread"
+                      + " ON inbox_items(thread_id, person_id, id) WHERE state != 'done'")));
 
   private final Sqlite db;
 

@@ -128,9 +128,15 @@ public final class RoutineDeskThread {
       return;
     }
     var cleanTitle = MessagingLimits.requireTitle(newTitle);
-    var oldOwnerId =
-        db.queryOne("SELECT owner_id FROM threads WHERE id = ?1", row -> row.text(0), threadId)
+    record CurrentMeta(String ownerId, String title) {}
+    var currentMeta =
+        db.queryOne(
+                "SELECT owner_id, title FROM threads WHERE id = ?1",
+                row -> new CurrentMeta(row.text(0), row.text(1)),
+                threadId)
             .orElse(null);
+    var oldOwnerId = currentMeta == null ? null : currentMeta.ownerId();
+    var titleChanged = currentMeta != null && !cleanTitle.equals(currentMeta.title());
     var candidates =
         oldOwnerId == null || oldOwnerId.equals(newOwnerId)
             ? List.of(newOwnerId)
@@ -148,7 +154,11 @@ public final class RoutineDeskThread {
         newOwnerId,
         StreamLog.position(db));
     announceChangedInTx(db, threadId, now);
-    CountsChanged.announceFlips(db, new StreamLog(db, db.streamListener()), beforeCounts, now);
+    var streamLog = new StreamLog(db, db.streamListener());
+    if (titleChanged) {
+      ThreadRename.refreshInboxForTitleInTx(db, streamLog, threadId, now);
+    }
+    CountsChanged.announceFlips(db, streamLog, beforeCounts, now);
   }
 
   /**

@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "client_id": "rename-4",
+      "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "method": "PATCH",
+    "path": "/v1/threads/00000000-0000-7000-8000-000000000121"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "Thread title must be at most 200 characters."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

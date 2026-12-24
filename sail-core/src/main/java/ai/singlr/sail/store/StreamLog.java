@@ -79,7 +79,20 @@ public final class StreamLog {
       String personId,
       EventType type,
       String payload,
-      Instant at) {}
+      Instant at,
+      boolean silent) {
+
+    public Event(
+        long seq,
+        String channelId,
+        String threadId,
+        String personId,
+        EventType type,
+        String payload,
+        Instant at) {
+      this(seq, channelId, threadId, personId, type, payload, at, false);
+    }
+  }
 
   /**
    * Whom an appended event is for: every active member of {@code channelId} ({@link #channel}), a
@@ -463,6 +476,11 @@ public final class StreamLog {
   }
 
   long append(Audience audience, EventType type, Map<String, Object> object, Instant at) {
+    return append(audience, type, object, at, false);
+  }
+
+  long append(
+      Audience audience, EventType type, Map<String, Object> object, Instant at, boolean silent) {
     Objects.requireNonNull(audience, "audience");
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(object, "object");
@@ -494,7 +512,14 @@ public final class StreamLog {
             .orElseThrow();
     var event =
         new Event(
-            seq, audience.channelId(), audience.threadId(), audience.personId(), type, payload, at);
+            seq,
+            audience.channelId(),
+            audience.threadId(),
+            audience.personId(),
+            type,
+            payload,
+            at,
+            silent);
     db.afterCommit(() -> listener.appended(event, audience));
     return seq;
   }

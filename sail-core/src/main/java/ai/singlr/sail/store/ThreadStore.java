@@ -357,6 +357,37 @@ public final class ThreadStore {
           turnDoing);
     }
 
+    Thread withTitle(String updated) {
+      return new Thread(
+          id,
+          clientId,
+          channelId,
+          updated,
+          visibility,
+          ownerId,
+          participants,
+          agent,
+          agents,
+          direct,
+          turn,
+          turnAgent,
+          turnSince,
+          ask,
+          computer,
+          task,
+          last,
+          lastReadSeq,
+          activity,
+          createdAt,
+          done,
+          parentThreadId,
+          spawnDepth,
+          cloakOverride,
+          routine,
+          crossChannelScope,
+          turnDoing);
+    }
+
     Thread withCloakOverride(Boolean updated) {
       return new Thread(
           id,

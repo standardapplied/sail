@@ -20,11 +20,9 @@ import ai.singlr.sail.store.MessagingRefusedException;
 import ai.singlr.sail.store.ThreadAgents;
 import ai.singlr.sail.store.ThreadCreation;
 import ai.singlr.sail.store.ThreadMessages;
-import ai.singlr.sail.store.ThreadQueue;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -159,16 +157,8 @@ final class MessagingEndpoints {
   }
 
   ApiResponse thread(String personId, HttpExchange exchange, Map<String, String> params) {
-    var positioned = threads.threadDetail(personId, params.get("thread"));
-    var thread = positioned.value().thread();
-    var id = thread.id();
-    var body = MessagingObjects.threadDetailObject(positioned.value());
-    var threadQueue = new ThreadQueue(stores.db(), stores.streamLog());
-    MessagingObjects.withChildCounts(body, threadQueue.childStats(personId, List.of(id)).get(id));
-    if (thread.turnOpen() && !thread.agents().isEmpty()) {
-      MessagingObjects.withQueue(body, threadQueue.forThread(id));
-    }
-    return MessagingViews.threadDetail(body, turns.turnOf(thread), positioned.seq());
+    return ChannelMenuEndpoints.renderThreadDetail(
+        stores, turns, personId, threads.threadDetail(personId, params.get("thread")));
   }
 
   ApiResponse threads(String personId, HttpExchange exchange, Map<String, String> params) {

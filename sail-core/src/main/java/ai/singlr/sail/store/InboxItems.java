@@ -86,7 +86,8 @@ final class InboxItems {
       String threadId,
       Map<String, Object> object,
       long opened,
-      long needsYouOpened) {
+      long needsYouOpened,
+      boolean silent) {
 
     static Told added(String personId, InboxItem item) {
       return about(
@@ -113,6 +114,23 @@ final class InboxItems {
       return about(personId, StreamLog.EventType.INBOX_CHANGED, item, 0L, 0L);
     }
 
+    /**
+     * Metadata-only refresh (for example a thread rename) whose state and open counts did not
+     * change: emitted on the SSE stream so inbox rows update live, marked silent so APNs push and
+     * badge-count reconciliation do not re-alert or withdraw.
+     */
+    static Told refreshed(String personId, InboxItem item) {
+      return new Told(
+          personId,
+          StreamLog.EventType.INBOX_CHANGED,
+          item.channelId(),
+          item.threadId(),
+          MessagingObjects.inboxObject(item),
+          0L,
+          0L,
+          true);
+    }
+
     static Told removed(
         String personId,
         String id,
@@ -127,7 +145,8 @@ final class InboxItems {
           threadId,
           MessagingObjects.inboxRemovedObject(id),
           wasOpen ? -1L : 0L,
-          wasOpen && wasNeedsYou ? -1L : 0L);
+          wasOpen && wasNeedsYou ? -1L : 0L,
+          false);
     }
 
     private static Told about(
@@ -143,7 +162,8 @@ final class InboxItems {
           item.threadId(),
           MessagingObjects.inboxObject(item),
           opened,
-          needsYouOpened);
+          needsYouOpened,
+          false);
     }
   }
 
@@ -662,7 +682,8 @@ final class InboxItems {
           StreamLog.Audience.person(each.channelId(), each.threadId(), each.personId()),
           each.type(),
           MessagingObjects.withInboxCounts(each.object(), leaves[i].open(), leaves[i].needsYou()),
-          at);
+          at,
+          each.silent());
     }
     return counts;
   }
