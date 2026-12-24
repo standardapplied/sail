@@ -45,6 +45,11 @@ import SailPhoneTerminalsDemo
 ///     -newthread-send TEXT        a new thread sends TEXT as soon as its channel's members are read
 ///     -newthread-refuses          the demo server refuses every new thread, in the recorded refusal's words
 ///     -sign-in-refused            the demo server refuses every sign-in to a harness, in the recorded refusal's words
+///     -rename                     a thread opens with the rename of its title up
+///     -rename-untitled            ... and the demo holds the thread "Launch checklist" (thread:00000000-0000-7000-8000-000000000704)
+///                                 untitled
+///     -rename-refused             ... and new words in its field are saved as it shows, which the demo server refuses in the
+///                                 recorded refusal's words
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -70,6 +75,10 @@ public struct DemoLaunch: Equatable, Sendable {
     public var refusesThreads = false
     /// `-sign-in-refused`: the demo server refuses every sign-in to a harness.
     public var refusesSignIns = false
+    /// `-rename-refused`: the demo server refuses every rename of a thread.
+    public var refusesRenames = false
+    /// `-rename-untitled`: the titles the demo holds threads by from the first, by thread (`""` untitled).
+    public var titles: [String: String] = [:]
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
     /// What the app is asked to open with.
@@ -113,6 +122,13 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-newthread-send": app.channels.newThreadSends = arguments.next()
             case "-newthread-refuses": refusesThreads = true
             case "-sign-in-refused": refusesSignIns = true
+            case "-rename": app.channels.rename = .open
+            case "-rename-untitled":
+                app.channels.rename = .open
+                titles[DemoThreads.Known.launchChecklist] = ""
+            case "-rename-refused":
+                app.channels.rename = .save(Self.refusedTitle)
+                refusesRenames = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             default: break
@@ -120,6 +136,9 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         if fake, recents { app.phone.recents = DemoRecents.places }
     }
+
+    /// The words `-rename-refused` saves.
+    static let refusedTitle = "Ship the terminal header today"
 
     /// `-place NAME`: the place the app opens at, and for `terminal:ID` the terminal the Terminals open.
     private mutating func place(_ name: String?) {
@@ -161,8 +180,10 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox),
-            scripts: [TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : []),
-            chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, device: Device.current()
+            scripts: [TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
+                + (refusesRenames ? [ThreadRenameRefusals()] : []),
+            chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
+            device: Device.current()
         ).environment
     }
 

@@ -37,6 +37,8 @@ public actor DemoServer: Transport {
     private var table: Table?
     /// The threads the person started, which ``DemoThreads`` answers for as it does for its own.
     private var startedThreads: [ChannelThread] = []
+    /// The titles the person gave threads, by thread, which ``DemoThreads`` holds them by from then on: `""` for untitled.
+    private var titles: [String: String]
     /// The asks the person answered, by their message ids: answered in their threads from then on.
     private var answeredAsks: Set<String> = []
     private let chatLines: Int
@@ -48,7 +50,8 @@ public actor DemoServer: Transport {
     private var streams: [AsyncThrowingStream<[UInt8], any Error>.Continuation] = []
     public private(set) var asked: [HTTPRequest] = []
 
-    public init(goldens: DemoGoldens, company: DemoCompany = DemoCompany(), health: Health = .ok, inbox: DemoInbox = DemoInbox(), scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false, deskAtRest: Bool = false, quietFolds: Bool = false, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(goldens: DemoGoldens, company: DemoCompany = DemoCompany(), health: Health = .ok, inbox: DemoInbox = DemoInbox(), scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false, deskAtRest: Bool = false, quietFolds: Bool = false, titles: [String: String] = [:], now: @escaping @Sendable () -> Date = { Date() }) {
+        self.titles = titles
         self.chatLines = chatLines
         self.deskAtRest = deskAtRest
         self.quietFolds = quietFolds
@@ -77,6 +80,7 @@ public actor DemoServer: Transport {
         let threads = threadsAnswering(table.meSeq)
         if let thread = threads.starting(request), !startedThreads.contains(where: { $0.clientID == thread.clientID }) { startedThreads.append(thread) }
         if let asked = threads.answering(request) { answeredAsks.insert(asked.ask) }
+        if let renamed = threads.renaming(request) { titles[renamed.thread] = renamed.title }
         if let answer = threadsAnswering(table.meSeq).answer(request) { return answer }
         if request.method == .get, request.path == "/v1/inbox" || request.path.hasPrefix("/v1/inbox?") { return try inboxAnswer(request) }
         let route = company.canonical(request.route)
@@ -87,7 +91,7 @@ public actor DemoServer: Transport {
     }
 
     private func threadsAnswering(_ seq: Int) -> DemoThreads {
-        DemoThreads(company: company, seq: String(seq), now: now, started: startedThreads, answered: answeredAsks, chatLines: chatLines, streamed: streamedWords, deskAtRest: deskAtRest, quietFolds: quietFolds)
+        DemoThreads(company: company, seq: String(seq), now: now, started: startedThreads, answered: answeredAsks, chatLines: chatLines, streamed: streamedWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles)
     }
 
     /// The agent of the first thread's open turn saying words, a few every tenth of a second, as the server streams them: from the

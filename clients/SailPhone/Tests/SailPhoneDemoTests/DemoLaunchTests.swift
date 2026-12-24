@@ -42,6 +42,16 @@ struct DemoLaunchTests {
         #expect(launch.refusesThreads && !launch.refuses)
     }
 
+    @Test func theLaunchOpensARenameHoldsAThreadUntitledAndRefusesIt() {
+        let open = DemoLaunch(arguments: ["-fake", "-rename"])
+        #expect(open.app.channels.rename == .open && !open.refusesRenames && open.titles.isEmpty)
+        let untitled = DemoLaunch(arguments: ["-fake", "-rename-untitled"])
+        #expect(untitled.app.channels.rename == .open && untitled.titles == [DemoThreads.Known.launchChecklist: ""])
+        let refused = DemoLaunch(arguments: ["-fake", "-rename-refused"])
+        #expect(refused.app.channels.rename == .save(DemoLaunch.refusedTitle) && refused.refusesRenames)
+        #expect(DemoLaunch(arguments: ["-fake"]).app.channels.rename == nil)
+    }
+
     @Test func theLaunchAsksForALongThreadAndStreamedWords() {
         let launch = DemoLaunch(arguments: ["-fake", "-chat-lines", "5000", "-fake-stream"])
         #expect(launch.chatLines == 5_000 && launch.streamsWords && !launch.deskAtRest)

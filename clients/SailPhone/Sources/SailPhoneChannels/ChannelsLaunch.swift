@@ -18,9 +18,18 @@ public struct ChannelsLaunch: Equatable, Sendable {
     public var newThreadChoosing: String?
     /// A new thread sends these words as soon as its channel's members are read.
     public var newThreadSends: String?
+    /// A thread opens with the rename of its title up: as it holds it, or with these words in its field, saved at once.
+    public var rename: Rename?
 
     public enum Activity: Equatable, Sendable {
         case medium, large
+    }
+
+    public enum Rename: Equatable, Sendable {
+        /// Up, the field holding the thread's title.
+        case open
+        /// Up, the field holding these words, saved as it shows.
+        case save(String)
     }
 
     public init(

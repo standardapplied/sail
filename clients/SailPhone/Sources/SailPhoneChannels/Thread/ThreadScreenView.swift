@@ -9,7 +9,8 @@ import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
-/// A thread: its title and, under it, its channel (a sub-thread's parent), with the pile of its people and agents (which opens People
+/// A thread: its title and, under it, its channel (a sub-thread's parent), which open the title's rename where the thread offers one
+/// (``ThreadRenameSheet``), with the pile of its people and agents (which opens People
 /// and agents) and More beside them in the bar;
 /// the conversation (its lines, oldest first, pinned to the newest, older ones read as the person reaches them), the one line that
 /// says what is happening in it, which opens "In this thread", and the composer. The sub-threads block and the sheet open a
@@ -39,6 +40,10 @@ public struct ThreadScreenView: View {
     @State private var people: Bool
     /// "In this thread", up from the first where the launch asks for it.
     @State private var activity: Bool
+    /// The rename of the thread's title, up over it.
+    @State private var renaming = false
+    /// The rename the launch asks for, up once the thread is held and offers it.
+    @State private var renameLaunch: ChannelsLaunch.Rename?
     /// Edit first, over an ask's post: the screen's, so the ask's card leaving the lazy list does not put it away.
     @State private var editing: EditFirst?
     /// The day the conversation's days and the activity line's times are said on, moved on as it turns (``DayTurn``).
@@ -77,6 +82,7 @@ public struct ThreadScreenView: View {
         peopleLarge = launch.membersLarge
         peopleAdding = launch.membersAdding
         autofocus = launch.draft != nil
+        _renameLaunch = State(initialValue: launch.rename)
     }
 
     public var body: some View {
@@ -101,6 +107,13 @@ public struct ThreadScreenView: View {
                     editing = nil
                     model.answer(edit.key, with: .allowEdited(words))
                 }
+            }
+            .sheet(isPresented: $renaming) {
+                ThreadRenameSheet(session: session, model: model, launch: Self.words(of: renameLaunch))
+                    .onDisappear { renameLaunch = nil }
+            }
+            .onChange(of: model.renames, initial: true) { _, offers in
+                if offers, renameLaunch != nil, !renaming { renaming = true }
             }
             .sheet(isPresented: $activity) {
                 ThreadActivitySheet(session: session, model: model, large: large) { child in
@@ -162,24 +175,32 @@ public struct ThreadScreenView: View {
         if fromParent { dismiss() } else { shell?.push(.thread(parent.id)) }
     }
 
+    /// The words the launch's rename puts in its field and saves; none where it opens on the thread's title.
+    private static func words(of launch: ChannelsLaunch.Rename?) -> String? {
+        if case let .save(words)? = launch { words } else { nil }
+    }
+
     @ToolbarContentBuilder
     private func bar(_ screen: ThreadScreen?) -> some ToolbarContent {
         // One leading column, its two lines' room held from the first frame and its width all the bar leaves it (the pile's room
-        // is held too), so nothing in the head moves when the thread, its channel or its people arrive.
+        // is held too), so nothing in the head moves when the thread, its channel or its people arrive, or its title changes. Where
+        // the thread offers its rename the column is the button that opens it, pressed anywhere in it, drawn the same.
         ToolbarItem(placement: .principal) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(screen?.head?.title ?? " ")
-                    .sailText(.labelStrong)
-                    .foregroundStyle(Color(look.text))
-                    .lineLimit(1)
-                Text(model.subtitle ?? " ")
-                    .sailText(.small)
-                    .foregroundStyle(Color(look.textSecondary))
-                    .lineLimit(1)
+            let head = ThreadHead(title: screen?.head?.title, subtitle: model.subtitle)
+            if model.renames {
+                Button { renaming = true } label: { head }
+                    .buttonStyle(HeadPressStyle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(RenameWords.label(screen?.head?.title ?? ""))
+                    .accessibilityValue(model.subtitle ?? "")
+                    .accessibilityHint(RenameWords.hint)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("thread-title")
+            } else {
+                head
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { people = true } label: {
@@ -198,6 +219,36 @@ public struct ThreadScreenView: View {
                 .tip(ThreadWords.more)
                 .accessibilityIdentifier("thread-more")
         }
+    }
+}
+
+/// The bar's head: the thread's title and, under it, its channel (a sub-thread's parent), each one line, their room held from the first
+/// frame; a finger's height at the least, pressed anywhere in it where it opens the rename.
+private struct ThreadHead: View {
+    let title: String?
+    let subtitle: String?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title ?? " ")
+                .sailText(.labelStrong)
+                .foregroundStyle(Color(look.text))
+                .lineLimit(1)
+            Text(subtitle ?? " ")
+                .sailText(.small)
+                .foregroundStyle(Color(look.textSecondary))
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: Look.Size.bar, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The head pressed: dimmed while held, as the system's bar items are, and drawn as it is at rest otherwise.
+private struct HeadPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? Look.dim : 1)
     }
 }
 

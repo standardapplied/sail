@@ -254,6 +254,41 @@ final class ThreadModel {
         store.read(thread: id, through: newest)
     }
 
+    /// Whether the title in the bar offers its rename: the thread is held and is no company agent's desk (``SessionStore/renames(thread:)``).
+    var renames: Bool {
+        store.renames(thread: id)
+    }
+
+    /// The thread's own title, as its rename's field starts: empty where it is untitled, which the field's placeholder says.
+    var title: String {
+        held.flatMap { SessionStore.title(renaming: $0.title) } ?? ""
+    }
+
+    /// Whether `words` would title the thread anew: a rename to the title it holds, or of an untitled one to nothing, changes nothing.
+    func renames(to words: String) -> Bool {
+        held != nil && SessionStore.title(renaming: words) != SessionStore.title(renaming: title)
+    }
+
+    /// Titles the thread with `words`, untitled where they are blank; whether it was sent.
+    @discardableResult
+    func rename(to words: String) -> Bool {
+        store.rename(thread: id, to: words)
+    }
+
+    /// Where the rename stands: nil once the server took it, or while none was asked.
+    var renaming: CommandOutcome? {
+        store.outcome(ofRename: id)
+    }
+
+    /// The rename's sheet shows, and goes (``SessionStore/showRename(of:)``).
+    func showRename() {
+        store.showRename(of: id)
+    }
+
+    func letGoRename() {
+        store.letGoRename(of: id)
+    }
+
     /// Marks the thread done for the person, or open again.
     func mark(done: Bool) {
         store.mark(thread: id, done: done)

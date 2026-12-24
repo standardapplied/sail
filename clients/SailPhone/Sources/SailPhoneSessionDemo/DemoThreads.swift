@@ -24,7 +24,8 @@ import SailAPI
 ///   ended, each closing on the server's note of it (WIRE.md 4u, K2c).
 ///
 /// A route not named here is answered as before (the goldens). The messages the person posts and the threads they start are answered
-/// as the server answers them, with the new message or thread.
+/// as the server answers them, with the new message or thread; a thread the person renames is answered, and held from then on, with
+/// the title asked (WIRE.md 4zi), and a launch may hold one untitled from the first (`-rename-untitled`).
 public struct DemoThreads: Sendable {
     /// The signed-in person is the recorded `me`'s (its person, named from `whoami`); the other person is the recorded channel's other member.
     static let me = "fde_00000000000000000000000000000002"
@@ -43,6 +44,8 @@ public struct DemoThreads: Sendable {
         /// A thread of the person's whose agent's turn found their sign-in of Codex ended; and one of Ada's whose turn found hers of
         /// Claude Code ended, which only she can mend.
         public static let signedOut = id(716), signedOutElsewhere = id(703)
+        /// A thread of the person's, quiet, with no agent: one a launch may hold untitled (`-rename-untitled`).
+        public static let launchChecklist = id(704)
     }
 
     static func id(_ number: Int) -> String {
@@ -64,11 +67,14 @@ public struct DemoThreads: Sendable {
     private let deskAtRest: Bool
     /// The desk at rest folds quiet checks before its wake and since (`-desk-folded`).
     private let quietFolds: Bool
+    /// The titles the person gave threads since the demo began, by thread: `""` for untitled.
+    private let titles: [String: String]
 
     init(
         company: DemoCompany, seq: String, now: @escaping @Sendable () -> Date, started: [ChannelThread] = [], answered: Set<String> = [], chatLines: Int = 0, streamed: Int = 0,
-        deskAtRest: Bool = false, quietFolds: Bool = false
+        deskAtRest: Bool = false, quietFolds: Bool = false, titles: [String: String] = [:]
     ) {
+        self.titles = titles
         self.quietFolds = quietFolds
         self.streamed = streamed
         self.deskAtRest = deskAtRest
@@ -93,6 +99,17 @@ public struct DemoThreads: Sendable {
               let body = request.body, let sent = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
         else { return nil }
         return (String(parts[4].dropLast(7)), parts[2], sent["decision"] as? String ?? "allow")
+    }
+
+    /// The thread `request` renames (`PATCH /v1/threads/{t}`), if it renames one the demo holds, and the title it asks: `""` for
+    /// untitled, as the server holds a cleared or blank one.
+    func renaming(_ request: HTTPRequest) -> (thread: String, title: String)? {
+        let parts = request.path.split(separator: "?").first.map { $0.split(separator: "/").map(String.init) } ?? []
+        guard request.method == .patch, parts.count == 3, parts[0] == "v1", parts[1] == "threads", thread(parts[2]) != nil, let body = request.body,
+              let sent = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        else { return nil }
+        let title = sent["title"] as? String ?? ""
+        return (parts[2], title.allSatisfy(\.isWhitespace) ? "" : title)
     }
 
     /// The thread `request` starts, if it starts one: what the server would make of it. Answered by ``answer(_:)`` once the demo holds it.
@@ -136,6 +153,9 @@ public struct DemoThreads: Sendable {
             case (.get, "threads", 3):
                 guard let thread = thread(parts[2]) else { return nil }
                 return try ok(thread)
+            case (.patch, "threads", 3):
+                guard let thread = thread(parts[2]) else { return nil }
+                return try ok(thread, later: true)
             case (.get, "threads", 4) where parts[3] == "messages":
                 guard thread(parts[2]) != nil else { return nil }
                 return try ok(MessagePage(messages: messages(of: parts[2]), lastReadSeq: thread(parts[2])?.lastReadSeq ?? 0))
@@ -367,7 +387,7 @@ public struct DemoThreads: Sendable {
             ))
         }
         add(Known.signedOutElsewhere, app, "ZFS pool resize", minutes: 95, text: Self.signedOut(claude, in: "Ada Lovelace"), author: claude, extra: Spec(agents: [claude], owner: bob))
-        add(id(704), app, "Launch checklist", minutes: 190, text: "Tests are green.", author: me)
+        add(Known.launchChecklist, app, "Launch checklist", minutes: 190, text: "Tests are green.", author: me)
         for number in 0 ..< 56 {
             add(id(800 + number), app, "Weekly sync notes, week \(56 - number)", minutes: 300 + Double(number) * 720, text: "Notes added to the doc.")
         }
@@ -409,7 +429,7 @@ public struct DemoThreads: Sendable {
                 activity: 2_500, lastReadSeq: chatLines, computer: .init(kind: .known(.none), state: .known(.none)), createdAt: at.addingTimeInterval(-86_400), direct: .known(.owner)
             ), at: 0)
         }
-        return started.reversed() + rows
+        return (started.reversed() + rows).map { thread in titles[thread.id].map(thread.titled) ?? thread }
     }
 
     /// The facts of a demo thread that vary.
@@ -591,7 +611,9 @@ public struct DemoThreads: Sendable {
         default:
             guard let held = all.first(where: { $0.id == thread }) else { return [] }
             if held.last.seq == 1 { return [text(1, held.last.author, held.last.text, 0)] }
-            return [text(1, Self.me, held.title + ".", 400), text(held.last.seq, held.last.author, held.last.text, 200)]
+            // An untitled thread's first line says what it is about without its title.
+            let opening = held.title.isEmpty ? "Starting this thread." : held.title + "."
+            return [text(1, Self.me, opening, 400), text(held.last.seq, held.last.author, held.last.text, 200)]
         }
     }
 }
@@ -603,6 +625,16 @@ extension ChannelThread {
             id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants, last: last,
             activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent, agents: agents,
             channel: .init(id: channelID, unread: unread), turn: turn, ask: ask, task: task, done: done, queue: queue, parentThreadID: parentThreadID,
+            spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine, latestArtifact: latestArtifact
+        )
+    }
+
+    /// The thread titled `title`, as the person's rename leaves it.
+    func titled(_ title: String) -> ChannelThread {
+        ChannelThread(
+            id: id, clientID: clientID, channelID: channelID, title: title, visibility: visibility, owner: owner, participants: participants, last: last,
+            activity: activity, lastReadSeq: lastReadSeq, computer: computer, createdAt: createdAt, direct: direct, agent: agent, agents: agents,
+            channel: channel, turn: turn, ask: ask, task: task, done: done, queue: queue, parentThreadID: parentThreadID,
             spawnDepth: spawnDepth, childrenCount: childrenCount, childrenRunning: childrenRunning, routine: routine, latestArtifact: latestArtifact
         )
     }
