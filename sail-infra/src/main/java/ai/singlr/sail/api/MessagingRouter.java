@@ -300,18 +300,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable, AutoClose
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.fallback = fallback;
-    this.guidedSignIn =
-        new GuidedSignInManager(
-            GuidedSignInPty.live(terminal, remoteTerminal),
-            stores.clock(),
-            () -> {
-              for (var i = 0;
-                  i < 20
-                      && stores.hub().relayExternalTerminalSessions(stores.streamLog(), 50) == 50;
-                  i++) {
-                // Drain external stream rows so agent_auth.changed is relayed before completion.
-              }
-            });
+    this.guidedSignIn = GuidedSignInEndpoint.live(stores, terminal, remoteTerminal);
     this.routes =
         MessagingRoutes.table(
             endpoints, stores, turns, environments, terminal, remoteTerminal, guidedSignIn);

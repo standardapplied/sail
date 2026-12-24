@@ -429,6 +429,33 @@ class GuidedSignInApiTest {
       assertEquals("completed", YamlUtil.parseMap(okRes.body()).get("state"));
       assertEquals("good#state", receivedCodes.poll(2, TimeUnit.SECONDS));
 
+      // Multi-batch external relay drain (catches >batchSize external agent_auth.changed rows)
+      var externalLog = new ai.singlr.sail.store.StreamLog(bench.stores.db(), (ev, aud) -> {});
+      var externalBefore = bench.stores.streamLog().position();
+      var codexCred = personAuth.personDir(bench.samId).resolve(".codex/auth.json");
+      Files.createDirectories(codexCred.getParent());
+      Files.writeString(codexCred, "{\"ok\":true}");
+      AgentAuthStore.recordCaptured(
+          bench.stores.db(),
+          externalLog,
+          bench.samId,
+          "claude-code",
+          bench.stores.fdes().logins(),
+          personAuth,
+          DateTimeUtils.now());
+      AgentAuthStore.recordCaptured(
+          bench.stores.db(),
+          externalLog,
+          bench.samId,
+          "codex",
+          bench.stores.fdes().logins(),
+          personAuth,
+          DateTimeUtils.now());
+      GuidedSignInEndpoint.drainExternalRelay(bench.hub, bench.stores.streamLog(), 1);
+      assertEquals(externalBefore + 2, bench.stores.streamLog().position());
+      // Exhaustion guard when batchSize == 0 (never loops forever)
+      GuidedSignInEndpoint.drainExternalRelay(bench.hub, bench.stores.streamLog(), 0);
+
       // Idempotent second submit -> 200 completed
       var idempotent =
           http.send(

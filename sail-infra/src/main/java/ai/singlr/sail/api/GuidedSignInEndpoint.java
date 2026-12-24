@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -47,6 +48,24 @@ final class GuidedSignInEndpoint {
     this.streamLog = stores.streamLog();
     this.computers = Objects.requireNonNull(computers, "computers");
     this.manager = Objects.requireNonNull(manager, "manager");
+  }
+
+  static GuidedSignInManager live(
+      MessagingRouter.Stores stores,
+      Optional<TerminalTickets> terminal,
+      Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal) {
+    return new GuidedSignInManager(
+        GuidedSignInPty.live(terminal, remoteTerminal),
+        stores.clock(),
+        () -> drainExternalRelay(stores.hub(), stores.streamLog(), 50));
+  }
+
+  static void drainExternalRelay(StreamHub hub, StreamLog log, int batchSize) {
+    for (var i = 0; i < 20; i++) {
+      if (hub.relayExternalTerminalSessions(log, batchSize) < batchSize) {
+        return;
+      }
+    }
   }
 
   ApiResponse start(String personId, HttpExchange exchange, Map<String, String> params)
