@@ -206,12 +206,18 @@ class RunnerTunnelTest {
         assertEquals("second", secondReply.get("from"));
 
         var stuckClient = new LinkedBlockingQueue<String>();
+        var releaseHang = new CountDownLatch(1);
+        var hangExited = new CountDownLatch(1);
         try (var hangingClient =
             new RunnerClient(
                 config,
                 (method, params) -> {
                   stuckClient.add(method);
-                  new LinkedBlockingQueue<>().take();
+                  try {
+                    releaseHang.await(10, TimeUnit.SECONDS);
+                  } finally {
+                    hangExited.countDown();
+                  }
                   return Map.of();
                 },
                 frame -> {},
@@ -225,6 +231,9 @@ class RunnerTunnelTest {
           assertEquals("hang", stuckClient.poll(5, TimeUnit.SECONDS));
           registry.disconnect(runnerId, "revoked");
           assertThrows(ExecutionException.class, () -> inFlight.get(5, TimeUnit.SECONDS));
+        } finally {
+          releaseHang.countDown();
+          assertTrue(hangExited.await(5, TimeUnit.SECONDS));
         }
       }
     }
