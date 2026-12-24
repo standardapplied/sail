@@ -182,7 +182,7 @@ public struct AskCardView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(CardButtonStyle(kind: action.primary ? .primary : .quiet, look: look, outlined: !action.primary))
+        .buttonStyle(CardButtonStyle(kind: action.primary ? .inkPrimary : .quiet, look: look, outlined: !action.primary))
         .disabled(!ready && !sending)
         .accessibilityIdentifier("ask-" + action.title.lowercased().replacingOccurrences(of: " ", with: "-"))
     }
@@ -263,7 +263,7 @@ struct AskActions: Equatable {
                 more: always.map { [$0] } ?? []
             )
         }
-        let lead = facts.buttons.first { $0.kind == .primary } ?? facts.buttons[0]
+        let lead = facts.buttons.first { $0.kind == .inkPrimary } ?? facts.buttons[0]
         let refuse = facts.buttons.first { $0.decision == .deny && $0 != lead }
         let main = [lead] + (refuse.map { [$0] } ?? [])
         let rest = facts.buttons.filter { !main.contains($0) }
@@ -308,8 +308,9 @@ private struct PlannedRow: View {
 }
 
 /// A card's button: 44 tall, its fill by how much it weighs; an outlined one has no fill at rest, a hairline edge and ink words. The
-/// Inbox's rows answer with the same buttons. Its primary is turned over to ink, never flare (owner, 23 Dec): cards and rows stack,
-/// and a pane holds one flare fill.
+/// Inbox's rows answer with the same buttons. A card's lead is the ink primary, turned over to ink and pressed in `inverse-pressed`,
+/// never flare (owner, 23 Dec): cards and rows stack, and a pane holds one flare fill. Each kind means here what it means on the
+/// Mac, so the primary is flare and pressed in `accent-pressed`, which no card passes.
 public struct CardButtonStyle: ButtonStyle {
     let kind: ButtonKind
     let look: Look
@@ -344,7 +345,8 @@ public struct CardButtonStyle: ButtonStyle {
     private var ink: Tint {
         if outlined { return look.text }
         return switch kind {
-        case .primary: Tint(look.onInverse)
+        case .inkPrimary: Tint(look.onInverse)
+        case .primary: Tint(look.onAccent)
         case .destructivePrimary: Tint(look.onError)
         case .destructive: Tint(look.error)
         case .secondary, .quiet: look.text
@@ -354,7 +356,8 @@ public struct CardButtonStyle: ButtonStyle {
     private func fill(pressed: Bool) -> Tint? {
         if outlined { return pressed ? look.fillPressed : nil }
         return switch kind {
-        case .primary: pressed ? look.textSecondary : Tint(look.inverse)
+        case .inkPrimary: pressed ? look.inversePressed : Tint(look.inverse)
+        case .primary: Tint(pressed ? look.accentPressed : look.accent)
         case .destructivePrimary: Tint(pressed ? look.errorPressed : look.error)
         case .secondary: pressed ? look.fillPressed : look.fillWell
         case .quiet, .destructive: pressed ? look.fillPressed : nil

@@ -2,7 +2,7 @@ import AppKit
 import SailAPI
 import SailLook
 
-/// The app's button, in five kinds and three sizes (`ButtonPaint`, `ButtonSize`), drawn whole by
+/// The app's button, in six kinds and three sizes (`ButtonPaint`, `ButtonSize`), drawn whole by
 /// itself so neither the system accent nor a bezel reaches it. Its frame keeps `Look.controlRoom`
 /// around the box for the focus halo (the alignment rect is the box), so nothing of its own clips
 /// the halo. Hover comes from ``Hover`` over the box, pressed from the cell's highlight, focus
@@ -250,7 +250,7 @@ public final class SailButton: NSButton {
     }
 
     var drawnState: ButtonState {
-        ButtonState(enabled: isEnabled, hovered: hovered, pressed: isHighlighted || held, focused: holdsKeys || (focused || (isDefault && kind != .primary)) && window?.isKeyWindow == true, busy: busyWord != nil)
+        ButtonState(enabled: isEnabled, hovered: hovered, pressed: isHighlighted || held, focused: holdsKeys || (focused || (isDefault && kind != .primary && kind != .inkPrimary)) && window?.isKeyWindow == true, busy: busyWord != nil)
     }
 
     var paint: ButtonPaint {
@@ -445,7 +445,7 @@ extension SailButton: Marked {
     package var drawnMarks: [Mark] {
         let paint = paint
         let area = Double(box.width * box.height)
-        if !isEnabled, kind == .primary || kind == .destructivePrimary { return [.offPrimary] }
+        if !isEnabled, kind.filled { return [.offPrimary] }
         return look.marks(fill: paint.fill, area: area) + look.marks(line: paint.edge) + look.marks(line: paint.label) + look.marks(line: paint.halo?.ring)
     }
 }

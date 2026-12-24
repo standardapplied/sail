@@ -40,9 +40,19 @@ public struct SpinnerInk: Equatable, Sendable {
 
 /// The Sail look's button kinds (DESIGN-SYSTEM.md section 5, Button): the one primary of a view on the accent, a secondary on the
 /// field's ground, a quiet one with no fill at rest, a destructive one as a secondary in danger words, and the destructive primary
-/// filled with the danger, only inside a sheet whose purpose is to destroy.
+/// filled with the danger, only inside a sheet whose purpose is to destroy. The ink primary is the lead answer of a thing that
+/// repeats, an ask card in a thread or an Inbox row (`Allow`, `Approve`, `Answer`, `Resume`), turned over to ink: a pane holds one
+/// flare fill, and cards stack (owner, 23 Dec).
 public enum ButtonKind: CaseIterable, Sendable {
-    case primary, secondary, quiet, destructive, destructivePrimary
+    case primary, secondary, quiet, destructive, destructivePrimary, inkPrimary
+
+    /// Filled at rest, the primary, the ink primary and the destructive primary: disabled on `well-2` in `ink-3`, never dimmed.
+    public var filled: Bool {
+        switch self {
+        case .primary, .inkPrimary, .destructivePrimary: true
+        case .secondary, .quiet, .destructive: false
+        }
+    }
 }
 
 /// Height, side padding and the label's style, row to large; every size in a control's corners, its label at 500. The side
@@ -108,7 +118,8 @@ public struct ButtonState: Equatable, Sendable {
 }
 
 /// How a button of `kind` is drawn in `state` (DESIGN-SYSTEM.md section 5, Button): the primary on the accent and its steps, the
-/// destructive primary on the danger and its steps, both on `well-2` in `ink-3` when disabled and never a dimmed fill; a secondary
+/// ink primary on `inverse` in `on-inverse` and its steps, the destructive primary on the danger and its steps, each on `well-2` in
+/// `ink-3` when disabled and never a dimmed fill, its spinner in its label's ink; a secondary
 /// on the field's ground under the control edge, the hover fill and `line-3` under the pointer, the pressed fill pressed; a quiet
 /// one bare in `ink-2`, the hover fill and full ink under the pointer, `selected` and full ink while on; a destructive one a secondary in danger words whose edge
 /// turns danger under the pointer. Disabled, every other kind is dimmed; disabled or busy takes no hover or press. The focus ring
@@ -124,19 +135,18 @@ public struct ButtonPaint: Equatable, Sendable {
     public init(_ kind: ButtonKind, _ state: ButtonState, look: Look) {
         let live = state.enabled && !state.busy
         let hovered = live && (state.hovered || state.pressed), pressed = live && state.pressed
-        func by(_ rest: RGB, _ hover: RGB, _ press: RGB) -> Tint {
-            Tint(pressed ? press : hovered ? hover : rest)
-        }
-        func filled(_ steps: (RGB, RGB, RGB), on ink: RGB) -> (Tint?, Tint?, Tint, SpinnerInk) {
+        func filled(_ steps: (Tint, Tint, Tint), on ink: RGB) -> (Tint?, Tint?, Tint, SpinnerInk) {
             guard state.enabled else { return (look.fillWellStrong, nil, look.textTertiary, .working(look)) }
-            return (by(steps.0, steps.1, steps.2), nil, Tint(ink), SpinnerInk(track: Tint(ink, alpha: Look.halo), arc: Tint(ink)))
+            return (pressed ? steps.2 : hovered ? steps.1 : steps.0, nil, Tint(ink), SpinnerInk(track: Tint(ink, alpha: Look.halo), arc: Tint(ink)))
         }
         let edged = pressed ? look.fillPressed : hovered ? look.fillHover : nil
         switch kind {
         case .primary:
-            (fill, edge, label, spinner) = filled((look.accent, look.accentHover, look.accentPressed), on: look.onAccent)
+            (fill, edge, label, spinner) = filled((Tint(look.accent), Tint(look.accentHover), Tint(look.accentPressed)), on: look.onAccent)
+        case .inkPrimary:
+            (fill, edge, label, spinner) = filled((Tint(look.inverse), look.inverseHover, look.inversePressed), on: look.onInverse)
         case .destructivePrimary:
-            (fill, edge, label, spinner) = filled((look.error, look.errorHover, look.errorPressed), on: look.onError)
+            (fill, edge, label, spinner) = filled((Tint(look.error), Tint(look.errorHover), Tint(look.errorPressed)), on: look.onError)
         case .secondary:
             (fill, edge, label, spinner) = (look.field.over(edged), hovered ? look.separatorDashed : look.separatorStrong, look.text, .working(look))
         case .quiet:
@@ -145,7 +155,7 @@ public struct ButtonPaint: Equatable, Sendable {
         case .destructive:
             (fill, edge, label, spinner) = (look.field.over(edged), hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), .working(look))
         }
-        opacity = state.enabled || kind == .primary || kind == .destructivePrimary ? 1 : Look.dim
+        opacity = state.enabled || kind.filled ? 1 : Look.dim
         halo = state.focused && state.enabled ? Halo(ring: look.focus, gap: Tint(look.canvas)) : nil
     }
 }

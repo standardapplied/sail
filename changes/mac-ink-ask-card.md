@@ -1,0 +1,1 @@
+- **An ask card's answer is ink on the Mac too.** The lead answer of an agent's ask in a thread (Allow, Approve, Answer) is turned over to ink, as on the iPhone, instead of the flare a view keeps for its one primary action; a view's own primary (a sheet's confirm, Create channel, Sign in, Send) stays flare.
