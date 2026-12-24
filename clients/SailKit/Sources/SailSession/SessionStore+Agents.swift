@@ -19,6 +19,37 @@ extension SessionStore {
     /// the agents or the company's routines changed reads it again (``agentsChanged()``). Told `agents` changed, as a read of it is.
     /// Nothing unless it ``asks``.
     public func readCompanyAgents() {
+        agentHolders.insert(Self.sheetHolder)
+        read()
+    }
+
+    /// People and agents no longer shows the agents' list: it is let go unless a thread screen watches it still
+    /// (``watchCompanyAgents()``), and a read of it on its way is then not held.
+    public func closeCompanyAgents() {
+        agentHolders.remove(Self.sheetHolder)
+        letGoUnheld()
+    }
+
+    /// A thread screen needs what the agents' list says of the person (a note's Sign in is offered only while they are signed out):
+    /// it is read as ``readCompanyAgents()`` reads it and held until every holder let go of it, the token this returns ending this
+    /// screen's hold (``unwatchCompanyAgents(_:)``). Nothing is read twice for two holders.
+    public func watchCompanyAgents() -> Int {
+        agentWatches += 1
+        agentHolders.insert(agentWatches)
+        read()
+        return agentWatches
+    }
+
+    /// The thread screen that watched with `token` lets go: the list goes once nothing else holds it.
+    public func unwatchCompanyAgents(_ token: Int) {
+        agentHolders.remove(token)
+        letGoUnheld()
+    }
+
+    /// People and agents' hold, apart from every thread screen's.
+    private static let sheetHolder = 0
+
+    private func read() {
         let failed = if case .failed? = companyAgents { true } else { false }
         guard asks, companyAgents == nil || failed else { return }
         companyAgents = .reading
@@ -26,8 +57,8 @@ extension SessionStore {
         if agentsReading { agentsStale = true } else { readAgents() }
     }
 
-    /// No screen shows the agents' list any more: it is let go, and a read of it on its way is not held.
-    public func closeCompanyAgents() {
+    private func letGoUnheld() {
+        guard agentHolders.isEmpty else { return }
         companyAgents = nil
         agentsAsked += 1
         (agentsReading, agentsStale) = (false, false)

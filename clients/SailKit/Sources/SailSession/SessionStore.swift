@@ -253,6 +253,9 @@ public final class SessionStore {
     var agentsAsked = 0
     /// A read of them is on its way, and something was heard since it was asked that asks one more after it.
     var agentsReading = false, agentsStale = false
+    /// What shows the agents' list now: People and agents (``readCompanyAgents()``, the holder 0) and each thread screen that watches
+    /// it (``watchCompanyAgents()``), by token; and how many tokens were given. The list is let go once none does.
+    var agentHolders: Set<Int> = [], agentWatches = 0
     /// The channel whose members a screen keeps live (``watchMembers(of:)``): read again as the stream says its open turns moved.
     public internal(set) var watchedMembers: String?
     /// The screen that watches them now, by the token ``watchMembers(of:)`` gave it, and how many tokens were given.

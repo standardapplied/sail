@@ -22,6 +22,9 @@ public struct ThreadScreen: Equatable, Sendable {
     public let connection: SessionStore.Connection
     public let computer: ThreadComputerFacts?
     public let quiet: String?
+    /// It holds a note that the person's own sign-in of a harness ended, in a thread of theirs a sign-in can be made for: the agents'
+    /// list is needed (``SessionStore/watchCompanyAgents()``) to say whether they are signed out still, which alone offers Sign in.
+    public let asksSignIn: Bool
 }
 
 /// A thread's computer as its owner's Terminal and Files say it: where it stands, why it failed when its owner's read of it has said
@@ -75,8 +78,9 @@ public struct ThreadLine: Equatable, Sendable {
     /// as before); nil on every other line.
     public let divider: WakeDivider?
     /// The harness the person may sign in to again from this line: on the note that a turn of their own thread closed on their sign-in
-    /// of it having ended (``ChannelMessage/SignedOut``), the thread's turns running on its owner's sign-in. Nil on every other line,
-    /// and on that note in a thread of someone else's, whose owner alone can mend it.
+    /// of it having ended (``ChannelMessage/SignedOut``), the thread's turns running on its owner's sign-in, while the agents' list
+    /// says they are signed out of it still. Nil on every other line; on that note in a thread of someone else's, whose owner alone
+    /// can mend it, or on a Mac's; and once the person is signed in, or the list cannot say.
     public let signIn: String?
 
     public init(
@@ -152,7 +156,8 @@ extension SessionStore {
             composer: ThreadComposer(canPost: writable, sendOrQueue: working, canInterrupt: working, refused: refusals[id], commentsOnly: commentsOnly, stopping: interrupting.contains(id)),
             queue: thread.map { queue(of: $0, me: me, named: named) } ?? [], failed: failed[.thread(id)],
             connection: connection, computer: thread.flatMap { computer(of: $0, me: me) },
-            quiet: thread?.routine?.quietBefore.map { RoutineWords.quiet($0, now: now, calendar: calendar) }
+            quiet: thread?.routine?.quietBefore.map { RoutineWords.quiet($0, now: now, calendar: calendar) },
+            asksSignIn: signsIn(me: me) && messages.contains { $0.signedOut != nil }
         )
     }
 
@@ -314,7 +319,7 @@ extension SessionStore {
                 key: key, facts: .message(facts), comment: comment, names: text.map { names(in: $0, of: channel) } ?? [:], divider: divider, signIn: signIn
             ))
         }
-        let owns = me != nil && thread?.owner == me
+        let owns = signsIn(me: me)
         for message in messages {
             if message.seq == unreadFrom { add(.new, .new) }
             let key = ThreadLine.Key.message(message.id), author = message.author, text = message.text ?? ""
@@ -328,7 +333,7 @@ extension SessionStore {
             case .known(.steps): add(key, .steps(folded(message)))
             case .known(.note): add(key, .line(text), divider: message.woke.map { woke in
                 WakeDivider(woke, text: text, quiet: woke.quietBefore.map { RoutineWords.quiet($0, now: now, calendar: calendar) })
-            }, signIn: owns ? message.signedOut?.agent : nil)
+            }, signIn: message.signedOut.flatMap { owns && signedOut(of: $0.agent) ? $0.agent : nil })
             case .known(.answer):
                 guard let given = message.answer, !asked.contains(given.ask) else { continue }
                 add(key, .line(ThreadWords.answered(by: named(author), given.decision, plan: false, message: given.message, answers: given.answers)))
@@ -349,6 +354,19 @@ extension SessionStore {
             said = me
         }
         return spawnBlocks(in: lines, me: me, now: now)
+    }
+
+    /// Whether a note of the thread open may offer the person a sign-in: it is theirs (its turns run on its owner's sign-in), and its
+    /// computer is not a Mac, where the server makes no sign-in and says so (WIRE.md 4u, "sign in locally on your Mac"). A thread run
+    /// by a remote runner, which the server refuses too, is not told apart by anything the thread says.
+    private func signsIn(me: String?) -> Bool {
+        guard let me, let thread, thread.owner == me else { return false }
+        return thread.computer.kind != .known(.mac)
+    }
+
+    /// Whether the agents' list says the person is signed out of `harness` now: never where it is not read, or cannot say (`null`).
+    private func signedOut(of harness: String) -> Bool {
+        companyAgents?.list?.agents.first { $0.harness == harness }?.signedIn == false
     }
 
     /// A `steps` message's line, open with its detail while the person has it open.

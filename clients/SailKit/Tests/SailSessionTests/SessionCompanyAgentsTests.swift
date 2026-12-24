@@ -105,6 +105,23 @@ import Testing
         #expect(bench.store.cursor == Cursor(12))
     }
 
+    /// A thread screen's watch holds the list past People and agents going, and the list goes once the last holder lets go; two
+    /// holders read it once.
+    @Test func aThreadsWatchHoldsTheListUntilTheLastHolderLetsGo() async throws {
+        let bench = Bench()
+        _ = try await bench.launch()
+        let token = bench.store.watchCompanyAgents()
+        try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents", seq: 1))
+        await bench.until { bench.store.companyAgents?.list != nil }
+        bench.store.readCompanyAgents()
+        await bench.until { bench.store.running == 1 }
+        #expect(bench.desk.asked.count == 0, "held already: not read twice")
+        bench.store.closeCompanyAgents()
+        #expect(bench.store.companyAgents?.list != nil, "the thread still shows it")
+        bench.store.unwatchCompanyAgents(token)
+        #expect(bench.store.companyAgents == nil)
+    }
+
     /// A read again that fails keeps the list shown.
     @Test func aReadAgainThatFailsKeepsTheListShown() async throws {
         let bench = Bench()
