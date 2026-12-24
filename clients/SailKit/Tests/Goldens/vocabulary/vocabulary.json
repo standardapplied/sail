@@ -275,6 +275,14 @@
       "status": 409
     },
     {
+      "code": "sign_in_busy",
+      "status": 409
+    },
+    {
+      "code": "sign_in_timed_out",
+      "status": 504
+    },
+    {
       "code": "owner_gone",
       "status": 409
     },

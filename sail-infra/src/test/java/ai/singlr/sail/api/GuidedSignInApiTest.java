@@ -861,15 +861,22 @@ class GuidedSignInApiTest {
     assertTrue(closedOnErr.get());
 
     // GuidedSignInEndpoint outcome mapping & terminal-only harness refusal
-    assertThrows(
-        ai.singlr.sail.store.MessagingConflictException.class,
-        () ->
-            GuidedSignInEndpoint.mapSubmitOutcome(new GuidedSignInManager.SubmitOutcome.Busy(), 1));
-    assertThrows(
-        ApiException.class,
-        () ->
-            GuidedSignInEndpoint.mapSubmitOutcome(
-                new GuidedSignInManager.SubmitOutcome.TimedOut("slow"), 1));
+    var busyEx =
+        assertThrows(
+            ApiException.class,
+            () ->
+                GuidedSignInEndpoint.mapSubmitOutcome(
+                    new GuidedSignInManager.SubmitOutcome.Busy(), 1));
+    assertEquals(ErrorCode.SIGN_IN_BUSY, busyEx.failure().errorCode());
+    assertEquals(409, busyEx.status());
+    var timedOutEx =
+        assertThrows(
+            ApiException.class,
+            () ->
+                GuidedSignInEndpoint.mapSubmitOutcome(
+                    new GuidedSignInManager.SubmitOutcome.TimedOut("slow"), 1));
+    assertEquals(ErrorCode.SIGN_IN_TIMED_OUT, timedOutEx.failure().errorCode());
+    assertEquals(504, timedOutEx.status());
     assertThrows(
         ai.singlr.sail.store.MessagingConflictException.class,
         () ->

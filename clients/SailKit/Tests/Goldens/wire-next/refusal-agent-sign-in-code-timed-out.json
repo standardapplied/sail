@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "code": "silent#code"
+    },
+    "method": "POST",
+    "path": "/v1/agents/claude-code/sign-in/sflow_00000000000000000000000000000007/code"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "sign_in_timed_out",
+        "field_errors": [],
+        "message": "Timed out waiting for Claude Code to verify the code. Try again."
+      },
+      "schema_version": 1
+    },
+    "status": 504
+  }
+}

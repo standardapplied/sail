@@ -161,10 +161,10 @@ final class GuidedSignInEndpoint {
       case GuidedSignInManager.SubmitOutcome.NotAcceptingCode(var message) ->
           throw new MessagingConflictException(message);
       case GuidedSignInManager.SubmitOutcome.Busy() ->
-          throw new MessagingConflictException(
-              "A code is already being verified for this sign-in.");
+          throw new ApiException(
+              ErrorCode.SIGN_IN_BUSY, "A code is already being verified for this sign-in.");
       case GuidedSignInManager.SubmitOutcome.TimedOut(var message) ->
-          throw new ApiException(ErrorCode.TERMINAL_UNAVAILABLE, message);
+          throw new ApiException(ErrorCode.SIGN_IN_TIMED_OUT, message);
     };
   }
 
