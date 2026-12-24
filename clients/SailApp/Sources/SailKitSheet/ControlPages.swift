@@ -5,8 +5,8 @@ import SwiftUI
 /// S3.1: every kind in every state, the sizes, and the anatomy's parts.
 struct ButtonPage: View {
     static let kinds: [(ButtonKind, String, String)] = [
-        (.primary, "Primary", "Approve and send"), (.secondary, "Secondary", "Show diff"), (.quiet, "Quiet", "Not now"),
-        (.destructive, "Destructive", "Leave channel"), (.destructivePrimary, "Destructive primary", "Delete channel"),
+        (.primary, "Primary", "Create channel"), (.inkPrimary, "Ink primary", "Approve and send"), (.secondary, "Secondary", "Show diff"),
+        (.quiet, "Quiet", "Not now"), (.destructive, "Destructive", "Leave channel"), (.destructivePrimary, "Destructive primary", "Delete channel"),
     ]
 
     var body: some View {
@@ -44,7 +44,8 @@ struct ButtonPage: View {
                     Specimen("M 32 · shortcut hint") { Kit.Button("New thread", shortcut: "⌘N") {} }
                     Specimen("Quiet S · chevron 11") { Kit.Button("Claude Code", kind: .quiet, size: .small, chevron: true) {} }
                     Specimen("L 36 · welcome, sign-in") { Kit.Button("Sign in to Standard Applied", kind: .primary, size: .large) {} }
-                    Specimen("Primary busy") { Kit.Button("Approve and send", kind: .primary, busy: true) {} }
+                    Specimen("Primary busy") { Kit.Button("Create channel", kind: .primary, busy: true) {} }
+                    Specimen("Ink primary busy") { Kit.Button("Approve and send", kind: .inkPrimary, busy: true) {} }
                     Specimen("Secondary busy") { Kit.Button("Push", busy: true) {} }
                 }
             }

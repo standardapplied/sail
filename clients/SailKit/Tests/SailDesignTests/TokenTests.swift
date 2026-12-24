@@ -250,6 +250,19 @@ import Testing
         #expect(look.railOpen.fill == nil && look.railOpen.edge == look.textSecondary && look.railOpen.ink == look.text)
     }
 
+    /// The ink primary's steps: pressed is `ink-2`, as the iPhone's card buttons have drawn it, and under the pointer half the way
+    /// there; each step is told from the one before it on every ground, so a hover and a press are seen, in every look.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark), ("light contrasted", Look.light.contrasted()), ("dark contrasted", Look.dark.contrasted())])
+    func theInkPrimarysStepsWalkFromTheInkToInkTwo(_ name: String, _ look: Look) {
+        #expect(look.inversePressed == look.textSecondary, "\(name)")
+        for (groundName, ground) in [("panel", look.panel), ("surface", look.surface), ("surfacePop", look.surfacePop)] {
+            let rest = look.inverse, hover = Self.over(look.inverseHover, ground), pressed = Self.over(look.inversePressed, ground)
+            let apart = (hover: Self.contrast(rest, hover), pressed: Self.contrast(hover, pressed))
+            #expect(apart.hover > 1.1 && apart.pressed > 1.1, "\(name) on the \(groundName): the steps are \(apart)")
+            #expect((Self.luminance(rest) < Self.luminance(hover)) == !look.isDark && (Self.luminance(hover) < Self.luminance(pressed)) == !look.isDark, "\(name) on the \(groundName): the steps do not walk toward the ground")
+        }
+    }
+
     /// Increase Contrast leaves the terminal's inks as the design sets them, each 4.5:1 on its ground already.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func increaseContrastLeavesTheTerminalsInks(_ name: String, _ look: Look) {
@@ -326,6 +339,12 @@ import Testing
             #expect(Self.contrast(look.onAccent, fill) >= 4.5, "\(name) onAccent on \(Self.hex(fill))")
         }
         #expect(Self.contrast(look.onInverse, look.inverse) >= 15, "\(name) onInverse on inverse")
+        for (groundName, ground) in grounds {
+            for (stepName, step) in [("inverseHover", look.inverseHover), ("inversePressed", look.inversePressed)] {
+                let fill = Self.over(step, ground)
+                #expect(Self.contrast(look.onInverse, fill) >= 4.5, "\(name) onInverse on \(stepName) over the \(groundName) is \(String(format: "%.2f", Self.contrast(look.onInverse, fill))):1")
+            }
+        }
         for fill in [look.error, look.errorHover, look.errorPressed] {
             #expect(Self.contrast(look.onError, fill) >= 4.5, "\(name) onError on \(Self.hex(fill))")
         }

@@ -162,10 +162,22 @@ public struct Look: Equatable, Sendable {
         Tint(textSelection.rgb, alpha: textSelection.alpha / 2)
     }
 
-    /// The design's `inverse`, what is turned over to ink: a tooltip, a toast, the company's tile, a checked box. The text's own
-    /// ink as a ground; no longer the primary action, which is the accent.
+    /// The design's `inverse`, what is turned over to ink: a tooltip, a toast, the company's tile, a checked box, and the lead answer
+    /// of an ask card or an Inbox row (the ink primary). The text's own ink as a ground; never a view's one primary, which is the
+    /// accent.
     public var inverse: RGB {
         text.rgb
+    }
+
+    /// The design's `inverse-hover` and `inverse-pressed`: the ink primary's fill under the pointer and pressed, and nothing else.
+    /// The ink steps toward `ink-2`, half the way under the pointer and the whole way pressed, so `on-inverse` reads on each in both
+    /// looks; the iPhone's card buttons, which have no pointer, take the pressed step.
+    public var inverseHover: Tint {
+        Tint(text.rgb.blended(toward: textSecondary.rgb, by: 0.5), alpha: (text.alpha + textSecondary.alpha) / 2)
+    }
+
+    public var inversePressed: Tint {
+        textSecondary
     }
 
     /// The look a thing turned over to ink is drawn in: the other look, its grounds this one's
