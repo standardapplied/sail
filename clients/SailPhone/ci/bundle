@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the iPhone app and lays out its .app by hand, as the Mac app's ci/bundle does from swift build: the executable, Info.plist,
-# the app's icon (ci/Assets.xcassets, compiled by Xcode's actool), and the Mac app's own fonts and their licences (read where they
+# the app's icon and its launch screen's ground (ci/Assets.xcassets, compiled by Xcode's actool), and the Mac app's own fonts and their licences (read where they
 # are, clients/SailApp/Fonts). No Xcode project: xcodebuild builds
 # the package's SailPhone product, the app a person's phone runs: it holds none of the demo and reads no launch argument, which
 # ci/demo-free checks of the package before the build and of the executable after it. For the simulator (the default) no signing

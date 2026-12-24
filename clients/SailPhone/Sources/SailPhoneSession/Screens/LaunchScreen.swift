@@ -7,13 +7,16 @@ import SwiftUI
 /// launch and right after a sign-in: Sail's mark drawing itself in the middle of the screen, alone (DESIGN-SYSTEM.md section 3.6:
 /// the mark drawing stands for the app's own launch wait). Past ``Look/Timing/slowSaid`` one quiet line under it says what it
 /// waits on. A wait that fails (the server is out of reach) holds the mark still and whole where it stood and says why under it, in
-/// the account's words, with Try again and Sign out. VoiceOver hears "Connecting".
+/// the account's words, in the welcome's composition: the ink primary Try again across the column, its spinner in it while the
+/// server is asked again, and the quiet link Sign out. VoiceOver hears "Connecting".
 struct LaunchScreen: View {
     let app: PhoneApp
     @State private var slow = false
+    /// The person's read as it stood when Try again was pressed: Try again is busy until the store says anything new of it.
+    @State private var triedAt: Int?
     @Environment(\.look) private var look
 
-    static let connecting = "Connecting", waitsOn = "Waiting for the server"
+    static let connecting = "Connecting", waitsOn = "Waiting for the server", tryAgain = "Try again", signOut = "Sign out"
 
     var body: some View {
         let failure = app.session.flatMap(failure(of:))
@@ -35,6 +38,7 @@ struct LaunchScreen: View {
                 }
             }
             .padding(.horizontal, Look.Space.xxl)
+            .frame(maxWidth: Look.readableWidth)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
@@ -63,16 +67,28 @@ struct LaunchScreen: View {
         }
     }
 
+    /// Try again, the welcome's ink primary across the column, then Sign out, its quiet link. Pressed, Try again holds its place
+    /// and shows its spinner until the store says anything new of the person: the mark stays still, so nothing on the screen moves.
     private func actions(_ session: PhoneSession) -> some View {
-        HStack(spacing: Look.Space.m) {
-            Button("Try again") { session.store.reconnectNow() }
-                .accessibilityIdentifier("launch-retry")
-            Button("Sign out") { _ = app.signOut() }
+        let busy = triedAt == session.watch([.me])
+        return VStack(spacing: Look.Space.xs) {
+            Button {
+                triedAt = session.watch([.me])
+                session.store.reconnectNow()
+            } label: {
+                HStack(spacing: Look.Space.s) {
+                    if busy { ProgressView().controlSize(.small).tint(Color(look.onInverse)) }
+                    Text(Self.tryAgain).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(CardButtonStyle(kind: .inkPrimary, look: look))
+            .allowsHitTesting(!busy)
+            .accessibilityIdentifier("launch-retry")
+            QuietLink(words: Self.signOut) { _ = app.signOut() }
                 .accessibilityIdentifier("launch-sign-out")
         }
-        .sailText(.label)
-        .foregroundStyle(Color(look.text))
-        .frame(minHeight: 44)
+        .padding(.top, Look.Space.m)
     }
 }
 

@@ -223,21 +223,9 @@ public struct WelcomeScreen: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// A link as the design draws one: ink words on a `line-3` underline, with a 44 pt target round them. Still while a step is
-    /// under way.
-    private func link(_ words: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(words)
-                .sailText(.body)
-                .foregroundStyle(Color(look.text))
-                .underline(true, color: Color(look.separatorDashed))
-                .padding(.horizontal, Look.Space.xs)
-                .frame(minWidth: WelcomeMeasure.target, minHeight: WelcomeMeasure.target)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .disabled(model.isBusy)
+    /// A link as the welcome draws one (``QuietLink``), still while a step is under way.
+    private func link(_ words: String, action: @escaping () -> Void) -> QuietLink {
+        QuietLink(words: words, disabled: model.isBusy, action: action)
     }
 
     /// The field shown takes the keys: at once, and again once it is drawn, since a claim that comes with a new screen comes before
