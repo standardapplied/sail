@@ -26,6 +26,7 @@ struct ShellStack<Screens: PhoneScreens, Root: View>: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(removing: drawsTitle ? nil : .title)
                 .toolbar {
+                    if drawsTitle { BarTitleItem(title) }
                     if let menu {
                         ToolbarItem(placement: .topBarLeading) {
                             Button { menu() } label: {

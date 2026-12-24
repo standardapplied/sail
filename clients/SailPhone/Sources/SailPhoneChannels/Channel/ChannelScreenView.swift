@@ -93,8 +93,7 @@ public struct ChannelScreenView: View {
             content(page)
         }
         .background(Color(look.surface))
-        .navigationTitle("# " + channel.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle("# " + channel.name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { people = true } label: { Watching(session, [.threads, .me]) { PeoplePileLabel(pile: Self.pile(channel.id, in: $0)).equatable() } }
@@ -103,7 +102,7 @@ public struct ChannelScreenView: View {
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
-                Button { shell?.push(.newThread(channel: channel.id)) } label: { Image(systemName: "square.and.pencil").barSymbol() }
+                Button { shell?.push(.newThread(channel: channel.id)) } label: { BarSymbol.newThread.image }
                     .tip("New thread")
                     .accessibilityIdentifier("channel-new-thread")
             }

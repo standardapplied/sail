@@ -115,13 +115,11 @@ public struct TerminalScreen: View {
             try? await Task.sleep(for: .seconds(shown.quiet))
             if !Task.isCancelled { lostSaid = true }
         }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle(title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { handle.toggleKeyboard() } label: {
-                    Image(systemName: handle.holdsKeys ? "keyboard.chevron.compact.down" : "keyboard")
-                    .barSymbol()
+                    (handle.holdsKeys ? BarSymbol.hideKeyboard : .keyboard).image
                 }
                 .disabled(link == nil || !shown.takesKeys)
                 .tip(handle.holdsKeys ? "Hide keyboard" : "Show keyboard")

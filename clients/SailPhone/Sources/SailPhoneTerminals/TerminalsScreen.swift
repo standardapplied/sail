@@ -220,8 +220,7 @@ struct NewSessionSheet: View {
                 .accessibilityIdentifier("terminals-computer-" + group.id)
             }
             .pickList(on: look.surfacePop)
-            .navigationTitle("New terminal on")
-            .navigationBarTitleDisplayMode(.inline)
+            .barTitle("New terminal on")
             .toolbar { SheetClose("Cancel") { dismiss() } }
         }
         .presentationDetents([.medium, .large])

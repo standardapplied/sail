@@ -15,6 +15,7 @@ public struct PhoneShell<Screens: PhoneScreens>: View {
     public init(model: PhoneShellModel, screens: Screens) {
         self.model = model
         self.screens = screens
+        TouchBar.dress()
     }
 
     public var body: some View {
@@ -47,8 +48,7 @@ private struct Presented<Screens: PhoneScreens>: View {
     var body: some View {
         NavigationStack {
             screens.screen(for: destination, me: me)
-                .navigationTitle(destination.title)
-                .navigationBarTitleDisplayMode(.inline)
+                .barTitle(destination.title)
                 .toolbar { SheetClose("Close", id: "presented-dismiss") { model.dismissPresented() } }
         }
         .environment(\.phoneShell, model)

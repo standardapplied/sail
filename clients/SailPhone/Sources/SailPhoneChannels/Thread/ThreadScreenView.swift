@@ -216,7 +216,7 @@ public struct ThreadScreenView: View {
                     Button("Stop the agent", systemImage: "stop.circle", role: .destructive) { model.stop() }
                 }
                 Button("People and agents", systemImage: "person.2") { people = true }
-            } label: { Image(systemName: "ellipsis").barSymbol() }
+            } label: { BarSymbol.more.image }
                 .tip(ThreadWords.more)
                 .accessibilityIdentifier("thread-more")
         }
@@ -232,10 +232,7 @@ private struct ThreadHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title ?? " ")
-                .sailText(.labelStrong)
-                .foregroundStyle(Color(look.text))
-                .lineLimit(1)
+            BarTitle(title ?? " ")
             Text(subtitle ?? " ")
                 .sailText(.small)
                 .foregroundStyle(Color(look.textSecondary))

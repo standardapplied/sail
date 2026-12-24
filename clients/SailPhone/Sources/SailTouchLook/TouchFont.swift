@@ -54,7 +54,12 @@ public enum TouchFont {
 
     /// A UIKit symbol drawn at one of its steps.
     public static func symbolConfiguration(_ size: SymbolSize, weight: TextWeight = .regular) -> UIImage.SymbolConfiguration {
-        UIImage.SymbolConfiguration(font: ui(sans(.railSymbol.weighted(weight), size: size.rawValue)))
+        symbolConfiguration(points: size.rawValue, weight: weight)
+    }
+
+    /// A UIKit symbol drawn at `points`, where a step is not what it follows.
+    public static func symbolConfiguration(points: Double, weight: TextWeight = .regular) -> UIImage.SymbolConfiguration {
+        UIImage.SymbolConfiguration(font: ui(sans(.railSymbol.weighted(weight), size: points)))
     }
 
     /// A font as UIKit holds it: `CTFont` and `UIFont` are one object.

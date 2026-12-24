@@ -43,8 +43,7 @@ struct AddPeopleView: View {
         }
         .task(id: channel) { store.readCandidates(of: channel) }
         .onDisappear { store.closeCandidates() }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle(title)
         .accessibilityIdentifier("members-add-page")
     }
 
