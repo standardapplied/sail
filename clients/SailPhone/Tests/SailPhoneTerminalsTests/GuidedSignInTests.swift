@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SailAPI
 import SailKitTestSupport
 import Testing
@@ -183,10 +184,17 @@ import Testing
         #expect(await server.sent.filter { $0.hasPrefix("DELETE") }.count == 1)
     }
 
-    @Test func aCodeWhoseSendingWasNotConfirmedIsReadAgainBeforeItIsSentAgain() async throws {
+    /// The server's answer to a code the harness did not check in time (`GuidedSignInEndpoint.mapSubmitOutcome`, `TimedOut`): `503`
+    /// `terminal_unavailable` in words; and a bare `504`, as a proxy in front of it answers.
+    nonisolated static let timeouts: [GuidedServer.Reply] = [
+        .refusal(503, "terminal_unavailable", "Timed out waiting for Claude Code to verify the code. Try again."), .status(504),
+    ]
+
+    @Test(arguments: timeouts)
+    func aCodeWhoseSendingWasNotConfirmedIsReadAgainBeforeItIsSentAgain(timeout: GuidedServer.Reply) async throws {
         let server = try GuidedServer()
         try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
-        try await server.answer(.post, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)/code", .status(504))
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)/code", timeout)
         try await server.answer(.get, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)", .golden("agent-sign-in-start-claude", status: 200))
         try await server.answer(.post, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)/code", .golden("agent-sign-in-code-completed"))
         let signIns = model(server)
@@ -227,6 +235,7 @@ import Testing
         let server = try GuidedServer()
         try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
         try await server.answer(.post, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)/code", .golden("refusal-agent-sign-in-code-refused"))
+        try await server.answer(.get, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)", .over("failed", Self.refusedWords))
         try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
         let signIns = model(server)
         signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
@@ -234,8 +243,8 @@ import Testing
         signIns.type("badcode#badstate", in: "claude-code")
         signIns.submit("claude-code")
         await signIns.settle()
-        let words = try #require(ended(signIns))
-        #expect(words.hasPrefix("Couldn't log in: That code wasn't accepted."))
+        #expect(ended(signIns) == Self.refusedWords, "the flow read first, then over in the server's words")
+        #expect(await server.sent.contains("GET /v1/agents/claude-code/sign-in/\(Self.claudeFlow)"))
         #expect(signIns.flow(of: "claude-code")?.code.isEmpty == true, "the code is let go")
         signIns.startAgain("claude-code")
         #expect(signIns.flow(of: "claude-code")?.stage == .starting)
@@ -266,6 +275,7 @@ import Testing
         let server = try GuidedServer()
         try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
         try await server.answer(.post, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)/code", .golden("refusal-agent-sign-in-expired"))
+        try await server.answer(.get, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)", .over("expired", "This sign-in expired after 15 minutes. Start a new sign-in."))
         let signIns = model(server)
         signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
         await signIns.settle()
@@ -307,12 +317,189 @@ import Testing
         let signIns = model(server)
         signIns.start("codex", named: "Codex CLI", thread: nil, host: .app)
         await signIns.settle()
-        let said = String(describing: try #require(signIns.flow(of: "codex"))) + String(reflecting: try #require(signIns.flow(of: "codex")))
+        let flow = try #require(signIns.flow(of: "codex"))
+        var dumped = ""
+        dump(flow, to: &dumped)
+        dump(flow.stage, to: &dumped)
+        let parts = String(describing: flow.stage) + String(reflecting: flow.stage) + Mirror(reflecting: flow.stage).children.map { "\($0.value)" }.joined()
+        let said = String(describing: flow) + String(reflecting: flow) + dumped + parts
         #expect(said.contains("approving"))
         #expect(!said.contains("KELM") && !said.contains("https") && !said.contains("sflow"), "no credential in what a flow says of itself")
     }
 
+    static let refusedWords = "Couldn't log in: That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code."
+
+    /// `409` "already being verified" (`SubmitOutcome.Busy`): not an error to show; the flow is read until it says how the code went.
+    @Test func aCodeAlreadyBeingCheckedIsReadUntilTheFlowSaysHowItWent() async throws {
+        let server = try GuidedServer()
+        let read = "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)"
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
+        try await server.answer(.post, read + "/code", .refusal(409, "conflict", "A code is already being verified for this sign-in."))
+        try await server.answer(.get, read, .golden("agent-sign-in-start-claude", status: 200))
+        try await server.answer(.get, read, .golden("agent-sign-in-code-completed", status: 200))
+        let signIns = model(server)
+        signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        await signIns.settle()
+        signIns.type("validcode#validstate", in: "claude-code")
+        signIns.submit("claude-code")
+        await signIns.settle()
+        #expect(paste(signIns)?.said == .checking && paste(signIns)?.busy == true, "checking, no error")
+        #expect(signIns.polls && !signIns.sends("claude-code"))
+        signIns.tick()
+        await signIns.settle()
+        #expect(signIns.flows.isEmpty && signIns.shown == nil)
+        #expect(await server.sent.filter { $0 == "POST code" }.count == 1)
+    }
+
+    @Test func aCodeStillAskedForAfterItsChecksIsSaidUnconfirmed() async throws {
+        let server = try GuidedServer()
+        let read = "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)"
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
+        try await server.answer(.post, read + "/code", .refusal(409, "conflict", "A code is already being verified for this sign-in."))
+        for _ in 0 ..< GuidedSignIns.checksBeforeAsking { try await server.answer(.get, read, .golden("agent-sign-in-start-claude", status: 200)) }
+        let signIns = model(server)
+        signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        await signIns.settle()
+        signIns.type("validcode#validstate", in: "claude-code")
+        signIns.submit("claude-code")
+        await signIns.settle()
+        for _ in 1 ..< GuidedSignIns.checksBeforeAsking {
+            signIns.tick()
+            await signIns.settle()
+        }
+        #expect(paste(signIns)?.said == .unconfirmed && !signIns.polls)
+        #expect(await server.reads == GuidedSignIns.checksBeforeAsking)
+    }
+
+    @Test func aLateReadNeverRevivesAFlowEndedMeanwhile() async throws {
+        let server = try GuidedServer()
+        let read = "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)"
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
+        try await server.answer(.get, read, .held("agent-sign-in-start-claude", status: 200))
+        try await server.answer(.post, read + "/code", .golden("refusal-agent-sign-in-session-gone", status: 404))
+        let signIns = model(server)
+        signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        await signIns.settle()
+        signIns.front(false)
+        signIns.front(true)
+        #expect(await server.until { $0.waiting == 1 })
+        signIns.type("validcode#validstate", in: "claude-code")
+        signIns.submit("claude-code")
+        _ = await server.until { $0.sent.count == 3 }
+        _ = await Wait.until { ended(signIns) != nil }
+        await server.release()
+        await signIns.settle()
+        #expect(ended(signIns) == GuidedSignInWords.gone, "still over")
+        #expect(!signIns.sends("claude-code"))
+    }
+
+    @Test func theAgentsListSayingSignedInClosesTheSheetAndAGoneFlowThenIsDone() async throws {
+        let server = try GuidedServer()
+        try await server.answer(.post, "/v1/agents/codex/sign-in", .golden("agent-sign-in-start-codex"))
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
+        try await server.answer(.get, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)", .golden("refusal-agent-sign-in-session-gone", status: 404))
+        var signedIn: Set<String> = []
+        let client = SailClient(transport: server, token: "t")
+        let signIns = GuidedSignIns(client: { client }, signedIn: { signedIn.contains($0) })
+        signIns.start("codex", named: "Codex CLI", thread: nil, host: .app)
+        await signIns.settle()
+        signIns.signedIn(to: "codex")
+        #expect(signIns.flows.isEmpty && signIns.shown == nil, "agent_auth.changed: done")
+        signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        await signIns.settle()
+        signedIn.insert("claude-code")
+        signIns.front(false)
+        signIns.front(true)
+        await signIns.settle()
+        #expect(signIns.flows.isEmpty && signIns.shown == nil, "gone while signed in: done, not ended")
+        #expect(await server.sent.allSatisfy { !$0.hasPrefix("DELETE") })
+    }
+
+    @Test func aPageButHttpsIsNeverOfferedAndTheFlowIsCancelled() async throws {
+        let server = try GuidedServer()
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .page("javascript:alert(1)"))
+        try await server.answer(.delete, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)", .golden("agent-sign-in-cancelled"))
+        let signIns = model(server)
+        signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        await signIns.settle()
+        #expect(ended(signIns) == GuidedSignInWords.unopenable && signIns.flow(of: "claude-code")?.url == nil)
+        #expect(await server.sent.last == "DELETE /v1/agents/claude-code/sign-in/\(Self.claudeFlow)")
+    }
+
+    @Test func nothingIsMarkedBusyWhereNoRequestCouldGo() async throws {
+        let server = try GuidedServer()
+        try await server.answer(.post, "/v1/agents/codex/sign-in", .golden("agent-sign-in-start-codex"))
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in/\(Self.claudeFlow)/code", .status(504))
+        var reachable = true
+        let client = SailClient(transport: server, token: "t")
+        let signIns = GuidedSignIns(client: { reachable ? client : nil })
+        signIns.start("codex", named: "Codex CLI", thread: nil, host: .app)
+        signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        await signIns.settle()
+        signIns.type("validcode#validstate", in: "claude-code")
+        signIns.submit("claude-code")
+        await signIns.settle()
+        reachable = false
+        signIns.tryAgain("claude-code")
+        #expect(paste(signIns)?.sending == false && paste(signIns)?.said == .unconfirmed)
+        signIns.start("codex", named: "Codex CLI", thread: nil, host: .app)
+        signIns.tick()
+        #expect(signIns.polls, "no read marked on its way")
+        reachable = true
+        signIns.leave("claude-code")
+        await signIns.settle()
+        let sent = await server.sent.count
+        reachable = false
+        signIns.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        #expect(signIns.flow(of: "claude-code") == nil && signIns.shown?.harness == "codex", "no flow held, no sheet, where nothing was sent")
+        #expect(await server.sent.count == sent)
+    }
+
+    @Test func aSheetThatWentWithoutBeingPutAwayLeavesItsFlow() async throws {
+        let server = try GuidedServer()
+        try await server.answer(.post, "/v1/agents/codex/sign-in", .golden("agent-sign-in-start-codex"))
+        try await server.answer(.delete, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-cancelled"))
+        let signIns = model(server)
+        let people = SignInHost("people")
+        signIns.start("codex", named: "Codex CLI", thread: nil, host: people)
+        await signIns.settle()
+        signIns.disappeared("codex", from: .app)
+        #expect(signIns.flow(of: "codex") != nil, "another host's sheet: nothing")
+        signIns.disappeared("codex", from: people)
+        await signIns.settle()
+        #expect(signIns.flows.isEmpty && signIns.shown == nil)
+        #expect(await server.sent.last == "DELETE /v1/agents/codex/sign-in/\(Self.codexFlow)")
+    }
+
     // MARK: The one door
+
+    /// A row reads only whether a sign-in is held: typing a code, a read on its way and its answer redraw none.
+    @Test func typingACodeOrAskingAboutItRedrawsNoRow() async throws {
+        let (bench, _) = await Bench.make([])
+        let server = try GuidedServer()
+        try await server.answer(.post, "/v1/agents/codex/sign-in", .golden("agent-sign-in-start-codex"))
+        try await server.answer(.get, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-status"))
+        try await server.answer(.post, "/v1/agents/claude-code/sign-in", .golden("agent-sign-in-start-claude"))
+        try await server.answer(.delete, "/v1/agents/codex/sign-in/\(Self.codexFlow)", .golden("agent-sign-in-cancelled"))
+        let doors = SignInDoors(terminals: bench.hub, guided: model(server)) { _ in .known(.deviceCode) }
+        let guided = try #require(doors.guided)
+        guided.start("claude-code", named: "Claude Code", thread: nil, host: .app)
+        guided.start("codex", named: "Codex CLI", thread: nil, host: .app)
+        await guided.settle()
+        let redrawn = Redrawn()
+        withObservationTracking {
+            _ = doors.standing(of: "codex", in: nil)
+            _ = doors.standing(of: "claude-code", in: nil)
+        } onChange: { redrawn.told() }
+        guided.type("abc", in: "claude-code")
+        guided.tick()
+        await guided.settle()
+        #expect(redrawn.count == 0)
+        guided.leave("codex")
+        #expect(redrawn.count == 1, "let go: the row redraws")
+        await guided.settle()
+    }
 
     @Test func onlyAHarnessTheServerDrivesIsSignedInToOnASheet() async throws {
         let (bench, _) = await Bench.make([])
@@ -337,6 +524,16 @@ import Testing
     }
 }
 
+/// Counts the times what a row read was told it changed.
+@MainActor
+final class Redrawn {
+    private(set) var count = 0
+
+    nonisolated func told() {
+        MainActor.assumeIsolated { count += 1 }
+    }
+}
+
 /// The server as a test plays it for sign-ins: each request, by its method and path, answered in order with what the test queued,
 /// a recorded golden at its status (or another status; `wire/`, else `wire-next/`, where the reattach's refusals stay), a failure, or a golden held until the test lets it go. It keeps what was
 /// asked; a code sent is kept apart and its route named "POST code", so nothing that prints the routes prints it.
@@ -346,6 +543,12 @@ actor GuidedServer: Transport {
         case held(String, status: Int? = nil)
         case status(Int)
         case fail(SailError)
+        /// A refusal as the server words it, at `status`: one it sends that no golden records.
+        case refusal(Int, String, String)
+        /// Claude Code's recorded flow, over in `state` (`failed`, `expired`) with `error`, as a read of it says.
+        case over(String, String)
+        /// Claude Code's recorded start with its page at another address.
+        case page(String)
     }
 
     private var replies: [String: [Reply]] = [:]
@@ -402,7 +605,28 @@ actor GuidedServer: Transport {
             return HTTPResponse(status: status, body: Data())
         case let .fail(error):
             throw error
+        case let .refusal(status, code, message):
+            let error: [String: Any] = ["code": code, "message": message, "field_errors": [] as [Any]]
+            return HTTPResponse(status: status, body: Self.json(["error": error, "schema_version": 1]))
+        case let .over(state, error):
+            return try Self.altered(status: 200) { body in
+                for key in ["url", "code_hint", "hint", "expires_at"] { body[key] = nil }
+                (body["state"], body["error"]) = (state, error)
+            }
+        case let .page(address):
+            return try Self.altered(status: 201) { body in body["url"] = address }
         }
+    }
+
+    private static func json(_ object: [String: Any]) -> Data {
+        (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+    }
+
+    private static func altered(status: Int, _ change: (inout [String: Any]) -> Void) throws(SailError) -> HTTPResponse {
+        let recorded = try response("agent-sign-in-start-claude", status: status)
+        guard var body = (try? JSONSerialization.jsonObject(with: recorded.body)) as? [String: Any] else { throw .unreachable("no body") }
+        change(&body)
+        return HTTPResponse(status: status, headers: recorded.headers, body: json(body))
     }
 
     func open(_: HTTPRequest) throws(SailError) -> HTTPStream {

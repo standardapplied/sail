@@ -55,7 +55,8 @@ import SailTouchChat
 ///                                 a sign-in's sheet up over the app, as the server drives it (WIRE.md 4zk): Claude Code's code to
 ///                                 paste; ... its page opened and the demo's code in its field; ... a code cut short sent, which the
 ///                                 demo server refuses in the recorded words; ... a code sent that the harness refused, the sign-in
-///                                 over; Codex's code to enter on its page; ... its page opened, waiting; its page on its way
+///                                 over; Codex's code to enter on its page; ... its page opened, waiting; its page on its way.
+///                                 With -fake only: off the recorded wire it asks nothing, so no code is ever typed or sent
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -144,6 +145,7 @@ public struct DemoLaunch: Equatable, Sendable {
             }
         }
         if fake, recents { app.phone.recents = DemoRecents.places }
+        if !fake { (app.signIn, guided) = (nil, nil) }
     }
 
     /// `-guided MODE`: the sheet the launch shows, and how the demo server answers it.

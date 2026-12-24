@@ -20,7 +20,7 @@ private struct GuidedSignInHosting: ViewModifier {
         let guided = signIns?.guided
         let shown = guided?.shown.flatMap { $0.host == host ? $0 : nil }
         content.sheet(item: Binding(get: { shown }, set: { put in if put == nil, let shown { guided?.leave(shown.harness) } })) { shown in
-            if let guided { GuidedSignInSheet(model: guided, harness: shown.harness) }
+            if let guided { GuidedSignInSheet(model: guided, harness: shown.harness, host: host) }
         }
     }
 }
@@ -51,6 +51,7 @@ enum GuidedSignInMeasure {
 struct GuidedSignInSheet: View {
     let model: GuidedSignIns
     let harness: String
+    let host: SignInHost
     @State private var height = GuidedSignInMeasure.first
     @State private var copied = false
     @Environment(\.look) private var look
@@ -59,6 +60,7 @@ struct GuidedSignInSheet: View {
 
     var body: some View {
         let flow = model.flow(of: harness)
+        let busy = flow.map(Self.busy) ?? false
         VStack(alignment: .leading, spacing: GuidedSignInMeasure.gap) {
             SheetSectionHead(GuidedSignInWords.head(flow?.named ?? ""))
             if let flow { stage(of: flow) }
@@ -83,10 +85,17 @@ struct GuidedSignInSheet: View {
             try? await Task.sleep(for: .seconds(max(0, at.timeIntervalSinceNow)))
             if !Task.isCancelled { model.expiryPassed() }
         }
+        .onDisappear { model.disappeared(harness, from: host) }
+        .interactiveDismissDisabled(busy)
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(look.surface))
         .accessibilityIdentifier("guided-sign-in-sheet")
+    }
+
+    /// Whether a code is on its way or being checked: the sheet is then not put away, by a swipe or by Cancel.
+    private static func busy(_ flow: GuidedFlow) -> Bool {
+        if case let .pasting(paste) = flow.stage { paste.busy } else { false }
     }
 
     @ViewBuilder private func stage(of flow: GuidedFlow) -> some View {
@@ -130,6 +139,13 @@ struct GuidedSignInSheet: View {
             Text(codeHint).sailText(.small).foregroundStyle(Color(look.textSecondary)).fixedSize(horizontal: false, vertical: true)
         }
         switch paste.said {
+        case .checking?:
+            HStack(spacing: Look.Space.s) {
+                ProgressView().controlSize(.mini).tint(Color(look.textSecondary))
+                Text(GuidedSignInWords.checking).sailText(.small).foregroundStyle(Color(look.textSecondary))
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("guided-checking")
         case let .refused(words)?:
             said(words).accessibilityIdentifier("guided-refusal")
         case .unconfirmed?:
@@ -160,7 +176,7 @@ struct GuidedSignInSheet: View {
     /// leave to read what they copied.
     private func codeField(_ paste: GuidedFlow.Paste, flow: GuidedFlow) -> some View {
         HStack(alignment: .center, spacing: GuidedSignInMeasure.buttonGap) {
-            TextField(GuidedSignInWords.codePlaceholder, text: Binding(get: { flow.code }, set: { typed in typing(typed) }), axis: .vertical)
+            TextField("", text: Binding(get: { flow.code }, set: { typed in typing(typed) }), axis: .vertical)
                 .lineLimit(GuidedSignInMeasure.fieldLines)
                 .sailMono(.code)
                 .foregroundStyle(Color(look.text))
@@ -169,17 +185,28 @@ struct GuidedSignInSheet: View {
                 .keyboardType(.asciiCapable)
                 .submitLabel(.send)
                 .privacySensitive()
-                .disabled(paste.sending)
+                .disabled(paste.busy)
+                .background(alignment: .leading) {
+                    if flow.code.isEmpty {
+                        Text(GuidedSignInWords.codePlaceholder)
+                            .sailText(.body)
+                            .foregroundStyle(Color(look.textTertiary))
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .accessibilityLabel(GuidedSignInWords.codeField)
                 .accessibilityIdentifier("guided-field")
             PasteButton(payloadType: String.self) { strings in
                 guard let pasted = strings.first else { return }
                 Task { @MainActor in model.type(pasted, in: harness) }
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(.titleOnly)
             .buttonBorderShape(.roundedRectangle(radius: Look.Corner.control))
+            .controlSize(.small)
             .tint(Color(look.textSecondary))
-            .disabled(paste.sending)
+            .disabled(paste.busy)
             .accessibilityIdentifier("guided-paste")
         }
         .padding(.leading, GuidedSignInMeasure.fieldPadding)
@@ -203,8 +230,8 @@ struct GuidedSignInSheet: View {
             if again { model.tryAgain(harness) } else { model.submit(harness) }
         } label: {
             HStack(spacing: RowButtonMeasure.spinnerGap) {
-                if paste.sending { ProgressView().controlSize(.mini).tint(flow.opened ? Color(look.onInverse) : Color(look.text)) }
-                Text(paste.sending ? GuidedSignInWords.submitting : again ? GuidedSignInWords.tryAgain : GuidedSignInWords.submit)
+                if paste.busy { ProgressView().controlSize(.mini).tint(flow.opened ? Color(look.onInverse) : Color(look.text)) }
+                Text(paste.busy ? GuidedSignInWords.submitting : again ? GuidedSignInWords.tryAgain : GuidedSignInWords.submit)
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -227,7 +254,7 @@ struct GuidedSignInSheet: View {
                 .foregroundStyle(Color(look.text))
                 .textSelection(.enabled)
                 .privacySensitive()
-                .accessibilityLabel(GuidedSignInWords.spoken(code: device.userCode))
+                .accessibilityLabel(Text(device.userCode).speechSpellsOutCharacters())
             Spacer(minLength: 0)
             RowButton(copied ? GuidedSignInWords.copied : GuidedSignInWords.copy) { copy(device.userCode, until: flow.expiresAt) }
                 .accessibilityIdentifier("guided-copy")
@@ -299,6 +326,7 @@ struct GuidedSignInSheet: View {
     private var cancel: some View {
         Button(GuidedSignInWords.cancel) { model.leave(harness) }
             .buttonStyle(CardButtonStyle(kind: .quiet, look: look))
+            .disabled(model.flow(of: harness).map(Self.busy) ?? false)
             .accessibilityIdentifier("guided-cancel")
     }
 

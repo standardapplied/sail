@@ -14,7 +14,7 @@ public struct GuidedShown: Hashable, Sendable, Identifiable {
 }
 
 /// What a launch asks of a sign-in's sheet once its page is given: the page taken as opened, words in the field as the person's, sent
-/// at once where it `submits`. Only the one who composes the app asks it (the demo's frames); the app itself asks nothing.
+/// at once where it `submits`. Only the demo's launch asks it, for its frames; the app itself asks nothing.
 public struct GuidedSignInLaunch: Equatable, Sendable {
     public let harness: String
     public let named: String
@@ -35,23 +35,37 @@ public struct GuidedSignInLaunch: Equatable, Sendable {
 /// terminal. Starting one asks the server for its page (up to 20 s), then the sheet offers it: a code pasted from it back to the
 /// server (`paste_code`), or a code shown to enter on it while the server waits for the browser's approval (`device_code`, read
 /// again every ``pollEvery`` only while its sheet shows and the app is in front, and once as the app comes back). Done, its sheet goes
-/// by itself, and the rows say the person is signed in as the server's `agent_auth.changed` tells them. Going to the browser and back
-/// keeps it: it lives on the server, and is read again as the app comes back. The sheet put away (Cancel, a swipe) cancels it there
-/// and forgets it; an answer that lands after that changes nothing shown, and a flow it started is cancelled too. Signing out forgets
-/// every one. Its page, its codes and its id are credentials (``GuidedFlow``): never logged, never restored, gone with it.
+/// by itself, and the rows say the person is signed in as the server's `agent_auth.changed` tells them; that word, heard while a sheet
+/// is up, closes it too. Going to the browser and back keeps it: it lives on the server, and is read again as the app comes back. The
+/// sheet put away (Cancel, a swipe, the place under it gone) cancels it there and forgets it; an answer that lands after that changes
+/// nothing shown, and a flow it started is cancelled too. Signing out forgets every one.
+///
+/// What rows read (``holds(_:)``, ``shown``) is apart from what the sheet alone reads (``flows``: the code typed, a read on its way),
+/// so typing a code or asking about the approval redraws no row. Its page, its codes and its id are credentials (``GuidedFlow``):
+/// never logged, never restored, gone with it.
 @MainActor @Observable
 public final class GuidedSignIns {
-    /// How often a code entered on the page is asked about while its sheet waits for the approval.
+    /// How often a code entered on the page, or one the server is still checking, is asked about while its sheet shows.
     public static let pollEvery = Duration.seconds(3)
+    /// How many times a code the server said it was still checking is asked about before the sheet says it could not confirm it.
+    public static let checksBeforeAsking = 10
 
-    /// By harness, the sign-in held, while its sheet shows.
-    public private(set) var flows: [String: GuidedFlow] = [:]
+    /// By harness, the sign-in held, while its sheet shows: what the sheet reads.
+    public private(set) var flows: [String: GuidedFlow] = [:] {
+        didSet {
+            let harnesses = Set(flows.keys)
+            if harnesses != held { held = harnesses }
+        }
+    }
+    /// The harnesses a sign-in is held for: what a row reads, changed only as one is held or let go.
+    public private(set) var held: Set<String> = []
     /// The sheet up, and over which host.
     public private(set) var shown: GuidedShown?
     /// Whether the app is in front: a flow is asked about only then.
     public private(set) var inFront = true
 
     @ObservationIgnored private let client: @MainActor () -> SailClient?
+    @ObservationIgnored private let signedIn: @MainActor (String) -> Bool
     @ObservationIgnored private let now: @MainActor () -> Date
     /// Counts the people these sign-ins were held for: an answer to one asked before the last sign-out is dropped.
     @ObservationIgnored private var generation = 0
@@ -61,15 +75,25 @@ public final class GuidedSignIns {
     @ObservationIgnored private var running: [Int: Task<Void, Never>] = [:]
     @ObservationIgnored private var issued = 0
 
-    /// `client` is the API as the person signed in now, nil when no one is; `now` the clock a flow's end is judged by.
-    public init(client: @escaping @MainActor () -> SailClient?, now: @escaping @MainActor () -> Date = { Date() }) {
+    /// `client` is the API as the person signed in now, nil when no one is; `signedIn` whether the agents' list held says the person is
+    /// signed in to a harness now; `now` the clock a flow's end is judged by.
+    public init(
+        client: @escaping @MainActor () -> SailClient?, signedIn: @escaping @MainActor (String) -> Bool = { _ in false },
+        now: @escaping @MainActor () -> Date = { Date() }
+    ) {
         self.client = client
+        self.signedIn = signedIn
         self.now = now
     }
 
-    /// The sign-in of `harness` held, if any.
+    /// The sign-in of `harness` held, if any: the sheet's to read.
     public func flow(of harness: String) -> GuidedFlow? {
         flows[harness]
+    }
+
+    /// Whether a sign-in of `harness` is held: a row's to read.
+    public func holds(_ harness: String) -> Bool {
+        held.contains(harness)
     }
 
     // MARK: Starting
@@ -81,9 +105,8 @@ public final class GuidedSignIns {
             shown = GuidedShown(harness: harness, host: host)
             return
         }
-        guard client() != nil else { return }
+        guard begin(GuidedFlow(harness: harness, named: named, thread: thread, attempt: next())) else { return }
         shown = GuidedShown(harness: harness, host: host)
-        begin(GuidedFlow(harness: harness, named: named, thread: thread, attempt: next()))
     }
 
     /// As a launch asks: the sheet of `launch`'s harness over `host`, its field filled (and sent) once its code is asked for.
@@ -92,7 +115,7 @@ public final class GuidedSignIns {
         start(launch.harness, named: launch.named, thread: nil, host: host)
     }
 
-    /// A sign-in over: asked afresh, on the sheet that shows it.
+    /// A sign-in over: asked afresh, on the sheet that shows it; nothing changes where no request could go.
     public func startAgain(_ harness: String) {
         guard let flow = flows[harness], case .ended = flow.stage else { return }
         begin(GuidedFlow(harness: harness, named: flow.named, thread: flow.thread, attempt: next()))
@@ -103,13 +126,16 @@ public final class GuidedSignIns {
         return attempts
     }
 
-    private func begin(_ flow: GuidedFlow) {
-        flows[flow.harness] = flow
+    /// Asks the server to start `flow`, held from then on; false, and nothing held, where no request could go.
+    @discardableResult
+    private func begin(_ flow: GuidedFlow) -> Bool {
         let (harness, attempt, thread) = (flow.harness, flow.attempt, flow.thread)
-        send { (client: SailClient) async -> @MainActor (GuidedSignIns) -> Void in
+        let went = send { (client: SailClient) async -> @MainActor (GuidedSignIns) -> Void in
             let answer = await Self.answer { () async throws(SailError) -> GuidedSignIn in try await client.send(try .startAgentSignIn(harness, thread: thread)) }
             return { (signIns: GuidedSignIns) in signIns.started(answer, harness: harness, attempt: attempt, client: client) }
         }
+        if went { flows[harness] = flow }
+        return went
     }
 
     /// A start answered: the flow where it stands, or why it did not start. An answer to a start no longer held (the sheet put away,
@@ -125,7 +151,7 @@ public final class GuidedSignIns {
             apply(snapshot, to: harness)
             launched(harness)
         case let .failure(error):
-            flows[harness]?.stage = .ended(Self.words(error))
+            end(harness, Self.words(error))
         }
     }
 
@@ -141,7 +167,7 @@ public final class GuidedSignIns {
 
     /// The person typed or pasted into the code's field: what the server last refused of it is let go.
     public func type(_ code: String, in harness: String) {
-        guard var flow = flows[harness], case var .pasting(paste) = flow.stage, !paste.sending else { return }
+        guard var flow = flows[harness], case var .pasting(paste) = flow.stage, !paste.busy else { return }
         flow.code = code
         if case .refused? = paste.said { paste.said = nil }
         flow.stage = .pasting(paste)
@@ -153,31 +179,31 @@ public final class GuidedSignIns {
         flows[harness]?.opened = true
     }
 
-    /// Whether the code may be sent now: one is typed, none is on its way, and its last sending was not left unconfirmed (Try again
-    /// reads the flow first).
+    /// Whether the code may be sent now: the server named the flow, a code is typed, nothing is on its way or being checked, and its
+    /// last sending was not left unconfirmed (Try again reads the flow first).
     public func sends(_ harness: String) -> Bool {
-        guard let flow = flows[harness], case let .pasting(paste) = flow.stage else { return false }
-        return !paste.sending && paste.said != .unconfirmed && !Self.trimmed(flow.code).isEmpty
+        guard let flow = flows[harness], flow.id != nil, case let .pasting(paste) = flow.stage else { return false }
+        return !paste.busy && paste.said != .unconfirmed && !Self.trimmed(flow.code).isEmpty
     }
 
-    /// Sends the code typed. Its answers: done, and the sheet goes; refused in words that let it be typed again (`422`, or any other
-    /// refusal that took nothing), said under the field with the field kept; refused for good (`409`, `404`), the server's words with
-    /// a sign-in afresh; no answer (`504`, the network), said unconfirmed, the code kept and never sent again by itself.
+    /// Sends the code typed. Its answers: done, and the sheet goes; refused in words that let it be typed again (`422`), said under the
+    /// field with the field kept; a conflict (`409`: the harness refused it, the flow expired, or a code of it is already being
+    /// checked), the flow read before anything is said; gone (`404`); and anything else (`503` when the harness did not answer in
+    /// time, any other server error, the network), said unconfirmed, the code kept and never sent again before the flow is read.
     public func submit(_ harness: String) {
         guard sends(harness), var flow = flows[harness], case var .pasting(paste) = flow.stage, let id = flow.id else { return }
+        let (code, attempt) = (Self.trimmed(flow.code), flow.attempt)
+        guard send(code: code, id: id, harness: harness, attempt: attempt) else { return }
         paste.sending = true
         paste.said = nil
         flow.stage = .pasting(paste)
         flows[harness] = flow
-        send(code: Self.trimmed(flow.code), id: id, harness: harness, attempt: flow.attempt)
     }
 
     /// After a sending left unconfirmed: the flow is read first, the code sent again only where the server still asks for it.
     public func tryAgain(_ harness: String) {
         guard let flow = flows[harness], case var .pasting(paste) = flow.stage, paste.said == .unconfirmed, !flow.reading else { return }
-        paste.sending = true
-        flows[harness]?.stage = .pasting(paste)
-        read(harness) { [weak self] in
+        let went = read(harness) { [weak self] in
             guard let self, case var .pasting(paste)? = self.flows[harness]?.stage else { return }
             paste.sending = false
             paste.said = nil
@@ -188,9 +214,13 @@ public final class GuidedSignIns {
             paste.sending = false
             self.flows[harness]?.stage = .pasting(paste)
         }
+        guard went else { return }
+        paste.sending = true
+        flows[harness]?.stage = .pasting(paste)
     }
 
-    private func send(code: String, id: String, harness: String, attempt: Int) {
+    @discardableResult
+    private func send(code: String, id: String, harness: String, attempt: Int) -> Bool {
         send { (client: SailClient) async -> @MainActor (GuidedSignIns) -> Void in
             let answer = await Self.answer { () async throws(SailError) -> GuidedSignIn in
                 try await client.send(try .submitAgentSignInCode(harness, id: id, code: code))
@@ -208,27 +238,34 @@ public final class GuidedSignIns {
             flows[harness] = flow
             apply(snapshot, to: harness)
         case let .failure(error):
-            if Self.over(error) {
-                end(harness, Self.words(error))
-            } else if error.tookNothing {
+            switch Self.code(of: error) {
+            case .known(.invalidRequest)?:
                 paste.said = .refused(Self.words(error))
-                flow.stage = .pasting(paste)
-                flows[harness] = flow
-            } else {
+            case .known(.conflict)?:
+                paste.said = .checking
+                flow.checks = 0
+            case .known(.notFound)?:
+                return gone(harness)
+            default:
                 paste.said = .unconfirmed
-                flow.stage = .pasting(paste)
-                flows[harness] = flow
             }
+            flow.stage = .pasting(paste)
+            flows[harness] = flow
+            if paste.said == .checking, !read(harness) { unconfirmed(harness) }
         }
     }
 
     // MARK: Reading it again
 
-    /// Whether the flow shown is asked about now: a code entered on its page awaits the approval, its sheet shows, and the app is in
-    /// front; never while a read is on its way.
+    /// Whether the flow shown is asked about now: a code entered on its page awaits the approval, or a code sent is still being
+    /// checked; its sheet shows, and the app is in front; never while a read is on its way.
     public var polls: Bool {
-        guard inFront, let shown, let flow = flows[shown.harness], case .approving = flow.stage else { return false }
-        return !flow.reading
+        guard inFront, let shown, let flow = flows[shown.harness], !flow.reading else { return false }
+        switch flow.stage {
+        case .approving: return true
+        case let .pasting(paste): return paste.said == .checking
+        case .starting, .ended, .done: return false
+        }
     }
 
     /// The sheet's clock ticked: the flow shown is asked about where it ``polls``.
@@ -255,39 +292,82 @@ public final class GuidedSignIns {
     /// The flow's time may have run out: read again where it has, and said expired where the server cannot be asked.
     public func expiryPassed() {
         guard let shown, let flow = flows[shown.harness], flow.open, let at = flow.expiresAt, now() >= at else { return }
-        read(shown.harness) { } otherwise: { [weak self] in self?.end(shown.harness, GuidedSignInWords.expired) }
+        let went = read(shown.harness) { } otherwise: { [weak self] in self?.end(shown.harness, GuidedSignInWords.expired) }
+        if !went { end(shown.harness, GuidedSignInWords.expired) }
     }
 
     /// Reads the flow of `harness` and places what the server says; `then` is told where it still asks for a code, `otherwise` where
-    /// the server could not be asked.
-    private func read(_ harness: String, then: @escaping @MainActor @Sendable () -> Void = {}, otherwise: @escaping @MainActor @Sendable () -> Void = {}) {
-        guard let flow = flows[harness], let id = flow.id, !flow.reading else { return }
-        flows[harness]?.reading = true
+    /// the server could not be asked. False, and nothing marked, where no request could go.
+    @discardableResult
+    private func read(
+        _ harness: String, then: @escaping @MainActor @Sendable () -> Void = {}, otherwise: @escaping @MainActor @Sendable () -> Void = {}
+    ) -> Bool {
+        guard let flow = flows[harness], let id = flow.id, !flow.reading else { return false }
         let attempt = flow.attempt
-        send { (client: SailClient) async -> @MainActor (GuidedSignIns) -> Void in
+        let went = send { (client: SailClient) async -> @MainActor (GuidedSignIns) -> Void in
             let answer = await Self.answer { () async throws(SailError) -> GuidedSignIn in try await client.send(.agentSignIn(harness, id: id)) }
             return { (signIns: GuidedSignIns) in signIns.read(answer, harness: harness, attempt: attempt, then: then, otherwise: otherwise) }
         }
+        if went { flows[harness]?.reading = true }
+        return went
     }
 
+    /// A read answered: placed only on the flow it was asked of, while the server still names it and it is not over; a late one
+    /// never revives a flow ended meanwhile.
     private func read(
         _ answer: Result<GuidedSignIn, SailError>, harness: String, attempt: Int, then: @MainActor () -> Void, otherwise: @MainActor () -> Void
     ) {
-        guard flows[harness]?.attempt == attempt else { return }
+        guard let flow = flows[harness], flow.attempt == attempt else { return }
         flows[harness]?.reading = false
+        if case .ended = flow.stage { return }
+        guard flow.id != nil else { return }
         switch answer {
         case let .success(snapshot):
             apply(snapshot, to: harness)
-            if case .pasting? = flows[harness]?.stage { then() }
+            counted(harness)
+            if case let .pasting(paste)? = flows[harness]?.stage, paste.said != .checking { then() }
         case let .failure(error):
-            if Self.over(error) { end(harness, Self.words(error)) } else { otherwise() }
+            switch Self.code(of: error) {
+            case .known(.notFound)?: gone(harness)
+            case .known(.conflict)?: end(harness, Self.words(error))
+            default: otherwise()
+            }
         }
+    }
+
+    /// A read of a code still being checked counted: past ``checksBeforeAsking`` still asking for a code, the sheet says it could not
+    /// confirm it, and Try again reads it once more before sending it again.
+    private func counted(_ harness: String) {
+        guard var flow = flows[harness], case var .pasting(paste) = flow.stage, paste.said == .checking else { return }
+        flow.checks += 1
+        if flow.checks >= Self.checksBeforeAsking { paste.said = .unconfirmed }
+        flow.stage = .pasting(paste)
+        flows[harness] = flow
+    }
+
+    /// A code's sending left unconfirmed: Try again reads the flow before it is sent again.
+    private func unconfirmed(_ harness: String) {
+        guard case var .pasting(paste)? = flows[harness]?.stage else { return }
+        paste.said = .unconfirmed
+        flows[harness]?.stage = .pasting(paste)
+    }
+
+    /// The server no longer holds the flow: done where the agents' list says the person is signed in now, else over.
+    private func gone(_ harness: String) {
+        if signedIn(harness) { finish(harness) } else { end(harness, GuidedSignInWords.gone) }
+    }
+
+    /// The agents' list read again says the person is signed in to `harness` (`agent_auth.changed`): its sheet, if up, has nothing
+    /// left to do and goes.
+    public func signedIn(to harness: String) {
+        guard flows[harness] != nil else { return }
+        finish(harness)
     }
 
     // MARK: Where it stands
 
-    /// What the server says of the flow, placed: done, and its sheet goes; failed or expired, in its words; else its page and codes,
-    /// what the person typed kept.
+    /// What the server says of the flow, placed: done, and its sheet goes; failed or expired, in its words; a page this app will not
+    /// open (anything but `https`), over, and cancelled at the server; else its page and codes, what the person typed kept.
     private func apply(_ snapshot: GuidedSignIn, to harness: String) {
         guard var flow = flows[harness] else { return }
         switch snapshot.state {
@@ -299,17 +379,25 @@ public final class GuidedSignIns {
             return end(harness, snapshot.error ?? GuidedSignInWords.expired)
         case .known(.awaitingCode):
             guard let url = snapshot.url else { return }
+            guard Self.opens(url) else { return refuse(harness) }
             var paste = GuidedFlow.Paste(url: url, codeHint: snapshot.codeHint, hint: snapshot.hint)
             if case let .pasting(held) = flow.stage { (paste.sending, paste.said) = (held.sending, held.said) }
             flow.stage = .pasting(paste)
         case .known(.awaitingBrowser):
             guard let url = snapshot.url, let code = snapshot.userCode else { return }
+            guard Self.opens(url) else { return refuse(harness) }
             flow.stage = .approving(GuidedFlow.Device(url: url, userCode: code, hint: snapshot.hint))
         case .known(.starting), .unknown:
             break
         }
         flow.expiresAt = snapshot.expiresAt ?? flow.expiresAt
         flows[harness] = flow
+    }
+
+    /// A page this app will not open: the flow cancelled at the server and said over, with a sign-in afresh.
+    private func refuse(_ harness: String) {
+        if let id = flows[harness]?.id, let client = client() { cancel(harness, id: id, client: client) }
+        end(harness, GuidedSignInWords.unopenable)
     }
 
     /// Done: the flow forgotten, its sheet gone by itself.
@@ -326,6 +414,7 @@ public final class GuidedSignIns {
         flow.code = ""
         flow.id = nil
         flow.expiresAt = nil
+        flow.reading = false
         flows[harness] = flow
     }
 
@@ -338,6 +427,13 @@ public final class GuidedSignIns {
         launches[harness] = nil
         guard let flow = flows.removeValue(forKey: harness) else { return }
         if flow.open, let id = flow.id, let client = client() { cancel(harness, id: id, client: client) }
+    }
+
+    /// The sheet of `harness` over `host` went from the screen: where it went without being put away (the place under it torn
+    /// down), the flow is left as if it were.
+    public func disappeared(_ harness: String, from host: SignInHost) {
+        guard shown == GuidedShown(harness: harness, host: host) else { return }
+        leave(harness)
     }
 
     /// The person signed out, or another signed in: every flow forgotten, nothing cancelled (the session that held them is gone), and
@@ -356,14 +452,17 @@ public final class GuidedSignIns {
     // MARK: Requests
 
     /// Sends what `request` asks with the person's API, now; what it answers is placed only while the same person is signed in.
-    private func send(_ request: @escaping @Sendable (SailClient) async -> @MainActor (GuidedSignIns) -> Void) {
-        guard let client = client() else { return }
+    /// False where no one is, and nothing was sent.
+    @discardableResult
+    private func send(_ request: @escaping @Sendable (SailClient) async -> @MainActor (GuidedSignIns) -> Void) -> Bool {
+        guard let client = client() else { return false }
         let generation = generation
         track(Task { [weak self] in
             let place = await request(client)
             guard let self, generation == self.generation else { return }
             place(self)
         })
+        return true
     }
 
     private func track(_ task: Task<Void, Never>) {
@@ -398,20 +497,19 @@ public final class GuidedSignIns {
         snapshot.state == .known(.awaitingCode) || snapshot.state == .known(.awaitingBrowser)
     }
 
-    /// Whether the server no longer holds the flow.
-    private static func gone(_ error: SailError) -> Bool {
-        if case let .refused(refusal) = error { refusal.code == .known(.notFound) } else { false }
+    /// Whether this app opens `address`: an `https` page alone.
+    private static func opens(_ address: String) -> Bool {
+        URL(string: address)?.scheme?.lowercased() == "https"
     }
 
-    /// Whether the server ended the flow for good: refused, expired, or no longer held.
-    private static func over(_ error: SailError) -> Bool {
-        guard case let .refused(refusal) = error else { return false }
-        return refusal.code == .known(.conflict) || refusal.code == .known(.notFound)
+    /// The code of the server's refusal; nil for any other failure.
+    private static func code(of error: SailError) -> Open<ErrorCode>? {
+        if case let .refused(refusal) = error { refusal.code } else { nil }
     }
 
     /// Why it did not go, in the server's words, scrubbed of any code by the server; else the network's.
     private static func words(_ error: SailError) -> String {
-        if gone(error) { return GuidedSignInWords.gone }
+        if code(of: error) == .known(.notFound) { return GuidedSignInWords.gone }
         return ChatWords.refusal(error) ?? error.description
     }
 

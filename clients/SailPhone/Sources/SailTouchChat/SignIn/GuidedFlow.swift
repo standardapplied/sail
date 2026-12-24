@@ -3,29 +3,70 @@ import SailAPI
 
 /// A sign-in to one harness that the server drives (WIRE.md 4zk), as the app holds it while its sheet shows: whom it signs in to, where
 /// it stands, and what the person typed. Its page's address, the code shown to enter there, the code pasted and the flow's id are
-/// credentials: they are held here alone, never written anywhere, and gone with the flow. Its description names none of them, so a
-/// test's failure or a log that prints a flow says only where it stands.
-public struct GuidedFlow: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+/// credentials: they are held here alone, never written anywhere, and gone with the flow. Neither it nor any part of it that holds one
+/// says one in its description or its reflection, so a test's failure, a dump or a log that prints it says only where it stands.
+public struct GuidedFlow: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     /// Where it stands: its page on its way; a code to paste from the page (`paste_code`); a code to enter on the page, approved there
     /// (`device_code`); over, in the server's words, with a sign-in afresh offered; or done.
-    public enum Stage: Equatable, Sendable {
+    public enum Stage: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
         case starting
         case pasting(Paste)
         case approving(Device)
         case ended(String)
         case done
+
+        public var description: String {
+            switch self {
+            case .starting: "starting"
+            case let .pasting(paste): "pasting(\(paste))"
+            case .approving: "approving"
+            case .ended: "ended"
+            case .done: "done"
+            }
+        }
+
+        public var debugDescription: String {
+            description
+        }
+
+        public var customMirror: Mirror {
+            Mirror(self, children: ["stage": description])
+        }
     }
 
     /// A code to paste: the page that gives it, what the server says of the code and of the sign-in, and the code's sending.
-    public struct Paste: Equatable, Sendable {
+    public struct Paste: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
         public internal(set) var url: String
         public internal(set) var codeHint: String?
         public internal(set) var hint: String?
         /// The code is on its way to the server.
         public internal(set) var sending = false
-        /// What is said under the field: the server's refusal of the code, which may be typed again (`422`), or that its sending
-        /// was not confirmed (``GuidedSignInWords/unconfirmed``), which offers Try again.
+        /// What is said under the field: the server's refusal of the code, which may be typed again (`422`); that its sending was not
+        /// confirmed (``GuidedSignInWords/unconfirmed``), which offers Try again; or that the server is still checking a code of it.
         public internal(set) var said: Said?
+
+        /// A code is on its way or being checked: nothing more is sent, and the sheet is not put away by a swipe.
+        public var busy: Bool {
+            sending || said == .checking
+        }
+
+        public var description: String {
+            let said = switch said {
+            case .refused?: "refused"
+            case .unconfirmed?: "unconfirmed"
+            case .checking?: "checking"
+            case nil: "nothing said"
+            }
+            return "Paste(\(sending ? "sending" : "at rest"), \(said))"
+        }
+
+        public var debugDescription: String {
+            description
+        }
+
+        public var customMirror: Mirror {
+            Mirror(self, children: ["paste": description])
+        }
     }
 
     /// What is said of a code sent.
@@ -33,13 +74,27 @@ public struct GuidedFlow: Equatable, Sendable, CustomStringConvertible, CustomDe
         case refused(String)
         /// No answer came: the server may have taken it, so the flow is read again before it is sent again.
         case unconfirmed
+        /// The server said a code of it is already being checked (`409`): the flow is read until it says how that went.
+        case checking
     }
 
     /// A code to enter on the page, which the person approves there.
-    public struct Device: Equatable, Sendable {
+    public struct Device: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
         public internal(set) var url: String
         public internal(set) var userCode: String
         public internal(set) var hint: String?
+
+        public var description: String {
+            "Device(code held)"
+        }
+
+        public var debugDescription: String {
+            description
+        }
+
+        public var customMirror: Mirror {
+            Mirror(self, children: ["device": description])
+        }
     }
 
     public let harness: String
@@ -59,6 +114,8 @@ public struct GuidedFlow: Equatable, Sendable, CustomStringConvertible, CustomDe
     var attempt: Int
     /// A read of it is on its way.
     var reading = false
+    /// How many reads found a code the server said it was checking still asked for.
+    var checks = 0
 
     init(harness: String, named: String, thread: String?, attempt: Int) {
         self.harness = harness
@@ -85,18 +142,15 @@ public struct GuidedFlow: Equatable, Sendable, CustomStringConvertible, CustomDe
     }
 
     public var description: String {
-        let stage = switch stage {
-        case .starting: "starting"
-        case let .pasting(paste): paste.sending ? "pasting, sending" : paste.said == .unconfirmed ? "pasting, unconfirmed" : "pasting"
-        case .approving: "approving"
-        case .ended: "ended"
-        case .done: "done"
-        }
-        return "GuidedFlow(\(harness), \(stage)\(opened ? ", opened" : ""), code \(code.isEmpty ? "empty" : "typed"))"
+        "GuidedFlow(\(harness), \(stage)\(opened ? ", opened" : ""), code \(code.isEmpty ? "empty" : "typed"))"
     }
 
     public var debugDescription: String {
         description
+    }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: ["flow": description])
     }
 }
 
@@ -115,6 +169,10 @@ public enum GuidedSignInWords {
     public static let gone = "That sign-in ended."
     /// Said where its time ran out and the server could not be asked why.
     public static let expired = "This sign-in expired."
+    /// Said where the server gave a page this app does not open (anything but `https`).
+    public static let unopenable = "Sail can’t open that sign-in page."
+    /// Said while the server checks a code sent before.
+    public static let checking = "Checking the code"
     /// Said where the server failed it and said nothing of why.
     public static let failed = "That sign-in didn’t finish."
     /// The code's field, to VoiceOver.
@@ -125,8 +183,4 @@ public enum GuidedSignInWords {
         SignInWords.terminal(named)
     }
 
-    /// The code to enter, to VoiceOver, one character at a time: "Code K E L M ...".
-    public static func spoken(code: String) -> String {
-        "Code " + code.map(String.init).joined(separator: " ")
-    }
 }

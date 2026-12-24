@@ -18,6 +18,14 @@ struct DemoLaunchTests {
         #expect(!DemoLaunch(arguments: []).fake)
     }
 
+    /// A sign-in's sheet that types or sends a code is the demo's alone: without `-fake` the launch asks nothing of it.
+    @Test func aGuidedSignInIsLaunchedOnTheRecordedWireAlone() {
+        #expect(DemoLaunch(arguments: ["-guided", "paste-malformed"]).app.signIn == nil)
+        #expect(DemoLaunch(arguments: ["-guided", "paste-malformed"]).guided == nil)
+        let launch = DemoLaunch(arguments: ["-fake", "-guided", "paste-malformed"])
+        #expect(launch.app.signIn?.submits == true && launch.guided == GuidedSignInScript(code: .malformed))
+    }
+
     @Test func noArgumentsAskNothingOfTheApp() {
         #expect(DemoLaunch(arguments: ["SailPhoneDemo"]).app == AppLaunch())
     }
