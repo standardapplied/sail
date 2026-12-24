@@ -86,6 +86,11 @@ public final class MessagingNotFoundException extends RuntimeException {
     return new MessagingNotFoundException("No agent named '" + harness + "'.");
   }
 
+  public static MessagingNotFoundException signInFlow() {
+    return new MessagingNotFoundException(
+        "That sign-in has expired or ended. Start a new sign-in.");
+  }
+
   public static MessagingNotFoundException stream() {
     return new MessagingNotFoundException("Stream not found.");
   }

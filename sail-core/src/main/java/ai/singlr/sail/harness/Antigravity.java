@@ -86,7 +86,9 @@ final class Antigravity implements Harness {
         BINARY + " models",
         1,
         Remedy.of("Sign in in your browser, then paste the code here."),
-        List.of("accounts.google.com"));
+        List.of("accounts.google.com"),
+        SignIn.Flow.PASTE_CODE,
+        "Paste the authorization code or callback URL from Google.");
   }
 
   @Override

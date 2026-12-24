@@ -15,6 +15,7 @@
           "harness": "claude-code",
           "id": "claude-code",
           "name": "Claude Code",
+          "sign_in_flow": "paste_code",
           "signed_in": false
         },
         {
@@ -25,6 +26,7 @@
           "harness": "codex",
           "id": "codex",
           "name": "Codex CLI",
+          "sign_in_flow": "device_code",
           "signed_in": false
         }
       ],

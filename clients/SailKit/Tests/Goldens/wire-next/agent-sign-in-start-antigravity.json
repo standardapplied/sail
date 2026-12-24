@@ -1,0 +1,23 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/agents/antigravity/sign-in"
+  },
+  "response": {
+    "body": {
+      "code_hint": "Paste the authorization code or callback URL from Google.",
+      "code_required": true,
+      "expires_at": "2026-11-27T09:15:00.000Z",
+      "harness": "antigravity",
+      "id": "sflow_00000000000000000000000000000004",
+      "schema_version": 1,
+      "state": "awaiting_code",
+      "url": "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=golden&code_challenge=golden&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&state=p6agy"
+    },
+    "headers": {
+      "seq": "8"
+    },
+    "status": 201
+  }
+}

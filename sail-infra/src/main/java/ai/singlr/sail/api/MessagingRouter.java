@@ -42,7 +42,7 @@ import java.util.Optional;
  * route but a thread's terminal and files tickets, which declare {@link Gate#TERMINAL}, the
  * terminal door's own gate.
  */
-public final class MessagingRouter implements HttpHandler, RouteTable {
+public final class MessagingRouter implements HttpHandler, RouteTable, AutoCloseable {
 
   /**
    * The stores, stream log and fan-out hub a {@link MessagingRouter} and {@link StreamHandler}
@@ -239,6 +239,7 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
   private final ApiAuth auth;
   private final RateLimitGate rateLimits;
   private final Fallback fallback;
+  private final GuidedSignInManager guidedSignIn;
   private final List<Route<MessagingEndpoints.Endpoint>> routes;
 
   public MessagingRouter(Stores stores, ApiAuth auth, RateLimitGate rateLimits) {
@@ -299,8 +300,26 @@ public final class MessagingRouter implements HttpHandler, RouteTable {
     this.auth = Objects.requireNonNull(auth, "auth");
     this.rateLimits = Objects.requireNonNull(rateLimits, "rateLimits");
     this.fallback = fallback;
+    this.guidedSignIn =
+        new GuidedSignInManager(
+            GuidedSignInPty.live(terminal, remoteTerminal),
+            stores.clock(),
+            () -> {
+              for (var i = 0;
+                  i < 20
+                      && stores.hub().relayExternalTerminalSessions(stores.streamLog(), 50) == 50;
+                  i++) {
+                // Drain external stream rows so agent_auth.changed is relayed before completion.
+              }
+            });
     this.routes =
-        MessagingRoutes.table(endpoints, stores, turns, environments, terminal, remoteTerminal);
+        MessagingRoutes.table(
+            endpoints, stores, turns, environments, terminal, remoteTerminal, guidedSignIn);
+  }
+
+  @Override
+  public void close() {
+    guidedSignIn.close();
   }
 
   @Override

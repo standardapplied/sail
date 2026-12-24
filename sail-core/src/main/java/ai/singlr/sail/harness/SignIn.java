@@ -36,13 +36,58 @@ public record SignIn(
     String status,
     int signedOut,
     Remedy line,
-    List<String> hosts) {
+    List<String> hosts,
+    Flow flow,
+    String codeHint) {
+
+  /**
+   * How the server can drive this harness's sign-in without exposing a raw terminal (WIRE.md §4zk,
+   * P6).
+   */
+  public enum Flow {
+    /** Server starts login, returns browser URL, and accepts a pasted code back via API. */
+    PASTE_CODE("paste_code"),
+    /** Server starts login, returns browser URL + one-time user code, and polls until approved. */
+    DEVICE_CODE("device_code"),
+    /** Cannot be driven headlessly; clients fall back to {@code :sign-in-ticket} terminal. */
+    TERMINAL("terminal");
+
+    private final String wire;
+
+    Flow(String wire) {
+      this.wire = wire;
+    }
+
+    public String wire() {
+      return wire;
+    }
+
+    public boolean guided() {
+      return this != TERMINAL;
+    }
+
+    public boolean requiresCode() {
+      return this == PASTE_CODE;
+    }
+  }
 
   /** The highest exit a status can give of its own: from 124 up, a timeout's or the shell's. */
   public static final int LAST_OWN_EXIT = 123;
 
   private static final Pattern HOST =
       Pattern.compile("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+");
+
+  public SignIn(
+      String name,
+      Remedy how,
+      Remedy more,
+      String command,
+      String status,
+      int signedOut,
+      Remedy line,
+      List<String> hosts) {
+    this(name, how, more, command, status, signedOut, line, hosts, Flow.TERMINAL, "");
+  }
 
   public SignIn {
     Strings.requireNonBlank(name, "name");
@@ -68,5 +113,7 @@ public record SignIn(
             "'" + host + "' is not a host in lower case with no port, path or trailing dot");
       }
     }
+    Objects.requireNonNull(flow, "flow");
+    codeHint = codeHint == null ? "" : codeHint.trim();
   }
 }

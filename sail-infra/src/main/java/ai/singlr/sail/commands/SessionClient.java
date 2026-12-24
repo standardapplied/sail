@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.commands;
 
+import ai.singlr.sail.api.GuidedSignInPty;
 import ai.singlr.sail.api.SessionYield;
 import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.pty.PtyMessage;
@@ -12,7 +13,9 @@ import ai.singlr.sail.pty.PtyWire;
 import java.io.IOException;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
+import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SocketChannel;
+import java.nio.channels.WritableByteChannel;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -205,6 +208,48 @@ public final class SessionClient implements AutoCloseable {
         after = next;
       }
     }
+  }
+
+  /**
+   * Connects to the local {@code sail-pty-host} Unix socket, completes {@code SAILPT10} handshake
+   * and {@code Hello(credential)}, and returns a {@link GuidedSignInPty.WireStream} positioned
+   * right before reading {@link PtyMessage.Welcome}. Rejects blank credentials so callers can never
+   * fall back to the box-owner Unix identity.
+   */
+  public static GuidedSignInPty.WireStream openSignInStream(Path socket, String credential)
+      throws IOException {
+    if (credential == null || credential.isBlank()) {
+      throw new IOException("Guided sign-in requires a caller credential.");
+    }
+    var channel = SocketChannel.open(StandardProtocolFamily.UNIX);
+    try {
+      channel.connect(UnixDomainSocketAddress.of(socket));
+      PtyWire.handshake(channel, channel);
+    } catch (IOException | RuntimeException failed) {
+      channel.close();
+      throw failed;
+    }
+    try {
+      PtyWire.write(channel, new PtyMessage.Hello(credential));
+    } catch (IOException unread) {
+      var unused = unread;
+    }
+    return new GuidedSignInPty.WireStream() {
+      @Override
+      public ReadableByteChannel in() {
+        return channel;
+      }
+
+      @Override
+      public WritableByteChannel out() {
+        return channel;
+      }
+
+      @Override
+      public void close() throws IOException {
+        channel.close();
+      }
+    };
   }
 
   /** Sends the attach request and confirms it; frame traffic then belongs to the caller. */

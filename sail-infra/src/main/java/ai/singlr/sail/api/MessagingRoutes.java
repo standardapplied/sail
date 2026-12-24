@@ -29,7 +29,8 @@ final class MessagingRoutes {
       MessagingRouter.Turns turns,
       Environments environments,
       Optional<TerminalTickets> terminal,
-      Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal) {
+      Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal,
+      GuidedSignInManager guidedSignInManager) {
     var server = new ServerEndpoints(stores.db(), stores.streamLog(), stores.clock());
     var company =
         new CompanyEndpoints(
@@ -40,6 +41,8 @@ final class MessagingRoutes {
             !(turns.computers() instanceof NoComputers));
     var menu = new ChannelMenuEndpoints(stores, turns);
     var computer = new ComputerEndpoints(stores, turns, terminal, remoteTerminal);
+    var guidedSignIn =
+        new GuidedSignInEndpoint(stores, turns, computer.computers(), guidedSignInManager);
     var task = new TaskEndpoints(stores.tasks(), stores.board());
     var inbox = new InboxEndpoints(stores.inbox());
     var environment = new EnvironmentEndpoints(environments);
@@ -58,6 +61,10 @@ final class MessagingRoutes {
         route(GET, "/v1/people", membership, company::people),
         route(GET, "/v1/company/agents", membership, company::agents),
         route(POST, "/v1/agents/{harness}:sign-in-ticket", Gate.TERMINAL, computer::signInTicket),
+        route(POST, "/v1/agents/{harness}/sign-in", writes, guidedSignIn::start),
+        route(GET, "/v1/agents/{harness}/sign-in/{id}", membership, guidedSignIn::status),
+        route(POST, "/v1/agents/{harness}/sign-in/{id}/code", writes, guidedSignIn::submitCode),
+        route(DELETE, "/v1/agents/{harness}/sign-in/{id}", writes, guidedSignIn::cancel),
         route(GET, "/v1/tasks", membership, task::tasks),
         route(GET, "/v1/running", membership, computer::running),
         route(GET, "/v1/search", membership, scale::search),
