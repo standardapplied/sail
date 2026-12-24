@@ -219,6 +219,7 @@ final class ThreadModel {
         }
         actions.activity = activity
         actions.parent = parent
+        actions.thread = id
         let working = screen.members?.agents.first { $0.state == .working }?.name
         let queueing = screen.composer.sendOrQueue
         return ThreadChat(

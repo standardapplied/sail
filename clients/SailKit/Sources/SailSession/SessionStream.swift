@@ -316,6 +316,9 @@ extension SessionStore {
             case .known(.agent): .agents
             case .unknown: []
             }
+        // The person's own sign-in of a harness came or went (WIRE.md 4u, K2b): the agents' list a screen shows says it per caller,
+        // so it is read again (``agentsChanged()``) rather than written over from the event.
+        case "agent_auth.changed": return .agents
         case "runner.changed": return .runners
         case "person.changed": return .people
         default: return []

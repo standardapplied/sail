@@ -9,7 +9,10 @@ import SailSession
 /// members, the threads it holds of the channel, and the agents' list while the sheet shows), so drawing it reads nothing.
 ///
 /// Only what the wire says is said (WIRE.md 4zh): a member's own word (`status`, `working_threads`, `next_run_at`, `thread_id`,
-/// `last_active_at`) first, then the agents' list and the desks held. No Sign in, which this app cannot do yet.
+/// `last_active_at`) first, then the agents' list and the desks held. Sign in is offered for the person's own sign-in of a harness the
+/// list says they are signed out of (`signed_in: false`, WIRE.md 4u), never where it cannot say (`null`), and never for a company agent:
+/// one run by Sail's own runtime needs no one's sign-in, and of one run on a harness the wire says neither whose sign-in it runs on
+/// nor whether the person's would mend it.
 struct PeopleRoster: Equatable {
     /// How a member is drawn: a person's disc, a harness agent's square with its program's letters, or a company agent's square with
     /// its name's initials.
@@ -58,6 +61,8 @@ struct PeopleRoster: Equatable {
         let desk: String?
         /// A company agent the server paused: its row offers Resume, which the server refuses to one who may not (the Inbox's rule).
         var resumable = false
+        /// The harness the person signs in to from its row: a harness agent the agents' list says they are signed out of; nil otherwise.
+        var signsIn: String?
 
         /// The line under its name as of `now`; nil when the server says nothing of it.
         func said(now: Date, calendar: Calendar = .current) -> String? {
@@ -186,7 +191,8 @@ struct PeopleRoster: Equatable {
             return next.map(State.nextCheck)
         }()
         let thread = company ? member?.threadID ?? listed?.threadID ?? desk?.thread : nil
-        return Agent(id: id, name: name, face: face, state: state, desk: thread, resumable: paused)
+        let signsIn = !company && said.harnesses[harness ?? id]?.signedIn == false ? harness ?? id : nil
+        return Agent(id: id, name: name, face: face, state: state, desk: thread, resumable: paused, signsIn: signsIn)
     }
 }
 

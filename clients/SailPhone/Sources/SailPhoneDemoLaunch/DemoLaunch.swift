@@ -44,6 +44,7 @@ import SailPhoneTerminalsDemo
 ///     -newthread-choose channel|agent   a new thread opens with that chip's sheet up
 ///     -newthread-send TEXT        a new thread sends TEXT as soon as its channel's members are read
 ///     -newthread-refuses          the demo server refuses every new thread, in the recorded refusal's words
+///     -sign-in-refused            the demo server refuses every sign-in to a harness, in the recorded refusal's words
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -67,6 +68,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var manyMembers = false
     /// `-newthread-refuses`: the demo server refuses every new thread.
     public var refusesThreads = false
+    /// `-sign-in-refused`: the demo server refuses every sign-in to a harness.
+    public var refusesSignIns = false
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
     /// What the app is asked to open with.
@@ -109,6 +112,7 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-newthread-choose": app.channels.newThreadChoosing = arguments.next()
             case "-newthread-send": app.channels.newThreadSends = arguments.next()
             case "-newthread-refuses": refusesThreads = true
+            case "-sign-in-refused": refusesSignIns = true
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             default: break
@@ -157,7 +161,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox),
-            scripts: [TerminalsScript(mode: terminals)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : []),
+            scripts: [TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, device: Device.current()
         ).environment
     }

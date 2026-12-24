@@ -75,6 +75,63 @@ struct PeopleTests {
         #expect(roster.agents.last?.said(now: now, calendar: calendar) == "Signed out")
     }
 
+    // MARK: Sign in
+
+    /// The person's own sign-in, by what the agents' list says of it for them (WIRE.md 4u): Sign in where it says they are signed out,
+    /// nothing where they are in or it cannot say; never for a company agent, Sail's runtime's or one run on a harness, whose sign-in
+    /// the wire does not say the person's would mend.
+    @Test func signInIsOfferedForAHarnessThePersonIsSignedOutOfAndForNoOtherAgent() {
+        let helios = Member(channelID: channel, kind: .known(.companyAgent), id: "r-helios", name: "Revenue Counsel", left: false)
+        let agents = CompanyAgents(
+            agents: [
+                CompanyAgent(id: "claude-code", name: "Claude Code", harness: "claude-code", asksFirst: true, channels: [channel], signedIn: false),
+                CompanyAgent(id: "codex", name: "Codex", harness: "codex", asksFirst: false, channels: [channel], signedIn: true, authSource: .known(.subscription)),
+                CompanyAgent(id: "antigravity", name: "Antigravity", harness: "antigravity", asksFirst: false, channels: [channel], signedIn: nil),
+            ],
+            companyAgents: [
+                CompanyRoutineAgent(id: "r-chief", slug: "chief-of-staff", name: "Chief of Staff", channelID: channel, harness: "claude-code"),
+                CompanyRoutineAgent(id: "r-helios", slug: "revenue-counsel", name: "Revenue Counsel", channelID: channel, runtimeKind: "helios"),
+            ]
+        )
+        let roster = PeopleRoster(channel: members + [harness("antigravity", "Antigravity"), helios], me: me, agents: agents, now: now)
+        let offered = Dictionary(uniqueKeysWithValues: roster.agents.map { ($0.name, $0.signsIn) })
+        #expect(offered["Claude Code"] == .some("claude-code"), "signed out: Sign in, for the harness")
+        #expect(offered["Codex"] == .some(nil), "signed in: nothing")
+        #expect(offered["Antigravity"] == .some(nil), "the server cannot say: nothing")
+        #expect(offered["Chief of Staff"] == .some(nil), "a company agent on the signed-out harness: nothing")
+        #expect(offered["Revenue Counsel"] == .some(nil), "a company agent on Sail's runtime: nothing")
+        #expect(roster.agents.first { $0.name == "Claude Code" }?.state == .signedOut)
+        #expect(PeopleRoster(channel: members, me: me, now: now).agents.allSatisfy { $0.signsIn == nil }, "no list read, nothing offered")
+    }
+
+    @Test func aThreadsAgentOffersSignInAsTheChannelsDoes() {
+        let thread = ThreadMembers(people: [.init(id: me, name: "Uday", you: true)], agents: [.init(id: "claude-code", name: "Claude Code", state: .working), .init(id: "r-chief", name: "Chief of Staff")])
+        let agents = CompanyAgents(agents: [CompanyAgent(id: "claude-code", name: "Claude Code", harness: "claude-code", asksFirst: true, channels: [channel], signedIn: false)])
+        let roster = PeopleRoster(thread: thread, members: members, agents: agents, now: now)
+        #expect(roster.agents.map(\.signsIn) == ["claude-code", nil])
+        #expect(roster.agents.first?.state == .working, "what the thread says of it stays")
+    }
+
+    /// The recorded list (`wire-next/company-agents-signed-in`): Antigravity signed out, Claude Code and Codex in; once the stream says
+    /// the person signed in (`agent_auth.changed`) the list read again says so, and the row offers nothing.
+    @Test func theRecordedListOffersSignInForAntigravityAloneAndTheListReadAgainTakesItAway() throws {
+        let body = try Support.goldens.exchange("company-agents-signed-in", in: "wire-next").body
+        let agents = try Endpoint<CompanyAgents>.companyAgents.decode(HTTPResponse(status: 200, body: body))
+        let channelAgents = [harness("antigravity", "Antigravity CLI"), harness("claude-code", "Claude Code"), harness("codex", "Codex CLI")]
+        let roster = PeopleRoster(channel: channelAgents, me: me, agents: agents, now: now)
+        #expect(roster.agents.map(\.signsIn) == ["antigravity", nil, nil])
+        #expect(roster.agents.map(\.state) == [.signedOut, nil, nil])
+        var object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        object["agents"] = (object["agents"] as? [[String: Any]] ?? []).map { agent in
+            var agent = agent
+            if agent["harness"] as? String == "antigravity" { (agent["signed_in"], agent["auth_source"]) = (true, "subscription") }
+            return agent
+        }
+        let after = try Endpoint<CompanyAgents>.companyAgents.decode(HTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: object)))
+        let mended = PeopleRoster(channel: channelAgents, me: me, agents: after, now: now)
+        #expect(mended.agents.allSatisfy { $0.signsIn == nil && $0.state == nil }, "no Signed out, no Sign in")
+    }
+
     @Test func aCompanyAgentSaysItsRunItsPauseOrItsDesksNextRunAndLeadsToItsDesk() {
         let at = now.addingTimeInterval(3 * 3600)
         let desks = ["r-chief": PeopleRoster.Desk(thread: "t-desk", nextRunAt: at)]
@@ -254,7 +311,8 @@ struct PeopleTests {
         #expect(!waiting.known && waiting.faces.isEmpty && waiting.shown == 3)
         #expect(PeoplePile(channel: members, me: me).known && PeoplePile(channel: members, me: me).shown == waiting.shown, "the same room, known or not")
         #expect(PeoplePile.waiting(shown: 2).shown == 2)
-        #expect(PileFacesRoom.room(3) > PileFacesRoom.room(2) && PileFacesRoom.room(0) == 0)
+        #expect(PileMeasure.room(3) > PileMeasure.room(2) && PileMeasure.room(0) == 0)
+        #expect(PileMeasure.room(1) == PileMeasure.side && PileMeasure.room(3) == PileMeasure.side + 2 * (PileMeasure.side - PileMeasure.overlap), "overlapping, a face less the overlap a step")
     }
 
     // MARK: Adding to a thread

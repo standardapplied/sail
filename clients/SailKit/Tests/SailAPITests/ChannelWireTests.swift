@@ -42,6 +42,8 @@ private let stopped = "00000000-0000-7000-8000-000000000037"
 private let (ended, endedIn) = ("00000000-0000-7000-8000-000000000041", "00000000-0000-7000-8000-000000000042")
 /// The recorded thread whose computer runs the caller's terminal sessions, one of them titled.
 private let sessioned = "00000000-0000-7000-8000-000000000046"
+/// The thread a sign-in ticket names its computer by (WIRE.md 4u).
+private let signingIn = "00000000-0000-7000-8000-000000000067"
 /// The channel and thread the channel menu's writes were recorded on (I20).
 private let (menued, menuThread) = ("00000000-0000-7000-8000-000000000059", "00000000-0000-7000-8000-000000000060")
 /// The recorded channels of an Environment: one set up, one not.
@@ -101,6 +103,8 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-done": { try wrote(try await $0.send(.markDone(thread: menuThread))) },
     "thread-reopened": { try wrote(try await $0.send(.reopen(thread: menuThread))) },
     "thread-terminal-ticket-open": { try wrote(try await $0.send(try .threadTerminalTicket(sessioned, open: true))) },
+    "agent-sign-in-ticket": { try wrote(try await $0.send(try .agentSignInTicket("claude-code"))) },
+    "agent-sign-in-ticket-thread": { try wrote(try await $0.send(try .agentSignInTicket("claude-code", thread: signingIn))) },
     "thread-files-ticket": { try wrote(try await $0.send(.threadFilesTicket(turned))) },
     "thread-terminal-sessions": { try wrote(try await $0.send(.threadSessions(sessioned))) },
     "thread-terminal-sessions-stopped": { try wrote(try await $0.send(.threadSessions(sessioned))) },
@@ -206,6 +210,8 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-template-invalid-note": (.invalidRequest, { _ = try await $0.send(try .template(.save(note: try sent("refusal-template-invalid-note", "note")), channel: environed)) }),
     "refusal-template-no-edit": (.conflict, { _ = try await $0.send(try .templateTerminalTicket(channel: environed)) }),
     "refusal-terminals-forbidden": (.forbidden, { _ = try await $0.send(.terminals) }),
+    "refusal-agent-sign-in-not-owner": (.forbidden, { _ = try await $0.send(try .agentSignInTicket("claude-code", thread: signingIn)) }),
+    "refusal-agent-sign-in-unknown": (.notFound, { _ = try await $0.send(try .agentSignInTicket("unknown-agent")) }),
 ]
 
 private func the(_ thread: ChannelThread.Last, read: Int, participants: [String], activity: Int, channel unread: ChannelThread.ChannelUnread? = nil) -> ChannelThread {

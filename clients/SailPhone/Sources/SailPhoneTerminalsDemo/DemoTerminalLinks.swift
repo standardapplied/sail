@@ -21,6 +21,11 @@ public final class DemoTerminalLinks: TerminalLinks {
         return (answer.session, try Self.shell(fullScreen: false))
     }
 
+    public func signIn(to harness: String, thread: String?, reach: Reach) async throws(SailError) -> (session: String, link: any SessionLink) {
+        let answer = try await reach.client.send(try .agentSignInTicket(harness, thread: thread))
+        return (answer.session, try Self.shell(fullScreen: false))
+    }
+
     public func computers(running _: Set<String>) -> Set<String> {
         []
     }

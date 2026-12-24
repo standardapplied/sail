@@ -74,14 +74,21 @@ public struct ThreadLine: Equatable, Sendable {
     /// The divider a note of a routine's wake may be drawn as in place of its quiet line (its facts' words are the note's text,
     /// as before); nil on every other line.
     public let divider: WakeDivider?
+    /// The harness the person may sign in to again from this line: on the note that a turn of their own thread closed on their sign-in
+    /// of it having ended (``ChannelMessage/SignedOut``), the thread's turns running on its owner's sign-in. Nil on every other line,
+    /// and on that note in a thread of someone else's, whose owner alone can mend it.
+    public let signIn: String?
 
-    public init(key: Key, facts: Facts, comment: Bool = false, names: [String: String] = [:], day: Date? = nil, divider: WakeDivider? = nil) {
+    public init(
+        key: Key, facts: Facts, comment: Bool = false, names: [String: String] = [:], day: Date? = nil, divider: WakeDivider? = nil, signIn: String? = nil
+    ) {
         self.key = key
         self.facts = facts
         self.comment = comment
         self.names = names
         self.day = day
         self.divider = divider
+        self.signIn = signIn
     }
 
     /// The days `days` (each line's own, nil for a line that has none: the unread divider and the agent's open turn, which stay as
@@ -105,7 +112,7 @@ public struct ThreadLine: Equatable, Sendable {
             }
             defer { last = start }
             guard start != last else { return line }
-            return ThreadLine(key: line.key, facts: line.facts, comment: line.comment, names: line.names, day: start, divider: line.divider)
+            return ThreadLine(key: line.key, facts: line.facts, comment: line.comment, names: line.names, day: start, divider: line.divider, signIn: line.signIn)
         }
     }
 }
@@ -302,9 +309,12 @@ extension SessionStore {
         let asked = askIDs
         let channel = thread?.channelID
         var lines: [ThreadLine] = [], said: String?
-        func add(_ key: ThreadLine.Key, _ facts: MessageFacts, comment: Bool = false, names text: String? = nil, divider: WakeDivider? = nil) {
-            lines.append(ThreadLine(key: key, facts: .message(facts), comment: comment, names: text.map { names(in: $0, of: channel) } ?? [:], divider: divider))
+        func add(_ key: ThreadLine.Key, _ facts: MessageFacts, comment: Bool = false, names text: String? = nil, divider: WakeDivider? = nil, signIn: String? = nil) {
+            lines.append(ThreadLine(
+                key: key, facts: .message(facts), comment: comment, names: text.map { names(in: $0, of: channel) } ?? [:], divider: divider, signIn: signIn
+            ))
         }
+        let owns = me != nil && thread?.owner == me
         for message in messages {
             if message.seq == unreadFrom { add(.new, .new) }
             let key = ThreadLine.Key.message(message.id), author = message.author, text = message.text ?? ""
@@ -318,7 +328,7 @@ extension SessionStore {
             case .known(.steps): add(key, .steps(folded(message)))
             case .known(.note): add(key, .line(text), divider: message.woke.map { woke in
                 WakeDivider(woke, text: text, quiet: woke.quietBefore.map { RoutineWords.quiet($0, now: now, calendar: calendar) })
-            })
+            }, signIn: owns ? message.signedOut?.agent : nil)
             case .known(.answer):
                 guard let given = message.answer, !asked.contains(given.ask) else { continue }
                 add(key, .line(ThreadWords.answered(by: named(author), given.decision, plan: false, message: given.message, answers: given.answers)))

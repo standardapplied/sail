@@ -7,6 +7,7 @@ import SailPhoneSession
 import SailSession
 import SailSurface
 import SailTerminal
+import SailTouchChat
 
 /// The phone's Terminals, held for as long as someone is signed in: the Cloud list as the Mac lists it (``CloudTerminalsModel``), the
 /// sessions the person opened kept attached and warm, and the count of those that want them, which the drawer shows wherever the
@@ -27,7 +28,7 @@ public final class TerminalsHub {
 
     public let list = CloudTerminalsModel()
     /// By row id, where a session the person opened stands; none for one not opened (or let go).
-    public private(set) var entries: [String: TerminalOpening] = [:]
+    public internal(set) var entries: [String: TerminalOpening] = [:]
     /// The row whose terminal is shown, if any: the one session the hub holds shown, by what its page asked (``show(_:to:)``), not
     /// where the person is, which the shell's path says.
     public private(set) var selected: String?
@@ -41,9 +42,15 @@ public final class TerminalsHub {
     public private(set) var closing: Set<String> = []
     /// By row id, where the connection of a session held stands, as its own events said last.
     private var phases: [String: SessionPhase] = [:]
+    /// By harness, where a sign-in the person asked stands (``AgentSignIns``).
+    public internal(set) var signIns: [String: SignInStanding] = [:]
+    /// By row id, what a sign-in's terminal is called: no list holds a sign-in.
+    var signInTitles: [String: String] = [:]
+    /// Shows terminal `id` where the person's terminals are: the shell's, set by whoever composes the app.
+    @ObservationIgnored public var showsTerminal: @MainActor (String) -> Void = { _ in }
 
-    @ObservationIgnored private let links: any TerminalLinks
-    @ObservationIgnored private let reach: @MainActor () -> Reach?
+    @ObservationIgnored let links: any TerminalLinks
+    @ObservationIgnored let reach: @MainActor () -> Reach?
     @ObservationIgnored private let onWanting: @MainActor (Int) -> Void
     @ObservationIgnored private let awayFor: Duration
     @ObservationIgnored private var viewers: [String: Set<UUID>] = [:]
@@ -55,7 +62,7 @@ public final class TerminalsHub {
     @ObservationIgnored private var issued = 0
     @ObservationIgnored private var away: Task<Void, Never>?
     @ObservationIgnored private var watches: [any NSObjectProtocol] = []
-    @ObservationIgnored private lazy var kept = RecentlyKept<String, KeptTerminal>(
+    @ObservationIgnored lazy var kept = RecentlyKept<String, KeptTerminal>(
         cap: Self.keptCap, keeps: { [weak self] in self?.selected == $0.id }, letGo: { [weak self] id, terminal in self?.letGo(id, terminal) }
     )
 
@@ -264,13 +271,13 @@ public final class TerminalsHub {
         list.groups.first { $0.rows.contains { $0.id == id } }?.title
     }
 
-    /// What a terminal's header says: its row's title, else a shell.
+    /// What a terminal's header says: a sign-in's name, its row's title, else a shell.
     public func title(of id: String) -> String {
-        list.row(id)?.title ?? "Shell"
+        signInTitles[id] ?? list.row(id)?.title ?? "Shell"
     }
 
     /// `link` read for its events as long as it is held: each is `heard`, so the phase is kept for the screen to read.
-    private func observe(_ link: any SessionLink, id: String) -> any SessionLink {
+    func observe(_ link: any SessionLink, id: String) -> any SessionLink {
         phases[id] = link.phase
         return ObservedLink(link) { [weak self] event in self?.heard(event, from: id) }
     }
@@ -380,6 +387,8 @@ public final class TerminalsHub {
         entries = [:]
         over = []
         viewers = [:]
+        signIns = [:]
+        signInTitles = [:]
     }
 
     private func letGo(_ id: String, _ held: KeptTerminal) {

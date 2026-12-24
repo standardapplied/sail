@@ -1,3 +1,4 @@
+import SailAPI
 import SailDesign
 import SailSession
 import Foundation
@@ -47,6 +48,13 @@ public struct ThreadLineView: View, Equatable {
                     DateSeparator(Self.words(of: divider, day: line.day))
                 }
             }
+        case let .message(facts) where line.signIn != nil:
+            if let harness = line.signIn {
+                VStack(alignment: .leading, spacing: Look.Space.xs) {
+                    MessageRowView(facts, comment: line.comment, names: line.names)
+                    SignInNoteAction(harness: harness, thread: actions.thread)
+                }
+            }
         case let .message(facts):
             MessageRowView(facts, comment: line.comment, names: line.names, tryAgain: { actions.tryAgain(line.key) }, toggleSteps: { actions.toggleSteps(line.key) })
         case let .ask(facts):
@@ -76,3 +84,21 @@ public struct ThreadLineView: View, Equatable {
         day.map { divider.after(day: ThreadWords.day($0, now: now, calendar: calendar)) } ?? divider.words
     }
 }
+
+/// Sign in, under the note that the person's sign-in of a harness ended in a thread of theirs: the note's words stay the server's, why it
+/// did not open and the button under them, at the note's leading edge, the button's own touch room above it the gap. Its own view, so where the sign-in stands redraws it alone.
+private struct SignInNoteAction: View {
+    let harness: String
+    let thread: String?
+    @Environment(\.agentSignIns) private var signIns
+
+    var body: some View {
+        if signIns != nil {
+            VStack(alignment: .leading, spacing: Look.Space.xs) {
+                SignInWhy(harness: harness)
+                SignInButton(harness: harness, named: EnvironmentWords.agent(harness), thread: thread)
+            }
+        }
+    }
+}
+

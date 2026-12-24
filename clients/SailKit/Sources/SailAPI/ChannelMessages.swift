@@ -38,6 +38,8 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     public let childThreadID: String?
     public let childTitle: String?
     public let childAgent: String?
+    /// The harness a `note` of a turn that closed on its sign-in having ended names (``SignedOut/reason``); nil on any other message.
+    public let agent: String?
     /// On the note of a routine's wake (``Woke/reason``): what woke it, and that trigger's own words; nil on any other message.
     public let triggerKind: Open<Woke.Trigger>?
     public let triggerLabel: String?
@@ -49,7 +51,8 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         id: String, clientID: ClientID? = nil, threadID: String, seq: Int, author: String, at: Date, kind: Open<Kind>,
         text: String? = nil, mentions: [String]? = nil, turnID: String? = nil, steps: Steps? = nil,
         billingSource: Open<BillingSource>? = nil, costCents: Int? = nil, clipped: Bool? = nil, ask: Ask? = nil,
-        answer: Answer? = nil, directed: Bool? = nil, event: Int = 0, spawned: Spawned? = nil, woke: Woke? = nil
+        answer: Answer? = nil, directed: Bool? = nil, event: Int = 0, spawned: Spawned? = nil, woke: Woke? = nil,
+        signedOut: SignedOut? = nil
     ) {
         self.id = id
         self.clientID = clientID
@@ -69,7 +72,8 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
         self.answer = answer
         self.directed = directed
         self.event = event
-        reason = spawned.map { _ in Spawned.reason } ?? woke.map { _ in Woke.reason }
+        reason = spawned.map { _ in Spawned.reason } ?? woke.map { _ in Woke.reason } ?? signedOut.map { _ in SignedOut.reason }
+        agent = signedOut?.agent
         childThreadID = spawned?.thread
         childTitle = spawned?.title
         childAgent = spawned?.agent
@@ -103,6 +107,26 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
             self.trigger = trigger
             self.label = label
             self.quietBefore = quietBefore
+        }
+    }
+
+    /// The sign-in a `note` says the thread's turn found ended (`reason: "agent_signed_out"`, WIRE.md section 4u, K2c): the harness the
+    /// thread's owner signs in to again; nil for any other message, and for such a note that names no harness.
+    public var signedOut: SignedOut? {
+        guard kind == .known(.note), reason == SignedOut.reason, let agent, !agent.isEmpty else { return nil }
+        return SignedOut(agent: agent)
+    }
+
+    /// A turn that closed because the thread owner's sign-in of its harness ended, as its note names it: the harness. Who signs in is
+    /// the thread's owner, on whose sign-in its turns run; the note's `text` says it in words for a client that reads no more.
+    public struct SignedOut: Equatable, Sendable {
+        /// What the note's `reason` says.
+        public static let reason = "agent_signed_out"
+
+        public let agent: String
+
+        public init(agent: String) {
+            self.agent = agent
         }
     }
 
@@ -222,7 +246,7 @@ public struct ChannelMessage: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, directed, event, reason
+        case id, seq, author, at, kind, text, mentions, steps, clipped, ask, answer, directed, event, reason, agent
         case billingSource = "billing_source"
         case costCents = "cost_cents"
         case childThreadID = "child_thread_id"

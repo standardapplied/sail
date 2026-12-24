@@ -82,6 +82,29 @@ import Testing
         #expect(bench.desk.asked.count == 0)
     }
 
+    /// The person's sign-in of a harness came or went (`agent_auth.changed`, WIRE.md 4u, K2b): the list shown is read again, so a row
+    /// that said Signed out loses it once the server says so, and the event's own `channel_id: ""` moves no channel.
+    @Test func thePersonsSignInChangingReadsTheShownListAgain() async throws {
+        let bench = Bench()
+        let stream = try await bench.launch()
+        bench.store.readCompanyAgents()
+        try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents-signed-in", in: "wire-next", seq: 1))
+        await bench.until { bench.store.companyAgents != .reading }
+        #expect(bench.store.companyAgents?.list?.agents.first { $0.harness == "antigravity" }?.signedIn == false)
+        stream.write(try Wire.frame("agent-auth-changed", in: "wire-next", id: 11) { $0["object"] = ["harness": "antigravity", "signed_in": true, "auth_source": "subscription"] })
+        try await bench.asked("GET /v1/company/agents").answer(try Wire.answer("company-agents-signed-in", in: "wire-next", seq: 11) { body in
+            body["agents"] = (body["agents"] as? [[String: Any]] ?? []).map { agent in
+                var agent = agent
+                if agent["harness"] as? String == "antigravity" { (agent["signed_in"], agent["auth_source"]) = (true, "subscription") }
+                return agent
+            }
+        })
+        await bench.until { bench.store.companyAgents?.list?.agents.first { $0.harness == "antigravity" }?.signedIn == true }
+        stream.write(try Wire.frame("agent-auth-changed-signed-out", in: "wire-next", id: 12))
+        _ = try await bench.asked("GET /v1/company/agents")
+        #expect(bench.store.cursor == Cursor(12))
+    }
+
     /// A read again that fails keeps the list shown.
     @Test func aReadAgainThatFailsKeepsTheListShown() async throws {
         let bench = Bench()

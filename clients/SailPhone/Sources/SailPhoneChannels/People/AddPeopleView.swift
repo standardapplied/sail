@@ -2,6 +2,7 @@ import SailAPI
 import SailDesign
 import SailPhoneSession
 import SailSession
+import SailTouchChat
 import SailTouchLook
 import SwiftUI
 
@@ -23,20 +24,22 @@ struct AddPeopleView: View {
 
     var body: some View {
         Watching(session, [.threads, .connection]) { store in
-            List {
+            PeoplePage {
+                SheetSectionHead(PeopleWords.people)
                 switch store.addable(to: channel) {
                 case let .success(people)? where people.isEmpty:
-                    Text("Everyone is in this channel.").sailText(.small).foregroundStyle(Color(look.textSecondary)).pickRow(on: look.surface)
+                    Text("Everyone is in this channel.").sailText(.small).foregroundStyle(Color(look.textSecondary))
                 case let .success(people)?:
-                    ForEach(people, id: \.id) { row($0).pickRow(on: look.surface) }
+                    ForEach(people, id: \.id) { row($0) }
                 case let .failure(error)?:
-                    Text(error.description).sailText(.small).foregroundStyle(Color(look.error)).pickRow(on: look.surface)
-                    if error.mayTryAgain { Button(Said.tryAgain) { store.readCandidates(of: channel) }.sailText(.labelStrong).pickRow(on: look.surface) }
+                    VStack(alignment: .leading, spacing: Look.Space.xs) {
+                        Text(error.description).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
+                        if error.mayTryAgain { RowButton(Said.tryAgain) { store.readCandidates(of: channel) } }
+                    }
                 case nil:
-                    ProgressView().frame(maxWidth: .infinity, minHeight: Look.Size.bar).accessibilityLabel("Loading").pickRow(on: look.surface)
+                    ProgressView().frame(maxWidth: .infinity, minHeight: PeopleMeasure.rowHeight).accessibilityLabel("Loading")
                 }
             }
-            .pickList(on: look.surface)
         }
         .task(id: channel) { store.readCandidates(of: channel) }
         .onDisappear { store.closeCandidates() }
@@ -46,41 +49,37 @@ struct AddPeopleView: View {
     }
 
     private func row(_ person: Candidate) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(person.name).sailText(.label).foregroundStyle(Color(look.text))
-                Text("@" + person.handle).sailText(.small).foregroundStyle(Color(look.textSecondary))
-            }
-            Spacer()
-            switch AddState(adding[person.id].flatMap { store.outcome(of: $0) }) {
+        let state = AddState(adding[person.id].flatMap { store.outcome(of: $0) })
+        let refusal: String? = switch state {
+        case let .refused(words), let .unconfirmed(words): words
+        default: nil
+        }
+        return PeopleRow(face: .person(person.name), name: person.name, said: "@" + person.handle) {
+            RowRefusal(words: refusal)
+        } offer: {
+            switch state {
             case .none:
-                Button("Add") { adding[person.id] = store.add(person.id, to: channel) }
-                    .sailText(.labelStrong)
+                RowButton(PeopleWords.add) { adding[person.id] = store.add(person.id, to: channel) }
                     .accessibilityLabel("Add \(person.name)")
             case .adding:
-                Text("Adding…").sailText(.small).foregroundStyle(Color(look.textSecondary))
+                RowButton(PeopleWords.adding, busy: true) {}
+                    .accessibilityLabel(PeopleWords.adding + " " + person.name)
             case .added:
                 Text("Added").sailText(.small).foregroundStyle(Color(look.textSecondary))
-            case let .refused(words):
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(words).sailText(.small).foregroundStyle(Color(look.error)).multilineTextAlignment(.trailing)
-                    // Nothing was done: asked again as a new add.
-                    Button("Try again") {
-                        if let client = adding[person.id] { store.discard(client) }
-                        adding[person.id] = store.add(person.id, to: channel)
-                    }
-                    .sailText(.labelStrong)
+            case .refused:
+                // Nothing was done: asked again as a new add.
+                RowButton(PeopleWords.tryAgain) {
+                    if let client = adding[person.id] { store.discard(client) }
+                    adding[person.id] = store.add(person.id, to: channel)
                 }
-            case let .unconfirmed(words):
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(words).sailText(.small).foregroundStyle(Color(look.error)).multilineTextAlignment(.trailing)
-                    // The server may have it: asked again under the same name, which it takes as the same add.
-                    Button("Ask again") { if let client = adding[person.id] { store.retry(client) } }
-                        .sailText(.labelStrong)
-                }
+                .accessibilityLabel(PeopleWords.tryAgain + " " + person.name)
+            case .unconfirmed:
+                // The server may have it: asked again under the same name, which it takes as the same add.
+                RowButton(PeopleWords.askAgain) { if let client = adding[person.id] { store.retry(client) } }
+                    .accessibilityLabel(PeopleWords.askAgain + " " + person.name)
             }
         }
-        .frame(minHeight: Look.Size.rowTwoLine)
+        .accessibilityElement(children: .contain)
     }
 }
 
