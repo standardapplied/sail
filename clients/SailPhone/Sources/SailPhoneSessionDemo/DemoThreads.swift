@@ -17,9 +17,11 @@ import SailAPI
 /// - The step each working agent is on (`turn.doing`, N1), and what each ask of the person asks and who asks it (`ask.summary`,
 ///   `ask.by`, N2).
 /// - The working thread's computer running with files changed, and the newest file its done sub-thread made.
-/// - A channel's members with two agents and the company's own Chief of Staff, whose desk wakes it next at 14:00; the agents' list
-///   with the person signed in to Claude Code and out of Codex; and a thread's messages, its sub-threads' and its notes of their
-///   start.
+/// - A channel's members with two agents and the company's own Chief of Staff, whose desk wakes it next at 14:00, and Revenue Counsel,
+///   which Sail's own runtime runs; the agents' list with the person signed in to Claude Code and out of Codex; and a thread's
+///   messages, its sub-threads' and its notes of their start.
+/// - A thread of the person's whose turn found their sign-in of Codex ended, and one of Ada's whose turn found hers of Claude Code
+///   ended, each closing on the server's note of it (WIRE.md 4u, K2c).
 ///
 /// A route not named here is answered as before (the goldens). The messages the person posts and the threads they start are answered
 /// as the server answers them, with the new message or thread.
@@ -38,6 +40,9 @@ public struct DemoThreads: Sendable {
         public static let designSpec = id(712)
         public static let chiefOfStaff = id(707)
         public static let outreach = id(706)
+        /// A thread of the person's whose agent's turn found their sign-in of Codex ended; and one of Ada's whose turn found hers of
+        /// Claude Code ended, which only she can mend.
+        public static let signedOut = id(716), signedOutElsewhere = id(703)
     }
 
     static func id(_ number: Int) -> String {
@@ -282,6 +287,7 @@ public struct DemoThreads: Sendable {
                 channelID: channel, kind: .known(.companyAgent), id: Self.engLead, name: "Eng Lead", handle: "eng-lead", left: false, harness: .known(.claudeCode),
                 asksFirst: true, status: .known(.paused), pausedReason: Self.engLeadPaused, consecutiveFailures: 3
             ),
+            Member(channelID: channel, kind: .known(.companyAgent), id: Self.counsel, name: "Revenue Counsel", handle: "revenue-counsel", left: false, asksFirst: true, status: .known(.idle)),
         ]
     }
 
@@ -289,6 +295,8 @@ public struct DemoThreads: Sendable {
     static let chief = id(708)
     /// The company's own agent the server paused after its runs failed, which the Inbox asks to resume too; and why.
     static let engLead = "00000000-0000-7000-8000-000000000082", engLeadPaused = "It could not reach GitHub."
+    /// The company's own agent Sail's runtime runs (`runtime_kind: "helios"`, no harness): it needs no one's sign-in.
+    static let counsel = "00000000-0000-7000-8000-000000000083"
 
     /// The agents' list: the person signed in to Claude Code and out of Codex, and the Chief of Staff idle between its runs.
     func companyAgents() -> CompanyAgents {
@@ -304,6 +312,7 @@ public struct DemoThreads: Sendable {
                     id: Self.engLead, slug: "eng-lead", name: "Eng Lead", channelID: channel, harness: Self.claude, enabled: false, status: .known(.paused),
                     pausedReason: Self.engLeadPaused, consecutiveFailures: 3
                 ),
+                CompanyRoutineAgent(id: Self.counsel, slug: "revenue-counsel", name: "Revenue Counsel", channelID: channel, runtimeKind: "helios", status: .known(.idle)),
             ]
         )
     }
@@ -322,7 +331,7 @@ public struct DemoThreads: Sendable {
             let at = base.addingTimeInterval(-minutes * 60)
             let agent = extra.agents.first.map { ChannelThread.Agent(id: $0, forPerson: me, direct: .known(.owner), directEffective: .known(.owner)) }
             rows.append(ChannelThread(
-                id: id, channelID: channel, title: title, visibility: .known(.channel), owner: me, participants: [me, bob], last: .init(seq: extra.seq, author: author, text: text, at: at),
+                id: id, channelID: channel, title: title, visibility: .known(.channel), owner: extra.owner ?? me, participants: [me, bob], last: .init(seq: extra.seq, author: author, text: text, at: at),
                 activity: activity, lastReadSeq: read ? extra.seq : extra.seq - 1, computer: extra.computer, createdAt: at.addingTimeInterval(-3600),
                 direct: .known(.owner), agent: agent, agents: extra.agents.isEmpty ? nil : extra.agents.map { ChannelThread.Agent(id: $0, forPerson: me, direct: .known(.owner), directEffective: .known(.owner)) },
                 turn: extra.working.map { .init(turnID: "\(id).turn", agent: $0, since: at, doing: extra.doing, words: extra.words, nextIndex: streamed + 1) },
@@ -339,7 +348,7 @@ public struct DemoThreads: Sendable {
             ))
         add(Known.release, app, "Release 0.84.18", minutes: 9, text: "Release notes are ready. I need your approval to tag and publish.", author: claude, read: false,
             extra: Spec(seq: 3, agents: [claude], ask: me, asks: "Tag and publish 0.84.18"))
-        add(id(716), app, "Flaky resize test", minutes: 55, text: "Fixed on main; the retry is gone.", read: false)
+        add(Known.signedOut, app, "Flaky resize test", minutes: 55, text: Self.signedOut(Self.codex, in: "Uday"), author: codex, read: false, extra: Spec(agents: [codex]))
         let checked = base.addingTimeInterval(-25 * 60), next = Self.nextCheck(after: base)
         if deskAtRest {
             // Folded, its newest quiet checks came after its wake, three minutes ago: the latest half a minute ago.
@@ -357,7 +366,7 @@ public struct DemoThreads: Sendable {
                 desk: .init(id: Self.chief, slug: "chief-of-staff", name: "Chief of Staff", lastRun: .init(status: .known(.waitingApproval), at: checked), nextRunAt: next)
             ))
         }
-        add(id(703), app, "ZFS pool resize", minutes: 95, text: "Resilver finished overnight; no errors.")
+        add(Known.signedOutElsewhere, app, "ZFS pool resize", minutes: 95, text: Self.signedOut(claude, in: "Ada Lovelace"), author: claude, extra: Spec(agents: [claude], owner: bob))
         add(id(704), app, "Launch checklist", minutes: 190, text: "Tests are green.", author: me)
         for number in 0 ..< 56 {
             add(id(800 + number), app, "Weekly sync notes, week \(56 - number)", minutes: 300 + Double(number) * 720, text: "Notes added to the doc.")
@@ -424,6 +433,14 @@ public struct DemoThreads: Sendable {
         var computer = ChannelThread.Computer(kind: .known(.none), state: .known(.none))
         /// The newest file it made.
         var made: String?
+        /// Whose thread it is, where it is not the person's.
+        var owner: String?
+    }
+
+    /// The note a turn writes when it closed on its owner's sign-in of `harness` having ended, in the server's words for a person named
+    /// `owner` (WIRE.md 4u, K2c; `wire-next/stream-message-added-signed-out`).
+    static func signedOut(_ harness: String, in owner: String) -> String {
+        "\(EnvironmentWords.agent(harness)) is not signed in in \(owner)'s workspace. \(owner) signs in there in a terminal, and the next message here starts it."
     }
 
     /// When the routine's desk next checks: 14:00, today's while it is ahead, else tomorrow's.
@@ -552,6 +569,14 @@ public struct DemoThreads: Sendable {
                     ask: .init(to: Self.me, requestID: "req-demo-1", question: "Tag and publish 0.84.18", options: [.known(.allow), .known(.deny)], request: request), event: 3
                 ),
             ]
+        case Known.signedOut, Known.signedOutElsewhere:
+            guard let held = all.first(where: { $0.id == thread }), let harness = held.agent?.id else { return [] }
+            let asked = text(1, held.owner, "\(MentionTokensDemo.token(harness)) the resize test fails on the new runner: find out why.", 70, mentions: [harness])
+            let note = ChannelMessage(
+                id: "\(thread).2", threadID: thread, seq: 2, author: harness, at: held.last.at, kind: .known(.note), text: held.last.text, turnID: "\(thread).1", event: 2,
+                signedOut: .init(agent: harness)
+            )
+            return [asked, note]
         case Known.driveSteps:
             return [text(1, Self.claude, "Driving the terminal steps one by one.", 8), text(2, Self.claude, "Running the terminal suites.", 6)]
         case Known.designSpec:

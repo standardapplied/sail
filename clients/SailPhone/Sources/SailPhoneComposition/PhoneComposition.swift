@@ -3,6 +3,7 @@ import SailPhoneInbox
 import SailPhoneSession
 import SailPhoneShell
 import SailPhoneTerminals
+import SailTouchChat
 import SwiftUI
 
 /// What the one who composes the app asks each part of it to open with. The app itself asks nothing.
@@ -26,6 +27,8 @@ public struct AppLaunch: Equatable, Sendable {
 public struct PhoneComposition {
     public let app: PhoneApp
     let screens: LiveScreens
+    /// The person's terminals, which hold the sign-ins to harnesses a row offers.
+    let terminals: TerminalsHub
 
     /// `terminalLinks` makes the way terminal sessions are reached from who is signed in: the device's runner doors by default.
     public init(
@@ -34,6 +37,7 @@ public struct PhoneComposition {
     ) {
         let app = PhoneApp(environment: environment, launch: launch.phone)
         let terminals = TerminalsHub(app: app, links: terminalLinks)
+        terminals.showsTerminal = { [weak shell = app.shell] id in shell?.select(.terminal(id)) }
         PushDelegate.notices = app.notices
         var destinations = ChannelsPhone.destinations(shell: app.shell, launch: launch.channels)
         destinations.inbox = { place in AnyView(InboxScreen(session: place.session, launch: launch.inbox)) }
@@ -47,6 +51,7 @@ public struct PhoneComposition {
         destinations.terminals = { _ in terminals.destination(launch: launch.terminals) }
         destinations.terminal = { id, _ in terminals.session(id, launch: launch.terminals) }
         self.app = app
+        self.terminals = terminals
         screens = LiveScreens(app: app, destinations: destinations)
     }
 }
@@ -63,6 +68,7 @@ public struct PhoneRoot: View {
     public var body: some View {
         let app = composition.app
         PhoneShell(model: app.shell, screens: composition.screens)
+            .environment(\.agentSignIns, composition.terminals)
             .task { await app.launchApp() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { app.becameActive() }

@@ -50,17 +50,15 @@ struct AddAgentsView: View {
     var body: some View {
         Watching(session, [.threads, .thread, .connection]) { store in
             let choices = AgentChoices(members: store.members[channel] ?? [], thread: store.held(thread: thread))
-            List {
-                SheetSectionHead(PeopleWords.agents).pickRow(on: look.surface)
+            PeoplePage {
+                SheetSectionHead(PeopleWords.agents)
                 if choices.choices.isEmpty {
                     Text(choices.allIn ? PeopleWords.everyAgentIn : PeopleWords.noAgents)
                         .sailText(.small)
                         .foregroundStyle(Color(look.textSecondary))
-                        .pickRow(on: look.surface)
                 }
-                ForEach(choices.choices) { choice in row(choice, store: store).pickRow(on: look.surface) }
+                ForEach(choices.choices) { choice in row(choice, store: store) }
             }
-            .pickList(on: look.surface)
         }
         .onAppear { session.store.showAgentAdds(to: thread) }
         .onDisappear { session.store.letGoAgentAdds(to: thread) }
@@ -71,23 +69,15 @@ struct AddAgentsView: View {
 
     private func row(_ choice: AgentChoices.Choice, store: SessionStore) -> some View {
         let outcome = store.outcome(ofAdding: choice.id, to: thread)
-        return HStack(spacing: Look.Space.m) {
-            PeopleFaceView(face: choice.face, side: Look.Size.railTile)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(choice.name).sailText(.label).foregroundStyle(Color(look.text)).lineLimit(1)
-                if choice.paused {
-                    Text(PeopleWords.paused).sailText(.small).foregroundStyle(Color(look.textSecondary))
-                }
-                switch outcome {
-                case let .refused(words)?, let .unconfirmed(words)?:
-                    Text(words).sailText(.small).foregroundStyle(Color(look.error)).fixedSize(horizontal: false, vertical: true)
-                default: EmptyView()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        let refusal: String? = switch outcome {
+        case let .refused(words)?, let .unconfirmed(words)?: words
+        default: nil
+        }
+        return PeopleRow(face: choice.face, name: choice.name, said: choice.paused ? PeopleWords.paused : nil) {
+            RowRefusal(words: refusal)
+        } offer: {
             if !choice.paused { act(choice, outcome: outcome, store: store) }
         }
-        .frame(minHeight: Look.Size.rowTwoLine)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("members-add-agent-\(choice.id)")
     }
@@ -99,14 +89,7 @@ struct AddAgentsView: View {
         case .unconfirmed?: PeopleWords.askAgain
         default: PeopleWords.add
         }
-        return Button { store.addAgent(choice.id, to: thread) } label: {
-            HStack(spacing: Look.Space.s) {
-                if busy { ProgressView().controlSize(.small).tint(Color(look.text)) }
-                Text(busy ? PeopleWords.adding : words).lineLimit(1).fixedSize()
-            }
-        }
-        .buttonStyle(CardButtonStyle(kind: .quiet, look: look, outlined: true))
-        .disabled(busy)
-        .accessibilityLabel(busy ? PeopleWords.adding + " " + choice.name : words + " " + choice.name)
+        return RowButton(busy ? PeopleWords.adding : words, busy: busy) { store.addAgent(choice.id, to: thread) }
+            .accessibilityLabel(busy ? PeopleWords.adding + " " + choice.name : words + " " + choice.name)
     }
 }

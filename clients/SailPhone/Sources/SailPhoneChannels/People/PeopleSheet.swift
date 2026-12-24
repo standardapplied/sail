@@ -14,7 +14,8 @@ enum PeoplePlace {
 
 /// People and agents, over a channel or a thread (``PeopleRoster``): the people, then the agents with the one line the server says
 /// of each and, where an agent keeps a desk, the way to it (the sheet goes and the desk's thread opens); a paused company agent's
-/// Resume; and at the foot Add people, a page of its own in the sheet. The agents' list is read once as it shows and let go as it
+/// Resume; a harness the person is signed out of, Sign in (the sheet goes and its terminal opens); and at the foot Add people, a page
+/// of its own in the sheet. It has no title on the page, its section heads saying what it lists; VoiceOver is told its name. The agents' list is read once as it shows and let go as it
 /// goes; the members it lists are the channel's, held already and kept live while it shows (``SessionStore/watchMembers(of:)``:
 /// read again as the channel's open turns move, coalesced). Redrawn by the members, the channel's threads, the thread and the
 /// agents' list, not by the conversation.
@@ -30,6 +31,7 @@ struct PeopleSheet: View {
     /// Its watch of the channel's members, which it alone ends.
     @State private var watch: Int?
     @Environment(\.look) private var look
+    @Environment(\.dismiss) private var dismiss
 
     init(session: PhoneSession, place: PeoplePlace, large: Bool = false, adding: Bool = false, open: @escaping @MainActor (String) -> Void) {
         self.session = session
@@ -53,7 +55,7 @@ struct PeopleSheet: View {
                     roster: roster(store), agentsFailed: agentsFailed(store), resumes: resumes(store), here: here,
                     adds: AddPeoplePage.offered(channel: channel, named: channelName(store), thread: here), open: open,
                     resume: { routine in if let channel { store.resume(routine: routine, in: channel) } },
-                    retry: { store.readCompanyAgents() }
+                    retry: { store.readCompanyAgents() }, letGo: { dismiss() }
                 )
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: AddPeoplePage.self) { page in
@@ -131,8 +133,9 @@ struct AddPeoplePage: Hashable {
     }
 }
 
-/// The list of the sheet, pure over the roster: its title, People, Agents (and why what they do is not said, with Try again, where
-/// the agents' list could not be read). Lazy, so a channel of hundreds of members draws only what is in sight.
+/// The list of the sheet, pure over the roster: People, Agents (and why what they do is not said, with Try again, where the agents'
+/// list could not be read), under the grabber with room to breathe. Lazy, so a channel of hundreds of members draws only what is in
+/// sight.
 private struct PeopleSheetList: View {
     let roster: PeopleRoster?
     let agentsFailed: SailError?
@@ -144,12 +147,14 @@ private struct PeopleSheetList: View {
     let open: @MainActor (String) -> Void
     let resume: (String) -> Void
     let retry: () -> Void
+    /// Lets go of the sheet: a sign-in's terminal is opened over it.
+    let letGo: @MainActor () -> Void
     @Environment(\.look) private var look
+    @Environment(\.agentSignIns) private var signIns
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                SheetTitle(PeopleWords.title)
                 if let roster {
                     if !roster.people.isEmpty {
                         SheetSectionHead(PeopleWords.people)
@@ -177,31 +182,34 @@ private struct PeopleSheetList: View {
                     }
                 } else {
                     ProgressView()
-                        .frame(maxWidth: .infinity, minHeight: Look.Size.rowTwoLine)
+                        .frame(maxWidth: .infinity, minHeight: PeopleMeasure.rowHeight)
                         .accessibilityLabel("Loading")
                 }
                 ForEach(Array(adds.enumerated()), id: \.element) { index, page in addRow(page, first: index == 0) }
             }
-            .padding(.horizontal, Look.Space.xl)
-            .padding(.bottom, Look.Space.xl)
+            .padding(.horizontal, PeopleMeasure.side)
+            .padding(.top, PeopleMeasure.underGrabber)
+            .padding(.bottom, PeopleMeasure.side)
         }
         .background(Color(look.surface))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(PeopleWords.title)
     }
 
     /// A row of the list's foot: a page of its own in the sheet; a hairline over the first.
     private func addRow(_ page: AddPeoplePage, first: Bool) -> some View {
         NavigationLink(value: page) {
-            HStack(spacing: Look.Space.m) {
+            HStack(spacing: PeopleMeasure.faceGap) {
                 Image(systemName: "plus")
                     .sailSymbol(TouchIcon.row, weight: .regular)
                     .foregroundStyle(Color(look.textSecondary))
-                    .frame(width: Look.Size.railTile)
+                    .frame(width: PeopleMeasure.face)
                 Text(page.words)
                     .sailText(.labelStrong)
                     .foregroundStyle(Color(look.text))
                 Spacer(minLength: 0)
             }
-            .frame(minHeight: Look.Size.rowTwoLine)
+            .frame(minHeight: PeopleMeasure.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -211,8 +219,8 @@ private struct PeopleSheetList: View {
     }
 
     /// An agent's row: a tap opens its desk where it keeps one (not the thread the sheet is over); a paused company agent offers
-    /// Resume at its end, busy while it is on its way, the server's refusal said under it in its words. To VoiceOver one sentence,
-    /// its desk the row's action and Resume a named one.
+    /// Resume at its end, busy while it is on its way, the server's refusal said under it in its words; a harness the person is signed
+    /// out of offers Sign in, the same way. To VoiceOver one sentence, its desk the row's action and Resume a named one.
     private func agentRow(_ agent: PeopleRoster.Agent, now: Date) -> some View {
         let desk = agent.opens(from: here)
         let outcome = resumes[agent.id]
@@ -222,116 +230,43 @@ private struct PeopleSheetList: View {
         default: nil
         }
         let said = agent.said(now: now)
-        return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, refusal: refusal, leads: desk != nil && !agent.resumable) {
-            if agent.resumable { ResumeButton(busy: busy) { resume(agent.id) } }
+        let signIn = agent.signsIn.flatMap { harness in signIns.map { (harness: harness, doors: $0) } }
+        return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, leads: desk != nil && !agent.resumable) {
+            RowRefusal(words: refusal)
+            if let harness = agent.signsIn { SignInWhy(harness: harness) }
+        } offer: {
+            if agent.resumable {
+                RowButton(PeopleWords.resume, busy: busy) { resume(agent.id) }
+                    .accessibilityIdentifier("members-resume")
+            } else if let harness = agent.signsIn {
+                SignInButton(harness: harness, named: agent.name, opened: letGo)
+            }
         }
         .onTapGesture { if let desk { open(desk) } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(PeopleWords.spoken(name: agent.name, kind: PeopleWords.agent, lines: [said, agent.why, refusal]))
+        .accessibilityLabel(PeopleWords.spoken(
+            name: agent.name, kind: PeopleWords.agent, lines: [said, agent.why, refusal, signIn.flatMap { $0.doors.standing(of: $0.harness)?.why }]
+        ))
         .accessibilityAddTraits(desk == nil ? [] : .isButton)
         .accessibilityHint(desk == nil ? "" : PeopleWords.opensDesk)
         .accessibilityAction { if let desk { open(desk) } }
         .accessibilityActions {
             if agent.resumable, !busy { Button(PeopleWords.resume) { resume(agent.id) } }
+            if !agent.resumable, let signIn, signIn.doors.standing(of: signIn.harness) != .asking {
+                Button(SignInWords.terminal(agent.name)) { signIn.doors.signIn(to: signIn.harness, named: agent.name, thread: nil, opened: letGo) }
+            }
         }
         .accessibilityIdentifier("members-agent-\(agent.id)")
     }
 
     private func failed(_ error: SailError) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Look.Space.xs) {
             Text(PeopleWords.agentsUnread + " " + error.description)
                 .sailText(.small)
                 .foregroundStyle(Color(look.error))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, Look.Space.s)
-            if error.mayTryAgain {
-                Button(action: retry) {
-                    Text(Said.tryAgain)
-                        .sailText(.labelStrong)
-                        .foregroundStyle(Color(look.text))
-                        .frame(minHeight: Look.Size.bar)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+            if error.mayTryAgain { RowButton(Said.tryAgain, action: retry) }
         }
-    }
-}
-
-/// A row of the sheet: the member's face, their name and the line under it, why under that where an agent is paused and the
-/// server's refusal of its resume; at its end what it offers, or a chevron where a tap leads somewhere; a hairline over every row
-/// but a section's first.
-private struct PeopleRow<Offer: View>: View {
-    let face: PeopleRoster.Face
-    let name: String
-    let said: String?
-    var why: String?
-    var refusal: String?
-    var leads = false
-    @ViewBuilder var offer: Offer
-    @Environment(\.look) private var look
-
-    var body: some View {
-        HStack(spacing: Look.Space.m) {
-            PeopleFaceView(face: face, side: Look.Size.railTile)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(name)
-                    .sailText(.label)
-                    .foregroundStyle(Color(look.text))
-                    .lineLimit(1)
-                if let said { secondary(said) }
-                if let why { secondary(why) }
-                if let refusal {
-                    Text(refusal)
-                        .sailText(.small)
-                        .foregroundStyle(Color(look.error))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            offer
-            if leads {
-                Image(systemName: Symbol.chevronTrailing.rawValue)
-                    .sailSymbol(.xs, weight: .semibold)
-                    .foregroundStyle(Color(look.textTertiary))
-                    .accessibilityHidden(true)
-            }
-        }
-        .padding(.vertical, Look.Space.xs)
-        .frame(minHeight: Look.Size.rowTwoLine)
-        .contentShape(Rectangle())
-    }
-
-    private func secondary(_ line: String) -> some View {
-        Text(line)
-            .sailText(.small)
-            .foregroundStyle(Color(look.textSecondary))
-            .lineLimit(1)
-    }
-}
-
-extension PeopleRow where Offer == EmptyView {
-    init(face: PeopleRoster.Face, name: String, said: String?) {
-        self.init(face: face, name: name, said: said) { EmptyView() }
-    }
-}
-
-/// Resume, at a paused agent's row's end: the small outlined button, as a list's row offers one (a filled one is the Inbox row's
-/// and the ask card's alone); while it is on its way, busy and not pressed again.
-private struct ResumeButton: View {
-    let busy: Bool
-    let action: () -> Void
-    @Environment(\.look) private var look
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Look.Space.s) {
-                if busy { ProgressView().controlSize(.small).tint(Color(look.text)) }
-                Text(PeopleWords.resume).lineLimit(1).fixedSize()
-            }
-        }
-        .buttonStyle(CardButtonStyle(kind: .quiet, look: look, outlined: true))
-        .disabled(busy)
-        .accessibilityIdentifier("members-resume")
     }
 }

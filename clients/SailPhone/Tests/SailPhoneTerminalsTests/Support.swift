@@ -95,6 +95,19 @@ final class FakeLinks: TerminalLinks {
         return (nextOpened, link)
     }
 
+    /// The sign-ins asked, by harness and the thread named, in order.
+    var signIns: [(harness: String, thread: String?)] = []
+    var nextSignIn = "signin-00000001"
+
+    func signIn(to harness: String, thread: String?, reach _: Reach) async throws(SailError) -> (session: String, link: any SessionLink) {
+        signIns.append((harness, thread))
+        if gated, let error = await withCheckedContinuation({ (wait: CheckedContinuation<SailError?, Never>) in waiting.append(wait) }) { throw error }
+        if let refuse { throw refuse }
+        let link = try Self.session()
+        made[nextSignIn, default: []].append(link)
+        return (nextSignIn, link)
+    }
+
     func computers(running: Set<String>) -> Set<String> {
         self.running = running
         return woken

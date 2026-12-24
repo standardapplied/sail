@@ -19,6 +19,8 @@ public struct ChatActions {
     /// Open what is happening in the thread (the activity line pressed), and go to the thread a sub-thread was started from.
     public var activity: @MainActor () -> Void = {}
     public var parent: @MainActor () -> Void = {}
+    /// The thread the conversation is of: a note's Sign in asks for its sign-in terminal in this thread's computer (``SignInButton``).
+    public var thread: String?
 
     public init() {}
 }

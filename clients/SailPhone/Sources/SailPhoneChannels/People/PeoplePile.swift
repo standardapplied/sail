@@ -1,3 +1,4 @@
+import CoreText
 import SailAPI
 import SailDesign
 import SailTouchChat
@@ -83,8 +84,8 @@ struct PeopleFaceView: View {
     }
 }
 
-/// The pile's label in the bar: its faces side by side, then the count. The bar's
-/// glass is round it; the button that holds it is 44 pt tall.
+/// The pile's label in the bar: its faces overlapping, then the count, quiet beside them. The bar's glass is round it; the button that
+/// holds it is 44 pt tall.
 struct PeoplePileLabel: View, Equatable {
     let pile: PeoplePile
     /// Room is kept at its sides: it stands alone in its glass, not beside More in a thread's.
@@ -100,11 +101,93 @@ struct PeoplePileLabel: View, Equatable {
     }
 }
 
-/// The room a pile's faces take in the bar.
-enum PileFacesRoom {
-    /// The width of `shown` faces side by side, touching.
+/// How a pile is drawn: its faces a one-line row's tile, each but the first stepping a face less the overlap after the one before, and
+/// parted from it by a ring of whatever is behind (the bar's glass, cut out of the face under it), so the overlap reads in light and
+/// dark alike; an agent's face the person's soft square, its corner the mark's. The count stands a cluster's gap after the faces.
+enum PileMeasure {
+    static let side = Look.Size.tileS
+    static let overlap = Look.Space.xs
+    static let ring = Look.hairline * 1.5
+    static let agentCorner = Look.Corner.mark
+    static let countGap = Look.Space.s
+    static let count = TextStyle<TextFace.Sans>.small.weighted(.medium)
+
+    static var step: Double {
+        side - overlap
+    }
+
+    /// The width of `shown` faces overlapping.
     static func room(_ shown: Int) -> Double {
-        Double(shown) * Look.Size.tileS - Double(max(shown - 1, 0)) * Look.hairline
+        shown > 0 ? side + Double(shown - 1) * step : 0
+    }
+}
+
+/// A face of the pile, at the pile's side: a person's disc, an agent's soft square with its letters in the mono face. Quieter than the
+/// marks of a list's row, which name whom they draw in full: in a pile it is only who is here.
+private struct PileFace: View {
+    /// nil for a face whose member is not read yet: a blank disc.
+    let face: PeopleRoster.Face?
+    @Environment(\.look) private var look
+
+    var body: some View {
+        let mark = look.avatarInitials, side = PileMeasure.side
+        Group {
+            switch face {
+            case let .person(name)?:
+                Text(PersonDisc.initials(name)).font(Font(TouchFont.sans(.labelStrong, size: side * 0.38)))
+            case let .agent(name, harness)?:
+                Text(Self.letters(ProgramMark.of(harness: harness), name: name)).font(Font(TouchFont.mono(.key.weighted(.semibold), size: side * 0.4)))
+            case let .companyAgent(name)?:
+                Text(PeopleRoster.initials(of: name)).font(Font(TouchFont.mono(.key.weighted(.semibold), size: side * 0.4)))
+            case nil:
+                Color.clear
+            }
+        }
+        .foregroundStyle(Color(mark.ink))
+        .frame(width: side, height: side)
+        .background(Color(mark.fill ?? look.fillWell), in: Self.shape(face))
+    }
+
+    /// The outline of `face`: a disc for a person and a blank, a soft square for an agent.
+    static func shape(_ face: PeopleRoster.Face?) -> AnyShape {
+        switch face {
+        case .agent?, .companyAgent?: AnyShape(RoundedRectangle(cornerRadius: PileMeasure.agentCorner))
+        case .person?, nil: AnyShape(Circle())
+        }
+    }
+
+    /// An agent's letters, as its row's mark says them ("Cl", "Cx", "Ag"), by its name where its program has no mark.
+    private static func letters(_ mark: ProgramMark, name: String) -> String {
+        switch mark.family {
+        case .claudeCode: "Cl"
+        case .codex: "Cx"
+        case .antigravity: "Ag"
+        default: String(name.prefix(1)).uppercased() + String(name.dropFirst().prefix(1)).lowercased()
+        }
+    }
+}
+
+/// The ring a face is parted from the one before by: that face's outline, grown by the ring, cut out of this one where they overlap.
+private struct Parted: ViewModifier {
+    /// The face before this one, nil for the first.
+    let before: PeopleRoster.Face??
+
+    func body(content: Content) -> some View {
+        if let before {
+            let side = PileMeasure.side, grown = side + 2 * PileMeasure.ring
+            content.mask {
+                Rectangle()
+                    .overlay {
+                        PileFace.shape(before)
+                            .frame(width: grown, height: grown)
+                            .position(x: side / 2 - PileMeasure.step, y: side / 2)
+                            .blendMode(.destinationOut)
+                    }
+                    .compositingGroup()
+            }
+        } else {
+            content
+        }
     }
 }
 
@@ -112,39 +195,46 @@ private struct PileFaces: View {
     let pile: PeoplePile
     let roomy: Bool
     @Environment(\.look) private var look
+    /// The count's size as Dynamic Type sets it, for its words' middle to stand at the faces'.
+    @ScaledMetric(relativeTo: .body) private var countSize = TouchScale.points(PileMeasure.count.size)
 
     var body: some View {
-        HStack(spacing: Look.Space.s) {
-            // Touching, not stacked: the bar's glass draws what it holds in its own vibrant ink, so a ring filled in the page's
-            // ink would show as a blot in the dark. Its room is its full count of faces, fewer drawn at its trailing end.
-            HStack(spacing: -Look.hairline) {
-                if pile.known {
-                    ForEach(Array(pile.faces.enumerated()), id: \.offset) { _, face in
-                        PeopleFaceView(face: face, side: Look.Size.tileS)
-                    }
-                } else {
-                    ForEach(0 ..< pile.shown, id: \.self) { _ in
-                        Circle().fill(Color(look.fillWell)).frame(width: Look.Size.tileS, height: Look.Size.tileS)
-                    }
+        let middle = capHeight / 2
+        HStack(spacing: PileMeasure.countGap) {
+            // Its room is its full count of faces, fewer drawn at its trailing end, so nothing moves as its members arrive.
+            let faces: [PeopleRoster.Face?] = pile.known ? pile.faces.map(Optional.some) : Array(repeating: nil, count: pile.shown)
+            ZStack(alignment: .leading) {
+                ForEach(Array(faces.enumerated()), id: \.offset) { index, face in
+                    PileFace(face: face)
+                        .modifier(Parted(before: index == 0 ? nil : .some(faces[index - 1])))
+                        .offset(x: Double(index) * PileMeasure.step)
                 }
             }
-            .frame(width: PileFacesRoom.room(pile.shown), alignment: .trailing)
+            .frame(width: PileMeasure.room(faces.count), height: PileMeasure.side, alignment: .leading)
+            .frame(width: PileMeasure.room(pile.shown), alignment: .trailing)
             // The count's own width, digits of one width: two digits' room at least, so a count that arrives or grows to 99 moves
-            // nothing, and "99+" at most.
-            ZStack(alignment: .leading) {
+            // nothing, and "99+" at most; a count narrower than its room stands in its middle, so the room left over is shared by its
+            // sides and the pill's padding reads even. Its digits' middle, not its line's, stands at the faces' middle.
+            ZStack {
                 Text(Self.roomy).hidden()
                 Text(pile.known ? PeopleWords.pileCount(pile.count) : "")
                     .foregroundStyle(Color(look.textSecondary))
             }
-            .sailText(.labelStrong)
+            .sailText(PileMeasure.count)
             .monospacedDigit()
             .fixedSize()
+            .alignmentGuide(VerticalAlignment.center) { line in line[.firstTextBaseline] - middle }
         }
         .padding(.horizontal, roomy ? Look.Space.xs : 0)
         .frame(minHeight: Look.Size.bar)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(pile.known ? PeopleWords.pile(pile.count) : PeopleWords.title)
+    }
+
+    /// The height of the count's digits, as its face sets them at its size.
+    private var capHeight: Double {
+        CTFontGetCapHeight(TouchFont.sans(PileMeasure.count, size: countSize))
     }
 
     private static let roomy = "00"

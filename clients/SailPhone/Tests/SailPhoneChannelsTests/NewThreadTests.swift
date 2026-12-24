@@ -196,7 +196,7 @@ struct NewThreadTests {
         let model = NewThreadModel(session: session, channel: Support.app)
         session.store.open(channel: Support.app)
         #expect(await Support.eventually { model.membersRead })
-        #expect(model.agents.map(\.name) == ["Claude Code", "Codex", "Chief of Staff"])
+        #expect(model.agents.map(\.name) == ["Claude Code", "Codex", "Chief of Staff", "Revenue Counsel"], "a company agent Sail’s runtime runs is offered as any other")
         session.stop()
     }
 
