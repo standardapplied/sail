@@ -213,11 +213,12 @@ public final class PhoneShellModel {
         guard exists(new), !new.isPresented else { return }
         let tabs = [tab] + PhoneTab.allCases.filter { $0 != tab }
         guard let holder = tabs.first(where: { path(of: $0).last == old }) else { return }
-        var path = path(of: holder)
-        path.removeLast()
-        path.removeAll { $0 == new }
-        path.append(new)
-        setPath(path, of: holder)
+        // Named apart from `path(of:)`: the older compiler reads a local of that name, used after a closure that calls it, as circular.
+        var pages = path(of: holder)
+        pages.removeLast()
+        pages.removeAll { $0 == new }
+        pages.append(new)
+        setPath(pages, of: holder)
     }
 
     /// Whether any tab's path holds `destination`: a page drawn again (the width changed) is still in it; one gone back from is not.
