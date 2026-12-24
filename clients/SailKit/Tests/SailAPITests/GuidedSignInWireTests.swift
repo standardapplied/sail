@@ -58,11 +58,13 @@ import Testing
         #expect(cancelAt == Cursor(8))
     }
 
-    @Test func malformedRefusedAndExpiredCodesDecodeServerRefusals() async throws {
+    @Test func malformedRefusedExpiredBusyAndTimedOutCodesDecodeServerRefusals() async throws {
         let cases: [(String, String, String, ErrorCode)] = [
             ("refusal-agent-sign-in-code-malformed", "sflow_00000000000000000000000000000001", "missing-hash", .invalidRequest),
             ("refusal-agent-sign-in-code-refused", "sflow_00000000000000000000000000000002", "badcode#badstate", .conflict),
             ("refusal-agent-sign-in-expired", "sflow_00000000000000000000000000000005", "latecode#latestate", .conflict),
+            ("refusal-agent-sign-in-code-busy", "sflow_00000000000000000000000000000006", "second#code", .signInBusy),
+            ("refusal-agent-sign-in-code-timed-out", "sflow_00000000000000000000000000000007", "silent#code", .signInTimedOut),
         ]
         for (golden, id, code, expectedCode) in cases {
             let ex = try Exchange(golden, in: "wire-next")

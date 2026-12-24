@@ -52,6 +52,8 @@ public enum ErrorCode: String, CaseIterable, Sendable {
     case loginNotStored = "login_not_stored"
     case notYourWorkspace = "not_your_workspace"
     case harnessNotInstalled = "harness_not_installed"
+    case signInBusy = "sign_in_busy"
+    case signInTimedOut = "sign_in_timed_out"
     case ownerGone = "owner_gone"
     case workspaceStopped = "workspace_stopped"
     case agentStatusFailed = "agent_status_failed"

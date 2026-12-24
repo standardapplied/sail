@@ -6,15 +6,22 @@
 package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.pty.PtyWire;
 import ai.singlr.sail.store.ProjectStore;
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.channels.Pipe;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
@@ -25,6 +32,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 
@@ -40,6 +49,8 @@ import java.util.function.BiConsumer;
  *   <li>{@code agent-sign-in-code-completed.json}
  *   <li>{@code refusal-agent-sign-in-code-malformed.json}
  *   <li>{@code refusal-agent-sign-in-code-refused.json}
+ *   <li>{@code refusal-agent-sign-in-code-busy.json}
+ *   <li>{@code refusal-agent-sign-in-code-timed-out.json}
  *   <li>{@code refusal-agent-sign-in-expired.json}
  *   <li>{@code agent-sign-in-cancelled.json}
  * </ul>
@@ -61,6 +72,8 @@ final class P6WireGoldens {
       throws Exception {
     Files.createDirectories(dir);
     var flowSeq = new AtomicInteger();
+    var holdReceived = new CountDownLatch(1);
+    var releaseHold = new CountDownLatch(1);
     var door =
         new TerminalTickets(
             new TerminalTickets.Host() {
@@ -81,7 +94,8 @@ final class P6WireGoldens {
               @Override
               public GuidedSignInPty.WireStream openSignInStream(String credential)
                   throws IOException {
-                return fakePtyStream(P6WireGoldens::driveScenario);
+                return fakePtyStream(
+                    (create, host) -> driveScenario(create, host, holdReceived, releaseHold));
               }
             },
             new InetSocketAddress("127.0.0.1", 7070),
@@ -205,6 +219,117 @@ final class P6WireGoldens {
           "/v1/agents/claude-code/sign-in/" + expiredFlowId + "/code",
           sam,
           Map.of("code", "latecode#latestate"));
+
+      // 8. Concurrent code submission while verification is in flight -> 409 sign_in_busy
+      var busyStart =
+          YamlUtil.parseMap(
+              http.send("POST", "/v1/agents/claude-code/sign-in", sam, Map.of()).body());
+      var busyFlowId = busyStart.get("id").toString();
+      pinFlow(recorder, flowSeq, busyFlowId);
+      var firstSubmit =
+          Thread.ofVirtual()
+              .start(
+                  () -> {
+                    try {
+                      http.send(
+                          "POST",
+                          "/v1/agents/claude-code/sign-in/" + busyFlowId + "/code",
+                          sam,
+                          Map.of("code", "hold#first"));
+                    } catch (Exception ignored) {
+                      var unused = ignored;
+                    }
+                  });
+      try {
+        assertTrue(holdReceived.await(5, TimeUnit.SECONDS));
+        recorder.record(
+            http::send,
+            "refusal-agent-sign-in-code-busy",
+            "POST",
+            "/v1/agents/claude-code/sign-in/" + busyFlowId + "/code",
+            sam,
+            Map.of("code", "second#code"));
+      } finally {
+        releaseHold.countDown();
+        firstSubmit.join(5_000);
+        assertEquals(false, firstSubmit.isAlive());
+      }
+
+      // 9. Code submission where CLI neither accepts nor re-prompts -> 504 sign_in_timed_out
+      recordSubmitTimedOut(bench, door, recorder, flowSeq, sam);
+    }
+  }
+
+  private static void recordSubmitTimedOut(
+      ThreadBench bench,
+      TerminalTickets door,
+      WireGoldensTest.Recorder recorder,
+      AtomicInteger flowSeq,
+      String token)
+      throws Exception {
+    try (var shortManager =
+            new GuidedSignInManager(
+                GuidedSignInPty.live(Optional.of(door), Optional.empty()),
+                bench.stores.clock(),
+                () -> {},
+                GuidedSignInManager.DEFAULT_FLOW_TTL,
+                GuidedSignInManager.DEFAULT_RETENTION,
+                Duration.ofSeconds(5),
+                Duration.ofMillis(60),
+                8);
+        var client = HttpClient.newHttpClient()) {
+      var snap =
+          shortManager.start(
+              bench.samId,
+              token,
+              "sam",
+              Harnesses.of("claude-code"),
+              new ComputerDoors.SignInPlace("acme", "ws-1", 1L, null));
+      pinFlow(recorder, flowSeq, snap.id());
+      var turns = MessagingRouter.Turns.none(bench.stores);
+      var endpoint =
+          new GuidedSignInEndpoint(
+              bench.stores,
+              turns,
+              new ComputerEndpoints(bench.stores, turns, Optional.of(door), Optional.empty())
+                  .computers(),
+              shortManager);
+      var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      try {
+        server.createContext(
+            "/",
+            exchange ->
+                ApiExchange.handle(
+                    exchange,
+                    () ->
+                        endpoint.submitCode(
+                            bench.samId,
+                            exchange,
+                            Map.of("harness", "claude-code", "id", snap.id()))));
+        server.start();
+        var port = server.getAddress().getPort();
+        WireGoldensTest.Sender directSender =
+            (method, path, tok, body) -> {
+              var req =
+                  HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                      .header("Content-Type", "application/json")
+                      .POST(HttpRequest.BodyPublishers.ofString(YamlUtil.dumpJson(body)))
+                      .build();
+              return client.send(req, HttpResponse.BodyHandlers.ofString());
+            };
+        recorder.record(
+            directSender,
+            "refusal-agent-sign-in-code-timed-out",
+            "POST",
+            "/v1/agents/claude-code/sign-in/" + snap.id() + "/code",
+            token,
+            Map.of("code", "silent#code"));
+        assertEquals(
+            GuidedSignInManager.State.AWAITING_CODE,
+            shortManager.status(bench.samId, "claude-code", snap.id()).orElseThrow().state());
+      } finally {
+        server.stop(0);
+      }
     }
   }
 
@@ -276,47 +401,14 @@ final class P6WireGoldens {
     };
   }
 
-  private static void driveScenario(PtyMessage.Create create, FakeHost host) {
+  private static void driveScenario(
+      PtyMessage.Create create,
+      FakeHost host,
+      CountDownLatch holdReceived,
+      CountDownLatch releaseHold) {
     try {
       switch (create.agent().harness()) {
-        case "claude-code" -> {
-          host.output(
-              "Opening browser to sign in…\r\nIf the browser didn't open, visit:\r\n"
-                  + "\u001b]8;;"
-                  + CLAUDE_URL
-                  + "\u0007\u001b[94m"
-                  + CLAUDE_URL
-                  + "\u001b[39m\u001b]8;;\u0007\r\n"
-                  + "Paste code here if prompted > ");
-          while (true) {
-            var msg = host.read();
-            if (msg instanceof PtyMessage.Kill) {
-              host.write(new PtyMessage.SessionEnded("killed"));
-              return;
-            }
-            if (msg instanceof PtyMessage.Input(_, var data)) {
-              var text = new String(data, StandardCharsets.UTF_8).trim();
-              if (!text.contains("#")) {
-                host.output(
-                    text
-                        + "\r\r\nThat doesn't look like the full code. Copy all of it, including"
-                        + " the # in the middle.\r\nPaste code here if prompted > ");
-              } else if (text.startsWith("valid")) {
-                host.output(text + "\r\r\nSigning in…\r\nLogin successful.\r\n");
-                host.write(new PtyMessage.SessionEnded("exited(0)"));
-                return;
-              } else {
-                host.output(
-                    text
-                        + "\r\r\nSigning in…\r\nCouldn't log in: That code wasn't accepted. It may"
-                        + " be incomplete, expired, already used, or from an earlier sign-in"
-                        + " attempt. Sign in again to get a new code.\r\n");
-                host.write(new PtyMessage.SessionEnded("exited(1)"));
-                return;
-              }
-            }
-          }
-        }
+        case "claude-code" -> driveClaude(host, holdReceived, releaseHold);
         case "codex" -> {
           host.output(
               "Follow these steps to sign in with ChatGPT using device code authorization:\r\n\r\n"
@@ -347,6 +439,58 @@ final class P6WireGoldens {
       }
     } catch (IOException ignored) {
       var unused = ignored;
+    }
+  }
+
+  private static void driveClaude(
+      FakeHost host, CountDownLatch holdReceived, CountDownLatch releaseHold) throws IOException {
+    host.output(
+        "Opening browser to sign in…\r\nIf the browser didn't open, visit:\r\n"
+            + "\u001b]8;;"
+            + CLAUDE_URL
+            + "\u0007\u001b[94m"
+            + CLAUDE_URL
+            + "\u001b[39m\u001b]8;;\u0007\r\n"
+            + "Paste code here if prompted > ");
+    while (true) {
+      var msg = host.read();
+      if (msg instanceof PtyMessage.Kill) {
+        host.write(new PtyMessage.SessionEnded("killed"));
+        return;
+      }
+      if (msg instanceof PtyMessage.Input(_, var data)) {
+        var text = new String(data, StandardCharsets.UTF_8).trim();
+        if (!text.contains("#")) {
+          host.output(
+              text
+                  + "\r\r\nThat doesn't look like the full code. Copy all of it, including"
+                  + " the # in the middle.\r\nPaste code here if prompted > ");
+        } else if (text.startsWith("hold#")) {
+          holdReceived.countDown();
+          try {
+            releaseHold.await(30, TimeUnit.SECONDS);
+          } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+          }
+          host.output(text + "\r\r\nSigning in…\r\nLogin successful.\r\n");
+          host.write(new PtyMessage.SessionEnded("exited(0)"));
+          return;
+        } else if (text.startsWith("silent#")) {
+          // Deliberately stay silent until killed so submitCode hits 504 sign_in_timed_out.
+        } else if (text.startsWith("valid")) {
+          host.output(text + "\r\r\nSigning in…\r\nLogin successful.\r\n");
+          host.write(new PtyMessage.SessionEnded("exited(0)"));
+          return;
+        } else {
+          host.output(
+              text
+                  + "\r\r\nSigning in…\r\nCouldn't log in: That code wasn't accepted. It may"
+                  + " be incomplete, expired, already used, or from an earlier sign-in"
+                  + " attempt. Sign in again to get a new code.\r\n");
+          host.write(new PtyMessage.SessionEnded("exited(1)"));
+          return;
+        }
+      }
     }
   }
 

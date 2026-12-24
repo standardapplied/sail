@@ -1,0 +1,1 @@
+- **Guided sign-in refusal codes (P8):** return `409 sign_in_busy` when a code submission is already in flight and `504 sign_in_timed_out` when verification times out, with recorded `wire-next/` goldens for both.

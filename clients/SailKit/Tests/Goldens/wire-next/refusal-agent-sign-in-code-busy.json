@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "code": "second#code"
+    },
+    "method": "POST",
+    "path": "/v1/agents/claude-code/sign-in/sflow_00000000000000000000000000000006/code"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "sign_in_busy",
+        "field_errors": [],
+        "message": "A code is already being verified for this sign-in."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}
