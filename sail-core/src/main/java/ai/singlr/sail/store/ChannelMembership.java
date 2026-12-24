@@ -74,7 +74,8 @@ final class ChannelMembership {
                         null,
                         null,
                         0,
-                        lastActiveAt);
+                        lastActiveAt,
+                        null);
                   },
                   channelId);
           return new Positioned<>(ChannelAgents.members(db, personId, channelId, people), position);
@@ -90,7 +91,7 @@ final class ChannelMembership {
       boolean left,
       String harness) {
     return new ChannelStore.Member(
-        channelId, kind, id, name, handle, left, harness, null, null, 0, null, null, 0, null);
+        channelId, kind, id, name, handle, left, harness, null, null, 0, null, null, 0, null, null);
   }
 
   static Created<ChannelStore.Member> admit(

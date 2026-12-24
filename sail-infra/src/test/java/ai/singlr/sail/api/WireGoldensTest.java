@@ -249,6 +249,7 @@ class WireGoldensTest {
           turnDir.resolve("structured-refs-r2"), recorder, ADA_ID, BOB_ID);
       PeopleAgentsQuietWireGoldens.record(recorder, ADA_ID, BOB_ID);
       ThreadRenameWireGoldens.record(recorder, ADA_ID, BOB_ID);
+      P2ToP4WireGoldens.record(turnDir.resolve("p2-p4"), recorder, ADA_ID, BOB_ID);
 
       var folders =
           place(recorder.goldens, GoldenFiles.read(WIRE), GoldenFiles.read(NEXT).keySet());

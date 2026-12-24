@@ -190,6 +190,32 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
       return live && !agent.signIn() && opener.equals(handle);
     }
 
+    /**
+     * Picks {@code handle}'s matching sign-in session for {@code harness} from {@code all} (newest
+     * live when {@code requestedSession == null}, or exact name including freshly ended when
+     * non-null so reconnects replay {@code SessionEnded}).
+     */
+    static PtyMessage.SessionInfo matchSignIn(
+        List<PtyMessage.SessionInfo> all, String handle, String harness, String requestedSession) {
+      var allowEnded = requestedSession != null;
+      return all.stream()
+          .filter(
+              info ->
+                  !info.project().isBlank()
+                      && !info.workspace().isBlank()
+                      && (info.live() || allowEnded)
+                      && info.agent().signIn()
+                      && harness.equals(info.agent().harness())
+                      && info.opener().equals(handle))
+          .sorted(
+              Comparator.comparingLong(PtyMessage.SessionInfo::createdAtMillis)
+                  .reversed()
+                  .thenComparing(PtyMessage.SessionInfo::name))
+          .filter(info -> requestedSession == null || info.name().equals(requestedSession))
+          .findFirst()
+          .orElse(null);
+    }
+
     /** Owner's live attachable sessions from a workspace listing, newest first, as wire maps. */
     static List<Map<String, Object>> threadSessions(
         List<Session> listed, String handle, Map<String, String> titles) {

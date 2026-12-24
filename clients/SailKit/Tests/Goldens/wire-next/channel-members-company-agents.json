@@ -26,6 +26,7 @@
         },
         {
           "asks_first": true,
+          "auth_source": "api_key",
           "channel_id": "00000000-0000-7000-8000-000000000085",
           "handle": "chief-of-staff",
           "harness": "claude-code",
@@ -34,6 +35,7 @@
           "left": false,
           "name": "Chief of Staff",
           "next_run_at": "2026-11-30T08:00:00.000Z",
+          "signed_in": true,
           "status": "idle"
         }
       ],

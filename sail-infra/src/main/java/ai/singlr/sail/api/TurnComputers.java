@@ -130,21 +130,27 @@ final class TurnComputers implements ComputerDoors {
     return prepareStandaloneSignIn(personId, harness);
   }
 
+  /** Rejects {@code personal_mac} and revoked runners with exact {@code 409} sign-in copy. */
+  static void requireSignInRunner(RunnerStore runners, String runnerId, String harness) {
+    var runnerOpt = runners.findById(runnerId);
+    if (runnerOpt.filter(r -> r.kind() == RunnerStore.Kind.PERSONAL_MAC).isPresent()) {
+      throw new MessagingConflictException(
+          "This thread runs on your Mac; sign in to "
+              + Harnesses.displayName(harness)
+              + " locally on your Mac.");
+    }
+    if (runnerOpt.isEmpty()) {
+      throw new MessagingConflictException(
+          "This thread's assigned runner has been revoked; delete this computer first.");
+    }
+  }
+
   private SignInPlace prepareThreadSignIn(String personId, String harness, String threadId) {
     var owned =
         stores.computers().owned(personId, threadId, ThreadComputers.Words.TERMINAL.notOwner());
     var runnerId = owned.value().runnerId();
     if (runnerId != null) {
-      var runnerOpt = stores.runners().findById(runnerId);
-      var display = Harnesses.displayName(harness);
-      if (runnerOpt.filter(r -> r.kind() == RunnerStore.Kind.PERSONAL_MAC).isPresent()) {
-        throw new MessagingConflictException(
-            "This thread runs on your Mac; sign in to " + display + " locally on your Mac.");
-      }
-      if (runnerOpt.isEmpty()) {
-        throw new MessagingConflictException(
-            "This thread's assigned runner has been revoked; delete this computer first.");
-      }
+      requireSignInRunner(stores.runners(), runnerId, harness);
       var held = owned.value().computer();
       if (held != null && held.state() == ComputerStore.State.RUNNING) {
         return new SignInPlace(held.project(), held.workspace(), owned.seq(), runnerId);

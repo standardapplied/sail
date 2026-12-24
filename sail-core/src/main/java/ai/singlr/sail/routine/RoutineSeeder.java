@@ -6,6 +6,7 @@
 package ai.singlr.sail.routine;
 
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.routine.RoutineTypes.ApprovalPolicy;
 import ai.singlr.sail.routine.RoutineTypes.ThreadMode;
 import ai.singlr.sail.routine.RoutineTypes.TriggerKind;
@@ -49,7 +50,8 @@ public final class RoutineSeeder {
     Objects.requireNonNull(channelId, "channelId");
     Objects.requireNonNull(ownerId, "ownerId");
     Objects.requireNonNull(now, "now");
-    var effectiveAgent = agent == null || agent.isBlank() ? DEFAULT_AGENT : agent.trim();
+    var trimmed = agent == null ? "" : agent.trim();
+    var effectiveAgent = Harnesses.names().contains(trimmed) ? trimmed : DEFAULT_AGENT;
     var nextRun = CronSchedule.parse(CRON, ZoneOffset.UTC).nextAfter(now);
     return db.transaction(
         () -> {

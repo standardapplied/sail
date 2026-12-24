@@ -104,7 +104,8 @@ public final class ChannelStore {
       String threadId,
       String nextRunAt,
       int workingThreads,
-      String lastActiveAt) {}
+      String lastActiveAt,
+      String ownerId) {}
 
   public record CompanyAgent(
       String id, String name, String harness, boolean asksFirst, List<String> channels) {}
@@ -276,7 +277,8 @@ public final class ChannelStore {
     return db.transaction(
         () -> {
           var creator = requireActivePerson(personId, "Caller");
-          var normalizedDefault = ChannelAgents.normalizeDefaultAgent(db, null, defaultAgent);
+          var normalizedDefault =
+              ChannelAgents.normalizeDefaultAgent(db, personId, null, defaultAgent);
           var byClient =
               db.queryOne(
                   "SELECT id, name, default_agent FROM channels"
@@ -356,7 +358,7 @@ public final class ChannelStore {
           var nextName = normalizedName != null ? normalizedName : channelAccess.channelName();
           var nextAgent =
               setDefaultAgent
-                  ? ChannelAgents.normalizeDefaultAgent(db, channelId, defaultAgent)
+                  ? ChannelAgents.normalizeDefaultAgent(db, personId, channelId, defaultAgent)
                   : channelAccess.defaultAgent();
           var nextPaused = agentsPaused != null ? agentsPaused : channelAccess.agentsPaused();
           var unchanged =

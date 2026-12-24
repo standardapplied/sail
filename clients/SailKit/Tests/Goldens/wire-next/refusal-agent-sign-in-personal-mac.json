@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "thread_id": "00000000-0000-7000-8000-000000000133"
+    },
+    "method": "POST",
+    "path": "/v1/agents/claude-code:sign-in-ticket"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "This thread runs on your Mac; sign in to Claude Code locally on your Mac."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

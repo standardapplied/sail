@@ -36,6 +36,7 @@ public final class VisibleCompanyAgents {
       String name,
       String description,
       String channelId,
+      String ownerId,
       String runtimeKind,
       String harness,
       boolean enabled,
@@ -47,6 +48,10 @@ public final class VisibleCompanyAgents {
       int consecutiveFailures) {
 
     public Map<String, Object> toWire() {
+      return toWire(null, null);
+    }
+
+    public Map<String, Object> toWire(AgentAuthStore.Status callerAuth, String needsSignInBy) {
       var map = new LinkedHashMap<String, Object>();
       map.put("id", id);
       map.put("slug", slug);
@@ -58,6 +63,7 @@ public final class VisibleCompanyAgents {
       map.put("runtime_kind", runtimeKind);
       if (harness != null) {
         map.put("harness", harness);
+        putHarnessAuth(map, callerAuth, needsSignInBy);
       }
       map.put("enabled", enabled);
       map.put("status", status);
@@ -77,6 +83,20 @@ public final class VisibleCompanyAgents {
         map.put("consecutive_failures", consecutiveFailures);
       }
       return map;
+    }
+
+    /** Attaches P4 caller sign-in and owner {@code needs_sign_in_by} fields to a wire map. */
+    public static void putHarnessAuth(
+        Map<String, Object> map, AgentAuthStore.Status callerAuth, String needsSignInBy) {
+      if (callerAuth != null && callerAuth.signedIn() != null) {
+        map.put("signed_in", callerAuth.signedIn());
+        if (callerAuth.authSource() != null) {
+          map.put("auth_source", callerAuth.authSource());
+        }
+      }
+      if (needsSignInBy != null && !needsSignInBy.isBlank()) {
+        map.put("needs_sign_in_by", needsSignInBy);
+      }
     }
   }
 
@@ -105,7 +125,8 @@ public final class VisibleCompanyAgents {
                     AND tr.kind = 'schedule' AND tr.next_run_at IS NOT NULL)
              END AS trigger_next_run_at,
              r.paused_reason,
-             r.consecutive_failures
+             r.consecutive_failures,
+             r.owner_id
       FROM channel_members m
       JOIN channels c
         ON c.id = m.channel_id AND c.archived_at IS NULL
@@ -183,6 +204,7 @@ public final class VisibleCompanyAgents {
               row.text(2),
               row.text(3),
               row.text(4),
+              row.text(15),
               runtime,
               harness,
               enabled,
@@ -240,7 +262,8 @@ public final class VisibleCompanyAgents {
                     detail.threadId(),
                     detail.nextRunAt() == null ? null : DateTimeUtils.format(detail.nextRunAt()),
                     workingThreads.getOrDefault(detail.id(), 0),
-                    null))
+                    null,
+                    detail.ownerId()))
         .toList();
   }
 
@@ -266,10 +289,25 @@ public final class VisibleCompanyAgents {
   }
 
   /**
+   * Resolves {@code idOrSlug} to a canonical routine id when visible and enabled for {@code
+   * personId}, returning {@code null} when unknown, not visible, or paused (used for channel
+   * defaults where a paused Company Agent creates an agentless thread, P2).
+   */
+  static String resolveEnabledId(Sqlite db, String personId, String idOrSlug) {
+    if (personId == null) {
+      return null;
+    }
+    return findVisible(db, personId, idOrSlug).filter(Info::enabled).map(Info::id).orElse(null);
+  }
+
+  /**
    * Resolves {@code idOrSlug} to a canonical routine id when visible to {@code personId}, refusing
    * paused Company Agents explicitly and returning {@code null} when unknown or not visible.
    */
   static String resolveVisibleEnabled(Sqlite db, String personId, String idOrSlug) {
+    if (personId == null) {
+      return null;
+    }
     var found = findVisible(db, personId, idOrSlug).orElse(null);
     if (found == null) {
       return null;

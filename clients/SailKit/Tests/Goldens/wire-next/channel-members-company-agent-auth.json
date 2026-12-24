@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000129/members"
+  },
+  "response": {
+    "body": {
+      "members": [
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000129",
+          "handle": "sam",
+          "id": "fde_00000000000000000000000000000001",
+          "kind": "person",
+          "left": false,
+          "name": "Sam"
+        },
+        {
+          "asks_first": true,
+          "auth_source": "api_key",
+          "channel_id": "00000000-0000-7000-8000-000000000129",
+          "handle": "chief-of-staff",
+          "harness": "claude-code",
+          "id": "00000000-0000-7000-8000-000000000128",
+          "kind": "company_agent",
+          "left": false,
+          "name": "Chief of Staff",
+          "next_run_at": "2026-11-30T08:00:00.000Z",
+          "signed_in": true,
+          "status": "idle"
+        },
+        {
+          "asks_first": true,
+          "auth_source": "api_key",
+          "channel_id": "00000000-0000-7000-8000-000000000129",
+          "handle": "deal-chief",
+          "harness": "claude-code",
+          "id": "00000000-0000-7000-8000-000000000130",
+          "kind": "company_agent",
+          "left": false,
+          "name": "Deal Chief",
+          "needs_sign_in_by": "fde_00000000000000000000000000000002",
+          "next_run_at": "2026-11-30T09:00:00.000Z",
+          "signed_in": true,
+          "status": "idle",
+          "thread_id": "00000000-0000-7000-8000-000000000131"
+        },
+        {
+          "asks_first": true,
+          "channel_id": "00000000-0000-7000-8000-000000000129",
+          "handle": "helios-scout",
+          "id": "00000000-0000-7000-8000-000000000132",
+          "kind": "company_agent",
+          "left": false,
+          "name": "Helios Scout",
+          "status": "idle"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

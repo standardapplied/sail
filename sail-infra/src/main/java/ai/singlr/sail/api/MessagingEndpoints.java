@@ -130,10 +130,6 @@ final class MessagingEndpoints {
         channels.readChannel(personId, params.get("channel"), body.upTo()));
   }
 
-  ApiResponse members(String personId, HttpExchange exchange, Map<String, String> params) {
-    return MessagingViews.members(channels.members(personId, params.get("channel")));
-  }
-
   /**
    * {@code GET /v1/channels/{c}/candidates}: whom the caller can add, of the roster as they may
    * read it. Its gate is the add's, so who reads it is who adds.

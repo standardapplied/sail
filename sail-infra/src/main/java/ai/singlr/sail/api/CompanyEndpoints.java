@@ -15,14 +15,18 @@ import ai.singlr.sail.store.Sqlite;
 import ai.singlr.sail.store.StreamLog;
 import ai.singlr.sail.store.VisibleCompanyAgents;
 import com.sun.net.httpserver.HttpExchange;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 /**
- * HTTP handlers for company-wide directory reads: {@code GET /v1/people} and {@code
- * /v1/company/agents}.
+ * HTTP handlers for company-wide directory reads ({@code GET /v1/people}, {@code
+ * /v1/company/agents}) and auth-enriched channel member listings ({@code GET
+ * /v1/channels/{c}/members}).
  */
 final class CompanyEndpoints {
 
@@ -78,27 +82,126 @@ final class CompanyEndpoints {
     MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
     var positioned = VisibleCompanyAgents.snapshot(db, streamLog, personId);
     var snapshot = positioned.value();
-    var harnesses = snapshot.harnesses().stream().map(ChannelStore.CompanyAgent::harness).toList();
-    var effectiveAuth =
-        !localComputers && !runners.listVisible(personId).value().isEmpty() ? null : personAuth;
-    var authByHarness =
-        AgentAuthStore.resolveAll(db, personId, harnesses, fdes.logins(), effectiveAuth);
+    var callerHarnesses = new LinkedHashSet<String>();
+    for (var agent : snapshot.harnesses()) {
+      callerHarnesses.add(agent.harness());
+    }
+    var ownerHarnesses = new HashMap<String, Set<String>>();
+    for (var routine : snapshot.companyAgents()) {
+      if (routine.harness() != null) {
+        callerHarnesses.add(routine.harness());
+        addOwnerHarness(ownerHarnesses, personId, routine.ownerId(), routine.harness());
+      }
+    }
+    var resolved = resolveAuth(personId, callerHarnesses, ownerHarnesses);
     var items =
         snapshot.harnesses().stream()
             .map(
                 agent ->
                     MessagingObjects.companyAgentObject(
-                        agent,
-                        authByHarness.getOrDefault(
-                            agent.harness(), AgentAuthStore.Status.unknown())))
+                        agent, resolved.callerStatus(agent.harness())))
             .toList();
     var body = new LinkedHashMap<String, Object>();
     body.put("agents", items);
     if (!snapshot.companyAgents().isEmpty()) {
       body.put(
           "company_agents",
-          snapshot.companyAgents().stream().map(VisibleCompanyAgents.Detail::toWire).toList());
+          snapshot.companyAgents().stream()
+              .map(
+                  routine ->
+                      routine.toWire(
+                          routine.harness() == null
+                              ? null
+                              : resolved.callerStatus(routine.harness()),
+                          resolved.needsSignInBy(personId, routine.ownerId(), routine.harness())))
+              .toList());
     }
     return MessagingViews.positioned(body, positioned.seq());
+  }
+
+  ApiResponse members(String personId, HttpExchange exchange, Map<String, String> params) {
+    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
+    var positioned = channels.members(personId, params.get("channel"));
+    var members = positioned.value();
+    var callerHarnesses = new LinkedHashSet<String>();
+    var ownerHarnesses = new HashMap<String, Set<String>>();
+    for (var member : members) {
+      if (member.kind() == ChannelStore.MemberKind.COMPANY_AGENT && member.harness() != null) {
+        callerHarnesses.add(member.harness());
+        addOwnerHarness(ownerHarnesses, personId, member.ownerId(), member.harness());
+      }
+    }
+    var resolved =
+        callerHarnesses.isEmpty()
+            ? ResolvedAuth.EMPTY
+            : resolveAuth(personId, callerHarnesses, ownerHarnesses);
+    var encoded =
+        members.stream()
+            .map(
+                member -> {
+                  var map = MessagingObjects.memberObject(member);
+                  if (member.kind() == ChannelStore.MemberKind.COMPANY_AGENT
+                      && member.harness() != null) {
+                    VisibleCompanyAgents.Detail.putHarnessAuth(
+                        map,
+                        resolved.callerStatus(member.harness()),
+                        resolved.needsSignInBy(personId, member.ownerId(), member.harness()));
+                  }
+                  return map;
+                })
+            .toList();
+    return MessagingViews.positioned(Map.of("members", encoded), positioned.seq());
+  }
+
+  private ResolvedAuth resolveAuth(
+      String personId, Set<String> callerHarnesses, Map<String, Set<String>> ownerHarnesses) {
+    var callerAuth =
+        AgentAuthStore.resolveAll(
+            db, personId, List.copyOf(callerHarnesses), fdes.logins(), effectiveAuthFor(personId));
+    var ownersAuth = new HashMap<String, Map<String, AgentAuthStore.Status>>();
+    for (var entry : ownerHarnesses.entrySet()) {
+      ownersAuth.put(
+          entry.getKey(),
+          AgentAuthStore.resolveAll(
+              db,
+              entry.getKey(),
+              List.copyOf(entry.getValue()),
+              fdes.logins(),
+              effectiveAuthFor(entry.getKey())));
+    }
+    return new ResolvedAuth(callerAuth, ownersAuth);
+  }
+
+  private PersonAuthStore effectiveAuthFor(String targetPersonId) {
+    return !localComputers && !runners.listVisible(targetPersonId).value().isEmpty()
+        ? null
+        : personAuth;
+  }
+
+  private static void addOwnerHarness(
+      Map<String, Set<String>> ownerHarnesses, String personId, String ownerId, String harness) {
+    if (ownerId != null && !ownerId.equals(personId)) {
+      ownerHarnesses.computeIfAbsent(ownerId, ignored -> new LinkedHashSet<>()).add(harness);
+    }
+  }
+
+  private record ResolvedAuth(
+      Map<String, AgentAuthStore.Status> caller,
+      Map<String, Map<String, AgentAuthStore.Status>> owners) {
+
+    static final ResolvedAuth EMPTY = new ResolvedAuth(Map.of(), Map.of());
+
+    AgentAuthStore.Status callerStatus(String harness) {
+      return caller.getOrDefault(harness, AgentAuthStore.Status.unknown());
+    }
+
+    String needsSignInBy(String callerId, String ownerId, String harness) {
+      if (harness == null || ownerId == null) {
+        return null;
+      }
+      var ownerMap = ownerId.equals(callerId) ? caller : owners.getOrDefault(ownerId, Map.of());
+      var status = ownerMap.getOrDefault(harness, AgentAuthStore.Status.unknown());
+      return Boolean.FALSE.equals(status.signedIn()) ? ownerId : null;
+    }
   }
 }

@@ -157,7 +157,8 @@ public final class TurnStore {
       String ownerName,
       String ownerId,
       String billingSource,
-      String wakeId) {}
+      String wakeId,
+      String sessionHarness) {}
 
   static final String WAITING_THREAD_SQL =
       """
@@ -259,7 +260,8 @@ public final class TurnStore {
                  CASE WHEN s.inside = 0 THEN 'api_key'
                       WHEN s.inside = 1 THEN 'subscription'
                       ELSE NULL END),
-             u.wake_id
+             u.wake_id,
+             COALESCE(NULLIF(s.harness, ''), u.agent)
       FROM thread_turns u
       JOIN threads t ON t.id = u.thread_id
       LEFT JOIN chat_sessions s ON s.id = u.session
@@ -744,7 +746,8 @@ public final class TurnStore {
         row.text(9),
         row.text(10),
         row.text(11),
-        row.text(12));
+        row.text(12),
+        row.text(13));
   }
 
   private Closed closeDirectInTx(
@@ -756,7 +759,7 @@ public final class TurnStore {
         open.turn(),
         open.handedTo(),
         audience,
-        AskStore.withdrawnSentence(open.agent()),
+        AskStore.withdrawnSentence(open.sessionHarness()),
         at);
     var silentCheckOnly =
         Strings.isBlank(replyText)
@@ -816,10 +819,11 @@ public final class TurnStore {
         open.turn(),
         open.handedTo(),
         audience,
-        AskStore.withdrawnSentence(open.agent()),
+        AskStore.withdrawnSentence(open.sessionHarness()),
         at);
     var from = open.firstItem() != null ? open.firstItem() : item;
-    var folded = TurnItems.fold(chats.items(), session, from, item, open.agent(), open.ownerName());
+    var folded =
+        TurnItems.fold(chats.items(), session, from, item, open.sessionHarness(), open.ownerName());
     var silentCheckOnly =
         Strings.isBlank(folded.text())
             && folded.notes().isEmpty()
@@ -852,7 +856,7 @@ public final class TurnStore {
         open.billingSource(),
         at);
     if (folded.signedOut()) {
-      AgentAuthStore.recordSignedOutInTx(db, streamLog, open.ownerId(), open.agent(), at);
+      AgentAuthStore.recordSignedOutInTx(db, streamLog, open.ownerId(), open.sessionHarness(), at);
     }
     db.execute(
         "UPDATE thread_turns SET first_item = COALESCE(first_item, ?1), last_item = ?2,"

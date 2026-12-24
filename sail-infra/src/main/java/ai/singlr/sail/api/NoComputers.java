@@ -12,6 +12,10 @@ import java.util.Map;
 
 /** No computers: each door refuses all but the thread's owner, and them as a server makes none. */
 record NoComputers(MessagingRouter.Stores stores) implements ComputerDoors {
+
+  static final String SIGN_IN_UNAVAILABLE =
+      "This server has no computer available for agent sign-in.";
+
   @Override
   public Positioned<ComputerStore.Begun> start(String personId, String threadId) {
     throw none(personId, threadId, ComputerStarts.NOT_OWNER);
@@ -37,8 +41,7 @@ record NoComputers(MessagingRouter.Stores stores) implements ComputerDoors {
     if (threadId != null) {
       stores.computers().owned(personId, threadId, ThreadComputers.Words.TERMINAL.notOwner());
     }
-    throw new MessagingConflictException(
-        "This server has no computer available for agent sign-in.");
+    throw new MessagingConflictException(SIGN_IN_UNAVAILABLE);
   }
 
   /** Refused as {@code notOwner} to all but the thread's owner, and to them: none made here. */

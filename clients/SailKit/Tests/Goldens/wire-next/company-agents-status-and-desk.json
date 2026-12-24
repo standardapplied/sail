@@ -36,8 +36,10 @@
           "id": "00000000-0000-7000-8000-000000000115",
           "last_run_at": "2026-11-11T09:03:00.656Z",
           "name": "Chief of Staff",
+          "needs_sign_in_by": "fde_00000000000000000000000000000001",
           "next_run_at": "2026-11-11T14:00:00.000Z",
           "runtime_kind": "harness",
+          "signed_in": false,
           "slug": "deal-chief",
           "status": "idle",
           "thread_id": "00000000-0000-7000-8000-000000000113"
@@ -50,8 +52,10 @@
           "harness": "claude-code",
           "id": "00000000-0000-7000-8000-000000000117",
           "name": "Eng Lead",
+          "needs_sign_in_by": "fde_00000000000000000000000000000001",
           "paused_reason": "Container failed to start",
           "runtime_kind": "harness",
+          "signed_in": false,
           "slug": "eng-lead",
           "status": "paused",
           "thread_id": "00000000-0000-7000-8000-000000000118"

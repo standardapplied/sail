@@ -1,0 +1,18 @@
+{
+  "request": {
+    "body": {},
+    "method": "POST",
+    "path": "/v1/agents/claude-code:sign-in-ticket"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "conflict",
+        "field_errors": [],
+        "message": "This server has no computer available for agent sign-in."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}
