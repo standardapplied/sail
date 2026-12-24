@@ -1,0 +1,1 @@
+- **Deterministic guided sign-in coverage tests (P7):** eliminate thread-scheduling races in `GuidedSignInApiTest` so `GuidedSignInManager.Flow` coverage is 100% deterministic across CI runs.
