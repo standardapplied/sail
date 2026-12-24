@@ -260,7 +260,8 @@ struct ChannelPageReadTests {
         #expect(await Support.eventually { quiet.store.channelScreen(Support.app, now: Date())?.rows != nil })
         let rested = ChannelLayout(quiet.store.channelScreen(Support.app, now: now)?.rows ?? [], more: false, now: now)
         guard case let .thread(desk)? = rested.items(earlierOpen: false).first else { Issue.record("no desk"); return }
-        #expect(desk.mark == .pinned && desk.detail?.hasPrefix("Checked at ") == true && desk.detail?.hasSuffix(", nothing to report") == true)
+        // "Checked at 08:30" by day, "Checked yesterday at 23:50" just after midnight: the demo's run is minutes before the wall clock.
+        #expect(desk.mark == .pinned && desk.detail?.hasPrefix("Checked ") == true && desk.detail?.hasSuffix(", nothing to report") == true)
         quiet.stop()
     }
 
