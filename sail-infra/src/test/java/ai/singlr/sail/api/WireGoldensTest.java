@@ -668,7 +668,9 @@ class WireGoldensTest {
       if (!response.body().isEmpty()) {
         answer.put("body", parsed);
       }
-      var exchange = Map.of("request", request, "response", answer);
+      var exchange = new LinkedHashMap<String, Object>();
+      exchange.put("request", request);
+      exchange.put("response", answer);
       goldens.put(name + ".json", YamlUtil.dumpJsonPretty(canonical(exchange)) + "\n");
       return parsed;
     }
