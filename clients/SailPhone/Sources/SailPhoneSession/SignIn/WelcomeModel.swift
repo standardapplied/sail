@@ -7,7 +7,8 @@ import SailAPI
 @MainActor @Observable
 public final class WelcomeModel {
     public private(set) var welcome: Welcome
-    /// The server address as typed, and the enrollment ticket as pasted, which is cleared as the enrollment begins.
+    /// The server address as typed (on a first run Sail's own, ``Account/defaultServer``, to type over), and the enrollment ticket
+    /// as pasted, which is cleared as the enrollment begins.
     public var address = ""
     public var ticket = ""
     /// Goes up when the field the screen asks of the person should take the keys again.
@@ -18,12 +19,23 @@ public final class WelcomeModel {
     init(flow: WelcomeFlow) {
         self.flow = flow
         welcome = flow.welcome
+        if welcome.screen == .address { address = startingAddress }
         flow.onChange = { [weak self] claim in self?.changed(claim: claim) }
+    }
+
+    /// What the address field starts with: the server this device reached last, as a person types it, else Sail's own.
+    private var startingAddress: String {
+        welcome.typed.isEmpty ? Account.defaultServer : welcome.typed
     }
 
     /// A step is under way: the screen holds still and says which.
     public var isBusy: Bool {
         welcome.stage != nil
+    }
+
+    /// Enroll ended because this device already holds the person's passkey: nothing is left to paste, and the primary signs in.
+    public var holdsPasskey: Bool {
+        welcome.screen == .ticket && welcome.stage == nil && welcome.refusal?.reason == .alreadyHeld
     }
 
     /// Whether the primary can be pressed: a field that asks for text has some, and no step is under way.
@@ -32,16 +44,18 @@ public final class WelcomeModel {
         let filled = { (text: String) in !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return switch welcome.screen {
         case .address: filled(address)
-        case .ticket: filled(ticket)
+        case .ticket: holdsPasskey || filled(ticket)
         case .back: true
         }
     }
 
-    /// The primary: Continue, Create passkey or Sign in with passkey, by the screen.
+    /// The primary: Continue, Create passkey or Sign in with passkey, by the screen; on Enroll that found the passkey already held,
+    /// the quiet line's Sign in.
     public func primary() {
         guard canContinue else { return }
         switch welcome.screen {
         case .address: continueTapped()
+        case .ticket where holdsPasskey: other()
         case .ticket:
             flow.createPasskey { [self] in
                 defer { ticket = "" }
@@ -73,7 +87,13 @@ public final class WelcomeModel {
 
     func reset() {
         flow.reset()
-        if welcome.screen == .address { address = welcome.typed }
+        if welcome.screen == .address { address = startingAddress }
+    }
+
+    /// A frame's state, drawn as the steps would leave it: on the address, the server it names in the field.
+    func show(_ state: Welcome) {
+        flow.show(state)
+        if state.screen == .address, state.plane != nil { address = state.typed }
     }
 
     func checked(_ answer: Result<SignedIn?, AccountRefusal>, endedOn: Date?) {

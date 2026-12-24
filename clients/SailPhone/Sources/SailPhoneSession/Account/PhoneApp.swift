@@ -200,6 +200,10 @@ public final class PhoneApp: PushHost {
     private func showWelcome() {
         guard phase != .welcome else { return }
         phase = .welcome
+        if let state = launch.welcome, !continued {
+            continued = true
+            welcome.show(state)
+        }
         if launch.pressContinue, !continued {
             continued = true
             welcome.continueTapped()

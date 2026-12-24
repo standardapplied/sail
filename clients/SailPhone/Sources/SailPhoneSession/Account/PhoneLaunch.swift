@@ -1,3 +1,4 @@
+import SailAPI
 import SailPhoneShell
 
 /// What the one who composes the app asks it to open with. The app itself asks nothing: it opens where the person left it.
@@ -6,6 +7,8 @@ public struct PhoneLaunch: Equatable, Sendable {
     public var address: String?
     /// Continue is pressed once the sign-in shows (with ``address``).
     public var pressContinue: Bool
+    /// The sign-in shows this state once it shows, as the steps would leave it: a frame of each.
+    public var welcome: Welcome?
     /// The place opened once the person is read.
     public var place: Place?
     /// The drawer is out once the person is read (a compact width).
@@ -23,9 +26,10 @@ public struct PhoneLaunch: Equatable, Sendable {
         case newThread(inChannelNamed: String?)
     }
 
-    public init(address: String? = nil, pressContinue: Bool = false, place: Place? = nil, drawer: Bool = false, recents: [Recent] = []) {
+    public init(address: String? = nil, pressContinue: Bool = false, welcome: Welcome? = nil, place: Place? = nil, drawer: Bool = false, recents: [Recent] = []) {
         self.address = address
         self.pressContinue = pressContinue
+        self.welcome = welcome
         self.place = place
         self.drawer = drawer
         self.recents = recents
