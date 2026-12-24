@@ -342,6 +342,7 @@ extension SessionStore {
         let held = Set((threads[id] ?? []).map(\.id))
         forgetChildren(in: id, of: held)
         threadDoneWrites = threadDoneWrites.filter { !held.contains($0.key) }
+        threadRenames = threadRenames.filter { !held.contains($0.key) }
         me = me?.replacing(me?.channels.filter { $0.id != id } ?? [])
         letGo(channel: id)
         pending.removeAll { $0.into.channel == id }

@@ -232,6 +232,10 @@ public final class SessionStore {
     public internal(set) var channelWrites: [String: ChannelWrite] = [:]
     /// The person's marks of threads done or open again not answered yet, or not taken, by thread.
     public internal(set) var threadDoneWrites: [String: ThreadDoneWrite] = [:]
+    /// The person's renames of threads not answered yet, or failed, by thread: one a thread at a time.
+    public internal(set) var threadRenames: [String: ThreadRename] = [:]
+    /// The thread whose rename shows: a failure of a rename of another thread is let go as it lands.
+    var threadRenameShown: String?
     /// What the person asked of agents that wait behind a thread's open turn, not answered yet, or not taken: one an agent of a
     /// thread at a time.
     public internal(set) var queueWrites: [QueueWrite.Key: QueueWrite] = [:]
@@ -440,7 +444,7 @@ public final class SessionStore {
         for task in tasks.values { task.cancel() }
         (board, taskWrites, inbox, inboxWrites, computerStarts, environment, environmentWrite, templateWrite) = (nil, [:], nil, [:], [:], nil, nil, nil)
         inboxAnswered = [:]
-        (channelWrites, threadDoneWrites) = ([:], [:])
+        (channelWrites, threadDoneWrites, threadRenames) = ([:], [:], [:])
         queueWrites = [:]
         (routineResumes, agentAdds) = ([:], [:])
         letGoMembersRead()

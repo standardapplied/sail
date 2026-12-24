@@ -433,6 +433,24 @@ private struct ReadMark: Encodable {
     let seq: Int
 }
 
+/// What a thread's rename sends: the title, or null to clear it, which the server requires either way; and the client id, where one
+/// is named.
+private struct ThreadTitle: Encodable {
+    let title: String?
+    let clientID: ClientID?
+
+    func encode(to encoder: any Encoder) throws {
+        var keyed = encoder.container(keyedBy: CodingKeys.self)
+        try keyed.encode(title, forKey: .title)
+        try keyed.encodeIfPresent(clientID, forKey: .clientID)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case title
+        case clientID = "client_id"
+    }
+}
+
 extension Endpoint where Response == ThreadPage {
     /// A page of `channel`'s threads: the newest, or those after the page that gave `before`.
     public static func threads(channel id: String, before: String? = nil, limit: Int? = nil) -> Self {
@@ -471,6 +489,14 @@ extension Endpoint where Response == ChannelThread {
     /// thread.
     public static func readThread(_ id: String, through seq: Int) throws(SailError) -> Self {
         Self(.post, Route.thread(id), action: "read", body: try SailJSON.encode(ReadMark(seq: seq)))
+    }
+
+    /// The thread titled `title` for everyone who reads it, or untitled by nil (WIRE.md 4zi): a blank title is untitled too, and a
+    /// title the server holds already changes nothing. Its owner's, its channel's creator's or an admin's to ask (`403` otherwise); a
+    /// company agent's desk is renamed by its agent (`409`); over 200 UTF-16 units is refused (`422`). Answers the thread as
+    /// ``thread(_:)`` reads it, and sends one shared `thread.changed`; it never marks the thread unread. Sent again, the last one wins.
+    public static func renameThread(_ id: String, to title: String?, clientID: ClientID? = nil) throws(SailError) -> Self {
+        Self(.patch, Route.thread(id), body: try SailJSON.encode(ThreadTitle(title: title, clientID: clientID)))
     }
 
     /// The thread marked done for the caller alone (a thread that is no task too): it stays done until reopened. Answers the

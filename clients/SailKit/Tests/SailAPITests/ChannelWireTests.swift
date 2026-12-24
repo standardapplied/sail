@@ -44,6 +44,8 @@ private let (ended, endedIn) = ("00000000-0000-7000-8000-000000000041", "0000000
 private let sessioned = "00000000-0000-7000-8000-000000000046"
 /// The thread a sign-in ticket names its computer by (WIRE.md 4u).
 private let signingIn = "00000000-0000-7000-8000-000000000067"
+/// The thread renamed and cleared (WIRE.md 4zi), and the company agent's desk the rename of which is refused.
+private let (renamed, renamedDesk) = ("00000000-0000-7000-8000-000000000121", "00000000-0000-7000-8000-000000000123")
 /// The channel and thread the channel menu's writes were recorded on (I20).
 private let (menued, menuThread) = ("00000000-0000-7000-8000-000000000059", "00000000-0000-7000-8000-000000000060")
 /// The recorded channels of an Environment: one set up, one not.
@@ -100,6 +102,8 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "channel-pinned": { try wrote(try await $0.send(try .pin(true, channel: menued))) },
     "channel-archived": { _ = try await $0.send(.archiveChannel(menued)); return Data() },
     "channel-left": { _ = try await $0.send(.leaveChannel(menued)); return Data() },
+    "thread-renamed": { try wrote(try await $0.send(try .renameThread(renamed, to: "Launch checklist v2", clientID: ClientID(rawValue: "rename-1")))) },
+    "thread-title-cleared": { try wrote(try await $0.send(try .renameThread(renamed, to: nil, clientID: ClientID(rawValue: "rename-2")))) },
     "thread-done": { try wrote(try await $0.send(.markDone(thread: menuThread))) },
     "thread-reopened": { try wrote(try await $0.send(.reopen(thread: menuThread))) },
     "thread-terminal-ticket-open": { try wrote(try await $0.send(try .threadTerminalTicket(sessioned, open: true))) },
@@ -210,6 +214,11 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     "refusal-template-invalid-note": (.invalidRequest, { _ = try await $0.send(try .template(.save(note: try sent("refusal-template-invalid-note", "note")), channel: environed)) }),
     "refusal-template-no-edit": (.conflict, { _ = try await $0.send(try .templateTerminalTicket(channel: environed)) }),
     "refusal-terminals-forbidden": (.forbidden, { _ = try await $0.send(.terminals) }),
+    "refusal-thread-rename-forbidden": (.forbidden, { _ = try await $0.send(try .renameThread(renamed, to: "Bob rename", clientID: ClientID(rawValue: "rename-3"))) }),
+    "refusal-thread-rename-desk": (.conflict, { _ = try await $0.send(try .renameThread(renamedDesk, to: "Custom desk", clientID: ClientID(rawValue: "rename-5"))) }),
+    "refusal-thread-rename-too-long": (.invalidRequest, {
+        _ = try await $0.send(try .renameThread(renamed, to: try sent("refusal-thread-rename-too-long", "title"), clientID: ClientID(rawValue: "rename-4")))
+    }),
     "refusal-agent-sign-in-not-owner": (.forbidden, { _ = try await $0.send(try .agentSignInTicket("claude-code", thread: signingIn)) }),
     "refusal-agent-sign-in-unknown": (.notFound, { _ = try await $0.send(try .agentSignInTicket("unknown-agent")) }),
 ]
@@ -380,6 +389,20 @@ private func message(_ seq: Int, _ text: String, clientID: String) -> ChannelMes
         #expect(try await adding.send(.addParticipant(bob, thread: thread)) == the(ready, read: 1, participants: [ada, bob], activity: 5))
         let (_, removing) = served(try recorded("thread-participant-removed"))
         #expect(try await removing.send(.removeParticipant(bob, thread: thread)) == the(green, read: 2, participants: [ada], activity: 7))
+    }
+
+    /// A rename answers the thread as its read does, titled anew, with the cursor it is true at; cleared, it is untitled (`""`). A
+    /// rename that names no client id sends none, and a cleared one sends `title` as null, the key the server requires.
+    @Test func aRenamedThreadIsTheThreadTitledAnewAndAClearedOneIsUntitled() async throws {
+        let (_, renaming) = served(try recorded("thread-renamed"))
+        let (titled, at) = try await renaming.read(try .renameThread(renamed, to: "Launch checklist v2", clientID: ClientID(rawValue: "rename-1")))
+        #expect(titled.id == renamed && titled.title == "Launch checklist v2" && titled.lastReadSeq == 1 && at == Cursor(6))
+        let (_, clearing) = served(try recorded("thread-title-cleared"))
+        let (cleared, clearedAt) = try await clearing.read(try .renameThread(renamed, to: nil, clientID: ClientID(rawValue: "rename-2")))
+        #expect(cleared.title.isEmpty && clearedAt == Cursor(7))
+        let bare = try Endpoint.renameThread(renamed, to: nil).request
+        #expect(bare.method == .patch && bare.path == "/v1/threads/\(renamed)")
+        #expect(try JSONSerialization.jsonObject(with: bare.body ?? Data()) as? NSDictionary == ["title": NSNull()])
     }
 
     @Test func aThreadReadThroughAMessageAnswersWhatIsLeftUnread() async throws {
