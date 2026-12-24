@@ -95,9 +95,7 @@ public struct NewThreadView: View {
         .navigationTitle(NewThreadWords.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { NewThreadHead(channel: model.channelRow?.name) } }
-        // The bar as a thread's has it, so nothing changes as the page becomes one.
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarBackground(Color(look.surface), for: .navigationBar)
+        .barGround()
         .sheet(item: $choosing) { sheet($0) }
         .task(id: model.channel) { if let channel = model.channel { session.store.open(channel: channel) } }
         .onAppear { session.starts.show(draftKey) }

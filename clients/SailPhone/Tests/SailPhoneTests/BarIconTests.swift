@@ -8,8 +8,11 @@ struct BarIconTests {
     @Test func eachShapeIsDrawnAtTheSizeThatFillsTheBox() {
         #expect(BarSymbolShape.square.points == TouchIcon.bar.rawValue)
         #expect(BarSymbolShape.wide.points == TouchIcon.barWide)
+        #expect(BarSymbolShape.tall.points == TouchIcon.barTall.rawValue)
+        #expect(BarSymbol.back.shape == .tall)
         #expect(TouchIcon.barWide < TouchIcon.bar.rawValue)
-        #expect(BarSymbolShape.square.weight == TouchIcon.barWeight && BarSymbolShape.wide.weight == TouchIcon.barWideWeight)
+        #expect(BarSymbolShape.square.weight == TouchIcon.barWeight && BarSymbolShape.tall.weight == TouchIcon.barWeight)
+        #expect(BarSymbolShape.wide.weight == TouchIcon.barWideWeight)
         #expect(BarSymbol.keyboard.shape == .wide && BarSymbol.hideKeyboard.shape == .wide)
         #expect(BarSymbol.newThread.shape == .square && BarSymbol.more.shape == .square)
     }

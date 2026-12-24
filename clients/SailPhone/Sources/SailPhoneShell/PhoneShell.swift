@@ -15,6 +15,7 @@ public struct PhoneShell<Screens: PhoneScreens>: View {
     public init(model: PhoneShellModel, screens: Screens) {
         self.model = model
         self.screens = screens
+        TouchBar.dress()
     }
 
     public var body: some View {

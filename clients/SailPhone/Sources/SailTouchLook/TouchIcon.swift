@@ -13,6 +13,8 @@ public enum TouchIcon {
     /// A symbol in a bar about as wide as it is tall, or wider and thin (the pencil, the ellipsis): at this step its longer side is
     /// ``barBox``. The bar's glass circle is the system's.
     public static let bar = TouchFont.SymbolSize.m
+    /// A symbol in a bar taller than wide and thin (the Back chevron): a step up from ``bar``, which drew it 15.3 tall.
+    public static let barTall = TouchFont.SymbolSize.l
     /// A symbol in a bar half again as wide as it is tall (the keyboard and its hiding twin): drawn at these points so its width is
     /// ``barBox``. No step is this small; it serves only here.
     public static let barWide = 11.0
@@ -40,6 +42,8 @@ public enum TouchIcon {
 public enum BarSymbolShape: CaseIterable, Sendable {
     /// About as wide as tall, or wider and thin: the pencil, the ellipsis.
     case square
+    /// Taller than wide and thin: the Back chevron.
+    case tall
     /// Half again as wide as tall: the keyboard.
     case wide
 
@@ -47,6 +51,7 @@ public enum BarSymbolShape: CaseIterable, Sendable {
     public var points: Double {
         switch self {
         case .square: TouchIcon.bar.rawValue
+        case .tall: TouchIcon.barTall.rawValue
         case .wide: TouchIcon.barWide
         }
     }
@@ -54,7 +59,7 @@ public enum BarSymbolShape: CaseIterable, Sendable {
     /// The weight it is drawn at, which keeps its stroke the bar's.
     public var weight: TextWeight {
         switch self {
-        case .square: TouchIcon.barWeight
+        case .square, .tall: TouchIcon.barWeight
         case .wide: TouchIcon.barWideWeight
         }
     }
@@ -62,6 +67,8 @@ public enum BarSymbolShape: CaseIterable, Sendable {
 
 /// Every system symbol a bar on the phone draws, each with its shape: a bar names one of these and never a symbol's name or a size.
 public enum BarSymbol: String, CaseIterable, Sendable {
+    /// The system's Back, its chevron dressed by ``TouchBar``.
+    case back = "chevron.backward"
     case newThread = "square.and.pencil"
     case more = "ellipsis"
     case keyboard
@@ -70,6 +77,7 @@ public enum BarSymbol: String, CaseIterable, Sendable {
     public var shape: BarSymbolShape {
         switch self {
         case .keyboard, .hideKeyboard: .wide
+        case .back: .tall
         case .newThread, .more: .square
         }
     }
@@ -87,4 +95,25 @@ public enum BarSymbol: String, CaseIterable, Sendable {
         let drawn = TouchFont.symbolConfiguration(points: shape.points, weight: shape.weight)
         return UIImage(systemName: rawValue, withConfiguration: drawn.applying(UIImage.SymbolConfiguration(scale: .large)))
     }
+}
+
+/// The system's bar, dressed once to the rule: its Back keeps the system's button, glass, long-press menu and edge swipe, and only its
+/// chevron is ours, ``BarSymbol/back``, the same on every page. A page that sets `toolbarBackground` gets an appearance of its own
+/// and with it the system's chevron, so a page that wants its bar opaque draws ``SwiftUI/View/barGround()`` instead.
+public enum TouchBar {
+    /// Dresses every bar made after it; called before the first bar, as often as wanted, and done once.
+    @MainActor public static func dress() {
+        _ = dressed
+    }
+
+    @MainActor private static let dressed: Void = {
+        let chevron = BarSymbol.back.uiImage
+        let dressed = UINavigationBarAppearance()
+        dressed.setBackIndicatorImage(chevron, transitionMaskImage: chevron)
+        let bar = UINavigationBar.appearance()
+        bar.standardAppearance = dressed
+        bar.compactAppearance = dressed
+        bar.scrollEdgeAppearance = dressed
+        bar.compactScrollEdgeAppearance = dressed
+    }()
 }

@@ -65,9 +65,7 @@ public struct ChatThreadView: View {
                 .animation(.easeOut(duration: Look.Timing.panel), value: activity == nil)
                 .background(Color(look.surface))
             }
-            // The bar has its own ground, so nothing of the conversation reads through it; the lines go under its hairline.
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarBackground(Color(look.surface), for: .navigationBar)
+            .barGround()
             .scrollEdgeEffectStyle(.hard, for: .top)
     }
 }
