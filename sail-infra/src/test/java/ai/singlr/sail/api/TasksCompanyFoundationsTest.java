@@ -312,6 +312,8 @@ class TasksCompanyFoundationsTest {
                   true,
                   "channels",
                   expectedClaudeChannels,
+                  "sign_in_flow",
+                  "paste_code",
                   "signed_in",
                   false),
               Map.of(
@@ -325,6 +327,8 @@ class TasksCompanyFoundationsTest {
                   false,
                   "channels",
                   List.of(chOwn),
+                  "sign_in_flow",
+                  "device_code",
                   "signed_in",
                   false)),
           agents);
