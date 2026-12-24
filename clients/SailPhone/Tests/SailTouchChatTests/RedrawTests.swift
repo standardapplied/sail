@@ -27,38 +27,40 @@ private struct Host: View {
     }
 }
 
-@MainActor
-struct RedrawTests {
-    private func lines(_ count: Int) -> [ThreadLine] {
-        (1 ... count).map { number in
-            ThreadLine(key: .message("m\(number)"), facts: .message(.said(by: .init("Ada"), at: "1 min ago", text: "Line \(number).", grouped: false)))
+extension LineDraws {
+    @MainActor
+    struct RedrawTests {
+        private func lines(_ count: Int) -> [ThreadLine] {
+            (1 ... count).map { number in
+                ThreadLine(key: .message("m\(number)"), facts: .message(.said(by: .init("Ada"), at: "1 min ago", text: "Line \(number).", grouped: false)))
+            }
         }
-    }
 
-    private func settle(_ seconds: Double = 0.6) async {
-        try? await Task.sleep(for: .seconds(seconds))
-    }
-
-    @Test func aStreamingMessageDrawsItsOwnRowAndNoOtherInADebugBuild() async throws {
-        #if DEBUG
-        let words = Words()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
-        let controller = UIHostingController(rootView: Host(lines: lines(300), words: words))
-        window.rootViewController = controller
-        window.makeKeyAndVisible()
-        await settle(1.2)
-        let drawn = ChatCounters.lineBodies
-        #expect(drawn > 0)
-        for index in 1 ... 20 {
-            words.text += " word\(index)"
-            await settle(0.05)
+        private func settle(_ seconds: Double = 0.6) async {
+            try? await Task.sleep(for: .seconds(seconds))
         }
-        await settle(0.5)
-        let after = ChatCounters.lineBodies - drawn
-        // Twenty frames of words: the speaking row each time; a row of the lines above is never drawn again for them.
-        #expect(after >= 1)
-        #expect(after <= 20 + 2, "\(after) line bodies for 20 frames of words")
-        window.isHidden = true
-        #endif
+
+        @Test func aStreamingMessageDrawsItsOwnRowAndNoOtherInADebugBuild() async throws {
+            #if DEBUG
+            let words = Words()
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+            let controller = UIHostingController(rootView: Host(lines: lines(300), words: words))
+            window.rootViewController = controller
+            window.makeKeyAndVisible()
+            await settle(1.2)
+            let drawn = ChatCounters.lineBodies
+            #expect(drawn > 0)
+            for index in 1 ... 20 {
+                words.text += " word\(index)"
+                await settle(0.05)
+            }
+            await settle(0.5)
+            let after = ChatCounters.lineBodies - drawn
+            // Twenty frames of words: the speaking row each time; a row of the lines above is never drawn again for them.
+            #expect(after >= 1)
+            #expect(after <= 20 + 2, "\(after) line bodies for 20 frames of words")
+            window.isHidden = true
+            #endif
+        }
     }
 }
