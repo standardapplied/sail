@@ -50,12 +50,6 @@ public enum Device: Equatable, Sendable {
         self == .mac ? "your other window or Mac" : "your other device"
     }
 
-    /// What a workspace does while the person is away, within a sentence: "keep going when you
-    /// close the lid" on a Mac; "keep going" on an iPhone or an iPad, which has no lid to close.
-    public var keepGoing: String {
-        self == .mac ? "keep going when you close the lid" : "keep going"
-    }
-
     /// Whether Sail runs shells on the device itself, in its own terminal host: a Mac's alone.
     public var hasLocalShells: Bool {
         self == .mac

@@ -33,7 +33,7 @@ public enum AccountPage {
 
     /// The control plane not answering, said in its group on `device`: what is so, then what to do.
     public static func unreachable(at host: String, on device: Device) -> [String] {
-        ["Sail cannot reach \(host).", "Check that \(device.this) is on its network."]
+        ["Sail cannot reach \(host).", "Check \(device.this)'s network."]
     }
 
     /// When the session ends: how long is left, and `until`, its day and time, for the line's
@@ -199,9 +199,11 @@ public enum AccountPage {
         }
     }
 
-    /// `error` as said where it happened: the server's words, or the control plane at `place` failing.
+    /// `error` as said where it happened: the server's words, or the control plane at `place` failing, named as the welcome's
+    /// server line names it.
     public static func lines(_ error: SailError, at place: String) -> [String] {
         if case let .refused(refusal) = error { return refusal.lines }
+        if case .unreachable = error, !place.isEmpty { return ["Sail cannot reach \(place)."] }
         return [error.said(at: place)]
     }
 

@@ -26,6 +26,13 @@ struct DemoLaunchTests {
         #expect(launch.app.signIn?.submits == true && launch.guided == GuidedSignInScript(code: .malformed))
     }
 
+    /// The launch's wait as frames show it: the person's read held or failed, and the drawing mark held at a part of its cycle.
+    @Test func theLaunchsWaitIsHeldOrFailedAndItsMarkHeld() {
+        #expect(DemoLaunch(arguments: ["-fake", "-launch", "hangs"]).launch == .hangs && DemoLaunch(arguments: ["-launch", "down"]).launch == .down)
+        #expect(DemoLaunch(arguments: ["-launch", "sideways"]).launch == .reads && DemoLaunch(arguments: []).launch == .reads)
+        #expect(DemoLaunch(arguments: ["-mark-held", "0.45"]).app.phone.markHeld == 0.45 && DemoLaunch(arguments: []).app.phone.markHeld == nil)
+    }
+
     @Test func noArgumentsAskNothingOfTheApp() {
         #expect(DemoLaunch(arguments: ["SailPhoneDemo"]).app == AppLaunch())
     }

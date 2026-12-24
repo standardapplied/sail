@@ -37,7 +37,9 @@ public struct AccountRefusal: Error, Equatable, Sendable {
     public let reason: Reason
     public let server: Refusal?
     public let system: String?
-    private let address: String
+    /// The server as a sentence opens on it, and as one names it within: its host as the welcome's server line says it, never its
+    /// scheme.
+    private let named: String
     private let host: String
     private let given: String?
     /// The server's refusal as sent, which the words of `.refused` are made of even though
@@ -46,12 +48,12 @@ public struct AccountRefusal: Error, Equatable, Sendable {
 
     /// The sentence, said on `device`.
     public func sentence(on device: Device) -> String {
-        Self.words(reason, address: address, host: host, server: told, on: device).0
+        Self.words(reason, named: named, host: host, server: told, on: device).0
     }
 
     /// What to do, said on `device`; nil where nothing is.
     public func remedy(on device: Device) -> String? {
-        given ?? Self.words(reason, address: address, host: host, server: told, on: device).1
+        given ?? Self.words(reason, named: named, host: host, server: told, on: device).1
     }
 
     /// Every line to show on `device`, in order, each once: the server's action only where it names
@@ -65,7 +67,7 @@ public struct AccountRefusal: Error, Equatable, Sendable {
 
     package init(_ reason: Reason, at plane: ControlPlane? = nil, server: Refusal? = nil, system: String? = nil, remedy: String? = nil) {
         self.reason = reason
-        self.address = plane?.description ?? "The server"
+        self.named = plane?.named ?? "The server"
         self.host = plane?.named ?? "this server"
         self.given = remedy
         self.told = server
@@ -102,7 +104,7 @@ public struct AccountRefusal: Error, Equatable, Sendable {
     static let originRefused = "Registration origin not allowed: "
 
     /// What to check when an address answered, but not as Sail's control plane answers.
-    static let notSails = "Check that this is your team's server address."
+    static let notSails = "Check that this is your team's server."
 
     private static func reason(_ refusal: Refusal, step: Step) -> Reason {
         switch (refusal.code, step) {
@@ -117,54 +119,51 @@ public struct AccountRefusal: Error, Equatable, Sendable {
 
     /// What an admin does for a control plane that takes no passkeys from Sail: their steps are the
     /// admin docs' and the server log's, never this screen's.
-    private static let askToSetUp = "Ask your admin to set up passkeys for Sail on this server."
+    private static let askToSetUp = "Ask your admin to set them up."
 
-    private static func words(_ reason: Reason, address: String, host: String, server: Refusal?, on device: Device) -> (String, String?) {
+    private static func words(_ reason: Reason, named: String, host: String, server: Refusal?, on device: Device) -> (String, String?) {
         let sails = Account.relyingParty
         switch reason {
         case .notAnAddress:
-            return ("That is not a server address.", "Type the address your admin gave you, such as sail.example.com.")
+            return ("That is not a server address.", "Try one like sail.example.com.")
         case .notATicket:
-            return ("That is not an enrollment ticket.", "Paste the ticket your admin sent.")
+            return ("That is not a ticket.", "Paste the one your admin sent.")
         case let .addressNotAllowed(host):
-            return (
-                "Sail sends plain HTTP only to a private-network address. Use https:// for \(host).",
-                "Plain http:// is for an IP address in 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, ::1 or fc00::/7, on a network that encrypts."
-            )
+            return ("Use https:// for \(host).", "Plain http:// is for a private network only.")
         case .unreachable:
-            return ("Sail cannot reach \(address).", "Check that \(device.this) is on its network and the address is right.")
+            return ("Sail cannot reach \(named).", "Check \(device.this)'s network and the address.")
         case .passkeysNotConfigured:
-            return ("\(address) does not take passkeys yet.", askToSetUp)
+            return ("\(named) does not take passkeys yet.", askToSetUp)
         case let .foreignRelyingParty(party):
-            return ("\(address) uses passkeys for \(party); Sail can use them only for \(sails).", askToSetUp)
+            return ("\(named) uses passkeys for \(party), not \(sails).", askToSetUp)
         case .ticketRefused:
-            return ("This ticket is used, expired or not from \(host).", "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one.")
+            return ("This ticket is used, expired or not from \(host).", "Ask your admin for a new one.")
         case .originNotAllowed:
-            return ("\(address) does not accept passkeys from this app.", askToSetUp)
+            return ("\(named) does not accept passkeys from this app.", askToSetUp)
         case .notAccepted:
-            return ("\(address) did not accept that passkey.", "Pick the passkey you enrolled there, or enroll one.")
+            return ("\(named) did not accept that passkey.", "Pick the one you enrolled there.")
         case .alreadyHeld:
-            return ("\(device.thisAtStart) already holds your passkey for \(address).", "Sign in with it.")
+            return ("\(device.thisAtStart) already has your passkey.", "Sign in with it.")
         case .associationNotConfirmed:
-            return ("\(device.system) could not confirm that Sail may use passkeys for \(sails).", "Try again later; if it stays, tell the Sail team.")
+            return ("\(device.system) could not confirm Sail's passkeys.", "Try again later.")
         case .cannotCreate:
             return ("\(device.thisAtStart) cannot make passkeys right now.", "Turn on iCloud Keychain in \(device.settings).")
-        case let .cancelled(signingIn):
-            return ("Cancelled.", signingIn ? "If \(device.this) holds no passkey for \(host), enroll with a ticket from your admin." : nil)
+        case .cancelled:
+            return ("Cancelled.", nil)
         case let .keychain(verb, status):
-            return ("Sail could not \(verb) your sign-in in the Keychain: \(status).", verb == "read" ? "Sign in again with your passkey." : nil)
+            return ("Sail could not \(verb) your sign-in in the Keychain: \(status).", verb == "read" ? "Sign in again." : nil)
         case .keychainLocked:
-            return ("Sail can read your sign-in from the Keychain once \(device.this) is unlocked.", "Unlock \(device.this).")
+            return ("Unlock \(device.this) to continue.", nil)
         case .ended:
-            return ("Your sign-in to \(address) has ended.", "Sign in again with your passkey.")
+            return ("Your sign-in to \(named) ended.", "Sign in again.")
         case .unreadableSignIn:
-            return ("Your sign-in to \(address) could not be read from the Keychain.", "Sign in again with your passkey.")
+            return ("Sail could not read your sign-in.", "Sign in again.")
         case .refused:
-            return (server?.message ?? "\(address) refused.", server.flatMap { Said.fix($0.remedy, otherwise: $0.action) })
+            return (server?.message ?? "\(named) refused.", server.flatMap { Said.fix($0.remedy, otherwise: $0.action) })
         case .unreadable:
-            return ("\(address) answered in a way Sail cannot read.", nil)
+            return ("\(named) answered in a way Sail cannot read.", nil)
         case .redirected:
-            return ("\(address) answered with a redirect; Sail does not follow one.", "Type the server's own address.")
+            return ("\(named) answered with a redirect.", "Type the server's own address.")
         case .authenticatorFailed:
             return ("\(device.system) did not finish the passkey request.", nil)
         }

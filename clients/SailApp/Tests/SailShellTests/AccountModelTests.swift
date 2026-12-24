@@ -981,7 +981,7 @@ actor Desk: Transport {
         let model = await Self.signedIn(desk)
         await desk.forget("GET /v1/whoami")
         await model.flow.refresh()
-        #expect(model.planeLines == ["Sail cannot reach 127.0.0.1:7979.", "Check that this Mac is on its network."] && model.tryAgain == "Try again" && !model.trying)
+        #expect(model.planeLines == ["Sail cannot reach 127.0.0.1:7979.", "Check this Mac's network."] && model.tryAgain == "Try again" && !model.trying)
         #expect(!model.passkeys.dimmed && !model.keys.dimmed && model.passkeyList.count == 2)
         #expect(model.text.contains("\n127.0.0.1:7979\n") && model.text.contains("network.\nTry again\n"), "\(model.text)")
         #expect(model.email.isEmpty, "out of reach, an email is said: \(model.email)")

@@ -112,6 +112,11 @@ public final class PhoneApp: PushHost {
         }
     }
 
+    /// Where the launch's drawing mark holds in its cycle, nil while it draws: a frame of it.
+    public var markHeld: Double? {
+        launch.markHeld
+    }
+
     /// The app opened: a session held is asked about, else the welcome shows. Once.
     /// A second call, from anywhere, waits for the first to end: who is signed in is known when it returns.
     public func launchApp() async {

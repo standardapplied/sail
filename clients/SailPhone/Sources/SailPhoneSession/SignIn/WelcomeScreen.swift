@@ -4,8 +4,8 @@ import SailPhoneShell
 import SailTouchLook
 import SwiftUI
 
-/// The first run and every sign-out: one question at a time, as SailKit's ``Welcome`` asks it, in the iPhone's own short words
-/// (``WelcomeWords``). Welcome asks for the server's address; Enroll, where this device never signed in, for the ticket the admin
+/// The first run and every sign-out: one question at a time, in SailKit's ``Welcome`` words, which the Mac says too (the iPhone's
+/// own, ``WelcomeWords``, only where they must differ). Welcome asks for the server's address; Enroll, where this device never signed in, for the ticket the admin
 /// gave; Welcome back offers the passkey. Every screen is one column: Sail's mark, the title, at most one sentence, the server (with
 /// Change) or the field, the ink primary and one quiet line, a little above the middle; the version at the foot. A step under way
 /// holds the screen still: the primary says what is happening and the field stops taking text. Too tall for the screen (the largest
@@ -59,13 +59,13 @@ public struct WelcomeScreen: View {
         VStack(spacing: 0) {
             SailMark(side: BrandGlyph.side)
                 .padding(.bottom, Look.Space.l)
-            Text(welcome.title)
+            Text(WelcomeWords.title(welcome, holdsPasskey: model.holdsPasskey))
                 .sailTitle(.display)
                 .foregroundStyle(Color(look.text))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if let lede = model.holdsPasskey ? WelcomeWords.alreadyHeld(on: welcome.device) : WelcomeWords.lede(welcome.screen) {
+            if let lede = model.holdsPasskey ? welcome.refusal?.sentence(on: welcome.device) : welcome.lede {
                 Text(lede)
                     .sailText(.body)
                     .foregroundStyle(Color(look.textSecondary))
@@ -94,7 +94,7 @@ public struct WelcomeScreen: View {
             }
             primary.padding(.top, Look.Space.m)
             if welcome.screen == .back { status(alignment: .center) }
-            if !model.holdsPasskey, let other = WelcomeWords.other(welcome.screen, on: welcome.device) {
+            if !model.holdsPasskey, let other = welcome.other {
                 otherLine(other).padding(.top, Look.Space.xs)
             }
         }
@@ -138,11 +138,11 @@ public struct WelcomeScreen: View {
         let ticket = welcome.screen == .ticket, label = (welcome.field ?? Welcome.addressField).label
         return Group {
             if ticket {
-                SecureField(WelcomeWords.placeholder(.ticket), text: Bindable(model).ticket)
+                SecureField(Welcome.ticketField.placeholder, text: Bindable(model).ticket)
                     .textContentType(.oneTimeCode)
                     .accessibilityIdentifier("welcome-ticket")
             } else {
-                TextField(WelcomeWords.placeholder(.address), text: Bindable(model).address, selection: $selection)
+                TextField(Welcome.addressField.placeholder, text: Bindable(model).address, selection: $selection)
                     .keyboardType(.URL)
                     .textContentType(.URL)
                     .accessibilityIdentifier("welcome-address")
@@ -165,11 +165,11 @@ public struct WelcomeScreen: View {
     }
 
     /// What a step left, under the field (on Welcome back, under the primary): why it failed and what to do, in the server's words;
-    /// what a cancelled sheet left; or why the sheet up now is up. Nothing at rest.
+    /// what a cancelled sheet left, quiet, as no error; or why the sheet up now is up. Nothing at rest.
     @ViewBuilder
     private func status(alignment: HorizontalAlignment) -> some View {
         let said = welcome.said
-        let quiet = WelcomeWords.cancelled(welcome) ?? WelcomeWords.note(welcome.stage, on: welcome.device)
+        let quiet = welcome.cancelled ?? welcome.note?.words
         if !said.isEmpty || quiet != nil {
             VStack(alignment: alignment, spacing: 2) {
                 if said.isEmpty, let quiet {
@@ -196,7 +196,7 @@ public struct WelcomeScreen: View {
         Button { model.primary() } label: {
             HStack(spacing: Look.Space.s) {
                 if model.isBusy { ProgressView().controlSize(.small).tint(Color(look.onInverse)) }
-                Text(welcome.busyWord ?? (model.holdsPasskey ? WelcomeWords.signIn : WelcomeWords.primary(welcome.screen))).lineLimit(1)
+                Text(welcome.busyWord ?? (model.holdsPasskey ? Welcome.signInLink : welcome.primary)).lineLimit(1)
             }
             .frame(maxWidth: .infinity)
         }
@@ -207,7 +207,7 @@ public struct WelcomeScreen: View {
     }
 
     /// The quiet line: a question and its link, on one line where it fits, else the link under it.
-    private func otherLine(_ other: (before: String, link: String)) -> some View {
+    private func otherLine(_ other: Welcome.Other) -> some View {
         let question = Text(other.before).sailText(.body).foregroundStyle(Color(look.textSecondary))
         let answer = link(other.link) { model.other() }.accessibilityIdentifier("welcome-other")
         return ViewThatFits(in: .horizontal) {

@@ -3,8 +3,8 @@ import Testing
 @testable import SailPhoneSession
 @testable import SailPhoneSessionDemo
 
-/// The welcome's words on the iPhone: a short title, at most one short sentence, a primary of a few words and one quiet line, each
-/// state said once (owner, 24 Dec).
+/// The welcome's words on the iPhone, the kit's that the Mac says too but where the iPhone's must differ: a short title, at most one
+/// short sentence, a primary of a few words and one quiet line, each state said once (owner, 24 Dec).
 @MainActor
 struct WelcomeWordsTests {
     private let phone = Device.iPhone(.faceID)
@@ -13,12 +13,12 @@ struct WelcomeWordsTests {
         try #require(DemoWelcome.state(name, on: phone))
     }
 
-    @Test func eachScreenSaysOneShortSentenceOrNone() {
-        #expect(WelcomeWords.lede(.address) == "Start with your team's server.")
-        #expect(WelcomeWords.lede(.ticket) == "Paste your enrollment ticket.")
-        #expect(WelcomeWords.lede(.back) == nil)
-        for screen in [Welcome.Screen.address, .ticket] {
-            #expect((WelcomeWords.lede(screen)?.split(separator: " ").count ?? 0) < 8)
+    @Test func eachScreenSaysOneShortSentenceOrNone() throws {
+        #expect(try state("change").lede == "Start with your team's server.")
+        #expect(try state("enroll").lede == "Paste your enrollment ticket.")
+        #expect(try state("back").lede == nil)
+        for name in ["change", "enroll"] {
+            #expect(try (state(name).lede?.split(separator: " ").count ?? 0) < 8, "\(name)")
         }
     }
 
@@ -26,43 +26,53 @@ struct WelcomeWordsTests {
         let back = try state("back")
         #expect(back.host == DemoServer.host)
         #expect(!back.host.contains("://"))
-        #expect(WelcomeWords.lede(back.screen) == nil)
+        #expect(back.lede == nil)
     }
 
-    @Test func thePrimaryIsAFewWordsAndTheQuietLineLeadsToTheOtherScreen() {
-        #expect(WelcomeWords.primary(.address) == "Continue")
-        #expect(WelcomeWords.primary(.ticket) == "Create passkey")
-        #expect(WelcomeWords.primary(.back) == "Sign in")
-        #expect(WelcomeWords.other(.address, on: phone) == nil)
-        #expect(WelcomeWords.other(.ticket, on: phone)?.before == "Already enrolled?" && WelcomeWords.other(.ticket, on: phone)?.link == "Sign in")
-        #expect(WelcomeWords.other(.back, on: phone)?.before == "New on this iPhone?" && WelcomeWords.other(.back, on: phone)?.link == "Enroll")
-        #expect(WelcomeWords.placeholder(.ticket) == "Ticket")
+    @Test func thePrimaryIsAFewWordsAndTheQuietLineLeadsToTheOtherScreen() throws {
+        #expect(Welcome.primary(.address) == "Continue")
+        #expect(Welcome.primary(.ticket) == "Create passkey")
+        #expect(Welcome.primary(.back) == "Sign in")
+        #expect(Welcome.other(.address, on: phone) == nil)
+        let enroll = try state("enroll"), back = try state("back")
+        #expect(enroll.other?.before == "Already enrolled?" && enroll.other?.link == "Sign in" && enroll.other?.after == nil)
+        #expect(back.other?.before == "New on this iPhone?" && back.other?.link == "Enroll" && back.other?.after == nil)
+        #expect(Welcome.ticketField.placeholder == "Ticket" && Welcome.ticketField.help == nil && Welcome.addressField.help == nil)
+    }
+
+    @Test func enrollThatFindsThePasskeyHeldSaysItOnceUnderItsOwnTitle() throws {
+        let held = try state("enroll-already-held")
+        #expect(WelcomeWords.title(held, holdsPasskey: true) == "Already enrolled")
+        #expect(held.refusal?.sentence(on: phone) == "This iPhone already has your passkey.")
+        #expect(WelcomeWords.title(held, holdsPasskey: false) == "Enroll this iPhone")
+        #expect(try WelcomeWords.title(state("back"), holdsPasskey: false) == "Welcome back, Uday")
     }
 
     @Test func aStepUnderWaySaysWhatIsHappeningShort() throws {
         #expect(try state("connecting").busyWord == "Connecting")
         let creating = try state("enroll-creating")
         #expect(creating.busyWord == "Creating passkey")
-        #expect(WelcomeWords.note(creating.stage, on: phone) == "Confirm with Face ID.")
+        #expect(creating.note?.words == "Confirm with Face ID.")
         let confirming = try state("enroll-confirming")
         #expect(confirming.busyWord == "Signing in")
-        #expect(WelcomeWords.note(confirming.stage, on: phone) == "Passkey created. Confirm once more.")
-        let signing = try state("back-signing")
-        #expect(WelcomeWords.note(signing.stage, on: phone) == "Confirm with Face ID.")
-        #expect(WelcomeWords.note(nil, on: phone) == nil)
+        #expect(confirming.note?.words == "Passkey created. Confirm once more.")
+        #expect(try state("back-signing").note?.words == "Confirm with Face ID.")
+        #expect(try state("back").note == nil)
     }
 
-    @Test func aCancelledSheetOnEnrollSaysNothingChangedShort() throws {
-        #expect(try WelcomeWords.cancelled(state("enroll-cancelled")) == "Nothing changed. Paste the ticket again.")
+    @Test func aCancelledSheetIsOneQuietLineNeverAnError() throws {
+        let enroll = try state("enroll-cancelled")
+        #expect(enroll.cancelled == "Nothing changed. Paste the ticket again." && enroll.said.isEmpty)
         let created = try state("back-created")
-        #expect(created.screen == .back)
-        #expect(WelcomeWords.cancelled(created) == created.cancelled)
-        #expect(try WelcomeWords.cancelled(state("back")) == nil)
+        #expect(created.screen == .back && created.cancelled == "Passkey created. Sign in with it." && created.said.isEmpty)
+        let back = try state("back-cancelled")
+        #expect(back.cancelled == "Cancelled." && back.said.isEmpty && back.refusal == nil)
+        #expect(try state("back").cancelled == nil)
     }
 
-    @Test func aRefusalStandsInTheServersWords() throws {
+    @Test func aRefusalStandsInTheServersWordsNamingTheServerWithoutItsScheme() throws {
         #expect(try state("enroll-refused").said.first == "This ticket is used, expired or not from harbor.sail.example.")
-        #expect(try state("back-refused").said.first == "https://harbor.sail.example did not accept that passkey.")
+        #expect(try state("back-refused").said.first == "harbor.sail.example did not accept that passkey.")
     }
 
     @Test func everyFrameStateIsTheScreenItNames() throws {

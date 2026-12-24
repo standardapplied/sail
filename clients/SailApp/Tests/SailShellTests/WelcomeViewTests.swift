@@ -99,6 +99,20 @@ final class Reached: Sendable {
         #expect(abs(chip.midX - primary.midX) < 0.5 && chip.maxY <= primary.minY, "the chip \(chip) is not centred under the primary \(primary)")
     }
 
+    /// A first run's field holds Sail's own server, selected whole as it takes the keys, so what is typed replaces it; signed out
+    /// again to the address, the field is filled the same way.
+    @Test func aFirstRunsFieldHoldsSailsOwnServerSelected() throws {
+        let (welcome, window) = try Self.shown(RecordedServer([]))
+        defer { window.orderOut(nil) }
+        welcome.claimKeys()
+        let field = welcome.addressField.field, editor = field.currentEditor() as? NSTextView
+        #expect(field.stringValue == Account.defaultServer, "a first run's field holds \(field.stringValue)")
+        #expect(editor?.selectedRange() == NSRange(location: 0, length: Account.defaultServer.utf16.count), "the server is not selected: \(String(describing: editor?.selectedRange()))")
+        field.stringValue = ""
+        welcome.reset()
+        #expect(field.stringValue == Account.defaultServer)
+    }
+
     /// Continue sends one health check to the address typed, a bare host taken as https; while it
     /// asks, Continue says Connecting with its spinner at its width, the field dims and takes no
     /// input, and the address is not yet remembered; once Sail's health answered, Enroll. The chip's
@@ -138,7 +152,7 @@ final class Reached: Sendable {
         welcome.addressField.field.stringValue = "sail.example.com"
         welcome.reach(nil)
         await welcome.flow.underWay?.value
-        #expect(welcome.addressField.error == "Sail cannot reach https://sail.example.com." && welcome.addressField.remedy == "Check that this Mac is on its network and the address is right.")
+        #expect(welcome.addressField.error == "Sail cannot reach sail.example.com." && welcome.addressField.remedy == "Check this Mac's network and the address.")
         #expect(welcome.addressField.isEnabled && welcome.welcome.screen == .address && SignInMemory(defaults).plane == nil)
         #expect(welcome.addressField.drawnMarks.contains(.errorInk))
     }
@@ -157,10 +171,10 @@ final class Reached: Sendable {
         welcome.createPasskey(nil)
 
         #expect(welcome.ticketField.field.stringValue.isEmpty && welcome.create.busyWord == "Creating passkey", "the ticket was not cleared as it was read")
-        #expect(welcome.text == "Enroll this Mac\n127.0.0.1:7979\nConfirm with Touch ID to create your passkey.")
+        #expect(welcome.text == "Enroll this Mac\n127.0.0.1:7979\nConfirm with Touch ID.")
         await transport.arrived(during: welcome.flow.underWay)
         #expect(welcome.welcome.stage == .signingAfterEnrolling(handle: "uday") && welcome.create.busyWord == "Signing in")
-        #expect(welcome.text == "Enroll this Mac\n127.0.0.1:7979\nPasskey created for @uday. Confirm once more to sign in." && Self.visible(welcome.note))
+        #expect(welcome.text == "Enroll this Mac\n127.0.0.1:7979\nPasskey created. Confirm once more." && Self.visible(welcome.note))
         transport.release()
         await welcome.flow.underWay?.value
         #expect(welcome.flow.standing?.fde == "uday", "enrolling stopped before signing in")
@@ -175,13 +189,13 @@ final class Reached: Sendable {
         welcome.ticketField.field.stringValue = AccountModelTests.ticket
         welcome.createPasskey(nil)
         await welcome.flow.underWay?.value
-        #expect(welcome.ticketField.field.stringValue.isEmpty && welcome.ticketField.field.placeholderAttributedString?.string == "Paste the ticket")
+        #expect(welcome.ticketField.field.stringValue.isEmpty && welcome.ticketField.field.placeholderAttributedString?.string == "Ticket")
         #expect(welcome.ticketField.error == "This ticket is used, expired or not from 127.0.0.1:7979.")
-        #expect(welcome.ticketField.remedy == "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one.")
+        #expect(welcome.ticketField.remedy == "Ask your admin for a new one.")
     }
 
-    /// Cancelled at Touch ID on Welcome back: said under the primary, the chip under it. Return is
-    /// the primary's only while it is free.
+    /// Cancelled at Touch ID on Welcome back: one quiet line under the primary, in the secondary ink,
+    /// no error, the chip under it. Return is the primary's only while it is free.
     @Test func cancelledAtTouchIDIsSaidUnderThePrimary() async throws {
         let (welcome, window) = try Self.shown(RecordedServer([try Exchange("passkey-login-start")]), defaults: Self.signedInBefore(), passkey: Signs(failing: .cancelled))
         defer { window.orderOut(nil) }
@@ -191,12 +205,13 @@ final class Reached: Sendable {
         await welcome.flow.underWay?.value
         welcome.layoutSubtreeIfNeeded()
         #expect(welcome.signIn.keyEquivalent == "\r", "free again, Sign In with Passkey does not take Return")
-        #expect(welcome.text == "Welcome back, Uday\n127.0.0.1:7979\nCancelled.\nIf this Mac holds no passkey for 127.0.0.1:7979, enroll with a ticket from your admin.")
+        #expect(welcome.text == "Welcome back, Uday\n127.0.0.1:7979\nCancelled." && welcome.welcome.refusal == nil)
+        #expect(welcome.said.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textSecondary), "the cancel is said in an error's ink")
         let primary = welcome.convert(welcome.signIn.bounds, from: welcome.signIn), said = welcome.convert(welcome.said.bounds, from: welcome.said)
         let chip = welcome.convert(welcome.chipUnder.bounds, from: welcome.chipUnder)
         #expect(Self.visible(welcome.said) && said.maxY <= primary.minY + 0.5 && chip.maxY <= said.minY + 0.5, "the refusal is not under the primary, over the chip")
         #expect(!welcome.said.attributedStringValue.containsAttachments, "a mark leads the refusal")
-        #expect(welcome.announced == "Cancelled. If this Mac holds no passkey for 127.0.0.1:7979, enroll with a ticket from your admin.", "VoiceOver heard \(welcome.announced ?? "nothing")")
+        #expect(welcome.announced == "Cancelled.", "VoiceOver heard \(welcome.announced ?? "nothing")")
     }
 
     /// Each screen leads to the other: Enroll's Sign In with Passkey signs in at once, on Welcome
@@ -233,7 +248,7 @@ final class Reached: Sendable {
         welcome.checked(.failure(AccountRefusal(.signIn(.ended), at: Self.plane, step: .asking)), endedOn: day)
         welcome.layoutSubtreeIfNeeded()
         let banner = try #require(welcome.banner)
-        #expect(banner.tone == .info && Self.visible(banner) && welcome.text.contains("Your sign-in ended on 25 November. Your sessions on the runner kept running."))
+        #expect(banner.tone == .info && Self.visible(banner) && welcome.text.contains("Your sign-in ended on 25 November. Your terminals kept running."))
         let font = banner.words.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
         #expect((font?.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat == NSFont.Weight.medium.rawValue, "the banner's sentence is not the label's 500: \(String(describing: font))")
         let primary = welcome.convert(welcome.signIn.bounds, from: welcome.signIn), over = welcome.convert(banner.bounds, from: banner)
@@ -364,10 +379,10 @@ final class Reached: Sendable {
         welcome.ticketField.field.stringValue = AccountModelTests.ticket
         welcome.createPasskey(nil)
         await shell.flow.underWay?.value
-        let cancelled = "Welcome back\n127.0.0.1:7979\nPasskey created for @uday. Sign in with it."
+        let cancelled = "Welcome back\n127.0.0.1:7979\nPasskey created. Sign in with it."
         try #require(welcome.text == cancelled, "after the cancel: \(welcome.text)")
         #expect(Self.visible(welcome.said) && !welcome.said.attributedStringValue.containsAttachments && welcome.signIn.isEnabled && welcome.signIn.busyWord == nil)
-        #expect(welcome.announced == "Passkey created for @uday. Sign in with it.", "VoiceOver heard \(welcome.announced ?? "nothing")")
+        #expect(welcome.announced == "Passkey created. Sign in with it.", "VoiceOver heard \(welcome.announced ?? "nothing")")
         await shell.flow.refresh()
         #expect(welcome.welcome.screen == .back && welcome.text == cancelled, "the check left \(welcome.text)")
     }
@@ -380,7 +395,7 @@ final class Reached: Sendable {
         welcome.ticketField.field.stringValue = AccountModelTests.ticket
         welcome.createPasskey(nil)
         await welcome.flow.underWay?.value
-        let line = "Nothing changed. Paste the ticket again to create your passkey."
+        let line = "Nothing changed. Paste the ticket again."
         #expect(welcome.welcome.screen == .ticket && welcome.text == "Enroll this Mac\n127.0.0.1:7979\n" + line, "after the cancel: \(welcome.text)")
         #expect(welcome.create.isEnabled && welcome.create.busyWord == nil && Self.visible(welcome.create) && welcome.ticketField.isEnabled)
         #expect(welcome.ticketField.help == line && welcome.ticketField.error == nil && !welcome.ticketField.drawnMarks.contains(.errorInk))

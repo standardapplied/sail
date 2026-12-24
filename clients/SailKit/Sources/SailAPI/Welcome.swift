@@ -78,10 +78,10 @@ public struct Welcome: Equatable, Sendable {
     public struct Field: Equatable, Sendable {
         public let label: String
         public let placeholder: String
-        public let help: String
+        public let help: String?
         public let secure: Bool
 
-        package init(label: String, placeholder: String, help: String, secure: Bool) {
+        package init(label: String, placeholder: String, help: String?, secure: Bool) {
             self.label = label
             self.placeholder = placeholder
             self.help = help
@@ -119,8 +119,9 @@ public struct Welcome: Equatable, Sendable {
     public private(set) var person: RememberedSignIn?
     public private(set) var stage: Stage?
     public private(set) var refusal: AccountRefusal?
-    /// What a cancelled Touch ID left, said plainly where a refusal would stand, since nothing was
-    /// refused: on Enroll that nothing changed, after enrolling that the passkey is made.
+    /// What a cancelled Touch ID left, said as one quiet line where a refusal would stand, since
+    /// nothing was refused: on Enroll that nothing changed, after enrolling that the passkey is made,
+    /// signing in that it was cancelled.
     public private(set) var cancelled: String?
     private var endedOn: Date?
     /// The device the screens name.
@@ -161,15 +162,16 @@ public struct Welcome: Equatable, Sendable {
     }
 
     /// The stage under way ended in `refusal`. A sign-in after enrolling that did not finish leaves
-    /// Welcome back: the passkey is made, and signing in is what is left. A Touch ID cancelled on
-    /// Enroll, or after enrolling, is no refusal: it is said plainly as ``cancelled``.
+    /// Welcome back: the passkey is made, and signing in is what is left. A Touch ID cancelled is no
+    /// refusal: it is said as one quiet line, ``cancelled``.
     public mutating func refused(_ refusal: AccountRefusal) {
         let was = stage
         if case .signingAfterEnrolling? = was { screen = .back }
         stage = nil
         switch (refusal.reason, was) {
-        case (.cancelled, .creating?): cancelled = "Nothing changed. Paste the ticket again to create your passkey."
-        case let (.cancelled, .signingAfterEnrolling(handle)?): cancelled = "Passkey created for @\(handle). Sign in with it."
+        case (.cancelled, .creating?): cancelled = "Nothing changed. Paste the ticket again."
+        case (.cancelled, .signingAfterEnrolling?): cancelled = "Passkey created. Sign in with it."
+        case (.cancelled, _): cancelled = refusal.sentence(on: device)
         default: self.refusal = refusal
         }
     }
@@ -211,21 +213,20 @@ public struct Welcome: Equatable, Sendable {
         }
     }
 
-    public var lede: String {
+    /// The one short sentence under the title; none on Welcome back, where the title, the server and
+    /// the primary say it all.
+    public var lede: String? {
         switch screen {
-        case .address: "Run Claude Code, Codex and your shells in workspaces that \(device.keepGoing). Start with your team's server."
-        case .ticket: "Your admin gives you a one-time ticket. Paste it here and Sail creates your passkey, kept in iCloud Keychain, then signs you in."
-        case .back: "Sign in to \(host) with your passkey."
+        case .address: "Start with your team's server."
+        case .ticket: "Paste your enrollment ticket."
+        case .back: nil
         }
     }
 
-    /// Welcome's field and Enroll's.
-    public static let addressField = Field(
-        label: "Server address", placeholder: "sail.example.com", help: "The address your admin gave you. Sail adds https:// when you leave it out.", secure: false
-    )
-    public static let ticketField = Field(
-        label: "Enrollment ticket", placeholder: "Paste the ticket", help: "A ticket lasts 15 minutes and enrolls one passkey.", secure: true
-    )
+    /// Welcome's field and Enroll's: the placeholder says what goes in, and no help is needed under
+    /// it.
+    public static let addressField = Field(label: "Server address", placeholder: "sail.example.com", help: nil, secure: false)
+    public static let ticketField = Field(label: "Enrollment ticket", placeholder: "Ticket", help: nil, secure: true)
 
     public var field: Field? {
         switch screen {
@@ -240,7 +241,7 @@ public struct Welcome: Equatable, Sendable {
         switch screen {
         case .address: "Continue"
         case .ticket: "Create passkey"
-        case .back: "Sign in with passkey"
+        case .back: "Sign in"
         }
     }
 
@@ -262,22 +263,21 @@ public struct Welcome: Equatable, Sendable {
 
     public var note: Note? {
         switch stage {
-        case .creating?: Note(created: false, words: "Confirm with \(device.unlock) to create your passkey.")
-        case let .signingAfterEnrolling(handle)?: Note(created: true, words: "Passkey created for @\(handle). Confirm once more to sign in.")
-        case .signingIn?: Note(created: false, words: "Confirm with \(device.unlock).")
+        case .creating?, .signingIn?: Note(created: false, words: "Confirm with \(device.unlock).")
+        case .signingAfterEnrolling?: Note(created: true, words: "Passkey created. Confirm once more.")
         case .connecting?, nil: nil
         }
     }
 
     /// The quiet line's links, as their buttons are made with their words: the welcome's to this Mac's terminals, which need no
     /// sign-in; Enroll's to sign in; and Welcome back's to enroll.
-    public static let terminalsLink = "Open Terminals", signInLink = primary(.back), enrollLink = "Enroll with a ticket"
+    public static let terminalsLink = "Open Terminals", signInLink = primary(.back), enrollLink = "Enroll"
 
     /// The quiet line on `screen` on `device`; none under the address on a device with no shells of its own, which is all that
     /// line offers there.
     public static func other(_ screen: Screen, on device: Device) -> Other? {
         switch screen {
-        case .address: device.hasLocalShells ? Other(before: "No server yet?", link: terminalsLink, after: "for shells on \(device.this).") : nil
+        case .address: device.hasLocalShells ? Other(before: "No server yet?", link: terminalsLink, after: nil) : nil
         case .ticket: Other(before: "Already enrolled?", link: signInLink, after: nil)
         case .back: Other(before: "New on \(device.this)?", link: enrollLink, after: nil)
         }
@@ -294,7 +294,7 @@ public struct Welcome: Equatable, Sendable {
     }
 
     public var banner: String? {
-        endedOn.map { "Your sign-in ended on \($0.formatted(Self.day)). Your sessions on the runner kept running." }
+        endedOn.map { "Your sign-in ended on \($0.formatted(Self.day)). Your terminals kept running." }
     }
 
     /// The line at the card's foot: "Sail" and the app's own version.

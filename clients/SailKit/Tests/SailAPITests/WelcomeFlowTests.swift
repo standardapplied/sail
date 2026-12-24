@@ -95,7 +95,7 @@ import Testing
         await steps.flow.underWay?.value
         #expect(read == 1)
         #expect(steps.welcome.stage == nil)
-        #expect(steps.welcome.cancelled == "Nothing changed. Paste the ticket again to create your passkey.")
+        #expect(steps.welcome.cancelled == "Nothing changed. Paste the ticket again.")
         #expect(steps.welcome.refusal == nil)
     }
 

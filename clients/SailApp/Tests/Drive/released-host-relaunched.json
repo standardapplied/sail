@@ -1,6 +1,6 @@
 {"opening": "v-landed-on-the-inbox", "steps": [
   {"name": "v-unsigned-kept-no-sign-in-a-passkey", "signed": false, "passkey": "credential"},
-  {"name": "v-unsigned-kept-no-sign-in-sign-in-again", "signed": false, "clickButton": "Sign in with passkey"},
+  {"name": "v-unsigned-kept-no-sign-in-sign-in-again", "signed": false, "clickButton": "Sign in"},
   {"name": "v-signed-in", "pane": "Uday", "seconds": 20},
   {"name": "v-landed-on-the-inbox", "place": ["Inbox"]},
   {"name": "v-the-previous-releases-host-still-serves-its-session", "otherHost": "released"},

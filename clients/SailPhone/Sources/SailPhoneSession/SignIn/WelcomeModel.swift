@@ -49,7 +49,7 @@ public final class WelcomeModel {
         }
     }
 
-    /// The primary: Continue, Create passkey or Sign in with passkey, by the screen; on Enroll that found the passkey already held,
+    /// The primary: Continue, Create passkey or Sign in, by the screen; on Enroll that found the passkey already held,
     /// the quiet line's Sign in.
     public func primary() {
         guard canContinue else { return }

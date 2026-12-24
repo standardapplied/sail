@@ -48,6 +48,20 @@ struct PhoneAppTests {
         #expect(app.shell.recents.isEmpty && app.shell.serverAddress == nil)
     }
 
+    /// The person's read failing at launch leaves the launch's wait standing, its failure the store's for the screen to say, and
+    /// no shell; the mark it draws holds where the launch asked.
+    @Test func aPersonNotReadAtLaunchLeavesTheWaitSayingWhy() async {
+        let (environment, _) = PhoneEnvironment.demo(
+            goldens: Support.goldens, launch: .down, signedOut: false, passkeys: DemoPasskeys(), reachWithin: .seconds(1), suite: "sh.standardapplied.sail.demo.test.\(UUID().uuidString)"
+        )
+        let app = PhoneApp(environment: environment, launch: PhoneLaunch(markHeld: 0.45))
+        await app.launchApp()
+        #expect(await Support.eventually { app.session?.store.failed[.me] != nil })
+        #expect(app.phase == .signedIn && app.shell.me == nil && app.markHeld == 0.45)
+        let failed = app.session?.store.failed[.me]
+        #expect(failed.map { AccountPage.lines($0, at: DemoServer.host) } == ["Sail cannot reach \(DemoServer.host)."])
+    }
+
     @Test func aHeldSessionLaunchesIntoTheShellWithTheLivePerson() async {
         let app = app(PhoneLaunch(place: .channel(named: "infra"), drawer: true))
         #expect(app.phase == .launching)
@@ -90,7 +104,7 @@ struct PhoneAppTests {
         await app.launchApp()
         app.welcome.address = ""
         #expect(!app.welcome.canContinue)
-        #expect(WelcomeWords.placeholder(.address) == "sail.example.com")
+        #expect(Welcome.addressField.placeholder == "sail.example.com")
     }
 
     @Test func aReturningDeviceShowsItsOwnServerAndChangePutsItInTheField() async {
@@ -114,7 +128,8 @@ struct PhoneAppTests {
         #expect(app.welcome.holdsPasskey)
         #expect(app.welcome.ticket.isEmpty)
         #expect(app.welcome.canContinue)
-        #expect(WelcomeWords.alreadyHeld(on: .iPhone(.faceID)) == "This iPhone already has your passkey.")
+        #expect(app.welcome.welcome.refusal?.sentence(on: .iPhone(.faceID)) == "This iPhone already has your passkey.")
+        #expect(WelcomeWords.title(app.welcome.welcome, holdsPasskey: app.welcome.holdsPasskey) == "Already enrolled")
         app.welcome.primary()
         #expect(app.welcome.welcome.stage == .signingIn)
         #expect(!app.welcome.holdsPasskey)

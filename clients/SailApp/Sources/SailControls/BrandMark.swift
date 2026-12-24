@@ -170,17 +170,16 @@ public final class BrandMark: NSView {
         line.add(flare, forKey: Self.drawKey)
     }
 
-    /// One cycle of the mark, repeating: the sigma's end runs to the whole path by `drawn`, holds to
-    /// `held`, then its start follows it off, its opacity rising from .35 and falling back; the line's
-    /// opacity flares from .2 to full at `drawn` and back. Each step eases in and out, as Mast's
-    /// keyframes do. Held at a fraction, it runs at speed 0 from that point.
+    /// One cycle of the mark, repeating, the design's numbers (``BrandCycle``), which the iPhone draws too:
+    /// each step eases in and out, as Mast's keyframes do. Held at a fraction, it runs at speed 0
+    /// from that point.
     static func cycle(heldAt fraction: Double?) -> (draw: CAAnimationGroup, flare: CAKeyframeAnimation) {
-        let draw = CAAnimationGroup(), drawn = Look.Timing.drawn, held = Look.Timing.held
+        let draw = CAAnimationGroup(), times = BrandCycle.sigmaTimes
         draw.animations = [
-            keyframes("strokeEnd", [0, 1, 1, 1], at: [0, drawn, held, 1]), keyframes("strokeStart", [0, 0, 0, 1], at: [0, drawn, held, 1]),
-            keyframes("opacity", [0.35, 1, 1, 0.35], at: [0, drawn, held, 1]),
+            keyframes("strokeEnd", BrandCycle.strokeEnd, at: times), keyframes("strokeStart", BrandCycle.strokeStart, at: times),
+            keyframes("opacity", BrandCycle.sigmaOpacity, at: times),
         ]
-        let flare = keyframes("opacity", [0.2, 1, 0.2], at: [0, drawn, 1])
+        let flare = keyframes("opacity", BrandCycle.lineOpacity, at: BrandCycle.lineTimes)
         for animation in [draw, flare] as [CAAnimation] {
             animation.duration = Look.Timing.draw
             animation.repeatCount = .infinity

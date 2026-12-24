@@ -423,7 +423,7 @@ final class Kit {
         create.hint("\r", through: ground, mono: mono)
         row("Sizes, symbols and hints", [
             held("button-small-create", button("Create", .primary, size: .small)), held("button-symbol-build-template", button("Build template", .primary, icon: .hammer)),
-            held("button-large-sign-in", button("Sign in with passkey", .primary, size: .large)),
+            held("button-large-sign-in", button("Sign in", .primary, size: .large)),
             held("button-symbol-new-workspace", button("New workspace", .secondary, icon: .plus)),
             held("button-icon-list-again", SailButton(icon: .refresh, label: "List again", look: look, target: presses, action: #selector(KitPresses.press(_:)))),
             held("button-icon-more", SailButton(icon: .more, label: "More", size: .small, look: look, target: presses, action: #selector(KitPresses.press(_:)))),
@@ -643,7 +643,7 @@ final class Kit {
             banner.widthAnchor.constraint(equalToConstant: 440).isActive = true
             row("\(tone)", [held("banner-\(tone)", banner)])
         }
-        let calm = Banner(.info, title: "Your sign-in ended on 25 November. Your sessions on the runner kept running.", bold: false, look: look)
+        let calm = Banner(.info, title: "Your sign-in ended on 25 November. Your terminals kept running.", bold: false, look: look)
         calm.widthAnchor.constraint(equalToConstant: 380).isActive = true
         row("info · one calm sentence, regular", [held("banner-calm", calm)])
         func card(_ name: String, _ words: String, _ tone: BannerTone = .info, working: Bool = false, button: String? = nil, second: String? = nil) -> Specimen {

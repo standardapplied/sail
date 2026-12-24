@@ -17,6 +17,9 @@ import SailTouchChat
 ///     -fake                       the app, signed in, on the recorded wire
 ///     -fake-signed-out            the app, signed out: sign-in runs against the recorded wire
 ///     -fake-health ok|hangs|down|notSail   how the demo server answers its health check (default ok)
+///     -launch hangs|down          the person's read at launch never answers (the launch's mark draws on) or fails (the server out of
+///                                 reach, Try again and Sign out); with -fake
+///     -mark-held FRACTION         the launch's drawing mark holds at that part of its cycle (0 to 1), for a frame of it
 ///     -address TEXT               the server address typed in the sign-in's field
 ///     -continue                   presses Continue once the sign-in shows (with -address)
 ///     -welcome NAME               the sign-in shows in a state as its steps would leave it (with -fake-signed-out): back,
@@ -68,6 +71,7 @@ public struct DemoLaunch: Equatable, Sendable {
     public var fake = false
     public var signedOut = false
     public var health = DemoServer.Health.ok
+    public var launch = DemoServer.Launch.reads
     public var inbox = DemoInbox.Mode.full
     /// `-chat-lines N`: the demo holds a long thread of N lines in the first channel (`thread:` names it).
     public var chatLines = 0
@@ -105,6 +109,8 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-fake": fake = true
             case "-fake-signed-out": fake = true; signedOut = true
             case "-fake-health": health = arguments.next().flatMap(DemoServer.Health.init(rawValue:)) ?? .ok
+            case "-launch": launch = arguments.next().flatMap(DemoServer.Launch.init(rawValue:)) ?? .reads
+            case "-mark-held": app.phone.markHeld = arguments.next().flatMap(Double.init)
             case "-address": app.phone.address = arguments.next()
             case "-continue": app.phone.pressContinue = true
             case "-welcome": app.phone.welcome = arguments.next().flatMap { DemoWelcome.state($0, on: .iPhone(.faceID)) }
@@ -218,7 +224,7 @@ public struct DemoLaunch: Equatable, Sendable {
             fatalError("-fake needs the recorded goldens in the app's resources: build the demo app with BUNDLE_DEMO=1 ci/bundle")
         }
         return PhoneEnvironment.demo(
-            goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox),
+            goldens: goldens, health: health, launch: launch, signedOut: signedOut, inbox: DemoInbox(inbox),
             scripts: [TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript()] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
                 + (refusesRenames ? [ThreadRenameRefusals()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,

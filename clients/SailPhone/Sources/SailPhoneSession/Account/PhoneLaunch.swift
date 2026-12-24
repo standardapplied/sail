@@ -15,6 +15,8 @@ public struct PhoneLaunch: Equatable, Sendable {
     public var drawer: Bool
     /// Places the drawer's Recent lists as last opened, newest first.
     public var recents: [Recent]
+    /// The launch's drawing mark holds at this part of its cycle: a frame of it.
+    public var markHeld: Double?
 
     /// A place by what can be named before anything is read: a channel is named, not identified.
     public enum Place: Equatable, Sendable {
@@ -26,12 +28,13 @@ public struct PhoneLaunch: Equatable, Sendable {
         case newThread(inChannelNamed: String?)
     }
 
-    public init(address: String? = nil, pressContinue: Bool = false, welcome: Welcome? = nil, place: Place? = nil, drawer: Bool = false, recents: [Recent] = []) {
+    public init(address: String? = nil, pressContinue: Bool = false, welcome: Welcome? = nil, place: Place? = nil, drawer: Bool = false, recents: [Recent] = [], markHeld: Double? = nil) {
         self.address = address
         self.pressContinue = pressContinue
         self.welcome = welcome
         self.place = place
         self.drawer = drawer
         self.recents = recents
+        self.markHeld = markHeld
     }
 }

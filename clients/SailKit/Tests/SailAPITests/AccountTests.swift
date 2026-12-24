@@ -125,7 +125,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
             _ = try ControlPlane(address: address)
         } catch {
             #expect(error.reason == .addressNotAllowed(host))
-            #expect(error.sentence(on: .mac) == "Sail sends plain HTTP only to a private-network address. Use https:// for \(host).")
+            #expect(error.sentence(on: .mac) == "Use https:// for \(host).")
         }
     }
 
@@ -143,7 +143,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
             #expect(error.reason == .notAnAddress)
             #expect(error.lines(on: .mac) == [
                 "That is not a server address.",
-                "Type the address your admin gave you, such as sail.example.com.",
+                "Try one like sail.example.com.",
             ])
         }
     }
@@ -293,8 +293,8 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
                         await refusal { () async throws(AccountRefusal) in try await account.signIn(at: try! plane()) }]
         for refused in refusals {
             #expect(refused?.reason == .foreignRelyingParty(party))
-            #expect(refused?.sentence(on: .mac) == "\(preview) uses passkeys for \(party); Sail can use them only for sail.standardapplied.com.")
-            #expect(refused?.remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this server.")
+            #expect(refused?.sentence(on: .mac) == "100.84.93.13:7443 uses passkeys for \(party), not sail.standardapplied.com.")
+            #expect(refused?.remedy(on: .mac) == "Ask your admin to set them up.")
         }
         #expect(passkey.registrations.isEmpty && passkey.assertions.isEmpty)
     }
@@ -324,7 +324,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
             Issue.record("whoami answered")
             return
         }
-        #expect(refused.reason == .unreachable && refused.sentence(on: .mac) == "Sail cannot reach \(preview).")
+        #expect(refused.reason == .unreachable && refused.sentence(on: .mac) == "Sail cannot reach 100.84.93.13:7443.")
     }
 
     /// Only `invalid_bearer_token` and `missing_bearer_token` end a session: every other code the
@@ -358,7 +358,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let (account, _) = try makeAccount([], vault: vault)
         let refused = await refusal { () async throws(AccountRefusal) in try await account.current(at: try! plane()) }
         #expect(refused?.reason == .unreadableSignIn)
-        #expect(refused?.lines(on: .mac) == ["Your sign-in to \(preview) could not be read from the Keychain.", "Sign in again with your passkey."])
+        #expect(refused?.lines(on: .mac) == ["Sail could not read your sign-in.", "Sign in again."])
     }
 
     /// A vault that cannot give the session up while the device is locked says so, signing no one
@@ -367,7 +367,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let (account, _) = try makeAccount([], vault: MemoryVault(failing: VaultFailure(status: "User interaction is not allowed. (-25308)", locked: true)))
         let refused = await refusal { () async throws(AccountRefusal) in try await account.current(at: try! plane()) }
         #expect(refused?.reason == .keychainLocked)
-        #expect(refused?.lines(on: .mac) == ["Sail can read your sign-in from the Keychain once this Mac is unlocked.", "Unlock this Mac."])
+        #expect(refused?.lines(on: .mac) == ["Unlock this Mac to continue."])
     }
 
     @Test func aVaultThatCannotBeReadSaysItCouldNotRead() async throws {
@@ -382,8 +382,8 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let (account, _) = try makeAccount([Exchange(golden)], vault: vault)
         let refused = await refusal { () async throws(AccountRefusal) in try await account.current(at: try! plane()) }
         #expect(refused?.reason == .ended)
-        #expect(refused?.sentence(on: .mac) == "Your sign-in to \(preview) has ended.")
-        #expect(refused?.remedy(on: .mac) == "Sign in again with your passkey.")
+        #expect(refused?.sentence(on: .mac) == "Your sign-in to 100.84.93.13:7443 ended.")
+        #expect(refused?.remedy(on: .mac) == "Sign in again.")
         #expect(vault.sessions.isEmpty)
     }
 
@@ -410,7 +410,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let refused = try await refused([], signingIn: true)
         #expect(refused?.reason == .unreachable)
         #expect(refused?.lines(on: .mac) == [
-            "Sail cannot reach \(preview).", "Check that this Mac is on its network and the address is right.",
+            "Sail cannot reach 100.84.93.13:7443.", "Check this Mac's network and the address.",
             "no golden answers POST /v1/auth/login/start",
         ])
     }
@@ -423,7 +423,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let refused = try await refused([start], signingIn: false)
         #expect(refused?.reason == .passkeysNotConfigured)
         #expect(refused?.lines(on: .mac) == [
-            "\(preview) does not take passkeys yet.", "Ask your admin to set up passkeys for Sail on this server.",
+            "100.84.93.13:7443 does not take passkeys yet.", "Ask your admin to set them up.",
             "Passkey login is not configured on this server.",
         ])
     }
@@ -433,7 +433,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         #expect(refused?.reason == .ticketRefused)
         #expect(refused?.lines(on: .mac) == [
             "This ticket is used, expired or not from 100.84.93.13:7443.",
-            "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one.",
+            "Ask your admin for a new one.",
             "Enrollment ticket is invalid or expired.",
         ])
     }
@@ -441,8 +441,8 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
     @Test func row6AnOriginTheServerDoesNotAcceptSaysToAskAnAdmin() async throws {
         let refused = try await refused([Exchange("passkey-register-start"), Exchange("refusal-invalid-request")], signingIn: false)
         #expect(refused?.reason == .originNotAllowed("https://elsewhere.example"))
-        #expect(refused?.sentence(on: .mac) == "\(preview) does not accept passkeys from this app.")
-        #expect(refused?.remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this server.")
+        #expect(refused?.sentence(on: .mac) == "100.84.93.13:7443 does not accept passkeys from this app.")
+        #expect(refused?.remedy(on: .mac) == "Ask your admin to set them up.")
         #expect(refused?.server?.message == "Registration origin not allowed: https://elsewhere.example")
     }
 
@@ -450,19 +450,18 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let refused = try await refused([Exchange("passkey-login-start"), Exchange("refusal-authentication-failed")], signingIn: true)
         #expect(refused?.reason == .notAccepted)
         #expect(refused?.lines(on: .mac).prefix(3) == [
-            "\(preview) did not accept that passkey.", "Pick the passkey you enrolled there, or enroll one.", "Passkey authentication failed.",
+            "100.84.93.13:7443 did not accept that passkey.", "Pick the one you enrolled there.", "Passkey authentication failed.",
         ])
     }
 
     @Test(arguments: [
-        (PasskeyFailure.alreadyHeld, false, ["This Mac already holds your passkey for \(preview).", "Sign in with it."]),
+        (PasskeyFailure.alreadyHeld, false, ["This Mac already has your passkey.", "Sign in with it."]),
         (.associationNotConfirmed("Unable to verify webcredentials association"), false, [
-            "macOS could not confirm that Sail may use passkeys for sail.standardapplied.com.",
-            "Try again later; if it stays, tell the Sail team.", "Unable to verify webcredentials association",
+            "macOS could not confirm Sail's passkeys.", "Try again later.", "Unable to verify webcredentials association",
         ]),
         (.cannotCreate("not set up"), false, ["This Mac cannot make passkeys right now.", "Turn on iCloud Keychain in System Settings.", "not set up"]),
         (.cancelled, false, ["Cancelled."]),
-        (.cancelled, true, ["Cancelled.", "If this Mac holds no passkey for 100.84.93.13:7443, enroll with a ticket from your admin."]),
+        (.cancelled, true, ["Cancelled."]),
         (.failed("The operation couldn’t be completed. (1004)"), true, ["macOS did not finish the passkey request.", "The operation couldn’t be completed. (1004)"]),
     ])
     func rows9To12WhatThePasskeySaid(_ failure: PasskeyFailure, _ signingIn: Bool, _ lines: [String]) async throws {

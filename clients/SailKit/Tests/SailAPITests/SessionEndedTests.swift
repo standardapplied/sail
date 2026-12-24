@@ -124,6 +124,6 @@ actor AnsweringAll: Transport {
     /// The check of who is signed in reads the ended sign-in as the welcome says it.
     @Test func theCheckReadsAnEndedSignInAsEnded() throws {
         let refusal = AccountRefusal(.signIn(.ended), at: try ControlPlane(address: "sail.standardapplied.com"), step: .asking)
-        #expect(refusal.reason == .ended && refusal.lines(on: .mac) == ["Your sign-in to https://sail.standardapplied.com has ended.", "Sign in again with your passkey."])
+        #expect(refusal.reason == .ended && refusal.lines(on: .mac) == ["Your sign-in to sail.standardapplied.com ended.", "Sign in again."])
     }
 }

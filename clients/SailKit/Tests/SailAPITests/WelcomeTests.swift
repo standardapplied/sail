@@ -59,7 +59,7 @@ final class Silent: Transport, Sendable {
             let (result, _) = try await reached(example, answering: [answer])
             #expect(throws: AccountRefusal.self) { try result.get() }
             guard case let .failure(refused) = result else { continue }
-            #expect(refused.reason == .unreadable && Array(refused.lines(on: .mac).prefix(2)) == ["\(example) answered in a way Sail cannot read.", "Check that this is your team's server address."], "\(refused.lines(on: .mac))")
+            #expect(refused.reason == .unreadable && Array(refused.lines(on: .mac).prefix(2)) == ["sail.example.com answered in a way Sail cannot read.", "Check that this is your team's server."], "\(refused.lines(on: .mac))")
         }
     }
 
@@ -79,7 +79,7 @@ final class Silent: Transport, Sendable {
             Issue.record("nothing answered and it was reached")
             return
         }
-        #expect(Array(refused.lines(on: .mac).prefix(2)) == ["Sail cannot reach \(example).", "Check that this Mac is on its network and the address is right."])
+        #expect(Array(refused.lines(on: .mac).prefix(2)) == ["Sail cannot reach sail.example.com.", "Check this Mac's network and the address."])
     }
 
     /// A control plane that does not answer within the limit is said out of reach, as one that
@@ -91,7 +91,7 @@ final class Silent: Transport, Sendable {
             _ = try await account.reach("sail.example.com")
             Issue.record("a server that never answered was reached")
         } catch {
-            #expect(error.reason == .unreachable && Array(error.lines(on: .mac).prefix(2)) == ["Sail cannot reach \(example).", "Check that this Mac is on its network and the address is right."])
+            #expect(error.reason == .unreachable && Array(error.lines(on: .mac).prefix(2)) == ["Sail cannot reach sail.example.com.", "Check this Mac's network and the address."])
         }
     }
 
@@ -156,10 +156,10 @@ final class Silent: Transport, Sendable {
     @Test func theWelcomeAsksForTheAddressAlone() {
         let welcome = Welcome(plane: nil, person: nil, on: .mac)
         #expect(welcome.showsMark && welcome.title == "Welcome to Sail")
-        #expect(welcome.lede == "Run Claude Code, Codex and your shells in workspaces that keep going when you close the lid. Start with your team's server.")
-        #expect(welcome.field == Welcome.Field(label: "Server address", placeholder: "sail.example.com", help: "The address your admin gave you. Sail adds https:// when you leave it out.", secure: false))
+        #expect(welcome.lede == "Start with your team's server.")
+        #expect(welcome.field == Welcome.Field(label: "Server address", placeholder: "sail.example.com", help: nil, secure: false))
         #expect(welcome.primary == "Continue" && welcome.busyWord == nil && welcome.note == nil)
-        #expect(welcome.other == Welcome.Other(before: "No server yet?", link: "Open Terminals", after: "for shells on this Mac."))
+        #expect(welcome.other == Welcome.Other(before: "No server yet?", link: "Open Terminals", after: nil))
     }
 
     @Test func connectingIsContinueBusy() {
@@ -171,24 +171,24 @@ final class Silent: Transport, Sendable {
     @Test func enrollAsksForTheTicketUnderTheControlPlane() {
         let welcome = Welcome(plane: plane, person: nil, on: .mac)
         #expect(welcome.screen == .ticket && welcome.showsMark && welcome.title == "Enroll this Mac" && welcome.host == "sail.example.com")
-        #expect(welcome.lede == "Your admin gives you a one-time ticket. Paste it here and Sail creates your passkey, kept in iCloud Keychain, then signs you in.")
-        #expect(welcome.field == Welcome.Field(label: "Enrollment ticket", placeholder: "Paste the ticket", help: "A ticket lasts 15 minutes and enrolls one passkey.", secure: true))
-        #expect(welcome.primary == "Create passkey" && welcome.other == Welcome.Other(before: "Already enrolled?", link: "Sign in with passkey", after: nil))
+        #expect(welcome.lede == "Paste your enrollment ticket.")
+        #expect(welcome.field == Welcome.Field(label: "Enrollment ticket", placeholder: "Ticket", help: nil, secure: true))
+        #expect(welcome.primary == "Create passkey" && welcome.other == Welcome.Other(before: "Already enrolled?", link: "Sign in", after: nil))
     }
 
     @Test func creatingThenSigningInSayEachSheet() {
         var welcome = Welcome(plane: plane, person: nil, on: .mac)
         welcome.began(.creating)
-        #expect(welcome.busyWord == "Creating passkey" && welcome.note == Welcome.Note(created: false, words: "Confirm with Touch ID to create your passkey."))
+        #expect(welcome.busyWord == "Creating passkey" && welcome.note == Welcome.Note(created: false, words: "Confirm with Touch ID."))
         welcome.began(.signingAfterEnrolling(handle: "mara"))
-        #expect(welcome.busyWord == "Signing in" && welcome.note == Welcome.Note(created: true, words: "Passkey created for @mara. Confirm once more to sign in."))
+        #expect(welcome.busyWord == "Signing in" && welcome.note == Welcome.Note(created: true, words: "Passkey created. Confirm once more."))
     }
 
     @Test func welcomeBackHasOnePrimaryAndNoMark() {
         let welcome = Welcome(plane: plane, person: RememberedSignIn(handle: "mara", name: "Mara Quill"), on: .mac)
         #expect(welcome.screen == .back && !welcome.showsMark && welcome.title == "Welcome back, Mara" && welcome.field == nil)
-        #expect(welcome.lede == "Sign in to sail.example.com with your passkey." && welcome.primary == "Sign in with passkey")
-        #expect(welcome.other == Welcome.Other(before: "New on this Mac?", link: "Enroll with a ticket", after: nil))
+        #expect(welcome.lede == nil && welcome.primary == "Sign in")
+        #expect(welcome.other == Welcome.Other(before: "New on this Mac?", link: "Enroll", after: nil))
         var signing = welcome
         signing.began(.signingIn)
         #expect(signing.busyWord == "Signing in" && signing.note == Welcome.Note(created: false, words: "Confirm with Touch ID."))
@@ -223,7 +223,7 @@ final class Silent: Transport, Sendable {
         var welcome = Welcome(plane: plane, person: nil, on: .mac)
         welcome.began(.creating)
         welcome.refused(AccountRefusal(.ticketRefused, at: plane))
-        #expect(welcome.stage == nil && welcome.said == ["This ticket is used, expired or not from sail.example.com.", "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one."])
+        #expect(welcome.stage == nil && welcome.said == ["This ticket is used, expired or not from sail.example.com.", "Ask your admin for a new one."])
     }
 
     /// A sign-in after enrolling that does not finish leaves Welcome back: the passkey is made, so a
@@ -233,28 +233,28 @@ final class Silent: Transport, Sendable {
         welcome.began(.signingAfterEnrolling(handle: "mara"))
         welcome.refused(AccountRefusal(.cancelled(signingIn: true), at: plane))
         #expect(welcome.screen == .back && welcome.title == "Welcome back" && welcome.stage == nil)
-        #expect(welcome.cancelled == "Passkey created for @mara. Sign in with it." && welcome.said.isEmpty && welcome.refusal == nil)
+        #expect(welcome.cancelled == "Passkey created. Sign in with it." && welcome.said.isEmpty && welcome.refusal == nil)
         welcome.began(.signingIn)
         #expect(welcome.cancelled == nil)
         var refused = Welcome(plane: plane, person: nil, on: .mac)
         refused.began(.signingAfterEnrolling(handle: "mara"))
         refused.refused(AccountRefusal(.notAccepted, at: plane))
-        #expect(refused.screen == .back && refused.cancelled == nil && refused.said.first == "https://sail.example.com did not accept that passkey.")
+        #expect(refused.screen == .back && refused.cancelled == nil && refused.said.first == "sail.example.com did not accept that passkey.")
     }
 
     /// Touch ID cancelled as the passkey is made leaves Enroll as it was, its primary free: nothing
-    /// changed, said plainly, no refusal. Cancelled on Welcome back, it is the page's refusal.
+    /// changed, said plainly, no refusal. Cancelled on Welcome back, it is one quiet line too.
     @Test func aCancelledFirstTouchIDChangesNothing() {
         var welcome = Welcome(plane: plane, person: nil, on: .mac)
         welcome.began(.creating)
         welcome.refused(AccountRefusal(.cancelled(signingIn: false), at: plane))
         #expect(welcome.screen == .ticket && welcome.stage == nil && welcome.busyWord == nil && welcome.refusal == nil && welcome.said.isEmpty)
-        #expect(welcome.cancelled == "Nothing changed. Paste the ticket again to create your passkey.")
+        #expect(welcome.cancelled == "Nothing changed. Paste the ticket again.")
         welcome.signInInstead()
         #expect(welcome.cancelled == nil)
         welcome.began(.signingIn)
         welcome.refused(AccountRefusal(.cancelled(signingIn: true), at: plane))
-        #expect(welcome.cancelled == nil && welcome.said == ["Cancelled.", "If this Mac holds no passkey for sail.example.com, enroll with a ticket from your admin."])
+        #expect(welcome.cancelled == "Cancelled." && welcome.said.isEmpty && welcome.refusal == nil)
     }
 
     @Test func aSessionThatEndedIsABannerOnWelcomeBack() throws {
@@ -263,7 +263,7 @@ final class Silent: Transport, Sendable {
         calendar.timeZone = .current
         let day = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 25, hour: 12)))
         welcome.ended(on: day)
-        #expect(welcome.screen == .back && welcome.banner == "Your sign-in ended on 25 November. Your sessions on the runner kept running.")
+        #expect(welcome.screen == .back && welcome.banner == "Your sign-in ended on 25 November. Your terminals kept running.")
         welcome.began(.signingIn)
         #expect(welcome.banner == nil)
     }
@@ -325,11 +325,11 @@ final class Silent: Transport, Sendable {
 
     @Test func thePageReplacesTheRemediesThatNamedCommands() throws {
         let plane = try ControlPlane(address: example)
-        #expect(AccountRefusal(.notATicket).remedy(on: .mac) == "Paste the ticket your admin sent.")
-        #expect(AccountRefusal(.ticketRefused, at: plane).remedy(on: .mac) == "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one.")
+        #expect(AccountRefusal(.notATicket).remedy(on: .mac) == "Paste the one your admin sent.")
+        #expect(AccountRefusal(.ticketRefused, at: plane).remedy(on: .mac) == "Ask your admin for a new one.")
         for reason in [AccountRefusal.Reason.passkeysNotConfigured, .foreignRelyingParty("example.com"), .originNotAllowed("https://elsewhere.example")] {
-            #expect(AccountRefusal(reason, at: plane).remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this server.", "\(reason)")
+            #expect(AccountRefusal(reason, at: plane).remedy(on: .mac) == "Ask your admin to set them up.", "\(reason)")
         }
-        #expect(AccountRefusal(.cancelled(signingIn: true), at: plane).remedy(on: .mac) == "If this Mac holds no passkey for sail.example.com, enroll with a ticket from your admin.")
+        #expect(AccountRefusal(.cancelled(signingIn: true), at: plane).remedy(on: .mac) == nil)
     }
 }

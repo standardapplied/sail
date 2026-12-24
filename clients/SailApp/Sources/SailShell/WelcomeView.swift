@@ -5,10 +5,10 @@ import SailLook
 
 /// The signed-out welcome, in the canvas beside the side panel: a centred 380 pt
 /// column asking one question a screen (``Welcome``) with the app's version at the page's foot.
-/// Welcome: Sail's still mark, the Newsreader title, the CONTROL PLANE field (holding the keys),
-/// Continue and a quiet line whose link opens Terminals, which need no sign-in. Enroll: the mark, the reached control plane
+/// Welcome: Sail's still mark, the Newsreader title, the server field (holding the keys, Sail's own
+/// server in it on a first run, selected to type over), Continue and a quiet line whose link opens Terminals, which need no sign-in. Enroll: the mark, the reached control plane
 /// as a chip with Change, the ENROLLMENT TICKET field and Create Passkey. Welcome back: the title by
-/// name, Sign In with Passkey, the chip centred under it. Under way, the primary says its "-ing"
+/// name, Sign in, the chip centred under it. Under way, the primary says its "-ing"
 /// word with its spinner and never narrows, the field dims and takes no input (Continue's address
 /// still takes keys, and an edit stops the check), and a note over the primary says why the
 /// system's sheet is up. A refusal stands under the field it is about (on Welcome back, under the
@@ -114,6 +114,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         super.init(frame: .zero)
         steps.onChange = { [weak self] claim in self?.render(claim: claim) }
         compose()
+        startAddress()
         render()
     }
 
@@ -169,6 +170,14 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
     /// Signed out again: the screen this Mac's memory chooses, the field holding the keys.
     package func reset() {
         steps.reset()
+        startAddress()
+    }
+
+    /// What the address field starts with on a first run: Sail's own server, ``Account/defaultServer``, selected as the field takes
+    /// the keys, so a self-hoster types theirs over it in one go. An address already typed stays.
+    private func startAddress() {
+        guard welcome.screen == .address, addressField.field.stringValue.isEmpty else { return }
+        addressField.field.stringValue = welcome.typed.isEmpty ? Account.defaultServer : welcome.typed
     }
 
     /// A check's answer that left no one: an ended session's banner on Welcome back, or its refusal
@@ -207,7 +216,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
     @objc func change(_: Any?) {
         guard let typed = steps.change() else { return }
         addressField.field.stringValue = typed
-        if window?.makeFirstResponder(addressField.field) == true { addressField.field.selectText(nil) }
+        take(addressField)
     }
 
     @objc func openTerminals(_: Any?) {
@@ -230,7 +239,9 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
             each.change.isEnabled = !busy
         }
         heading.attributedStringValue = TextSetting.title(.display, titleFont).said(welcome.title, look.text)
-        lede.attributedStringValue = TextSetting.interface(.label).said(welcome.lede, look.textSecondary)
+        lede.attributedStringValue = TextSetting.interface(.label).said(welcome.lede ?? "", look.textSecondary)
+        lede.isHidden = welcome.lede == nil
+        column.setCustomSpacing(welcome.lede == nil ? Look.Space.xxl : Look.Space.s, after: heading)
         for (field, shown) in [(addressField, screen == .address), (ticketField, screen == .ticket)] {
             field.isHidden = !shown
             guard shown, let words = welcome.field else { continue }
@@ -261,7 +272,12 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         after.isHidden = welcome.other?.after == nil
         quietLine.wordsChanged()
         guard claim, let field, window?.isKeyWindow == true else { return }
-        window?.makeFirstResponder(field.field)
+        take(field)
+    }
+
+    /// `field` takes the keys, its text selected whole, so what is typed replaces it.
+    private func take(_ field: SailTextField) {
+        if window?.makeFirstResponder(field.field) == true { field.field.selectText(nil) }
     }
 
     /// Tells VoiceOver, once, a refusal that came to stand under Welcome back's primary, or what a
@@ -276,7 +292,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
     /// Takes the keys into the field shown, as the welcome opens.
     func claimKeys() {
         guard let field else { return }
-        window?.makeFirstResponder(field.field)
+        take(field)
     }
 
     /// The session-ended banner, over Welcome back's primary, after the lede.

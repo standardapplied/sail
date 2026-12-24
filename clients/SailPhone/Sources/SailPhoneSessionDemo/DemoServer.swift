@@ -26,11 +26,18 @@ public actor DemoServer: Transport {
         case ok, hangs, down, notSail
     }
 
+    /// How `GET /v1/me` answers: from its golden, never (the launch waits on), or not at all (the launch fails as the server out of
+    /// reach does): frames of the launch's wait.
+    public enum Launch: String, Sendable {
+        case reads, hangs, down
+    }
+
     public static let host = "harbor.sail.example"
 
     private let goldens: DemoGoldens
     private let company: DemoCompany
     private let health: Health
+    private let launch: Launch
     private let inbox: DemoInbox
     private let scripts: [any DemoScript]
     private let now: @Sendable () -> Date
@@ -50,7 +57,7 @@ public actor DemoServer: Transport {
     private var streams: [AsyncThrowingStream<[UInt8], any Error>.Continuation] = []
     public private(set) var asked: [HTTPRequest] = []
 
-    public init(goldens: DemoGoldens, company: DemoCompany = DemoCompany(), health: Health = .ok, inbox: DemoInbox = DemoInbox(), scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false, deskAtRest: Bool = false, quietFolds: Bool = false, titles: [String: String] = [:], now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(goldens: DemoGoldens, company: DemoCompany = DemoCompany(), health: Health = .ok, launch: Launch = .reads, inbox: DemoInbox = DemoInbox(), scripts: [any DemoScript] = [], chatLines: Int = 0, streamsWords: Bool = false, deskAtRest: Bool = false, quietFolds: Bool = false, titles: [String: String] = [:], now: @escaping @Sendable () -> Date = { Date() }) {
         self.titles = titles
         self.chatLines = chatLines
         self.deskAtRest = deskAtRest
@@ -60,6 +67,7 @@ public actor DemoServer: Transport {
         self.scripts = scripts
         self.company = company
         self.health = health
+        self.launch = launch
         self.inbox = inbox
         self.now = now
     }
@@ -75,6 +83,7 @@ public actor DemoServer: Transport {
     public func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
         asked.append(request)
         if request.method == .get, request.path == "/v1/health" { return try await healthAnswer() }
+        if request.method == .get, request.path == "/v1/me" { try await meWait() }
         for script in scripts { if let answer = await script.answer(request, goldens: goldens) { return answer } }
         let table = try built()
         let threads = threadsAnswering(table.meSeq)
@@ -153,6 +162,17 @@ public actor DemoServer: Transport {
     }
 
     // MARK: Answers
+
+    /// The person's read as ``Launch`` has it: on to its golden, held, or failed.
+    private func meWait() async throws(SailError) {
+        switch launch {
+        case .reads: return
+        case .hangs:
+            try? await Task.sleep(for: .seconds(3600))
+            throw .unreachable("the demo server did not answer")
+        case .down: throw .unreachable("The demo server is turned off.")
+        }
+    }
 
     private func healthAnswer() async throws(SailError) -> HTTPResponse {
         switch health {
