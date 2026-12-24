@@ -1,1 +1,0 @@
-- **The account menu's rows answer a click.** Account, Change server and Sign out in the menu under the rail's avatar did nothing when clicked: the menu's box, which never takes the keys, was asked for them by the Theme switch in its head, and macOS then handed its rows no click. A kit menu's box now asks for no keys and takes the first click, whatever stands in it.
