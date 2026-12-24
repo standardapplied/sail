@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/company/agents"
+  },
+  "response": {
+    "body": {
+      "agents": [
+        {
+          "asks_first": true,
+          "auth_source": "api_key",
+          "channels": [
+            "00000000-0000-7000-8000-000000000126"
+          ],
+          "harness": "claude-code",
+          "id": "claude-code",
+          "name": "Claude Code",
+          "signed_in": true
+        },
+        {
+          "asks_first": false,
+          "channels": [
+            "00000000-0000-7000-8000-000000000127"
+          ],
+          "harness": "codex",
+          "id": "codex",
+          "name": "Codex CLI",
+          "signed_in": false
+        }
+      ],
+      "company_agents": [
+        {
+          "auth_source": "api_key",
+          "channel_id": "00000000-0000-7000-8000-000000000129",
+          "description": "Weekday morning operational briefing covering open tasks, pending approvals, and active threads.",
+          "enabled": true,
+          "harness": "claude-code",
+          "id": "00000000-0000-7000-8000-000000000128",
+          "name": "Chief of Staff",
+          "next_run_at": "2026-11-30T08:00:00.000Z",
+          "runtime_kind": "harness",
+          "signed_in": true,
+          "slug": "chief-of-staff",
+          "status": "idle"
+        },
+        {
+          "auth_source": "api_key",
+          "channel_id": "00000000-0000-7000-8000-000000000126",
+          "enabled": true,
+          "harness": "claude-code",
+          "id": "00000000-0000-7000-8000-000000000130",
+          "name": "Deal Chief",
+          "needs_sign_in_by": "fde_00000000000000000000000000000002",
+          "next_run_at": "2026-11-30T09:00:00.000Z",
+          "runtime_kind": "harness",
+          "signed_in": true,
+          "slug": "deal-chief",
+          "status": "idle",
+          "thread_id": "00000000-0000-7000-8000-000000000131"
+        },
+        {
+          "channel_id": "00000000-0000-7000-8000-000000000126",
+          "enabled": true,
+          "id": "00000000-0000-7000-8000-000000000132",
+          "name": "Helios Scout",
+          "runtime_kind": "helios",
+          "slug": "helios-scout",
+          "status": "idle"
+        }
+      ],
+      "schema_version": 1
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 200
+  }
+}

@@ -67,12 +67,6 @@ final class MessagingViews {
     return created(MessagingObjects.channelObject(result.value()), result);
   }
 
-  static ApiResponse members(Positioned<List<ChannelStore.Member>> positioned) {
-    return positioned(
-        Map.of("members", positioned.value().stream().map(MessagingObjects::memberObject).toList()),
-        positioned.seq());
-  }
-
   static ApiResponse candidates(Positioned<List<ChannelCandidates.Candidate>> positioned) {
     return positioned(
         Map.of(

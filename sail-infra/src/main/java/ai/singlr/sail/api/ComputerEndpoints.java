@@ -5,12 +5,8 @@
 
 package ai.singlr.sail.api;
 
-import ai.singlr.sail.common.Ids;
-import ai.singlr.sail.harness.Harnesses;
-import ai.singlr.sail.identity.Actor;
+import ai.singlr.sail.runner.RemoteTerminalRelay;
 import ai.singlr.sail.store.ActiveChannelThreads;
-import ai.singlr.sail.store.MessagingLimits;
-import ai.singlr.sail.store.MessagingNotFoundException;
 import ai.singlr.sail.store.TerminalSessionTitleStore;
 import ai.singlr.sail.store.ThreadStore;
 import com.sun.net.httpserver.HttpExchange;
@@ -31,18 +27,15 @@ final class ComputerEndpoints {
   private final MessagingRouter.Turns turns;
   private final ThreadStore threads;
   private final ThreadComputers computers;
-  private final Optional<TerminalTickets> terminal;
-  private final Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal;
+  private final SignInTicketEndpoint signIn;
 
   ComputerEndpoints(
       MessagingRouter.Stores stores,
       MessagingRouter.Turns turns,
       Optional<TerminalTickets> terminal,
-      Optional<ai.singlr.sail.runner.RemoteTerminalRelay> remoteTerminal) {
+      Optional<RemoteTerminalRelay> remoteTerminal) {
     this.turns = Objects.requireNonNull(turns, "turns");
     this.threads = stores.threads();
-    this.terminal = Objects.requireNonNull(terminal, "terminal");
-    this.remoteTerminal = Objects.requireNonNull(remoteTerminal, "remoteTerminal");
     var titles = new TerminalSessionTitleStore(stores.db(), stores.streamLog(), stores.clock());
     this.computers =
         new ThreadComputers(
@@ -52,6 +45,7 @@ final class ComputerEndpoints {
             terminal,
             new RemoteThreadTerminals(stores.runners(), remoteTerminal, titles, turns),
             turns);
+    this.signIn = new SignInTicketEndpoint(stores, turns, computers, terminal, remoteTerminal);
   }
 
   /**
@@ -186,64 +180,11 @@ final class ComputerEndpoints {
   }
 
   /**
-   * {@code POST /v1/agents/{harness}:sign-in-ticket}: a single-use terminal ticket to run {@code
-   * harness}'s interactive subscription sign-in for the caller, optionally using {@code thread_id}.
+   * {@code POST /v1/agents/{harness}:sign-in-ticket}: delegated to {@link SignInTicketEndpoint}.
    */
   ApiResponse signInTicket(String personId, HttpExchange exchange, Map<String, String> params)
       throws IOException {
-    MessagingRequest.rejectUnknownQuery(ApiExchange.query(exchange.getRequestURI()), Set.of());
-    var body = JsonBody.readMap(exchange);
-    MessagingRequest.rejectUnknown(body, Set.of("thread_id"));
-    var threadId = MessagingRequest.optionalString(body, "thread_id");
-    if (threadId != null) {
-      MessagingLimits.requireThreadId(threadId);
-    }
-    Gate.MEMBERSHIP_WRITES.admit(Actor.current());
-    var harness = requireSignInHarness(params.get("harness"));
-    if (threadId != null) {
-      computers.checkLocalThreadOwner(personId, threadId);
-    }
-    var target = turns.computers().prepareSignIn(personId, harness, threadId);
-    TicketResponse ticket;
-    if (target.runnerId() != null) {
-      var relay = remoteTerminal.orElseThrow(TerminalTickets::notOffered);
-      ticket =
-          RemoteThreadTerminals.issueTicket(
-              relay,
-              target.runnerId(),
-              personId,
-              computers.handleOf(personId),
-              "open",
-              target.project(),
-              target.workspace(),
-              null);
-    } else {
-      var door = terminal.orElseThrow(TerminalTickets::notOffered);
-      ticket =
-          door.issue(
-              ApiAuth.credentialOf(exchange),
-              Map.of(
-                  "action", "open", "project", target.project(), "workspace", target.workspace()));
-    }
-    var id = Ids.newId().toString();
-    var sessionName = "signin-" + id.substring(id.length() - 8);
-    var responseBody =
-        new ThreadComputers.Ticket(
-                ticket,
-                Optional.of(new ThreadComputers.Ticket.Session(sessionName, true)),
-                new ComputerMaker.Place(target.project(), target.workspace()),
-                target.seq())
-            .toMap();
-    responseBody.put("harness", harness);
-    return MessagingViews.at(ApiResponse.created(responseBody), target.seq());
-  }
-
-  private static String requireSignInHarness(String harnessName) {
-    try {
-      return Harnesses.of(harnessName).yamlName();
-    } catch (IllegalArgumentException unknown) {
-      throw MessagingNotFoundException.agent(harnessName);
-    }
+    return signIn.handle(personId, exchange, params);
   }
 
   /**

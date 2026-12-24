@@ -167,13 +167,17 @@ public struct Member: Codable, Equatable, Sendable {
     public let nextRunAt: Date?
     public let workingThreads: Int?
     public let lastActiveAt: Date?
+    public let signedIn: Bool?
+    public let authSource: Open<CompanyAgent.AuthSource>?
+    public let needsSignInBy: String?
 
     public init(
         channelID: String, kind: Open<Kind>, id: String, name: String, handle: String? = nil, left: Bool,
         forPerson: String? = nil, harness: Open<Harness>? = nil, asksFirst: Bool? = nil,
         status: Open<CompanyRoutineAgent.Status>? = nil, pausedReason: String? = nil,
         consecutiveFailures: Int? = nil, threadID: String? = nil, nextRunAt: Date? = nil,
-        workingThreads: Int? = nil, lastActiveAt: Date? = nil
+        workingThreads: Int? = nil, lastActiveAt: Date? = nil,
+        signedIn: Bool? = nil, authSource: Open<CompanyAgent.AuthSource>? = nil, needsSignInBy: String? = nil
     ) {
         self.channelID = channelID
         self.kind = kind
@@ -191,6 +195,9 @@ public struct Member: Codable, Equatable, Sendable {
         self.nextRunAt = nextRunAt
         self.workingThreads = workingThreads
         self.lastActiveAt = lastActiveAt
+        self.signedIn = signedIn
+        self.authSource = authSource
+        self.needsSignInBy = needsSignInBy
     }
 
     public enum Kind: String, CaseIterable, Sendable {
@@ -214,6 +221,9 @@ public struct Member: Codable, Equatable, Sendable {
         case nextRunAt = "next_run_at"
         case workingThreads = "working_threads"
         case lastActiveAt = "last_active_at"
+        case signedIn = "signed_in"
+        case authSource = "auth_source"
+        case needsSignInBy = "needs_sign_in_by"
     }
 }
 

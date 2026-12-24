@@ -1,0 +1,48 @@
+{
+  "request": {
+    "body": {
+      "client_id": "th-p2-paused-default",
+      "text": "Reviewing queue while agent is paused.",
+      "title": "Morning triage",
+      "visibility": "channel"
+    },
+    "method": "POST",
+    "path": "/v1/channels/00000000-0000-7000-8000-000000000125/threads"
+  },
+  "response": {
+    "body": {
+      "activity": 10,
+      "channel": {
+        "id": "00000000-0000-7000-8000-000000000125",
+        "unread": false
+      },
+      "channel_id": "00000000-0000-7000-8000-000000000125",
+      "client_id": "th-p2-paused-default",
+      "computer": {
+        "kind": "none",
+        "state": "none"
+      },
+      "created_at": "2026-11-11T09:00:00.656Z",
+      "direct": "owner",
+      "id": "00000000-0000-7000-8000-000000000124",
+      "last": {
+        "at": "2026-11-11T09:00:00.656Z",
+        "author": "fde_00000000000000000000000000000001",
+        "seq": 1,
+        "text": "Reviewing queue while agent is paused."
+      },
+      "last_read_seq": 1,
+      "owner": "fde_00000000000000000000000000000001",
+      "participants": [
+        "fde_00000000000000000000000000000001"
+      ],
+      "schema_version": 1,
+      "title": "Morning triage",
+      "visibility": "channel"
+    },
+    "headers": {
+      "seq": "10"
+    },
+    "status": 201
+  }
+}

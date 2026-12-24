@@ -80,11 +80,15 @@ public struct CompanyRoutineAgent: Codable, Equatable, Sendable, Identifiable {
     public let nextRunAt: Date?
     public let pausedReason: String?
     public let consecutiveFailures: Int?
+    public let signedIn: Bool?
+    public let authSource: Open<CompanyAgent.AuthSource>?
+    public let needsSignInBy: String?
 
     public init(
         id: String, slug: String, name: String, description: String? = nil, channelID: String, runtimeKind: String = "harness", harness: String? = nil,
         enabled: Bool = true, status: Open<Status> = .known(.idle), lastRunAt: Date? = nil,
-        threadID: String? = nil, nextRunAt: Date? = nil, pausedReason: String? = nil, consecutiveFailures: Int? = nil
+        threadID: String? = nil, nextRunAt: Date? = nil, pausedReason: String? = nil, consecutiveFailures: Int? = nil,
+        signedIn: Bool? = nil, authSource: Open<CompanyAgent.AuthSource>? = nil, needsSignInBy: String? = nil
     ) {
         self.id = id
         self.slug = slug
@@ -100,6 +104,9 @@ public struct CompanyRoutineAgent: Codable, Equatable, Sendable, Identifiable {
         self.nextRunAt = nextRunAt
         self.pausedReason = pausedReason
         self.consecutiveFailures = consecutiveFailures
+        self.signedIn = signedIn
+        self.authSource = authSource
+        self.needsSignInBy = needsSignInBy
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -111,6 +118,9 @@ public struct CompanyRoutineAgent: Codable, Equatable, Sendable, Identifiable {
         case nextRunAt = "next_run_at"
         case pausedReason = "paused_reason"
         case consecutiveFailures = "consecutive_failures"
+        case signedIn = "signed_in"
+        case authSource = "auth_source"
+        case needsSignInBy = "needs_sign_in_by"
     }
 }
 

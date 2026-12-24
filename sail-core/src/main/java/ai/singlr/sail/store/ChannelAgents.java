@@ -76,10 +76,7 @@ final class ChannelAgents {
     if (explicit != null) {
       var resolvedExplicit = explicit;
       if (!offered(db, channelId).contains(explicit)) {
-        var companyAgent =
-            personId == null
-                ? null
-                : VisibleCompanyAgents.resolveVisibleEnabled(db, personId, explicit);
+        var companyAgent = VisibleCompanyAgents.resolveVisibleEnabled(db, personId, explicit);
         if (companyAgent == null) {
           throw new IllegalArgumentException(
               "Agent '" + explicit + "' is not offered in this channel.");
@@ -98,8 +95,14 @@ final class ChannelAgents {
     if (!mentionedAgents.isEmpty()) {
       return mentionedAgents;
     }
-    if (channelDefault != null && offered(db, channelId).contains(channelDefault)) {
-      return List.of(channelDefault);
+    if (channelDefault != null) {
+      if (offered(db, channelId).contains(channelDefault)) {
+        return List.of(channelDefault);
+      }
+      var companyDefault = VisibleCompanyAgents.resolveEnabledId(db, personId, channelDefault);
+      if (companyDefault != null) {
+        return List.of(companyDefault);
+      }
     }
     return List.of();
   }
@@ -133,6 +136,7 @@ final class ChannelAgents {
                         null,
                         null,
                         workingThreads.getOrDefault(agent, 0),
+                        null,
                         null));
     var companyAgents =
         VisibleCompanyAgents.members(db, personId, channelId, workingThreads).stream();
@@ -154,30 +158,35 @@ final class ChannelAgents {
   /**
    * Validates and normalizes an optional {@code default_agent} value for channel creation ({@code
    * channelId == null}) or update ({@code channelId != null}): {@code null} and {@code "none"}
-   * normalize to {@code null}; otherwise the harness must be offered in the channel when it has its
-   * own Environment or a default template, else one of {@link EnvironmentObjects#CHATTING}.
+   * normalize to {@code null}; otherwise the value must be an offered harness (or one of {@link
+   * EnvironmentObjects#CHATTING} when no environment/default template applies) or an enabled
+   * Company Agent visible to {@code personId} (canonicalized to its routine id; paused Company
+   * Agents are refused).
    */
-  static String normalizeDefaultAgent(Sqlite db, String channelId, String raw) {
+  static String normalizeDefaultAgent(Sqlite db, String personId, String channelId, String raw) {
     if (raw == null || NONE.equals(raw)) {
       return null;
     }
     MessagingLimits.requirePersonId(raw, "Default agent");
-    if (channelId != null && hasOwnEnvironment(db, channelId)) {
-      if (!offered(db, channelId).contains(raw)) {
-        throw new IllegalArgumentException("Agent '" + raw + "' is not offered in this channel.");
-      }
+    var ownEnv = channelId != null && hasOwnEnvironment(db, channelId);
+    var allowedHarnesses =
+        ownEnv
+            ? offered(db, channelId)
+            : DefaultCompanyTemplate.findInScope(db)
+                .map(state -> offeredForProject(db, state.project()))
+                .filter(list -> !list.isEmpty())
+                .orElse(EnvironmentObjects.CHATTING);
+    if (allowedHarnesses.contains(raw)) {
       return raw;
     }
-    var fallback =
-        DefaultCompanyTemplate.findInScope(db)
-            .map(state -> offeredForProject(db, state.project()))
-            .filter(list -> !list.isEmpty())
-            .orElse(EnvironmentObjects.CHATTING);
-    if (!fallback.contains(raw)) {
-      throw new IllegalArgumentException(
-          "Default agent '" + raw + "' is not an available chatting harness.");
+    var companyAgent = VisibleCompanyAgents.resolveVisibleEnabled(db, personId, raw);
+    if (companyAgent != null) {
+      return companyAgent;
     }
-    return raw;
+    throw new IllegalArgumentException(
+        ownEnv
+            ? "Agent '" + raw + "' is not offered in this channel."
+            : "Default agent '" + raw + "' is not an available chatting harness.");
   }
 
   /** Whether {@code agent}'s harness asks a person before an action it was not pre-approved for. */

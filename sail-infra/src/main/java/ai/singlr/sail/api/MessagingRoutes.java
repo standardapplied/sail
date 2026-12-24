@@ -74,7 +74,7 @@ final class MessagingRoutes {
         route(PATCH, CHANNEL, writes, endpoints::updateChannel),
         route(PUT, CHANNEL + "/notifications", writes, menu::setChannelNotifications),
         route(PUT, CHANNEL + "/pin", writes, menu::setChannelPin),
-        route(GET, CHANNEL + "/members", membership, endpoints::members),
+        route(GET, CHANNEL + "/members", membership, company::members),
         route(GET, CHANNEL + "/candidates", writes, endpoints::candidates),
         route(POST, CHANNEL + "/members", writes, endpoints::addMember),
         route(

@@ -19,7 +19,8 @@ import Testing
         #expect(chief == Member(
             channelID: channel, kind: .known(.companyAgent), id: "00000000-0000-7000-8000-000000000084", name: "Chief of Staff", handle: "chief-of-staff",
             left: false, harness: .known(.claudeCode), asksFirst: true, status: .known(.idle),
-            nextRunAt: Date(timeIntervalSince1970: 1_796_025_600)
+            nextRunAt: Date(timeIntervalSince1970: 1_796_025_600),
+            signedIn: true, authSource: .known(.apiKey)
         ))
         let written = try JSONSerialization.jsonObject(with: SailJSON.encode(list)) as? NSDictionary
         let recorded = try JSONSerialization.jsonObject(with: exchange.altered(at: ["schema_version"], to: nil).body) as? NSDictionary
@@ -33,7 +34,8 @@ import Testing
             id: "00000000-0000-7000-8000-000000000055", slug: "chief-of-staff", name: "Chief of Staff",
             description: "Weekday morning operational briefing covering open tasks, pending approvals, and active threads.",
             channelID: "00000000-0000-7000-8000-000000000053", runtimeKind: "harness", harness: "claude-code", enabled: true, status: .known(.idle),
-            nextRunAt: Date(timeIntervalSince1970: 1_794_470_400)
+            nextRunAt: Date(timeIntervalSince1970: 1_794_470_400),
+            signedIn: false, needsSignInBy: "fde_00000000000000000000000000000001"
         )])
         let working = try exchange.altered(at: ["company_agents", 0, "status"], to: "working").altered(at: ["company_agents", 0, "last_run_at"], to: "2026-11-27T09:00:00.000Z")
         let read = try await SailClient(transport: RecordedServer([working]), token: "tok").send(.companyAgents)

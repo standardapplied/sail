@@ -1,0 +1,28 @@
+{
+  "request": {
+    "body": {
+      "session": "signin-deadbeef"
+    },
+    "method": "POST",
+    "path": "/v1/agents/claude-code:sign-in-ticket"
+  },
+  "response": {
+    "body": {
+      "address": "127.0.0.1:7070",
+      "expires_at": "2026-11-27T09:00:30.000Z",
+      "harness": "claude-code",
+      "place": {
+        "project": "acme",
+        "workspace": "try"
+      },
+      "schema_version": 1,
+      "session": "signin-deadbeef",
+      "start": "attach",
+      "ticket": "tkt_golden_p3_attach"
+    },
+    "headers": {
+      "seq": "11"
+    },
+    "status": 201
+  }
+}
