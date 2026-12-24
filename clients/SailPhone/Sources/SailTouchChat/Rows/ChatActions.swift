@@ -21,6 +21,8 @@ public struct ChatActions {
     public var parent: @MainActor () -> Void = {}
     /// The thread the conversation is of: a note's Sign in asks for its sign-in terminal in this thread's computer (``SignInButton``).
     public var thread: String?
+    /// Whether the conversation still shows, which a sign-in's late answer asks before it takes the person to its terminal.
+    public var shown = StillShown()
 
     public init() {}
 }

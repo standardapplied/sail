@@ -192,13 +192,14 @@ struct Bench {
 
     /// A hub over a server listing `names`, its list read.
     static func make(
-        _ names: [String], asking: [String: Asks] = [:], attached: [String: Int] = [:], awayFor: Duration = .seconds(45), signedIn: Bool = true
+        _ names: [String], asking: [String: Asks] = [:], attached: [String: Int] = [:], awayFor: Duration = .seconds(45), signedIn: Bool = true,
+        holds: any BackgroundHolds = Holds()
     ) async -> (Bench, Server) {
         let server = Server(names: names, asking: asking, attached: attached)
         let links = FakeLinks(), wanting = Wanting()
         let client = SailClient(transport: server, token: "t")
         let hub = TerminalsHub(
-            links: links, reach: { signedIn ? Reach(handle: "sam", client: client) : nil }, awayFor: awayFor, onWanting: { wanting.counts.append($0) }
+            links: links, reach: { signedIn ? Reach(handle: "sam", client: client) : nil }, awayFor: awayFor, holds: holds, onWanting: { wanting.counts.append($0) }
         )
         await hub.list.refresh()?.value
         return (Bench(hub: hub, links: links, wanting: wanting), server)
@@ -220,5 +221,28 @@ enum Wait {
             try? await Task.sleep(for: .milliseconds(5))
         }
         return true
+    }
+}
+
+/// The system's background time as a test grants it: each hold begun and given back is kept, and the test runs its time out.
+@MainActor
+final class Holds: BackgroundHolds {
+    var begun = 0
+    var ended: [Int] = []
+    private var expiring: [Int: @MainActor () -> Void] = [:]
+
+    func begin(expiring: @escaping @MainActor () -> Void) -> Int? {
+        begun += 1
+        self.expiring[begun] = expiring
+        return begun
+    }
+
+    func end(_ hold: Int) {
+        ended.append(hold)
+    }
+
+    /// The time of hold `hold` runs out.
+    func expire(_ hold: Int) {
+        expiring[hold]?()
     }
 }

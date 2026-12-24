@@ -27,13 +27,24 @@ struct RowButtonTests {
         #expect(abs(size(RowButton("Add", busy: true) {}).height - RowButtonMeasure.touch) < 0.5, "busy, the same size")
     }
 
-    @Test func aSignInSaysWhyOnlyOnceItDidNotOpen() {
-        #expect(SignInStanding.asking.why == nil)
+    /// At the largest Dynamic Type its edge grows with its words, never under them, and it is pressed in more than 44 pt then.
+    @Test func atTheLargestTypeItsEdgeGrowsWithItsWords() {
+        let regular = size(RowButton("Try again") {})
+        let large = size(RowButton("Try again") {}.environment(\.dynamicTypeSize, .accessibility5))
+        #expect(large.height > regular.height + Look.Space.l, "taller with its words: \(large.height)")
+        #expect(large.width > regular.width)
+    }
+
+    @Test func aSignInSaysWhyOnlyOnceItDidNotOpenAndItsWordInProgressToVoiceOver() {
+        #expect(SignInStanding.asking.why == nil && SignInStanding.open.why == nil)
         #expect(SignInStanding.refused("Only the thread's owner opens its Terminal and Files.").why == "Only the thread's owner opens its Terminal and Files.")
         #expect(SignInStanding.unanswered("The server did not answer.").why == "The server did not answer.")
         #expect(SignInWords.terminal("Claude Code") == "Sign in to Claude Code")
         #expect(SignInWords.spoken("Codex", standing: nil) == "Sign in to Codex")
         #expect(SignInWords.spoken("Codex", standing: .refused("No.")) == "Try again, Sign in to Codex")
+        #expect(SignInWords.spoken("Codex", standing: .asking) == "Signing in to Codex", "busy, the word in progress")
+        #expect(SignInWords.spoken("Codex", standing: .open) == "Open the sign-in to Codex")
+        #expect([nil, .asking, .open, .refused("No."), .unanswered("No.")].map(SignInWords.button) == ["Sign in", "Sign in", "Open", "Try again", "Try again"])
     }
 
     /// The note in a thread of the person's own offers Sign in under the server's words; elsewhere the note is the note alone.
@@ -44,7 +55,7 @@ struct RowButtonTests {
             size(ThreadLineView(ThreadLine(key: .message("n"), facts: .message(.line(words)), signIn: signIn)).frame(width: 390).environment(\.agentSignIns, doors)).height
         }
         #expect(height("claude-code") > height(nil) + RowButtonMeasure.height, "the button stands under the note")
-        doors.standings["claude-code"] = .refused("Only the thread's owner opens its Terminal and Files.")
+        doors.standings[DoorsKey(harness: "claude-code", thread: nil)] = .refused("Only the thread's owner opens its Terminal and Files.")
         #expect(height("claude-code") > height(nil) + RowButtonMeasure.height + 10, "and why it did not open, under that")
         let alone = size(ThreadLineView(ThreadLine(key: .message("n"), facts: .message(.line(words)), signIn: "claude-code")).frame(width: 390)).height
         #expect(abs(alone - height(nil)) < 0.5, "an app that offers no sign-in draws the note alone: \(alone), \(height(nil))")
@@ -54,14 +65,19 @@ struct RowButtonTests {
 /// Sign-ins a test answers: where each stands is the test's, and every one asked is kept.
 @MainActor
 final class Doors: AgentSignIns {
-    var standings: [String: SignInStanding] = [:]
+    var standings: [DoorsKey: SignInStanding] = [:]
     var asked: [(harness: String, thread: String?)] = []
 
-    func standing(of harness: String) -> SignInStanding? {
-        standings[harness]
+    func standing(of harness: String, in thread: String?) -> SignInStanding? {
+        standings[DoorsKey(harness: harness, thread: thread)]
     }
 
-    func signIn(to harness: String, named _: String, thread: String?, opened _: @escaping @MainActor () -> Void) {
+    func signIn(to harness: String, named _: String, thread: String?, still _: @escaping @MainActor () -> Bool, opened _: @escaping @MainActor () -> Void) {
         asked.append((harness, thread))
     }
+}
+
+struct DoorsKey: Hashable {
+    let harness: String
+    let thread: String?
 }

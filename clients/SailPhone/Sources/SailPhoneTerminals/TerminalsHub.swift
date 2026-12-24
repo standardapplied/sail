@@ -31,29 +31,39 @@ public final class TerminalsHub {
     public internal(set) var entries: [String: TerminalOpening] = [:]
     /// The row whose terminal is shown, if any: the one session the hub holds shown, by what its page asked (``show(_:to:)``), not
     /// where the person is, which the shell's path says.
-    public private(set) var selected: String?
+    public internal(set) var selected: String?
     /// The terminals the hub found over (closed, or gone from the host when asked to try again): their page goes back by itself.
-    public private(set) var over: Set<String> = []
+    public internal(set) var over: Set<String> = []
     /// The thread a new session is being started in.
     public private(set) var creating: String?
     /// Why a new session could not be started, said until taken in.
     public var creationFailure: String?
     /// Which terminals the person is closing now.
-    public private(set) var closing: Set<String> = []
+    public internal(set) var closing: Set<String> = []
     /// By row id, where the connection of a session held stands, as its own events said last.
-    private var phases: [String: SessionPhase] = [:]
-    /// By harness, where a sign-in the person asked stands (``AgentSignIns``).
-    public internal(set) var signIns: [String: SignInStanding] = [:]
-    /// By row id, what a sign-in's terminal is called: no list holds a sign-in.
-    var signInTitles: [String: String] = [:]
+    var phases: [String: SessionPhase] = [:]
+    /// By where it was asked (a harness, and a thread or People and agents), a sign-in on its way, refused or not answered
+    /// (``AgentSignIns``).
+    public internal(set) var signInAsks: [SignInPlace: SignInStanding] = [:]
+    /// By harness, the one sign-in open now: what every place that offers that harness's sign-in returns to.
+    public internal(set) var signIns: [String: SignInTerminal] = [:]
+    /// By row id, a sign-in whose connection was lost, its page saying so and offering a sign-in afresh.
+    public internal(set) var lostSignIns: [String: SignInTerminal] = [:]
+    /// By row id, every sign-in held, open, lost or ended while its page still shows it: what its page is called.
+    var signInRows: [String: SignInTerminal] = [:]
+    /// Counts the people this hub held sessions for: an answer to a sign-in asked before the last sign-out is dropped.
+    var signInGeneration = 0
+    /// The time the system grants to finish while the app is away, held while a sign-in is open (``BackgroundHolds``).
+    var held: Int?
     /// Shows terminal `id` where the person's terminals are: the shell's, set by whoever composes the app.
     @ObservationIgnored public var showsTerminal: @MainActor (String) -> Void = { _ in }
 
     @ObservationIgnored let links: any TerminalLinks
     @ObservationIgnored let reach: @MainActor () -> Reach?
+    @ObservationIgnored let holds: any BackgroundHolds
     @ObservationIgnored private let onWanting: @MainActor (Int) -> Void
     @ObservationIgnored private let awayFor: Duration
-    @ObservationIgnored private var viewers: [String: Set<UUID>] = [:]
+    @ObservationIgnored var viewers: [String: Set<UUID>] = [:]
     @ObservationIgnored private var bound: PhoneSession?
     @ObservationIgnored private var subscription: Subscription?
     /// By row id, the one attach under way: each open has its own token, and only the current one may write what it found, so a
@@ -63,16 +73,17 @@ public final class TerminalsHub {
     @ObservationIgnored private var away: Task<Void, Never>?
     @ObservationIgnored private var watches: [any NSObjectProtocol] = []
     @ObservationIgnored lazy var kept = RecentlyKept<String, KeptTerminal>(
-        cap: Self.keptCap, keeps: { [weak self] in self?.selected == $0.id }, letGo: { [weak self] id, terminal in self?.letGo(id, terminal) }
+        cap: Self.keptCap, keeps: { [weak self] in self?.selected == $0.id || self?.signIn(of: $0.id) != nil }, letGo: { [weak self] id, terminal in self?.letGo(id, terminal) }
     )
 
     /// A hub opening sessions through `links`, as `reach` says who is signed in; `onWanting` is told how many terminals want the person
     /// each time that changes.
     public init(
         links: any TerminalLinks, reach: @escaping @MainActor () -> Reach?, awayFor: Duration = TerminalsHub.backgroundKeep,
-        onWanting: @escaping @MainActor (Int) -> Void = { _ in }
+        holds: any BackgroundHolds = ApplicationHolds(), onWanting: @escaping @MainActor (Int) -> Void = { _ in }
     ) {
         self.links = links
+        self.holds = holds
         self.reach = reach
         self.awayFor = awayFor
         self.onWanting = onWanting
@@ -97,7 +108,10 @@ public final class TerminalsHub {
             return
         }
         list.channelName = { [weak session] id in session?.store.me?.channels.first { $0.id == id }?.name }
-        subscription = session.subscribe(to: CloudTerminalsModel.kinds.union(.me)) { [weak self] changed in self?.list.told(changed) }
+        subscription = session.subscribe(to: CloudTerminalsModel.kinds.union([.me, .agents])) { [weak self, weak session] changed in
+            self?.list.told(changed)
+            if changed.contains(.agents), let agents = session?.store.companyAgents?.list { self?.signedIn(agents) }
+        }
         list.refresh()
     }
 
@@ -120,7 +134,7 @@ public final class TerminalsHub {
             entries[id] = .held
             return
         }
-        guard openings[id] == nil, let signed = reach() else { return }
+        guard openings[id] == nil, signInRows[id] == nil, let signed = reach() else { return }
         // Until the list is read there is no knowing a session is over: it is asked for again once the list is here.
         guard let row = list.row(id) else {
             if isListed { entries[id] = .failed(Self.ended) }
@@ -207,6 +221,7 @@ public final class TerminalsHub {
         if let rest = viewers[id], !rest.isEmpty { return }
         viewers[id] = nil
         if selected == id { leave() }
+        leftSignIn(id)
     }
 
     /// A page that shows terminal `id` asks for its session again where the hub let it go (a memory warning, a long absence): only a page
@@ -249,7 +264,9 @@ public final class TerminalsHub {
 
     /// What the screen says of terminal `id`: its own steps (reaching it, why it could not be), else the connection's.
     public func phase(of id: String) -> TerminalLife {
-        switch entries[id] {
+        // A lost sign-in's page says so itself, with a sign-in afresh (``SignInLost``), in place of the connection's card.
+        if lostSignIns[id] != nil { return .closed }
+        return switch entries[id] {
         case .failed(let why)?: .failed(why)
         case .connecting?, nil: .connecting
         case .held?: kept[id].map { TerminalLife(phases[id] ?? $0.link.phase) } ?? .connecting
@@ -273,7 +290,7 @@ public final class TerminalsHub {
 
     /// What a terminal's header says: a sign-in's name, its row's title, else a shell.
     public func title(of id: String) -> String {
-        signInTitles[id] ?? list.row(id)?.title ?? "Shell"
+        signInRows[id].map { SignInWords.terminal($0.named) } ?? list.row(id)?.title ?? "Shell"
     }
 
     /// `link` read for its events as long as it is held: each is `heard`, so the phase is kept for the screen to read.
@@ -291,6 +308,7 @@ public final class TerminalsHub {
         case let .phase(phase):
             phases[id] = phase
             if case .ended = phase { list.refresh() }
+            heardSignIn(phase, id: id)
             list.heldChanged()
         case let .program(argv0, argv1): list.ran(argv0, argv1, thread: held.thread, session: held.session)
         case let .cwd(path): list.cwd(path, thread: held.thread, session: held.session)
@@ -303,6 +321,7 @@ public final class TerminalsHub {
     /// Terminal `id` ended at its host, where it is: the one held ends on its own connection, one not held is attached to for it. Gone
     /// from the list once the host says it ended or had; else it stays, and why is said.
     public func close(_ id: String) async -> CloseResult {
+        if signInRows[id] != nil { return await endSignIn(id) }
         guard let row = list.row(id) else { return .closed }
         closing.insert(id)
         defer { closing.remove(id) }
@@ -341,9 +360,12 @@ public final class TerminalsHub {
 
     // MARK: The app
 
-    /// The app left the front: every session held is parked, and let go if the app stays away.
+    /// The app left the front: every session held is parked, and let go if the app stays away; but a sign-in open is kept, and held
+    /// alive for as long as the system grants (``holdWhileAway()``), since signing in is what takes the person away (to a browser, for
+    /// a code).
     public func appLeftTheFront() {
         for (_, held) in kept.all { held.link.setShown(false) }
+        holdWhileAway()
         away?.cancel()
         away = Task { [weak self] in
             try? await Task.sleep(for: self?.awayFor ?? Self.backgroundKeep)
@@ -357,6 +379,7 @@ public final class TerminalsHub {
     public func appCameBack() {
         away?.cancel()
         away = nil
+        letGoOfHold()
         for (_, held) in kept.all { held.link.reconnectNow() }
         if let id = selected { kept[id]?.link.setShown(true) }
         list.refresh()
@@ -367,9 +390,13 @@ public final class TerminalsHub {
         kept.relieve()
     }
 
-    /// Every session held let go, the one shown too (its screen opens it again).
+    /// Every session held let go, the one shown too (its screen opens it again); but not a sign-in open, which no ticket reaches again.
     private func releaseAll() {
         for (id, held) in kept.removeAll() {
+            if signIn(of: id) != nil {
+                kept.use(id, held)
+                continue
+            }
             held.link.detach()
             phases[id] = nil
             entries[id] = nil
@@ -380,15 +407,20 @@ public final class TerminalsHub {
         list.heldChanged()
     }
 
-    private func endAll() {
+    func endAll() {
         releaseAll()
         selected = nil
         creating = nil
         entries = [:]
         over = []
         viewers = [:]
+        for (_, open) in signIns { kept.forget(open.id)?.link.detach() }
         signIns = [:]
-        signInTitles = [:]
+        lostSignIns = [:]
+        signInRows = [:]
+        signInAsks = [:]
+        signInGeneration += 1
+        letGoOfHold()
     }
 
     private func letGo(_ id: String, _ held: KeptTerminal) {

@@ -32,6 +32,8 @@ struct PeopleSheet: View {
     @State private var watch: Int?
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
+    /// Whether the sheet still shows, which a sign-in's late answer asks before it takes the person to its terminal.
+    @State private var still = StillShown()
 
     init(session: PhoneSession, place: PeoplePlace, large: Bool = false, adding: Bool = false, open: @escaping @MainActor (String) -> Void) {
         self.session = session
@@ -55,7 +57,7 @@ struct PeopleSheet: View {
                     roster: roster(store), agentsFailed: agentsFailed(store), resumes: resumes(store), here: here,
                     adds: AddPeoplePage.offered(channel: channel, named: channelName(store), thread: here), open: open,
                     resume: { routine in if let channel { store.resume(routine: routine, in: channel) } },
-                    retry: { store.readCompanyAgents() }, letGo: { dismiss() }
+                    retry: { store.readCompanyAgents() }, still: still, letGo: { dismiss() }
                 )
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: AddPeoplePage.self) { page in
@@ -74,6 +76,7 @@ struct PeopleSheet: View {
             if adding, path.isEmpty, let first = AddPeoplePage.offered(channel: channel, named: channelName(session.store), thread: here).first { path = [first] }
         }
         .onDisappear {
+            still.shown = false
             session.store.closeCompanyAgents()
             if let watch { session.store.unwatchMembers(watch) }
         }
@@ -147,7 +150,8 @@ private struct PeopleSheetList: View {
     let open: @MainActor (String) -> Void
     let resume: (String) -> Void
     let retry: () -> Void
-    /// Lets go of the sheet: a sign-in's terminal is opened over it.
+    /// Whether the sheet still shows, and how it is let go: a sign-in's terminal is opened in its place.
+    let still: StillShown
     let letGo: @MainActor () -> Void
     @Environment(\.look) private var look
     @Environment(\.agentSignIns) private var signIns
@@ -233,30 +237,41 @@ private struct PeopleSheetList: View {
         let signIn = agent.signsIn.flatMap { harness in signIns.map { (harness: harness, doors: $0) } }
         return PeopleRow(face: agent.face, name: agent.name, said: said, why: agent.why, leads: desk != nil && !agent.resumable) {
             RowRefusal(words: refusal)
-            if let harness = agent.signsIn { SignInWhy(harness: harness) }
+            if let harness = agent.signsIn { SignInLine(harness: harness) }
         } offer: {
             if agent.resumable {
                 RowButton(PeopleWords.resume, busy: busy) { resume(agent.id) }
                     .accessibilityIdentifier("members-resume")
             } else if let harness = agent.signsIn {
-                SignInButton(harness: harness, named: agent.name, opened: letGo)
+                SignInButton(harness: harness, named: agent.name, still: still, opened: letGo)
             }
         }
         .onTapGesture { if let desk { open(desk) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PeopleWords.spoken(
-            name: agent.name, kind: PeopleWords.agent, lines: [said, agent.why, refusal, signIn.flatMap { $0.doors.standing(of: $0.harness)?.why }]
+            name: agent.name, kind: PeopleWords.agent, lines: [said, agent.why, refusal, signIn.flatMap { Self.said($0.doors.standing(of: $0.harness, in: nil)) }]
         ))
         .accessibilityAddTraits(desk == nil ? [] : .isButton)
         .accessibilityHint(desk == nil ? "" : PeopleWords.opensDesk)
         .accessibilityAction { if let desk { open(desk) } }
         .accessibilityActions {
             if agent.resumable, !busy { Button(PeopleWords.resume) { resume(agent.id) } }
-            if !agent.resumable, let signIn, signIn.doors.standing(of: signIn.harness) != .asking {
-                Button(SignInWords.terminal(agent.name)) { signIn.doors.signIn(to: signIn.harness, named: agent.name, thread: nil, opened: letGo) }
+            if !agent.resumable, let signIn, signIn.doors.standing(of: signIn.harness, in: nil) != .asking {
+                Button(SignInWords.spoken(agent.name, standing: signIn.doors.standing(of: signIn.harness, in: nil))) {
+                    signIn.doors.signIn(to: signIn.harness, named: agent.name, thread: nil, still: { [still] in still.shown }, opened: letGo)
+                }
             }
         }
         .accessibilityIdentifier("members-agent-\(agent.id)")
+    }
+
+    /// What VoiceOver hears of a sign-in on the row: that it is on its way or open, or why it did not open.
+    private static func said(_ standing: SignInStanding?) -> String? {
+        switch standing {
+        case .asking?, .open?: SignInWords.signingIn
+        case let standing?: standing.why
+        case nil: nil
+        }
     }
 
     private func failed(_ error: SailError) -> some View {

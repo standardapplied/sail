@@ -199,7 +199,7 @@ final class ThreadModel {
     /// `activity` opens the sheet of what is happening, `editFirst` the screen's Edit first over an ask's post, `parent` goes to the
     /// thread a sub-thread was started from, `push` opens a sub-thread.
     func chat(
-        for screen: ThreadScreen, atEnd: @escaping @MainActor (Bool) -> Void = { _ in }, activity: @escaping @MainActor () -> Void = {},
+        for screen: ThreadScreen, shown: StillShown = StillShown(), atEnd: @escaping @MainActor (Bool) -> Void = { _ in }, activity: @escaping @MainActor () -> Void = {},
         editFirst: @escaping @MainActor (EditFirst) -> Void = { _ in }, parent: @escaping @MainActor () -> Void = {}, push: @escaping @MainActor (String) -> Void
     ) -> ThreadChat {
         let store = store
@@ -220,6 +220,7 @@ final class ThreadModel {
         actions.activity = activity
         actions.parent = parent
         actions.thread = id
+        actions.shown = shown
         let working = screen.members?.agents.first { $0.state == .working }?.name
         let queueing = screen.composer.sendOrQueue
         return ThreadChat(

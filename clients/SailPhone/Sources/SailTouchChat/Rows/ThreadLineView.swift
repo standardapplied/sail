@@ -52,7 +52,7 @@ public struct ThreadLineView: View, Equatable {
             if let harness = line.signIn {
                 VStack(alignment: .leading, spacing: Look.Space.xs) {
                     MessageRowView(facts, comment: line.comment, names: line.names)
-                    SignInNoteAction(harness: harness, thread: actions.thread)
+                    SignInNoteAction(harness: harness, thread: actions.thread, still: actions.shown)
                 }
             }
         case let .message(facts):
@@ -86,17 +86,19 @@ public struct ThreadLineView: View, Equatable {
 }
 
 /// Sign in, under the note that the person's sign-in of a harness ended in a thread of theirs: the note's words stay the server's, why it
-/// did not open and the button under them, at the note's leading edge, the button's own touch room above it the gap. Its own view, so where the sign-in stands redraws it alone.
+/// did not open (or that it is open) and the button under them, at the note's leading edge, the button's own touch room above it
+/// the gap. Its own view, so where the sign-in stands redraws it alone.
 private struct SignInNoteAction: View {
     let harness: String
     let thread: String?
+    let still: StillShown
     @Environment(\.agentSignIns) private var signIns
 
     var body: some View {
         if signIns != nil {
             VStack(alignment: .leading, spacing: Look.Space.xs) {
-                SignInWhy(harness: harness)
-                SignInButton(harness: harness, named: EnvironmentWords.agent(harness), thread: thread)
+                SignInLine(harness: harness, thread: thread)
+                SignInButton(harness: harness, named: EnvironmentWords.agent(harness), thread: thread, still: still)
             }
         }
     }

@@ -2,13 +2,16 @@ import SailDesign
 import SailTouchLook
 import SwiftUI
 
-/// The sizes of a button at a row's end: drawn as tall as a regular control, so the row's name reads before it, and pressed anywhere in
+/// The sizes of a button at a row's end: drawn as tall as a regular control (taller as Dynamic Type grows its words), so the row's name
+/// reads before it, and pressed anywhere in
 /// a box of the bar's height round it, the 44 pt a finger needs; its words a cluster's gap after the spinner it shows while busy.
 public enum RowButtonMeasure {
     public static let height = Look.Size.controlRegular
     public static let touch = Look.Size.bar
     public static let padding = Look.Space.m
     public static let spinnerGap = Look.Space.xs
+    /// The least room above and below its words inside its edge, as they grow past its height.
+    public static let wordsInset = Look.Space.xs
     /// The room above and below what it draws that is still its own to press.
     public static var inset: Double {
         (touch - height) / 2
@@ -18,7 +21,8 @@ public enum RowButtonMeasure {
 /// A button at the end of a sheet's row: Add, Resume, Try again, Ask again, Sign in. One look for all of them, outlined and quiet (a
 /// filled button is the ask card's and the Inbox row's alone): the small text, medium, in the ink; a hairline edge in the strong
 /// separator round the control's corner; the pressed fill under it while held. While what it asked is on its way it is busy: a small
-/// spinner before its words, standing off, not pressed again. Standing off, it is dimmed.
+/// spinner before its words, standing off, not pressed again; its caller's words say the work in progress ("Adding", and to VoiceOver
+/// "Signing in to Codex"). Standing off, it is dimmed.
 public struct RowButton: View {
     let words: String
     let busy: Bool
@@ -58,7 +62,9 @@ public struct RowButtonStyle: ButtonStyle {
             .sailText(.small.weighted(.medium))
             .foregroundStyle(Color(look.text))
             .padding(.horizontal, RowButtonMeasure.padding)
-            .frame(height: RowButtonMeasure.height)
+            // At least a regular control's height, taller as Dynamic Type grows its words, which never leave its edge.
+            .padding(.vertical, RowButtonMeasure.wordsInset)
+            .frame(minHeight: RowButtonMeasure.height)
             .background(configuration.isPressed ? Color(look.fillPressed) : .clear, in: shape)
             .overlay { shape.strokeBorder(Color(look.separatorStrong), lineWidth: Look.hairline) }
             .opacity(isEnabled ? 1 : Look.dim)

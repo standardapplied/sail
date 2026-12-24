@@ -26,19 +26,17 @@ struct PileTests {
         PeoplePile(faces: Array(faces.prefix(min(count, shown))), count: count, shown: shown)
     }
 
-    @Test func aChannelsPileHoldsItsRoomFromTheFirstFrameToNinetyNine() {
+    @Test func aChannelsPileHoldsItsRoomFromTheFirstFrameWhateverItsCount() {
         let waiting = size(.waiting())
         #expect(abs(waiting.height - Look.Size.bar) < 0.5, "the button’s 44 pt, not \(waiting.height)")
-        for count in [1, 2, 3, 12, 99] {
+        for count in [1, 2, 3, 12, 99, 100, 128, 1_100] {
             #expect(abs(size(Self.pile(count)).width - waiting.width) < 0.5, "\(count) members: nothing in the bar moves as they arrive")
         }
-        #expect(size(Self.pile(128)).width >= waiting.width && size(Self.pile(128)).width <= waiting.width + Look.Space.l, "99+ at most a little wider")
-        #expect(abs(size(Self.pile(128)).width - size(Self.pile(1_100)).width) < 0.5, "bounded past 99")
     }
 
     @Test func aThreadsPileBesideMoreHoldsItsRoomToo() {
         let waiting = size(.waiting(shown: 2), roomy: false)
-        for count in [1, 2, 3, 12, 99] {
+        for count in [1, 2, 3, 12, 99, 128] {
             #expect(abs(size(Self.pile(count, shown: 2), roomy: false).width - waiting.width) < 0.5, "\(count) members")
         }
         #expect(waiting.width < size(.waiting()).width, "two faces and no side room, beside More")
@@ -49,7 +47,7 @@ struct PileTests {
         for scheme in [ColorScheme.light, .dark] {
             let look = look(for: scheme, contrast: .standard)
             let set = VStack(alignment: .trailing, spacing: Look.Space.l) {
-                ForEach([1, 2, 3, 12, 128], id: \.self) { count in
+                ForEach([1, 3, 12, 99, 128], id: \.self) { count in
                     HStack(spacing: Look.Space.l) {
                         Text("\(count)").font(.caption).foregroundStyle(Color(look.textTertiary))
                         PeoplePileLabel(pile: Self.pile(count)).padding(.horizontal, Look.Space.xs).background(Color(look.fillWell), in: Capsule())
@@ -81,21 +79,21 @@ struct SignInRowFramesTests {
     @MainActor final class Standing: AgentSignIns {
         let standing: SignInStanding?
         init(_ standing: SignInStanding?) { self.standing = standing }
-        func standing(of _: String) -> SignInStanding? { standing }
-        func signIn(to _: String, named _: String, thread _: String?, opened _: @escaping @MainActor () -> Void) {}
+        func standing(of _: String, in _: String?) -> SignInStanding? { standing }
+        func signIn(to _: String, named _: String, thread _: String?, still _: @escaping @MainActor () -> Bool, opened _: @escaping @MainActor () -> Void) {}
     }
 
     @Test(.enabled(if: folder != nil)) func framesOfSignInRows() throws {
         let folder = try #require(Self.folder)
-        let states: [SignInStanding?] = [nil, .asking, .refused("Only the thread's owner opens its Terminal and Files."), .unanswered("The server did not answer.")]
+        let states: [SignInStanding?] = [nil, .asking, .open, .refused("Only the thread's owner opens its Terminal and Files."), .unanswered("The server did not answer.")]
         for scheme in [ColorScheme.light, .dark] {
             let look = look(for: scheme, contrast: .standard)
             let rows = VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(states.enumerated()), id: \.offset) { _, standing in
                     PeopleRow(face: .agent("Codex", harness: "codex"), name: "Codex", said: PeopleWords.signedOut) {
-                        SignInWhy(harness: "codex")
+                        SignInLine(harness: "codex")
                     } offer: {
-                        SignInButton(harness: "codex", named: "Codex")
+                        SignInButton(harness: "codex", named: "Codex", still: StillShown())
                     }
                     .environment(\.agentSignIns, Standing(standing))
                 }

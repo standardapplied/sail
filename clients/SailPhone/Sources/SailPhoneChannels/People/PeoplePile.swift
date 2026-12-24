@@ -201,7 +201,8 @@ private struct PileFaces: View {
     var body: some View {
         let middle = capHeight / 2
         HStack(spacing: PileMeasure.countGap) {
-            // Its room is its full count of faces, fewer drawn at its trailing end, so nothing moves as its members arrive.
+            // Its room is its full count of faces, fewer drawn in its middle, so nothing moves as its members arrive and a pill of one
+            // or two stands even.
             let faces: [PeopleRoster.Face?] = pile.known ? pile.faces.map(Optional.some) : Array(repeating: nil, count: pile.shown)
             ZStack(alignment: .leading) {
                 ForEach(Array(faces.enumerated()), id: \.offset) { index, face in
@@ -211,10 +212,10 @@ private struct PileFaces: View {
                 }
             }
             .frame(width: PileMeasure.room(faces.count), height: PileMeasure.side, alignment: .leading)
-            .frame(width: PileMeasure.room(pile.shown), alignment: .trailing)
-            // The count's own width, digits of one width: two digits' room at least, so a count that arrives or grows to 99 moves
-            // nothing, and "99+" at most; a count narrower than its room stands in its middle, so the room left over is shared by its
-            // sides and the pill's padding reads even. Its digits' middle, not its line's, stands at the faces' middle.
+            .frame(width: PileMeasure.room(pile.shown))
+            // The room of the widest count, "99+", digits of one width, from the first frame: no count, arriving or growing, changes
+            // the pill's width. A narrower count stands in its middle, so the room left over is shared by its sides and the pill's
+            // padding reads even. Its digits' middle, not its line's, stands at the faces' middle.
             ZStack {
                 Text(Self.roomy).hidden()
                 Text(pile.known ? PeopleWords.pileCount(pile.count) : "")
@@ -237,5 +238,5 @@ private struct PileFaces: View {
         CTFontGetCapHeight(TouchFont.sans(PileMeasure.count, size: countSize))
     }
 
-    private static let roomy = "00"
+    private static let roomy = PeopleWords.pileCount(.max)
 }

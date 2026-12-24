@@ -1,6 +1,8 @@
 import SailPhoneShell
 import SailSurface
 import SailTerminal
+import SailDesign
+import SailTouchChat
 import SailTouchLook
 import SailTouchTerminal
 import SwiftUI
@@ -41,15 +43,35 @@ struct TerminalPage: View {
     let id: String
     var keyboardUp = false
     @State private var viewer = UUID()
+    /// Whether this page still shows, which a sign-in asked afresh from it asks before it is shown in its place.
+    @State private var still = StillShown()
     @Environment(\.phoneShell) private var shell
     @Environment(\.threadIsOnTop) private var onTop
 
     var body: some View {
         TerminalHost(hub: hub, id: id, keyboardUp: keyboardUp)
+            .overlay(alignment: .bottom) {
+                if let lost = hub.lostSignIns[id] {
+                    SignInLost(named: lost.named) { hub.signInAgain(id, still: { [still] in still.shown }) }
+                }
+            }
+            .toolbar {
+                if hub.signInRows[id] != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(SignInPageWords.end) { Task { _ = await hub.close(id) } }
+                            .disabled(hub.closing.contains(id))
+                            .accessibilityIdentifier("sign-in-end")
+                    }
+                }
+            }
             .onChange(of: onTop, initial: true) { _, top in
+                still.shown = top
                 if top { hub.show(id, to: viewer) } else { hub.hide(id, from: viewer) }
             }
-            .onDisappear { hub.hide(id, from: viewer) }
+            .onDisappear {
+                still.shown = false
+                hub.hide(id, from: viewer)
+            }
             .task(id: Asked(entry: hub.entries[id], listed: hub.isListed)) { hub.resume(id) }
             .onChange(of: hub.over.contains(id)) { _, over in
                 if over { shell?.pop(.terminal(id)) }
@@ -87,3 +109,39 @@ public struct TerminalsEmptyDetail: View {
         .background(Color(look.terminal).ignoresSafeArea())
     }
 }
+
+/// The words of a sign-in's page, each once.
+enum SignInPageWords {
+    /// Ends the sign-in: its session at the host where its connection still holds.
+    static let end = "End"
+    /// A sign-in whose connection was lost: no ticket reaches it again (WIRE.md 4u).
+    static let lost = "This sign-in’s connection was lost. Sign in again."
+}
+
+/// What a sign-in's page says once its connection was lost, over its last screen: that, and Sign in, which asks afresh and shows the new
+/// sign-in in this one's place.
+struct SignInLost: View {
+    let named: String
+    let again: () -> Void
+    @Environment(\.look) private var look
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Look.Space.s) {
+            Text(SignInPageWords.lost)
+                .sailText(.body)
+                .foregroundStyle(Color(look.text))
+                .fixedSize(horizontal: false, vertical: true)
+            RowButton(SignInWords.signIn, action: again)
+                .accessibilityLabel(SignInWords.terminal(named))
+                .accessibilityIdentifier("sign-in-again")
+        }
+        .padding(Look.Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(look.surfacePop), in: RoundedRectangle(cornerRadius: Look.Corner.box))
+        .overlay(RoundedRectangle(cornerRadius: Look.Corner.box).strokeBorder(Color(look.separator), lineWidth: Look.hairline))
+        .padding(Look.Space.l)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sign-in-lost")
+    }
+}
+

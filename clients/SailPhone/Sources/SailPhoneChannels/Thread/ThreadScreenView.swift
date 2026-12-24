@@ -19,7 +19,7 @@ import SwiftUI
 /// It reads the store narrowly: the thread, its messages, its channel and its sub-threads redraw it; an agent's words
 /// (`spoken`, every 50 ms) redraw the one line that shows them and nothing else, and no other screen or the drawer.
 public struct ThreadScreenView: View {
-    private static let kinds: SessionStore.Changed = [.thread, .messages, .threads, .me, .children, .connection]
+    private static let kinds: SessionStore.Changed = [.thread, .messages, .threads, .me, .children, .connection, .agents]
 
     private struct Reading: Equatable {
         let atEnd: Bool
@@ -43,6 +43,10 @@ public struct ThreadScreenView: View {
     @State private var editing: EditFirst?
     /// The day the conversation's days and the activity line's times are said on, moved on as it turns (``DayTurn``).
     @State private var day = DayTurn.today()
+    /// Whether this thread still shows on top, which a note's sign-in asks before its late answer takes the person to its terminal.
+    @State private var still = StillShown()
+    /// Its hold of the agents' list while a note of its may offer Sign in (``SessionStore/watchCompanyAgents()``).
+    @State private var agents: Int?
     /// The composer is focused from the first: the launch put a draft in it.
     private let autofocus: Bool
     /// "In this thread" opens at its large height: the launch asked for it.
@@ -107,7 +111,15 @@ public struct ThreadScreenView: View {
             // The thread is asked for as this screen becomes the one on top (a screen coming back to the top of its path does not always
             // appear again), and again while it is on top and the store holds none: the store lets a thread go by itself. Never
             // because the store is on another thread, which is a screen over this one, or one alone on top of its own path.
-            .onChange(of: onTop, initial: true) { _, top in if top { model.open() } }
+            .onChange(of: onTop, initial: true) { _, top in
+                still.shown = top
+                if top { model.open() }
+            }
+            .onChange(of: live?.asksSignIn == true, initial: true) { _, asks in hold(agents: asks) }
+            .onDisappear {
+                still.shown = false
+                hold(agents: false)
+            }
             .onChange(of: model.wantsThread(onTop: onTop)) { _, wants in if wants { model.openThread() } }
             .onChange(of: model.wantsChannel(onTop: onTop), initial: true) { _, wants in if wants { model.openChannel() } }
             .onChange(of: Reading(atEnd: atEnd, newest: live?.newest, active: scenePhase == .active)) { _, reading in
@@ -122,7 +134,7 @@ public struct ThreadScreenView: View {
     private func content(_ screen: ThreadScreen?) -> some View {
         if let screen {
             ThreadChatView(
-                chat: model.chat(for: screen, atEnd: { atEnd = $0 }, activity: { activity = true }, editFirst: { editing = $0 }, parent: toParent) { shell?.push(.subthread($0)) },
+                chat: model.chat(for: screen, shown: still, atEnd: { atEnd = $0 }, activity: { activity = true }, editFirst: { editing = $0 }, parent: toParent) { shell?.push(.subthread($0)) },
                 autofocus: autofocus
             )
         } else {
@@ -132,6 +144,15 @@ public struct ThreadScreenView: View {
             case .needsUpdate: ThreadLack(title: ChannelConnection.needsUpdate.said ?? "", words: nil, again: nil)
             case .gone: ThreadLack(title: ThreadWords.gone, words: nil, again: nil)
             }
+        }
+    }
+
+    /// The agents' list held while a note may offer Sign in, which it does only while the person is signed out still; let go after.
+    private func hold(agents asks: Bool) {
+        if asks, agents == nil { agents = session.store.watchCompanyAgents() }
+        if !asks, let token = agents {
+            session.store.unwatchCompanyAgents(token)
+            agents = nil
         }
     }
 
