@@ -1,0 +1,1 @@
+- **iPhone bars draw every glyph in one box:** the keyboard, pencil and ellipsis in a bar are drawn to one 17 pt box with the stroke of the menu and plus beside them (the keyboard was 24 pt wide), and the terminal, a channel and the sheets set their titles in the thread header's style instead of the system's.

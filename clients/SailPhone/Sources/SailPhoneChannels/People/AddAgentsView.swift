@@ -62,8 +62,7 @@ struct AddAgentsView: View {
         }
         .onAppear { session.store.showAgentAdds(to: thread) }
         .onDisappear { session.store.letGoAgentAdds(to: thread) }
-        .navigationTitle(PeopleWords.addAgents)
-        .navigationBarTitleDisplayMode(.inline)
+        .barTitle(PeopleWords.addAgents)
         .accessibilityIdentifier("members-add-agents-page")
     }
 

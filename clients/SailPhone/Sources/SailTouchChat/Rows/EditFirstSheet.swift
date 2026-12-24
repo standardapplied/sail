@@ -45,8 +45,7 @@ public struct EditFirstSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(look.surface).ignoresSafeArea())
-            .navigationTitle(question)
-            .navigationBarTitleDisplayMode(.inline)
+            .barTitle(question)
             .toolbar { SheetClose(ApprovalWords.cancel, id: "edit-first-cancel") { dismiss() } }
         }
         .presentationDetents([.medium, .large])
