@@ -1056,17 +1056,90 @@ class GuidedSignInApiTest {
               () -> mgr.start("p2", "c", "h", Harnesses.of("claude-code"), place));
       assertEquals(429, capEx.failure().code());
 
-      var firstSubmit =
-          Thread.ofVirtual().start(() -> mgr.submitCode("p1", "claude-code", snap.id(), "a#b"));
-      Thread.sleep(30);
-      var busy = mgr.submitCode("p1", "claude-code", snap.id(), "c#d").orElseThrow();
-      assertTrue(busy instanceof GuidedSignInManager.SubmitOutcome.Busy);
-      firstSubmit.interrupt();
-      firstSubmit.join();
-
       sendFails.set(true);
       var broken = mgr.submitCode("p1", "claude-code", snap.id(), "a#b").orElseThrow();
       assertTrue(broken instanceof GuidedSignInManager.SubmitOutcome.Terminal);
+
+      // Concurrent submit gets Busy, interrupting a waiting submit hits InterruptedException ->
+      // TimedOut, and expiring past TTL kills the PTY (deterministic 5s timeout + latch)
+      var sendEntered = new CountDownLatch(1);
+      var busyKilled = new AtomicBoolean();
+      var busyClock = new ManualClock(START, Duration.ofHours(1));
+      var busyQ =
+          new LinkedBlockingQueue<PtyMessage>(
+              List.of(
+                  new PtyMessage.Output(
+                      1,
+                      "https://claude.ai/oauth/authorize?s=busy\nPaste code here > "
+                          .getBytes(StandardCharsets.UTF_8))));
+      try (var busyMgr =
+          new GuidedSignInManager(
+              (t, c, h, s, har) ->
+                  new GuidedSignInPty.Session() {
+                    @Override
+                    public PtyMessage read() throws IOException {
+                      try {
+                        var m = busyQ.take();
+                        if (m instanceof PtyMessage.Detach) {
+                          throw new IOException("eof");
+                        }
+                        return m;
+                      } catch (InterruptedException e) {
+                        throw new IOException("interrupted", e);
+                      }
+                    }
+
+                    @Override
+                    public void sendInput(long seq, byte[] data) {
+                      sendEntered.countDown();
+                    }
+
+                    @Override
+                    public void kill() {
+                      busyKilled.set(true);
+                      busyQ.offer(new PtyMessage.Detach());
+                    }
+
+                    @Override
+                    public void close() {
+                      busyQ.offer(new PtyMessage.Detach());
+                    }
+                  },
+              busyClock,
+              () -> {},
+              Duration.ofMinutes(15),
+              Duration.ofMinutes(5),
+              Duration.ofSeconds(5),
+              Duration.ofSeconds(5),
+              2)) {
+        var busySnap = busyMgr.start("p1", "c", "h", Harnesses.of("claude-code"), place);
+        var firstOutcome = new AtomicReference<GuidedSignInManager.SubmitOutcome>();
+        var firstSubmit =
+            Thread.ofVirtual()
+                .start(
+                    () ->
+                        firstOutcome.set(
+                            busyMgr
+                                .submitCode("p1", "claude-code", busySnap.id(), "a#b")
+                                .orElseThrow()));
+        assertTrue(sendEntered.await(5, TimeUnit.SECONDS));
+        var busy = busyMgr.submitCode("p1", "claude-code", busySnap.id(), "c#d").orElseThrow();
+        assertTrue(busy instanceof GuidedSignInManager.SubmitOutcome.Busy);
+        var waitDeadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (firstSubmit.getState() != Thread.State.TIMED_WAITING
+            && System.nanoTime() < waitDeadline) {
+          Thread.yield();
+        }
+        firstSubmit.interrupt();
+        firstSubmit.join(5_000);
+        assertTrue(firstOutcome.get() instanceof GuidedSignInManager.SubmitOutcome.TimedOut);
+
+        busyClock.advance(Duration.ofMinutes(16));
+        assertEquals(
+            GuidedSignInManager.State.EXPIRED,
+            busyMgr.status("p1", "claude-code", busySnap.id()).orElseThrow().state());
+        assertTrue(busyKilled.get());
+      }
 
       // Failed flow retained until retention elapses, then pruned -> empty
       assertEquals(
@@ -1098,7 +1171,7 @@ class GuidedSignInApiTest {
       assertTrue(timedOut instanceof GuidedSignInManager.SubmitOutcome.TimedOut);
       bigQ.add(new PtyMessage.Output(4, (secretCode + "\r\n").getBytes(StandardCharsets.UTF_8)));
       bigQ.add(new PtyMessage.SessionEnded("exited(1)"));
-      for (var i = 0; i < 40; i++) {
+      for (var i = 0; i < 200; i++) {
         if (mgr.status("p2", "claude-code", bigSnap.id()).orElseThrow().state()
             == GuidedSignInManager.State.FAILED) {
           break;
@@ -1178,7 +1251,8 @@ class GuidedSignInApiTest {
       }
 
       // Uncaught RuntimeException in onCompleted still transitions to COMPLETED; sendInput
-      // IOException racing exited(0) still returns Completed
+      // IOException racing exited(0) still returns Completed (zero sleep race via readerDone latch)
+      var okReaderDone = new CountDownLatch(1);
       var okQ =
           new LinkedBlockingQueue<PtyMessage>(
               List.of(
@@ -1207,7 +1281,7 @@ class GuidedSignInApiTest {
                     public void sendInput(long seq, byte[] data) throws IOException {
                       okQ.offer(new PtyMessage.SessionEnded("exited(0)"));
                       try {
-                        Thread.sleep(25);
+                        assertTrue(okReaderDone.await(5, TimeUnit.SECONDS));
                       } catch (InterruptedException ignored) {
                         Thread.currentThread().interrupt();
                       }
@@ -1219,6 +1293,7 @@ class GuidedSignInApiTest {
 
                     @Override
                     public void close() {
+                      okReaderDone.countDown();
                       okQ.offer(new PtyMessage.Detach());
                     }
                   },
@@ -1228,63 +1303,71 @@ class GuidedSignInApiTest {
               },
               Duration.ofMinutes(15),
               Duration.ofMinutes(5),
-              Duration.ofMillis(500),
-              Duration.ofMillis(500),
+              Duration.ofSeconds(5),
+              Duration.ofSeconds(5),
               2)) {
         var okSnap = okMgr.start("p1", "c", "h", Harnesses.of("claude-code"), place);
         var okOutcome = okMgr.submitCode("p1", "claude-code", okSnap.id(), "ok#1").orElseThrow();
         assertTrue(okOutcome instanceof GuidedSignInManager.SubmitOutcome.Completed);
       }
 
-      // Session whose kill() and close() throw IOException and emits exited(0) after cancel ->
-      // never resurrects!
-      var throwingQ =
-          new LinkedBlockingQueue<PtyMessage>(
-              List.of(
-                  new PtyMessage.Output(
-                      1,
-                      "https://claude.ai/oauth/authorize?s=3\nPaste code here > "
-                          .getBytes(StandardCharsets.UTF_8))));
-      try (var throwMgr =
-          new GuidedSignInManager(
-              (t, c, h, s, har) ->
-                  new GuidedSignInPty.Session() {
-                    @Override
-                    public PtyMessage read() throws IOException {
-                      try {
-                        var m = throwingQ.take();
-                        if (m instanceof PtyMessage.Detach) {
-                          throw new IOException("eof");
+      // Session whose kill() and close() throw IOException and emits exited(0) or killed after
+      // cancel -> deterministic reader completion via closeCount latch; never resurrects or
+      // overwrites cancel state!
+      for (var lateReason : List.of("exited(0)", "killed")) {
+        var closeCount = new CountDownLatch(2);
+        var throwingQ =
+            new LinkedBlockingQueue<PtyMessage>(
+                List.of(
+                    new PtyMessage.Output(
+                        1,
+                        "https://claude.ai/oauth/authorize?s=3\nPaste code here > "
+                            .getBytes(StandardCharsets.UTF_8))));
+        try (var throwMgr =
+            new GuidedSignInManager(
+                (t, c, h, s, har) ->
+                    new GuidedSignInPty.Session() {
+                      @Override
+                      public PtyMessage read() throws IOException {
+                        try {
+                          var m = throwingQ.take();
+                          if (m instanceof PtyMessage.Detach) {
+                            throw new IOException("eof");
+                          }
+                          return m;
+                        } catch (InterruptedException e) {
+                          throw new IOException("interrupted", e);
                         }
-                        return m;
-                      } catch (InterruptedException e) {
-                        throw new IOException("interrupted", e);
                       }
-                    }
 
-                    @Override
-                    public void sendInput(long seq, byte[] data) {}
+                      @Override
+                      public void sendInput(long seq, byte[] data) {}
 
-                    @Override
-                    public void kill() throws IOException {
-                      throwingQ.offer(new PtyMessage.SessionEnded("exited(0)"));
-                      throw new IOException("kill failed");
-                    }
+                      @Override
+                      public void kill() throws IOException {
+                        throwingQ.offer(new PtyMessage.SessionEnded(lateReason));
+                        throw new IOException("kill failed");
+                      }
 
-                    @Override
-                    public void close() throws IOException {
-                      throw new IOException("close failed");
-                    }
-                  },
-              clock,
-              () -> {},
-              Duration.ofMinutes(15),
-              Duration.ofMinutes(5),
-              Duration.ofMillis(120),
-              Duration.ofMillis(120),
-              2)) {
-        var s3 = throwMgr.start("p1", "c", "h", Harnesses.of("claude-code"), place);
-        assertTrue(throwMgr.cancel("p1", "claude-code", s3.id()));
+                      @Override
+                      public void close() throws IOException {
+                        closeCount.countDown();
+                        throw new IOException("close failed");
+                      }
+                    },
+                clock,
+                () -> {},
+                Duration.ofMinutes(15),
+                Duration.ofMinutes(5),
+                Duration.ofSeconds(5),
+                Duration.ofSeconds(5),
+                2)) {
+          var s3 = throwMgr.start("p1", "c", "h", Harnesses.of("claude-code"), place);
+          assertTrue(throwMgr.cancel("p1", "claude-code", s3.id()));
+          assertTrue(
+              closeCount.await(5, TimeUnit.SECONDS),
+              "reader must deterministically process late SessionEnded(" + lateReason + ")");
+        }
       }
     }
   }
