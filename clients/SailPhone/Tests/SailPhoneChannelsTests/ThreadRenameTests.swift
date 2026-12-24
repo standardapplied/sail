@@ -26,14 +26,26 @@ private final class Renames: Transport {
 
     /// The answers held back go on, and those after them are not held.
     func letGo() {
-        held.withLock { $0 = false }
-        for waiter in waiting.withLock({ list in defer { list = [] }; return list }) { waiter.resume() }
+        let waiters = held.withLock { holds in
+            holds = false
+            return waiting.withLock { list in
+                defer { list = [] }
+                return list
+            }
+        }
+        for waiter in waiters { waiter.resume() }
     }
 
     func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
         if request.method == .patch {
             sent.withLock { $0.append(request) }
-            if held.withLock({ $0 }) { await withCheckedContinuation { waiter in waiting.withLock { $0.append(waiter) } } }
+            await withCheckedContinuation { waiter in
+                let holds = held.withLock { holds in
+                    if holds { waiting.withLock { $0.append(waiter) } }
+                    return holds
+                }
+                if !holds { waiter.resume() }
+            }
         }
         return try await server.send(request)
     }
@@ -79,9 +91,13 @@ struct ThreadRenameTests {
         let session = await started(wire)
         let model = await shown(session)
         #expect(model.renames && model.title == "Ship terminal header")
-        #expect(!model.renames(to: " Ship terminal header "), "the title it holds changes nothing")
-        #expect(model.renames(to: "Ship the header") && model.rename(to: "Ship the header"))
-        #expect(model.renaming == .underWay)
+        var field = RenameField(title: model.renameTitle)
+        #expect(model.save(field) == .close, "words not typed send nothing")
+        field.type(" Ship terminal header ")
+        #expect(model.save(field) == .close, "the title it holds changes nothing")
+        field.type("Ship the header")
+        #expect(model.save(field) == .send("Ship the header"))
+        #expect(model.renaming == .underWay && model.save(field) == .wait)
         #expect(await Support.eventually { model.renaming == nil })
         #expect(model.screen()?.head?.title == "Ship the header" && row(session)?.title == "Ship the header" && model.title == "Ship the header")
         #expect(sentTitle(wire.renames.first) as? String == "Ship the header")
@@ -110,7 +126,46 @@ struct ThreadRenameTests {
         #expect(await Support.eventually { model.renaming == nil && wire.renames.count == 1 })
         #expect(sentTitle(wire.renames.first) is NSNull)
         #expect(model.screen()?.head?.title == ThreadWords.untitled && row(session)?.title == "" && model.title.isEmpty)
-        #expect(!model.renames(to: ""), "an untitled thread left untitled changes nothing")
+        #expect(model.save(RenameField(typed: " ")) == .close, "an untitled thread left untitled changes nothing")
+    }
+
+    /// The sheet opened again while the person's rename is on its way: its field shows the title on its way, Save sends nothing,
+    /// and the sheet goes once it lands; its words never send the old title back over the person's own.
+    @Test func aSheetOpenedAgainWhileARenameIsOnItsWayShowsItAndSendsNothingBack() async {
+        let wire = Renames(DemoServer(goldens: Support.goldens), holds: true)
+        let session = await started(wire)
+        let model = await shown(session)
+        model.rename(to: "Ship the header")
+        #expect(await Support.eventually { wire.renames.count == 1 })
+        var reopened = RenameField(title: model.renameTitle)
+        #expect(reopened.words == "Ship the header" && model.save(reopened) == .wait)
+        #expect(!model.renameSettled(awaiting: true))
+        wire.letGo()
+        #expect(await Support.eventually { model.renameSettled(awaiting: true) })
+        reopened.follow(model.renameTitle)
+        #expect(model.save(reopened) == .close && wire.renames.count == 1, "the old title is never sent back")
+    }
+
+    /// Someone else renames the thread while the sheet is up and the person has typed nothing: the field follows their title, and
+    /// Save sends nothing over it. Words the person typed are kept.
+    @Test func aTitleTheStreamTellsWhileTheSheetIsUpIsFollowedUntilThePersonTypes() async throws {
+        let wire = Renames(DemoServer(goldens: Support.goldens))
+        let session = await started(wire)
+        let model = await shown(session)
+        var field = RenameField(title: model.renameTitle)
+        var typed = RenameField(title: model.renameTitle)
+        typed.type("Mine")
+        let frame = try Support.goldens.frame("thread-changed-renamed")
+        var data = try #require(try JSONSerialization.jsonObject(with: frame.data) as? [String: Any])
+        var thread = try #require(data["object"] as? [String: Any])
+        (thread["id"], thread["channel_id"], thread["title"]) = (Support.ship, Support.app, "Renamed by Ada")
+        (data["object"], data["thread_id"], data["channel_id"]) = (thread, Support.ship, Support.app)
+        #expect(await wire.server.emit(DemoServer.sse(frame.event, id: 1_000_000, data)))
+        #expect(await Support.eventually { model.renameTitle == "Renamed by Ada" })
+        field.follow(model.renameTitle)
+        typed.follow(model.renameTitle)
+        #expect(field.words == "Renamed by Ada" && model.save(field) == .close && wire.renames.isEmpty)
+        #expect(typed.words == "Mine" && model.save(typed) == .send("Mine"))
     }
 
     @Test func aCompanyAgentsDeskOffersNoRename() async {

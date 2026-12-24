@@ -184,13 +184,13 @@ public struct ThreadScreenView: View {
     private func bar(_ screen: ThreadScreen?) -> some ToolbarContent {
         // One leading column, its two lines' room held from the first frame and its width all the bar leaves it (the pile's room
         // is held too), so nothing in the head moves when the thread, its channel or its people arrive, or its title changes. Where
-        // the thread offers its rename the column is the button that opens it, pressed anywhere in it, drawn the same.
+        // the thread offers its rename the column is the button that opens it, pressed anywhere in it, drawn the same: no glass under
+        // it, which the bar gives its buttons.
         ToolbarItem(placement: .principal) {
             let head = ThreadHead(title: screen?.head?.title, subtitle: model.subtitle)
             if model.renames {
                 Button { renaming = true } label: { head }
                     .buttonStyle(HeadPressStyle())
-                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel(RenameWords.label(screen?.head?.title ?? ""))
                     .accessibilityValue(model.subtitle ?? "")
                     .accessibilityHint(RenameWords.hint)
@@ -202,6 +202,7 @@ public struct ThreadScreenView: View {
                     .accessibilityAddTraits(.isHeader)
             }
         }
+        .sharedBackgroundVisibility(.hidden)
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { people = true } label: {
                 PeoplePileLabel(pile: screen?.members.map { PeoplePile(thread: $0, members: model.members) } ?? .waiting(shown: 2), roomy: false).equatable()

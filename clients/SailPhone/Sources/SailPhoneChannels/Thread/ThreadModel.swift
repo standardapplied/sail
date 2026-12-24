@@ -264,9 +264,22 @@ final class ThreadModel {
         held.flatMap { SessionStore.title(renaming: $0.title) } ?? ""
     }
 
-    /// Whether `words` would title the thread anew: a rename to the title it holds, or of an untitled one to nothing, changes nothing.
-    func renames(to words: String) -> Bool {
-        held != nil && SessionStore.title(renaming: words) != SessionStore.title(renaming: title)
+    /// The title the rename's field follows until the person types: the one a rename of theirs on its way asks, else the thread's.
+    var renameTitle: String {
+        renaming == .underWay ? store.title(ofRename: id) ?? title : title
+    }
+
+    /// Save of `field`: nothing while a rename is on its way; the sheet goes where its words are not typed or change nothing; else
+    /// they are sent (``rename(to:)``), and nothing more happens where the store did not send them.
+    func save(_ field: RenameField) -> RenameField.Save {
+        let save = field.save(title: renameTitle, underWay: renaming == .underWay)
+        if case let .send(words) = save, held == nil || !rename(to: words) { return .wait }
+        return save
+    }
+
+    /// Whether a sheet that waits on the person's rename goes: it waits, and the store no longer holds the rename (the server took it).
+    func renameSettled(awaiting: Bool) -> Bool {
+        awaiting && renaming == nil
     }
 
     /// Titles the thread with `words`, untitled where they are blank; whether it was sent.

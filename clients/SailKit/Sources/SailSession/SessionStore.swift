@@ -236,6 +236,9 @@ public final class SessionStore {
     public internal(set) var threadRenames: [String: ThreadRename] = [:]
     /// The thread whose rename shows: a failure of a rename of another thread is let go as it lands.
     var threadRenameShown: String?
+    /// The title each thread with a computer was last told by, where the store holds no row of it: the terminals' lists name a
+    /// computer by its thread's title and are told when it changes (``retitles(computerOf:)``). One a computer, so few.
+    var computerTitles: [String: String] = [:]
     /// What the person asked of agents that wait behind a thread's open turn, not answered yet, or not taken: one an agent of a
     /// thread at a time.
     public internal(set) var queueWrites: [QueueWrite.Key: QueueWrite] = [:]

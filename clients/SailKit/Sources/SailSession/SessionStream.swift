@@ -287,7 +287,9 @@ extension SessionStore {
         case "thread.added", "thread.changed", "thread.read":
             let thread = try change.object(ChannelThread.self)
             turnMoved(thread, removed: false)
+            let retitled = retitles(computerOf: thread)
             place(thread, at: change.id, adds: change.type == "thread.added")
+            if retitled { return Changed.held.union(.computers) }
         case "thread.removed":
             let thread = try change.object(ChannelThread.self)
             turnMoved(thread, removed: true)

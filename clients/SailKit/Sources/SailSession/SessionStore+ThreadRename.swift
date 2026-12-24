@@ -24,7 +24,7 @@ extension SessionStore {
     }
 
     /// The title a rename to `words` asks for: the words without the blank round them, nil (untitled) where nothing is left.
-    public static func title(renaming words: String) -> String? {
+    public nonisolated static func title(renaming words: String) -> String? {
         let title = words.trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? nil : title
     }
@@ -45,7 +45,8 @@ extension SessionStore {
                 let (answer, at) = try await answered(try .renameThread(id, to: rename.title, clientID: ClientID()))
                 threadRenames[id] = nil
                 place(answer, at: at, answer: true)
-                onChange([.threads, .thread, .children])
+                // The terminals' lists name a computer by its thread's title: a computer's thread renamed tells them.
+                onChange(answer.computer.kind == .known(.none) ? [.threads, .thread, .children] : [.threads, .thread, .children, .computers])
             } catch {
                 guard !Task.isCancelled, !ends(error), var failing = threadRenames[id] else { return }
                 guard threadRenameShown == id else {
@@ -59,6 +60,25 @@ extension SessionStore {
             }
         }
         return true
+    }
+
+    /// Whether `thread`, as the stream tells it, gives its computer another title than the one last known: the store's row of it,
+    /// else the title it was last told by. The terminals' lists, which name each computer by its thread's title and read nothing from
+    /// a thread's change, are then told as a computer's change tells them; a thread with no computer, or told with the title it had,
+    /// tells them nothing. A computer's thread first told while the store holds no row of it tells them once, its title not known.
+    func retitles(computerOf thread: ChannelThread) -> Bool {
+        guard thread.computer.kind != .known(.none) else {
+            computerTitles[thread.id] = nil
+            return false
+        }
+        let known = held(thread: thread.id)?.title ?? computerTitles[thread.id]
+        computerTitles[thread.id] = thread.title
+        return known != thread.title
+    }
+
+    /// The title of the rename of `thread` on its way, or failed: `""` for untitled; nil when none is.
+    public func title(ofRename id: String) -> String? {
+        threadRenames[id].map { $0.title ?? "" }
     }
 
     /// Where the rename of `thread` stands; nil when none is under way or failed.

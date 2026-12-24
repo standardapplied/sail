@@ -1,3 +1,4 @@
+import CoreText
 import SailChat
 import SailDesign
 import SailPhoneSession
@@ -5,6 +6,7 @@ import SailSession
 import SailTouchChat
 import SailTouchLook
 import SwiftUI
+import UIKit
 
 /// The words of a thread's rename.
 enum RenameWords {
@@ -22,7 +24,8 @@ enum RenameWords {
 }
 
 /// The sizes of the rename's sheet: the sheet's sides and its room under the grabber, as People and agents has them; the field a
-/// finger's height, its words a control's padding in from its edge; its words and its buttons a cluster's gap apart.
+/// finger's height, its words a control's padding in from its edge; its words and its buttons a cluster's gap apart; under the
+/// buttons a cluster's gap, the keyboard's own room under the sheet making the rest.
 enum RenameMeasure {
     static let side = PeopleMeasure.side
     static let underGrabber = PeopleMeasure.underGrabber
@@ -30,34 +33,49 @@ enum RenameMeasure {
     static let fieldPadding = Look.Space.m
     static let gap = Look.Space.m
     static let buttonGap = Look.Space.s
+    static let bottom = Look.Space.s
+
+    /// How tall the sheet is before its content is measured, at the Dynamic Type of `traits`, so its first frame stands where the
+    /// measured one does: the room under the grabber, the head's line and its room, the field, the buttons a finger's height, and the
+    /// gaps and the foot between them.
+    static func estimate(traits: UITraitCollection) -> Double {
+        let head = TextStyle.small.weighted(.semibold)
+        let font = TouchFont.sans(head, size: TouchScale.scaled(head.size, traits: traits))
+        let line = CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)
+        return underGrabber + Look.Space.l + line.rounded(.up) + Look.Space.xs + gap + field + gap + Look.Size.bar + bottom
+    }
 }
 
 /// A thread's rename, up over it from the title in its bar (WIRE.md 4zi): under the grabber its head, one field holding the title
-/// (empty under its placeholder where the thread is untitled), the sheet as tall as these and standing over the keyboard, focused as it shows, the caret at its end; then Cancel, quiet, and
-/// Save, the ink primary. Return saves. Save sends the words, a blank title as none; while they are on their way Save is busy and the
-/// field keeps them; taken, the sheet goes, the bar showing the title the answer placed. A refusal is said under the field in the
-/// server's words, in the error ink, and the sheet stays with the words kept. Save of the title the thread holds sends nothing and
-/// the sheet goes. What the rename stands at is the store's (``SessionStore/rename(thread:to:)``): the sheet holds only its words.
+/// (empty under its placeholder where the thread is untitled), focused as it shows, the caret at its end; then Cancel, quiet, and
+/// Save, the ink primary; the sheet as tall as these, standing over the keyboard. Return saves. What the field holds and what Save
+/// does are ``RenameField``'s: until the person types, the field follows the title (the one a rename of theirs on its way asks,
+/// else the thread's), and Save of words not typed, or of words that change nothing, sends nothing and the sheet goes. While a
+/// rename of the person's is on its way, whichever sheet sent it, Save is busy and the field keeps its words; once the server takes
+/// it, the sheet goes, the bar showing the title the answer placed. A refusal is said under the field in the server's words, in the
+/// error ink, and the sheet stays with the words kept. Put away while a rename is on its way, the rename goes on: the store holds
+/// it (``SessionStore/rename(thread:to:)``), and a sheet opened again shows it on its way.
 struct ThreadRenameSheet: View {
     let session: PhoneSession
     let model: ThreadModel
-    @State private var words: String
-    /// The words were sent from this sheet: it goes once the store no longer holds their rename, which the server took.
-    @State private var sent = false
+    @State private var field: RenameField
+    /// This sheet waits on a rename of the person's: it goes once the store no longer holds it.
+    @State private var awaiting = false
     /// The launch's words are saved as it shows, once.
     @State private var saves: Bool
     /// What it holds, measured: the sheet is as tall as that and no taller, standing over the keyboard.
-    @State private var height: Double?
+    @State private var height: Double
     @FocusState private var focused: Bool
     @Environment(\.look) private var look
     @Environment(\.dismiss) private var dismiss
 
-    /// `launch` puts words in the field and saves them as it shows; else it holds the thread's title.
+    /// `launch` puts words in the field, as the person's, and saves them as it shows; else it follows the title.
     init(session: PhoneSession, model: ThreadModel, launch: String? = nil) {
         self.session = session
         self.model = model
-        _words = State(initialValue: launch ?? model.title)
+        _field = State(initialValue: launch.map(RenameField.init(typed:)) ?? RenameField(title: model.renameTitle))
         _saves = State(initialValue: launch != nil)
+        _height = State(initialValue: RenameMeasure.estimate(traits: UITraitCollection.current))
     }
 
     var body: some View {
@@ -65,7 +83,7 @@ struct ThreadRenameSheet: View {
             let outcome = model.renaming
             VStack(alignment: .leading, spacing: RenameMeasure.gap) {
                 SheetSectionHead(RenameWords.head)
-                field
+                fieldView
                 if let refusal = Self.refusal(outcome) {
                     Text(refusal)
                         .sailText(.small)
@@ -77,15 +95,17 @@ struct ThreadRenameSheet: View {
             }
             .padding(.horizontal, RenameMeasure.side)
             .padding(.top, RenameMeasure.underGrabber)
-            .padding(.bottom, RenameMeasure.side)
+            .padding(.bottom, RenameMeasure.bottom)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
-            .onChange(of: outcome == nil) { _, settled in if settled, sent { dismiss() } }
+            .onChange(of: model.renameTitle) { _, title in field.follow(title) }
+            .onChange(of: model.renameSettled(awaiting: awaiting)) { _, settled in if settled { dismiss() } }
         }
         .background(Color(look.surface))
         .onAppear {
             model.showRename()
+            awaiting = model.renaming == .underWay
             focused = true
             if saves {
                 saves = false
@@ -93,14 +113,14 @@ struct ThreadRenameSheet: View {
             }
         }
         .onDisappear { model.letGoRename() }
-        .presentationDetents(height.map { [.height($0)] } ?? [.medium])
+        .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(look.surface))
         .accessibilityIdentifier("rename-sheet")
     }
 
-    private var field: some View {
-        TextField(RenameWords.placeholder, text: $words)
+    private var fieldView: some View {
+        TextField(RenameWords.placeholder, text: Binding(get: { field.words }, set: { field.type($0) }))
             .sailText(.body)
             .foregroundStyle(Color(look.text))
             .focused($focused)
@@ -131,11 +151,13 @@ struct ThreadRenameSheet: View {
         }
     }
 
-    /// Sends the words, unless a rename of them is on its way; words that would not change the title send nothing, and the sheet goes.
+    /// Save, as the model decides it (``ThreadModel/save(_:)``): the sheet goes, or waits on the words it sent.
     private func save() {
-        guard model.renaming != .underWay else { return }
-        guard model.renames(to: words) else { return dismiss() }
-        if model.rename(to: words) { sent = true }
+        switch model.save(field) {
+        case .close: dismiss()
+        case .send: awaiting = true
+        case .wait: break
+        }
     }
 
     /// What the sheet says of a rename that failed: the server's words, or why its answer never came.
