@@ -14,7 +14,8 @@ enum PeoplePlace {
 
 /// People and agents, over a channel or a thread (``PeopleRoster``): the people, then the agents with the one line the server says
 /// of each and, where an agent keeps a desk, the way to it (the sheet goes and the desk's thread opens); a paused company agent's
-/// Resume; a harness the person is signed out of, Sign in (the sheet goes and its terminal opens); and at the foot Add people, a page
+/// Resume; a harness the person is signed out of, Sign in (its sheet over this one where the server drives it, else this sheet goes and
+/// its terminal opens); and at the foot Add people, a page
 /// of its own in the sheet. It has no title on the page, its section heads saying what it lists; VoiceOver is told its name. The agents' list is read once as it shows and let go as it
 /// goes; the members it lists are the channel's, held already and kept live while it shows (``SessionStore/watchMembers(of:)``:
 /// read again as the channel's open turns move, coalesced). Redrawn by the members, the channel's threads, the thread and the
@@ -70,6 +71,8 @@ struct PeopleSheet: View {
             }
             .background(Color(look.surface))
         }
+        .guidedSignIns(Self.signInHost)
+        .environment(\.signInHost, Self.signInHost)
         .task(id: channel) {
             session.store.readCompanyAgents()
             if let channel { watch = session.store.watchMembers(of: channel) }
@@ -85,6 +88,9 @@ struct PeopleSheet: View {
         .presentationBackground(Color(look.surface))
         .accessibilityIdentifier("members-sheet")
     }
+
+    /// Where a Sign in pressed on the sheet shows its sheet: over this one, which the app's own could not stand on.
+    static let signInHost = SignInHost("people")
 
     private func channelName(_ store: SessionStore) -> String? {
         channel.flatMap { id in store.me?.channels.first { $0.id == id }?.name }
@@ -243,7 +249,7 @@ private struct PeopleSheetList: View {
                 RowButton(PeopleWords.resume, busy: busy) { resume(agent.id) }
                     .accessibilityIdentifier("members-resume")
             } else if let harness = agent.signsIn {
-                SignInButton(harness: harness, named: agent.name, still: still, opened: letGo)
+                SignInButton(harness: harness, named: agent.signsInNamed ?? agent.name, still: still, opened: letGo)
             }
         }
         .onTapGesture { if let desk { open(desk) } }
@@ -257,8 +263,8 @@ private struct PeopleSheetList: View {
         .accessibilityActions {
             if agent.resumable, !busy { Button(PeopleWords.resume) { resume(agent.id) } }
             if !agent.resumable, let signIn, signIn.doors.standing(of: signIn.harness, in: nil) != .asking {
-                Button(SignInWords.spoken(agent.name, standing: signIn.doors.standing(of: signIn.harness, in: nil))) {
-                    signIn.doors.signIn(to: signIn.harness, named: agent.name, thread: nil, still: { [still] in still.shown }, opened: letGo)
+                Button(SignInWords.spoken(agent.signsInNamed ?? agent.name, standing: signIn.doors.standing(of: signIn.harness, in: nil))) {
+                    signIn.doors.signIn(to: signIn.harness, named: agent.signsInNamed ?? agent.name, thread: nil, host: PeopleSheet.signInHost, still: { [still] in still.shown }, opened: letGo)
                 }
             }
         }

@@ -46,6 +46,11 @@ private let sessioned = "00000000-0000-7000-8000-000000000046"
 private let signingIn = "00000000-0000-7000-8000-000000000067"
 /// The thread renamed and cleared (WIRE.md 4zi), and the company agent's desk the rename of which is refused.
 private let (renamed, renamedDesk) = ("00000000-0000-7000-8000-000000000121", "00000000-0000-7000-8000-000000000123")
+/// The recorded sign-ins the server drives (WIRE.md 4zk): Claude Code's, Codex's, one whose code the harness refused, one expired.
+private let (guidedClaude, guidedCodex) = ("sflow_00000000000000000000000000000001", "sflow_00000000000000000000000000000003")
+private let (guidedRefused, guidedExpired) = ("sflow_00000000000000000000000000000002", "sflow_00000000000000000000000000000005")
+/// The channel whose members carry their sign-in to a harness (4zj, P4), and the one whose default company agent is paused (P2).
+private let (harnessAuthed, pausedDefault) = ("00000000-0000-7000-8000-000000000129", "00000000-0000-7000-8000-000000000124")
 /// The channel and thread the channel menu's writes were recorded on (I20).
 private let (menued, menuThread) = ("00000000-0000-7000-8000-000000000059", "00000000-0000-7000-8000-000000000060")
 /// The recorded channels of an Environment: one set up, one not.
@@ -109,6 +114,22 @@ private let wireCalls: [String: @Sendable (SailClient) async throws -> Data] = [
     "thread-terminal-ticket-open": { try wrote(try await $0.send(try .threadTerminalTicket(sessioned, open: true))) },
     "agent-sign-in-ticket": { try wrote(try await $0.send(try .agentSignInTicket("claude-code"))) },
     "agent-sign-in-ticket-thread": { try wrote(try await $0.send(try .agentSignInTicket("claude-code", thread: signingIn))) },
+    "agent-sign-in-start-claude": { try wrote(try await $0.send(try .startAgentSignIn("claude-code"))) },
+    "agent-sign-in-start-codex": { try wrote(try await $0.send(try .startAgentSignIn("codex"))) },
+    "agent-sign-in-start-antigravity": { try wrote(try await $0.send(try .startAgentSignIn("antigravity"))) },
+    "agent-sign-in-status": { try wrote(try await $0.send(.agentSignIn("codex", id: guidedCodex))) },
+    "agent-sign-in-code-completed": {
+        try wrote(try await $0.send(try .submitAgentSignInCode("claude-code", id: guidedClaude, code: try sent("agent-sign-in-code-completed", "code"))))
+    },
+    "agent-sign-in-cancelled": { _ = try await $0.send(.cancelAgentSignIn("codex", id: guidedCodex)); return Data() },
+    "company-agents-harness-auth": { try wrote(try await $0.send(.companyAgents)) },
+    "channel-members-company-agent-auth": { try wrote(try await $0.send(.members(channel: harnessAuthed))) },
+    "thread-created-paused-default-agent": {
+        try wrote(try await $0.send(.startThread(
+            channel: pausedDefault, clientID: ClientID(rawValue: "th-p2-paused-default"), title: "Morning triage", text: "Reviewing queue while agent is paused.",
+            visibility: .channel
+        )))
+    },
     "thread-files-ticket": { try wrote(try await $0.send(.threadFilesTicket(turned))) },
     "thread-terminal-sessions": { try wrote(try await $0.send(.threadSessions(sessioned))) },
     "thread-terminal-sessions-stopped": { try wrote(try await $0.send(.threadSessions(sessioned))) },
@@ -221,6 +242,15 @@ private let refusals: [String: (code: ErrorCode, call: @Sendable (SailClient) as
     }),
     "refusal-agent-sign-in-not-owner": (.forbidden, { _ = try await $0.send(try .agentSignInTicket("claude-code", thread: signingIn)) }),
     "refusal-agent-sign-in-unknown": (.notFound, { _ = try await $0.send(try .agentSignInTicket("unknown-agent")) }),
+    "refusal-agent-sign-in-code-malformed": (.invalidRequest, {
+        _ = try await $0.send(try .submitAgentSignInCode("claude-code", id: guidedClaude, code: try sent("refusal-agent-sign-in-code-malformed", "code")))
+    }),
+    "refusal-agent-sign-in-code-refused": (.conflict, {
+        _ = try await $0.send(try .submitAgentSignInCode("claude-code", id: guidedRefused, code: try sent("refusal-agent-sign-in-code-refused", "code")))
+    }),
+    "refusal-agent-sign-in-expired": (.conflict, {
+        _ = try await $0.send(try .submitAgentSignInCode("claude-code", id: guidedExpired, code: try sent("refusal-agent-sign-in-expired", "code")))
+    }),
 ]
 
 private func the(_ thread: ChannelThread.Last, read: Int, participants: [String], activity: Int, channel unread: ChannelThread.ChannelUnread? = nil) -> ChannelThread {

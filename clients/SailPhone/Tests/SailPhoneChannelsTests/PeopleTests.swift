@@ -132,6 +132,37 @@ struct PeopleTests {
         #expect(mended.agents.allSatisfy { $0.signsIn == nil && $0.state == nil }, "no Signed out, no Sign in")
     }
 
+    /// A company agent run on a harness (WIRE.md 4zj, P4, the recorded `channel-members-company-agent-auth` and
+    /// `company-agents-harness-auth`): signed in, nothing; whose owner, another person, must sign in, a quiet line naming them and
+    /// nothing to press; the person signed out, Sign in for the harness it runs on, named as the list names it; Sail's own, nothing.
+    @Test func aHarnessCompanyAgentOffersTheHarnessSignInOrSaysWhoseSignInItWaitsOn() throws {
+        let sam = "fde_00000000000000000000000000000001", adaID = "fde_00000000000000000000000000000002"
+        let agents = try Endpoint<CompanyAgents>.companyAgents.decode(HTTPResponse(status: 200, body: Support.goldens.exchange("company-agents-harness-auth", in: "wire").body))
+        let body = try Support.goldens.exchange("channel-members-company-agent-auth", in: "wire").body
+        let members = try Endpoint<MemberList>.members(channel: "c").decode(HTTPResponse(status: 200, body: body)).members
+        let ada = Member(channelID: members[0].channelID, kind: .known(.person), id: adaID, name: "Ada", left: false)
+        let roster = PeopleRoster(channel: members + [ada], me: sam, agents: agents, now: now)
+        let byName = Dictionary(uniqueKeysWithValues: roster.agents.map { ($0.name, $0) })
+        #expect(byName["Chief of Staff"]?.signsIn == nil && byName["Chief of Staff"]?.why == nil, "signed in: nothing")
+        #expect(byName["Deal Chief"]?.signsIn == nil, "the person is signed in: nothing to press")
+        #expect(byName["Deal Chief"]?.why == "Ada needs to sign in to Claude Code")
+        #expect(byName["Helios Scout"]?.signsIn == nil && byName["Helios Scout"]?.why == nil, "Sail's own runtime: nothing")
+        let unnamed = PeopleRoster(channel: members, me: sam, agents: agents, now: now)
+        #expect(unnamed.agents.first { $0.name == "Deal Chief" }?.why == "Its owner needs to sign in to Claude Code")
+        let mine = PeopleRoster(channel: members + [ada], me: adaID, agents: agents, now: now)
+        #expect(mine.agents.first { $0.name == "Deal Chief" }?.why == nil, "the person's own: their own Sign in, no line")
+
+        var object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        object["members"] = (object["members"] as? [[String: Any]] ?? []).map { member in
+            var member = member
+            if member["handle"] as? String == "chief-of-staff" { (member["signed_in"], member["auth_source"]) = (false, nil) }
+            return member
+        }
+        let signedOut = try Endpoint<MemberList>.members(channel: "c").decode(HTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: object))).members
+        let chief = PeopleRoster(channel: signedOut, me: sam, agents: agents, now: now).agents.first { $0.name == "Chief of Staff" }
+        #expect(chief?.signsIn == "claude-code" && chief?.signsInNamed == "Claude Code", "Sign in, for the harness it runs on")
+    }
+
     @Test func aCompanyAgentSaysItsRunItsPauseOrItsDesksNextRunAndLeadsToItsDesk() {
         let at = now.addingTimeInterval(3 * 3600)
         let desks = ["r-chief": PeopleRoster.Desk(thread: "t-desk", nextRunAt: at)]
@@ -393,8 +424,8 @@ struct PeopleTests {
         #expect(PeopleRoster(channel: members, me: nil, agents: wire, now: now).agents.map(\.state) == [.nextCheck(next), .signedOut])
     }
 
-    /// The server's recorded people and agents (WIRE.md 4zh): presence, a count of threads, a next check with its desk, a pause
-    /// with its reason and its desk.
+    /// The server's recorded people and agents (WIRE.md 4zh): presence, a count of threads, a next check with its desk and whose
+    /// sign-in it waits on (4zj, P4), a pause with its reason and its desk.
     @Test func theRecordedPeopleAndAgentsSayWhatTheServerSays() throws {
         let body = try Support.goldens.exchange("channel-members-people-and-agents", in: "wire-next").body
         let members = try Endpoint<MemberList>.members(channel: "c").decode(HTTPResponse(status: 200, body: body)).members
@@ -404,7 +435,7 @@ struct PeopleTests {
         #expect(roster.people.map { $0.said(now: at10) } == [PeopleWords.you, "Active now"])
         #expect(roster.agents.map(\.name) == ["Chief of Staff", "Claude Code", "Codex CLI", "Eng Lead"])
         #expect(roster.agents.map { $0.said(now: at10, calendar: calendar) } == ["Next check at 14:00", "Working in 1 thread", nil, "Paused"])
-        #expect(roster.agents.map(\.why) == [nil, nil, nil, "Container failed to start"])
+        #expect(roster.agents.map(\.why) == ["Ada Lovelace needs to sign in to Claude Code", nil, nil, "Container failed to start"], "its owner signed out (P4)")
         #expect(roster.agents.map(\.resumable) == [false, false, false, true])
         #expect(roster.agents.map { $0.opens(from: nil) } == ["00000000-0000-7000-8000-000000000113", nil, nil, "00000000-0000-7000-8000-000000000118"])
     }

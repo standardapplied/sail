@@ -20,24 +20,52 @@ public enum SignInStanding: Equatable, Sendable {
     }
 }
 
-/// Signing the person in to a harness, from wherever a row offers it (People and agents, a note that their sign-in ended): the server
-/// is asked for a sign-in terminal (WIRE.md 4u), which is opened where the person's terminals are and shown, if the place that asked
-/// still shows. One sign-in of a harness at a time: while one is open, every place offers its way back to it. What was refused is said
-/// where it was asked (by harness and thread, none for People and agents). The app's terminals keep it; a screen alone (a preview, a
-/// test) has none, and offers no Sign in.
+/// Signing the person in to a harness, from wherever a row offers it (People and agents, a note that their sign-in ended): the one
+/// door every row uses. A harness the server drives a sign-in of (`sign_in_flow` `paste_code` or `device_code`, WIRE.md 4zk) is signed
+/// in to on a sheet over the place that asked (``GuidedSignIns``), never a terminal; any other (`terminal`, none, or one this app does not
+/// know) is asked for a sign-in terminal (WIRE.md 4u), which is opened where the person's terminals are and shown, if the place that
+/// asked still shows. One sign-in of a harness at a time: while one is open, every place offers its way back to it. What was refused is
+/// said where it was asked (by harness and thread, none for People and agents). The app keeps them; a screen alone (a preview, a test)
+/// has none, and offers no Sign in.
 @MainActor
 public protocol AgentSignIns: AnyObject {
     /// Where the sign-in to `harness` stands for the place over thread `thread` (none for People and agents).
     func standing(of harness: String, in thread: String?) -> SignInStanding?
-    /// Asks for a terminal signing the person in to `harness` (called `named`), in thread `thread`'s computer where it names one, or
-    /// returns to the one open. Once it is open, and only if the place that asked `still` shows, `opened` is told (a sheet goes) and
-    /// the terminal is shown; else it waits, open, for the person to come back to it.
-    func signIn(to harness: String, named: String, thread: String?, still: @escaping @MainActor () -> Bool, opened: @escaping @MainActor () -> Void)
+    /// Signs the person in to `harness` (called `named`), in thread `thread`'s computer where it names one: on a sheet over `host`
+    /// where the server drives its sign-in, or the one up shown again; else in a terminal, or back to the one open, and once it is
+    /// open, only if the place that asked `still` shows, `opened` is told (a sheet goes) and the terminal is shown; else it waits,
+    /// open, for the person to come back to it.
+    func signIn(
+        to harness: String, named: String, thread: String?, host: SignInHost, still: @escaping @MainActor () -> Bool, opened: @escaping @MainActor () -> Void
+    )
+    /// The sign-ins the server drives, which a host shows on its sheet (``View/guidedSignIns(_:)``); none where the app offers none.
+    var guided: GuidedSignIns? { get }
+}
+
+public extension AgentSignIns {
+    var guided: GuidedSignIns? {
+        nil
+    }
+}
+
+/// Where a sign-in's sheet stands: over the app (a thread's note), or over a sheet that offered it (People and agents), which a sheet
+/// over the app could not stand on. Each host shows only the sheets asked from it.
+public struct SignInHost: Hashable, Sendable {
+    let name: String
+
+    public init(_ name: String) {
+        self.name = name
+    }
+
+    /// Over the app itself.
+    public static let app = SignInHost("app")
 }
 
 public extension EnvironmentValues {
     /// The app's sign-ins to harnesses, where a screen may offer one; nil where it is shown alone.
     @Entry var agentSignIns: (any AgentSignIns)?
+    /// Where a Sign in pressed here shows its sheet: over the app, unless a sheet that hosts its own says otherwise.
+    @Entry var signInHost: SignInHost = .app
 }
 
 /// Whether a place that asked for a sign-in still shows: told by the place as it comes and goes (a sheet up, a thread on top), read
@@ -78,9 +106,9 @@ public enum SignInWords {
     }
 }
 
-/// Sign in, at the end of a row: asks for the sign-in terminal of `harness`; busy while it is on its way, Open while one is open (back
-/// to it), Try again once this place's was refused or not answered (why is said by ``SignInLine``). Nothing where the app offers no
-/// sign-ins.
+/// Sign in, at the end of a row: signs in to `harness` (``AgentSignIns``), on a sheet over the place's host or in a terminal; busy
+/// while a terminal is on its way, Open while one is open (back to it), Try again once this place's was refused or not answered (why
+/// is said by ``SignInLine``). Nothing where the app offers no sign-ins.
 public struct SignInButton: View {
     let harness: String
     let named: String
@@ -88,6 +116,7 @@ public struct SignInButton: View {
     let still: StillShown
     let opened: @MainActor () -> Void
     @Environment(\.agentSignIns) private var signIns
+    @Environment(\.signInHost) private var host
 
     public init(harness: String, named: String, thread: String? = nil, still: StillShown, opened: @escaping @MainActor () -> Void = {}) {
         self.harness = harness
@@ -101,7 +130,7 @@ public struct SignInButton: View {
         if let signIns {
             let standing = signIns.standing(of: harness, in: thread)
             RowButton(SignInWords.button(standing), busy: standing == .asking) {
-                signIns.signIn(to: harness, named: named, thread: thread, still: { [still] in still.shown }, opened: opened)
+                signIns.signIn(to: harness, named: named, thread: thread, host: host, still: { [still] in still.shown }, opened: opened)
             }
             .accessibilityLabel(SignInWords.spoken(named, standing: standing))
             .accessibilityIdentifier("sign-in-\(harness)")

@@ -10,9 +10,10 @@ import SailSession
 ///
 /// Only what the wire says is said (WIRE.md 4zh): a member's own word (`status`, `working_threads`, `next_run_at`, `thread_id`,
 /// `last_active_at`) first, then the agents' list and the desks held. Sign in is offered for the person's own sign-in of a harness the
-/// list says they are signed out of (`signed_in: false`, WIRE.md 4u), never where it cannot say (`null`), and never for a company agent:
-/// one run by Sail's own runtime needs no one's sign-in, and of one run on a harness the wire says neither whose sign-in it runs on
-/// nor whether the person's would mend it.
+/// list says they are signed out of (`signed_in: false`, WIRE.md 4u), never where it cannot say (`null`). A company agent run on a
+/// harness says the same of the person's own sign-in to that harness (WIRE.md 4zj, P4: its runs in the person's threads run on it), and
+/// Sign in is the harness's; where its owner, another person, is the one signed out (`needs_sign_in_by`, whose sign-in its own runs take),
+/// it says so, with nothing to press. One run by Sail's own runtime needs no one's sign-in, and the wire says nothing of it.
 struct PeopleRoster: Equatable {
     /// How a member is drawn: a person's disc, a harness agent's square with its program's letters, or a company agent's square with
     /// its name's initials.
@@ -61,8 +62,13 @@ struct PeopleRoster: Equatable {
         let desk: String?
         /// A company agent the server paused: its row offers Resume, which the server refuses to one who may not (the Inbox's rule).
         var resumable = false
-        /// The harness the person signs in to from its row: a harness agent the agents' list says they are signed out of; nil otherwise.
+        /// The harness the person signs in to from its row: a harness agent the agents' list says they are signed out of, or the
+        /// harness a company agent runs on that the server says they are signed out of; nil otherwise.
         var signsIn: String?
+        /// What that harness is called, which its sign-in's sheet names: "Claude Code".
+        var signsInNamed: String?
+        /// Of a company agent whose owner, another person, must sign in for its own runs: "Ada needs to sign in to Claude Code".
+        var waitsOn: String?
 
         /// The line under its name as of `now`; nil when the server says nothing of it.
         func said(now: Date, calendar: Calendar = .current) -> String? {
@@ -75,9 +81,9 @@ struct PeopleRoster: Equatable {
             desk == here ? nil : desk
         }
 
-        /// Why it is paused, on the line under that; nil unless the server says.
+        /// Why it is paused, on the line under that; else whose sign-in it waits on; nil unless the server says.
         var why: String? {
-            if case let .paused(why)? = state { why } else { nil }
+            if case let .paused(why)? = state { why } else { waitsOn }
         }
     }
 
@@ -102,7 +108,7 @@ struct PeopleRoster: Equatable {
         let people = present.filter { $0.kind == .known(.person) }
         let others = people.filter { $0.id != me }.sorted(by: Self.byName)
         self.people = (people.filter { $0.id == me } + others).map { Person(id: $0.id, name: $0.name, you: $0.id == me, detail: nil, lastActiveAt: $0.lastActiveAt) }
-        let said = Said(agents)
+        let said = Said(agents, people: people, me: me)
         self.agents = present.filter(Self.isAgent).sorted(by: Self.byName).map { member in
             Self.agent(id: member.id, name: member.name, member: member, inThread: nil, desks: desks, said: said, now: now)
         }
@@ -116,7 +122,7 @@ struct PeopleRoster: Equatable {
         people = thread.people.enumerated().map { index, person in
             Person(id: person.id ?? "person-\(index)", name: person.name, you: person.you, detail: person.said, lastActiveAt: person.id.flatMap { held[$0]?.lastActiveAt })
         }
-        let said = Said(agents)
+        let said = Said(agents, people: members.filter { $0.kind == .known(.person) }, me: thread.people.first { $0.you }?.id)
         self.agents = thread.agents.enumerated().map { index, agent in
             let id = agent.id ?? "agent-\(index)"
             let member = held[id].flatMap { Self.isAgent($0) ? $0 : nil }
@@ -155,14 +161,24 @@ struct PeopleRoster: Equatable {
     }
 
     /// What the agents' list says, by whom it is of, read once for a roster: each company agent by its id, each harness by its
-    /// program (the first where two name one).
+    /// program (the first where two name one); and the people's names by their id, and who the person is, to say whose sign-in a
+    /// company agent waits on.
     private struct Said {
         let company: [String: CompanyRoutineAgent]
         let harnesses: [String: CompanyAgent]
+        let names: [String: String]
+        let me: String?
 
-        init(_ agents: CompanyAgents?) {
+        init(_ agents: CompanyAgents?, people: [Member], me: String?) {
             company = Dictionary((agents?.companyAgents ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             harnesses = Dictionary((agents?.agents ?? []).map { ($0.harness, $0) }, uniquingKeysWith: { first, _ in first })
+            names = Dictionary(people.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+            self.me = me
+        }
+
+        /// What harness `harness` is called: its name in the agents' list, else the app's.
+        func named(_ harness: String) -> String {
+            harnesses[harness]?.name ?? EnvironmentWords.agent(harness)
         }
     }
 
@@ -191,8 +207,18 @@ struct PeopleRoster: Equatable {
             return next.map(State.nextCheck)
         }()
         let thread = company ? member?.threadID ?? listed?.threadID ?? desk?.thread : nil
-        let signsIn = !company && said.harnesses[harness ?? id]?.signedIn == false ? harness ?? id : nil
-        return Agent(id: id, name: name, face: face, state: state, desk: thread, resumable: paused, signsIn: signsIn)
+        guard company else {
+            let signsIn = said.harnesses[harness ?? id]?.signedIn == false ? harness ?? id : nil
+            return Agent(id: id, name: name, face: face, state: state, desk: thread, resumable: paused, signsIn: signsIn, signsInNamed: signsIn.map(said.named))
+        }
+        let runsOn = harness ?? listed?.harness
+        let signsIn = (member?.signedIn ?? listed?.signedIn) == false ? runsOn : nil
+        let owner = member?.needsSignInBy ?? listed?.needsSignInBy
+        let waitsOn = owner.flatMap { owner in owner == said.me ? nil : runsOn.map { PeopleWords.needsSignIn(said.names[owner], to: said.named($0)) } }
+        return Agent(
+            id: id, name: name, face: face, state: state ?? (signsIn == nil ? nil : .signedOut), desk: thread, resumable: paused, signsIn: signsIn,
+            signsInNamed: signsIn.map(said.named), waitsOn: waitsOn
+        )
     }
 }
 
@@ -263,4 +289,10 @@ enum PeopleWords {
     }
 
     static let person = "person", agent = "agent", opensDesk = "Opens its desk"
+
+    /// Of a company agent whose owner must sign in for its own runs: "Ada needs to sign in to Claude Code"; "Its owner needs to sign in
+    /// to Claude Code" where the person is not one the sheet names.
+    static func needsSignIn(_ person: String?, to harness: String) -> String {
+        (person ?? "Its owner") + " needs to sign in to " + harness
+    }
 }

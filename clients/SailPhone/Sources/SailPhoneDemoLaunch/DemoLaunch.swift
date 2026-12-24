@@ -9,6 +9,7 @@ import SailPhoneSessionDemo
 import SailPhoneShell
 import SailPhoneTerminals
 import SailPhoneTerminalsDemo
+import SailTouchChat
 
 /// What the launch arguments ask of the demo app. With none, it is the app on the device's own environment. The demo plays the
 /// server's recorded wire (``DemoServer``) so every screen can be seen with no server:
@@ -50,6 +51,11 @@ import SailPhoneTerminalsDemo
 ///                                 untitled
 ///     -rename-refused             ... and new words in its field are saved as it shows, which the demo server refuses in the
 ///                                 recorded refusal's words
+///     -guided paste|paste-pasted|paste-malformed|failed|device|device-waiting|starting
+///                                 a sign-in's sheet up over the app, as the server drives it (WIRE.md 4zk): Claude Code's code to
+///                                 paste; ... its page opened and the demo's code in its field; ... a code cut short sent, which the
+///                                 demo server refuses in the recorded words; ... a code sent that the harness refused, the sign-in
+///                                 over; Codex's code to enter on its page; ... its page opened, waiting; its page on its way
 ///     -terminals-new              the picker for a new terminal is up
 ///     -terminals-keyboard         a terminal's screen opens with the keyboard up
 ///
@@ -79,6 +85,8 @@ public struct DemoLaunch: Equatable, Sendable {
     public var refusesRenames = false
     /// `-rename-untitled`: the titles the demo holds threads by from the first, by thread (`""` untitled).
     public var titles: [String: String] = [:]
+    /// `-guided`: how the demo server answers a sign-in it drives.
+    public var guided: GuidedSignInScript?
     /// The state of the demo's Terminals list.
     public var terminals = TerminalsScript.Mode.two
     /// What the app is asked to open with.
@@ -129,12 +137,37 @@ public struct DemoLaunch: Equatable, Sendable {
             case "-rename-refused":
                 app.channels.rename = .save(Self.refusedTitle)
                 refusesRenames = true
+            case "-guided": guide(arguments.next())
             case "-terminals-new": app.terminals.picker = true
             case "-terminals-keyboard": app.terminals.keyboard = true
             default: break
             }
         }
         if fake, recents { app.phone.recents = DemoRecents.places }
+    }
+
+    /// `-guided MODE`: the sheet the launch shows, and how the demo server answers it.
+    private mutating func guide(_ mode: String?) {
+        let claude = ("claude-code", "Claude Code"), codex = ("codex", "Codex CLI")
+        let pasted = GuidedSignInScript.pasted
+        switch mode {
+        case "paste-pasted":
+            (app.signIn, guided) = (GuidedSignInLaunch(harness: claude.0, named: claude.1, opened: true, typed: pasted), GuidedSignInScript())
+        case "paste-malformed":
+            app.signIn = GuidedSignInLaunch(harness: claude.0, named: claude.1, opened: true, typed: GuidedSignInScript.cut, submits: true)
+            guided = GuidedSignInScript(code: .malformed)
+        case "failed":
+            app.signIn = GuidedSignInLaunch(harness: claude.0, named: claude.1, opened: true, typed: pasted, submits: true)
+            guided = GuidedSignInScript(code: .refused)
+        case "device":
+            (app.signIn, guided) = (GuidedSignInLaunch(harness: codex.0, named: codex.1), GuidedSignInScript())
+        case "device-waiting":
+            (app.signIn, guided) = (GuidedSignInLaunch(harness: codex.0, named: codex.1, opened: true), GuidedSignInScript())
+        case "starting":
+            (app.signIn, guided) = (GuidedSignInLaunch(harness: claude.0, named: claude.1), GuidedSignInScript(hangs: true))
+        default:
+            (app.signIn, guided) = (GuidedSignInLaunch(harness: claude.0, named: claude.1), GuidedSignInScript())
+        }
     }
 
     /// The words `-rename-refused` saves.
@@ -180,7 +213,7 @@ public struct DemoLaunch: Equatable, Sendable {
         }
         return PhoneEnvironment.demo(
             goldens: goldens, health: health, signedOut: signedOut, inbox: DemoInbox(inbox),
-            scripts: [TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns)] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
+            scripts: [TerminalsScript(mode: terminals), SignInTickets(refuses: refusesSignIns), guided ?? GuidedSignInScript()] + (refuses ? [InboxRefusals()] : []) + (manyMembers ? [ManyMembers()] : []) + (refusesThreads ? [ThreadStartRefusals()] : [])
                 + (refusesRenames ? [ThreadRenameRefusals()] : []),
             chatLines: chatLines, streamsWords: streamsWords, deskAtRest: deskAtRest, quietFolds: quietFolds, titles: titles,
             device: Device.current()

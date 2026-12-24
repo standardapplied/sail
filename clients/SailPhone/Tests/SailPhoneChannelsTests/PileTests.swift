@@ -80,7 +80,9 @@ struct SignInRowFramesTests {
         let standing: SignInStanding?
         init(_ standing: SignInStanding?) { self.standing = standing }
         func standing(of _: String, in _: String?) -> SignInStanding? { standing }
-        func signIn(to _: String, named _: String, thread _: String?, still _: @escaping @MainActor () -> Bool, opened _: @escaping @MainActor () -> Void) {}
+        func signIn(
+            to _: String, named _: String, thread _: String?, host _: SignInHost, still _: @escaping @MainActor () -> Bool, opened _: @escaping @MainActor () -> Void
+        ) {}
     }
 
     @Test(.enabled(if: folder != nil)) func framesOfSignInRows() throws {

@@ -49,8 +49,9 @@ public final class ApplicationHolds: BackgroundHolds {
 /// through the app leaving the front (signing in takes the person to a browser), held alive for the time the system grants. A sign-in
 /// is in no list of terminals, so it is called by its harness, and its connection, once lost, is not reached again: the server offers
 /// no ticket to a sign-in already open (BACKEND-GAPS P3), so its page says so and offers a sign-in afresh. Once the server says the
-/// person is signed in (`agent_auth.changed`, the agents' list read again), what was refused of that harness is let go.
-extension TerminalsHub: AgentSignIns {
+/// person is signed in (`agent_auth.changed`, the agents' list read again), what was refused of that harness is let go. Rows reach it
+/// through ``SignInDoors``, for a harness whose sign-in the server does not drive.
+extension TerminalsHub {
     /// The place a sign-in asked of no thread is kept under, its session's name making it one of its own.
     static let signInPlace = "sign-in"
 

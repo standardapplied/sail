@@ -12,12 +12,18 @@ public struct AppLaunch: Equatable, Sendable {
     public var channels: ChannelsLaunch
     public var inbox: InboxLaunch
     public var terminals: TerminalsLaunch
+    /// A sign-in's sheet up over the app once someone is signed in, as its launch asks.
+    public var signIn: GuidedSignInLaunch?
 
-    public init(phone: PhoneLaunch = PhoneLaunch(), channels: ChannelsLaunch = ChannelsLaunch(), inbox: InboxLaunch = InboxLaunch(), terminals: TerminalsLaunch = TerminalsLaunch()) {
+    public init(
+        phone: PhoneLaunch = PhoneLaunch(), channels: ChannelsLaunch = ChannelsLaunch(), inbox: InboxLaunch = InboxLaunch(), terminals: TerminalsLaunch = TerminalsLaunch(),
+        signIn: GuidedSignInLaunch? = nil
+    ) {
         self.phone = phone
         self.channels = channels
         self.inbox = inbox
         self.terminals = terminals
+        self.signIn = signIn
     }
 }
 
@@ -27,8 +33,12 @@ public struct AppLaunch: Equatable, Sendable {
 public struct PhoneComposition {
     public let app: PhoneApp
     let screens: LiveScreens
-    /// The person's terminals, which hold the sign-ins to harnesses a row offers.
+    /// The sign-in a launch asks to show.
+    let launch: GuidedSignInLaunch?
+    /// The person's terminals.
     let terminals: TerminalsHub
+    /// The sign-ins to harnesses a row offers: on a sheet where the server drives them, else in a terminal.
+    let signIns: SignInDoors
 
     /// `terminalLinks` makes the way terminal sessions are reached from who is signed in: the device's runner doors by default.
     public init(
@@ -52,6 +62,8 @@ public struct PhoneComposition {
         destinations.terminal = { id, _ in terminals.session(id, launch: launch.terminals) }
         self.app = app
         self.terminals = terminals
+        signIns = SignInDoors(app: app, terminals: terminals)
+        self.launch = launch.signIn
         screens = LiveScreens(app: app, destinations: destinations)
     }
 }
@@ -68,8 +80,12 @@ public struct PhoneRoot: View {
     public var body: some View {
         let app = composition.app
         PhoneShell(model: app.shell, screens: composition.screens)
-            .environment(\.agentSignIns, composition.terminals)
-            .task { await app.launchApp() }
+            .guidedSignIns(.app)
+            .environment(\.agentSignIns, composition.signIns)
+            .task {
+                await app.launchApp()
+                if let launch = composition.launch { composition.signIns.guided?.launch(launch) }
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { app.becameActive() }
             }

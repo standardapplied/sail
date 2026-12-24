@@ -74,7 +74,9 @@ final class Doors: AgentSignIns {
         standings[DoorsKey(harness: harness, thread: thread)]
     }
 
-    func signIn(to harness: String, named _: String, thread: String?, still _: @escaping @MainActor () -> Bool, opened _: @escaping @MainActor () -> Void) {
+    func signIn(
+        to harness: String, named _: String, thread: String?, host _: SignInHost, still _: @escaping @MainActor () -> Bool, opened _: @escaping @MainActor () -> Void
+    ) {
         asked.append((harness, thread))
     }
 }

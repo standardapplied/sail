@@ -256,6 +256,18 @@ struct NewThreadAgentTests {
         #expect(NewThreadModel.named(default: nil, in: members) == nil)
     }
 
+    /// A channel whose default is a paused company agent (WIRE.md 4zj, P2): the server makes its thread with no agent, as recorded,
+    /// and a new thread says so before it is sent.
+    @Test func aPausedDefaultAnswersNothingAsTheServerMakesTheThreadWithNoAgent() throws {
+        let exchange = try Support.goldens.exchange("thread-created-paused-default-agent", in: "wire")
+        let thread = try Endpoint<ChannelThread>.thread(exchange.path).decode(HTTPResponse(status: exchange.status, body: exchange.body))
+        #expect(thread.agent == nil && (thread.agents ?? []).isEmpty)
+        let members = [member("r-2", .companyAgent, handle: "triage", status: .paused)]
+        #expect(NewThreadModel.named(default: "triage", in: members)?.status == .known(.paused))
+        #expect(NewThreadModel.offered(members).isEmpty)
+        #expect(NewThreadWords.paused("Triage") == "Triage is paused, so no agent answers unless you mention one.")
+    }
+
     @Test func anAgentNoLongerOfferedIsNotNamedAndTheDefaultAnswers() {
         let offered = [member("codex", .agent)]
         #expect(NewThreadModel.stillOffered("codex", in: offered) == "codex")

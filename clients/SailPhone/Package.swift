@@ -103,7 +103,7 @@ let package = Package(
             name: "SailPhoneDemoLaunch",
             dependencies: [
                 "SailPhoneComposition", "SailPhoneShell", "SailPhoneSession", "SailPhoneSessionDemo", "SailPhoneChannels", "SailPhoneInbox",
-                "SailPhoneTerminals", "SailPhoneTerminalsDemo", kit("SailAPI"), kit("SailPanels"),
+                "SailPhoneTerminals", "SailPhoneTerminalsDemo", "SailTouchChat", kit("SailAPI"), kit("SailPanels"),
             ],
             swiftSettings: strict
         ),
